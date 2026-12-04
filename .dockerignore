@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+release
+e2e/screenshots
+test-results
+playwright-report
+bench/results
+apps/calendar-desktop/web
+apps/obsidian-plugin/dist
+apps/calendar-android
+.git

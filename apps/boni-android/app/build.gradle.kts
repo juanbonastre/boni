@@ -1,0 +1,74 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+// Release signing comes from CI secrets (see .github/workflows/android.yml); other builds use the debug key.
+val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
+// The build's number: CI's (the workflow's run number plus the repository's offset, A-50), else 1 for a local build.
+val runNumber: Int = (System.getenv("ANDROID_BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// Built from this repo since 2026-10-23 (boni-android.yml): the first Boni's repo published up to versionCode 17
+// (0.1.17), so the code starts above it and a phone that has that one takes this one as an update.
+val versionBase = 100
+
+android {
+    namespace = "io.github.juanbonastre.boni"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.github.juanbonastre.boni"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = versionBase + runNumber
+        versionName = "0.2.$runNumber"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystoreFile != null) {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        // The test copy (task 109): beside the real app on a phone, never in its place (its own id; the release's
+        // stays). Its name and what it leaves out are in src/debug.
+        debug {
+            applicationIdSuffix = ".prueba"
+            versionNameSuffix = "-prueba"
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig =
+                if (keystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.work)
+    implementation(libs.unifiedpush.connector)
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.tink)
+}

@@ -1,0 +1,42 @@
+# Electron's binary for a desktop suite, before its tests need it (task 147). Electron 44 has no postinstall: the
+# first `require("electron")` downloads the zip from GitHub's releases, so a network cut used to fail a test with
+# «Electron failed to install correctly» (2026-11-18, PR 507). Here the zip comes from the Actions cache, keyed by
+# the exact version, so a new Electron makes a new entry; a cold cache downloads it, retried three times, and saves
+# it at once (not at the job's end, so a failing suite still leaves it for the next run).
+name: electron
+description: Electron's binary from the Actions cache, or downloaded with retries and cached by version.
+inputs:
+  app:
+    description: The desktop app whose Electron is installed (its folder under apps/).
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      working-directory: apps/${{ inputs.app }}
+      run: echo "electron=$(node -p "require('electron/package.json').version")" >> "$GITHUB_OUTPUT"
+    # @electron/get's cache on Linux (electron_config_cache unset): the zip and its checksum, by the URL's hash.
+    - id: restore
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/electron
+        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.electron }}
+    # Unzips into node_modules (not cached: pnpm links it anew each run). A cut or a hung download (two minutes each;
+    # the zip is about 110 MB) is retried; the zip is checked against Electron's own checksums.json, so a bad one never
+    # reaches the cache.
+    - shell: bash
+      working-directory: apps/${{ inputs.app }}
+      run: |
+        for i in 1 2 3; do
+          timeout 120 node node_modules/electron/install.js && exit 0
+          echo "::warning::Electron's download failed (attempt $i of 3)"
+          sleep $((i * 20))
+        done
+        exit 1
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/electron
+        key: ${{ steps.restore.outputs.cache-primary-key }}

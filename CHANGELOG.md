@@ -1,0 +1,1686 @@
+# Changelog
+
+One entry per release: what the owner can try, and what each app needs. The server's version is the Docker image tag
+(`boni-calendar-server:0.8.N`); Boni's desktop app is `apps/boni-desktop` (`release/boni_0.4.N_amd64.deb`); Boni
+Calendar's desktop app is `apps/calendar-desktop` (`release/boni-calendar-desktop_0.8.N_amd64.deb`); the Android apps
+come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: registro y relevos anteriores».
+A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
+(`changelog/README.md`).
+
+## 2026-12-04 (fifty-fourth) — server 0.8.130 · Boni desktop 0.4.95 · Boni Calendar desktop 0.8.27 · Boni Android
+
+The last release of the repository as it was: the public repository starts from this release's tree, in one commit
+(task 190). The pull-request numbers (`#NNN`) cited in the repository's documents, up to and including this release
+(the fifty-fourth, 2026-12-04), belong to the repository's earlier history, kept as a private archive: they do not
+resolve in the public repository.
+
+Needs:
+- Nothing that runs changes since the fifty-third release: the apps' code changed only in comments, the `license`
+  field of each `package.json` and the versions. No store migration since 0.8.127. So every app can wait for the next
+  release that brings something, or go out now in this order:
+- The server, 0.8.130: the same behaviour as 0.8.129.
+- Boni desktop 0.4.95 (`release/boni_0.4.95_amd64.deb`), after the server; it replaces 0.4.94. Nothing he sees
+  changes.
+- Boni Calendar desktop 0.8.27 (`release/boni-calendar-desktop_0.8.27_amd64.deb` and the AppImage): nothing he sees
+  changes.
+- Boni Android 0.2.492 from main, through Obtainium (`boni-android` run 492 on 44e0364b, green; it replaces 0.2.485):
+  the same web as the desktop. Its version is now the run's number plus a repository variable (A-50), which is not
+  set, so the numbers go on as before. Boni Calendar Android: no new APK.
+- Before a commit or a push in a clone of this repository, its `user.email` set to the account's GitHub «noreply»
+  address, or the commit and the push are refused (T-17).
+
+What it brings (nothing in the apps changes):
+- **Ready for the new public repository** (task 190): `node scripts/clean-repo.mjs --out <folder>` builds the single
+  commit of `main`'s tree outside the clone and checks it (T-22), a secret scan included.
+  - Android builds are numbered by their run number plus a repository variable (A-50), so the phone keeps updating
+    from a repository whose runs start again at 1. With no variable, the numbers are as before.
+  - A commit is made and pushed only with a GitHub «noreply» author address and nothing personal or secret in its
+    message, and CI checks a pull request's title and body the same way (T-17).
+- **The owner's words leave the repository** (task 190): every decision that quoted him or was dated in his name now
+  says, in a neutral voice, its rule, date, ids and what caused it, in the docs, the comments, a few test titles and
+  (this release) older entries of this file. `make check` counts a new one at 0 (T-17), in the tree, the commit
+  messages and a pull request's text.
+- **A license, and what the public repository promises** (task 190): Boni is under the GNU AGPL, version 3 or later
+  (`LICENSE`, and `AGPL-3.0-or-later` in every `package.json`). The README says that issues and pull requests are not
+  accepted for now, what is not promised, and that most of the code is written by an AI assistant; `SECURITY.md` says
+  how to report a vulnerability. The clean copy's secret scan is betterleaks alone, in Docker with no network, its
+  findings known not to be secrets listed by rule and file in `scripts/secrets-known.txt` (T-22).
+- CI: Boni's browser e2e suite runs in four parts and the desktop suite in two, each part on its own machine, so a
+  pull request waits about as long as `check` (about 8 minutes) instead of 19 (task 200).
+- `make check` runs only the tests that bound a time (or need the machine to themselves) alone, one by one; every
+  other test of their files now runs in parallel. How a test is designed, and what checks it, is written in
+  `docs/agents/tests.md` (task 199, T-23).
+- The method's audit of this release (`docs/method.md`): 37 done, 3 partly (M-06, M-28, M-33), each in the queue; five
+  lines of this repository's way of working sent to the method.
+
+## 2026-12-04 (fifty-third) — server 0.8.129 · Boni desktop 0.4.94 · Boni Calendar desktop 0.8.26 · Boni Android
+
+Needs:
+- The server, 0.8.129, to deploy first. It also carries the fifty-second entry's fix (0.8.128, task 189), which was
+  never deployed alone: it goes out with this one. No store migration since 0.8.127 (`packages/store/src/migrations.ts`
+  changed only in comments), so the tables are as in 0.8.127. At its first start, the new drawings of «Leer correo»
+  and «Revisar instrucciones» are added to his automations as a version «De Boni» (task 187, below).
+- Boni desktop 0.4.94 (`release/boni_0.4.94_amd64.deb`), after the server; it replaces 0.4.93. The stop reasons in
+  words (task 189) need the server and the desktop together.
+- Boni Calendar desktop 0.8.26 (`release/boni-calendar-desktop_0.8.26_amd64.deb` and the AppImage): only its tests and
+  comments changed (task 193), so nothing he sees changes and it can wait.
+- Boni Android 0.2.485 from main, through Obtainium (`boni-android` run 485 on e9503828, green; it replaces 0.2.473). It
+  carries the same web as the desktop: nothing of `apps/boni-web` or `apps/boni-android` changed after it. Boni
+  Calendar Android: no new APK. The two new paths (`api/mail/authserv`, «Autenticación») already fit `Net.kt` and
+  `paths.cjs`.
+
+For him to look at, because it changes his data:
+- **His own automations that start with «Llega un correo» run by themselves** (task 187, AU-220, AU-253): from this
+  server, each new mail runs them after «Leer correo», also with «Leer correo» off. Past an automation's daily cap of
+  model calls, the mail skips it, and one notice says how many it skipped (the next day, naming the day when the check
+  comes later). Before, they could only be tried with «Probar con…». About 30 mails a day stay within the cap of 150
+  calls a day.
+- **«Autenticación» in Ajustes › Correo** (task 187, AU-250): once he picks his provider's server, mail from senders he
+  accepted three times or more is saved under «Sí» without asking (below).
+
+What it brings:
+- **The repo no longer holds the owner's data** (task 193, T-17): docs, comments, tests and the apps' strings say «the
+  owner» / «el dueño»; the invented person in tests is «Elena»; the desktop packages' author is `boni@example.com`.
+  Nothing he sees changes, with two things to know. Boni desktop's backup folder, when none is saved, is
+  `Copias/Boni` in his home folder, found at run time (a folder he chose is kept). Two stored codes are spelled
+  «owner» now (who turned «Aceptar solas» on, a run stopped by him); the old spelling is still read, so nothing is
+  migrated. Boni Calendar's desktop 0.8.26 carries the same text changes (its tests and comments only). The hashes of
+  his addresses and machines left the repo for a file outside git on the laptop; elsewhere (CI) the check says in one
+  line that they were not looked for.
+- **Procedures as skills** (task 188, T-06): a session of this project offers `/change-cycle`, `/conformance-review`,
+  `/release-prep` and `/brief-session`, each pointing to the document that holds its steps. Nothing in the apps changes.
+- **A run that stopped on its model's provider says why in words, and whose key** (task 189, with server 0.8.128's
+  codes): «Ejecuciones» and the editor's «Probar» say «La clave del proveedor no vale (caducada, retirada o mal
+  copiada): la tuya, en Ajustes › Modelos» (or «la del servidor»), and the same for no credit, a spend limit and too
+  many requests, for the «Lectora» of «Leer correo» as for an AI step; before, the «Lectora» said only «Este paso
+  falló». Any other code is said with the code. A page chat whose run stopped so says the reason after «no ha
+  terminado». The server and Boni desktop go together: an older desktop says that chat's
+  stop with its generic sentence and the code. Nothing new is asked of the server: the words come from codes it
+  already sends.
+- **«Modelos» sin usos (phase FM, task 154) is «en main»**: its conformance review found all of its code in place. Left
+  for other phases: «Pedir a Boni»'s proposals keep his models (AU-243, with F19) and a converted «Revisora» names
+  the reviewer's model (AU-245, with F16). Not checked here: the change on his own settings, and an evaluation with a
+  real model (it is his money). Nothing he sees changes.
+- **An «Agente» says what it costs and what it may propose** (phase F15, task 129): its sentence under «Conexiones»
+  says each write by its mode («…y proponer filas nuevas en Notas (como mucho 20), lo que decida la IA»); under «Se
+  ejecuta», the rows of its last test and the run's cap of model calls, in red when «Una vez por fila» would pass the
+  cap; «Lo que hizo» says the texts it cut, and a reader's step (Extraer datos, Clasificar, Resumir, Escribir texto)
+  says its calls, model and time in one line (AU-200, AU-55, AU-206, AU-57).
+- **«La IA» (phase F15, task 129), reviewed against its design**: four rules found done are marked so (AU-45, AU-125,
+  AU-171, AU-199); renaming a step now renames it inside an «Agente»'s own code and its code tools (AU-51, AU-58); a
+  run that waits for an answer and goes on reads a pause set meanwhile, now with its test (AU-203, AU-210). The phase
+  stays «en curso»: what each rule lacks is in its point, and the «Analista» criterion waits for its desktop test.
+- **Automatizaciones' editor** (tasks 186 and 149): Esc pressed the moment «Publicar», «Ejecutar» or «Ajustes» appears
+  closes only that window and no longer leaves the editor. A field whose key is not a name («nombre completo») dropped
+  in «Código» right after a dot is written `fila["nombre completo"]`. Needs the desktop app.
+- **How many turns still run on the old engine, by reason** (task 184, AU-256): `cli.ts diagnose` gains a line that
+  routes again each turn's saved plan of the last 90 days and counts how many would run on the new engine and how many
+  on the old one, by reason and by thing (codes only, no text, collection or field). The coordinator runs it on the
+  server and brings the counts: they decide question B of §5.18 and when nothing is left (AU-266).
+- **A turn reads rows as the assistant saw them, and Boni's actions run on the new engine** (task 184, AU-257;
+  AU-260, AU-263 and AU-264 in part):
+  - a turn's rows carry each field's own label, and the option's name instead of its id;
+  - an action of Boni's runs on the new engine, decided as before; one the owner must confirm waits on the same card,
+    and its «Sí» goes on with the turn;
+  - the screen's actions and reading a file still run on the old engine;
+  - a page's button with «Hace: Acción» runs on the new engine with the page's label;
+  - in `cli.ts diagnose`, the buttons are counted apart.
+
+  Nothing he sees changes.
+- **Boni's mail automations follow Boni's new drawings** (task 187, AU-221, AU-220).
+  - At a deploy that brings a new drawing of «Leer correo» or «Revisar instrucciones», it is added as a version «De
+    Boni». It keeps what he wrote in the steps' panels: rules, indications, examples, collections, days, models.
+  - It runs at once if the one that ran was Boni's, or had the same drawing. A «Sí» of his stays only while its step
+    does not change.
+  - If he changed the drawing, the new one waits in «Versiones», and the list's «De» says «Boni tiene una versión
+    nueva» until he publishes one.
+  - A new account gets «Traer correo», «Leer correo» and «Revisar instrucciones» already as automations.
+  - With «Traer correo» off, the mailbox is not looked at, and Ajustes › Correo says why. A look that finds no mail is
+    no run.
+  - In the automation editor, an automation that starts with «Llega un correo» has «Probar con…» beside «Probar»: a
+    list of the saved mails by subject, to try it with one of them.
+  - «Duplicar» of one of Boni's makes a copy that starts «Disparado por el usuario» when its trigger is one only
+    Boni's can have.
+  - His own automations that start with «Llega un correo» now run by themselves too (#599, next item). Not done: the
+    comparison with the flow of before and «Volver al flujo de antes», which go
+    with the old engine (AU-224, AU-152), and stopping its scheduler (`FlowScheduler`, AU-152).
+- **His «Llega un correo» automations run with each new mail** (task 187, #599, AU-220, AU-253): each new mail runs
+  them after «Leer correo», also with «Leer correo» off. Past an automation's daily cap the mail skips it, and one
+  notice says how many it skipped (the next day; it names the day when the check comes later). To try: an automation
+  of his that starts with «Llega un correo», and a mail that arrives. Server only.
+  - Not done (AU-253 «en parte»): the editor's panel shows «150 llamadas al día · 20 por remitente · 500 en cola» for
+    every automation; «500 en cola» is true only of «Leer correo».
+- **«Autenticación» in Ajustes › Correo** (task 187, AU-250; the owner chose option A).
+  - A select with «Ninguno» and the servers that checked his last 200 mails, each with how many («mx.ejemplo.net ·
+    187»). He picks his provider's once.
+  - From then on, a sender he accepted three times or more (with none of the last five turned down) whose mail passes at that server is saved alone under «Sí»
+    with «Solo conocidos»; a mail that only pretends to be that sender asks.
+  - Until he picks, everything asks as today. If the server he picked stops appearing in his mail, the setting says so
+    and Boni asks again.
+  - Only the topmost authentication header of a mail counts (#599): the one his provider's server added on arrival,
+    so a header written by the sender cannot pass for it.
+  - To try: he picks the server in Ajustes › Correo; this changes what is saved without asking.
+- **The automations' design** (task 187): what only served to keep the automations of before is written as «no se
+  hace»: the whole differential test (AU-224); «Volver al flujo de antes», «Convertir otra vez», «Formato anterior» and
+  the half-made draft (AU-225); and running on both engines with «Función» and «Aplicar cambios» (AU-150). Nothing
+  changes in the apps.
+- **A condition after a read keeps its label on the turn's new engine** (task 184, #600, AU-258 «en parte»): turns with
+  a condition after a read now run on the new engine and decide as before, with the condition's label kept in its
+  branch. Nothing changes for him; nothing to try by hand. Not done: a branch that stops does not yet end the turn.
+- **The method** (task 194, T-19): `docs/method.md` records the method the repo follows, with its first audit (29 done,
+  7 partly, 4 missing, the last four built here). `make check` refuses a branch that changes the way of working
+  (`AGENTS.md`, `.claude/`, the git hooks, the check's scripts, the workflows, the `Makefile`) without its line under
+  «Changes» there, and this release's PR until its audit is recorded. Nothing in the apps changes.
+- Tests: on the laptop, Boni's browser e2e suite runs four spec files at once and the desktop suite three (26 → 5.8
+  and 11.5 → 3.9 minutes); CI still runs them one at a time. Nothing to install.
+- **Changelog fragments** (task 198, T-20): a pull request leaves its line for the next release in a file of its own
+  under `changelog/` instead of `CHANGELOG.md`, and the release collects them into its entry
+  (`node scripts/changelog.mjs collect "<heading>"`). `make check` refuses a branch that writes `CHANGELOG.md` without
+  adding a release, a release that leaves fragments behind, and a malformed fragment. `main` is merged into a branch
+  only when GitHub says its pull request conflicts, or when a new repo-wide check lands. Nothing in the apps changes.
+- **This release's method audit** (`docs/method.md`): 37 done, 3 partly, 0 missing. Still partly: M-06 (three open
+  tasks say «Ahora» and seven disagree with their latest entry), M-28 (four tasks closed without a conformance table)
+  and M-33 (five design documents over 100k characters with no index).
+
+Known to be incomplete:
+- AU-253 «en parte»: the editor's panel says «500 en cola» for his «Llega un correo» automations, true only of «Leer
+  correo».
+- AU-258 «en parte»: a branch that stops does not yet end the turn.
+- Phases F15 and F16 stay «en curso».
+
+## 2026-12-03 (fifty-second) — server 0.8.128
+
+A fix of the server alone (task 189).
+
+Needs:
+- The server, 0.8.128. No store migration: the tables are as in 0.8.127, so going back to 0.8.127 is safe. Nothing of
+  his data changes.
+- Boni desktop stays 0.4.93, Boni Calendar desktop 0.8.25, Boni Android 0.2.473: nothing in the web apps, the desktop
+  apps or Android changed.
+
+What it brings:
+- **A model key the provider rejects is said, and whose it is.** «Leer correo» stopped at its «Lectora» on
+  `boni.model-http-401`: OpenRouter refused the key it was sent, and the code could not say which key that was. The
+  account's own key («Ajustes › Modelos › Claves», «Tu clave») wins over the server's (its environment, «Clave del
+  servidor»). Now a step that stops on a rejected key says `boni.model-bad-key-account` (his own: «Quitar tu clave»
+  lets the server's answer, or «Poner tu clave» with one OpenRouter takes) or `boni.model-bad-key-server` (the
+  server's: it is replaced at the deploy). The same for credit used up (`model-no-credit-…`) and a spend limit
+  (`model-spend-limit-…`). `automations_runs` with `id: leer-correo` names it after the next run, and the server's log
+  names the step and the code. The key itself is never written anywhere.
+- OpenRouter's and the other OpenAI-compatible providers' refusals now use the same fixed codes as Anthropic's
+  (`bad-key`, `no-credit`, `too-long`, `rate-limit`…) instead of `http-<status>`, so the chat and «Modelos» say them in
+  words.
+- **The mail of the failed runs is not read again by itself.** A run that failed took its mail out of the queue, so
+  this server reads only the mail that arrives after it starts, once the key is accepted. The mail of the days it did
+  not read comes back with «Ajustes › Correo › Volver a leer» (up to 30 days), when he chooses.
+
+## 2026-12-03 (fifty-first) — server 0.8.127 · Boni desktop 0.4.93 · Boni Android
+
+Needs:
+- **A backup of his store before the deploy.** The server makes none of its own before migrations 38 and 39 (below):
+  the copy that phase D1 seals is made after them.
+- **Free disk on the server**, at least twice the store: migration 39 copies `entities` and `ops` once, and D1's move
+  copies the database before moving its files out (it waits, and says so in its log, while the disk lacks it).
+- The server, 0.8.127, to deploy first. At its first start, in this order:
+  - **Migration 38** (task 180, D1) adds the files' columns and index: milliseconds.
+  - **Migration 39** (task 173, #558) **remakes the tables `entities` and `ops`** with the long values (a record's
+    text, a change's before and after) as their last columns. Every record keeps its rowid, every change its number,
+    and the audit chain is unchanged. It holds the start while it copies. On an invented store of 806 MB on the
+    laptop it took 1.3–1.9 s; on his server it was not measured.
+  - **D1's move** (task 180, #551, `docs/datos.md` §6.1): the store's files leave SQLite for the disk. First the server
+    copies the database, checks the copy and seals it (`user-<id>-before-d1-<day>.db.sealed`, kept 30 days). The
+    server does not answer while it copies: right after the start line, one line in its log names the store's size
+    and says so (task 166). Then it moves the files 16 MB at a time while it answers, checks each against its hash and
+    empties the blobs. The next start compacts the database. On the same 806 MB store: 8 s of copy, 35 s in all, a
+    peak of 941 MB of memory.
+  - This changes his data. Going back to 0.8.126 after the move was not checked, and 0.8.126 does not read files on
+    disk: going back is the backup.
+- Boni desktop 0.4.93 (`release/boni_0.4.93_amd64.deb`), after the server: «Mis datos» shows the files, the slow
+  server's notice, the page chat's figures and answers. It replaces 0.4.92.
+- Boni Calendar desktop stays 0.8.25: nothing of the calendar changed (`apps/calendar-web`, `apps/calendar-desktop` and
+  `packages/calendar` are as in the fiftieth).
+- Boni Android 0.2.473 from main, through Obtainium (`boni-android` run 473 on f430bf5, green; it replaces 0.2.451).
+  It carries the same web as the desktop: nothing of `apps/boni-web` changed after it. Boni Calendar Android: no new
+  APK. `Net.kt` and `paths.cjs` did not change: the new path of «Guardar como automatización» already fits them (their
+  tests now name it).
+
+For him to look at, because it changes his data:
+- **The store's files and tables at the first start** (above): that his files open («Archivos», a mail's
+  attachments) and that «Mis datos» adds up.
+- **His automations of the format of before that cannot be converted are off from this release** (task 187, AU-150;
+  decided 2026-12-03: they are off now): nothing runs them (their hour, «Ejecutar», a page's button, a page's chat, the
+  assistant), the list says «Apagada», and their editor and the conversion's band say «No se puede convertir: …»
+  with the reason. Their switch cannot be turned on. Nothing of his data changes: «off» is read from the conversion's
+  own row, so his switch stays as he left it, and when a later version converts, its automation starts off and he
+  turns it on. The same for those started by an arriving record («lo que la inicia aún no existe en las
+  automatizaciones»): after this release the old engine runs none of his. Nothing is deleted. Boni's own are not
+  affected, the mail ones («Traer correo», «Leer correo», «Revisar instrucciones») included.
+  - His that end up off (`boni conversion-check <account> --detalle`, read at the deploy): none. After the deploy he has 8
+    automations, 6 on and 2 off; both off are his own, neither is Boni's, and none keeps the format of before. The check
+    reports zeros because the conversion had already happened when the store opened.
+
+What it brings (#548–#578):
+- **Mail: «Leer correo» still does not read after this release.** Its «Lectora» fails on his account and not with
+  invented data, so the cause is in his account (task 189). This release makes the failure say its code: once the
+  server is deployed, `automations_runs` with `id: leer-correo` names it, and a second small deploy brings the fix.
+  Meanwhile, from #574:
+  - **No mail is dropped without a trace.** Off, a new mail is not read (AU-194) and the server says so once, in a
+    notice and in its log. A run that cannot start leaves the mail in the queue and says so once, until a run goes
+    through. A run that fails keeps its run with why, as before, and the log names the step and its code. Before,
+    both dropped the mail from the queue with nothing said.
+  - **The MCP says why a run failed**: `automations_runs` and `automations_test` give the code of Boni's piece
+    (`boni.no-model`, `boni.budget`, `boni.model-404`…) or of an AI step (`ai.*`) instead of `other`. Boni's own
+    automations converted from before (`by: preset`) are treated as Boni's: `automations_describe` names them without
+    their document (their rules quote his mail), and `automations_propose` refuses to change them.
+- **The store's files on disk** (task 180, D1): above. Backups seal only the files the copies lack; the files no record
+  cites go 30 days after (Undo within them keeps them); «Mis datos» shows «Ficheros» and what each part takes; the
+  server sizes its memory and SQLite's cache from the container's limit.
+- **Reads that held the server seconds are lean** (task 173, A-49): mail, the Bandeja's calendar, «Qué ve la IA», the
+  money book and Boni's map read values without the texts.
+- **A slow server is said** (task 175, I-44): after 5 s, «Servidor lento · 12 s» with «La app sigue disponible»; a
+  request cut at its limit says «Tiempo de espera agotado».
+- **The conversation's turns run on the new engine** (task 130, F16; tasks 183 and 179): reads, rows created, replies,
+  conditions, questions, readers, «por qué», writes that ask first, and lists walked item by item, each with the same
+  card as before. The assistant and the MCP propose a draft automation, tried dry first («Guardar como
+  automatización»). «Modificar/Eliminar» by id converts when the id comes from one collection.
+- **A page's chat** (task 130, AU-137, AU-222): figures written by code, never by the model; «Se ve como» (text, number,
+  list, table, chart); a run's «Preguntar» as a card in its chat, answered also by one of his rows or by a file.
+- **«Revisar instrucciones»** (task 130, AU-211) also suggests new «Indicaciones» for the «Lectora» and new
+  «Instrucciones» for each «Agente», measured by repeating the published step over his own cases.
+- Inside:
+  - A time bound in a test fails only in CI (task 182, T-11): on the laptop it is measured, said in one line and
+    counted at the end of the run. Tests measure the right clock once, in `@boni/pace`, and the quarantined bounds
+    are back.
+  - Git refuses a commit on `main` and a commit or push of a tree `make check` did not pass; Playwright runs only
+    through `make` (task 188, T-14, T-15, T-18). `make check` holds counts that only go down: tests that do not run,
+    rules no test names, personal data and secrets (task 193, T-16, T-17). CI spends only what a change needs, and
+    `main` reuses what its PR passed on the same tree (task 191, T-13); the desktop packages are built by the
+    release with `make package-boni` / `make package`, no longer by CI on every push.
+  - Benchmark of where to keep observations (task 178) and the proposal `docs/datos.md` (task 177): nothing of the apps.
+
+Known, and in the queue: phase F16 «Lo de antes» (task 130) is in main but not finished. Its conformance review
+(2026-12-03; the table is in its PR) found 8 of its 27 points done. What is left, each in its rule's «Revisión de la
+fase» in `docs/automatizaciones.md`:
+- **AU-152**: the old engine and its editor are still there, and with them the flows that keep the «Formato anterior»
+  (and `FlowScheduler`, «Aceptar solas», `logRead`). They go when the owner says the converted ones are right.
+- **Turns** (AU-143, task 184): the plans that still run on the old engine.
+- **Boni's own automations** (AU-221, AU-127):
+  - a new version of Boni does not yet reach «Leer correo» or «Revisar instrucciones», and nothing says «Boni tiene
+    una versión nueva»;
+  - the steps of «Traer correo», «Aviso del presupuesto» and «Revisar instrucciones» have no panel in the app;
+  - «Duplicar» does not say that the copy loses its pieces.
+- **«Solo conocidos»** (AU-250) is never true yet: it needs `trustedAuthserv`, which no screen sets, so with «Sí» every
+  mail is asked about.
+- **The conversion**:
+  - the whole differential test (AU-224);
+  - `zip`, the `case` that chooses a collection, and the `checkFlow` check (AU-223);
+  - a half-made draft, `flow_drafts` (AU-225);
+  - the replay on both engines (AU-150);
+  - one «Lo que cambia» sentence reads «No acepta sola…» where the design says «Ya no acepta sola…» (AU-224).
+- **The assistant's conversation** (AU-222, with AU-142): the card there. An «Agente» gets no example or rows from the
+  review (AU-211). A chart whose label field is a number is task 185.
+- **Tests** whose points are built but whose test does not run yet (`it.todo` or `test.fixme`): AU-137's «Chat»
+  block in the app, AU-220's published path, AU-228's imports.
+
+## 2026-11-30 (fiftieth) — server 0.8.126 · Boni desktop 0.4.92 · Boni Android
+
+Needs:
+- The server, 0.8.126, to deploy first. It brings store migration 37: **at its first start it remakes the table of
+  runs** (`runs`, with the plan as its last column and a small summary before it; each run keeps its rowid, its plan
+  and its mark). This changes his data. It reads and writes every run's plan once; on his server how long that takes
+  was not measured. Going back to 0.8.125 was not checked against this migration.
+- Boni desktop 0.4.92 (`release/boni_0.4.92_amd64.deb`), after the server: «Buscar» (Ctrl+K) asks the server's new
+  `GET /api/data/search`, and opening from Boni Calendar. It replaces 0.4.91.
+- Boni Calendar desktop stays 0.8.25: nothing of the calendar changed (`apps/calendar-web`, `apps/calendar-desktop` and
+  `packages/calendar` are as in the forty-ninth).
+- Boni Android 0.2.451 from main, through Obtainium (`boni-android` run 451 on 01faf7f, green, its GitHub release; it
+  replaces 0.2.449). It carries the same web as the desktop. Boni Calendar Android: no new APK. `Net.kt` and
+  `paths.cjs` did not change: the new path already fits them (their tests now name it).
+
+What it brings (#544–#546):
+- **«Buscar» (Ctrl+K) finds the records of every collection** (task 169), not only the pages: an event, a task, a mail,
+  a file, a page of any depth, by every word anywhere in the title, accents and case aside («ana ejemplo» finds
+  «Reunión TFG (Ana María Ejemplo Pérez)»). Those with the words in the title come first, then those with them only in
+  their text, each with its collection's name. The wait shows where they will appear; «Sin resultados» only once the
+  answer is in. Before, it only filtered the pages on the device by the whole query as one piece of their title.
+- **Opening a note from Boni Calendar goes straight to it** (task 169), with Boni open or closed: its place shows the
+  wait while it loads, never the page that was open or the last one kept.
+- **Opening Boni, its pages and «Mis datos» stop reading every run's plan** (task 168, A-47): «Ejecuciones» is made from
+  what changed, «Mis datos» counts by the index, and `diagnose` says what weighs most («lo que más ocupa»).
+- Inside: the search's speed test bounds the median and the total, not the slowest search (it failed once in CI).
+
+For the owner to look at, because it changes his data:
+- **The table of runs is remade at the server's first start** (migration 37, above): that «Ejecuciones» lists his runs
+  as before, with their steps and marks.
+
+Known, and in the queue:
+- **«Mis datos»**: the counts are fixed; the sizing of what each thing takes is not (task 172), so it may still be
+  slow. Tasks 173, 174 and 175 hold the other slow spots of his log.
+- Task 169's two changes were not tried on his real data, nor on Android.
+
+## 2026-11-19 (forty-ninth) — server 0.8.125
+
+A hotfix of the server alone.
+
+Needs:
+- The server, 0.8.125. No store migration: the tables are as in 0.8.124, so going back to 0.8.124 is safe (but it
+  brings the hang back). Nothing of his data changed.
+- Boni desktop stays 0.4.91, Boni Calendar desktop 0.8.25, Boni Android 0.2.449: nothing in the web apps, the desktop
+  apps or Android changed.
+
+What it brings (task 164):
+- **A mail with a spreadsheet attached could stop the server** (since the mail's attachments are read for the reader,
+  2026-11-02, with the sheet reader of 2026-10-23): the way the .xlsx reader found each row and cell took the square of
+  the sheet's size on some sheets, so the server spent its whole time on one attachment and answered nothing; the
+  mail was never kept, so every start brought it again. Now each sheet is read in one pass, in time proportional to
+  its size, and within limits: an attached sheet unpacks to 8 MB at most, its first 2,000 rows and up to 1,000,000
+  cells are read, and nothing over 20 MB is opened. Past a limit the sheet's text is left out, as a damaged sheet's
+  is, and the mail is kept with the sheet as a file. The bank import keeps its own wider limits (32 MB unpacked,
+  2,000,000 cells), and an archive that unpacks past them stops before it is held whole.
+- The same kind of slowness in the PDF reader (a long run of digits) and in the old .xls reader (forged counts or
+  looping chains in its container) is gone too.
+- A row or cell written closed on itself (`<c r="A1" s="1"/>`, as spreadsheet programs write a formatted empty cell)
+  is now an empty cell; before, it took the next cell's value. His statements read as before (their tests pass
+  unchanged).
+
+## 2026-11-19 (forty-eighth) — server 0.8.124 · Boni desktop 0.4.91 · Boni Android
+
+Needs:
+- The server, 0.8.124, to deploy first. It brings store migrations 26 to 36: the tables of «Automatizaciones» (versions,
+  runs step by step, the scheduled hours, the waits for his answer, the decisions of a few days, the search index found
+  by rowid) and, in 35 and 36, the conversion of his flows. **On its first start it converts his saved flows into
+  automations** (below): this changes his data. Going back to 0.8.123 was not checked against these migrations.
+- Boni desktop 0.4.91 (`release/boni_0.4.91_amd64.deb`), after the server: «Automatizaciones», «Modelos» and the
+  conversion's screens. It replaces 0.4.90.
+- Boni Calendar desktop stays 0.8.25: nothing of the calendar changed (`apps/calendar-web` and `apps/calendar-desktop`
+  are as in the forty-seventh; `packages/calendar` only gained its timed tests' script).
+- Boni Android 0.2.449 from main, through Obtainium (`boni-android` run 449 on abe8104, green, its GitHub release; it
+  replaces 0.2.344). It carries the same web as the desktop. Boni Calendar Android: no new APK. `Net.kt` and
+  `paths.cjs` did not change.
+
+What it brings (#457–#541):
+- **«Automatizaciones»** (tasks 126 to 129; F14b to F15): the list and the editor (the canvas, a step's «Parámetros |
+  Ajustes», citing a field with «{ }»), «Probar» on the draft and on a step, the «Código» step with its connections,
+  «Versiones» and «Publicar» (only a published version runs for real), «Ejecuciones» step by step with «Deshacer»,
+  «Programada» at its hours, the «Agente» step and the reader steps («Extraer datos», «Clasificar», «Resumir»,
+  «Escribir texto»), and «Preguntar»/«Avisar» as one step whose question waits in the Bandeja.
+- **His flows become automations** (task 130; F16): converted when the server starts, the old engine asleep and
+  nothing of the flows removed. A converted one says «Convertida»; «⋯ → Volver al flujo de antes» puts it back on the
+  old engine (decision 21), and «Convertir otra vez» brings it back with its switch as he left it. Boni's own
+  («Aviso del presupuesto», «Leer correo») run as Boni's automations, with «Volver al de Boni».
+- **Mail on the new engine** (task 130): «Leer correo» step by step in the editor, one card per row, Ajustes → Correo.
+- **«Modelos»** (task 154): one list of the loaded models with tags, «De la cuenta», one evaluation per model, the
+  step's «Modelo» and the chat's chip.
+- **A page's chat is its automation** when its «Agente» does not read figures (part 1 of the switch).
+- Inside: tests bounded by time read the machine's load and run alone after the rest (tasks 134, 143, 155); the test
+  queue listens for Ctrl+C (task 152); a «Colección» step's change of many rows in one transaction (task 137).
+
+For the owner to look at, because they change his data or where it goes:
+- **His converted flows**: that each one does what his flow did. If one does not, «⋯ → Volver al flujo de antes».
+- **More cards in the Bandeja**: every converted step that writes is born «Preguntar», until he sets a «Sí» by hand.
+  «Aceptar solas» is gone (decision 30): the step's cell does it, with «Solo conocidos».
+- **«Solo conocidos» asks for everyone** for now: nobody is «conocido» until his mail provider's trusted
+  authentication id is set in Ajustes → Correo, which is his to decide.
+- **«Evaluar» in «Modelos»** with the real models, after the deploy: his to run.
+
+Still on the old engine, or not in this release:
+- The chat of a page whose «Agente» reads figures («Leer sus cifras», his default one): part 2 of the switch.
+- A flow that modifies or deletes a row by its id.
+- The assistant's and the MCP's tools for automations (AU-140, AU-144): the assistant proposes flows as before.
+
+Known, and in the queue:
+- **A double run is possible** (task 162): pressing «Volver al flujo de antes» or «Convertir otra vez» while that
+  automation runs does not stop the run in flight, so the other engine can start one of the same flow for as long as
+  that run lasts. Not covered by a test.
+- **A time bound in quarantine** (task 163): the CPU time of a page of «Ejecuciones» over a year of runs
+  (`scheduler.test.ts`); the rest of that test runs.
+- **Another in quarantine** (task 161): the store's cost of a record saved alone among 12,000 against among 3,000
+  (`store.test.ts`); its absolute bound and the batch's still run.
+
+## 2026-11-15 (forty-seventh) — server 0.8.123 · Boni desktop 0.4.90 · Boni Android
+
+Needs:
+- The server, 0.8.123, to deploy first. It brings store migration 25: five new tables for «Automatizaciones»
+  (`automations`, `automation_drafts`, `automation_layout`, `automation_tests`, `automation_test_rows`), made empty;
+  nothing of his data changes. Going back to 0.8.122 is safe: it ignores the new tables.
+- Boni desktop 0.4.90 (`release/boni_0.4.90_amd64.deb`), after the server: the run's and the models' new texts (below).
+  It replaces 0.4.89.
+- Boni Calendar desktop stays 0.8.25: nothing of the calendar changed (`apps/calendar-web`, `apps/calendar-desktop` and
+  `packages/calendar` are as in the forty-sixth).
+- Boni Android 0.2.344 from main, through Obtainium (`boni-android` run 344 on 0fdb438, green, its GitHub release; it
+  replaces 0.2.338). It carries the same web as the desktop. Boni Calendar Android: no new APK. `Net.kt` and
+  `paths.cjs` did not change: no route the apps use is new.
+
+What it brings (#439–#455):
+- **A reader whose answer is refused is asked once more** (task 124; AU-59): with its input shortened. Refused twice,
+  the run says which reader and why («no respondía a cada elemento», «traía enlaces o HTML»…), and a step shows «Se
+  volvió a preguntar».
+- **A provider's rejection says why** (tasks 124 and 131): from fixed codes, never the provider's own text: «la cuenta
+  del proveedor no tiene saldo», «se llegó al límite de gasto…» (a 429 among them), «la clave del proveedor no es
+  válida», «el modelo no existe o no está disponible», «tardó demasiado»…
+- **The planner on an OpenAI-compatible API** (task 132): it is asked for JSON, and asked once more when its plan is
+  not JSON. In Ajustes › Modelos, «Evaluar» runs the planner's cases with an empty inbox, and a failed case says in
+  words who failed («Proveedor» or the model) and what («no devolvió un plan», «respuesta equivocada»…).
+- **«Automatizaciones»** (tasks 122, 125 and 126; F14a and F14b): the design, the engine and the server's service
+  below the routes. Nothing of it can be seen yet: no route, no screen.
+- Inside: a calendar's poll never finds its store closed (task 123), and every `onClose` callback runs even when one
+  throws.
+
+For the owner to look at, because they change his data or where it goes:
+- **«Evaluar» again with his OpenRouter models** (tasks 131 and 132): what it says when a case fails is new.
+- **His morning flow**: the first real run of the reader's second ask.
+
+Still missing:
+- «Automatizaciones» has no screen nor route yet (F14b's canvas is being built).
+
+## 2026-11-14 (forty-sixth) — server 0.8.122 · Boni Android
+
+Needs:
+- The server, 0.8.122. No store migration: the tables are as in 0.8.121 (a proposal could already be «stale»), so going
+  back to 0.8.121 is safe. With 0.8.121 again, a turn brought back by undoing the correction that took it (below) keeps
+  its data, but its own «Deshacer» may no longer be offered.
+- Boni desktop stays 0.4.89 (`release/boni_0.4.89_amd64.deb`, from the forty-fifth; not yet installed): nothing in
+  `apps/boni-web` or `apps/boni-desktop` changed.
+- Boni Calendar desktop stays 0.8.25: nothing of the calendar changed.
+- Boni Android 0.2.338 from main, through Obtainium (`boni-android` run 338 on 60f3945, green, its GitHub release; it
+  replaces 0.2.333, not yet installed). Boni Calendar Android: no new APK. `Net.kt` and `paths.cjs` did not change.
+
+What it brings (#435–#437):
+- **«Antes te he dicho X, pero es Y» is all or nothing, after his yes too** (task 120; A-31): if the plan that took back
+  the earlier turn stops at any later step (a tool's error, a limit, his «no» to another card, a question he answers in
+  his own words), the earlier turn comes back as it was: its data, its proposals in the Bandeja, its «Deshacer», and no
+  «Corregido». «Deshacer» on a turn whose correction went through also brings the corrected turn back.
+- **A plan names nothing of an earlier turn but its turn** (task 27; A-31): the real-model run of the conversation
+  (Opus 5.5, invented data) got 9 of 10; the one that failed took back the dentist's turn, then stopped on a value
+  copied from the history. Such a plan is now refused and mended before anything runs.
+- **On Android, what was kept is sent with the app closed, every time** (task 121; D-70): a run that sent nothing asks
+  for the next one itself (30 s, doubling to 10 min), the job the app asks for on leaving runs at once, and a
+  15-minute backstop runs while anything is kept. On a Pixel, 30 of 30 kills of the app sent what was kept, in at most
+  145 s. Below Android 12, «Enviando lo guardado…» shows while it sends.
+
+For the owner to look at, because they change his data or where it goes:
+- **Correcting a turn** (task 120): «antes te he dicho…» that stops half-way leaves the earlier turn untouched. Not
+  covered: the pencil (if its new words fail, the old turn stays undone and «Corregido»), and a question the old turn
+  was waiting on does not wait again.
+
+## 2026-11-14 (forty-fifth) — server 0.8.121 · Boni desktop 0.4.89 · Boni Android
+
+Needs:
+- The server, 0.8.121, to deploy first. It brings store migrations 23 and 24: the storage figures and the thirty
+  days' activity, kept as they grow. Both only add tables and indexes; 24 fills its table once from the kept
+  quarters. Also in it: the route `GET /api/data/titled` (a mention opens what it names), a new page made with the id
+  the app gave it (`POST /api/pages`, D-70), the MCP's `read` by parts, and the card answers of task 27. With an
+  older server the new apps still work, but a mention does not open and a «create» whose answer was lost can still
+  make a page twice.
+- Boni desktop 0.4.89 (`release/boni_0.4.89_amd64.deb`), after the server: the editor on ProseMirror, inline format,
+  images, mentions, the card answers, «Adjuntar», what was left unsent kept and sent, and a quit that always ends.
+- Boni Calendar desktop stays 0.8.25: nothing it ships changed (`apps/calendar-web`, `apps/calendar-desktop` and
+  `packages/calendar` are as in the forty-fourth; only its peek's e2e moved).
+- Boni Android 0.2.333 from main, through Obtainium (`boni-android` run on 681e31c, green, its GitHub release). It
+  carries the same web as the desktop, plus «Adjuntar» from the phone, Boni in Android's bubble and the
+  «Conversación» widget, and what was typed and left unsent sent with the app closed. Boni Calendar Android: no new
+  APK. `Net.kt` and `paths.cjs` did not change: the new `api/data/titled` is under `api/data/`, already allowed.
+
+What it brings (#413–#433):
+- **The note editor is new** (task 2g; D-66): text is selected from one block to another, as in Google Docs, and the
+  same Markdown is saved, byte for byte; opening a note and closing it writes nothing. Dragging selects text (whole
+  blocks with Esc or Shift+arrows); Delete at a block's end joins the next; «/» shows only in the block being typed.
+- **Format inside the text** (task 2f; D-67): bold, italic, strikethrough, code, links and `[[menciones]]`, painted
+  over the Markdown it stays. Ctrl+B, Ctrl+I, Ctrl+Shift+X, Ctrl+K, and a menu over a selection (under it on the
+  phone). Ctrl+click opens a link. Pasting is still plain text. A key pressed during a click's lift is no longer lost
+  (task 117).
+- **Images in the editor** (task 2h; D-69): a corner resizes one, a click shows it large (arrows, Esc), several go in a
+  row (up to eight) and each is cropped in a dialog. The block's menu: «Ver en grande», «Recortar», «Quitar el
+  recorte», «Tamaño original», «Separar las imágenes». Everything goes in the image's link; the file is never touched.
+- **A mention opens what it names** (task 110; D-71): Ctrl+click on `[[Título]]` (a tap on the phone, or the menu's
+  «Abrir») opens the record or the page with that whole title, in any collection. None: «No existe»; several: the list,
+  with each one's collection and last change.
+- **Every kind of card question has its answer** (task 27, second part; I-38, A-31): several boxes («Responder (n)»,
+  «Ninguna»), a property's options («Más…», «Nueva…»), a number written his way («1.250,5»), a day, a file, yes or
+  no; «Cambios que haría: N» before saving. An old card is checked again («Ha cambiado»). «Antes te he dicho X, pero es
+  Y» offers «Deshacer lo que hizo» and takes back the earlier turn, which stays «Corregido».
+- **Boni's circle on the phone** (task 115; I-39): Boni opens in Android's own bubble, from Boni's icon, on the
+  conversation, with no permission asked and no notification kept; and a one-cell «Conversación» widget on the home
+  screen opens it over whatever is open. Fixed with it: coming back to the app no longer put a page's «Atrás» and «…»
+  over the conversation.
+- **«Adjuntar» on the phone** (task 114; A-24, I-36): the phone's picker; a photo or a PDF goes up and with the message
+  as a dropped file does («N %», «Subiendo», «Demasiado grande»). «Adjuntar» is also in the desktop's and the
+  browser's bar.
+- **What is typed is not lost** (tasks 106 and 109; D-68, D-70): another request to the same note no longer drops what
+  was waiting; a server that keeps refusing is said once («El servidor no guarda «Reunión»: queda en este equipo») and
+  tried hourly; a new page closed before the server made it is kept and made once; on Android what was left unsent is
+  sent with the app closed.
+- **Boni desktop always ends when it quits** (task 119; D-65): a window asked for while quitting (the peek made 4 s
+  after a start) kept it running, hidden, through every later quit.
+- **«Todas las páginas» no longer holds the server** (tasks 107 and 108; A-28, A-29): its storage figures and its
+  thirty days' activity are counted from sums kept as they grow (on his NAS the storage alone held it 40 s).
+- **A long note is read in parts from the MCP** (task 112; A-30): over 30,000 characters `read` gives its outline, its
+  start and how to go on; `section` gives one section and `offset`/`length` a range. Shorter notes read as before.
+- Inside: the shared test queue serves runs in the order they came (task 111, T-09); every timed unit test measures the
+  thread's CPU, so a loaded machine no longer fails it (tasks 113 and 116); the desktop suites start their server on a
+  free port and read all it prints (tasks 117 and 118); the conversation's check with a real model, run by hand under
+  a hard cap on its spend (task 27, `--max-cost`).
+
+For the owner to look at, because they change his data or where it goes, or their shape is new:
+- **His notes in the new editor** (2g, 2f, 2h): his notes of 2026-11-14 (the day's backup, 3,875 with text) went
+  through the engine at the release's code and none would change. What looks different without changing a byte: a
+  line with two or more `boni:` images one after the other, drawn as text until now, is drawn as a row.
+- **The first «Todas las páginas» after the deploy** counts the whole history once (task 107): that answer takes tens
+  of seconds; the server stays free meanwhile. «Correos leídos» may go up, on purpose (task 108: it counted only a
+  reader's last 1,000 actions and fell short).
+- **A mention needs its accents** (task 110): `[[Reunion]]` does not open «Reunión»; with several of the same title he
+  chooses.
+- **Over the MCP**, `edit` with `body` is refused on a note over 30,000 characters (task 112): `old_text` or `append`.
+- **Taking back a turn** (task 27): «Deshacer lo que hizo» removes what the earlier turn did, after his confirmation.
+  No real model has answered «antes te he dicho…» or the new controls yet: that run is his, by hand, with his key.
+- **The «Conversación» widget** (task 115): he places it on his home screen; the bubble was tried on his phone.
+
+Still missing, from each PR's review:
+- Tasks 2g, 2f, 2h: the phone's keyboard (composition) in the WebView of a real phone; a backtick with a dead key on
+  a Spanish keyboard; no keys to resize an image or put it in a row; reordering inside a row and moving between rows
+  only have unit tests; a body changed on another device while the note is open (`rowDocOf`) is untested.
+- Task 109 (Android): what was left unsent is not always sent with the app closed: in 33 kills on a phone, once no job
+  after the kill (sent at the next opening) and once a job the system did not run within 3 minutes; nothing was lost.
+- Task 115: no test for a record's text sent first, or a panel with typed text asking, when the widget or the bubble
+  opens the chat; `MainActivity`'s bubble paths are checked by hand only; Boni's own always-on-top circle (B) is not
+  built.
+- Task 114: not tried on the owner's phone with large photos or from Drive; a failed file is chosen again (its chip does
+  not retry); «Compartir» from another app into Boni is not asked yet.
+- Task 110: a mention naming a mail opens without a test; archived collections, the trash and system types are not
+  searched (decided).
+- Task 27: the new controls are not in background work yet (the Bandeja asks choice or text only); rules 2c, 4 and 5
+  go with C6; the real-model run.
+- Tasks 107 and 108: not timed on the NAS; deleted, moved and schema operations equal the old sums by reading the code
+  only.
+- Task 112: the token count is estimated; `search` does not give the part where it found the text; Boni's own
+  assistant (`entities.get`) still gets the whole text.
+- Rolling back to 0.8.120 is safe (it ignores the new tables), but if 0.8.121 comes back after it, the thirty days'
+  activity misses the days 0.8.120 ran (the activity's cursor is shared, and 0.8.120 does not fill `activity_d`).
+
+## 2026-11-13 (forty-fourth) — server 0.8.120 · Boni desktop 0.4.88 · Boni Android
+
+Needs:
+- The server, 0.8.120, to deploy first. The block on «Ver en el mapa», the page chat's count and its rows, the routes
+  that run their action, a page's period and its tables filtered by the server, the roles of a collection, and the
+  backups past 4 GB are in it. No store migration.
+- Boni desktop 0.4.88 (`release/boni_0.4.88_amd64.deb`), after the server: what is typed and closed at once is kept,
+  offline too (the desktop's own process keeps it).
+- Boni Calendar desktop stays 0.8.25: nothing it ships changed (`apps/calendar-web`, `apps/calendar-desktop` and
+  `packages/calendar` are as in the forty-third).
+- Boni Android from main, through Obtainium (`boni-android` run on 84bb438, green): it carries the same web as the
+  desktop. Boni Calendar Android: no new APK. `Net.kt` and `paths.cjs` did not change: the only new route,
+  `PUT /api/data/types/:type/roles`, is under `api/data/`, already allowed.
+
+What it brings (#404–#411):
+- **«Ver en el mapa» on a block** (task 87, fourth part; D-62, P27): the map puts a page's block in the centre, with
+  the values that filter it, its collection and who writes there. «Abrir» on a block opens its page.
+- **A page's chat says how many** («en 14 movimientos», from the code) and «Ver las filas» opens those rows with the
+  values it read them with. It may add a block to its page, always with a card first; Undo takes it back with its run.
+- **A page's values, what was missing** (task 102; D-63): a «Periodo» control («Desde» and «Hasta», both days
+  included); a table's rule over a relation («es» or «no es» a record, fixed or from a control); a page's tables are
+  filtered by the server (a year of 4,003 movements: about 56 ms); a link's fixed value is written in its panel.
+- **A collection's roles as tags** (task 4; D-64): on a collection's page, beside «IA», «Calendario», «Tareas» and
+  «Dinero», filled when it has them and faint when it could. Each opens its roles, a field each, chosen in place;
+  «Quitar» takes it away with «Deshacer». What it would hide in Boni Calendar is said before. Also `set_roles` in the
+  MCP.
+- **What is typed and closed at once is not lost** (task 100; D-65): a note's title and a property were lost when the
+  window closed with the cursor in them; offline, everything typed was lost on closing. Now what has no answer yet is
+  kept on the device and sent when the app opens and every minute; offline it stays on the screen with one notice.
+  Quitting waits 1 s at most.
+- **Backups past 4 GB** (task 101; A-27): files up to 1 GB and more than 4 GB in total are exported and imported
+  whole, a part at a time; a file that does not come back is named with the records that point at it.
+- Routes that run their action themselves (task 95, second part; A-26): Boni Calendar's add, split, colour and remove,
+  and a collection's tree. «Buscar», «Añadir paso» and a turn's steps take their icons from the actions; the card of
+  removing a calendar names it, and a Bandeja card says its day and time.
+- Inside: the desktop e2e on a virtual screen here too, and one queue for the e2e and unit tests of every worktree
+  (task 99, T-08); the backup's memory test reads after two collections (task 105).
+
+For the owner to look at, because they change his data or where it goes, or their shape is new:
+- **Make a new backup after this release** (task 101): backups made since files over 50 MB could be dropped (#394) did
+  not give those files back on import. The new one does.
+- **What is typed offline is sent later** (task 100, D-65): the last written wins; another device's version stays in
+  the note's history. Not tried on the phone (Boni Android keeps the list asynchronously).
+- **A collection's roles** (task 4, D-64): «Quitar» on «Calendario» or «Tareas» takes the collection out of Boni
+  Calendar. His account already goes by roles, so for him only the new tags change. Not tried against his server.
+- **The page chat adding a block** (task 87): no real model has answered in it yet (scripted planner only).
+
+Still missing, from each PR's review:
+- Task 87, fourth part: a real model answering in the chat; the AI or the MCP writing «Botón» or «Chat» blocks; more
+  actions for a button; the map test with a button's run; an e2e of the added block's Undo.
+- Task 95, second part: the multi-action routes (pages, the Bandeja, rows by kind, `press`, Boni Calendar's `apply`,
+  v1), `data.ts`'s schema routes, mail, extensions, flows, row-ui and reminders still run their own code after the
+  policy; so do the MCP's `create`, `edit`, `append`, `set_properties`, `trash`, `set_description`,
+  `create_collection`, `upload_file`, `finanzas_*` and the flows' tools. The Bandeja card's date and the icons as
+  drawn have no test.
+- Task 102: a «Página» button's fixed value from its panel; a table cut by the server at 2,000 rows does not say so.
+- Task 101: an entry of 4 GB or more is refused; a type's `.ndjson` is read whole (256 MB at most); after a failed
+  import the files already brought back stay.
+- Task 4: the toast's «Deshacer» leaves `calendar/byRoles` (the MCP's `undo` takes it all back); the money charts and
+  the reconciliation still name Movimiento (step 3c, for a second money collection).
+- Task 100: not tried on Boni Android; a new page closed before the server creates it is not kept (as before); in a
+  browser a write in flight at closing is sent again at the next start.
+- Task 99: sessions on branches cut before #406 do not take the queue.
+
+## 2026-11-12 (forty-third) — server 0.8.119 · Boni desktop 0.4.87 · Boni Calendar desktop 0.8.25 · Boni Android · Boni Calendar Android
+
+Needs:
+- The server, 0.8.119, to deploy first. The policy in front of every route and MCP tool, and a page's chat, are in it.
+  No store migration.
+- Boni desktop 0.4.87 (`release/boni_0.4.87_amd64.deb`), after the server: a page's chat (its block and panel) and the
+  caret after a draft read back.
+- Boni Calendar desktop 0.8.25 (`release/boni-calendar-desktop_0.8.25_amd64.deb`): the queue of unsent changes kept on
+  the device at once.
+- Boni Android and Boni Calendar Android from main, through Obtainium: each APK carries its web app, so they bring the
+  same as the desktops. `Net.kt` and `paths.cjs` did not change: the new `api/agent/chats` paths were already allowed.
+
+What it brings (#399–#402):
+- **The policy in front of everything that changes** (task 95, first part; A-26, P24, P25): every route that changes
+  something and every MCP tool reach their registered action through the policy first. The owner's own hand on a route is
+  allowed, as before. Each action says how it is undone and its icon. The owner sees nothing new.
+- **A page's chat** (task 87, third part; D-61): «/Chat» puts a «Chat de la página» block on a page, a flow with a
+  «Chat» trigger (a welcome, up to six buttons) and an «Agente» step (instructions and its actions). What is written
+  there opens a conversation in the chat's mode in Boni's window; it may read the collections the page shows and set
+  the page's values, and every figure it says is the code's, never the model's.
+- Fixed: a draft read back after a restart put the caret before it, so what was typed went in front (task 97, I-35).
+- Fixed: an event titled and closed at once in Boni Calendar could lose its title; the queue of unsent changes is now
+  kept on the device at once (task 98).
+
+For the owner to look at, because they change his data or where it goes, or their shape is new:
+- **Assistants over the MCP are their own origin** (task 95, P24): an assistant may do what a model may in the owner's turn,
+  but what would need a confirmation card is refused, because the MCP has no card. Sending a note to the trash is
+  still allowed (`undo` brings it back); a flow is only proposed. Tested against a local server only before this
+  release.
+- **A page's chat** (task 87): its shape is new, and no real model has answered in it yet (the tests use a scripted
+  planner). It sets the page's values with the model's label, undone with its run.
+
+Still missing, from each PR's review:
+- Task 95, first part: routes and the hand-written MCP tools still run their own code after the policy, which judges
+  them without their real arguments; `runUndo.ts` and the way → route table are not in the actions yet; «Buscar»
+  keeps its own icons; the `calendars.remove` card shows the calendar's id; the Inbox card does not say the date; no
+  icons in «Añadir paso» or in a turn's steps.
+- Task 87, third part: adding a block from the chat (with confirmation); a click on the chat's figure listing its rows
+  (D-08); the row count in the reply; «Ver en el mapa»; the AI and the MCP cannot add a chat block; a number written
+  in words is not caught; a real model answering is UNVERIFIED.
+- Task 97: nothing protects `make e2e-boni-desktop` on the laptop from a real key pressed on its screen (no virtual
+  screen locally); where that day's key came from is inferred, not shown.
+- Task 98: account preferences and external calendars are plain requests with no queue, so a change closed at once
+  may not arrive (as before); Boni's own last-moment writes (`pagehide`) were not examined.
+
+## 2026-11-12 (forty-second) — server 0.8.118 · Boni desktop 0.4.86 · Boni Android
+
+Needs:
+- The server, 0.8.118, to deploy. Everything here is in it: a page's values and buttons, files dropped on Boni's
+  window, corrections and pinned conversations, and the MCP's `edit` fix. No store migration.
+- Boni desktop 0.4.86 (`release/boni_0.4.86_amd64.deb`), to install after the server: the drop of files reads the
+  file from disk in the desktop's own process.
+- Boni Calendar desktop stays 0.8.24: nothing it ships changed (the only change in `packages/calendar` is a function
+  the calendar does not call).
+- Boni Android: no new APK. Only a test of `Net.kt`'s paths changed; the upload path was already allowed.
+
+What it brings (#393–#397):
+- **A page's values** (task 87, first part; D-59): «Control» blocks hold an option or a record, a month, a number or a
+  text, saved with the page and the same on every device. Numbers, bars and charts filter by them, computed by the
+  server; a table's rule can take its value from one. A link «Con valores» carries them to the page it opens. «Cambiar
+  valor» is in the one list (the conversation and the MCP).
+- **A page's buttons** (task 87, second part; D-60): «Hace»: Formulario (as before), Acción (Crear, Cambiar or
+  Borrar in a collection, with confirmation and Undo), Flujo (a manual flow, its form filled from the page) or Página
+  (opens a page carrying the values). The server reads the button from the saved page, never from the app. Old buttons
+  and «Apuntar gasto» are unchanged.
+- **Files dropped on Boni's window** (task 85, seventh part; A-24, I-36, P23; the owner's option C): a file goes up at the
+  drop, as a chip with its percent, and stays in Archivos (`conversación/<año-mes>`) whether the message is sent or
+  not; up to 1 GB. In the owner's own turn Boni reads its text (PDF, csv, xlsx, txt, about 50 KB) or sends its images to
+  a model that sees. Mail attachments now read PDFs too.
+- **Conversation** (task 27; C1, C3, I-37): a choice card has «Otra cosa…», and «Nueva…» when its options are rows of
+  one collection; a sent message is corrected with the pencil (its turn is undone whole first, or nothing is done and
+  it says «No se puede deshacer»); conversations can be pinned («Fijadas»).
+- Fixed: the MCP's `edit` wrote a dollar sign followed by a backtick, an ampersand, a quote, a digit or another dollar
+  as a replacement pattern and corrupted the note (task 96, A-25). Every replacement in the repo is now a literal or
+  a function, checked by a lint rule.
+
+For the owner to look at, because they change his data or where it goes:
+- **Dropped files go to external models** (task 85): his choice. Only a file on his screen, only in his own turn, only
+  from a collection open whole to the AI, never in a flow, the background or the MCP. A real model reading a file and
+  Electron's real drag and drop were not tried by the PR.
+- **Correcting a sent message undoes its turn** (task 27), in his store, with what it changed outside the log
+  (settings, flows) too. A typed «antes te he dicho X, pero es Y» does not undo anything yet.
+- **An «Acción» button writes to a collection** (task 87): create, change or delete, with Undo, from the values of the
+  page.
+
+Still missing, from each PR's review:
+- Task 87, first part: no «periodo» kind (a month only); a table is filtered in the app, not by the server, and not
+  by a control over a relation; a link's fixed value is set only by the AI or the MCP; the page's chat and «Ver en el
+  mapa».
+- Task 87, second part: an «Acción» button names only create, change and delete, not the rest of the list; the map
+  drawing a button's run is not tested; the AI cannot add buttons; Android not tried.
+- Task 85: a follow-up about the same file needs its chip again; a desktop drag with no path on disk says «Falló»; a
+  file over 50 MB does not come back when a copy is imported; a copy over 4 GB cannot be exported; dropping on the
+  phone; the slow-upload timeout has no test.
+- Task 27: questions that choose several, a number or date, a file or yes/no; «Nueva…» between a property's options;
+  conversation cards checked again; the planner prompt for a corrected turn not tried with a real model.
+- Task 96: the lint rule does not catch `replace.call`, `Reflect.apply` or `x["replace"]` (none in the repo).
+
+## 2026-11-12 (forty-first) — server 0.8.117 · Boni desktop 0.4.85 · Boni Calendar desktop 0.8.24 · Boni Android
+
+Needs:
+- The server, 0.8.117, to deploy. Almost everything here is in it: the one list of actions, the Bandeja's cards
+  checked again, flow drafts (a new table in each store, migration 21), the column menu's collection entries, advanced
+  filters and the screen actions.
+- Boni desktop 0.4.85 (`release/boni_0.4.85_amd64.deb`), to install after the server.
+- Boni Calendar desktop 0.8.24 (`release/boni-calendar-desktop_0.8.24_amd64.deb`): only `data-boni-action` marks on
+  its controls (task 86); nothing changes on its screen, so installing it can wait.
+- Boni Android from main, through Obtainium: nothing of its own changed. A view's advanced filter applies on the phone
+  in pages and tables (the WebView), not in the collection list.
+
+What it brings (#377–#391):
+- **«Revisar la guía» learns by its own settings** (task 83, D-54): «Decisiones nuevas» (how many make it look, 20 by
+  default, 10–500) in its trigger, and «Correos» (how many decided mails it re-reads per guide, 20, at most 20) in
+  «Medir releyendo». «Aprender» in Ajustes is still the general pause. Task 83 has nothing left but «Conversación» as a
+  flow, which is F11.
+- **One list of actions** (task 86, F10, three parts, D-41): pages and views, the Bandeja, «Datos», «Flujos»,
+  calendars, a collection's tabs and tree, mail and extensions are actions of one list that the app, «Añadir paso»,
+  the conversation and the MCP share. «Hazme una página Gastos con el gasto por categoría» makes it, with «Deshacer»;
+  accepting or rejecting in the Bandeja, switching a flow or an extension on and how mail is read stay his touch. No
+  route is left outside the list: the parity test alone guards it.
+- **A flow's changes are kept as its draft** (task 80, D-55): in the editor, what is changed is kept on its own, on
+  the server, and reaches another device; the draft never runs, «Guardar» makes it the version that runs, and
+  «Descartar» goes back to it. The name changes from «Flujos» or the editor alike.
+- **Pointing at more** (task 85, fourth part; A-22, I-33): with `Ctrl+Shift+E`, the map's nodes, a flow's steps and
+  a paragraph of a note; the sent message keeps its chips, also after reopening. Without pointing, Boni knows the
+  view, what is visible, the focus and the right panel.
+- **Boni acts on the screen** (task 85, fifth part; A-23, I-34): «ábreme…», highlighting, scrolling to and filtering
+  what a turn names, through the list of actions, never by clicks. A stopped run opens over the map with its step lit.
+- **Boni's window moves by its bar and is kept** (task 85, sixth part; I-35): floating, it stays where it is let go,
+  inside the app's window; after a restart it opens as it was, with the last conversation and its draft.
+- **A column's menu as Notion's** (task 76, D-56): a click on a column's name: «Filtrar», «Ordenar», «Agrupar»,
+  «Calcular», «Fijar», «Ocultar», «Ajustar texto» (saved with the view), and «Insertar a la izquierda / derecha»,
+  «Duplicar» and «Borrar» (in the collection, with Undo).
+- **The Bandeja's cards are checked again each time they are seen** (task 73, D-57): their day from today («Hoy»,
+  «Mañana», «Ayer»), and one word if it changed: «Ya pasó», «Ya está en el calendario», «Ya hecho». «· Leído» when the
+  mail was opened in the mailbox. Accepting a card whose word changed since it was seen says «Ha cambiado» and the
+  card stays.
+- **Advanced filters in a view** (task 75, D-58): «+ Filtro» → «Filtro avanzado», a group of rules joined by «y» or
+  «o», shown as one chip «2 reglas»; read wherever a view's filter is (pages, the calendar, Boni's screen filter).
+- Fixed: `main`'s CI had been red since task 73 (#391): a calendar test accepted a past proposal without the word its
+  card showed. The code was right; the test now sends it, and the calendar's suite now runs on server changes (T-07).
+
+For the owner to look at, because they change his data or their shape is in doubt:
+- **«Leído» against his real mailbox** (task 73): it reads the mail's IMAP flags (never writes them); it was tested
+  only against the fake IMAP server, Gmail's «Todos» path included, not against real Gmail.
+- **«Insertar», «Duplicar» and «Borrar» a column** (task 76) change his collections (with Undo). Not run in the real
+  desktop app by its PR (the release's desktop suite does not click column headers) nor on a phone-sized screen.
+- **Flow drafts** (task 80) are a new table in his store (migration 21) at the first start of 0.8.117.
+- **Dropping files on Boni's window waits for his choice** (task 85, sixth part): A, the file as a reference only
+  (kept in Archivos, Boni sees its name and type); B, A plus reading text, csv, xlsx and PDF text with a size cap; C,
+  B plus images and scans sent to a model that sees images. Also when it is uploaded (at the drop or at sending) and
+  the size limit (5 MB, as on pages?).
+
+Decided by the assistant, for the owner to accept or change: an advanced filter has one level of groups (Notion nests
+them), one join word per group, at most 20 rules in a whole filter.
+
+Still missing, from each PR's review:
+- Task 86: what can call an action is decided by the policy for the planner and flows, but the MCP runs it with its
+  own level checks; Undo is in a table, not on the action; mail checks and proposals are not undone (they wait in the
+  Bandeja); the card of «Quitar calendario» shows the collection's key; icons only in «Buscar»; a real model making
+  «hazme una página…» not tried (evaluations are by hand).
+- Task 80: «Duplicar» a flow copies its saved version, not the draft; two devices editing at once, the last keep wins;
+  the last 0.8 s of changes can be lost when the window closes (no `keepalive`); a draft over a stale base.
+- Task 85: lighting what a write changed without the plan asking; the circle and window on the phone; dropping files
+  (above); a quit within 0.3 s of the last keystroke may lose it; a draft's chips after a restart tested only in a
+  unit test; the trigger pointed at tested only through the server.
+- Task 76: Undo of an insert or a duplicate archives the column and its values, as «Borrar» does.
+- Task 73: the zone is the server's, not each person's; the cost of keeping «Leído» is capped (2 IMAP commands a mail,
+  20 mails a check) but not timed.
+- Task 75: the phone's collection list applies no view (it applied none before); the e2e runs on stub ids (generated
+  ids and his volume are in the unit tests).
+- Not checked with a real model: the plans that point, act on the screen or build pages.
+
+## 2026-11-11 (fortieth) — server 0.8.116 · Boni desktop 0.4.84 · Boni Android
+
+Needs:
+- The server, 0.8.116, to deploy. It brings the flow «Aviso del presupuesto» and what Boni tells on the map.
+- Boni desktop 0.4.84 (`release/boni_0.4.84_amd64.deb`), to install after the server.
+- Boni Android from main, through Obtainium.
+
+What it brings (#374–#375):
+- **«Aviso del presupuesto»** is a flow of Boni (task 83, D-53): «El gasto del mes pasa del aviso» → «Avisar».
+  - Its text is the flow's now: change it in the editor. One run a month, with no model call.
+  - Off, it tells nothing and Ajustes → Modelos says «aviso apagado». The cap is the same on, off or changed: at the
+    budget, background work calls no model.
+  - «Probar» tells nothing: it says what it would tell, with the month's figures.
+  - With no budget (0 €) nothing is told any more (it said «0.00 € de 0 €» every month); Ajustes says «Sin
+    presupuesto».
+  - Fixed on the way: during a burst of background calls the month's spending was not read again, so neither the
+    warning nor the cap acted until 30 s of calm; and «Probar hasta aquí» before a Boni flow's required step gave an
+    error (also in «Traer correo» and «Revisar la guía»).
+- **What Boni tells is on the map** (A-16): a node «Dispositivos» and an arrow «avisa» from every flow with an
+  «Avisar» step, Boni's or the owner's, and from the conversation when a turn of it told. A run that told ends in
+  «Dispositivos» and its explanation says «Avisó a tus dispositivos».
+- To try: in «Flujos», «Aviso del presupuesto»: «Probar», change the text of «Avisar» and save, turn it off and look
+  at Ajustes → Modelos. In «Flujos» → «Mapa», with nothing in the centre, it is joined to «Dispositivos»; a click on
+  «Dispositivos» says who tells you.
+- Decided by the assistant, for the owner to accept or change: on, the month's notice is never lost (when its run stops
+  before «Avisar», when the account has no models or when the flow cannot be kept, the code tells as before); a flow
+  that is deleted leaves the map with what it told.
+- Still missing: the arrow «avisa» marked «de fuera» by the labels of what each notice carried (today only when a
+  mail starts the flow; `docs/sistema.md` §4.4); «El gasto del mes pasa del aviso» does not fit the trigger's card
+  in the editor (whole in its tooltip). Of task 83: when and how much «Revisar la guía» learns as settings of the
+  flow (decided on 2026-11-11, not started) and «Conversación» as a flow (F11).
+- Not checked: the fixes that the review of #375 asked for were not looked at by a second agent.
+
+## 2026-11-11 (thirty-ninth) — server 0.8.115 · Boni desktop 0.4.83 · Boni Android
+
+Needs:
+- The server, 0.8.115, to deploy. It says what each thing pointed at is, from what the store holds.
+- Boni desktop 0.4.83 (`release/boni_0.4.83_amd64.deb`), to install after the server.
+- Boni Android from main, through Obtainium. Nothing of this release shows on the phone: pointing is the desktop's.
+
+What it brings (#371–#372):
+- **Señalar** (task 85, third part; A-21, I-31, I-32): `Ctrl+Shift+E`, or «Señalar» in the bar of Boni's window,
+  makes the pointer one that points.
+  - What it can take is outlined under it: a block of a page, a row in any view of a collection, a card of the
+    Bandeja. A click adds it to the bar as a chip («Gráfica: Gasto del mes»); dragging takes several.
+  - Boni gets what it is from the server, never from the app: a chart with what it counts and its numbers (the charts
+    of «Gastos» with the same numbers the owner sees), a row and a card by reference.
+  - What is closed to the AI comes only as «closed», and what is no longer there as «gone». When rows closed to the AI
+    change a block's numbers, it says they are partial.
+  - While it points nothing on the screen answers the pointer but Boni's window; `Esc` stops.
+  - To try: on «Gastos», `Ctrl+Shift+E`, a click on a chart, and «¿qué es esto?» or «¿cuál es la categoría más
+    alta?»; in a collection, drag over a few rows and ask about them.
+- **What is being written to Boni is kept** when its window closes, widens or docks: a draft per conversation, with
+  its text and its chips.
+- Still missing of task 85 (`docs/sistema.md` §4.7): pointing at nodes of the map and at a paragraph of a note, the
+  sent message showing what was pointed at, the other screen actions (scroll, highlight, filter), the circle on the
+  phone. Of task 83: «Aviso del presupuesto» as a flow of Boni, and what becomes of «Aprender».
+- Not tested with a real model: how the planner uses what was pointed at. If an answer ignores it, its steps in the
+  Registro say what it read.
+
+## 2026-11-07 (thirty-eighth) — server 0.8.114 · Boni desktop 0.4.82 · Boni Android
+
+Needs:
+- The server, 0.8.114, to deploy. It brings the «Función» steps, the screen as data and «Abrir».
+- Boni desktop 0.4.82 (`release/boni_0.4.82_amd64.deb`), to install after the server.
+- Boni Android from main, through Obtainium.
+
+What it brings (#363–#369):
+- **«Leer correo»** with one «Rellenadora» and one «Crear» for everything the Lectora finds, in the collection the
+  Decisora chooses (D-49). The Decisora's panel says which collections it chooses among, and the guide's rules that
+  choose for it.
+- **«Traer correo»** (D-50) and **«Revisar la guía»** (D-51) are Boni's own flows, with their triggers and their
+  steps on the map.
+- **«Reciente»** in the conversation: the last days first, and what a mail is about (task 71).
+- **The «Función» step** (task 93, D-52): an extension's function as a step of a flow.
+  - In the background, its changes wait in the Bandeja as one card: «Banco · importar: 2 nuevos».
+  - Accepted, it runs again and is made only if it still gives that, and Deshacer takes it back whole.
+  - By hand, more than 20 rows ask first.
+- **Boni over the screen** (task 85, A-20, I-30):
+  - the circle at the bottom right and `Ctrl+E` open the conversation over what is open; dock it to the right,
+    widen it, or close it with `Esc`;
+  - with the Bandeja open, «¿qué me pide el de arriba?» answers about the first card;
+  - «ábreme Libros» opens it, lit.
+- Still missing: pointing at a chart (`Ctrl+Shift+E`) and the other screen actions (`docs/sistema.md` §4.7).
+
+## 2026-11-06 (thirty-seventh) — server 0.8.113 · Boni desktop 0.4.81 · Boni Android
+
+Needs:
+- The server, 0.8.113, to deploy. It says what came out of each step, the run's own costs, who in a word, and the
+  «run» reply.
+- Boni desktop 0.4.81 (`release/boni_0.4.81_amd64.deb`), to install after the server.
+- Boni Android from main, through Obtainium.
+
+What you saw when you tried 36: tasks 91 and 92 (#361).
+
+- **Only the way it took, again and again.**
+  - A run on the map lights the steps that did something and, between two of them, the shortest way along the
+    arrows: never the lanes it did not take.
+  - What it only read is not lit.
+  - A light goes along the whole way, slowly and again and again, from the mail's connector to the collection. It
+    stays still if your system asks for less motion.
+- **What came out of each box**, in its panel under «En esta ejecución»:
+  - the mail;
+  - what the Lectora found;
+  - what the Decisora chose;
+  - what the Rellenadora filled;
+  - the Bandeja's card;
+  - the record it became once accepted.
+
+  It is said in words, never as the model's raw answer. A click on a step opens its own panel. Readings from before
+  this release are worked out from the models' answers.
+- **The run's own costs in orange**: on each step, «1 llamada · 0,002 US$». Under the map, «Las cifras son de los
+  últimos 7 días» says the rest are the period's.
+- **«Profundidad»** slides up to how deep the centre reaches («5 (máx.)»).
+- **«Explicación»** replaces «Por dónde fue» and has «×» to hide it.
+- **No pink arrows**: what carries a mail's words has a small mail in its words and a dotted line.
+- **In the conversation**, «¿De dónde viene «…»?»:
+  - says who by name («lo propuso Leer correo»);
+  - draws its way under the answer, from the mail to the Bandeja and to its collection (dashed while it waits);
+  - has «Ampliar» to open the map with it.
+
+  To try: ask it of a task in the Bandeja.
+- **The conversations' list** folds with the button beside «Nueva conversación» and widens by dragging its edge. Both
+  are kept on the device.
+- An independent review compared both tasks with the design; what it found is fixed in the same PR. Still in the queue:
+  the Decisora's panel listing its collections and the guide's rules, and the editor's lane names cut to their width.
+
+## 2026-11-06 (thirty-sixth) — server 0.8.112 · Boni desktop 0.4.80 · Boni Android
+
+Needs:
+- The server, 0.8.112, to deploy. It brings «Crear en la elegida», each step's calls, the Recorrido on the map and
+  «¿De dónde viene?» for the AI and the MCP. Its store gains a column and an index (migrations 19 and 20: the step
+  each model call answered in), made on its first start.
+- Boni desktop 0.4.80 (`release/boni_0.4.80_amd64.deb`), to install after the server: it asks for each step's calls
+  and draws the run on the map.
+- Boni Android from main, through Obtainium.
+
+What you saw when you tried 35, done in one batch: tasks 83 (#356) and 90 (#357), and «¿De dónde viene?» from task 86
+(#358).
+
+- **A run's «Recorrido» is the map.** In the Registro, on a Bandeja card (right button) and on a proposal's page,
+  «Recorrido» opens the map with the run on it:
+  - its flow begins with what started it (⚡ «Llega a Correos»), as in the editor;
+  - its way is drawn in orange, from the mail's connector through each step it took, the Bandeja and the collection
+    where you accepted what it proposed;
+  - each box lights in its turn and a light runs along the arrows (still if your system asks for less motion);
+  - what never ran is faded.
+  The card «Por dónde fue» tells it in words, with «Detalles» (each step, what it read, the models) and «Copiar». The
+  Registro keeps the words only. To try: Conversación → Registro → a reading of mail → «Recorrido».
+- **One name per step, everywhere**: the editor, the map, the Registro and «Copiar» say «Lectora», «Crear», «Regla
+  del remitente», never `entities.get` or «P20». Each step says in one line what it does, and why a step stopped is
+  said in words («una regla de seguridad lo impide»).
+- **«Leer correo» creates in the chosen collection**: a «Rellenadora» and a «Crear» per kind of thing (tasks, events)
+  instead of one per collection. The Decisora chooses among the collections it may write in. The step says «La que
+  elija la Decisora: …» with your collections, and the map draws its arrows to each. To try: Flujos → Leer correo,
+  and «Probar» with a mail.
+- **«Profundidad»**: one slider (1 · 2 · Todo) instead of «Antes» and «Después».
+- **No overlaps**: a lane is named after its collection («Tarea»), an arrow's words show only where they cover no box
+  or other words (the rest when you point at either end), and boxes stay above the arrows. Also with «Por flujo».
+- **Each step's calls and cost** in the period, on the map and on a flow's page: «42 llamadas · 0,21 US$». They count
+  from today: older calls did not keep their step.
+- **«¿De dónde viene?» in the conversation and for Claude**: the planner can now ask where a record comes from (the
+  flow, its mail, when you accepted it) and what waits in the Bandeja with where each proposal comes from, instead of
+  searching mails with that name. The MCP has `origin` and `inbox`. To try: in the conversation, «¿De dónde viene la
+  tarea propuesta en la bandeja de «…»?», or ask the same of a task that came from a mail.
+- **On the phone**, «Recorrido» opens the map in «Páginas», and Back returns to where you were.
+- **Readings from before this release** are drawn over the version of «Leer correo» they ran, so their way is whole
+  even though «Crear en la elegida» renamed its steps.
+- **Mail's words on the map** are now marked in pink (`--c5`), so they are not mistaken for a run's orange way.
+- An independent review compared both tasks with the design. What it found is fixed (#359), except:
+  - the Decisora's panel does not yet list its collections and the guide's rules;
+  - the editor's lane names are not cut to their width.
+  Decided while building it, yours to change: «Leer correo» keeps one «Rellenadora» and one «Crear» per kind of thing
+  (tasks, events), plus the invitation's own, not one for everything.
+
+## 2026-11-06 (thirty-fifth) — server 0.8.111 · Boni desktop 0.4.79 · Boni Android
+
+Needs:
+- The server, 0.8.111, to deploy: the map, «¿De dónde viene?» and «Flujos» as one of Boni's collections. Its store
+  gains a column (migration 18: what an «Aceptar» applied), made on its first start.
+- Boni desktop 0.4.79 (`release/boni_0.4.79_amd64.deb`), to install after the server: it asks for the map and the
+  origins, which 0.8.110 does not have.
+- Boni Android from main, through Obtainium.
+
+F8, the map (task 84), with a flow's canvas that lays itself out and task 83's pieces named by what they do. You
+asked to think these diagrams and the section again from scratch, usable, and not half done. (#354)
+
+- **«Flujos» is one of Boni's collections**, with «Tabla» and «Mapa» as its views. Each flow opens on a page of its
+  own («Flujos › Leer correo»); «Nuevo» makes one by hand. «Modelos» is no longer a tab: what configures the models is
+  in Ajustes → Modelos again, and what they do and cost is on the map.
+- **The map, computed** from your flows, the journal and the audit of 7 or 30 days. It shows the mail coming in, your
+  collections, the flows (they unfold into their steps), the Bandeja, the conversation, the guide's reviewer, you and
+  Claude through the MCP, and, if you ask, your pages. It reads left to right, with each arrow's verb and number.
+  - Put anything in the centre (a search, or «Ver en el mapa» in a right-click menu, also on a Bandeja card), with
+    «Antes» and «Después» (1 | 2 | Todo).
+  - Group it by trigger, flow, collection or package; filter it (with AI, what writes, what is on, what happened,
+    with pages).
+  - A click opens a box's panel: what comes in and goes out, its numbers, «Poner en el centro», «Abrir».
+  - The Bandeja is crossed, not counted: «Antes: 1» of Evento still says who writes in it, with what each proposed
+    there.
+  - To try: right-click Tarea in the sidebar → «Ver en el mapa». Then search «Correo» and pick «Después: Todo»: the
+    mail's way to the Bandeja, to Tarea and Evento, and to the reviewer.
+- **«¿De dónde viene?»**, in a row's right-click menu:
+  - A record a flow proposed opens the map with that run drawn on it: its way lit, each step with what came of it, and
+    a card with the mail, the reading, what it proposed and when you accepted it.
+  - One you or Claude wrote says so in a notice.
+  - To try: a task that came from a mail.
+- **A flow's canvas lays itself out**: its steps downwards in the order they run, a choice's steps side by side, a «+»
+  between two. Nothing of where boxes are is kept, so «Leer correo» no longer opens in a heap and looking never asks to
+  «Guardar». The Recorrido draws a run the same way.
+- **Boni's pieces say what they do** («Regla del remitente», «Ya propuesto», «Leer invitación», «Buscar relaciones»).
+  «Probar» says what each found («Va a Tarea», «2 ya propuestos»).
+- **On the phone**, «Páginas» lists «Flujos» under «De Boni»: the map to look at, a flow to try or run; nothing is
+  made, renamed or deleted there.
+- **Fixed on the way**: every collection opened on its first view after a restart; the Registro did not show a run
+  asked for when it was older than its latest; a flow's run was called «Segundo plano».
+- Still in task 84: the trigger, the model, a block and a button as boxes of their own; each step's calls and cost;
+  «Ver en el mapa» on a turn of the conversation (with F9). Decided while building it, yours to change: the map opens
+  whole («un solo flujo donde se ve todo»), and you are not «after» the mail (your decisions are the words of the
+  Bandeja's arrows).
+
+## 2026-11-05 (thirty-fourth) — server 0.8.110 · Boni desktop 0.4.78 · Boni Android
+
+Needs:
+- The server, 0.8.110 (deployed): Boni's pieces in «Leer correo», «Solo» matching real mail, and «Flujos» showing
+  Boni's «Leer correo» as it is now (0.8.109 went first, without that last one).
+- Boni desktop 0.4.78 (`release/boni_0.4.78_amd64.deb`), to install.
+- Boni Android from main, through Obtainium.
+
+Boni as a system of flows (`docs/sistema.md`, decided with «Las recomendadas», `Ctrl+E` instead of `Ctrl+J`; task 82),
+and its first step: F7, part 1 (task 83), with task 70's canvas and task 63's point 6.
+
+- **The design** (#349): what Boni does on its own becomes flows that show, one map instead of «Flujos | Modelos», one
+  list of actions for the app, the AI, flows and the MCP, extensions as packages, pages with values, and Boni over the
+  screen (`Ctrl+E`; `Ctrl+Shift+E` to point). The queue has its phases as tasks 83 to 89, in the order you chose.
+- **«Leer correo» shows what it does around its models** (task 83). What the code did hidden around the reading is now
+  steps of the flow, on its canvas and in each reading's Recorrido: «Reglas de la guía», «Lo pendiente», «Invitación»,
+  «Relaciones», «Plegar hilo» and «Aceptar solas».
+  - A sender the guide never reads ends the reading at «Reglas de la guía» («Acaba aquí»); no model is called.
+  - These pieces only run inside a flow; the conversation's AI never gets them (P20).
+  - To try: «Flujos» → «Leer correo», and a reading of the Registro on its canvas.
+  - Opening «Flujos» brings Boni's «Leer correo» up to date; before, only a new mail did. If it still shows no
+    pieces, it is a version of yours saved before: «⋯ → Volver al de Boni» brings Boni's. (#350, #352)
+- **The flow editor**: what a trigger brings by its name («Correo», «Asunto», «Destinatarios»; never `$mail`); Boni's
+  pieces under «De Boni» when adding a step to a flow a mail starts; the canvas fits when it opens (task 70); and the
+  icon beside «Probar» tries the flow with a mail you choose by its subject (task 63, point 6). (#350)
+- **«Solo» for the mail's proposals now recognises real mail.** It looked for the sender in the wrong place of a
+  proposal, so it never found your decisions on real mail. With «Solo» on (Ajustes → Decisiones), Boni starts
+  accepting alone the mail proposals like the ones you always kept as they came; with it off, nothing changes. (#350)
+- Still in task 83: one «Crear» instead of one per collection («Crear en la elegida»; your «Leer correo» has 21
+  steps), Boni's other flows (Traer correo, Revisar la guía, Aprender, Conversación, Aviso del presupuesto), and what
+  the independent review left (each piece's settings, «Bandeja» as a step, «Probar» comparing with the version that
+  runs).
+
+## 2026-11-05 (thirty-third) — server 0.8.108 · Boni desktop 0.4.77 · Boni Android
+
+Needs:
+- The server, 0.8.108, to deploy: how readers write days, and «Mis datos»' «Padre».
+- Boni desktop 0.4.77 (`release/boni_0.4.77_amd64.deb`), to install.
+- Boni Android from main, through Obtainium.
+
+Tasks 72, 74, 77 and 78: what you found trying the thirty-second.
+
+- **A mail's «hoy», for good** (task 72). With task 67 deployed, a reader still told yesterday's «hoy a las 12» as
+  today. The note asked it to say the day «as it stands now», and it copied the mail's word. Now:
+  - Readers that write for you never write a relative day («hoy», «mañana», «ayer», «esta semana», «el viernes»
+    without its number…). They write the day by its weekday and number («el miércoles 4 a las 12»), counted from the
+    mail's date, because you read it on another day.
+  - Each date they read carries its weekday.
+  - The code checks it: an answer with a relative day goes back to the reader once. If one still comes through, the
+    run's Recorrido says so.
+  - Still to try with a real model: ask again about yesterday's mail. (#341)
+- **Mail cards** (task 74):
+  - In the desktop app, a card's mail opens in its own small window, as the conversation's mails do. The Bandeja
+    stays as it was.
+  - The two icons are each one drawing, without tiny marks: an envelope with an arrow down, and Gmail's M with ↗. On
+    the phone they are as big as a finger needs.
+  - Question cards about a mail have both icons too; before, only the first. (#342, #345)
+- **The collections' diagram** (task 77):
+  - An arrow from a collection's dot lands wherever you leave it on another collection. Before, the dots to land on
+    were a pixel.
+  - Left on the canvas, the arrow asks for a new collection that the first then points to.
+  - The right button on a collection has Abrir, «Abrir» its parent, Cambiar nombre, Nueva colección dentro, «Sacar de»
+    its parent and Borrar (only an empty one, with «Deshacer»).
+  - What the diagram changes shows in «Mis datos»' table at once.
+  - «Madre» is «Padre». (#344)
+- **Flows** (task 78):
+  - Steps connect by dragging: a dot under a step to drag from, and the arrow lands anywhere on the other step. Left
+    on the canvas, it adds a new step there. Before, the dots were a pixel.
+  - The right button on the canvas adds a step where you clicked.
+  - «A mano» is «Disparado por el usuario».
+  - Still for task 78: renaming a flow from the list, and keeping your changes without «Guardar». (#343, #346)
+- In the queue, from your notes:
+  - 73: the Bandeja's cards checked again when you see them.
+  - 75: advanced filters.
+  - 76: a column's menu as Notion's.
+  - 79: a chat inside a page, which was designed (C5) but never built.
+
+## 2026-11-05 (thirty-second) — server 0.8.107 · Boni desktop 0.4.76 · Boni Android
+
+Needs:
+- The server, 0.8.107, to deploy: Gmail threads of your mail, the views each collection keeps, and what each flow
+  step gives.
+- Boni desktop 0.4.76 (`release/boni_0.4.76_amd64.deb`), to install.
+- Boni Android from main, through Obtainium.
+
+Tasks 67, 68, 69 and 70: what you asked for on 2026-11-05.
+
+- **A mail's «hoy» is the mail's day** (task 67). Ask about yesterday's mail that said «hoy a las 12h»: Boni now
+  says «ayer a las 12h». The fault was Boni's, not the model's: nothing told the readers that a message's «hoy» is
+  the day it was written, and the planner passed only the mail's text, without its date. Now every date a reader
+  sees comes marked as it stands today («ayer», «hace 3 días»), and the readers are told to count from the mail's
+  date (D-46). Still open: the extra mails a search in the conversation gave you (task 71). (#336)
+- **Mail cards in the Bandeja** (task 68):
+  - «Ver correo» and Gmail are now two icons at the end of the card's line. A long sender is cut with «…» and never
+    hides them.
+  - The mail icon opens the mail in the side panel. Nothing else changes until «Agrandar»; closing it brings the
+    Bandeja back as it was.
+  - Gmail's icon opens that very mail in your account, not a search. For mail from before this version, Boni finds
+    its thread once, in the folder or in «Todos» if you archived it.
+  - When a proposal comes from several mails of a thread, «+N correos» unfolds them, and each one opens in the side
+    panel. (#337)
+- **Collections like Notion** (task 69):
+  - A collection's views are tabs on the left. «+» adds one by its layout.
+  - A double click renames a tab; the right button duplicates or deletes it.
+  - On the right there are icons: Filtro, Ordenar, Buscar, and the view's settings.
+  - Filtro and Ordenar show the bar under the head: the order on the left, the filters on the right, each a chip.
+    Ordenar opens with its chip's menu already open.
+  - Your views are kept in your account, the same on every device.
+  - Try it on a collection of yours: «+» → Tablero; then Filtro → a property → its value. (#338)
+- **The flow editor gives you control** (task 70):
+  - «Añadir paso» has a search and groups by what each step does. «Avisar» has its own group: type «avis» and Enter.
+  - The right button on a step has Abrir, Duplicar, Probar hasta aquí and Quitar.
+  - A step's panel says what goes in («Entra») and what comes out («Sale»), each with what it is. After «Probar», it
+    also says what the step gave. (#339)
+- **Fixed while testing:** menus and popovers near the window's edge no longer end a few pixels outside it (the
+  widget's menu did), and a new page rises in once instead of twice.
+
+## 2026-11-05 (thirty-first) — server 0.8.106 · Boni desktop 0.4.75 · Boni Android
+
+Needs:
+- The server, 0.8.106, to deploy: `system.db`'s migration 3 for the notices, and «Mis datos» as a collection.
+- Boni desktop 0.4.75 (`release/boni_0.4.75_amd64.deb`), to install.
+- Boni Android from main, through Obtainium.
+
+Tasks 61 (F6b, F4b), 62, 63 and 64.
+
+- **Boni's notices reach you with the app closed** (task 62). «Avisar» of a flow, the agent's notices and the
+  budget's reach you two ways:
+  - on the phone, by UnifiedPush, sealed for that device, as a system notification (channel «Avisos»);
+  - on the desktop, from the tray, with the window closed.
+
+  Open Boni once on the phone so it asks to send notifications and registers with ntfy. **A correction to the
+  thirtieth entry:** «Avisar» did not reach the devices with Boni open, as that entry said. No app listened to it,
+  so until now it reached nobody. (#331)
+- **«Mis datos» is a collection** (F6b; you asked for the section to work like a collection's page).
+  - Its page is any collection's: Tabla, Tablero, Lista, Galería, Calendario and Diagrama, «Filtro» and «Nuevo».
+  - It has a row per page and collection of yours, then Boni's.
+  - In the row itself you rename one, or change its mother, its level or whether it shows in the sidebar. A private
+    collection is opened to the AI only from its own page.
+  - «Nuevo» makes «Nueva colección». The bin deletes an empty one, with «Deshacer».
+  - Things to try: a Tablero grouped by «Nivel», dragging a collection from one level to another; or filter «Escrita
+    por» and switch to Diagrama, which is now as wide as the window.
+  - The tree with the notes inside is gone: a collection's notes are on its own page. (#332)
+- **«Programar» is gone** (F4b). The conversation could save a daily or weekly job that nothing ever ran. Ask for
+  something recurring and Boni proposes a scheduled flow in the Bandeja instead. (#333)
+- **What the designs ask for and is not built** is in the queue: task 63, from an audit of the designs.
+- **How a phase is called done** (task 64, what you chose):
+  - A merged phase is «en main»; it is «hecha» when you have tried it.
+  - Before a phase is called finished, an agent that did not build it checks it against its design, point by point.
+  - Every tool a model can call has a test that runs it end to end (A-18). That test found three tools no test ran,
+    and they work. It also found a dead end: a memory the model writes in its own words waits for a confirmation the
+    app has no place for (task 63, point 17). (#334)
+
+## 2026-11-05 (thirtieth) — server 0.8.105 · Boni desktop 0.4.74
+
+Needs: the server (0.8.105, to deploy: the scheduler, the new routes and the web app it serves) and Boni desktop 0.4.74
+(`release/boni_0.4.74_amd64.deb`, to install). Task 61, phases F2 to F6 of `docs/flujos.md`.
+
+- **The flow editor** (F2). In «Flujos», the chosen flow opens in an editor: add a step from «Añadir paso», drag
+  nodes, draw an arrow to use one step's value in another, Supr removes one; a click opens its panel with its
+  settings (the collection as a list, a record's values field by field, «Valor de» with what that step may take).
+  The checklist says what would be refused before saving. «Guardar» makes your version; «⋯» has the versions, «Volver
+  al de Boni», «Duplicar» and «Eliminar». «Nuevo flujo» makes one by hand, with a form, and «Ejecutar» runs it in a
+  conversation. Try it on «Leer correo»: change the collection the tasks go to, save, and go back to Boni's. (#325)
+- **«Probar»** (F3) runs the draft dry with the latest mail (or the form's values): readers are called, nothing is
+  written, and each node says what it gave or would do («Propondría: Crear en Docencia «…»»). A run of the Registro
+  is now drawn on the flow's canvas. (#326)
+- **Flows on a schedule** (F4): in the trigger's panel, «Programado», every day, a day of the week or every hour, at
+  a time (Madrid). Draw a daily summary at 8 without code: «Nuevo flujo», «Programado» at 08:00, a «Consultar» or
+  «Calcular» step and «Avisar», «Guardar», turn it on. «Ejecutar» runs it now. The notice reaches the devices that
+  have Boni open at that moment (as Boni's notices do today); the run is in the Registro either way. In a conversation you can also ask
+  Boni to run one of your flows by name: it asks you to confirm and its answers come in the same turn. (#327)
+- **Flows proposed by the AI** (F5): ask in the conversation for something to happen on its own («cada lunes a las
+  8 dime cuántas tareas tengo»): the flow waits in the Bandeja, drawn, and «Activar» saves it as yours and turns it
+  on. An assistant can propose one through the MCP (`flows_describe`, `flows_propose`); a change of one of yours
+  shows what it adds and takes away. (#328)
+- **Who reads and writes your data** (F6): «Mis datos» → Diagrama says under each collection who writes it and who
+  reads it (your flows, and who did in the last 30 days), with filters («Leída por», «Escrita por», «Nivel»,
+  «Madre») instead of «Ver como». A click opens its panel (its level, who, «Abrir», a new collection inside); drag
+  from a card's right edge to another to make a relation, drop a collection on another to put it inside, «Nueva
+  colección». Each collection has «Diagrama» among its layouts too: try it on Agenda. (#329)
+
+## 2026-11-05 (twenty-ninth) — server 0.8.104 · Boni desktop 0.4.73
+
+Needs: the server (0.8.104, to deploy: the flows live in its journal) and Boni desktop 0.4.73
+(`release/boni_0.4.73_amd64.deb`, to install). Task 61, phase F1 of `docs/flujos.md`.
+
+- **«Flujos»** in the sidebar (where «Modelos» was; «Modelos» is a tab inside, as it was). The mail reading is now a
+  flow, **«Leer correo»**, kept as data in your account and versioned: a new version only when the collections
+  marked for mail, the modules or the guide change. Each reading executes the stored version and says so in the
+  Registro. The section lists the flows with their runs and draws the chosen one: the trigger («Nuevo correo») with
+  what it binds, each step named as the models' flow names it («Lectora», «Decisora», «Rellenadora») or by its tool
+  («Leer», «Crear en Docencia»), «Para cada» and «Solo si» where the step iterates or has a condition, how often it
+  ran in the period and how many proposals it made; a click opens the step's settings as the plan says them. Read
+  only: the editor comes with F2. (#323, task 61)
+
+## 2026-11-05 (twenty-eighth) — server 0.8.103 · Boni desktop 0.4.72
+
+Needs: the server (0.8.103, to deploy: the flow's numbers and the web app it serves) and Boni desktop 0.4.72
+(`release/boni_0.4.72_amd64.deb`, to install). Task 59b.
+
+- **«Modelos»**, a section of its own under «Mis datos»: the flow of models and code as a canvas, read top to
+  bottom: where each thing comes in (Correo, Conversación, Calendarios externos, Asistentes), which model reads it
+  (Lectora, Decisora, Rellenadora, Planificadora, Lectores, Revisora: each with its model, its calls and their cost
+  of the period, its acierto and its last call), what the code decides (Calendario, Relaciones, Herramientas,
+  Políticas, Guía, Aprendices), the Bandeja, you, and your data; each arrow says what flows and how many went through
+  («42 correos», «12 propuestas»). A period of 7 or 30 days; «Ordenar»; a click on a model's node opens its use
+  below, where what was Ajustes → Modelos now lives (Ajustes keeps a button to it). The flow is declared as data in
+  the code and the CI refuses a reader, a role, a tool or a kind of run without its node (A-16), so the canvas cannot
+  drift from what Boni does. From this version each reader's call says which reader it was; older calls count at
+  their role's node. (#320, task 59b)
+
+## 2026-11-05 (twenty-seventh) — server 0.8.102 · Boni desktop 0.4.71
+
+Needs: the server (0.8.102, to deploy: it serves Boni's web app to Android and the browser) and Boni desktop 0.4.71
+(`release/boni_0.4.71_amd64.deb`, to install). Task 59a, the first of «Mis datos» and «Modelos» (decided 2026-11-04:
+all five of them).
+
+- **«Mis datos»**, the sidebar's top entry, replaces «Todas las páginas»; it has two modes, **Lista** (what it was) and
+  **Diagrama**, kept per device. The diagram: a card per collection with its icon, name, the eye of its level, its
+  count and its own fields (a relation as «→ Target»); a dashed frame per mother around her own card and her
+  daughters'; an arrow per relation, named («· varios» when it takes several; a relation with itself, an arc over
+  the card). Laid out by itself, left to right, mothers kept together and unrelated parts side by side; cards can be
+  dragged and **«Ordenar»** lays it out again; **«Ver como»** (Todo | La IA) fades a restricted or private
+  collection and the fields of an opaque one; a click opens the collection. Computed from the schema, never drawn by
+  hand (D-40). References read for it: n8n's canvas and Supabase Studio's schema visualizer. Next: 59b, the
+  «Modelos» canvas with the pipeline declared as data. (#318, task 59a)
+
+## 2026-11-04 (twenty-sixth) — server 0.8.101 · Boni desktop 0.4.70 · Boni Calendar desktop 0.8.23
+
+Needs: the server (0.8.101, to deploy), Boni desktop 0.4.70 (`release/boni_0.4.70_amd64.deb`, to install) and
+Boni Calendar desktop 0.8.23 (`release/boni-calendar-desktop_0.8.23_amd64.deb`, to install); the Android apps
+from the CI (Obtainium). From what the owner saw trying the 0.8.22 and the Bandeja: tasks 57, 58 and 60.
+
+- **A new event moved to another calendar is no longer lost.** Made, titled and moved from the default calendar to
+  another at once, it was gone when Boni Calendar opened again (and once made twice): the app sends a move as a
+  removal plus the row in the new calendar, and the server trashed the record before moving it. The server now
+  takes one change per record of a batch, the last: a move is one change of collection, a new row is made once, in
+  the calendar it went to. Server only. (#314, task 57)
+- **The inbox asks «¿Es «Quedada cafe, 16:00–17:00»?».** A proposal at the same moment as an entry whose title is
+  not alike names it as the one it may be, with a button «Es el mismo» before «Aceptar»: no new record, that one
+  takes what the proposal adds and it lacked (a person, an end time, a note; its title and day stay), undone whole
+  with «Deshacer»; of an external calendar's event, the record is made linked to it. Before, the card only said
+  «Se solapa con…» and offered Aceptar or Rechazar. Boni desktop and the server. (#316, task 58)
+- **External calendars (Google) are downloaded anew sooner.** At start, every ten minutes while the app is open and
+  when its window comes back after five minutes away (the desktop window hides in the tray, so closing and opening
+  it started nothing); «Actualizar» in a calendar's context menu, with the state of its copy; the server logs each
+  download. Google's own iCal address is served from Google's cache, often hours behind: that part is not ours.
+  Boni Calendar desktop and the server. (#315, task 60)
+
+## 2026-11-04 (twenty-fifth) — Boni Calendar desktop 0.8.22
+
+Needs: Boni Calendar desktop 0.8.22 (`release/boni-calendar-desktop_0.8.22_amd64.deb`, to install) and the
+Android calendar from the CI (Obtainium). From what the owner saw trying the link of the 0.8.21.
+
+- **A linked record keeps the external event's call and links.** «Unirse» and the «Enlaces» pills of the external
+  event stay in the record's detail and on its block once linked (they were the external event's place and note).
+  (#312, task 56)
+- **An event made right before closing is no longer lost.** The change leaves for the server at once while the
+  device keeps it (before, the keeping went first and a window closed within the second had done neither); a small
+  change sent as the window closes still arrives; the desktop waits half a second before quitting. And a server on
+  its way (502, 503, 504: a deploy, the proxy) or saying too many (429) keeps the device's queue until the stream is
+  live again, like no connection does; before, the change was dropped with a toast easy to miss. (#312, task 56)
+
+## 2026-11-04 (twenty-fourth) — server 0.8.100
+
+Needs: the server only (0.8.100, to deploy). Task 43, from the 0.8.98's log while the owner tried the apps.
+
+- **A commit no longer pays the WAL's checkpoint.** A mail kept, a step of a run or an action of the audit held the
+  server a second now and then: the commit that crossed a thousand pages did SQLite's checkpoint on the NAS's disk.
+  The stores open with the automatic checkpoint off and a thread of the server's own checkpoints them passively
+  every few seconds; a commit that still takes long is said in the log with the WAL's size, and so is a checkpoint
+  that took long. (#311, task 43)
+
+## 2026-11-04 (twenty-third) — server 0.8.99 · Boni desktop 0.4.69
+
+Needs: the server (0.8.99, to deploy; its first «Todas las páginas» sums the activity once more, for the last time)
+and Boni desktop 0.4.69 (`release/boni_0.4.69_amd64.deb`, to install). Tasks 43 and 52.
+
+- **«Recorrido».** In the Registro, a run opens to what it did: a diagram of its steps (red where a rule stopped
+  it, dashed where it went to the inbox), each step with its verdict, its rule and what the models answered, then
+  what it read, changed, proposed and decided, and the models it called; «Copiar» puts it all in the clipboard as
+  text, to paste in a chat and work out a reading without sending the mail to anyone. «Recorrido» also from a turn
+  of the conversation and from a proposal's page. (#309, task 52)
+- **The start-up no longer sums the whole audit.** Boni's «Actividad» counted 400 days of reads on every start (1 to
+  10 s on the NAS); the sum lives in the store now and grows with what comes. (#308, task 43)
+
+## 2026-11-04 (twenty-second) — server 0.8.98
+
+Needs: the server only (0.8.98, to deploy; its first start builds an index over the model calls, a few seconds
+more once). Task 43, from the start-up minute of the 0.8.97 in the NAS log.
+
+- **The start-up no longer scans every model call with its texts.** Boni's own records («Llamadas a modelos»,
+  the uses and models they offer) and the day's spending read the last days' calls by when; with no index on when,
+  that read scanned the whole table, each row carrying its prompt and answer (4.5 s held at start-up, and the
+  first «Todas las páginas» 4.1 s). An index now carries what those reads take. (#307, task 43)
+
+## 2026-11-04 (twenty-first) — server 0.8.97
+
+Needs: the server only (0.8.97, to deploy). Task 43, from the first minutes of the 0.8.96 in the NAS log.
+
+- **The «Registro» no longer reads every proposal to count them.** Each request of the runs counted their
+  proposals by reading all of them with their arguments (370 ms held, every minute the Registro was open); the
+  journal counts them in one query now. (#306, task 43)
+
+## 2026-11-04 (twentieth) — server 0.8.96
+
+Needs: the server only (0.8.96, to deploy). Task 43, from the NAS log before the 0.8.95.
+
+- **One record changed no longer makes the mail reader read every collection again.** The collections a mail may
+  go to are remembered by parts: a collection's due field and examples follow its own records, its fields to fill
+  follow the collections they point to; a new task, or a class moved in the calendar, no longer re-reads the whole
+  Agenda (2,805 records, 0.55–0.9 s on the NAS each time a mail was read). (#305, task 43)
+
+## 2026-11-04 (nineteenth) — server 0.8.95 · Boni desktop 0.4.68 · Boni Calendar desktop 0.8.21
+
+Needs: the server (0.8.95, to deploy; it carries the 0.8.94 too, which was not deployed), Boni desktop 0.4.68
+(`release/boni_0.4.68_amd64.deb`, to install; it carries the 0.4.67 too) and Boni Calendar desktop 0.8.21
+(`release/boni-calendar-desktop_0.8.21_amd64.deb`, to install). Tasks 50 and 51 (phase A), from what the owner saw with
+an external calendar next to his own records of the same classes.
+
+- **A record of yours and an external event, one item.** In Boni Calendar, an external event's detail offers
+  «Enlazar» (your records near it, like titles first) and «Crear nota» (a record in a calendar of yours, made from
+  it); when one of your records shares its moment and title, «¿Es «Clase IPM 8»?» with «Sí». Linked, the calendar
+  paints one item: your record, in its colour, with the external calendar's colour on its right edge, at the
+  external event's time, which it follows and does not let you drag; the detail's «Enlace» row names that calendar
+  and «Quitar enlace» leaves two again. The column «Evento externo» is added to your collection the first time.
+  (#301, task 50)
+- **The inbox looks at the calendar before proposing.** A card whose event is already there says «Ya en el
+  calendario: Clase IPM, 17:00–18:00»; if it is an external calendar's event, the button is «Enlazar» and the record
+  is created linked to it; another thing at the same time is «Se solapa con X»; a task's suggested hour and the mini
+  calendar count the external events too. (#302, task 51, phase A)
+- **The relations a mail plainly names come filled.** When the collection a proposal goes to relates to another
+  whose record is the sender (by name) or whose title the sender's own words carry («IPM 25-26», «FUP 1»), the
+  proposal comes with that relation set, one match or none, by code; what the reader chose stays, and «Corregir»
+  changes it. (#304, task 51, phases B and C)
+
+## 2026-11-04 (eighteenth) — server 0.8.94 · Boni desktop 0.4.67 · Boni Android
+
+Needs: the server (0.8.94, to deploy), Boni desktop 0.4.67 (`release/boni_0.4.67_amd64.deb`, to install) and Boni
+Android from the CI (Obtainium: its bridge now opens links). Tasks 53 to 55, from what the owner saw trying the 0.4.66.
+
+- **«Proponer tarea» says what came of it.** «2 propuestas en la Bandeja»; «Ya en la Bandeja» or «Ya apuntada» when
+  the mail's tasks already wait or were taken; «Sin tareas para ti» when the reader found none; and «Otra vez» reads
+  the mail afresh when you ask, the waiting ones giving way. Never «Nada que proponer». (#297, task 54)
+- **The collection of a proposal, with Boni's searchable list.** In the card's ✎, the collection is chosen as
+  everywhere in Boni: the chosen one as a chip, typing filters, the collections under Tareas, Eventos and Otras, and
+  «Crear «nombre»» makes one that does not exist yet. (#298, task 53)
+- **«En Gmail».** In «Ver correo» and on a card from mail, the mail opens in Gmail by its Message-ID, in the system's
+  browser (the desktop, the phone) or a new tab; only for a Google mailbox. (#299, task 55)
+
+## 2026-11-04 (seventeenth) — server 0.8.93
+
+Needs: the server only (0.8.93, to deploy). Task 43.
+
+- **The server no longer writes to its database on every request.** A session's «last seen» is written at most once
+  a minute instead of twice per request: with the desktop asking every 350 ms and the calendar every second, each
+  write was a commit on the NAS, and a slow one held the server half a second, every minute the apps were open.
+  (#295, task 43)
+
+## 2026-11-04 (sixteenth) — server 0.8.92 · Boni desktop 0.4.66 · Boni Calendar desktop 0.8.20
+
+Needs: the server (0.8.92, to deploy), Boni desktop 0.4.66 (`release/boni_0.4.66_amd64.deb`, to install), Boni
+Calendar desktop 0.8.20 (`release/boni-calendar-desktop_0.8.20_amd64.deb`, to install) and the Android calendar
+from the CI (Obtainium: its bridge now opens links). Tasks 46 to 49, from what the owner saw trying the inbox with a
+real thread of mail.
+
+- **One thread of mail, one proposal.** Replies to the same thread no longer repeat what was already proposed, from
+  whoever they come; a reply that changes the day or the hour takes the earlier proposal's place, and the card says
+  «Antes: mié, 11 nov, 17:00». (#289, task 46)
+- **A proposal is corrected in what you decide of it.** In the card's ✎, the collection's select is grouped as
+  Tareas, Eventos and Otras (so «tarea o evento» is that one choice), and the day and the hours are rows of their
+  own, editable; another collection keeps them. (#290, task 47)
+- **«Ver correo» shows the mail's images and folds the quoted reply.** The images the mail brought come after the
+  text and Gmail's «[image: …]» marks go; the earlier message a reply quotes waits behind «···». (#291, task 48)
+- **Boni Calendar joins the call.** An event with a Zoom, Meet or Teams link has «Unirse» in its detail and a camera
+  pill on its block from ten minutes before it starts until it ends; its links open in the system's browser. (#292,
+  task 49)
+
+## 2026-11-03 (fifteenth) — server 0.8.91
+
+Needs: the server only (0.8.91, to deploy). Tasks 45 and 29.
+
+- **A calendar invitation becomes its event, with its exact hours.** A mail that carries a calendar invitation
+  (Google, Outlook) gives its event from the invitation itself, by code: the day, the start and the end in your
+  timezone, with the place and the video-call link in the note; the card no longer asks «¿A las 09:00?» for it. An
+  invitation already in one of your external calendars (the UCAM one) is not proposed again; what the mail asks of
+  you besides still is. The server's log says what each reading proposed («mail 1: read <sender>: «title»
+  (collection, day hours)»). Found on the way: a mail with a readable attachment (csv, xlsx, txt) stopped its
+  reading since the attachments' text exists; fixed. (#287, task 45)
+- **The readers answer without reasoning first, and hold to their options.** The models that read mail are asked not
+  to reason before answering (DeepSeek V4.1 Flash spent the whole answer on it), the options they choose among (the
+  kinds of a summary, a classification) go in their schema, and a refused answer says which rule it broke. The
+  planner's evaluation with real models passes 24 of 24. The planner no longer ends a summary with a question card,
+  and never sends your own tasks to a reader. (#285, #286, task 29)
+
+## 2026-11-03 (fourteenth) — server 0.8.90
+
+Needs: the server only (0.8.90, to deploy). Task 26, as decided (yes).
+
+- **Each mail keeps its original.** A new mail keeps the `.eml` it came as, a file beside its attachments named by
+  its subject («Actas de FUP 1.eml»), up to 2 MB; in «Ver correo» it is the last of the attachments and opens whole
+  in the computer's mail app. A bigger one is not kept, and the mail says so. Mail already in stays as it was.
+  (#283, task 26)
+
+## 2026-11-03 (thirteenth) — server 0.8.89 · Boni Calendar desktop 0.8.19
+
+Needs: the server (0.8.89, to deploy) and Boni Calendar desktop 0.8.19
+(`release/boni-calendar-desktop_0.8.19_amd64.deb`, to install). Boni desktop stays 0.4.65. Task 44, and task 43.
+
+- **A task of the whole day has its box.** In Boni Calendar, a task of the whole day shows its box in the week's
+  all-day row and in the month, as one with a time; a click marks it done or not. In the month, a task with a time
+  shows its box too, instead of the colour dot. (#280, task 44)
+- **The Bandeja's cards no longer read the Agenda after each change.** The day around a proposal is kept up to date
+  with what changes (an event moved, a new one) instead of reading the Agenda again (0.5-0.7 s on the NAS). (#281,
+  task 43)
+
+## 2026-11-03 (twelfth) — server 0.8.88
+
+Needs: the server only (0.8.88, to deploy). Task 43: the three holds the log of 0.8.86 named.
+
+- **Boni's own records open without stopping the server.** «Actividad de Boni» counted thirty days of reads each
+  time it was made, and it was made again whenever anything was read: up to 8 s on the NAS with everything else
+  waiting. Now the count is kept and only what was recorded since is added. (#279)
+- **Checking the mail no longer reads your collections each time.** The collections a mail may propose into (their
+  latest titles, the field a due day goes to, their lists) were worked out on every check, reading all their
+  records; now they are kept while none of their records changes. (#279)
+- **The Bandeja's cards show each event of the day once.** The day around a proposal read the Agenda once per area
+  of a split calendar, and showed each event once per area; the events of its daughter collections were missing.
+  Now each collection is read once, each record shown once, and the result kept while nothing changes. (#279)
+
+## 2026-11-03 (eleventh) — server 0.8.87
+
+Needs: the server only (0.8.87, to deploy). Task 43: the three holds the log of 0.8.85 and 0.8.86 named.
+
+- **Editing the Agenda no longer reads it all again.** Each edit of an event or a task made the calendars read the
+  Agenda's 2,805 records again to split them by area (about half a second on the NAS). Now an edit that keeps the
+  values the calendars split by among the others' (a title, a time, a place) reads nothing (0.2 ms instead of 30 to
+  56 on the laptop); a new area, the last event of one gone, or an area renamed still read them. And a record's
+  collection branch is worked out once per schema, not once per record (the first read: 160 → 112 ms). (#278)
+- **An assistant's query no longer stops the server.** A query through the MCP read, for each of its notes, the note
+  it points to (each task its project): 2,805 reads for one query, 1.9 s on the NAS. Now each is read once in the
+  call (with 2,800 tasks: 260-300 ms → 40-66 ms on the laptop). (#278)
+
+## 2026-11-03 (tenth) — server 0.8.86 · Boni desktop 0.4.65
+
+Needs: the server (0.8.86, to deploy) and Boni desktop 0.4.65 (`release/boni_0.4.65_amd64.deb`, to install). Boni
+Calendar desktop stays 0.8.18. Task 30 (mail M3), and task 43 going on.
+
+- **A mail opens in a window of its own.** In the conversation, the ↗ («Abrir») of a mail of a summary opens it in
+  its own window, the one Boni Calendar's notes use, which stays while you work elsewhere; in the browser and on the
+  phone, in the side panel as before. (#276, task 30)
+- **«Proponer tarea» on each mail.** Next to the ↗, a mail's line proposes its tasks: the mail is read now as a new
+  one is, and what it asks goes to the Bandeja; a toast says how many, or that there was nothing to propose. (#276,
+  task 30)
+- **The log says who asked for what held the server.** Its line names the function in each of Boni's files on the
+  way out («store.ts readType ← calendarStore.ts expandNode»), not three of the store's own. (#275, task 43)
+
+## 2026-11-03 (ninth) — server 0.8.85
+
+Needs: the server only (0.8.85, to deploy). Task 43 again, from the log of 0.8.83's last hour.
+
+- **«Todas las páginas» no longer stops the server for ten seconds.** Its storage figures measured every text
+  whole (the models' prompts, each change's values): 9.6 s on the NAS, with nothing else answered meanwhile. Now
+  they are taken from each row's header, in bytes (34 ms on the laptop with a 300 MB store, where it took 150 to
+  230 ms reading them). (#273, task 43)
+- **The money no longer holds the server every minute.** To tell the devices listening when the money changed, the
+  server read every movement and debt each minute: with 8,000 movements, 0.1 to 0.2 s on the laptop, and up to 0.7 s
+  on the NAS in its log. Now the store counts them and says their last change without reading them (1 to 3 ms).
+  (#274, task 43)
+- **The watchdog of 0.8.84 starts for sure.** When the server was busy as it started, the thread that finds out
+  what holds it could end before it began to watch; the log then never said what held the server. (#273, task 43)
+
+## 2026-11-03 (eighth) — server 0.8.84
+
+Needs: the server only (0.8.84, to deploy). Task 43, from what the log said before 0.8.83 went out.
+
+- **Listing the collections no longer holds the server.** To count Boni's own collections (its calls to models, its
+  activity, its runs), each list of the collections made all their rows, and made them again every 10 s: with
+  the owner's volume about 0.2 s on the laptop, around 0.6 s on the NAS, where the log said only «nothing named». Now
+  they are counted without being made (1 ms), and kept while nothing new is recorded. (#272, task 43)
+- **The log says what held the server.** When something holds it over half a second, the minute's line names the
+  functions that held it longest; the watchdog that finds out profiles only while the server is held (about 20 MB
+  of memory, nothing else while it runs freely). (#272, task 43)
+
+## 2026-11-03 (seventh) — server 0.8.83 · Boni desktop 0.4.64 · Boni Calendar desktop 0.8.18
+
+Needs: the server (0.8.83, to deploy: a collection's columns and its name change through it), Boni desktop 0.4.64
+(`release/boni_0.4.64_amd64.deb`) and Boni Calendar desktop 0.8.18
+(`release/boni-calendar-desktop_0.8.18_amd64.deb`), to install. The batch of the owner's list of the afternoon (tasks 38
+to 42), with Notion as the reference.
+
+- **Ctrl+click chooses in Boni Calendar.** With an event chosen, Ctrl+click on another adds it to the selection (or
+  takes it out); it no longer tries to open it in Boni. (#267, task 38)
+- **Menus open where the pointer is again.** A row's menu, a property's options and every small box open at the
+  pointer or under their button, not a hand's width away. (#266, task 39)
+- **A collection's columns, as Notion's.** A click on a column's name, or the right button on it, opens its menu: its
+  name written in place, its kind, a list's values, «Ocultar», «Borrar columna» with Undo; «+» at the end of the
+  head adds one. (#268, task 40)
+- **The right button, everywhere.** On a page, a collection or a note of the sidebar, on a table's row and on a card
+  of the board, the gallery or the list, it opens the same menu as its «…», where the pointer is. «Cambiar nombre»
+  renames in place pages, notes and now collections too. (#269, task 42)
+- **«Opciones» gives options.** A short list, as Notion's «⋯»: Propiedades, Filtrar, Ordenar, and Agrupar, Fecha or
+  Columnas de sistema by layout, each saying what it is now and opening its panel; the collection's notes in the
+  sidebar too. (#270, task 41)
+
+## 2026-11-03 (sixth) — server 0.8.82 · Boni desktop 0.4.63
+
+Needs: the server (0.8.82, to deploy) and Boni desktop 0.4.63 (`release/boni_0.4.63_amd64.deb`, to install). Boni
+Calendar desktop stays 0.8.17. The batch chosen: tasks 36, 37 and 23.
+
+- **A new page keeps the window.** After logging in or a reconnection, the pages asked before a new page existed no
+  longer take the window from it while its name is typed, nor the page from the sidebar. (#262, task 36)
+- **The conversation reads mail with the owner's guide.** «Resume mis correos», «Ponme al día» or «¿Quién me ha escrito
+  de la secretaría?»: the AI that reads the mail gets his guide (Ajustes › Correo: his instructions and the examples
+  from his decisions), as the background reading does, and tells first what it says matters. (#264, task 23)
+- **Measuring a guide never leaves new mail unread.** The reviewer's readings of mail already decided count in an
+  allowance of their own (45 a day) and in the day's total, never in the mail's 150 nor in a sender's 20. (#263,
+  task 37; P13 in `docs/nucleo.md`)
+
+## 2026-11-03 (fifth) — server 0.8.81
+
+Needs: the server only (0.8.81). Deployed at once at the owner's word, with his code.
+
+- **The calendar's reading, cut again.** Read on the NAS after 0.8.79: a read of the calendars costs about 475 ms
+  there, and every write anywhere in Boni (a mail, a page) made the calendar read them again. Now only a change of
+  the schema or of the records they read (the Agenda's, the areas') does, and a split collection's records are
+  listed once per read instead of once per node. The minute's line in the log also names a big JSON answer, a mail
+  kept and the money's check when they hold the server. (#260, task 35)
+
+## 2026-11-03 (fourth) — server 0.8.80
+
+Needs: the server only (0.8.80). Deployed at once, out of the batch: mail was being lost.
+
+- **Mail with attachments is kept again, and what was lost comes back.** Since 0.8.70 the attachments went to the
+  first collection holding files, a restricted one without folders, and every mail with attachments failed to be
+  kept and was lost (the log said `no field "f_folder"`). Now they go to «Archivos» (the collection with files and
+  folders); the mail's «Archivos» field is remade toward it; the mail since 2026-11-01 that is not in yet is
+  brought in once, by its Message-ID; and a mail that cannot be kept with its files comes in without them, saying
+  so, never stopping the others. (#259, task 34)
+
+## 2026-11-03 (third) — server 0.8.79 · Boni desktop 0.4.62 · Boni Calendar desktop 0.8.17
+
+Needs: the server (0.8.79, to deploy: it carries the fixes of the slowness) and Boni Calendar desktop 0.8.17
+(`release/boni-calendar-desktop_0.8.17_amd64.deb`, to install). Boni desktop stays 0.4.62.
+
+- **The slowness, measured and cut** (task 35). Two causes, measured with data shaped like the owner's (2,805 agenda
+  records split by area, 6,000 runs) on the laptop; the NAS is about three times slower:
+  - Since the Agenda was split by area (the night of 2026-11-02), the server read every agenda record again every
+    second (the calendar's poll) and on every request of the calendar: 68 ms a poll, 220 ms a `GET /api/changes`
+    with nothing new. Now it reads them once per change of the data: 0 ms and 1 ms; a request no longer waits
+    behind it (266 ms → 6 ms at worst). (#258)
+  - Since 0.8.77 (task 13), the mail reviewer looked on its own on every check of the mailbox whenever a rule found
+    by code measured no better: forty readings each time. They spent the day's reading budget of the mail (150), so
+    new mail stopped being read for the rest of the day, and they filled the journal with runs. Now it looks on its
+    own once a day at most, and a candidate that measured no better waits a week. (#255)
+  - Boni's «Ejecuciones» (the Registro) builds 6,000 runs in 109 ms instead of 716 ms. (#258)
+  - The server says what is slow once a minute in its log (requests over a second by route, the calendar's poll,
+    the event loop held), and `cli.ts diagnose <name>` measures with the account's own data, changing nothing.
+    (#258)
+- **Boni Calendar: out goes the colour by a field.** «Color del calendario» is the swatches row again, and a split
+  definition has «Calendarios por área» with a row of swatches per calendar; «Separar por» is the only way to split
+  (decided: only «Separar por» splits, and the colours are picked from the swatches). What stays: the select and the
+  swatches say «Guardando…» while the server sends the calendar back. (#256; tasks 24 and 32 undone)
+
+## 2026-11-03 (second) — server 0.8.78 · Boni desktop 0.4.62 · Boni Calendar desktop 0.8.16
+
+Needs: the server (0.8.78, to deploy), Boni desktop 0.4.62 (`release/boni_0.4.62_amd64.deb`, to install), Boni
+Calendar desktop 0.8.16 (`release/boni-calendar-desktop_0.8.16_amd64.deb`, to install). What the owner saw trying the
+night's release, as two tasks.
+
+- **Boni Calendar: the colour is one control.** «Color del calendario» is now a select: «Uno» (the calendar's
+  swatches), «Por calendario» (a split one: each calendar inside keeps its own) or «Por tipo», «Por área»… (a row
+  of swatches per value). «Separar por» stays apart: it is what makes calendars in the sidebar. While the server
+  sends the calendar back after a change, the selects wait and say «Guardando…». (#252, task 32)
+- **Boni, Ajustes › Decisiones** waits for the server without saying «Sin decisiones», and the server logs a slow
+  decisions view. (#251, task 31)
+- **The wait always shows.** In Boni and in Boni Calendar, a thin line slides along the top edge of the window while
+  anything is in flight (a request, the connection, the calendar coming), after 250 ms; the sections of Settings
+  keep their room with a pulsing placeholder while they load. The rule, with what Apple, Material and Nielsen
+  Norman Group say, is in `docs/design-guide.md` «Waiting». (#254, task 33)
+
+## 2026-11-03 (night) — server 0.8.77 · Boni desktop 0.4.61 · Boni Calendar desktop 0.8.15
+
+Needs: the server (0.8.77, to deploy), Boni desktop 0.4.61 (`release/boni_0.4.61_amd64.deb`, to install),
+Boni Calendar desktop 0.8.15 (`release/boni-calendar-desktop_0.8.15_amd64.deb`, to install; it replaces the 0.8.14
+that was never installed). The batch chosen: tasks 13, 25, 24 and 28, one PR per task.
+
+- **Boni Calendar: «Colorear por».** In the properties of a definition (Agenda's gear, or any calendar inside it:
+  «Ajustes de Agenda»), under «Separar por»: a list or a relation of the collection, or «Por calendario». Every
+  event takes the colour of its value without splitting the calendar; «Colores por tipo» lists each value with a row
+  of swatches. (#248, task 24)
+- **Boni: what enters rises into place**, as the conversation does since the last release: a page, a record or a
+  table opened in the main area, the inbox's cards (one after another), a dialog, the Settings pane when its tab
+  changes, the phone's screens; menus grow from their button. The system's «reduce motion» turns it all off. (#249,
+  task 28)
+- **CI.** Boni Calendar's desktop app with its note peek now runs in CI on a virtual screen, as Boni's does; its
+  suite passes again. (#247, task 25)
+
+- **Decisions.** The mail reviewer learns by code too: a sender always rejected, or always moved to the same
+  collection, becomes a rule it proposes (measured as before), at most one suggestion a day it was not asked for.
+  Each suggestion is a decision («Revisora» in Ajustes › Decisiones, judged by the answer). A suggestion is answered
+  with «Descartar», «Cambiarlo…» (it goes, in words, to the end of «Tus indicaciones» to rewrite and save) or «Añadir
+  a la guía». Ajustes › Decisiones starts with «Aprender»: off, nothing is suggested unasked. (task 13, F4)
+
+## 2026-11-03 — server 0.8.76 · Boni desktop 0.4.60 · Boni Calendar desktop 0.8.14
+
+Needs: the server (0.8.76, deployed), Boni desktop 0.4.60 (installed), Boni Calendar desktop 0.8.14 (to install).
+
+- **Conversation.** «Resume mis correos» answers with a sentence, one list in sections («Te piden algo», «Para saber»,
+  «Avisos y publicidad») and a short question at the end; one model call reads every mail (`summarize_each`,
+  `label_each`), so «agrupa por tipo en una gráfica» no longer stops on the request's limits, and those limits are
+  said as such. Dates read as dates; subjects keep no HTML entities. The ↗ after a line opens the mail in the side
+  panel («Agrandar» for its page). The question card's options are real buttons; «No, gracias» no longer repeats the
+  answer. Nothing is marked in amber any more. What enters the conversation rises into place; «reduce motion» stops
+  it. (#235, #236, #237, #238)
+- **Boni desktop.** Ctrl+= / Ctrl+- / Ctrl+0 and Ajustes › Apariencia › «Tamaño» change the size of everything, kept
+  per computer. (#236)
+- **Boni Calendar.** The sidebar's first group is «Calendarios», with «+ Añadir calendario» (every collection with a
+  day is a candidate) and «Quitar calendario» in a calendar's properties. A calendar can be **split by a field**
+  («Separar por»): a folded group with one calendar per value, each with its colour, «Sin …» while some record has
+  no value; a value can be split again, as deep as wanted; the group row has its own gear and eye; under a finger
+  the row buttons are always visible and bigger. The owner's Agenda is one definition split by «area» (`split-check` /
+  `split --apply` / `--undo`). (#239, #240, #241, #242, #243, #244)
+- **Server.** `GET /api/data/types` sends each type's `key`; `/api/collections/{candidates,add,remove,split,color}`.
+
+## Before 2026-11-03
+
+See the Boni note «Boni: registro y relevos anteriores» (relevos) and the pull requests.

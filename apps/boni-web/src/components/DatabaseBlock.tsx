@@ -1,0 +1,3234 @@
+import {
+  automationRowTarget,
+  type ControlBlock,
+  type DatabaseFilter,
+  type DatabaseView,
+  dataRowTarget,
+  type FilterGroup,
+  type FilterItem,
+  flowRowTarget,
+  isFilterGroup,
+  liveRules,
+  matchesFilters,
+  rulesWithValues,
+  SPAN_KINDS,
+  SYS,
+  SYSTEM_COLUMNS,
+  type SystemColumn,
+} from "@boni/views";
+import {
+  ArrowUpDown,
+  Calendar as CalendarIcon,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Columns3,
+  LayoutGrid,
+  List,
+  ListFilter,
+  Map as MapIcon,
+  Maximize2,
+  Network,
+  Paperclip,
+  Play,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Table2,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { DO } from "../automations/words.ts";
+import {
+  type DataField,
+  type DataRow,
+  type DataType,
+  type DataValue,
+  fieldEditable,
+} from "../core/agent.ts";
+import type { SystemColumns } from "../core/audit.ts";
+import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
+import { phoneLayout } from "../host.ts";
+import type { T } from "../i18n.ts";
+import {
+  addRow,
+  agentApi,
+  clearBoniFilter,
+  decideGhost,
+  deleteRows,
+  editCell,
+  loadDataTypes,
+  loadRows,
+  loadTableRows,
+  moveRowTo,
+  openFile,
+  openProposal,
+  openRow,
+  resetColumnWidth,
+  setChosenRows,
+  setColumnWidth,
+  setNotesInTree,
+  showAutomation,
+  showMapOf,
+  showOrigin,
+  tableAsk,
+  toast,
+  useStore,
+} from "../store.ts";
+import { AddColumn, ColumnMenu, columnsEditable } from "./ColumnMenu.tsx";
+import { useRecordChoices } from "./ControlView.tsx";
+import { bytes, whoName } from "./Dash.tsx";
+import {
+  type BarFocus,
+  type Layouts,
+  LayoutTab,
+  LayoutTiles,
+  ViewBar,
+  type ViewsControl,
+  ViewTabs,
+} from "./DatabaseHead.tsx";
+import { DataDiagram } from "./DataDiagram.tsx";
+import { FlowMap } from "./FlowMap.tsx";
+import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
+import { ProtectionMenu } from "./Protection.tsx";
+
+/**
+ * A collection of the user's as a Notion database (plan PR 19): its name, the layouts (table, board, list,
+ * gallery, calendar), "New", and every cell edited where it is. Values are the user's (the server writes
+ * them with the user's label and checks them against the field); a value from outside (a mail's) is shown
+ * as plain text like any other, never as a link or HTML.
+ */
+
+const LAYOUTS: Layouts = [
+  { id: "table", icon: <Table2 size={14} strokeWidth={1.8} /> },
+  { id: "board", icon: <Columns3 size={14} strokeWidth={1.8} /> },
+  { id: "list", icon: <List size={14} strokeWidth={1.8} /> },
+  { id: "gallery", icon: <LayoutGrid size={14} strokeWidth={1.8} /> },
+  { id: "calendar", icon: <CalendarIcon size={14} strokeWidth={1.8} /> },
+  // The collection with her daughters and what a relation joins to it, and who reads and writes each (F6).
+  { id: "diagram", icon: <Network size={14} strokeWidth={1.8} /> },
+];
+
+/** Notion's option colours, by name (the core keeps a colour name or none). */
+const OPTION_COLORS: Record<string, string> = {
+  gray: "var(--opt-gray)",
+  brown: "var(--opt-brown)",
+  orange: "var(--opt-orange)",
+  yellow: "var(--opt-yellow)",
+  green: "var(--opt-green)",
+  blue: "var(--opt-blue)",
+  purple: "var(--opt-purple)",
+  pink: "var(--opt-pink)",
+  red: "var(--opt-red)",
+};
+const CYCLE = ["blue", "green", "purple", "orange", "pink", "yellow", "red", "brown", "gray"];
+const optionColor = (f: DataField, id: string) => {
+  const i = f.options?.findIndex((o) => o.id === id) ?? 0;
+  const o = f.options?.[i];
+  return (
+    OPTION_COLORS[o?.color ?? ""] ?? OPTION_COLORS[CYCLE[Math.max(0, i) % CYCLE.length] ?? "gray"]
+  );
+};
+
+/**
+ * The controls of the page a table is on (D-59): a rule may take its value from one of them (`from`). Only a page's
+ * table has them; a collection's own page and its saved views do not.
+ */
+const NO_CONTROLS: readonly ControlBlock[] = [];
+export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
+
+export function DatabaseBlock({
+  source,
+  view,
+  onView,
+  named = true,
+  views,
+  controls,
+  table,
+}: {
+  source: string;
+  view: DatabaseView;
+  onView: (v: DatabaseView) => void;
+  /** The page's controls, when it is a page's table: its rules may read them. */
+  controls?: readonly ControlBlock[];
+  /**
+   * A page's table («page/block»): its rows are the server's, picked with its rules and the page's values, never the
+   * whole collection read to filter it here (docs/sistema.md §4.6, point 3; A-15). Boni's own collections, small,
+   * are read whole as before.
+   */
+  table?: string;
+  /** Its name and protection in its head (not on the collection's own page, whose title has them). */
+  named?: boolean;
+  /** Its saved views as tabs (a collection's own page and «Mis datos»; task 69). */
+  views?: ViewsControl;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const type = types?.find((x) => x.id === source);
+  const server = !!table && !!type && !type.system;
+  const asked = useStore((s) => (server && table ? s.tables[table] : undefined));
+  const whole = useStore((s) => s.rows[source]);
+  // Until the server's first answer, «Cargando…», as for a collection read whole.
+  const data = server ? (asked?.got ? asked : undefined) : whole;
+  const allRows = useStore((s) => s.rows);
+  // As Notion: the first rows, more on demand (a collection can hold thousands).
+  const [limit, setLimit] = useState(50);
+  // The table's chosen rows (decided 2026-10-30), here so the head can say what can be done with them.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // What is chosen is on the screen for Boni (F9): by this table, gone when it closes.
+  const tableKey = useId();
+  useEffect(() => {
+    setChosenRows(tableKey, [...picked]);
+    return () => setChosenRows(tableKey, []);
+  }, [picked, tableKey]);
+  // The bar of order and filters, shown by its icons (task 69), with the editor of the icon pressed open.
+  const [bar, setBar] = useState<{ what: BarFocus; n: number }>({ what: null, n: 0 });
+  // The head's search: rows whose title has these words (this device, this moment; nothing saved).
+  const [query, setQuery] = useState<string | null>(null);
+  const also = view.layout === "calendar" ? (view.also ?? []) : [];
+  // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.
+  const boni = useStore((s) => (s.boniFilter?.type === source ? s.boniFilter : null));
+  useEffect(() => {
+    if (!types) void loadDataTypes();
+    if (!table) void loadRows(source);
+  }, [source]);
+  // A page's table waits for the collections to know whether its rows are the server's; asked again when what
+  // its rules ask changes (a control set, a rule edited).
+  const ask = server ? tableAsk(source, view.filter, controls ?? NO_CONTROLS) : "";
+  useEffect(() => {
+    if (!table || !types) return;
+    if (server) void loadTableRows(table, source, view.filter, controls ?? NO_CONTROLS);
+    else void loadRows(source);
+  }, [table, source, !!types, server, ask]);
+  useEffect(() => {
+    for (const a of also) if (!allRows[a]) void loadRows(a);
+  }, [also.join(",")]);
+  if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
+  const q = (query ?? "").trim().toLocaleLowerCase();
+  const found = (data?.rows ?? []).filter(
+    (r) =>
+      !q ||
+      String(type ? (r.values[type.titleField] ?? "") : "")
+        .toLocaleLowerCase()
+        .includes(q),
+  );
+  // A rule from a control takes what it holds now; one holding nothing filters nothing (D-59).
+  const own = view.filter && controls ? rulesWithValues(view.filter, controls) : view.filter;
+  const rules = boni ? [...(own ?? []), ...boni.rules] : own;
+  const sorted = sortRows(filterRows(found, type, rules), type, view);
+  // A table grouped by a column (task 76): every row, each group showing its first ones.
+  const groupBy =
+    view.layout === "table"
+      ? type?.fields.find((f) => f.id === view.group && f.id !== type.titleField && groupable(f))
+      : undefined;
+  const rows =
+    view.layout === "calendar" || view.layout === "board" || groupBy
+      ? sorted
+      : sorted.slice(0, limit);
+  const more = sorted.length - rows.length;
+  const shown = type?.fields.filter((f) => !view.hide?.includes(f.id)) ?? [];
+  const titleField = type?.fields.find((f) => f.id === type.titleField);
+  // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and «Flujos»'
+  // diagram is Boni's map (docs/sistema.md §4.4).
+  const flows = type?.id === SYS.flows.id;
+  const layouts = LAYOUTS.filter((l) => l.id !== "diagram" || !type?.system || !!type.editable).map(
+    (l) =>
+      flows && l.id === "diagram"
+        ? { ...l, icon: <MapIcon size={14} strokeWidth={1.8} />, name: t("flows.map") }
+        : l,
+  );
+  // What can be added to: the user's collections, Boni's that a person changes; «Flujos» not on the phone, where a
+  // flow is looked at and run, never made or changed (docs/sistema.md §4.4): its rows are read only there.
+  const lookOnly = flows && phoneLayout();
+  const canAdd = (!type?.system || !!type.editable) && !lookOnly;
+  const add = async (values: Record<string, DataValue> = {}) => {
+    // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
+    if (flows) return showAutomation(null);
+    await addRow(source, values);
+  };
+  const newWord = flows ? t("auto.new") : t("db.new");
+  return (
+    <PageControls.Provider value={controls ?? NO_CONTROLS}>
+      <section
+        className="db"
+        aria-label={type?.name ?? t("db.title")}
+        // The rows it had stay while the server picks the new ones (I-15).
+        aria-busy={server && asked?.loading ? true : undefined}
+      >
+        <header
+          className="db-head"
+          // Its options stay with rows chosen; a click on one of them lets go of them (decided 2026-10-30).
+          onPointerDownCapture={() => {
+            if (picked.size) setPicked(new Set());
+          }}
+        >
+          {named ? (
+            <h3 className="db-name">
+              {type?.icon && <span className="db-icon">{type.icon}</span>}
+              {type?.name ?? "…"}
+              {type?.system
+                ? !type.editable && <SystemPill />
+                : type && <ProtectionMenu type={type} />}
+            </h3>
+          ) : null}
+          {views ? (
+            <ViewTabs views={views} layouts={layouts} />
+          ) : (
+            <LayoutTab view={view} onView={onView} layouts={layouts} />
+          )}
+          <div className="db-tools">
+            {type && (
+              <button
+                type="button"
+                className={`icon-btn${view.filter?.length ? " on" : ""}`}
+                title={t("db.filter")}
+                aria-label={t("db.filter")}
+                data-boni-action="screen.filter"
+                onClick={() => setBar((b) => ({ what: "filter", n: b.n + 1 }))}
+              >
+                <ListFilter size={15} strokeWidth={1.8} />
+              </button>
+            )}
+            {type && (
+              <button
+                type="button"
+                className={`icon-btn${view.sort ? " on" : ""}`}
+                title={t("db.opt.sort")}
+                aria-label={t("db.opt.sort")}
+                onClick={() => setBar((b) => ({ what: "sort", n: b.n + 1 }))}
+              >
+                <ArrowUpDown size={15} strokeWidth={1.8} />
+              </button>
+            )}
+            {query === null ? (
+              <button
+                type="button"
+                className="icon-btn"
+                title={t("db.search")}
+                aria-label={t("db.search")}
+                onClick={() => setQuery("")}
+              >
+                <Search size={15} strokeWidth={1.8} />
+              </button>
+            ) : (
+              <input
+                className="db-search"
+                // biome-ignore lint/a11y/noAutofocus: the search was just asked for
+                autoFocus
+                value={query}
+                placeholder={t("db.search")}
+                aria-label={t("db.search")}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
+                onBlur={() => !query && setQuery(null)}
+              />
+            )}
+            {type && (
+              <ViewOptions
+                type={type}
+                view={view}
+                onView={onView}
+                views={views}
+                layouts={layouts}
+              />
+            )}
+          </div>
+          {canAdd && !flows && (
+            <button
+              type="button"
+              className="btn primary small"
+              data-boni-action="entities.create"
+              onClick={() => void add()}
+            >
+              <Plus size={14} strokeWidth={2} />
+              {newWord}
+            </button>
+          )}
+          {canAdd && flows && (
+            // It opens a screen and saves nothing: no action of the list (AU-61).
+            <button type="button" className="btn primary small" onClick={() => void add()}>
+              <Plus size={14} strokeWidth={2} />
+              {newWord}
+            </button>
+          )}
+        </header>
+        {type && boni && (
+          <div className="boni-filter" role="status" key={boni.n}>
+            <span className="boni-filter-what">
+              {t("db.boniFilter")} {boni.rules.map((r) => itemText(type, r, t)).join(" · ")}
+              {boni.caption ? <span className="muted"> — {boni.caption}</span> : null}
+            </span>
+            <button
+              type="button"
+              className="link-btn small"
+              onClick={() => {
+                onView({ ...view, filter: [...(view.filter ?? []), ...boni.rules] });
+                clearBoniFilter();
+              }}
+            >
+              {t("db.boniFilterKeep")}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title={t("db.boniFilterClear")}
+              aria-label={t("db.boniFilterClear")}
+              onClick={clearBoniFilter}
+            >
+              <X size={14} strokeWidth={1.8} />
+            </button>
+          </div>
+        )}
+        {type && (bar.what || view.sort || view.filter?.length) ? (
+          <ViewBar
+            type={type}
+            view={view}
+            onView={onView}
+            focus={bar}
+            onDone={() => setBar((b) => ({ what: null, n: b.n }))}
+          />
+        ) : null}
+        {view.layout === "diagram" && flows ? (
+          // «Flujos»: Boni's map; the flows its filter or its search leaves out are not on it.
+          <FlowMap
+            only={
+              data && (view.filter?.length || q)
+                ? new Set(sorted.flatMap((r) => flowRowTarget(r.id) ?? []))
+                : undefined
+            }
+          />
+        ) : view.layout === "diagram" && type?.id === SYS.data.id ? (
+          // «Mis datos»: every collection, the ones its filter leaves out dimmed (docs/flujos.md §4.7, F6b).
+          <DataDiagram
+            only={
+              data && view.filter?.length
+                ? new Set(sorted.flatMap((r) => dataRowTarget(r.id) ?? []))
+                : undefined
+            }
+          />
+        ) : view.layout === "diagram" && type ? (
+          <DataDiagram root={type.id} />
+        ) : !type || !data ? (
+          <div className="db-loading">{t("chart.loading")}</div>
+        ) : view.layout === "table" ? (
+          <TableView
+            type={type}
+            lookOnly={lookOnly}
+            rows={rows}
+            ghosts={data.ghosts ?? []}
+            fields={shown}
+            titles={data.titles}
+            system={view.system ?? []}
+            columns={data.columns ?? {}}
+            onAdd={canAdd ? () => void add() : null}
+            addWord={newWord}
+            picked={picked}
+            onPick={setPicked}
+            kept={sorted}
+            groupBy={groupBy}
+            view={view}
+            onView={onView}
+            onFilter={(f) => {
+              // Its rule last, its editor open: the one it has (moved last; the rules all apply), or a new one.
+              const rules = view.filter ?? [];
+              const had = rules.find((r) => !isFilterGroup(r) && r.field === f.id);
+              const rule = had ?? { field: f.id, op: opsFor(f)[0] ?? "not_empty" };
+              onView({ ...view, filter: [...rules.filter((r) => r !== had), rule] });
+              setBar((b) => ({ what: "rule", n: b.n + 1 }));
+            }}
+          />
+        ) : view.layout === "board" ? (
+          <BoardView type={type} rows={rows} view={view} titles={data.titles} onAdd={add} />
+        ) : view.layout === "calendar" ? (
+          <CalendarView
+            span={view.span ?? "month"}
+            onSpan={(span) => onView({ ...view, span })}
+            sources={[
+              { type, rows: [...(data.ghosts ?? []), ...rows], date: view.date },
+              ...also.flatMap((a) => {
+                const at = types?.find((x) => x.id === a);
+                return at ? [{ type: at, rows: allRows[a]?.rows ?? [] }] : [];
+              }),
+            ]}
+            onAdd={add}
+          />
+        ) : (
+          <CardsView
+            type={type}
+            rows={rows}
+            fields={shown.filter((f) => f.id !== titleField?.id)}
+            titles={data.titles}
+            gallery={view.layout === "gallery"}
+          />
+        )}
+        {more > 0 && (
+          <button type="button" className="db-add-row" onClick={() => setLimit((l) => l + 100)}>
+            {t("db.loadMore", { n: more })}
+          </button>
+        )}
+        {/* Over the page's bottom, so nothing above or in the table moves when rows are chosen. */}
+        {type &&
+          view.layout === "table" &&
+          picked.size > 0 &&
+          createPortal(
+            <SelectionInfo type={type} rows={rows} picked={picked} onPick={setPicked} />,
+            document.body,
+          )}
+      </section>
+    </PageControls.Provider>
+  );
+}
+
+/**
+ * Notion's filter: the rows that match every rule and every group of rules (a rule on a field that is gone is left
+ * out).
+ */
+export function filterRows(
+  rows: DataRow[],
+  type: DataType | undefined,
+  rules: FilterItem[] | undefined,
+): DataRow[] {
+  // A rule still waiting for its value filters nothing, as in Notion (one just added from the bar), in a group too.
+  const live = liveRules(rules ?? []);
+  if (!type || !live.length) return rows;
+  const today = ymd(new Date());
+  const typeOf = (id: string) => type.fields.find((x) => x.id === id)?.type;
+  return rows.filter((row) => matchesFilters(row.values, typeOf, live, today));
+}
+
+/** The operators that fit a field, as Notion offers them. */
+export function opsFor(f: DataField): DatabaseFilter["op"][] {
+  switch (f.type) {
+    case "number":
+    case "money":
+    case "duration":
+      return ["is", "gt", "lt", "empty", "not_empty"];
+    case "select":
+      return ["is", "is_not", "empty", "not_empty"];
+    case "multiselect":
+      return ["contains", "not_contains", "empty", "not_empty"];
+    case "checkbox":
+      return ["checked", "unchecked"];
+    case "date":
+    case "datetime":
+      return ["is", "before", "after", "empty", "not_empty"];
+    case "relation":
+      // The record it points to (one of those, for a list): a fixed one, or what a page's control holds (task 102).
+      return ["is", "is_not", "empty", "not_empty"];
+    case "file":
+    case "dates":
+      return ["empty", "not_empty"];
+    default:
+      return ["contains", "not_contains", "is", "is_not", "empty", "not_empty"];
+  }
+}
+const NO_VALUE = new Set(["empty", "not_empty", "checked", "unchecked"]);
+
+/**
+ * Whether a page's control can be a rule's value on a field (its «Valor de»): a relation, an option control over a
+ * relation to the same collection; a select, an option control of that field; a date, a month or a period (its
+ * days); a number, a number control; any other, a text control.
+ */
+export function controlFits(
+  c: ControlBlock,
+  f: DataField,
+  type: DataType,
+  types: readonly DataType[] | null,
+): boolean {
+  switch (f.type) {
+    case "relation": {
+      const of = types?.find((d) => d.id === c.collection)?.fields.find((x) => x.id === c.field);
+      return (
+        c.kind === "option" &&
+        of?.type === "relation" &&
+        !!f.relation &&
+        of.relation?.target === f.relation.target
+      );
+    }
+    case "select":
+    case "multiselect":
+      return c.kind === "option" && c.collection === type.id && c.field === f.id;
+    case "date":
+    case "datetime":
+      return SPAN_KINDS.includes(c.kind);
+    case "number":
+    case "money":
+    case "duration":
+      return c.kind === "number";
+    default:
+      return c.kind === "text";
+  }
+}
+
+/**
+ * What paints a rule's value in place of the views' own control: the step's view of an automation (AU-81), whose
+ * value may be an expression. `fallback` is the views' own control for that field and value.
+ */
+export type FilterValueSlot = (
+  field: DataField,
+  value: DatabaseFilter["value"],
+  onChange: (v: DatabaseFilter["value"]) => void,
+  fallback: ReactNode,
+  /** Where the rule is in the whole filter: «2», or «1.rules.0» for a rule of an advanced filter. */
+  place: string,
+) => ReactNode;
+
+/** Notion's filter rules, edited: a field, an operator that fits it, a value; add and remove. */
+export function FilterEditor({
+  type,
+  rules,
+  onChange,
+  single = false,
+  lead,
+  valueSlot,
+  place = String,
+}: {
+  type: DataType;
+  rules: DatabaseFilter[];
+  onChange: (next: DatabaseFilter[]) => void;
+  /** One rule, its chip's in the bar (task 69): no «Añadir filtro» here, the bar has its own. */
+  single?: boolean;
+  /** A group's rules (task 75): what goes before each rule («Donde», «y», «o»); rules, not filters. */
+  lead?: (i: number) => ReactNode;
+  valueSlot?: FilterValueSlot;
+  /** Where each rule is in the whole filter, for `valueSlot`; by default its index. */
+  place?: (i: number) => string;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const controls = useContext(PageControls);
+  const put = onChange;
+  const fields = type.fields;
+  return (
+    <>
+      {rules.length === 0 && !single && <p className="muted small">{t("db.noFilter")}</p>}
+      {rules.map((r, i) => {
+        const f = fields.find((x) => x.id === r.field);
+        const ops = f ? opsFor(f) : [];
+        const set = (patch: Partial<DatabaseFilter>) =>
+          put(rules.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+        // The page's controls that can be its value; the one it reads stays offered even if it no longer fits.
+        const fit = f
+          ? controls.filter((c) => c.id === r.from || controlFits(c, f, type, types))
+          : [];
+        return (
+          <div key={`${r.field}-${i}`} className="db-filter-row">
+            {lead?.(i)}
+            <select
+              className="input"
+              aria-label={t("db.filterField")}
+              value={r.field}
+              onChange={(e) => {
+                const nf = fields.find((x) => x.id === e.target.value);
+                if (nf) set({ field: nf.id, op: opsFor(nf)[0] ?? "is", value: undefined });
+              }}
+            >
+              {fields.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input"
+              aria-label={t("db.filterOp")}
+              value={r.op}
+              onChange={(e) => set({ op: e.target.value as DatabaseFilter["op"] })}
+            >
+              {ops.map((o) => (
+                <option key={o} value={o}>
+                  {t(`db.ops.${o}`)}
+                </option>
+              ))}
+            </select>
+            {!NO_VALUE.has(r.op) && f && fit.length > 0 && (
+              <select
+                className="input"
+                aria-label={t("db.filterFrom")}
+                value={r.from ?? ""}
+                onChange={(e) => {
+                  const { from: _f, value: _v, ...rest } = r;
+                  const from = e.target.value;
+                  put(rules.map((x, j) => (j === i ? (from ? { ...rest, from } : rest) : x)));
+                }}
+              >
+                <option value="">{t("db.filterOwn")}</option>
+                {fit.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!NO_VALUE.has(r.op) &&
+              f &&
+              r.from === undefined &&
+              (valueSlot ? (
+                valueSlot(
+                  f,
+                  r.value,
+                  (value) => set({ value }),
+                  <FilterValue field={f} value={r.value} onChange={(value) => set({ value })} />,
+                  place(i),
+                )
+              ) : (
+                <FilterValue field={f} value={r.value} onChange={(value) => set({ value })} />
+              ))}
+            <button
+              type="button"
+              className="icon-btn tiny"
+              aria-label={t(lead ? "db.ruleRemove" : "db.filterRemove")}
+              title={t(lead ? "db.ruleRemove" : "db.filterRemove")}
+              onClick={() => put(rules.filter((_, j) => j !== i))}
+            >
+              <Trash2 size={13} strokeWidth={1.8} />
+            </button>
+          </div>
+        );
+      })}
+      {!single && (
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => {
+            const f = fields[0];
+            if (f) put([...rules, { field: f.id, op: opsFor(f)[0] ?? "contains" }]);
+          }}
+        >
+          <Plus size={14} strokeWidth={1.8} />
+          {t(lead ? "db.ruleAdd" : "db.filterAdd")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** A new advanced filter (task 75): one rule on the title, as Notion starts it («Donde Título contiene…»). */
+export function newGroup(type: DataType): FilterGroup | null {
+  const f = type.fields.find((x) => x.id === type.titleField) ?? type.fields[0];
+  return f ? { join: "and", rules: [{ field: f.id, op: opsFor(f)[0] ?? "contains" }] } : null;
+}
+
+/**
+ * Notion's advanced filter (task 75): its rules, «Donde» before the first, «y» or «o» before the next (chosen on
+ * the second, the same for all), «+ Añadir regla» and «Quitar filtro». The last rule removed removes the group.
+ */
+export function GroupEditor({
+  type,
+  group,
+  onChange,
+  valueSlot,
+  place = "0",
+}: {
+  type: DataType;
+  group: FilterGroup;
+  onChange: (next: FilterGroup | null) => void;
+  valueSlot?: FilterValueSlot;
+  /** Where the group is in the whole filter: its rules are `<place>.rules.<i>`. */
+  place?: string;
+}) {
+  const t = useStore((s) => s.t);
+  const lead = (i: number) =>
+    i === 0 ? (
+      <span className="db-filter-lead">{t("db.where")}</span>
+    ) : i === 1 ? (
+      <select
+        className="input db-filter-lead"
+        aria-label={t("db.join")}
+        value={group.join}
+        onChange={(e) => onChange({ ...group, join: e.target.value === "or" ? "or" : "and" })}
+      >
+        <option value="and">{t("db.join.and")}</option>
+        <option value="or">{t("db.join.or")}</option>
+      </select>
+    ) : (
+      <span className="db-filter-lead">{t(`db.join.${group.join}`)}</span>
+    );
+  return (
+    <div className="db-filter-group">
+      <FilterEditor
+        type={type}
+        rules={group.rules}
+        lead={lead}
+        valueSlot={valueSlot}
+        place={(j) => `${place}.rules.${j}`}
+        onChange={(rules) => onChange(rules.length ? { ...group, rules } : null)}
+      />
+      <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
+        <Trash2 size={14} strokeWidth={1.8} />
+        {t("db.filterRemove")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A view's whole filter, edited (the settings' «Filtro»): each rule, each advanced filter, and the ways to add one.
+ * The conditions of an automation's step are this same editor (AU-81), with their value painted by `valueSlot`.
+ */
+export function FilterItemsEditor({
+  type,
+  items,
+  onChange,
+  valueSlot,
+}: {
+  type: DataType;
+  items: FilterItem[];
+  onChange: (next: FilterItem[]) => void;
+  valueSlot?: FilterValueSlot;
+}) {
+  const t = useStore((s) => s.t);
+  const put = (i: number, next: FilterItem[]) =>
+    onChange([...items.slice(0, i), ...next, ...items.slice(i + 1)]);
+  const f = type.fields[0];
+  const group = newGroup(type);
+  return (
+    <>
+      {items.length === 0 && <p className="muted small">{t("db.noFilter")}</p>}
+      {items.map((x, i) =>
+        isFilterGroup(x) ? (
+          <GroupEditor
+            key={`g-${i}`}
+            type={type}
+            group={x}
+            valueSlot={valueSlot}
+            place={String(i)}
+            onChange={(g) => put(i, g ? [g] : [])}
+          />
+        ) : (
+          <FilterEditor
+            key={`${x.field}-${i}`}
+            type={type}
+            rules={[x]}
+            single
+            valueSlot={valueSlot}
+            place={() => String(i)}
+            onChange={(one) => put(i, one)}
+          />
+        ),
+      )}
+      <div className="db-filter-adds">
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => f && onChange([...items, { field: f.id, op: opsFor(f)[0] ?? "contains" }])}
+        >
+          <Plus size={14} strokeWidth={1.8} />
+          {t("db.filterAdd")}
+        </button>
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => group && onChange([...items, group])}
+        >
+          <Plus size={14} strokeWidth={1.8} />
+          {t("db.filterAdvanced")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A filter's item in words: a rule's, or a group's rules joined by «y» or «o». */
+export function itemText(
+  type: DataType,
+  x: FilterItem,
+  t: T,
+  controls: readonly ControlBlock[] = [],
+): string {
+  return isFilterGroup(x)
+    ? x.rules.map((r) => filterText(type, r, t, controls)).join(` ${t(`db.join.${x.join}`)} `)
+    : filterText(type, x, t, controls);
+}
+
+/** A record's title, from its collection's rows when the app has them; «un registro» when it does not. */
+function recordTitle(target: string, id: string, t: T): string {
+  const s = useStore.getState();
+  const tf = s.dataTypes?.find((d) => d.id === target)?.titleField ?? "";
+  const v = s.rows[target]?.rows.find((r) => r.id === id)?.values[tf];
+  return typeof v === "string" && v ? v : t("db.aRecord");
+}
+
+/** A filter rule in words: "Categoría es Salud", "Fecha antes de hoy". */
+export function filterText(
+  type: DataType,
+  r: DatabaseFilter,
+  t: T,
+  controls: readonly ControlBlock[] = [],
+): string {
+  const f = type.fields.find((x) => x.id === r.field);
+  if (!f) return t("db.gone");
+  // A rule from a control is said by the control's name, «Categoría es «Categoría»».
+  const from = r.from !== undefined ? controls.find((c) => c.id === r.from) : undefined;
+  if (r.from !== undefined)
+    return [f.name, t(`db.ops.${r.op}`), `«${from?.name ?? t("db.gone")}»`].join(" ");
+  const value =
+    NO_VALUE.has(r.op) || r.value === undefined
+      ? ""
+      : r.value === "today"
+        ? t("db.today")
+        : f.type === "relation"
+          ? recordTitle(f.relation?.target ?? "", String(r.value), t)
+          : (f.options?.find((o) => o.id === r.value)?.name ?? String(r.value));
+  return [f.name, t(`db.ops.${r.op}`), value].filter(Boolean).join(" ");
+}
+
+function FilterValue({
+  field,
+  value,
+  onChange,
+}: {
+  field: DataField;
+  value: string | number | undefined;
+  onChange: (v: string | number | undefined) => void;
+}) {
+  const t = useStore((s) => s.t);
+  if (field.type === "relation")
+    return <RecordValue target={field.relation?.target ?? ""} value={value} onChange={onChange} />;
+  if (field.type === "select" || field.type === "multiselect")
+    return (
+      <select
+        className="input"
+        aria-label={t("db.filterValue")}
+        value={String(value ?? "")}
+        onChange={(e) => onChange(e.target.value || undefined)}
+      >
+        <option value="">—</option>
+        {(field.options ?? []).map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    );
+  if (field.type === "date" || field.type === "datetime") {
+    const fixed = typeof value === "string" && value !== "today";
+    return (
+      <>
+        <select
+          className="input"
+          aria-label={t("db.filterValue")}
+          value={fixed ? "date" : "today"}
+          onChange={(e) => onChange(e.target.value === "today" ? "today" : ymd(new Date()))}
+        >
+          <option value="today">{t("db.today")}</option>
+          <option value="date">{t("db.aDate")}</option>
+        </select>
+        {fixed && (
+          <input
+            className="input"
+            type="date"
+            aria-label={t("db.aDate")}
+            value={value}
+            onChange={(e) => onChange(e.target.value || "today")}
+          />
+        )}
+      </>
+    );
+  }
+  const numeric = field.type === "number" || field.type === "money" || field.type === "duration";
+  return (
+    <input
+      className="input"
+      aria-label={t("db.filterValue")}
+      type={numeric ? "number" : "text"}
+      defaultValue={value ?? ""}
+      onBlur={(e) => {
+        const v = e.target.value.trim();
+        onChange(v === "" ? undefined : numeric ? Number(v) : v.slice(0, 200));
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+}
+
+/** A relation's rule's record: one of its collection's, by title. Also a step's row (`picker` of a row, AU-80). */
+export function RecordValue({
+  target,
+  value,
+  onChange,
+}: {
+  target: string;
+  value: string | number | undefined;
+  onChange: (v: string | undefined) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const { choices, loading } = useRecordChoices(target);
+  const v = typeof value === "string" ? value : "";
+  const known = !v || choices.some((c) => c.id === v);
+  return (
+    <select
+      className="input"
+      aria-label={t("db.filterValue")}
+      aria-busy={loading || undefined}
+      value={v}
+      onChange={(e) => onChange(e.target.value || undefined)}
+    >
+      <option value="">—</option>
+      {!known && <option value={v}>{loading ? t("chart.loading") : t("control.unknown")}</option>}
+      {choices.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function sortRows(rows: DataRow[], type: DataType | undefined, view: DatabaseView): DataRow[] {
+  const s = view.sort;
+  if (!type || !s) return rows;
+  const f = type.fields.find((x) => x.id === s.field);
+  if (!f) return rows;
+  const key = (r: DataRow) => {
+    const v = r.values[f.id];
+    if (typeof v === "number") return v;
+    if (v && typeof v === "object" && !Array.isArray(v)) return v.amount;
+    if (f.type === "select" && typeof v === "string")
+      return f.options?.findIndex((o) => o.id === v) ?? 0;
+    return String(v ?? "").toLowerCase();
+  };
+  return [...rows].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    const c = x < y ? -1 : x > y ? 1 : 0;
+    return s.desc ? -c : c;
+  });
+}
+
+type OptionsPanel =
+  | "main"
+  | "layout"
+  | "props"
+  | "filter"
+  | "sort"
+  | "group"
+  | "date"
+  | "also"
+  | "system";
+
+/**
+ * A view's settings (its icon; «Opciones» until task 69), as Notion's «⋯» of a view (decided 2026-11-03, task 41:
+ * a view has options): the view's name, its layout, and a short list
+ * saying what each is now, each with its panel (the properties shown, the filter, the order, the board's grouping
+ * or the calendar's date and what else it shows, the table's system columns), and the collection's notes in the
+ * sidebar. It opens on the list again.
+ */
+function ViewOptions({
+  type,
+  view,
+  onView,
+  views,
+  layouts,
+}: {
+  type: DataType;
+  view: DatabaseView;
+  onView: (v: DatabaseView) => void;
+  /** Its saved views (task 69): this one's name, duplicate and delete here too. */
+  views?: ViewsControl;
+  layouts: Layouts;
+}) {
+  const t = useStore((s) => s.t);
+  const allTypes = useStore((s) => s.dataTypes);
+  const inTree = useStore((s) => s.tree?.collections.find((c) => c.id === type.id));
+  const [panel, setPanel] = useState<OptionsPanel>("main");
+  const selects = type.fields.filter((f) => f.type === "select");
+  // A table groups its rows by any column but its title and long texts (task 76); a board, by a list.
+  const groupFields =
+    view.layout === "table"
+      ? type.fields.filter((f) => f.id !== type.titleField && groupable(f))
+      : selects;
+  const dates = type.fields.filter((f) => f.type === "date" || f.type === "datetime");
+  const props = type.fields.filter((f) => f.id !== type.titleField);
+  const others = (allTypes ?? []).filter(
+    (x) => x.id !== type.id && x.fields.some((f) => f.type === "date" || f.type === "datetime"),
+  );
+  const rules = view.filter ?? [];
+  const sortField = type.fields.find((f) => f.id === view.sort?.field);
+  const chosen = (id: string | undefined, list: DataField[]) =>
+    (list.find((f) => f.id === id) ?? list[0])?.name ?? "";
+  const count = (n: number) => (n ? String(n) : "");
+  const saved = views?.list.find((v) => v.id === views.active);
+  const LABEL: Record<Exclude<OptionsPanel, "main">, string> = {
+    layout: t("db.layout"),
+    props: t("db.opt.properties"),
+    filter: t("db.opt.filter"),
+    sort: t("db.opt.sort"),
+    group: t("db.opt.group"),
+    date: t("db.opt.date"),
+    also: t("db.alsoShow"),
+    system: t("sys.title"),
+  };
+  const head =
+    panel === "main" ? null : (
+      <BackRow label={LABEL[panel]} back={t("db.opt.back")} onClick={() => setPanel("main")} />
+    );
+  return (
+    <PopButton
+      className="icon-btn"
+      title={t("db.settings")}
+      width={panel === "filter" ? 420 : 260}
+      label={<SlidersHorizontal size={15} strokeWidth={1.8} />}
+      onOpenChange={(open) => {
+        if (!open) setPanel("main");
+      }}
+    >
+      {(close) =>
+        panel === "main" ? (
+          <div className="menu-list" role="menu" data-boni-action="pages.set_view">
+            {views && saved && (
+              <input
+                className="input db-view-rename"
+                key={saved.id}
+                defaultValue={saved.name}
+                aria-label={t("db.view.name")}
+                maxLength={60}
+                onBlur={(e) => views.onRename(saved.id, e.currentTarget.value)}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              />
+            )}
+            <NextRow
+              label={LABEL.layout}
+              value={
+                layouts.find((l) => l.id === view.layout)?.name ?? t(`db.layouts.${view.layout}`)
+              }
+              onClick={() => setPanel("layout")}
+            />
+            <NextRow
+              label={LABEL.props}
+              value={t("db.opt.shown", {
+                n: props.filter((f) => !view.hide?.includes(f.id)).length,
+              })}
+              onClick={() => setPanel("props")}
+            />
+            <NextRow
+              label={LABEL.filter}
+              value={count(rules.length)}
+              onClick={() => setPanel("filter")}
+            />
+            <NextRow
+              label={LABEL.sort}
+              value={sortField ? `${sortField.name} ${view.sort?.desc ? "↓" : "↑"}` : ""}
+              onClick={() => setPanel("sort")}
+            />
+            {(view.layout === "board" || view.layout === "table") && groupFields.length > 0 && (
+              <NextRow
+                label={LABEL.group}
+                value={
+                  view.layout === "table"
+                    ? (groupFields.find((f) => f.id === view.group)?.name ?? "")
+                    : chosen(view.group, selects)
+                }
+                onClick={() => setPanel("group")}
+              />
+            )}
+            {view.layout === "calendar" && dates.length > 0 && (
+              <NextRow
+                label={LABEL.date}
+                value={chosen(view.date, dates)}
+                onClick={() => setPanel("date")}
+              />
+            )}
+            {view.layout === "calendar" && others.length > 0 && (
+              <NextRow
+                label={LABEL.also}
+                value={count(view.also?.length ?? 0)}
+                onClick={() => setPanel("also")}
+              />
+            )}
+            {view.layout === "table" && (
+              <NextRow
+                label={LABEL.system}
+                value={count(view.system?.length ?? 0)}
+                onClick={() => setPanel("system")}
+              />
+            )}
+            {inTree && (
+              <>
+                <MenuSep />
+                <MenuRow
+                  label={inTree.notes ? t("tree.notesHide") : t("tree.notesShow")}
+                  boniAction="schema.set_tree"
+                  onClick={() => void setNotesInTree(type.id, !inTree.notes)}
+                />
+              </>
+            )}
+            {views && saved && (
+              <>
+                <MenuSep />
+                <MenuRow
+                  label={t("db.view.duplicate")}
+                  onClick={() => {
+                    views.onDuplicate(saved.id);
+                    close();
+                  }}
+                />
+                {views.list.length > 1 && (
+                  <MenuRow
+                    label={t("db.view.delete")}
+                    onClick={() => {
+                      views.onDelete(saved.id);
+                      close();
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        ) : panel === "layout" ? (
+          <div className="pop-section">
+            {head}
+            <LayoutTiles
+              layouts={layouts}
+              current={view.layout}
+              onPick={(layout) => onView({ ...view, layout })}
+            />
+          </div>
+        ) : panel === "filter" ? (
+          <div className="pop-section db-filters">
+            {head}
+            <FilterItemsEditor
+              type={type}
+              items={rules}
+              onChange={(next) => onView({ ...view, filter: next.length ? next : undefined })}
+            />
+          </div>
+        ) : (
+          <div className="menu-list scroll" role="menu">
+            {head}
+            {panel === "props" &&
+              props.map((f) => {
+                const hidden = view.hide?.includes(f.id) ?? false;
+                return (
+                  <MenuRow
+                    key={f.id}
+                    label={f.name}
+                    on={!hidden}
+                    onClick={() =>
+                      onView({
+                        ...view,
+                        hide: hidden
+                          ? (view.hide ?? []).filter((x) => x !== f.id)
+                          : [...(view.hide ?? []), f.id],
+                      })
+                    }
+                  />
+                );
+              })}
+            {panel === "sort" && (
+              <>
+                <MenuRow
+                  label={t("db.noSort")}
+                  on={!view.sort}
+                  onClick={() => onView({ ...view, sort: undefined })}
+                />
+                {type.fields.map((f) => (
+                  <MenuRow
+                    key={f.id}
+                    label={`${f.name}${view.sort?.field === f.id ? (view.sort.desc ? " ↓" : " ↑") : ""}`}
+                    on={view.sort?.field === f.id}
+                    onClick={() =>
+                      onView({
+                        ...view,
+                        sort: {
+                          field: f.id,
+                          ...(view.sort?.field === f.id && !view.sort.desc ? { desc: true } : {}),
+                        },
+                      })
+                    }
+                  />
+                ))}
+              </>
+            )}
+            {panel === "group" && view.layout === "table" && (
+              <MenuRow
+                label={t("db.opt.noGroup")}
+                on={!groupFields.some((f) => f.id === view.group)}
+                onClick={() => onView({ ...view, group: undefined })}
+              />
+            )}
+            {panel === "group" &&
+              groupFields.map((f) => (
+                <MenuRow
+                  key={f.id}
+                  label={f.name}
+                  on={(view.group ?? (view.layout === "table" ? "" : selects[0]?.id)) === f.id}
+                  onClick={() => onView({ ...view, group: f.id })}
+                />
+              ))}
+            {panel === "date" &&
+              dates.map((f) => (
+                <MenuRow
+                  key={f.id}
+                  label={f.name}
+                  on={(view.date ?? dates[0]?.id) === f.id}
+                  onClick={() => onView({ ...view, date: f.id })}
+                />
+              ))}
+            {panel === "also" &&
+              others.map((x) => {
+                const on = view.also?.includes(x.id) ?? false;
+                return (
+                  <MenuRow
+                    key={x.id}
+                    label={x.name}
+                    on={on}
+                    onClick={() =>
+                      onView({
+                        ...view,
+                        also: on
+                          ? (view.also ?? []).filter((y) => y !== x.id)
+                          : [...(view.also ?? []), x.id].slice(0, 10),
+                      })
+                    }
+                  />
+                );
+              })}
+            {panel === "system" &&
+              SYSTEM_COLUMNS.map((c) => {
+                const on = view.system?.includes(c) ?? false;
+                return (
+                  <MenuRow
+                    key={c}
+                    label={t(`sys.${c}`)}
+                    on={on}
+                    onClick={() =>
+                      onView({
+                        ...view,
+                        system: on
+                          ? (view.system ?? []).filter((x) => x !== c)
+                          : [...(view.system ?? []), c],
+                      })
+                    }
+                  />
+                );
+              })}
+          </div>
+        )
+      }
+    </PopButton>
+  );
+}
+
+// ---------------------------------------------------------------- table
+
+/** A system column's value in words (dates, who, origin, size); nobody edits it. */
+export function systemText(
+  t: T,
+  col: SystemColumn,
+  c: SystemColumns | undefined,
+  locale: string,
+  lang: string,
+): string {
+  if (!c) return "";
+  const date = (at: number | null) =>
+    at
+      ? new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(at)
+      : "";
+  switch (col) {
+    case "created":
+      return date(c.created);
+    case "updated":
+      return date(c.updated);
+    case "seenAt":
+      return date(c.seenAt);
+    case "createdBy":
+      return c.createdBy ? whoName(t, c.createdBy) : "";
+    case "updatedBy":
+      return c.updatedBy ? whoName(t, c.updatedBy) : "";
+    case "editors":
+      return c.editors.map((b) => whoName(t, b)).join(", ");
+    case "viewers":
+      return c.viewers.map((b) => whoName(t, b)).join(", ");
+    case "origin":
+      return c.origin ? t(`sys.origin.${c.origin}`) : "";
+    case "version":
+      return String(c.version);
+    case "size":
+      return bytes(c.size, lang);
+  }
+}
+
+/** How wide a kind of value is by itself, in px; a column the user widened keeps its own (decided 2026-10-30). */
+const WIDTH_OF: Partial<Record<string, number>> = {
+  checkbox: 72,
+  number: 110,
+  money: 120,
+  duration: 100,
+  date: 140,
+  datetime: 170,
+  time: 90,
+  select: 150,
+  multiselect: 190,
+  relation: 190,
+  file: 130,
+  email: 200,
+  url: 200,
+  phone: 140,
+};
+const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.type] ?? 200));
+const SEL = 36;
+const TOOLS = 44;
+
+/** One of Boni's collections as it is where nothing of it is changed: no box to choose, no menu, no cell to edit. */
+function readOnlyOf(type: DataType): DataType {
+  const { editable: _changed, ...rest } = type;
+  return rest;
+}
+
+/** A calculation's result as the table's foot shows it, in the user's language. */
+function calcText(res: CalcResult, field: DataField, locale: string, t: T): string | null {
+  if (!res) return null;
+  const n = (x: number, digits = 2) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(x);
+  switch (res.kind) {
+    case "count":
+      return n(res.n, 0);
+    case "percent":
+      return `${n(res.n, 1)} %`;
+    case "days":
+      return t("db.calc.days", { n: n(res.n, 0) });
+    case "date":
+      return showValue(field, res.value);
+    default:
+      return res.currency
+        ? showValue(field, { amount: res.n, currency: res.currency })
+        : field.type === "duration"
+          ? showValue(field, Math.round(res.n))
+          : n(res.n);
+  }
+}
+
+function TableView({
+  type,
+  lookOnly = false,
+  rows,
+  ghosts,
+  fields,
+  titles,
+  system,
+  columns,
+  onAdd,
+  addWord,
+  picked,
+  onPick: setPicked,
+  kept,
+  groupBy,
+  view,
+  onView,
+  onFilter,
+}: {
+  type: DataType;
+  /** Only to look at (Boni's «Flujos» on the phone): a title opens its row, nothing is chosen, renamed or edited. */
+  lookOnly?: boolean;
+  rows: DataRow[];
+  ghosts: DataRow[];
+  fields: DataField[];
+  titles: Record<string, string>;
+  system: SystemColumn[];
+  columns: Record<string, SystemColumns>;
+  /** «Nuevo» under its rows; null: nothing is added here. */
+  onAdd: (() => void) | null;
+  /** The add row's word: «Nuevo», or «Nueva» in «Automatizaciones» (AU-61). */
+  addWord?: string;
+  picked: Set<string>;
+  onPick: React.Dispatch<React.SetStateAction<Set<string>>>;
+  /** Every row the view keeps (not only those shown): what a column's calculation counts. */
+  kept: DataRow[];
+  /** The column its rows are grouped by (task 76), if any. */
+  groupBy?: DataField;
+  /** The view, changed from a column's menu (sort, group, calculate, pin, hide, wrap). */
+  view: DatabaseView;
+  onView: (v: DatabaseView) => void;
+  /** «Filtrar» in a column's menu: a rule on it, its editor open. */
+  onFilter: (field: DataField) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const widths = useStore((s) => s.dataTypes?.find((x) => x.id === type.id)?.rowUi.widths);
+  const sys = SYSTEM_COLUMNS.filter((c) => system.includes(c));
+  // A mother's table has her daughters' rows: each one's collection is a column (docs/clases.md §2.3; D-11).
+  const names = useStore((s) => s.dataTypes);
+  const mixed = rows.some((r) => r.type && r.type !== type.id);
+  const collectionOf = (r: DataRow) =>
+    names?.find((x) => x.id === (r.type ?? type.id))?.name ?? type.name;
+  // The title column first, as Notion's.
+  const ordered = [
+    ...fields.filter((f) => f.id === type.titleField),
+    ...fields.filter((f) => f.id !== type.titleField),
+  ];
+  // Each column as wide as its kind of value, or as the user left it: its edge dragged (moved here without React, kept
+  // when let go), a double click on it back to the usual width.
+  const table = useRef<HTMLTableElement>(null);
+  const cols: { key: string; base: number; name: string; title?: boolean }[] = [
+    ...ordered.map((f) => ({
+      key: f.id,
+      base: widthOf(f, f.id === type.titleField),
+      name: f.name,
+      title: f.id === type.titleField,
+    })),
+    ...(mixed ? [{ key: "_collection", base: 150, name: t("db.collection") }] : []),
+    ...sys.map((c) => ({ key: `_sys.${c}`, base: 160, name: t(`sys.${c}`) })),
+  ];
+  const width = (key: string, base: number) => widths?.[key] ?? base;
+  // Boni's own tables are read only: no boxes, no menu, no tools (their rows have nothing to be done with); in
+  // «Mis datos», a row is a collection or a page, opened and deleted as one.
+  const pickable = !lookOnly && (!type.system || !!type.editable);
+  // «Automatizaciones»: a published automation's row has «Ejecutar» beside its bin (AU-97).
+  const runnable = type.id === SYS.flows.id;
+  const tools = runnable ? TOOLS + 24 : TOOLS;
+  const total = (pickable ? SEL + tools : 0) + cols.reduce((n, c) => n + width(c.key, c.base), 0);
+  // «Fijar» (task 76, Notion's freeze): the columns up to the pinned one stay while the rest scroll sideways.
+  const pinAt = view.pin ? cols.findIndex((c) => c.key === view.pin) : -1;
+  const lefts: number[] = [];
+  for (let i = 0, at = pickable ? SEL : 0; i < cols.length; i++) {
+    lefts.push(at);
+    const c = cols[i] as (typeof cols)[number];
+    at += width(c.key, c.base);
+  }
+  // «Ajustar texto»: this view's columns whose values wrap over several lines.
+  const wraps = new Set(view.wrap ?? []);
+  const stick = (i: number, own?: string) => {
+    const cls = [
+      own,
+      i <= pinAt && "pinned",
+      i === pinAt && "pin-edge",
+      wraps.has(cols[i]?.key ?? "") && "wrap",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return { className: cls || undefined, style: i <= pinAt ? { left: lefts[i] } : undefined };
+  };
+  const selCls = `sel-col${pinAt >= 0 ? " pinned" : ""}`;
+  const selStick = pinAt >= 0 ? { style: { left: 0 } } : {};
+  // «Agrupar» (task 76): the rows by a column's value, each group shut or open and showing its first rows.
+  const groups = useMemo(
+    () => (groupBy ? groupRows(rows, groupBy, titles) : null),
+    [rows, groupBy, titles],
+  );
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [shownIn, setShownIn] = useState<Record<string, number>>({});
+  const span = (pickable ? 2 : 0) + cols.length;
+  // The rows in the order they are on the screen (by group when grouped): what Shift takes a run of.
+  const onScreen = groups
+    ? groups.flatMap((g) => (closed.has(g.key) ? [] : g.rows.slice(0, shownIn[g.key] ?? 50)))
+    : rows;
+  const groupLabel = (key: string) => {
+    const f = groupBy as DataField;
+    if (f.type === "checkbox") return t(key === "true" ? "db.group.yes" : "db.group.no");
+    if (!key) return <span className="db-empty">{t("db.noValue", { field: f.name })}</span>;
+    const option = f.options?.find((o) => o.id === key);
+    if (option)
+      return (
+        <span className="db-pill" style={{ ["--c" as string]: optionColor(f, key) }}>
+          {option.name}
+        </span>
+      );
+    if (f.relation) return titles[key] ?? key;
+    const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
+    return showValue(f, numeric ? Number(key) : key);
+  };
+  // «Calcular» (task 76): each column's result over every row the view keeps, at the table's foot.
+  const calcs = Object.keys(view.calc ?? {}).filter((k) => ordered.some((f) => f.id === k));
+  const results = useMemo(() => {
+    const out: Record<string, string | null> = {};
+    for (const k of calcs) {
+      const f = ordered.find((x) => x.id === k);
+      const c = view.calc?.[k];
+      if (f && c) out[k] = calcText(calcValue(c, f, kept), f, locale, t);
+    }
+    return out;
+  }, [kept, calcs.join(","), JSON.stringify(view.calc), locale]);
+  const grab = (key: string, from: number) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = table.current;
+    const col = el?.querySelector<HTMLTableColElement>(`col[data-key="${CSS.escape(key)}"]`);
+    if (!el || !col) return;
+    const x0 = e.clientX;
+    let now = from;
+    el.classList.add("resizing");
+    const move = (ev: PointerEvent) => {
+      now = Math.max(48, Math.min(1600, Math.round(from + ev.clientX - x0)));
+      col.style.width = `${now}px`;
+      el.style.width = `${total - from + now}px`;
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      el.classList.remove("resizing");
+      if (now !== from) setColumnWidth(type.id, key, now);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  // Rows chosen (decided 2026-10-30): a row's box, or a click left of it; Ctrl adds or takes out, Shift a run.
+  const anchor = useRef<string | null>(null);
+  const choose = (
+    id: string,
+    e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+    box = false,
+  ) =>
+    setPicked((cur) => {
+      if (e.shiftKey && anchor.current) {
+        const a = onScreen.findIndex((r) => r.id === anchor.current);
+        const b = onScreen.findIndex((r) => r.id === id);
+        if (a >= 0 && b >= 0) {
+          const [from, to] = a <= b ? [a, b] : [b, a];
+          return new Set([...cur, ...onScreen.slice(from, to + 1).map((r) => r.id)]);
+        }
+      }
+      anchor.current = id;
+      if (e.ctrlKey || e.metaKey || box) {
+        const next = new Set(cur);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }
+      return new Set([id]);
+    });
+  // Rows gone (deleted, filtered out) leave the selection.
+  useEffect(() => {
+    setPicked((cur) => {
+      const here = new Set(rows.map((r) => r.id));
+      const next = new Set([...cur].filter((id) => here.has(id)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [rows]);
+  const remove = (ids: string[]) => {
+    void deleteRows(type.id, ids);
+    setPicked(new Set());
+  };
+  // Esc lets go of them (before it goes up a level, App's), Supr sends them to the trash: never while a cell is
+  // being written or a menu, a dialog or the search is open (Esc is theirs then).
+  useEffect(() => {
+    if (!picked.size) return;
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input:not([type='checkbox']), textarea, select, [contenteditable='true']"))
+        return;
+      // In Boni's window (F9) Esc is the window's.
+      if (el?.closest(".boni-window, .boni-docked")) return;
+      if (document.querySelector(".pop-box, .modal, .find-box")) return;
+      if (e.key === "Escape") setPicked(new Set());
+      else if (e.key === "Delete" || e.key === "Backspace") remove([...picked]);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  });
+  // On a collection's own page the whole margin left of the table, up to the sidebar, lights the row beside the
+  // pointer and chooses it with a click (decided 2026-10-30). Anywhere else, a click outside the block lets go.
+  const [lit, setLit] = useState<string | null>(null);
+  useEffect(() => {
+    const el = table.current;
+    const block = el?.closest(".db");
+    if (!el || !block || !pickable) return;
+    const page = el.closest<HTMLElement>(".content.is-collection");
+    const rowAt = (x: number, y: number) => {
+      if (!page || x >= el.getBoundingClientRect().left || x < page.getBoundingClientRect().left)
+        return null;
+      for (const tr of el.querySelectorAll<HTMLElement>("tbody tr[data-row]")) {
+        const r = tr.getBoundingClientRect();
+        if (y >= r.top && y < r.bottom) return tr.dataset.row ?? null;
+      }
+      return null;
+    };
+    const move = (e: PointerEvent) => {
+      const id = rowAt(e.clientX, e.clientY);
+      setLit((cur) => (cur === id ? cur : id));
+    };
+    const leave = () => setLit(null);
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const id = rowAt(e.clientX, e.clientY);
+      const target = e.target as Element;
+      if (id) {
+        e.preventDefault();
+        choose(id, e);
+      } else if (
+        picked.size &&
+        !block.contains(target) &&
+        !target.closest?.(".pop-box, .modal, .find-box, .toast, .db-selinfo")
+      )
+        setPicked(new Set());
+    };
+    page?.addEventListener("pointermove", move);
+    page?.addEventListener("pointerleave", leave);
+    document.addEventListener("pointerdown", down);
+    return () => {
+      page?.removeEventListener("pointermove", move);
+      page?.removeEventListener("pointerleave", leave);
+      document.removeEventListener("pointerdown", down);
+    };
+  });
+  useEffect(() => {
+    const page = table.current?.closest(".content");
+    page?.classList.toggle("db-gutter-on", lit !== null);
+    return () => page?.classList.remove("db-gutter-on");
+  }, [lit]);
+  const all = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  const some = picked.size > 0;
+  // The right button: the row's menu (a row not chosen is chosen alone first, as in a file manager).
+  const [menu, setMenu] = useState<{ x: number; y: number; row: DataRow } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  // A column's menu (task 40): a click on its name opens it under the name, the right button where the pointer is.
+  const [colMenu, setColMenu] = useState<{
+    x: number;
+    y: number;
+    field: DataField;
+    panel?: "calc";
+  } | null>(null);
+  const fieldOf = (key: string) => (pickable ? ordered.find((f) => f.id === key) : undefined);
+  // A column put beside another opens its own menu once it is in the table, to be named (Notion's).
+  const [named, setNamed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!named) return;
+    const field = ordered.find((f) => f.id === named);
+    const th = table.current?.querySelector<HTMLElement>(`th[data-key="${CSS.escape(named)}"]`);
+    if (!field || !th) return;
+    const r = th.getBoundingClientRect();
+    setColMenu({ x: r.left, y: r.bottom + 4, field });
+    setNamed(null);
+  });
+  const head = (key: string, base: number, name: string, i: number, title?: boolean) => (
+    <th
+      key={key}
+      data-key={key}
+      {...stick(i, title ? "is-title" : key.startsWith("_sys.") ? "sys-col" : undefined)}
+      onContextMenu={(e) => {
+        const field = fieldOf(key);
+        if (!field) return;
+        e.preventDefault();
+        setColMenu({ x: e.clientX, y: e.clientY, field });
+      }}
+    >
+      {fieldOf(key) ? (
+        <button
+          type="button"
+          className="th-name th-button"
+          onClick={(e) => {
+            const field = fieldOf(key);
+            const r = e.currentTarget.getBoundingClientRect();
+            if (field) setColMenu({ x: r.left, y: r.bottom + 4, field });
+          }}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="th-name">{name}</span>
+      )}
+      <span
+        className="col-resize"
+        title={t("db.resize")}
+        aria-hidden="true"
+        onPointerDown={grab(key, width(key, base))}
+        onDoubleClick={() => resetColumnWidth(type.id, key)}
+      />
+    </th>
+  );
+  const rowLine = (r: DataRow) => {
+    const on = picked.has(r.id);
+    const name = titleOf(type, r) || t("page.untitled");
+    return (
+      <tr
+        key={r.id}
+        data-row={r.id}
+        {...pointRow(t, type, r)}
+        className={[on && "selected", lit === r.id && "lit"].filter(Boolean).join(" ") || undefined}
+        onContextMenu={(e) => {
+          if (!pickable) return;
+          e.preventDefault();
+          if (!picked.has(r.id)) {
+            setPicked(new Set([r.id]));
+            anchor.current = r.id;
+          }
+          setMenu({ x: e.clientX, y: e.clientY, row: r });
+        }}
+      >
+        {pickable && (
+          <td
+            className={selCls}
+            {...selStick}
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest("input")) return;
+              choose(r.id, e);
+            }}
+          >
+            <input
+              type="checkbox"
+              className="db-check"
+              checked={on}
+              aria-label={`${t("db.select")}: ${name}`}
+              onChange={() => {}}
+              onClick={(e) => {
+                e.stopPropagation();
+                choose(r.id, e, true);
+              }}
+            />
+          </td>
+        )}
+        {ordered.map((f, i) => (
+          <td
+            key={f.id}
+            {...stick(i, f.id === type.titleField ? "is-title" : undefined)}
+            // Where a record's values are written (F10): what Boni over the screen points at.
+            data-boni-action="entities.update"
+          >
+            {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
+            {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
+              <span className="db-ro">{ghostText(f, r.values[f.id], locale)}</span>
+            ) : type.system && !type.editable ? (
+              <span className="db-ro">{ghostText(f, r.values[f.id], locale)}</span>
+            ) : f.id === type.titleField ? (
+              <TitleCell
+                type={lookOnly ? readOnlyOf(type) : type}
+                field={f}
+                row={r}
+                renaming={renaming === r.id}
+                onRename={(yes) => setRenaming(yes ? r.id : null)}
+                onChoose={(e) => choose(r.id, e)}
+              />
+            ) : (
+              <Cell type={type} field={f} row={r} titles={titles} />
+            )}
+          </td>
+        ))}
+        {mixed && (
+          <td>
+            <span className="db-ro">{collectionOf(r)}</span>
+          </td>
+        )}
+        {sys.map((c) => {
+          const text = systemText(t, c, columns[r.id], locale, lang);
+          return (
+            <td key={c} className="sys-col">
+              <span className="sys-cell" title={text}>
+                {text}
+              </span>
+            </td>
+          );
+        })}
+        {pickable && (
+          <td className={runnable ? "row-tools two" : "row-tools"}>
+            {runnable &&
+              automationRowTarget(r.id) &&
+              r.values[SYS.flows.state] !== SYS.flows.unpublished && (
+                <button
+                  type="button"
+                  className="icon-btn tiny"
+                  data-boni-action="automations.run"
+                  title={t(DO.run)}
+                  aria-label={`${t(DO.run)}: ${name}`}
+                  onClick={() =>
+                    showAutomation(automationRowTarget(r.id) as string, { start: true })
+                  }
+                >
+                  <Play size={13} strokeWidth={1.8} />
+                </button>
+              )}
+            {/* A row that stays as it is (Boni's own, in «Mis datos») is not deleted either. */}
+            {!r.fixed?.includes(type.titleField) && (
+              <button
+                type="button"
+                className="icon-btn tiny"
+                title={t("db.delete")}
+                aria-label={`${t("db.delete")}: ${name}`}
+                onClick={() => remove([r.id])}
+              >
+                <Trash2 size={13} strokeWidth={1.8} />
+              </button>
+            )}
+          </td>
+        )}
+      </tr>
+    );
+  };
+  return (
+    <div className="db-table-wrap">
+      <table
+        ref={table}
+        data-boni-action="entities.query"
+        className={`db-table fixed${some ? " has-picked" : ""}`}
+        style={{ width: total }}
+      >
+        <colgroup>
+          {pickable && <col style={{ width: SEL }} />}
+          {cols.map((c) => (
+            <col key={c.key} data-key={c.key} style={{ width: width(c.key, c.base) }} />
+          ))}
+          {pickable && <col style={{ width: tools }} />}
+        </colgroup>
+        <thead>
+          <tr>
+            {pickable && (
+              <th className={selCls} {...selStick}>
+                {rows.length > 0 && (
+                  <input
+                    type="checkbox"
+                    className="db-check"
+                    aria-label={t("db.selectAll")}
+                    checked={all}
+                    ref={(el) => {
+                      if (el) el.indeterminate = some && !all;
+                    }}
+                    onChange={() => setPicked(all ? new Set() : new Set(rows.map((r) => r.id)))}
+                  />
+                )}
+              </th>
+            )}
+            {cols.map((c, i) => head(c.key, c.base, c.name, i, c.title))}
+            {pickable && (
+              <th className="row-tools" aria-label={t("db.actions")}>
+                {columnsEditable(type) && <AddColumn type={type} />}
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {/* Pending proposals first, dashed: read only, accepted or rejected here (decided 2026-10-22). */}
+          {ghosts.map((r) => (
+            <tr key={r.id} className="ghost-row" {...pointRow(t, type, r)}>
+              {pickable && <td className={selCls} {...selStick} />}
+              {ordered.map((f, i) => (
+                <td key={f.id} {...stick(i, f.id === type.titleField ? "is-title" : undefined)}>
+                  <div className="ghost-cell">
+                    {f.id === type.titleField ? (
+                      <button
+                        type="button"
+                        className="ghost-text ghost-open"
+                        title={t("inbox.open")}
+                        onClick={() => void openProposal(r.ghost as string)}
+                      >
+                        {ghostText(f, r.values[f.id], locale) || t("page.untitled")}
+                      </button>
+                    ) : (
+                      <span className="ghost-text">{ghostText(f, r.values[f.id], locale)}</span>
+                    )}
+                    {f.id === type.titleField && (
+                      <>
+                        <span className="ghost-tag">{t("ghost.proposed")}</span>
+                        <button
+                          type="button"
+                          className="icon-btn tiny"
+                          title={t("inbox.accept")}
+                          aria-label={`${t("inbox.accept")}: ${titleOf(type, r)}`}
+                          onClick={() => void decideGhost(type.id, r.ghost as string, true)}
+                        >
+                          <Check size={13} strokeWidth={2} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn tiny"
+                          title={t("inbox.reject")}
+                          aria-label={`${t("inbox.reject")}: ${titleOf(type, r)}`}
+                          onClick={() => void decideGhost(type.id, r.ghost as string, false)}
+                        >
+                          <X size={13} strokeWidth={2} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              ))}
+              {mixed && <td />}
+              {sys.map((c) => (
+                <td key={c} className="sys-col" />
+              ))}
+              {pickable && <td className="row-tools" />}
+            </tr>
+          ))}
+          {groups
+            ? groups.map((g) => {
+                const shut = closed.has(g.key);
+                const max = shownIn[g.key] ?? 50;
+                return (
+                  <Fragment key={`g-${g.key}`}>
+                    <tr className="db-group-row">
+                      <td colSpan={span}>
+                        <button
+                          type="button"
+                          className="db-group-head"
+                          aria-expanded={!shut}
+                          onClick={() =>
+                            setClosed((cur) => {
+                              const next = new Set(cur);
+                              if (next.has(g.key)) next.delete(g.key);
+                              else next.add(g.key);
+                              return next;
+                            })
+                          }
+                        >
+                          <ChevronRight size={14} strokeWidth={2} className="db-group-chev" />
+                          {groupLabel(g.key)}
+                          <span className="db-group-n">{g.rows.length}</span>
+                        </button>
+                      </td>
+                    </tr>
+                    {!shut && g.rows.slice(0, max).map(rowLine)}
+                    {!shut && g.rows.length > max && (
+                      <tr className="db-group-more">
+                        <td colSpan={span}>
+                          <button
+                            type="button"
+                            className="db-add-row"
+                            onClick={() => setShownIn((m) => ({ ...m, [g.key]: max + 100 }))}
+                          >
+                            {t("db.loadMore", { n: g.rows.length - max })}
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })
+            : rows.map(rowLine)}
+        </tbody>
+        {calcs.length > 0 && (
+          <tfoot>
+            <tr className="db-calc-row">
+              {pickable && <td className={selCls} {...selStick} />}
+              {cols.map((c, i) => {
+                const f = fieldOf(c.key);
+                const calc = view.calc?.[c.key];
+                return (
+                  <td key={c.key} {...stick(i)}>
+                    {f && (
+                      <button
+                        type="button"
+                        className={`db-calc${calc ? " on" : ""}`}
+                        data-boni-action="schema.set_view"
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setColMenu({ x: r.left, y: r.bottom + 4, field: f, panel: "calc" });
+                        }}
+                      >
+                        <span className="db-calc-name">
+                          {calc ? t(`db.calc.short.${calc}`) : t("db.col.calc")}
+                        </span>
+                        {calc && <span className="db-calc-value">{results[c.key] ?? "—"}</span>}
+                      </button>
+                    )}
+                  </td>
+                );
+              })}
+              {pickable && <td className="row-tools" />}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {onAdd && (
+        <button type="button" className="db-add-row" onClick={onAdd}>
+          <Plus size={14} strokeWidth={1.8} />
+          {addWord ?? t("db.new")}
+        </button>
+      )}
+      {colMenu && (
+        <ColumnMenu
+          type={type}
+          field={colMenu.field}
+          view={view}
+          onView={onView}
+          onFilter={onFilter}
+          onInserted={setNamed}
+          start={colMenu.panel}
+          x={colMenu.x}
+          y={colMenu.y}
+          onClose={() => setColMenu(null)}
+        />
+      )}
+      {menu && (
+        <RowMenu
+          at={menu}
+          type={type}
+          row={menu.row}
+          many={picked.size}
+          onRename={() => setRenaming(menu.row.id)}
+          onDelete={() => remove(picked.size > 1 ? [...picked] : [menu.row.id])}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A row's menu where the pointer is: a right click on a table's row or on a card (task 42). With more than one
+ * row chosen it is theirs: only deleting them.
+ */
+function RowMenu({
+  at,
+  type,
+  row,
+  many = 0,
+  onRename,
+  onDelete,
+  onClose,
+}: {
+  at: { x: number; y: number };
+  type: DataType;
+  row: DataRow;
+  many?: number;
+  onRename: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const [moving, setMoving] = useState(false);
+  // Where a record may go (F10, `entities.move`): the owner's other collections, never Boni's own.
+  const from = row.type ?? type.id;
+  const targets = (types ?? []).filter((x) => !x.system && !x.readOnly && x.id !== from);
+  return (
+    <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} onClose={onClose}>
+      {(close) =>
+        moving ? (
+          <div className="menu-list" role="menu" aria-label={t("db.moveTo")}>
+            {targets.map((x) => (
+              <MenuRow
+                key={x.id}
+                label={x.name}
+                onClick={() => {
+                  close();
+                  void moveRowTo(from, row.id, x.id);
+                }}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="menu-list" role="menu">
+            {many <= 1 && (
+              <>
+                <MenuRow
+                  label={t("db.open")}
+                  boniAction="entities.get"
+                  onClick={() => {
+                    close();
+                    void openRow(row.type ?? type.id, row.id);
+                  }}
+                />
+                <MenuRow
+                  label={t("map.show")}
+                  onClick={() => {
+                    close();
+                    showMapOf(row.type ?? type.id, row.id);
+                  }}
+                />
+                {/* Where a record comes from (docs/sistema.md §4.4): Boni's own records come from nowhere. */}
+                {!type.system && (
+                  <MenuRow
+                    label={t("origin.ask")}
+                    boniAction="entities.origin"
+                    onClick={() => {
+                      close();
+                      const title = row.values[type.titleField];
+                      void showOrigin(row.id, typeof title === "string" ? title : "");
+                    }}
+                  />
+                )}
+                <MenuRow
+                  label={t("db.rename")}
+                  onClick={() => {
+                    close();
+                    onRename();
+                  }}
+                />
+                {!type.system && targets.length > 0 && (
+                  <MenuRow
+                    label={`${t("db.moveTo")}…`}
+                    boniAction="entities.move"
+                    onClick={() => setMoving(true)}
+                  />
+                )}
+                <MenuRow
+                  label={t("db.copyLink")}
+                  onClick={() => {
+                    close();
+                    void navigator.clipboard
+                      ?.writeText(`boni://note?id=${row.id}`)
+                      .then(() => toast(t("db.linkCopied")))
+                      .catch(() => {});
+                  }}
+                />
+                <MenuSep />
+              </>
+            )}
+            <MenuRow
+              label={many > 1 ? t("db.deleteN", { n: many }) : t("db.delete")}
+              danger
+              boniAction="entities.delete"
+              onClick={() => {
+                close();
+                onDelete();
+              }}
+            />
+          </div>
+        )
+      }
+    </PointMenu>
+  );
+}
+
+/**
+ * A card's right button (the board, the list and the gallery; task 42): the row's menu where the pointer is, and
+ * the card whose title is being renamed. Boni's own collections and those a connector fills have none.
+ */
+function useCardMenu(type: DataType) {
+  const [menu, setMenu] = useState<{ x: number; y: number; row: DataRow } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const onMenu = (row: DataRow) => (e: React.MouseEvent) => {
+    if (type.system || type.readOnly) return;
+    // A value being written keeps the system's own menu.
+    if ((e.target as HTMLElement).closest("input, textarea, [contenteditable='true']")) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, row });
+  };
+  const node = menu && (
+    <RowMenu
+      at={menu}
+      type={type}
+      row={menu.row}
+      onRename={() => setRenaming(menu.row.id)}
+      onDelete={() => void deleteRows(type.id, [menu.row.id])}
+      onClose={() => setMenu(null)}
+    />
+  );
+  return { onMenu, node, renaming, done: () => setRenaming(null), open: menu?.row.id };
+}
+
+/** The rows chosen in a table, in a bar over the page's bottom: how many, open one, delete them, let go (decided
+ * 2026-10-30). */
+function SelectionInfo({
+  type,
+  rows,
+  picked,
+  onPick,
+}: {
+  type: DataType;
+  rows: DataRow[];
+  picked: Set<string>;
+  onPick: (s: Set<string>) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const one = picked.size === 1 ? rows.find((r) => picked.has(r.id)) : undefined;
+  return (
+    <div className="db-selinfo" role="toolbar" aria-label={t("db.selection")}>
+      <span className="db-selinfo-count">
+        {picked.size === 1 ? t("db.selectedOne") : t("db.selected", { n: picked.size })}
+      </span>
+      {one && (
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => void openRow(one.type ?? type.id, one.id)}
+        >
+          {t("db.open")}
+        </button>
+      )}
+      <button
+        type="button"
+        className="btn ghost small danger"
+        onClick={() => {
+          void deleteRows(type.id, [...picked]);
+          onPick(new Set());
+        }}
+      >
+        <Trash2 size={13} strokeWidth={1.8} />
+        {picked.size === 1 ? t("db.delete") : t("db.deleteN", { n: picked.size })}
+      </button>
+      <button
+        type="button"
+        className="icon-btn tiny"
+        title={t("db.unselect")}
+        aria-label={t("db.unselect")}
+        onClick={() => onPick(new Set())}
+      >
+        <X size={13} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
+
+/** A row's title in a table (decided 2026-10-30): a click opens the row, a double click renames it in place. */
+function TitleCell({
+  type,
+  field,
+  row,
+  renaming,
+  onRename,
+  onChoose,
+}: {
+  type: DataType;
+  field: DataField;
+  row: DataRow;
+  renaming: boolean;
+  onRename: (yes: boolean) => void;
+  onChoose: (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const timer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  if (renaming)
+    return (
+      <TextCell
+        field={field}
+        value={row.values[field.id] ?? null}
+        startEditing
+        onDone={() => onRename(false)}
+        onSave={(v) => void editCell(type.id, row.id, field.id, v)}
+      />
+    );
+  const title = showValue(field, row.values[field.id] ?? null);
+  return (
+    <button
+      type="button"
+      className="db-cell db-title-open"
+      title={t("db.titleHint")}
+      onClick={(e) => {
+        // With Ctrl or Shift, a title chooses its row (as in a file manager) instead of opening it.
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return onChoose(e);
+        if (timer.current) return;
+        timer.current = window.setTimeout(() => {
+          timer.current = null;
+          void openRow(row.type ?? type.id, row.id);
+        }, 240);
+      }}
+      onDoubleClick={() => {
+        if (timer.current) {
+          clearTimeout(timer.current);
+          timer.current = null;
+        }
+        if (fieldEditable(type, field.id, row)) onRename(true);
+      }}
+    >
+      {title || <span className="db-empty">{t("page.untitled")}</span>}
+    </button>
+  );
+}
+
+/** Instead of its protection: Boni's own records are read only and no model sees them. */
+export function SystemPill() {
+  const t = useStore((s) => s.t);
+  return (
+    <span className="collection-system-pill" title={t("collection.systemHint")}>
+      {t("collection.system")}
+    </span>
+  );
+}
+
+/** Notion's "Open": the row as a page, with its properties and its text. */
+function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
+  const t = useStore((s) => s.t);
+  return (
+    <button
+      type="button"
+      className="db-open"
+      title={t("db.open")}
+      aria-label={`${t("db.open")}: ${titleOf(type, row) || t("page.untitled")}`}
+      onClick={() => void openRow(type.id, row.id)}
+    >
+      <Maximize2 size={12} strokeWidth={2} />
+      {t("db.open")}
+    </button>
+  );
+}
+
+/** A ghost row's value as text (it is not edited): an option by its name, a check as ✓. */
+function ghostText(f: DataField, v: DataValue | undefined, locale: string): string {
+  if (v === null || v === undefined) return "";
+  if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
+    return new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${v}T12:00:00Z`));
+  // An instant (a flow's last run): day and time as the device says them.
+  if (f.type === "datetime" && typeof v === "string" && !Number.isNaN(Date.parse(v)))
+    return new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(v));
+  if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? String(v);
+  if (f.type === "checkbox") return v === true ? "✓" : "";
+  return typeof v === "string" || typeof v === "number" ? String(v) : "";
+}
+
+const titleOf = (type: DataType, r: DataRow) => {
+  const v = r.values[type.titleField];
+  return typeof v === "string" ? v : "";
+};
+
+/**
+ * A row can be pointed at for Boni (F9, `Ctrl+Shift+E`) wherever a view shows it (a table's line, a card, a day's
+ * entry): its reference, and a chip saying its collection and its name. A proposal drawn among the rows is the
+ * Bandeja's card, pointed at as that. Not a row of Boni's own records (its calls, its activity): they are not
+ * the owner's data, and nothing of them goes to a model.
+ */
+const pointRow = (t: T, type: DataType, r: DataRow) =>
+  r.ghost
+    ? pointAttrs(
+        { kind: "proposal", id: r.ghost },
+        chipTitle(t("inbox.kind.proposal"), titleOf(type, r)),
+      )
+    : type.system
+      ? {}
+      : pointAttrs({ kind: "row", id: r.id }, chipTitle(type.name, titleOf(type, r)));
+
+// ---------------------------------------------------------------- a cell, edited in place
+
+export function Cell({
+  type,
+  field,
+  row,
+  titles,
+  onSave,
+}: {
+  type: DataType;
+  field: DataField;
+  row: DataRow;
+  titles: Record<string, string>;
+  onSave?: (v: DataValue) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const value = row.values[field.id] ?? null;
+  const save = onSave ?? ((v: DataValue) => void editCell(type.id, row.id, field.id, v));
+  // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
+  if (!fieldEditable(type, field.id, row))
+    return <span className="db-ro">{ghostText(field, value, locale)}</span>;
+  switch (field.type) {
+    case "checkbox":
+      return (
+        <input
+          type="checkbox"
+          className="db-check"
+          checked={value === true}
+          aria-label={field.name}
+          onChange={(e) => save(e.target.checked)}
+        />
+      );
+    case "select":
+      return (
+        <OptionPicker
+          field={field}
+          picked={typeof value === "string" ? [value] : []}
+          onPick={(ids) => save(ids[0] ?? null)}
+        />
+      );
+    case "multiselect":
+      return (
+        <OptionPicker
+          field={field}
+          many
+          picked={Array.isArray(value) ? value : []}
+          onPick={(ids) => save(ids.length ? ids : null)}
+        />
+      );
+    case "relation": {
+      const ids = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+      return (
+        <RelationPicker
+          field={field}
+          picked={ids}
+          titles={titles}
+          onPick={(next) =>
+            save(field.relation?.many ? (next.length ? next : null) : (next[0] ?? null))
+          }
+        />
+      );
+    }
+    case "file": {
+      if (typeof value !== "string") return <span className="db-ro" />;
+      const name = titleOf(type, row) || t("db.file");
+      return (
+        <button
+          type="button"
+          className="db-file"
+          title={t("db.openFile")}
+          aria-label={`${t("db.openFile")}: ${name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            void openFile(value, name);
+          }}
+        >
+          <Paperclip size={12} strokeWidth={2} />
+          <span>{t("db.openFile")}</span>
+        </button>
+      );
+    }
+    case "dates":
+      return <span className="db-ro">{Array.isArray(value) ? value.join(", ") : ""}</span>;
+    default:
+      return <TextCell field={field} value={value} onSave={save} />;
+  }
+}
+
+const INPUT_TYPES: Record<string, string> = {
+  number: "number",
+  money: "number",
+  date: "date",
+  time: "time",
+  duration: "number",
+  url: "url",
+  email: "email",
+  phone: "tel",
+};
+
+/** A text-like value: shown as text, a click makes it a field; Enter or leaving saves, Esc does not. */
+function TextCell({
+  field,
+  value,
+  onSave,
+  startEditing,
+  onDone,
+}: {
+  field: DataField;
+  value: DataValue;
+  onSave: (v: DataValue) => void;
+  /** Written at once (a title renamed by a double click), and told when it is left. */
+  startEditing?: boolean;
+  onDone?: () => void;
+}) {
+  const [editing, setEditing] = useState(startEditing ?? false);
+  const shown = showValue(field, value);
+  const raw =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? String(value.amount)
+      : field.type === "datetime" && typeof value === "string"
+        ? value.slice(0, 16)
+        : value == null
+          ? ""
+          : String(value);
+  const [text, setText] = useState(raw);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) {
+      setText(raw);
+      // A rename starts with the whole name chosen, as a file's (typing replaces it).
+      requestAnimationFrame(() => (startEditing ? ref.current?.select() : ref.current?.focus()));
+    }
+  }, [editing]);
+  if (!editing)
+    return (
+      <button type="button" className="db-cell" onClick={() => setEditing(true)}>
+        {shown || <span className="db-empty">{" "}</span>}
+      </button>
+    );
+  const commit = () => {
+    setEditing(false);
+    onDone?.();
+    if (text === raw) return;
+    const v = text.trim();
+    if (!v) return onSave(null);
+    if (field.type === "number" || field.type === "duration") {
+      const n = Number(v.replace(",", "."));
+      if (Number.isFinite(n)) onSave(field.type === "duration" ? Math.round(n) : n);
+    } else if (field.type === "money") {
+      const n = Number(v.replace(",", "."));
+      const currency =
+        value && typeof value === "object" && !Array.isArray(value) ? value.currency : "EUR";
+      if (Number.isFinite(n)) onSave({ amount: n, currency });
+    } else if (field.type === "datetime") onSave(new Date(v).toISOString());
+    else onSave(v);
+  };
+  return (
+    <input
+      ref={ref}
+      className="db-input"
+      type={field.type === "datetime" ? "datetime-local" : (INPUT_TYPES[field.type] ?? "text")}
+      aria-label={field.name}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        else if (e.key === "Escape") {
+          e.preventDefault();
+          setEditing(false);
+          onDone?.();
+        }
+      }}
+    />
+  );
+}
+
+// Formatters made once: building one per cell (toLocaleDateString does) cost most of a table's render.
+const DATE_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" });
+const DATETIME_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
+const MONEY_FMT = new Map<string, Intl.NumberFormat>();
+const moneyFmt = (currency: string) => {
+  let f = MONEY_FMT.get(currency);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat("es-ES", { style: "currency", currency });
+    } catch {
+      f = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+    }
+    MONEY_FMT.set(currency, f);
+  }
+  return f;
+};
+
+const DATE_FMTS = new Map<string, Intl.DateTimeFormat>();
+const dateFmt = (locale: string, o: Intl.DateTimeFormatOptions) => {
+  const key = `${locale} ${JSON.stringify(o)}`;
+  let f = DATE_FMTS.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC" });
+    DATE_FMTS.set(key, f);
+  }
+  return f;
+};
+
+function showValue(field: DataField, value: DataValue): string {
+  if (value == null) return "";
+  if (typeof value === "object" && !Array.isArray(value))
+    return moneyFmt(value.currency).format(value.amount);
+  if (field.type === "datetime" && typeof value === "string") {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? value : DATETIME_FMT.format(d);
+  }
+  if (field.type === "date" && typeof value === "string") {
+    const d = new Date(`${value}T12:00:00Z`);
+    return Number.isNaN(d.getTime()) ? value : DATE_FMT.format(d);
+  }
+  if (field.type === "duration" && typeof value === "number")
+    return `${Math.floor(value / 60)} h ${value % 60} min`;
+  if (Array.isArray(value)) return value.join(", ");
+  return String(value);
+}
+
+/** Options as Notion's coloured pills; a click opens the list to pick (one, or several). */
+/**
+ * A relation's cell: what it points to, by title, and a picker to change it (decided 2026-11-02: every property but
+ * the system's is editable): the target collection's rows by title, filtered as he types; one («Ninguno» takes it
+ * out) or several (a click adds or takes out each). The rows are read when the picker opens, as the table shows them.
+ */
+function RelationPicker({
+  field,
+  picked,
+  titles,
+  onPick,
+}: {
+  field: DataField;
+  picked: string[];
+  titles: Record<string, string>;
+  onPick: (ids: string[]) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const target = field.relation?.target ?? "";
+  const many = !!field.relation?.many;
+  const titleField = useStore((s) => s.dataTypes?.find((x) => x.id === target)?.titleField ?? "");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<{ id: string; title: string }[] | null>(null);
+  const [known, setKnown] = useState<Record<string, string>>({});
+  const titleOf = (id: string) => titles[id] || known[id] || t("page.untitled");
+  const load = async () => {
+    if (!target) return setRows([]);
+    try {
+      const r = await agentApi.dataRows(target);
+      const list = r.rows.map((x) => {
+        const v = x.values[titleField];
+        return { id: x.id, title: typeof v === "string" ? v : "" };
+      });
+      setRows(list);
+      setKnown((k) => ({
+        ...k,
+        ...Object.fromEntries(list.filter((x) => x.title).map((x) => [x.id, x.title])),
+      }));
+    } catch {
+      setRows([]);
+    }
+  };
+  const needle = q.trim().toLowerCase();
+  const shown = (rows ?? [])
+    .filter((r) => !needle || r.title.toLowerCase().includes(needle))
+    .slice(0, 50);
+  return (
+    <PopButton
+      className="db-cell"
+      title={field.name}
+      align="start"
+      width={260}
+      onOpenChange={(open) => {
+        if (open) {
+          setQ("");
+          void load();
+        }
+      }}
+      label={
+        picked.length ? (
+          <span className="db-rel">{picked.map(titleOf).join(", ")}</span>
+        ) : (
+          <span className="db-empty"> </span>
+        )
+      }
+    >
+      {(close) => (
+        <div className="menu-list scroll" role="menu">
+          <input
+            className="input small db-find"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("db.findRow")}
+            aria-label={t("db.findRow")}
+            // biome-ignore lint/a11y/noAutofocus: the picker opens to type a title
+            autoFocus
+          />
+          {!many && picked.length > 0 && (
+            <MenuRow
+              label={t("db.none")}
+              onClick={() => {
+                close();
+                onPick([]);
+              }}
+            />
+          )}
+          {rows === null ? (
+            <div className="muted small db-note">{t("db.loading")}</div>
+          ) : shown.length === 0 ? (
+            <div className="muted small db-note">{t("db.noRows")}</div>
+          ) : (
+            shown.map((r) => (
+              <MenuRow
+                key={r.id}
+                label={r.title || t("page.untitled")}
+                on={picked.includes(r.id)}
+                onClick={() => {
+                  if (!many) close();
+                  onPick(
+                    many
+                      ? picked.includes(r.id)
+                        ? picked.filter((x) => x !== r.id)
+                        : [...picked, r.id]
+                      : [r.id],
+                  );
+                }}
+              />
+            ))
+          )}
+        </div>
+      )}
+    </PopButton>
+  );
+}
+
+function OptionPicker({
+  field,
+  picked,
+  many,
+  onPick,
+}: {
+  field: DataField;
+  picked: string[];
+  many?: boolean;
+  onPick: (ids: string[]) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const pills = picked.map((id) => {
+    const o = field.options?.find((x) => x.id === id);
+    return (
+      <span key={id} className="db-pill" style={{ ["--c" as string]: optionColor(field, id) }}>
+        {o?.name ?? id}
+      </span>
+    );
+  });
+  return (
+    <PopButton
+      className="db-cell"
+      title={field.name}
+      align="start"
+      width={220}
+      label={
+        pills.length ? (
+          <span className="db-pills">{pills}</span>
+        ) : (
+          <span className="db-empty">{" "}</span>
+        )
+      }
+    >
+      {(close) => (
+        <div className="menu-list scroll" role="menu">
+          {!many && (
+            <MenuRow
+              label={t("db.none")}
+              on={picked.length === 0}
+              onClick={() => {
+                close();
+                onPick([]);
+              }}
+            />
+          )}
+          {(field.options ?? []).map((o) => (
+            <MenuRow
+              key={o.id}
+              label={o.name}
+              on={picked.includes(o.id)}
+              icon={
+                <span className="db-dot" style={{ ["--c" as string]: optionColor(field, o.id) }} />
+              }
+              onClick={() => {
+                if (!many) close();
+                onPick(
+                  many
+                    ? picked.includes(o.id)
+                      ? picked.filter((x) => x !== o.id)
+                      : [...picked, o.id]
+                    : [o.id],
+                );
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </PopButton>
+  );
+}
+
+// ---------------------------------------------------------------- board
+
+function BoardView({
+  type,
+  rows,
+  view,
+  titles,
+  onAdd,
+}: {
+  type: DataType;
+  rows: DataRow[];
+  view: DatabaseView;
+  titles: Record<string, string>;
+  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+}) {
+  const t = useStore((s) => s.t);
+  const group =
+    type.fields.find((f) => f.id === view.group && f.type === "select") ??
+    type.fields.find((f) => f.type === "select");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const cards = useCardMenu(type);
+  if (!group) return <p className="db-hint">{t("db.boardNeedsSelect")}</p>;
+  const columns = [
+    { id: "", name: t("db.noValue", { field: group.name }) },
+    ...(group.options ?? []),
+  ];
+  const props = type.fields.filter(
+    (f) => f.id !== type.titleField && f.id !== group.id && !view.hide?.includes(f.id),
+  );
+  return (
+    <div className="db-board">
+      {columns.map((c) => {
+        const inCol = rows.filter((r) => (r.values[group.id] ?? "") === c.id);
+        if (!c.id && inCol.length === 0) return null;
+        return (
+          <div
+            key={c.id || "none"}
+            className={`db-column${over === c.id ? " over" : ""}`}
+            onDragOver={(e) => {
+              if (!dragging) return;
+              e.preventDefault();
+              setOver(c.id);
+            }}
+            onDragLeave={() => setOver((o) => (o === c.id ? null : o))}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragging) void editCell(type.id, dragging, group.id, c.id || null);
+              setDragging(null);
+              setOver(null);
+            }}
+          >
+            <div className="db-column-head">
+              {c.id ? (
+                <span className="db-pill" style={{ ["--c" as string]: optionColor(group, c.id) }}>
+                  {c.name}
+                </span>
+              ) : (
+                <span className="muted">{c.name}</span>
+              )}
+              <span className="db-count">{inCol.length}</span>
+            </div>
+            {inCol.map((r) => (
+              <div
+                key={r.id}
+                className={`db-card${dragging === r.id ? " dragging" : ""}${cards.open === r.id ? " menu-open" : ""}`}
+                {...pointRow(t, type, r)}
+                // A card moves to another column only when its value is one a person changes.
+                draggable={cards.renaming !== r.id && fieldEditable(type, group.id, r)}
+                onContextMenu={cards.onMenu(r)}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", r.id);
+                  setDragging(r.id);
+                }}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setOver(null);
+                }}
+              >
+                <CardBody
+                  type={type}
+                  row={r}
+                  fields={props}
+                  titles={titles}
+                  renaming={cards.renaming === r.id}
+                  onRenamed={cards.done}
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              className="db-add-row"
+              onClick={() => void onAdd(c.id ? { [group.id]: c.id } : {})}
+            >
+              <Plus size={14} strokeWidth={1.8} />
+              {t("db.new")}
+            </button>
+          </div>
+        );
+      })}
+      {cards.node}
+    </div>
+  );
+}
+
+/** A card's content: its title (edited in place; renamed from its menu) and the properties that have a value. */
+function CardBody({
+  type,
+  row,
+  fields,
+  titles,
+  renaming,
+  onRenamed,
+}: {
+  type: DataType;
+  row: DataRow;
+  fields: DataField[];
+  titles: Record<string, string>;
+  renaming?: boolean;
+  onRenamed?: () => void;
+}) {
+  const title = type.fields.find((f) => f.id === type.titleField);
+  return (
+    <>
+      {title && (
+        <div className="db-card-title">
+          {renaming ? (
+            <TextCell
+              field={title}
+              value={row.values[title.id] ?? null}
+              startEditing
+              onDone={() => onRenamed?.()}
+              onSave={(v) => void editCell(type.id, row.id, title.id, v)}
+            />
+          ) : (
+            <Cell type={type} field={title} row={row} titles={titles} />
+          )}
+          <OpenButton type={type} row={row} />
+        </div>
+      )}
+      {fields
+        .filter((f) => {
+          const v = row.values[f.id];
+          return v != null && v !== "" && !(Array.isArray(v) && v.length === 0);
+        })
+        .map((f) => (
+          <div key={f.id} className="db-card-prop" title={f.name}>
+            <Cell type={type} field={f} row={row} titles={titles} />
+          </div>
+        ))}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- list and gallery
+
+function CardsView({
+  type,
+  rows,
+  fields,
+  titles,
+  gallery,
+}: {
+  type: DataType;
+  rows: DataRow[];
+  fields: DataField[];
+  titles: Record<string, string>;
+  gallery: boolean;
+}) {
+  const t = useStore((s) => s.t);
+  const cards = useCardMenu(type);
+  if (!rows.length) return <p className="db-hint">{t("db.empty")}</p>;
+  return (
+    <div
+      className={gallery ? "db-gallery" : "db-list"}
+      // How many cards, for a collection's own page to be as wide as them (styles.css).
+      style={gallery ? ({ "--cards": rows.length } as React.CSSProperties) : undefined}
+    >
+      {rows.map((r) => (
+        <div
+          key={r.id}
+          className={`${gallery ? "db-card" : "db-list-row"}${cards.open === r.id ? " menu-open" : ""}`}
+          {...pointRow(t, type, r)}
+          onContextMenu={cards.onMenu(r)}
+        >
+          <CardBody
+            type={type}
+            row={r}
+            fields={fields}
+            titles={titles}
+            renaming={cards.renaming === r.id}
+            onRenamed={cards.done}
+          />
+        </div>
+      ))}
+      {cards.node}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- calendar
+
+const ymd = (d: Date) =>
+  `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+
+const SOURCE_COLORS = [
+  "var(--opt-blue)",
+  "var(--opt-green)",
+  "var(--opt-orange)",
+  "var(--opt-purple)",
+  "var(--opt-pink)",
+  "var(--opt-yellow)",
+  "var(--opt-red)",
+  "var(--opt-brown)",
+];
+
+interface CalItem {
+  type: DataType;
+  row: DataRow;
+  time: string;
+  color: string;
+}
+
+/** A month, from Monday, of every collection given (each with its colour, as the areas of the agenda). */
+function CalendarView({
+  sources,
+  span,
+  onSpan,
+  onAdd,
+}: {
+  sources: { type: DataType; rows: DataRow[]; date?: string }[];
+  span: "month" | "week";
+  onSpan: (s: "month" | "week") => void;
+  onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+}) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const locale = lang === "en" ? "en-GB" : "es-ES";
+  const dateOf = (type: DataType, chosen?: string) =>
+    type.fields.find((f) => f.id === chosen && (f.type === "date" || f.type === "datetime")) ??
+    type.fields.find((f) => f.type === "date" || f.type === "datetime");
+  const main = sources[0];
+  const mainDate = main ? dateOf(main.type, main.date) : undefined;
+  // The day the view is on (UTC midnight); the month or the week around it is shown.
+  const [anchor, setAnchor] = useState(() => new Date(`${ymd(new Date())}T00:00:00Z`));
+  const byDay = useMemo(() => {
+    const m = new Map<string, CalItem[]>();
+    sources.forEach((src, si) => {
+      const df = dateOf(src.type, src.date);
+      if (!df) return;
+      // The start time (a collection may also have an end time, as the agenda's).
+      const times = src.type.fields.filter((f) => f.type === "time");
+      const tf =
+        times.find((f) => /start|inicio|comienzo|empieza/i.test(`${f.id} ${f.name}`)) ?? times[0];
+      for (const r of src.rows) {
+        const v = r.values[df.id];
+        if (typeof v !== "string") continue;
+        const day = v.slice(0, 10);
+        const tv = tf ? r.values[tf.id] : null;
+        const time =
+          typeof tv === "string" ? tv.slice(0, 5) : df.type === "datetime" ? v.slice(11, 16) : "";
+        const item = {
+          type: src.type,
+          row: r,
+          time,
+          color: SOURCE_COLORS[si % SOURCE_COLORS.length] ?? "var(--accent)",
+        };
+        m.set(day, [...(m.get(day) ?? []), item]);
+      }
+    });
+    for (const list of m.values())
+      list.sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
+    return m;
+  }, [sources]);
+  if (!mainDate) return <p className="db-hint">{t("db.calendarNeedsDate")}</p>;
+  const week = span === "week";
+  const first = week
+    ? new Date(anchor)
+    : new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
+  const start = new Date(first);
+  start.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
+  const count = week ? 7 : 42;
+  const days = Array.from({ length: count }, (_, i) => {
+    const d = new Date(start);
+    d.setUTCDate(start.getUTCDate() + i);
+    return d;
+  });
+  const shown = week
+    ? days
+    : days.slice(0, days[35] && days[35].getUTCMonth() !== first.getUTCMonth() ? 35 : 42);
+  const today = ymd(new Date());
+  const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => dateFmt(locale, o).format(d);
+  const long = week
+    ? `${fmt(days[0] as Date, { day: "numeric", month: "short" })} – ${fmt(days[6] as Date, { day: "numeric", month: "short", year: "numeric" })}`
+    : fmt(first, { month: "long", year: "numeric" });
+  // "octubre de 2026" -> "Octubre de 2026" (only the first letter).
+  const title = long.charAt(0).toUpperCase() + long.slice(1);
+  const step = (n: number) => {
+    const d = new Date(anchor);
+    if (week) d.setUTCDate(d.getUTCDate() + 7 * n);
+    else d.setUTCMonth(d.getUTCMonth() + n, 1);
+    setAnchor(d);
+  };
+  const add = (key: string) =>
+    void onAdd({ [mainDate.id]: mainDate.type === "date" ? key : `${key}T09:00:00.000Z` });
+  return (
+    <div className="db-calendar">
+      <div className="db-cal-head">
+        <span className="db-cal-title">{title}</span>
+        {sources.length > 1 && (
+          <span className="db-cal-legend">
+            {sources.map((s, i) => (
+              <span key={s.type.id} className="db-cal-key">
+                <span
+                  className="db-dot"
+                  style={{ ["--c" as string]: SOURCE_COLORS[i % SOURCE_COLORS.length] }}
+                />
+                {s.type.name}
+              </span>
+            ))}
+          </span>
+        )}
+        <div className="db-span" role="radiogroup" aria-label={t("db.span")}>
+          {(["month", "week"] as const).map((sp) => (
+            <button
+              key={sp}
+              type="button"
+              role="radio"
+              aria-checked={span === sp}
+              className={`db-layout${span === sp ? " on" : ""}`}
+              onClick={() => onSpan(sp)}
+            >
+              {t(`db.spans.${sp}`)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => setAnchor(new Date(`${ymd(new Date())}T00:00:00Z`))}
+        >
+          {t("db.today")}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => step(-1)}
+          aria-label={week ? t("db.prevWeek") : t("db.prevMonth")}
+        >
+          <ChevronLeft size={16} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => step(1)}
+          aria-label={week ? t("db.nextWeek") : t("db.nextMonth")}
+        >
+          <ChevronRight size={16} strokeWidth={1.8} />
+        </button>
+      </div>
+      {week && (
+        <div className="db-cal-weekdays">
+          {days.map((d) => (
+            <div key={ymd(d)} className={`db-cal-wd${ymd(d) === today ? " today" : ""}`}>
+              {fmt(d, { weekday: "short", day: "numeric" })}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className={`db-cal-grid${week ? " week" : ""}`}>
+        {shown.map((d) => {
+          const key = ymd(d);
+          const items = byDay.get(key) ?? [];
+          const visible = week ? items : items.slice(0, 4);
+          return (
+            <div
+              key={key}
+              className={`db-cal-day${!week && d.getUTCMonth() !== first.getUTCMonth() ? " other" : ""}${key === today ? " today" : ""}`}
+            >
+              <div className="db-cal-num">
+                {!week && <span>{d.getUTCDate()}</span>}
+                <button
+                  type="button"
+                  className="icon-btn tiny db-cal-add"
+                  aria-label={`${t("db.new")}: ${key}`}
+                  onClick={() => add(key)}
+                >
+                  <Plus size={12} strokeWidth={2} />
+                </button>
+              </div>
+              {visible.map((it) => (
+                <button
+                  key={it.row.id}
+                  type="button"
+                  className={`db-cal-item${week ? " tall" : ""}${it.row.ghost ? " ghost" : ""}`}
+                  {...pointRow(t, it.type, it.row)}
+                  style={{ ["--c" as string]: it.color }}
+                  title={it.row.ghost ? t("ghost.proposed") : undefined}
+                  onClick={() =>
+                    it.row.ghost
+                      ? void openProposal(it.row.ghost)
+                      : void openRow(it.type.id, it.row.id)
+                  }
+                >
+                  {it.time && <span className="db-cal-time">{it.time}</span>}
+                  <span className="db-cal-text">
+                    {titleOf(it.type, it.row) || t("page.untitled")}
+                  </span>
+                </button>
+              ))}
+              {items.length > visible.length && (
+                <div className="db-cal-more">+{items.length - visible.length}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,140 @@
+import type { TransportAnswer } from "./core/api.ts";
+import type { UploadAnswer } from "./core/uploads.ts";
+import type { ChosenFile, ClientSettings, Host, LoginAnswer, ShellEvent } from "./host.ts";
+
+/**
+ * The Android app's side of the page (`window.boniAndroid`, apps/android/AndroidBridge.kt), as Boni Calendar's.
+ * A call starts work on the phone and returns at once; when the answer is ready the app calls
+ * `window.__boniReply(id)` and the page fetches it with `take(id)` (a JSON text, so large answers are never pasted
+ * into JavaScript). Every answer is `{ ok: true, value }` or `{ ok: false, code, message }`.
+ *
+ * The app owns what the desktop shell owns: the login (the token is kept encrypted by the Android Keystore and
+ * never reaches the page), every request to the server (it has no CORS), the live changes while the app is open,
+ * the minute ticks, the small files (offline queue, last answers) and the settings. It sends events with
+ * `window.__boniEvent(json)`, and asks `window.__boniBack()` what Back should close. A file attached to the
+ * conversation is chosen with the phone's own picker and sent by the app (`chooseFiles`, task 114): the page gets a
+ * key, a name and a size, and how much has gone as `upload` events.
+ */
+export interface AndroidNative {
+  call(id: string, method: string, args: string): void;
+  take(id: string): string;
+  /** Writes `unsent.json` before it returns (task 106); an app built before it has none. */
+  keepUnsent?(text: string): void;
+}
+
+type Answer = { ok: true; value: unknown } | { ok: false; code: string; message: string };
+
+export function androidHost(native: AndroidNative): Host {
+  let seq = 0;
+  const pending = new Map<string, (a: Answer) => void>();
+  const listeners = new Set<(e: ShellEvent) => void>();
+  // How much of each file being sent has gone, by its key (the app's `upload` events).
+  const sending = new Map<string, (sent: number) => void>();
+  const w = window as unknown as Record<string, unknown>;
+  w.__boniReply = (id: string) => {
+    const done = pending.get(id);
+    if (!done) return;
+    pending.delete(id);
+    let answer: Answer;
+    try {
+      answer = JSON.parse(native.take(id)) as Answer;
+    } catch (e) {
+      answer = { ok: false, code: "bad-answer", message: String(e) };
+    }
+    done(answer);
+  };
+  w.__boniEvent = (json: string) => {
+    let e: ShellEvent;
+    try {
+      e = JSON.parse(json) as ShellEvent;
+    } catch {
+      return;
+    }
+    if (e.type === "upload") return void sending.get(e.key)?.(e.sent);
+    for (const l of listeners) l(e);
+  };
+  const call = <T>(method: string, ...args: unknown[]): Promise<T> =>
+    new Promise((resolve, reject) => {
+      const id = `a${++seq}`;
+      pending.set(id, (a) => (a.ok ? resolve(a.value as T) : reject(new Error(a.message))));
+      native.call(id, method, JSON.stringify(args));
+    });
+
+  return {
+    transport: {
+      async request(method, path, body): Promise<TransportAnswer> {
+        try {
+          return await call<TransportAnswer>(
+            "request",
+            method,
+            path,
+            body === undefined ? null : JSON.stringify(body),
+          );
+        } catch (e) {
+          return { ok: false, offline: true, message: (e as Error).message };
+        }
+      },
+    },
+    // What was typed and has no answer yet, on the phone before the page goes on: the system may end a hidden app.
+    ...(native.keepUnsent ? { keepUnsent: (text: string) => native.keepUnsent?.(text) } : {}),
+    store: {
+      read: (name) => call<string | null>("storeRead", name),
+      write: (name, text) => call<null>("storeWrite", name, text).then(() => undefined),
+      remove: (name) => call<null>("storeRemove", name).then(() => undefined),
+    },
+    getSettings: () => call<ClientSettings>("getSettings"),
+    setSettings: (patch) => call<ClientSettings>("setSettings", JSON.stringify(patch)),
+    async login(form) {
+      try {
+        return await call<LoginAnswer>("login", JSON.stringify(form));
+      } catch {
+        return { ok: false, code: "server" };
+      }
+    },
+    logout: () => call<ClientSettings>("logout"),
+    suggestedDevice: () => call<string>("suggestedDevice"),
+    // «Adjuntar» in the conversation: the phone's picker; each file goes from the phone, one after another, with
+    // its key (the page never has the file). A cancelled picker is none.
+    async chooseFiles(): Promise<readonly ChosenFile[]> {
+      const chosen = await call<{ key: string; name: string; size: number }[]>("chooseFiles").catch(
+        () => [],
+      );
+      return chosen.map((c) => ({
+        name: c.name,
+        size: c.size,
+        async send(progress) {
+          sending.set(c.key, (sent) => progress(sent, c.size));
+          try {
+            return await call<UploadAnswer>("uploadFile", c.key);
+          } catch {
+            return { error: "offline" as const };
+          } finally {
+            sending.delete(c.key);
+          }
+        },
+      }));
+    },
+    // An outside address (a mail in its webmail, task 55): the phone's browser.
+    openUrl: (url) =>
+      call<null>("openUrl", url)
+        .then(() => "opened" as const)
+        .catch(() => "error" as const),
+    onEvent(cb) {
+      listeners.add(cb);
+      // The live connection may have come up before the page listened: start from the app's current settings.
+      void call<ClientSettings>("getSettings")
+        .then((settings) => cb({ type: "settings", settings }))
+        .catch(() => undefined);
+      return () => listeners.delete(cb);
+    },
+    desktop: null,
+    phone: {
+      pin: (entry) => call<boolean>("pin", JSON.stringify(entry)).catch(() => false),
+      setTargets: (entries, menu) =>
+        void call("setTargets", JSON.stringify(entries), menu).catch(() => undefined),
+      takeLaunch: () => call<string | null>("takeLaunch").catch(() => null),
+      pictureReady: () => void call("pictureReady").catch(() => undefined),
+    },
+    live: true,
+  };
+}

@@ -1,0 +1,975 @@
+/**
+ * The editor of an automation of the new format, C1 of F14b (docs/automatizaciones.md §5.7, AU-61, AU-62): its
+ * header (back, the name edited there, «Guardado» and «⋯» with Duplicar and Eliminar) over the canvas's place. The
+ * draft saves itself a moment after each change and on leaving, one request at a time, again after a failure
+ * (automations/state.ts says what is owed; automations/client.ts asks the server). «Nueva» opens it with nothing
+ * saved: the automation is made by its first step, which the empty canvas asks for («Disparador»). The canvas
+ * (AutomationCanvas.tsx, C2) changes the state; the boxes that moved go to the server after the draft, by their own
+ * route (AU-05). «Probar» and the step's view come later (docs/automatizaciones.md §8). P1 of F14d adds what the
+ * header says of the version that runs, the switch «Encendida», «Publicar» with its screen, «⋯ → Ejecutar» and
+ * «⋯ → Ajustes» (AU-95, AU-96, AU-97, AU-194, AU-17; AutomationPublish.tsx).
+ */
+import { type Automation, type Cell, isTrigger } from "@boni/automations";
+import { SYS } from "@boni/views";
+import { ArrowLeft, MoreHorizontal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  automationsClient,
+  type Conversion,
+  isRefused,
+  type PublishView,
+} from "../automations/client.ts";
+import { triggerFor } from "../automations/panel.ts";
+import {
+  PUBLISH_WORDS,
+  type Published,
+  publishWord,
+  refusedWords,
+} from "../automations/publishing.ts";
+import { runRefusedWords } from "../automations/runWords.ts";
+import {
+  askTest,
+  change,
+  created,
+  type EditorState,
+  emptyEditor,
+  openedEditor,
+  owedPlaces,
+  placesKept,
+  publishAsked,
+  saved,
+  saveFailed,
+  tested,
+  testLost,
+} from "../automations/state.ts";
+import { DO, localeOf, said } from "../automations/words.ts";
+import { ApiError } from "../core/api.ts";
+import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
+import { phoneLayout } from "../host.ts";
+import {
+  agentApi,
+  errorText,
+  loadRows,
+  showAutomation,
+  showFlows,
+  toast,
+  useStore,
+} from "../store.ts";
+import { AutomationCanvas } from "./AutomationCanvas.tsx";
+import { convertStep } from "./AutomationConversion.tsx";
+import { PublishScreen, RunScreen, SettingsScreen } from "./AutomationPublish.tsx";
+import { RunsPane, touchError } from "./AutomationRuns.tsx";
+import {
+  KeptContext,
+  PhoneContext,
+  type Tester,
+  TesterContext,
+  trialOf,
+  triggerFields,
+} from "./AutomationTest.tsx";
+import { VersionsPane } from "./AutomationVersions.tsx";
+import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
+
+const client = automationsClient(agentApi);
+/** What each editor left on its way to the server, by automation: opening it again waits for it. */
+const pending = new Map<string, Promise<void>>();
+
+/**
+ * What runs (AU-95): the switch and the version's number and, to compare the draft with, its document. Unknown when
+ * it cannot be read (offline, a server before F14d): the header then says nothing of it.
+ */
+async function readPublished(id: string): Promise<Published | null> {
+  try {
+    const v = await client.versions(id);
+    if (v.running === null) return { running: null, enabled: v.enabled, doc: null };
+    const { automation, names } = await client.version(id, v.running);
+    return { running: v.running, enabled: v.enabled, doc: automation, names };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * «Volver al de Boni» (AU-221): the newest of Boni's versions when the one that runs is not one of them and differs
+ * from it, or null (Boni's runs, none of Boni's, or it cannot be read). Asked once when the editor opens one of Boni's
+ * and after each publish.
+ */
+async function boniLastOf(id: string): Promise<number | null> {
+  try {
+    const v = await client.versions(id);
+    const running = v.versions.find((x) => x.n === v.running);
+    if (!running || running.by === "preset") return null;
+    const last = v.versions.filter((x) => x.by === "preset").sort((a, b) => b.n - a.n)[0];
+    if (!last) return null;
+    // Brought back already (its document as a new version of the owner's): nothing to go back to.
+    const [now, boni] = await Promise.all([
+      client.version(id, running.n),
+      client.version(id, last.n),
+    ]);
+    const bare = (a: Automation) => JSON.stringify({ ...a, version: 0 });
+    return bare(now.automation) === bare(boni.automation) ? null : last.n;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `id` null: «Nueva»'s empty canvas. `runs`: the tab «Ejecuciones» (AU-99), on one run; its `start`, new each time,
+ * runs the published version there once it is known («Ejecutar» in the list's row, AU-97).
+ */
+export function AutomationPage({
+  id,
+  runs,
+}: {
+  id: string | null;
+  runs?: { run?: string; start?: number };
+}) {
+  const t = useStore((s) => s.t);
+  const locale = localeOf(useStore((s) => s.settings.language) === "en" ? "en" : "es");
+  const [state, setState] = useState<EditorState | null>(() =>
+    id === null ? emptyEditor(t("auto.newName")) : null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  /** The version that runs and the switch (AU-95, AU-194): asked when it opens, and kept after each publish. */
+  const [published, setPublished] = useState<Published | null>(null);
+  /**
+   * «Publicar» open: what the server showed and the draft it was asked for or, with `version`, the document of the
+   * version «Volver a esta» goes back to (AU-98).
+   */
+  const [publishing, setPublishing] = useState<{
+    view: PublishView;
+    draft: Automation;
+    version?: number;
+  } | null>(null);
+  /** «⋯ → Versiones» open over the canvas (AU-98); `shown` is new after each publish, for its list to be asked again. */
+  const [versions, setVersions] = useState<{ shown: number } | null>(null);
+  const [running, setRunning] = useState(false);
+  /**
+   * Where it came from (F16 P1): the conversion of a flow of before (decision 21) and whether it is one of Boni's
+   * own (AU-221); `boniLast`, the newest of Boni's versions when the one that runs is not one («Volver al de Boni»).
+   */
+  const [origin, setOrigin] = useState<{
+    conversion: Conversion | null;
+    boni: boolean;
+    boniLast: number | null;
+  }>({ conversion: null, boni: false, boniLast: null });
+  /** «Ejecutar»'s box open (AU-97). */
+  const [asking, setAsking] = useState(false);
+  const latest = useRef(state);
+  /** Every change goes through here: the ref first, so what is sent is always the latest. */
+  const apply = useCallback((f: (s: EditorState) => EditorState) => {
+    if (!latest.current) return;
+    latest.current = f(latest.current);
+    setState(latest.current);
+  }, []);
+
+  const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flight = useRef<Promise<void>>(Promise.resolve());
+  const failures = useRef(0);
+  const keep = useCallback((): Promise<void> => {
+    if (pause.current) clearTimeout(pause.current);
+    pause.current = null;
+    flight.current = flight.current.then(async () => {
+      for (;;) {
+        const s = latest.current;
+        if (!s) return;
+        if (!s.owed.draft) {
+          // The boxes, once the server has the steps they belong to (AU-05): never one request per pixel, since a
+          // drag is one change when the box is dropped.
+          const boxes = s.id ? owedPlaces(s) : [];
+          if (!s.id || boxes.length === 0) return;
+          try {
+            await client.place(s.id, boxes);
+            apply((cur) => placesKept(cur, boxes));
+            failures.current = 0;
+          } catch (e) {
+            if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+              // Refused: these boxes stay where they are on the screen and are owed no more.
+              apply((cur) => ({ ...cur, owed: { ...cur.owed, places: [] } }));
+              return;
+            }
+            apply(saveFailed);
+            pause.current = setTimeout(() => void keep(), draftRetryMs(failures.current++));
+            return;
+          }
+          continue;
+        }
+        const sent = s.draft;
+        try {
+          if (s.id === null) {
+            // The first step makes it (AU-61); what changed while it was on its way is owed after, and so are
+            // the boxes, which the server had nowhere to keep before.
+            const made = await client.create(sent);
+            latest.current = created(latest.current as EditorState, made, sent);
+            setState(latest.current);
+            // The address of an automation that exists: Back and a reload find it.
+            showAutomation(made.id);
+          } else {
+            const answer = await client.save(s.id, sent);
+            apply((cur) => saved(cur, answer, sent));
+          }
+          failures.current = 0;
+        } catch (e) {
+          // What he changed stays on the screen; it is sent again in a moment, longer each time. Refused (a
+          // shared device, an automation gone, a draft the server will not take), only with his next change.
+          apply(saveFailed);
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500) return;
+          pause.current = setTimeout(() => void keep(), draftRetryMs(failures.current++));
+          return;
+        }
+      }
+    });
+    const mine = flight.current;
+    const at = latest.current?.id;
+    if (at) {
+      pending.set(at, mine);
+      void mine.then(() => {
+        if (pending.get(at) === mine) pending.delete(at);
+      });
+    }
+    return mine;
+  }, [apply]);
+
+  // Opened: what the server has, once what was owed of the one shown before and what an earlier editor left of
+  // this one have arrived.
+  useEffect(() => {
+    if (id === null || latest.current?.id === id) return;
+    let gone = false;
+    setError(null);
+    void keep()
+      .then(() => {
+        if (gone) return;
+        latest.current = null;
+        setState(null);
+        return pending.get(id);
+      })
+      .then(() => (gone ? null : client.open(id)))
+      .then(
+        (o) => {
+          if (gone || !o) return;
+          latest.current = openedEditor(o);
+          setState(latest.current);
+          setPublished(null);
+          setOrigin({ conversion: o.conversion, boni: o.boni, boniLast: null });
+          void readPublished(o.id).then((p) => !gone && setPublished(p));
+          if (o.boni) void boniLastOf(o.id).then((n) => !gone && setBoniLast(n));
+        },
+        (e) =>
+          !gone &&
+          setError(e instanceof ApiError && e.status === 404 ? t("flows.gone") : errorText(t, e)),
+      );
+    return () => {
+      gone = true;
+    };
+  }, [id, t, keep]);
+
+  // A moment after each change.
+  const draft = state?.draft;
+  const owed = state?.owed.draft ?? false;
+  const boxes = state?.owed.places.length ? state.places : null;
+  useEffect(() => {
+    if (!owed && !boxes) return;
+    if (pause.current) clearTimeout(pause.current);
+    pause.current = setTimeout(() => void keep(), DRAFT_PAUSE_MS);
+  }, [draft, owed, boxes, keep]);
+  // Leaving the editor, or the window hidden (closing the app): what is owed is sent now.
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === "hidden") void keep();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", hidden);
+      void keep();
+    };
+  }, [keep]);
+
+  /**
+   * «Probar» and «Probar paso» (AU-64, AU-90, AU-91): what the draft owes goes first, since the server tests the
+   * draft it has; a draft that could not be sent is not tested. One test at a time.
+   */
+  const tester = useMemo<Tester>(
+    () => ({
+      run: (step, trigger, fields) => {
+        const s = latest.current;
+        if (!s || s.testing) return;
+        const from = trigger ?? triggerFor(s.draft, step);
+        if (!from) return;
+        apply((cur) => askTest(cur, step));
+        void (async () => {
+          await keep();
+          const cur = latest.current;
+          if (!cur?.id || cur.owed.draft) {
+            apply(testLost);
+            toast(t("auto.save.failed"));
+            return;
+          }
+          const request = {
+            trigger: from,
+            fields: fields ?? trialOf(cur, from),
+            ...(step ? { step } : {}),
+          };
+          try {
+            const answer = await client.test(cur.id, request);
+            apply((x) => tested(x, answer, Date.now(), request));
+          } catch (e) {
+            apply(testLost);
+            toast(errorText(t, e));
+          }
+        })();
+      },
+      answer: (answers) => {
+        const s = latest.current;
+        if (!s?.id || s.testing) return;
+        const id = s.id;
+        apply((cur) => askTest(cur, null));
+        void (async () => {
+          // The test that waits keeps its trigger and fields (the server's): only the answers go.
+          const request = { trigger: "", fields: {}, answers };
+          try {
+            const answer = await client.test(id, request);
+            apply((x) => tested(x, answer, Date.now()));
+          } catch (e) {
+            apply(testLost);
+            // Nothing waits any more (another test since, a restart): «Prueba caducada», and «Probar» asks again.
+            toast(
+              e instanceof ApiError && e.status === 404 ? t("auto.ask.expired") : errorText(t, e),
+            );
+          }
+        })();
+      },
+      rows: (at) => (offset) => {
+        const id = latest.current?.id;
+        return id ? client.rows(id, { ...at, offset }) : Promise.resolve({ rows: [], total: 0 });
+      },
+      sample: (step) => {
+        const id = latest.current?.id;
+        // With no test yet the server has nothing to give: the preview says nothing (AU-20).
+        return id ? client.sample(id, step).catch(() => null) : Promise.resolve(null);
+      },
+      // Offline or refused, the line keeps what it said: nothing is toasted for a line that is asked on each pause.
+      preview: (at) => {
+        const id = latest.current?.id;
+        return id ? client.preview(id, at).catch(() => null) : Promise.resolve(null);
+      },
+      // «Fijar» (AU-93): what the server keeps of the draft's pins is what the cards say.
+      pin: (step, on) => {
+        const id = latest.current?.id;
+        if (!id) return;
+        void (on ? client.pin(id, step) : client.unpin(id, step)).then(
+          (r) => {
+            if (isRefused(r)) return toast(runRefusedWords(t, r));
+            apply((s) => ({ ...s, pins: r.pins }));
+          },
+          (e) => toast(touchError(t, e)),
+        );
+      },
+    }),
+    [apply, keep, t],
+  );
+
+  /** «Duplicar» (AU-62): the copy, named «<nombre> (copia)», opened once what is owed has arrived. */
+  const duplicate = async () => {
+    const s = latest.current;
+    if (!s?.id) return;
+    await keep();
+    try {
+      const copy = await client.duplicate(s.id, t("auto.copyName", { name: s.draft.name }));
+      latest.current = openedEditor(copy);
+      setState(latest.current);
+      showAutomation(copy.id);
+    } catch (e) {
+      toast(errorText(t, e));
+    }
+  };
+  /** «Eliminar» (AU-62): without asking; its notice brings it back. */
+  const remove = async () => {
+    const s = latest.current;
+    if (!s?.id) return;
+    const { id: gone, draft: d } = s;
+    await keep();
+    try {
+      await client.remove(gone);
+    } catch (e) {
+      toast(errorText(t, e));
+      return;
+    }
+    showFlows();
+    void loadRows(SYS.flows.id);
+    toast(t("auto.removed", { name: d.name }), {
+      label: t(DO.undo),
+      boniAction: "automations.restore",
+      run: () =>
+        void client
+          .restore(gone)
+          .then(() => loadRows(SYS.flows.id))
+          .catch((e) => toast(errorText(t, e))),
+    });
+  };
+  /**
+   * «Publicar» (AU-96): what is owed goes first, since the server publishes the draft it has; then the screen with
+   * what the server says of it, and every required parameter left empty is marked (AU-83).
+   */
+  const openPublish = async () => {
+    const s = latest.current;
+    if (!s?.id) return;
+    await keep();
+    const cur = latest.current;
+    if (!cur?.id || cur.owed.draft) {
+      toast(t("auto.save.failed"));
+      return;
+    }
+    try {
+      const view = await client.publishView(cur.id);
+      apply((x) => publishAsked(x, view.blocks));
+      setPublishing({ view, draft: cur.draft });
+    } catch (e) {
+      toast(touchError(t, e));
+    }
+  };
+  /**
+   * «Volver a esta» (AU-98): «Publicar» with that version's document instead of the draft: what changes against the
+   * one that runs, what stops it with today's collections and what it will be able to do, as the server says.
+   */
+  const openRestore = async (n: number, doc: Automation) => {
+    const s = latest.current;
+    if (!s?.id) return;
+    try {
+      const view = await client.publishView(s.id, n);
+      setPublishing({ view, draft: doc, version: n });
+    } catch (e) {
+      toast(touchError(t, e));
+    }
+  };
+  /**
+   * «Publicar versión N»: the draft the screen showed, by its `rev`, or the old version «Volver a esta» showed (a new
+   * version with its document; the draft is not touched and says «cambios sin publicar»); then its notice with
+   * «Ejecutar» (AU-97).
+   */
+  const publish = async () => {
+    const s = latest.current;
+    if (!s?.id || !publishing) return;
+    const { view, draft: sent, version } = publishing;
+    setRunning(true);
+    try {
+      const r = await client.publish(s.id, version !== undefined ? { version } : { rev: view.rev });
+      if (isRefused(r)) {
+        toast(refusedWords(t, r.refused));
+        // Another device changed the draft, or the server found what stops it: the screen is asked again.
+        if (r.refused === "stale" || r.refused === "blocked") {
+          setPublishing(null);
+          void (version !== undefined ? openRestore(version, sent) : openPublish());
+        }
+        return;
+      }
+      setPublishing(null);
+      setPublished({ running: r.version, enabled: r.enabled, doc: sent });
+      // The names the new version kept (AU-192), which the draft's code is checked against from now on.
+      const at = s.id;
+      void client.version(at, r.version).then(
+        (v) =>
+          setPublished((p) =>
+            p && p.running === r.version && latest.current?.id === at
+              ? { ...p, names: v.names }
+              : p,
+          ),
+        () => undefined,
+      );
+      if (version !== undefined) setVersions((v) => (v ? { shown: v.shown + 1 } : v));
+      if (origin.boni) void boniLastOf(at).then((n) => latest.current?.id === at && setBoniLast(n));
+      void loadRows(SYS.flows.id);
+      toast(t("auto.pub.done", { n: r.version }), {
+        label: t(DO.run),
+        boniAction: "automations.run",
+        run: () => void startRun(),
+      });
+    } catch (e) {
+      toast(touchError(t, e));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const setBoniLast = (n: number | null) => setOrigin((o) => ({ ...o, boniLast: n }));
+  /**
+   * «Volver al flujo de antes» and «Convertir otra vez» (decision 21): the flow runs as it was and this is off, or
+   * this runs again, its switch as the owner left it before going back. Neither changes a version nor sets a «Sí».
+   */
+  const convert = async (step: "back" | "again") => {
+    const s = latest.current;
+    if (!s?.id || !origin.conversion) return;
+    const done = await convertStep(t, s.id, s.draft.name, step);
+    if (!done) return;
+    const { state, enabled } = done;
+    setOrigin((o) => (o.conversion ? { ...o, conversion: { ...o.conversion, state } } : o));
+    setPublished((p) => (p ? { ...p, enabled } : p));
+  };
+  /** «Volver al de Boni» (AU-221): «Volver a esta» on Boni's newest version, with its screen. */
+  const toBoni = async () => {
+    const s = latest.current;
+    if (!s?.id || origin.boniLast === null) return;
+    try {
+      const v = await client.version(s.id, origin.boniLast);
+      await openRestore(origin.boniLast, v.automation);
+    } catch (e) {
+      toast(touchError(t, e));
+    }
+  };
+  /** The switch (AU-194): on or off, nothing runs on turning it on. */
+  const toggle = async (on: boolean) => {
+    const s = latest.current;
+    if (!s?.id || !published) return;
+    try {
+      const r = await client.setEnabled(s.id, on);
+      if (isRefused(r)) return toast(refusedWords(t, r.refused));
+      setPublished((p) => (p ? { ...p, enabled: r.enabled } : p));
+      void loadRows(SYS.flows.id);
+    } catch (e) {
+      toast(touchError(t, e));
+    }
+  };
+  /** The version's document and whether «Ejecutar» runs at once: one trigger asking no field, no unpublished change. */
+  const atOnce = (doc: Automation): string | null => {
+    const triggers = doc.steps.filter(isTrigger);
+    const only = triggers.length === 1 ? triggers[0] : undefined;
+    const draft = latest.current?.draft;
+    const changes = !!draft && publishWord(draft, published) === "changes";
+    return only && !changes && !triggerFields(doc, only.id).length ? only.id : null;
+  };
+  /**
+   * «Ejecutar» (AU-97): the published version, never the draft. Off, it says so with «Encender»; with fields, several
+   * triggers or unpublished changes, its box asks first.
+   */
+  const startRun = async () => {
+    const p = publishedRef.current;
+    // Until the version's document arrives (a moment after opening) its trigger is not known.
+    if (!p || p.running === null || !p.doc) return;
+    if (!p.enabled) {
+      toast(t("auto.run.off"), {
+        label: t(DO.turnOn),
+        boniAction: "automations.enable",
+        run: () => void toggle(true),
+      });
+      return;
+    }
+    const trigger = atOnce(p.doc);
+    if (trigger) return run(trigger, {});
+    setAsking(true);
+  };
+  const run = async (trigger: string, fields: Record<string, Cell>) => {
+    const s = latest.current;
+    if (!s?.id) return;
+    setRunning(true);
+    try {
+      const r = await client.run(s.id, { trigger, fields });
+      if (isRefused(r)) {
+        if (r.refused === "off")
+          toast(t("auto.run.off"), {
+            label: t(DO.turnOn),
+            boniAction: "automations.enable",
+            run: () => void toggle(true),
+          });
+        else if (r.refused === "invalid" && r.problems?.length)
+          toast(said(t, "problem", r.problems[0] as never, locale));
+        else toast(refusedWords(t, r.refused));
+        return;
+      }
+      setAsking(false);
+      // To «Ejecuciones», where the run is seen advancing (AU-99).
+      showAutomation(s.id, { run: r.run.id });
+    } catch (e) {
+      toast(touchError(t, e));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const publishedRef = useRef(published);
+  publishedRef.current = published;
+  // «Ejecutar» of the list's row: once, when what runs is known.
+  const started = useRef<number | undefined>(undefined);
+  const start = runs?.start;
+  const known = !!published?.doc;
+  useEffect(() => {
+    if (!start || !known || started.current === start) return;
+    started.current = start;
+    void startRun();
+  });
+  const tab = runs && state?.id ? "runs" : "editor";
+  // On the phone it is looked at and tested, never changed (AU-74); another layout mounts another app.
+  const phone = phoneLayout();
+  // «Versiones» is of the editor's tab and of this automation: another tab or another automation leaves it.
+  useEffect(() => {
+    if (tab === "runs") setVersions(null);
+  }, [tab]);
+  useEffect(() => setVersions(null), [id]);
+  return (
+    <div className="content page-doc full auto-page" data-boni-action="automations.read">
+      <div className="doc">
+        <Header
+          state={state}
+          phone={phone}
+          published={published}
+          onName={(name) => apply((s) => change(s, { draft: { ...s.draft, name } }))}
+          onRetry={() => void keep()}
+          onDuplicate={() => void duplicate()}
+          onRemove={() => void remove()}
+          onPublish={() => void openPublish()}
+          onToggle={(on) => void toggle(on)}
+          onRun={() => void startRun()}
+          onSettings={() => apply((s) => ({ ...s, ajustes: { limit: null } }))}
+          onVersions={() => setVersions((v) => v ?? { shown: 0 })}
+          conversion={origin.conversion}
+          boni={origin.boni}
+          onConvert={(step) => void convert(step)}
+          onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
+          tab={id ? tab : null}
+        />
+        {error ? (
+          <p className="form-error">{error}</p>
+        ) : !state ? (
+          <div className="page-loading" role="status" aria-busy="true" />
+        ) : tab === "runs" && state.id ? (
+          <RunsPane
+            id={state.id}
+            run={runs?.run}
+            places={state.places}
+            names={(step) => state.draft.steps.find((x) => x.id === step)?.name}
+            onEditor={(f) => {
+              apply(f);
+              showAutomation(state.id);
+            }}
+          />
+        ) : versions && state.id && !phone ? (
+          <VersionsPane
+            key={versions.shown}
+            id={state.id}
+            places={state.places}
+            onBack={() => setVersions(null)}
+            onRestore={(n, doc) => void openRestore(n, doc)}
+          />
+        ) : (
+          <section className="auto-canvas" aria-label={state.draft.name}>
+            <PhoneContext.Provider value={phone}>
+              <TesterContext.Provider value={tester}>
+                <KeptContext.Provider value={published?.names ?? null}>
+                  <AutomationCanvas state={state} apply={apply} />
+                </KeptContext.Provider>
+              </TesterContext.Provider>
+            </PhoneContext.Provider>
+          </section>
+        )}
+        {state && publishing && (
+          <PublishScreen
+            view={publishing.view}
+            draft={publishing.version !== undefined ? publishing.draft : state.draft}
+            was={published?.doc ?? null}
+            busy={running}
+            onClose={() => setPublishing(null)}
+            onPublish={() => void publish()}
+            onStep={(step) => {
+              setPublishing(null);
+              setVersions(null);
+              apply((s) =>
+                s.draft.steps.some((x) => x.id === step)
+                  ? { ...s, selected: [step], arrow: null, open: step }
+                  : s,
+              );
+            }}
+          />
+        )}
+        {state?.ajustes && !phone && <SettingsScreen state={state} apply={apply} />}
+        {state && asking && published?.doc && published.running !== null && (
+          <RunScreen
+            doc={published.doc}
+            version={published.running}
+            changes={publishWord(state.draft, published) === "changes"}
+            busy={running}
+            onClose={() => setAsking(false)}
+            onRun={(trigger, fields) => void run(trigger, fields)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const SAVE_WORDS = {
+  saving: "auto.save.saving",
+  saved: "auto.save.saved",
+  failed: "auto.save.failed",
+} as const;
+
+/**
+ * Back, the name, «Guardado» with what runs (AU-62, AU-95), the switch once published (AU-194), «Publicar» and «⋯»
+ * with «Ejecutar» (published), «Ajustes», Duplicar and Eliminar. On the phone, the name, the switch and «Ejecutar»:
+ * there it is looked at, tested, run and turned off or on, never edited nor published (AU-74, decision 15).
+ */
+function Header({
+  state,
+  phone,
+  published,
+  onName,
+  onRetry,
+  onDuplicate,
+  onRemove,
+  onPublish,
+  onToggle,
+  onRun,
+  onSettings,
+  onVersions,
+  conversion,
+  boni,
+  onConvert,
+  onToBoni,
+  tab,
+}: {
+  state: EditorState | null;
+  phone: boolean;
+  published: Published | null;
+  onName: (name: string) => void;
+  onRetry: () => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
+  onPublish: () => void;
+  onToggle: (on: boolean) => void;
+  onRun: () => void;
+  onSettings: () => void;
+  /** «⋯ → Versiones» (AU-98). */
+  onVersions: () => void;
+  /** F16 P1: the conversion it came from, if any, and whether it is one of Boni's own (no «Eliminar»). */
+  conversion: Conversion | null;
+  boni: boolean;
+  /** «⋯ → Volver al flujo de antes» (`back`) and «⋯ → Convertir otra vez» (`again`), decision 21. */
+  onConvert: (step: "back" | "again") => void;
+  /** «⋯ → Volver al de Boni» (AU-221): null while Boni's runs, or for one that is not Boni's. */
+  onToBoni: (() => void) | null;
+  /** «Editor | Ejecuciones» (pantalla 8): null on «Nueva»'s empty canvas, which has no runs. */
+  tab: "editor" | "runs" | null;
+}) {
+  const t = useStore((s) => s.t);
+  const name = state?.draft.name ?? "";
+  // The text in the box: a name is never empty, so an empty box changes nothing and goes back on leaving it.
+  const [text, setText] = useState(name);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(name);
+  }, [name]);
+  const save = state?.save ?? "saved";
+  const exists = !!state?.id;
+  const words = t(SAVE_WORDS[save]);
+  const pub = state && exists ? publishWord(state.draft, published) : null;
+  const isPublished = published !== null && published.running !== null;
+  // On the flow of before (decision 21): its state instead of the switch, which would be refused (AU-228).
+  const reverted = conversion?.state === "reverted";
+  return (
+    <header className={phone ? "auto-head phone" : "auto-head"}>
+      {/* On the phone its own bar goes back. */}
+      {!phone && (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={t("auto.back")}
+          title={t("auto.back")}
+          onClick={showFlows}
+        >
+          <ArrowLeft size={16} strokeWidth={1.8} />
+        </button>
+      )}
+      {phone ? (
+        <h1 className="auto-name look" title={name}>
+          {name}
+        </h1>
+      ) : (
+        <input
+          className="auto-name"
+          aria-label={t("auto.name")}
+          data-boni-action="automations.edit"
+          value={text}
+          disabled={!state}
+          onFocus={() => {
+            editing.current = true;
+          }}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (e.target.value.trim()) onName(e.target.value);
+          }}
+          onBlur={() => {
+            editing.current = false;
+            setText(name);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+          }}
+        />
+      )}
+      {/* «De: Boni» (AU-221): one of Boni's own, as the list says it. */}
+      {exists && boni && (
+        <span className="auto-conv-state auto-head-state auto-head-boni">
+          {t("auto.head.boni")}
+        </span>
+      )}
+      {state && !phone && (exists || state.owed.draft) && (
+        <span className={`auto-saved ${save}`} role="status">
+          {words}
+          {save === "failed" && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="link-btn"
+                data-boni-action="automations.edit"
+                onClick={onRetry}
+              >
+                {t(DO.retrySave)}
+              </button>
+            </>
+          )}
+        </span>
+      )}
+      {pub && !phone && (
+        <span className={`auto-published ${pub}`}>
+          {`· ${t(PUBLISH_WORDS[pub], { n: published?.running ?? 0 })}`}
+        </span>
+      )}
+      <span className="spacer" />
+      {tab && state?.id && (
+        <div className="segmented auto-tabs" role="tablist" aria-label={t("auto.tab.label")}>
+          {(["editor", "runs"] as const).map((x) => (
+            <button
+              key={x}
+              type="button"
+              role="tab"
+              aria-selected={tab === x}
+              className={tab === x ? "on" : undefined}
+              onClick={() => {
+                if (tab !== x && state.id) showAutomation(state.id, x === "runs" ? {} : undefined);
+              }}
+            >
+              {t(`auto.tab.${x}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* Seen everywhere, the phone too; changed only from «⋯» on a personal device. */}
+      {exists && reverted && (
+        <span className="auto-conv-state auto-head-state" role="status">
+          {t("auto.conv.state.reverted")}
+        </span>
+      )}
+      {/* The switch is on the phone too (decision 15): turning it off or on changes no document. */}
+      {exists && isPublished && !reverted && (
+        <label className="toggle-row auto-switch">
+          <input
+            type="checkbox"
+            className="switch"
+            data-boni-action="automations.enable"
+            checked={published.enabled}
+            aria-label={published.enabled ? t("flows.enabled") : t("flows.disabled")}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          <span>{published.enabled ? t("flows.enabled") : t("flows.disabled")}</span>
+        </label>
+      )}
+      {/* AU-74: the phone looks, tests and, once published, runs and turns it off or on; it neither edits nor publishes. */}
+      {exists && phone && isPublished && (
+        <button
+          type="button"
+          className="btn small auto-run-phone"
+          data-boni-action="automations.run"
+          onClick={onRun}
+        >
+          {t(DO.run)}
+        </button>
+      )}
+      {exists && !phone && (
+        <button
+          type="button"
+          className="btn primary small auto-publish"
+          data-boni-action="automations.publish"
+          onClick={onPublish}
+        >
+          {t(DO.publish)}
+        </button>
+      )}
+      {exists && !phone && (
+        <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
+          {(close) => (
+            <>
+              {isPublished && (
+                <MenuRow
+                  label={t(DO.run)}
+                  boniAction="automations.run"
+                  onClick={() => {
+                    close();
+                    onRun();
+                  }}
+                />
+              )}
+              <MenuRow
+                label={t("auto.view.settings")}
+                boniAction="automations.edit"
+                onClick={() => {
+                  close();
+                  onSettings();
+                }}
+              />
+              {isPublished && (
+                <MenuRow
+                  label={t(DO.versions)}
+                  boniAction="automations.read"
+                  onClick={() => {
+                    close();
+                    onVersions();
+                  }}
+                />
+              )}
+              {/* F16 P1 (decision 21, AU-221): back to the flow of before and again; back to Boni's version. */}
+              {conversion && conversion.state !== "kept" && (
+                <MenuRow
+                  label={t(reverted ? "auto.conv.again" : "auto.conv.back")}
+                  boniAction="automations.convert"
+                  onClick={() => {
+                    close();
+                    onConvert(reverted ? "again" : "back");
+                  }}
+                />
+              )}
+              {onToBoni && !reverted && (
+                <MenuRow
+                  label={t("auto.conv.toBoni")}
+                  boniAction="automations.publish"
+                  onClick={() => {
+                    close();
+                    onToBoni();
+                  }}
+                />
+              )}
+              <MenuSep />
+              <MenuRow
+                label={t(DO.duplicate)}
+                boniAction="automations.duplicate"
+                onClick={() => {
+                  close();
+                  onDuplicate();
+                }}
+              />
+              {/* Boni's own are never deleted (AU-221): the server refuses it, so it is not offered. */}
+              {!boni && (
+                <MenuRow
+                  label={t(DO.remove)}
+                  danger
+                  boniAction="automations.delete"
+                  onClick={() => {
+                    close();
+                    onRemove();
+                  }}
+                />
+              )}
+            </>
+          )}
+        </PopButton>
+      )}
+    </header>
+  );
+}

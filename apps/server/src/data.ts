@@ -1,0 +1,1144 @@
+import {
+  branch,
+  type Entity,
+  type FieldDef,
+  type FieldType,
+  join,
+  type Label,
+  label,
+  type SchemaOp,
+  type SelectOption,
+  type TypeDef,
+  type Value,
+} from "@boni/entities";
+import {
+  AI_LEVELS,
+  type AiLevel,
+  BODY,
+  closedToAi,
+  type OpMeta,
+  StoreError,
+  type UserStore,
+  type Zone,
+} from "@boni/store";
+import {
+  automationRowTarget,
+  dataRowFixed,
+  filterErrors,
+  type SavedView,
+  SYS,
+  savedViewsOf,
+} from "@boni/views";
+import { mimeOf } from "./paths.ts";
+import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
+
+/**
+ * The user's collections as Notion's databases (docs/nucleo.md plan PR 19): their types and fields, their
+ * rows, and changes the user makes in a view (a cell edited in place, a row added, moved between a board's
+ * columns or deleted). Only the user's own types (Boni's system types are not data to edit); every value
+ * written here is the user's (integrity `user`, from this device), checked by the store against its field.
+ */
+
+export interface DataField {
+  id: string;
+  /** Its key (what a proposal's values are named by). */
+  key: string;
+  name: string;
+  type: FieldDef["type"];
+  options?: { id: string; name: string; color?: string }[];
+  relation?: { target: string; many: boolean };
+  /** A mother's field her daughter has (D-10): changed at the mother, never here. */
+  inherited?: boolean;
+}
+export interface DataType {
+  id: string;
+  /** Its key, how the planner names it in plans and replies ("correo"); the id is its table's (`t_01…`). */
+  key: string;
+  /** Its mother collection (docs/clases.md): the tree of collections. */
+  parent?: string;
+  name: string;
+  icon: string;
+  titleField: string;
+  fields: DataField[];
+  count: number;
+  /** How much the models may see of it (the owner's choice). */
+  level: AiLevel;
+  /** The vault zone it came from, if any. */
+  zone?: Zone;
+  /** Parts of it with their own level (Notion's filters). */
+  rules: { id: string; filter: unknown[]; level: AiLevel }[];
+  /** A collection a connector fills (the mail's): the apps show it, never edit it (D-22). */
+  readOnly?: boolean;
+  /** How its rows open: as a mail (who, to whom, when, the text), instead of as a page. */
+  view?: "mail";
+  /** How its rows open as pages: properties unfolded or not, and the ones hidden one by one (decided 2026-10-22). */
+  rowUi: RowUi;
+  /** Boni's own records (systemCollections.ts): read only, never seen by a model. */
+  system?: true;
+  /**
+   * The fields a person changes in one of Boni's collections («Mis datos», myData.ts: a row's name, mother, level and
+   * eye are its collection's or its page's); the rest is computed. None in any other of Boni's.
+   */
+  editable?: string[];
+}
+export interface RowUi {
+  open: boolean;
+  hidden: string[];
+  /** Its «Relacionado» unfolded, and the groups in it folded (`<collection>:<field>`, decided 2026-10-30). */
+  related: boolean;
+  folded: string[];
+  /** Its table's columns' widths in px, by field (or a column of the table's own), as the user left them. */
+  widths: Record<string, number>;
+  /** Its views as tabs (task 69, Notion's): each its layout and settings, its id and name; none until one is made. */
+  views: SavedView[];
+}
+const COLUMN = /^[A-Za-z0-9_.:-]{1,64}$/;
+const widthsOf = (v: unknown): Record<string, number> => {
+  const out: Record<string, number> = {};
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return out;
+  for (const [k, w] of Object.entries(v as Record<string, unknown>))
+    if (COLUMN.test(k) && typeof w === "number" && Number.isInteger(w) && w >= 40 && w <= 1600)
+      out[k] = w;
+  return out;
+};
+const GROUP = /^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/;
+/** Where a collection's `RowUi` is kept (the store's settings: the account's, on every device). */
+export const ROW_UI = "ui/row/";
+export function rowUiOf(store: UserStore, typeId: string): RowUi {
+  try {
+    const v = JSON.parse(store.setting(`${ROW_UI}${typeId}`) ?? "{}") as Partial<RowUi>;
+    return {
+      open: v.open !== false,
+      hidden: Array.isArray(v.hidden) ? v.hidden.filter((x) => typeof x === "string") : [],
+      related: v.related === true,
+      folded: Array.isArray(v.folded)
+        ? v.folded.filter((x) => typeof x === "string" && GROUP.test(x))
+        : [],
+      widths: widthsOf(v.widths),
+      views: savedViewsOf(v.views),
+    };
+  } catch {
+    return { open: true, hidden: [], related: false, folded: [], widths: {}, views: [] };
+  }
+}
+/**
+ * Folds or unfolds a collection's properties, or hides or shows some of them (fields it has); its rows'
+ * «Relacionado», whole or group by group; its table's columns' widths; its views (task 69). Boni's own tables keep
+ * only their widths and their views (their rows neither open nor fold).
+ */
+export function setRowUi(
+  store: UserStore,
+  typeId: string,
+  body: Record<string, unknown>,
+): RowUi | { status: number; error: string } {
+  const own = isSystemCollection(typeId);
+  const t = own ? undefined : userTypes(store).find((x) => x.id === typeId);
+  if (!own && !t) return { status: 404, error: "not-found" };
+  if (own && Object.keys(body).some((k) => k !== "widths" && k !== "views"))
+    return { status: 400, error: "bad-body" };
+  const next = rowUiOf(store, typeId);
+  if (body.open !== undefined) {
+    if (typeof body.open !== "boolean") return { status: 400, error: "bad-open" };
+    next.open = body.open;
+  }
+  if (body.hidden !== undefined) {
+    const ids = new Set(t?.fields.map((f) => f.id));
+    if (
+      !Array.isArray(body.hidden) ||
+      body.hidden.some((x) => typeof x !== "string" || !ids.has(x))
+    )
+      return { status: 400, error: "bad-hidden" };
+    next.hidden = [...new Set(body.hidden as string[])];
+  }
+  if (body.related !== undefined) {
+    if (typeof body.related !== "boolean") return { status: 400, error: "bad-related" };
+    next.related = body.related;
+  }
+  if (body.folded !== undefined) {
+    if (
+      !Array.isArray(body.folded) ||
+      body.folded.length > 200 ||
+      body.folded.some((x) => typeof x !== "string" || !GROUP.test(x))
+    )
+      return { status: 400, error: "bad-folded" };
+    next.folded = [...new Set(body.folded as string[])];
+  }
+  if (body.views !== undefined) {
+    // Every view as it came, or none: a view that is not one is refused, never dropped in silence.
+    const views = savedViewsOf(body.views);
+    if (!Array.isArray(body.views) || views.length !== body.views.length)
+      return { status: 400, error: "bad-views" };
+    next.views = views;
+  }
+  if (body.widths !== undefined) {
+    const w = widthsOf(body.widths);
+    if (
+      typeof body.widths !== "object" ||
+      body.widths === null ||
+      Object.keys(w).length !== Object.keys(body.widths).length ||
+      Object.keys(w).length > 200
+    )
+      return { status: 400, error: "bad-widths" };
+    next.widths = w;
+  }
+  store.setSetting(`${ROW_UI}${typeId}`, JSON.stringify(next));
+  return next;
+}
+/** A pending proposal drawn as a row (`ghostRows`): its proposal's id, never an entity. */
+export interface GhostRow {
+  id: string;
+  proposal: string;
+  values: Record<string, Value>;
+  updated: number;
+}
+export interface DataRow {
+  id: string;
+  /** The row's own collection when it is a daughter's (a mother's table has her daughters' rows: D-11). */
+  type?: string;
+  values: Record<string, Value>;
+  updated: number;
+  /** The row's free text (a note's body, Markdown), only when one row is asked for. */
+  body?: string;
+  /** What of it a person does not change, though its collection lets him change it elsewhere («Mis datos»). */
+  fixed?: string[];
+}
+
+export class DataError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export const userTypes = (store: UserStore) =>
+  Object.values(store.schema().types).filter((t) => !t.system && !t.archived);
+
+const fieldsOf = (t: TypeDef): DataField[] =>
+  t.fields
+    .filter((f) => !f.hidden && !f.archived)
+    .map((f) => ({
+      id: f.id,
+      key: f.key,
+      name: f.name,
+      type: f.type,
+      ...(f.options
+        ? { options: f.options.map((o) => ({ id: o.id, name: o.name, color: o.color })) }
+        : {}),
+      ...(f.relation ? { relation: { target: f.relation.target, many: f.relation.many } } : {}),
+      ...(f.from ? { inherited: true } : {}),
+    }));
+
+/** The user's collections, and Boni's own records after them when given (read only, `private`: no model sees them). */
+export function listTypes(store: UserStore, sys?: SystemCollections): DataType[] {
+  const zones = store.zones();
+  const levels = store.aiAccess();
+  const rules = store.aiRules();
+  const own = Object.values(sys?.types ?? {}).map(
+    (t): DataType => ({
+      id: t.id,
+      key: t.key,
+      name: t.name,
+      icon: t.icon ?? "",
+      titleField: t.titleField,
+      fields: fieldsOf(t),
+      // Counted without making them (task 43: making them to count cost the NAS up to a second).
+      count: sys?.count(t.id) ?? 0,
+      level: "private",
+      rules: [],
+      rowUi: rowUiOf(store, t.id),
+      system: true,
+      ...(t.id === SYS.data.id
+        ? { editable: [...SYS.data.editable] }
+        : t.id === SYS.flows.id
+          ? { editable: [...SYS.flows.editable] }
+          : {}),
+    }),
+  );
+  const types = store.schema();
+  const mine = userTypes(store)
+    .map((t) => ({
+      id: t.id,
+      key: t.key,
+      ...(t.parent ? { parent: t.parent } : {}),
+      name: t.name,
+      icon: t.icon ?? "",
+      titleField: t.titleField,
+      fields: fieldsOf(t),
+      // Her table's rows: hers and her daughters'.
+      count: branch(types, t.id).reduce((n, id) => n + store.count(id), 0),
+      level: levels[t.id] ?? "visible",
+      ...(zones[t.id] ? { zone: zones[t.id] } : {}),
+      rules: rules
+        .filter((r) => r.type === t.id)
+        .map((r) => ({ id: r.id, filter: r.filter, level: r.level })),
+      rowUi: rowUiOf(store, t.id),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  return [...mine, ...own];
+}
+
+/**
+ * The owner changes how much the models may see of a collection (from a personal device; the agent never can).
+ * Lowering a private one needs `unlock`, which the app sends only from the collection's own page after he
+ * confirms, so it is not undone by a slip.
+ */
+export function setProtection(
+  store: UserStore,
+  typeId: string,
+  body: Record<string, unknown>,
+  device: string,
+): { id: string; level: AiLevel } | { status: number; error: string } {
+  const level = body.level as AiLevel;
+  if (!AI_LEVELS.includes(level)) return { status: 400, error: "bad-level" };
+  const type = store.schema().types[typeId];
+  if (!type || type.system) return { status: 404, error: "not-found" };
+  try {
+    store.setAiAccess(type.id, level, device, { unlock: body.unlock === true });
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "locked") return { status: 409, error: "locked" };
+    throw e;
+  }
+  return { id: type.id, level };
+}
+
+/**
+ * A part of a collection with its own level: adds (no `ruleId`), changes or (`remove`) deletes a rule. The filter
+ * is Notion's, on the collection's own fields. Whatever would lower something private needs `unlock`, which the
+ * app sends only from the collection's own page.
+ */
+export function setRule(
+  store: UserStore,
+  at: { type?: string; ruleId?: string },
+  body: Record<string, unknown>,
+  device: string,
+  remove = false,
+): { id: string } | { status: number; error: string } {
+  const unlock = body.unlock === true;
+  const was = at.ruleId ? store.aiRules().find((r) => r.id === at.ruleId) : undefined;
+  if (at.ruleId && !was) return { status: 404, error: "not-found" };
+  const typeId = was?.type ?? at.type ?? "";
+  const type = store.schema().types[typeId];
+  if (!type || type.system) return { status: 404, error: "not-found" };
+  try {
+    if (remove && was) {
+      store.removeAiRule(was.id, device, { unlock });
+      return { id: was.id };
+    }
+    const level = body.level as AiLevel;
+    if (!AI_LEVELS.includes(level)) return { status: 400, error: "bad-level" };
+    const filter = body.filter;
+    if (!Array.isArray(filter) || !filter.length || filterErrors(filter).length)
+      return { status: 400, error: "bad-filter" };
+    const fields = new Set(type.fields.map((f) => f.id));
+    if (!filter.every((r) => fields.has((r as { field: string }).field)))
+      return { status: 400, error: "bad-filter" };
+    const id = store.setAiRule(
+      { ...(was ? { id: was.id } : {}), type: type.id, filter, level },
+      device,
+      { unlock },
+    );
+    return { id };
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "locked") return { status: 409, error: "locked" };
+    throw e;
+  }
+}
+
+const ROW_LIMIT = 2000;
+
+/** The rows of a type (the latest changed first), with the titles of what their relations point to. */
+/**
+ * The collection's pending proposals to create an entry, as rows drawn apart (decided 2026-10-22: ghost rows): not
+ * entities, so nothing counts them (the AI, totals, charts); the app shows them dashed, accepted or rejected there.
+ * Values come from the proposal's painted rows by field key: what a field cannot take is left out.
+ */
+export function ghostRows(store: UserStore, typeId: string): GhostRow[] {
+  const def = userTypes(store).find((t) => t.id === typeId);
+  if (!def) return [];
+  const out: GhostRow[] = [];
+  for (const p of store.journal.proposals("pending")) {
+    if (p.tool !== "entities.create") continue;
+    const rows = (p.view as { rows?: { arg: string; value?: unknown }[] } | null)?.rows ?? [];
+    const key = String(rows.find((r) => r.arg === "type")?.value ?? "");
+    if (key !== def.key && key !== def.id) continue;
+    const values: Record<string, Value> = {};
+    for (const r of rows) {
+      if (!r.arg.startsWith("values.")) continue;
+      const k = r.arg.slice("values.".length);
+      const f =
+        def.fields.find((x) => x.key === k || x.id === k) ??
+        (k === "title" ? def.fields.find((x) => x.id === def.titleField) : undefined);
+      if (!f || f.hidden) continue;
+      const raw = typeof r.value === "string" ? r.value : r.value == null ? "" : String(r.value);
+      if (!raw) continue;
+      if (f.type === "select") {
+        const o = f.options?.find((x) => x.name === raw || x.id === raw);
+        if (o) values[f.id] = o.id;
+      } else if (f.type === "number") {
+        const n = Number(raw.replace(",", "."));
+        if (Number.isFinite(n)) values[f.id] = n;
+      } else if (f.type === "checkbox") values[f.id] = raw === "true";
+      else if (["text", "longtext", "date", "time", "url"].includes(f.type)) values[f.id] = raw;
+    }
+    out.push({ id: `ghost:${p.id}`, proposal: p.id, values, updated: p.created });
+  }
+  return out;
+}
+
+export function listRows(
+  store: UserStore,
+  type: string,
+  sys?: SystemCollections,
+): { rows: DataRow[]; titles: Record<string, string>; truncated: boolean; ghosts: GhostRow[] } {
+  const mine = sys?.types[type];
+  if (mine && type === SYS.data.id) {
+    // «Mis datos» (myData.ts): in the tree's order, a row's mother by its name.
+    const all = sys?.rows(type) ?? [];
+    const titles = Object.fromEntries(all.map((e) => [e.id, String(e.values.f_titulo ?? "")]));
+    return {
+      rows: all.map(myDataRow),
+      titles,
+      truncated: false,
+      ghosts: [],
+    };
+  }
+  if (mine && type === SYS.flows.id) {
+    // «Flujos» (flowsCollection.ts): the flows on first, then by name.
+    return { rows: (sys?.rows(type) ?? []).map(flowRow), titles: {}, truncated: false, ghosts: [] };
+  }
+  if (mine) {
+    // Boni's own records: the latest first, no relations, no proposals.
+    const all = [...(sys?.rows(type) ?? [])].sort((a, b) => b.updated - a.updated);
+    const rows = all
+      .slice(0, ROW_LIMIT)
+      .map((e) => ({ id: e.id, values: e.values, updated: e.updated }));
+    return { rows, titles: {}, truncated: all.length > rows.length, ghosts: [] };
+  }
+  const def = userTypes(store).find((t) => t.id === type);
+  if (!def) throw new DataError("not-found");
+  // A mother's table has her daughters' rows too, each with its own collection (docs/clases.md §2.3; D-11).
+  const all = store.entities(type, { deep: true }).sort((a, b) => b.updated - a.updated);
+  return {
+    ...asShown(store, def, all.slice(0, ROW_LIMIT)),
+    truncated: all.length > ROW_LIMIT,
+    ghosts: ghostRows(store, type),
+  };
+}
+
+/** A row of «Mis datos» as the app takes it: its values, and what of it stays as it is (`dataRowFixed`). */
+export function myDataRow(e: Entity): DataRow {
+  const fixed = dataRowFixed(e.values);
+  return {
+    id: e.id,
+    values: e.values,
+    updated: e.updated,
+    ...(fixed.length ? { fixed: [...fixed] } : {}),
+  };
+}
+/** One row of «Mis datos» as the app takes it, made again (after a change to it); null when it is gone. */
+export function myDataRowOf(sys: SystemCollections, id: string): DataRow | null {
+  const e = sys.rows(SYS.data.id).find((r) => r.id === id);
+  return e ? myDataRow(e) : null;
+}
+
+/** A row of «Flujos» as the app takes it: a flow of Boni's keeps the name Boni gives it. */
+export function flowRow(e: Entity): DataRow {
+  return {
+    id: e.id,
+    values: e.values,
+    updated: e.updated,
+    // An automation of the new format is renamed in its editor and has no state to switch until F14d (AU-62).
+    ...(automationRowTarget(e.id) !== null
+      ? { fixed: [SYS.flows.title, SYS.flows.state] }
+      : e.values[SYS.flows.by] === SYS.flows.boni
+        ? { fixed: [SYS.flows.title] }
+        : {}),
+  };
+}
+/** One row of «Flujos» as the app takes it, made again (after a change to it); null when it is gone. */
+export function flowRowOf(sys: SystemCollections, id: string): DataRow | null {
+  const e = sys.rows(SYS.flows.id).find((r) => r.id === id);
+  return e ? flowRow(e) : null;
+}
+
+/** Rows of a type as a table shows them, with the titles of what their relations point to. */
+export function asShown(
+  store: UserStore,
+  def: TypeDef,
+  entities: readonly Entity[],
+): { rows: DataRow[]; titles: Record<string, string> } {
+  const types = store.schema().types;
+  const rows = entities.map((e) => {
+    // A daughter with a title field of her own (moved in with it) shows it in her mother's title column.
+    const own = types[e.type]?.titleField;
+    const values =
+      e.type !== def.id && own && own !== def.titleField && e.values[own] !== undefined
+        ? { ...e.values, [def.titleField]: e.values[own] }
+        : e.values;
+    return {
+      id: e.id,
+      ...(e.type !== def.id ? { type: e.type } : {}),
+      values,
+      updated: e.updated,
+    };
+  });
+  const titles: Record<string, string> = {};
+  for (const f of def.fields.filter((x) => x.type === "relation")) {
+    for (const r of rows) {
+      const v = r.values[f.id];
+      for (const id of Array.isArray(v) ? v : typeof v === "string" ? [v] : []) {
+        if (titles[id] !== undefined) continue;
+        const e = store.get(id);
+        const tf = e ? types[e.entity.type]?.titleField : undefined;
+        titles[id] = e && tf ? String(e.entity.values[tf] ?? "") : "";
+      }
+    }
+  }
+  return { rows, titles };
+}
+
+const writesOf = (
+  store: UserStore,
+  type: string,
+  values: unknown,
+  device: string | undefined,
+): Record<string, { value: unknown; label: ReturnType<typeof label> }> => {
+  const def = userTypes(store).find((t) => t.id === type);
+  if (!def) throw new DataError("not-found");
+  if (typeof values !== "object" || values === null || Array.isArray(values))
+    throw new DataError("bad-values");
+  const out: Record<string, { value: unknown; label: ReturnType<typeof label> }> = {};
+  for (const [fid, value] of Object.entries(values as Record<string, unknown>)) {
+    const f = def.fields.find((x) => x.id === fid && !x.archived);
+    if (!f) throw new DataError("bad-field");
+    out[fid] = {
+      value,
+      label: label(
+        "user",
+        f.sensitivity ?? def.sensitivity,
+        [{ kind: "user-edit", id: device ?? "device" }],
+        Boolean(def.thirdParty),
+      ),
+    };
+  }
+  return out;
+};
+
+/**
+ * Who changes the collections: the owner from a device (its id, from a route), or an action's run (docs/sistema.md §4.1:
+ * the planner, a flow, an assistant), with its meta (Undo of the run takes it back) and the label of what it was
+ * given. The routes and the actions run this same code.
+ */
+export interface DataWho {
+  meta: OpMeta;
+  label: Label;
+}
+type Who = string | DataWho | undefined;
+const meta = (who?: Who): OpMeta =>
+  typeof who === "object" ? who.meta : { actor: "user" as const, ...(who ? { device: who } : {}) };
+/** What a change to a collection is labelled with: the owner's edit, or what the run was given (at least as sensitive). */
+const editLabel = (who: Who, sensitivity: TypeDef["sensitivity"]): Label =>
+  typeof who === "object"
+    ? join(who.label, label("user", sensitivity, []))
+    : label("user", sensitivity, [{ kind: "user-edit", id: who ?? "?" }]);
+
+export function createRow(store: UserStore, type: string, values: unknown, device?: string) {
+  try {
+    const e = store.create(type, writesOf(store, type, values, device), meta(device));
+    return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
+  } catch (err) {
+    if (err instanceof DataError) throw err;
+    throw new DataError("bad-values");
+  }
+}
+
+/** The images a page can paint in a note's text (an SVG in an image cannot run anything), and how big at most. */
+const INLINE = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/svg+xml",
+]);
+export const MAX_INLINE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * An image of the user's as data for a note's text (base64, which every host's transport carries as text, decided
+ * 2026-10-30); null when there is none, it is not an image a page paints, or it is too big (the note shows a card
+ * that opens it instead).
+ */
+export function fileInline(store: UserStore, sha: string): { mime: string; data: string } | null {
+  if (!/^[0-9a-f]{64}$/.test(sha)) return null;
+  const info = store.fileInfo(sha);
+  if (!info || !INLINE.has(info.mime) || info.size > MAX_INLINE_BYTES) return null;
+  const f = store.getFile(sha);
+  return f ? { mime: f.mime, data: Buffer.from(f.data).toString("base64") } : null;
+}
+
+/** Where a file pasted or dropped into a page goes when the account has chosen (decided 2026-10-30). */
+export const FILES_INTO = "files/into";
+/** The biggest file a page takes pasted or dropped (it travels as base64 in one request). */
+export const MAX_PASTED_BYTES = 5 * 1024 * 1024;
+
+/**
+ * A file pasted or dropped into a page, kept as a row of a collection that holds files: the one the account chose,
+ * or the only one the models may see; with several and no choice yet, the app asks (`choose`, with the options) and
+ * may keep the answer (`remember`). Its title is its name; the page shows it by the row's id.
+ */
+export function addFile(
+  store: UserStore,
+  body: Record<string, unknown>,
+  device?: string,
+):
+  | { id: string; name: string; type: string }
+  | { status: number; error: string; options?: { type: string; name: string }[] } {
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 200 || /[/\\]/.test(name) || name.startsWith("."))
+    return { status: 400, error: "bad-name" };
+  const data = typeof body.data === "string" ? body.data : "";
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { status: 400, error: "bad-data" };
+  const bytes = Buffer.from(data, "base64");
+  if (!bytes.length || bytes.length > MAX_PASTED_BYTES) return { status: 413, error: "too-big" };
+  const holders = userTypes(store).filter((t) =>
+    t.fields.some((f) => f.type === "file" && !f.archived),
+  );
+  const levels = store.aiAccess();
+  const kept = store.setting(FILES_INTO);
+  let into = typeof body.into === "string" ? body.into : null;
+  if (into !== null && !holders.some((t) => t.id === into))
+    return { status: 400, error: "bad-into" };
+  if (into && body.remember === true) store.setSetting(FILES_INTO, into);
+  if (!into && kept && holders.some((t) => t.id === kept)) into = kept;
+  if (!into) {
+    const seen = holders.filter((t) => !closedToAi(levels[t.id]));
+    if (seen.length === 1) into = (seen[0] as TypeDef).id;
+  }
+  const def = holders.find((t) => t.id === into);
+  if (!def)
+    return {
+      status: 409,
+      error: "choose",
+      options: holders.map((t) => ({ type: t.id, name: t.name })),
+    };
+  const field = def.fields.find(
+    (f) => f.type === "file" && !f.archived,
+  ) as TypeDef["fields"][number];
+  const sha = store.putFile(bytes, mimeOf(name));
+  const row = createRow(store, def.id, { [def.titleField]: name, [field.id]: sha }, device);
+  return { id: row.id, name, type: def.id };
+}
+
+/** One row with its body (a row opened as a page). */
+export function getRow(store: UserStore, id: string): DataRow & { type: string } {
+  const e = store.get(id);
+  if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
+    throw new DataError("not-found");
+  return {
+    id: e.entity.id,
+    type: e.entity.type,
+    values: e.entity.values,
+    updated: e.entity.updated,
+    body: e.entity.body ?? "",
+  };
+}
+
+export function updateRow(
+  store: UserStore,
+  id: string,
+  values: unknown,
+  device?: string,
+  body?: unknown,
+) {
+  const e = store.get(id);
+  if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
+    throw new DataError("not-found");
+  try {
+    const writes = writesOf(store, e.entity.type, values ?? {}, device);
+    if (body !== undefined) {
+      if (typeof body !== "string" || body.length > 200_000) throw new DataError("bad-body");
+      const def = userTypes(store).find((t) => t.id === e.entity.type);
+      writes[BODY] = {
+        value: body || null,
+        label: label(
+          "user",
+          def?.sensitivity ?? "personal",
+          [{ kind: "user-edit", id: device ?? "device" }],
+          Boolean(def?.thirdParty),
+        ),
+      };
+    }
+    const u = store.update(id, writes, meta(device));
+    return { id: u.entity.id, values: u.entity.values, updated: u.entity.updated };
+  } catch (err) {
+    if (err instanceof DataError) throw err;
+    throw new DataError("bad-values");
+  }
+}
+
+export function removeRow(store: UserStore, id: string, device?: string) {
+  const e = store.get(id);
+  if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
+    throw new DataError("not-found");
+  store.remove(id, meta(device));
+}
+
+export function restoreRow(store: UserStore, id: string, device?: string) {
+  const e = store.get(id);
+  if (!e || e.entity.deleted === undefined || !userTypes(store).some((t) => t.id === e.entity.type))
+    throw new DataError("not-found");
+  store.restore(id, meta(device));
+}
+
+// ------------------------------------------------------------------ the tree (docs/clases.md §2.7)
+
+/** Where a collection's choice of showing its notes in the tree is kept (the account's, on every device). */
+export const TREE_UI = "ui/tree/";
+
+/**
+ * Whether a collection's records with a note show in the tree: the user's choice; by default only in a collection
+ * with no properties of its own besides the title (a folder of notes), so the tree has no noise.
+ */
+export function notesInTree(store: UserStore, def: TypeDef): boolean {
+  const v = store.setting(`${TREE_UI}${def.id}`);
+  if (v === "1" || v === "0") return v === "1";
+  return fieldsOf(def).every((f) => f.id === def.titleField);
+}
+
+/** A note that is more than an empty template: headings and blank lines alone do not count. */
+const hasNote = (body: string | undefined) => !!body && /[^\s#]/.test(body.replace(/^#+.*$/gm, ""));
+
+export interface TreeCollection {
+  id: string;
+  parent?: string;
+  name: string;
+  icon: string;
+  count: number;
+  level: AiLevel;
+  /** Whether its records with a note show in the tree. */
+  notes: boolean;
+}
+
+/** The tree: every collection of the user with its mother, and the records with a note of those that show them. */
+export function treeOf(store: UserStore): {
+  collections: TreeCollection[];
+  notes: { id: string; type: string; title: string }[];
+} {
+  const types = userTypes(store);
+  const levels = store.aiAccess();
+  const notes: { id: string; type: string; title: string }[] = [];
+  const collections = types.map((t) => {
+    const show = notesInTree(store, t);
+    if (show)
+      for (const e of store.entities(t.id))
+        if (hasNote(e.body))
+          notes.push({
+            id: e.id,
+            type: t.id,
+            title: String(e.values[t.titleField] ?? ""),
+          });
+    return {
+      id: t.id,
+      ...(t.parent ? { parent: t.parent } : {}),
+      name: t.name,
+      icon: t.icon ?? "",
+      // Her table's rows: hers and her daughters'.
+      count: branch(store.schema(), t.id).reduce((k, id) => k + store.count(id), 0),
+      level: levels[t.id] ?? "visible",
+      notes: show,
+    };
+  });
+  return { collections, notes };
+}
+
+export function setNotesInTree(store: UserStore, type: string, on: boolean): void {
+  if (!userTypes(store).some((t) => t.id === type)) throw new DataError("not-found");
+  store.setSetting(`${TREE_UI}${type}`, on ? "1" : "0");
+}
+
+/** A collection's name as a key (ASCII, for ids and exports). */
+export const keyFrom = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 30) || "coleccion";
+
+/**
+ * A new collection of the user's (docs/clases.md): at the root, with a title of its own; inside another (`parent`),
+ * with her fields and her title. Its name is used once.
+ */
+export function createCollection(store: UserStore, body: unknown, device?: string): { id: string } {
+  const b = (body && typeof body === "object" ? body : {}) as { name?: unknown; parent?: unknown };
+  const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
+  if (!name) throw new DataError("bad-body");
+  const types = userTypes(store);
+  const mother = typeof b.parent === "string" ? types.find((t) => t.id === b.parent) : undefined;
+  if (b.parent !== undefined && b.parent !== null && !mother) throw new DataError("not-found");
+  if (types.some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new DataError("taken");
+  const all = store.schema().types;
+  let key = keyFrom(name);
+  for (let n = 2; all[`t_${key}`]; n++) key = `${keyFrom(name).slice(0, 26)}_${n}`;
+  const l = label("user", "personal", [{ kind: "user-edit", id: device ?? "?" }]);
+  const def: TypeDef = {
+    id: `t_${key}`,
+    key: key.replace(/_/g, "-"),
+    name,
+    ...(mother ? { parent: mother.id } : {}),
+    fields: mother
+      ? []
+      : [{ id: "f_titulo", key: "titulo", name: "Título", type: "text", label: l }],
+    titleField: mother ? mother.titleField : "f_titulo",
+    sensitivity: mother?.sensitivity ?? "personal",
+    schemaVersion: 1,
+    label: l,
+  };
+  try {
+    store.applySchema({ op: "create_type", type: def }, meta(device));
+  } catch {
+    throw new DataError("bad-body");
+  }
+  return { id: def.id };
+}
+
+// ------------------------------------------------------------------ columns (task 40: as Notion's properties)
+
+/** The kinds of column a person makes from a table (Notion's basic ones). */
+export const COLUMN_TYPES: readonly FieldType[] = [
+  "text",
+  "longtext",
+  "number",
+  "select",
+  "multiselect",
+  "date",
+  "datetime",
+  "checkbox",
+  "url",
+  "email",
+  "phone",
+];
+/** Kinds whose values are the same text: one changes into another keeping them. */
+const TEXTS: ReadonlySet<FieldType> = new Set(["text", "longtext", "url", "email", "phone"]);
+
+const columnOwner = (store: UserStore, type: string): TypeDef => {
+  const def = userTypes(store).find((t) => t.id === type);
+  if (!def) throw new DataError("not-found");
+  return def;
+};
+const columnOf = (def: TypeDef, field: string) => {
+  const f = def.fields.find((x) => x.id === field && !x.archived && !x.hidden);
+  if (!f) throw new DataError("not-found");
+  return f;
+};
+const nameOf = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 80) : "");
+const taken = (def: TypeDef, name: string, but?: string) =>
+  def.fields.some(
+    (f) => !f.archived && f.id !== but && f.name.toLowerCase() === name.toLowerCase(),
+  );
+/** A list's options as the user wrote them: names (and colours), each with its id; the same id when kept. */
+function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): SelectOption[] {
+  if (!Array.isArray(raw) || raw.length > 200) throw new DataError("bad-body");
+  const out: SelectOption[] = [];
+  for (const o of raw as { id?: unknown; name?: unknown; color?: unknown }[]) {
+    const name = nameOf(o?.name);
+    if (!name || out.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+      throw new DataError("bad-body");
+    const old = typeof o.id === "string" ? was.find((x) => x.id === o.id) : undefined;
+    let id = old?.id ?? `o_${keyFrom(name) || "x"}`;
+    for (let n = 2; !old && (was.some((x) => x.id === id) || out.some((x) => x.id === id)); n++)
+      id = `o_${keyFrom(name) || "x"}_${n}`;
+    out.push({
+      id,
+      name,
+      ...(typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color)
+        ? { color: o.color }
+        : {}),
+      label: old && old.name === name ? old.label : l,
+    });
+  }
+  return out;
+}
+const used = (store: UserStore, type: string, field: string) =>
+  store.entities(type, { deep: true }).filter((e) => {
+    const v = e.values[field];
+    return v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length);
+  });
+
+/**
+ * Where a new column goes when it is put beside another (Notion's «Insertar a la izquierda / a la derecha», task 76):
+ * its place among the collection's fields, as the table shows them (the title first, then the fields in order). A
+ * daughter's own fields come after her mother's (`inherit` keeps them there), so one is never put among those.
+ */
+function besideAt(def: TypeDef, raw: unknown): number | undefined {
+  if (raw === undefined) return undefined;
+  const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const near = columnOf(def, typeof b.field === "string" ? b.field : "");
+  if (b.side !== "left" && b.side !== "right") throw new DataError("bad-body");
+  const shown = def.fields.filter((f) => !f.archived && !f.hidden);
+  const order = [
+    ...shown.filter((f) => f.id === def.titleField),
+    ...shown.filter((f) => f.id !== def.titleField),
+  ];
+  const next = b.side === "left" ? near : order[order.indexOf(near) + 1];
+  const at = next ? def.fields.indexOf(next) : def.fields.length;
+  return Math.max(at, def.fields.filter((f) => f.from).length);
+}
+
+/**
+ * A new column of a collection (Notion's «+»): its name, its kind and, for a list, its options; `beside` puts it next
+ * to another (task 76). `copy` duplicates a column (Notion's «Duplicar»): its kind, its values of a list and its
+ * relation, beside it, and every record's value copied into it, all in one transaction; the name is the one given, or
+ * that with a number when it is taken.
+ */
+export function addColumn(
+  store: UserStore,
+  type: string,
+  body: unknown,
+  device?: string,
+): { id: string } {
+  const def = columnOwner(store, type);
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const from =
+    b.copy === undefined ? undefined : columnOf(def, typeof b.copy === "string" ? b.copy : "");
+  if (from && from.id === def.titleField) throw new DataError("bad-body");
+  let name = nameOf(b.name);
+  if (from && name) for (let n = 2; taken(def, name); n++) name = `${nameOf(b.name)} ${n}`;
+  const kind = (from?.type ?? b.type) as FieldType;
+  // A relation (drawn from «Mis datos», docs/flujos.md F6): to another of the user's collections, one or many.
+  const target = from?.relation
+    ? userTypes(store).find((t) => t.id === from.relation?.target)
+    : kind === "relation" && typeof b.target === "string"
+      ? userTypes(store).find((t) => t.id === b.target && !t.system)
+      : undefined;
+  if (!name || !(COLUMN_TYPES.includes(kind) || target)) throw new DataError("bad-body");
+  if (taken(def, name)) throw new DataError("taken");
+  const at = from ? besideAt(def, { field: from.id, side: "right" }) : besideAt(def, b.beside);
+  const l = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "?" }]);
+  // A field's id is unique in its branch and its mothers (a daughter has her mother's fields).
+  const schema = store.schema();
+  const all = new Set(
+    branch(schema, type).flatMap((t) => schema.types[t]?.fields.map((f) => f.id) ?? []),
+  );
+  for (let m = def.parent; m; m = schema.types[m]?.parent)
+    for (const f of schema.types[m]?.fields ?? []) all.add(f.id);
+  let id = `f_${keyFrom(name) || "col"}`;
+  for (let n = 2; all.has(id); n++) id = `f_${keyFrom(name) || "col"}_${n}`;
+  const field: FieldDef = {
+    id,
+    key: id.slice(2),
+    name,
+    type: kind,
+    label: l,
+    ...(kind === "select" || kind === "multiselect"
+      ? {
+          options: from
+            ? (from.options ?? []).map((o) => ({ ...o, label: l }))
+            : b.options === undefined
+              ? []
+              : optionsFrom(b.options, [], l),
+        }
+      : {}),
+    ...(target
+      ? { relation: { target: target.id, many: from ? !!from.relation?.many : b.many === true } }
+      : {}),
+  };
+  try {
+    store.batch(() => {
+      store.applySchema(
+        { op: "add_field", type, field, ...(at === undefined ? {} : { at }) },
+        meta(device),
+      );
+      // A duplicate holds what the original holds, record by record, each value with where it came from (in the
+      // log, one change per record).
+      if (from)
+        for (const { entity: e, labels } of store.list(type, { deep: true })) {
+          const v = e.values[from.id];
+          if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length))
+            continue;
+          const was = labels[from.id];
+          store.update(e.id, { [id]: { value: v, label: was ? join(was, l) : l } }, meta(device));
+        }
+    });
+  } catch {
+    throw new DataError("bad-body");
+  }
+  return { id };
+}
+
+/**
+ * A column changed (Notion's column menu): its name, its kind or a list's options. Its kind changes freely while it
+ * holds nothing; with values, only among kinds of text (they keep them); an option still in use is not taken out.
+ * Undone like any change.
+ */
+export function changeColumn(
+  store: UserStore,
+  type: string,
+  field: string,
+  body: unknown,
+  device?: Who,
+): void {
+  const def = columnOwner(store, type);
+  const f = columnOf(def, field);
+  // A mother's field is changed at the mother (her daughters follow).
+  if (f.from) throw new DataError("bad-body");
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const l = editLabel(device, def.sensitivity);
+  const ops: SchemaOp[] = [];
+  if (b.name !== undefined) {
+    const name = nameOf(b.name);
+    if (!name) throw new DataError("bad-body");
+    if (taken(def, name, f.id)) throw new DataError("taken");
+    if (name !== f.name)
+      ops.push({ op: "rename_field", type, field: f.id, key: f.key, name, label: l });
+  }
+  const to = b.type as FieldType | undefined;
+  if (to !== undefined && to !== f.type) {
+    if (!COLUMN_TYPES.includes(to) || f.id === def.titleField || f.from)
+      throw new DataError("bad-body");
+    // Only texts keep their values in another kind of text; anything else changes while the column is empty.
+    const keeps = TEXTS.has(f.type) && TEXTS.has(to);
+    if (!keeps && used(store, type, f.id).length) throw new DataError("in-use");
+    ops.push({
+      op: "change_field_type",
+      type,
+      field: f.id,
+      to,
+      ...(to === "select" || to === "multiselect" ? { options: f.options ?? [] } : {}),
+    });
+  }
+  if (b.options !== undefined) {
+    const kind = to ?? f.type;
+    if (kind !== "select" && kind !== "multiselect") throw new DataError("bad-body");
+    const next = optionsFrom(b.options, f.options ?? [], l);
+    const gone = (f.options ?? []).filter((o) => !next.some((x) => x.id === o.id)).map((o) => o.id);
+    if (
+      gone.length &&
+      used(store, type, f.id).some((e) => {
+        const v = e.values[f.id];
+        return (Array.isArray(v) ? v : [v]).some((x) => gone.includes(String(x)));
+      })
+    )
+      throw new DataError("in-use");
+    ops.push({ op: "set_options", type, field: f.id, options: next });
+  }
+  try {
+    for (const op of ops) store.applySchema(op, meta(device));
+  } catch {
+    throw new DataError("bad-body");
+  }
+}
+
+/** A column out (Notion's «Eliminar»): archived, its values kept, back with `restoreColumn` (Undo). */
+export function removeColumn(store: UserStore, type: string, field: string, device?: Who): void {
+  const def = columnOwner(store, type);
+  const f = columnOf(def, field);
+  if (f.id === def.titleField || f.from) throw new DataError("bad-body");
+  store.applySchema({ op: "archive_field", type, field: f.id, archived: true }, meta(device));
+}
+
+/** A column taken out, back with its values. */
+export function restoreColumn(
+  store: UserStore,
+  type: string,
+  field: string,
+  device?: string,
+): void {
+  const def = columnOwner(store, type);
+  const f = def.fields.find((x) => x.id === field && x.archived);
+  if (!f) throw new DataError("not-found");
+  store.applySchema({ op: "archive_field", type, field: f.id, archived: false }, meta(device));
+}
+
+/** A collection out of the tree (archived, undone like any change): only when nothing is left in its branch. */
+export function deleteCollection(store: UserStore, type: string, device?: Who): void {
+  if (!userTypes(store).some((t) => t.id === type)) throw new DataError("not-found");
+  const schema = store.schema();
+  const live = branch(schema, type).filter((id) => !schema.types[id]?.archived);
+  if (live.length > 1 || live.some((id) => store.count(id) > 0)) throw new DataError("not-empty");
+  store.applySchema({ op: "archive_type", type, archived: true }, meta(device));
+}
+
+/** A deleted collection back where it was (the Undo of deleting it in «Mis datos»). */
+export function restoreCollection(store: UserStore, type: string, device?: string): void {
+  const def = store.schema().types[type];
+  if (!def || def.system || !def.archived) throw new DataError("not-found");
+  store.applySchema({ op: "archive_type", type, archived: false }, meta(device));
+}
+
+/** A collection moved under another (`parent: null`: to the root), with its whole branch. */
+export function moveCollection(store: UserStore, type: string, body: unknown, device?: Who): void {
+  const parent = (body as { parent?: unknown } | null)?.parent;
+  const mine = userTypes(store);
+  if (!mine.some((t) => t.id === type)) throw new DataError("not-found");
+  if (parent !== null && (typeof parent !== "string" || !mine.some((t) => t.id === parent)))
+    throw new DataError("bad-body");
+  try {
+    store.applySchema({ op: "set_parent", type, parent: parent ?? null }, meta(device));
+  } catch {
+    throw new DataError("bad-body");
+  }
+}
+
+/**
+ * A collection's new name (task 42, from the sidebar's menu): its key stays (ids and exports keep it), and the name
+ * is used once, as when it was made.
+ */
+export function renameCollection(
+  store: UserStore,
+  type: string,
+  body: unknown,
+  device?: Who,
+): void {
+  const mine = userTypes(store);
+  const def = mine.find((t) => t.id === type);
+  if (!def) throw new DataError("not-found");
+  const raw = (body as { name?: unknown } | null)?.name;
+  const name = typeof raw === "string" ? raw.trim().slice(0, 80) : "";
+  if (!name) throw new DataError("bad-body");
+  if (name === def.name) return;
+  if (mine.some((t) => t.id !== type && t.name.toLowerCase() === name.toLowerCase()))
+    throw new DataError("taken");
+  const l = editLabel(device, def.sensitivity);
+  store.applySchema({ op: "rename_type", type, key: def.key, name, label: l }, meta(device));
+}
+
+/** A record moved to another collection, keeping its id and its history (docs/clases.md §2.5). */
+export function moveRow(store: UserStore, id: string, body: unknown, device?: Who): void {
+  const type = (body as { type?: unknown } | null)?.type;
+  const mine = userTypes(store);
+  const e = store.get(id);
+  if (!e || e.entity.deleted !== undefined || !mine.some((t) => t.id === e.entity.type))
+    throw new DataError("not-found");
+  if (typeof type !== "string" || !mine.some((t) => t.id === type)) throw new DataError("bad-body");
+  store.retype(id, type, meta(device));
+}
+
+/** Every record with a note of one collection, for «Todas las páginas» (its own, at most 2,000). */
+export function treeNotes(
+  store: UserStore,
+  type: string,
+): { id: string; type: string; title: string; ai: string[]; aiAt: number | null }[] {
+  const def = userTypes(store).find((t) => t.id === type);
+  if (!def) throw new DataError("not-found");
+  const notes = store
+    .entities(type)
+    .filter((e) => hasNote(e.body))
+    .slice(0, 2000);
+  const meta = store.audit.meta(notes.map((e) => e.id));
+  return notes.map((e) => {
+    // Which AIs read it (decided 2026-10-24: what the AIs read must be browsable): models and assistants (the
+    // MCP), not Boni's own code nor the owner.
+    const m = meta.get(e.id);
+    const ai = (m?.viewers ?? []).filter((v) => v.startsWith("model:") || v.startsWith("mcp:"));
+    return {
+      id: e.id,
+      type,
+      title: String(e.values[def.titleField] ?? ""),
+      ai,
+      aiAt: ai.length ? (m?.seenAt ?? null) : null,
+    };
+  });
+}

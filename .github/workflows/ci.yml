@@ -1,0 +1,373 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand: every suite, and the desktop packages (job `package`).
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its older run; on main every run is the reading of its merge and none is
+# cancelled (each has its own group: its commit).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The token reads the code and nothing else (T-24); the two jobs that ask GitHub's API add what they read: `changes`
+# on main (scripts/ci-plan.mjs) the merged pull request and its run's jobs and `ci-tested`, and `e2e` this run's
+# jobs and the failures its shards annotated (checks).
+permissions:
+  contents: read
+
+# Every job has a time limit (M-18): about twice its slowest green run of 2026-11-15 to 2026-12-04, rounded up to
+# five minutes, so a hang fails in minutes instead of GitHub's six hours; the runs it was read from are in the pull
+# request that set it. `check`'s own is older and wider.
+jobs:
+  # Required on pull requests, so it always runs there: a skipped required check counts as passed. On main it is
+  # skipped only when the pull request passed it on this same tree (T-13).
+  check:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.check != 'false') }}
+    runs-on: ubuntu-24.04
+    # About four times its slowest green run (25 runs to 2026-11-18: 2 min 22 s to 3 min 43 s), so a hang fails in
+    # minutes instead of holding a pull request for hours (task 152: a hung queue test held one for 85 minutes).
+    timeout-minutes: 15
+    steps:
+      # Main's history: `scripts/method.mjs` (inside `pnpm lint`) judges a pull request against its merge-base (T-19).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  # Which suites a run needs. On a pull request, a change outside every file a suite loads or reads (each filter
+  # covers them all, T-07) skips it; shared files (lockfile, configs, CI) run it. On main (T-13), every suite runs
+  # except those the pull request passed on this same tree, and the browser suites after a merge of documents only;
+  # any doubt runs everything. By hand, everything runs.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5 # slowest green run: 0.8 min
+    # A job's own list sets every scope it leaves out to none. A missing scope fails nothing here: the plan runs every
+    # suite at any doubt (T-13), and the summary of main's run says why.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      check: ${{ steps.diff.outputs.check || steps.main.outputs.check }}
+      calendar: ${{ steps.diff.outputs.calendar || steps.main.outputs.calendar }}
+      boni: ${{ steps.diff.outputs.boni || steps.main.outputs.boni }}
+      desktop: ${{ steps.diff.outputs.desktop || steps.main.outputs.desktop }}
+      calendar_desktop: ${{ steps.diff.outputs.calendar_desktop || steps.main.outputs.calendar_desktop }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: github.event_name == 'push'
+        with:
+          node-version: 24
+      - id: main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.mjs
+      # Values of the event reach the script as variables, never written into it (T-24).
+      - id: diff
+        if: github.event_name != 'push'
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            for k in check calendar boni desktop calendar_desktop; do echo "$k=true" >> "$GITHUB_OUTPUT"; done; exit 0
+          fi
+          echo "check=true" >> "$GITHUB_OUTPUT"
+          # The tree this run tests (the pull request merged into main as it is now): main reuses what passed on it
+          # when the merge lands on the same tree (T-13).
+          printf '{"tree":"%s","merge":"%s","base":"%s"}\n' "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD)" \
+            "$(git rev-parse HEAD^1)" > "$RUNNER_TEMP/ci-tested.json"
+          files=$(git diff --name-only "origin/$BASE...HEAD")
+          printf '%s\n' "$files"
+          # The shards' split (scripts/e2e-shards.mjs and its table) decides what the sharded suites run (T-21).
+          shared='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|biome\.json|\.github/|scripts/e2e-(shards\.mjs|timings\.json)$)'
+          has() { printf '%s\n' "$files" | grep -Eq "$1|$shared" && echo true || echo false; }
+          # Two of the calendar's specs start Boni's real server (e2e/server.spec.ts, e2e/server-boni.spec.ts): the
+          # server and the packages it loads count too (2026-11-12: #387 changed the inbox's accept, skipped this
+          # suite, and left main red; T-07).
+          echo "calendar=$(has '^(apps/calendar-web/|apps/calendar-desktop/|apps/server/|packages/|e2e/|playwright\.config\.ts)')" >> "$GITHUB_OUTPUT"
+          # The Boni e2e suite fakes the server in the page, and its fixtures import server code (boni-records.ts:
+          # the server's system collections, which load most of the server and the packages): a change there runs
+          # it too (2026-11-04: audit.activitySince, added for the server alone, broke every Boni e2e test unseen
+          # for a day).
+          echo "boni=$(has '^(apps/boni-web/|e2e-boni/|playwright\.boni\.config\.ts|apps/server/|apps/calendar-web/src/|packages/)')" >> "$GITHUB_OUTPUT"
+          # It reads Boni's reference captures as attachments, and starts the sandbox as a process.
+          echo "desktop=$(has '^(apps/boni-web/|apps/boni-desktop/|apps/server/|apps/calendar-web/src/|apps/sandbox/|packages/|e2e-boni-desktop/|e2e-boni/__screens__/|playwright\.boni-desktop\.config\.ts)')" >> "$GITHUB_OUTPUT"
+          # The calendar's peek is Boni's page from Boni's server: the calendar, the server and Boni's web all count.
+          echo "calendar_desktop=$(has '^(apps/calendar-web/|apps/calendar-desktop/|apps/boni-web/|apps/server/|packages/|e2e-calendar-desktop/|e2e/server-data\.ts|playwright\.calendar-desktop\.config\.ts)')" >> "$GITHUB_OUTPUT"
+          # I-05 (docs/principios.md): every change to a web app ships in a desktop version newer than the last
+          # release's (CHANGELOG.md's newest entry); a batch bumps it once. (Tests are not shipped: a test alone
+          # needs no new version.)
+          newer() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$2" ] && [ "$1" != "$2" ]; }
+          check_version() { # <web dir> <desktop package.json> <name in CHANGELOG.md>
+            if printf '%s\n' "$files" | grep "^$1/src/" | grep -vqE '\.test\.tsx?$'; then
+              released=$(grep -oEm1 "$3 [0-9]+\.[0-9]+\.[0-9]+" CHANGELOG.md | grep -oE '[0-9.]+$')
+              current=$(node -p "require('./$2').version")
+              if ! newer "$released" "$current"; then
+                echo "::error::$1 changed: bump $2's version above the last release's ($released; docs/principios.md, I-05)"
+                exit 1
+              fi
+            fi
+          }
+          check_version apps/boni-web apps/boni-desktop/package.json "Boni desktop"
+          check_version apps/calendar-web apps/calendar-desktop/package.json "Boni Calendar desktop"
+      # Small, and kept two weeks: a merge after that runs everything on main. A full quota only loses the reuse.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          name: ci-tested
+          path: ${{ runner.temp }}/ci-tested.json
+          retention-days: 14
+
+  # The calendar's suite on one machine: about 4 minutes, already under `check`'s 8, so parts would add setups and
+  # gain nothing (task 200). Boni's suites are in parts (T-21). All start without waiting for `check`.
+  e2e-calendar:
+    needs: changes
+    if: needs.changes.outputs.calendar == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # slowest green run: 4.5 min
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The runner's own Google Chrome (playwright configs: channel "chrome"); nothing to install.
+      - run: google-chrome --version
+      - run: pnpm exec playwright test
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: screenshots-calendar
+          path: e2e/screenshots
+          retention-days: 7
+
+  # Boni's suite in four parts, each on its own machine with one worker (T-11), its spec files chosen by their minutes
+  # in CI (scripts/e2e-shards.mjs, T-21): about 5 minutes each instead of 19 on one, so the run waits for `check`.
+  # Every part runs to its end even when another fails (fail-fast off): one run names every failure.
+  e2e-boni:
+    name: e2e-boni (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.boni == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 15 # one part, expected about 6 min (task 200); the whole suite on one machine: 20.3 at most
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The runner's own Google Chrome (playwright configs: channel "chrome"); nothing to install.
+      - run: google-chrome --version
+      # An empty part would run the whole suite: it stops instead.
+      - run: |
+          files=$(node scripts/e2e-shards.mjs boni "${{ matrix.shard }}/${{ strategy.job-total }}")
+          test -n "$files"
+          pnpm exec playwright test -c playwright.boni.config.ts $files
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: screenshots-boni-${{ matrix.shard }}
+          retention-days: 7
+          path: |
+            e2e-boni/screenshots
+            e2e-boni/__screens__
+            test-results
+
+  # I-06 (docs/principios.md): Boni's desktop app driven for real, as on the owner's computer, on a virtual screen: the
+  # real server with an invented account and vault, a temporary profile. In two parts like Boni's (T-21): its longest
+  # file alone is about 4 minutes, so a third part would gain little. Each part restores Electron from the cache; on
+  # a cold cache both download it and the second save is refused, which the action lets pass.
+  e2e-boni-desktop:
+    name: e2e-boni-desktop (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    timeout-minutes: 15 # one part, expected about 5 min (task 200); the whole suite on one machine: 11.0 at most
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Ubuntu 24.04 keeps unprivileged namespaces from AppArmor-less programs; Electron's sandbox needs them.
+      # Electron's binary, cached by version and downloaded with retries (task 147).
+      - uses: ./.github/actions/electron
+        with:
+          app: boni-desktop
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The target puts it on a virtual screen itself (xvfb-run, scripts/queue.mjs), as on the owner's computer.
+      - run: |
+          files=$(node scripts/e2e-shards.mjs desktop "${{ matrix.shard }}/${{ strategy.job-total }}")
+          test -n "$files"
+          make e2e-boni-desktop ARGS="$files"
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: screenshots-boni-desktop-${{ matrix.shard }}
+          retention-days: 7
+          path: |
+            e2e-boni/screenshots
+            test-results
+
+  # I-06 too: Boni Calendar's desktop app driven for real, with its note peek (Boni's page from Boni's server),
+  # on a virtual screen (task 25, 2026-11-03: its suite had been failing outside CI for ten days without anyone seeing).
+  e2e-calendar-desktop:
+    needs: changes
+    if: needs.changes.outputs.calendar_desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # slowest green run: 1.1 min; room for Electron's download retried on a cold cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/electron
+        with:
+          app: calendar-desktop
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: make e2e-calendar-desktop
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: screenshots-calendar-desktop
+          retention-days: 7
+          path: |
+            e2e/screenshots
+            test-results
+
+  # Electron's cache for every pull request (task 147). A pull request reads its own caches and main's, but main's
+  # runs skip the desktop suites a pull request passed on the same tree (T-13), so they would never fill it: on main,
+  # this fills it when the version has none (a lookup alone otherwise, nothing downloaded).
+  electron-cache:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: version
+        run: echo "electron=$(node -p "require('./apps/boni-desktop/package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+      - id: lookup
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.electron }}
+          lookup-only: true
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        uses: ./.github/actions/electron
+        with:
+          app: boni-desktop
+
+  # The check `main` requires (T-21): every suite the plan asked for passed as a whole and in each of its shards, read
+  # from this run's jobs, and a suite it did not ask for did not run red. Its log and summary name each shard that did
+  # not pass and the specs that failed there (Playwright's `github` reporter), so a failure is read in one place.
+  e2e:
+    needs: [changes, e2e-calendar, e2e-boni, e2e-boni-desktop, e2e-calendar-desktop]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5 # slowest green run: 0.2 min
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      # The runner's own Node: the script needs nothing installed.
+      - run: node scripts/ci-plan.mjs gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+
+  # The desktop packages, by hand only (a release builds its own with `make package`): built on every push to main
+  # they were never downloaded, and filled the artifact storage.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # slowest green run: 2.6 min
+    needs: check
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter boni-calendar-desktop dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-packages
+          retention-days: 7
+          path: |
+            release/*.deb
+            release/*.AppImage

@@ -1,0 +1,137 @@
+name: boni-android
+
+# Boni's Android app: Boni's web app (apps/boni-web) built into the APK's assets, in a WebView shell
+# (apps/boni-android), as Boni Calendar's (android.yml). Same signing key as Boni Calendar (decided
+# 2026-10-18), so it installs over the first Boni's 0.1.x app (versionCode starts at 101).
+# On a pull request only when the Android shell changes: a change of Boni's web app alone is built into the APK on main
+# (for the release), and its test copy «Boni prueba» for a branch is built by hand («Run workflow» on that branch).
+on:
+  pull_request:
+    paths: ["apps/boni-android/**", ".github/workflows/boni-android.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/boni-android/**", "apps/boni-web/**", ".github/workflows/boni-android.yml"]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its older build; on main none is cancelled (each is a release).
+concurrency:
+  group: boni-android-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Signed releases (for Obtainium) use the same four repository secrets as android.yml: KEYSTORE_BASE64,
+# KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Without them the APK is debug-signed and only kept as an artifact.
+# The token reads the code (T-24); only `release`, which publishes, may write to the repository.
+permissions:
+  contents: read
+
+# Every job has a time limit (M-18): about twice its slowest green run of 2026-11-15 to 2026-12-04, rounded up to
+# five minutes, so a hang fails in minutes instead of GitHub's six hours; the runs it was read from are in the pull
+# request that set it. `check`'s own is older and wider.
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    # What `release` needs from this job: the build's number and whether it is signed.
+    outputs:
+      number: ${{ steps.number.outputs.number }}
+      signed: ${{ steps.keystore.outputs.signed }}
+    timeout-minutes: 10 # slowest green run: 4.3 min
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The build's number (A-50): this workflow's run number plus the repository variable BONI_ANDROID_RUN_OFFSET (none: 0),
+      # so a repository whose runs start again at 1 goes on above the versionCode phones already have. Every name
+      # below (APK, tag, title) and the Gradle build (versionCode, versionName) use it.
+      - name: Build number
+        id: number
+        env:
+          OFFSET: ${{ vars.BONI_ANDROID_RUN_OFFSET }}
+        run: |
+          case "${OFFSET:-0}" in
+            *[!0-9]*) echo "BONI_ANDROID_RUN_OFFSET must be a whole number" >&2; exit 1 ;;
+          esac
+          echo "ANDROID_BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 10#${OFFSET:-0}))" >> "$GITHUB_ENV"
+          echo "number=$((GITHUB_RUN_NUMBER + 10#${OFFSET:-0}))" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Boni's web app into the APK's assets
+        run: |
+          pnpm --filter @boni/boni-web build
+          rm -rf apps/boni-android/app/src/main/assets/web
+          mkdir -p apps/boni-android/app/src/main/assets
+          cp -r apps/boni-web/dist apps/boni-android/app/src/main/assets/web
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          gradle-version: "8.11.1"
+      - name: Keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No KEYSTORE_BASE64 secret: debug-signed APK as an artifact only, no release."
+          fi
+      - name: Unit tests
+        working-directory: apps/boni-android
+        run: gradle :app:testReleaseUnitTest --no-daemon --stacktrace
+      - name: Build APK
+        working-directory: apps/boni-android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Name APK
+        run: cp apps/boni-android/app/build/outputs/apk/release/app-release.apk "boni-android-0.2.$ANDROID_BUILD_NUMBER.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: boni-android-apk
+          retention-days: 14
+          path: boni-android-*.apk
+      # The test copy (task 109): «Boni prueba», installed beside the real app on a phone for a test (its own id,
+      # io.github.juanbonastre.boni.prueba), never in its place. Off main only: what ships is the release above.
+      - name: Test copy
+        if: github.ref != 'refs/heads/main'
+        working-directory: apps/boni-android
+        run: |
+          gradle :app:assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "../../boni-prueba-0.2.$ANDROID_BUILD_NUMBER.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: boni-android-test-apk
+          retention-days: 14
+          path: boni-prueba-*.apk
+
+  # A signed build of main becomes a GitHub release that Obtainium installs (filter: titles starting with
+  # "Boni Android"; tags boni-android-v…). Boni Calendar's are "Boni Calendar Android" / calendar-android-v….
+  # Its own job, so the build (its dependencies' scripts, Gradle, the signing key) never runs with a token that
+  # can write to the repository (T-24): it takes the APK that `apk` uploaded and publishes it.
+  release:
+    needs: apk
+    if: needs.apk.outputs.signed == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5 # new on 2026-12-04, no green run yet: a download and an upload of one APK
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: boni-android-apk
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: boni-android-v0.2.${{ needs.apk.outputs.number }}
+          name: Boni Android 0.2.${{ needs.apk.outputs.number }}
+          files: boni-android-*.apk

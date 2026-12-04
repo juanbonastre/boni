@@ -1,0 +1,579 @@
+import { type AndroidNative, androidHost } from "./android.ts";
+import type { Transport, TransportAnswer } from "./core/api.ts";
+import type { Widget } from "./core/contract.ts";
+import type { TextStore } from "./core/storage.ts";
+import { MAX_DROP_BYTES, type UploadAnswer, uploadPath } from "./core/uploads.ts";
+import type { Lang } from "./i18n.ts";
+
+/**
+ * Everything the interface needs from where it runs (as `host.ts` in Boni Calendar). The desktop app (Electron)
+ * provides it through `window.boniDesktop` (preload.cjs): the login, every request and the live changes go through
+ * the main process (the server has no CORS, and the password and the token never reach the page), files live in the
+ * user's folders. The Android app does the same through `window.boniAndroid` (android.ts). A plain browser
+ * (development, e2e tests) talks to the same origin and keeps everything in localStorage.
+ */
+
+/**
+ * How long a request may take: a turn of the agent's conversation runs plans and model calls (minutes at worst);
+ * anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided 2026-10-23).
+ * The same in apps/boni-desktop/paths.cjs and apps/boni-android's Net.kt.
+ */
+/** Below this width (CSS px) the app uses its phone layout (MobileApp), as Boni Calendar. */
+export const PHONE_QUERY = "(max-width: 639px)";
+/** Whether the phone's layout is the one in use now. */
+export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
+
+export const requestTimeout = (path: string) =>
+  /^api\/agent\/(turn|answer|confirm|decline)$/.test(path) ? 180_000 : 30_000;
+
+export type Theme = "system" | "dark" | "light";
+
+/** What the page may know of the settings: never the token itself. */
+export interface ClientSettings {
+  serverUrl: string;
+  hasToken: boolean;
+  /** Who is logged in, and this device's name (widgets and preferences are per device). */
+  user: string;
+  device: string;
+  /** A device token of the first clients (from before accounts): it works, but the page asks to log in. */
+  legacyToken: boolean;
+  /** The server said the session is over (90 idle days, a new password): log in again. */
+  sessionEnded: boolean;
+  /** The live connection to the server is open (changes arrive at once; no polling). */
+  live: boolean;
+  /** The server is from before live changes: no live connection, but not offline either. */
+  liveUnsupported?: boolean;
+  theme: Theme;
+  language: Lang;
+  showWidgets: boolean;
+  /** Widgets hidden on this computer (they stay on the server for the others). */
+  hiddenWidgets: string[];
+  autostart: boolean;
+  /** The desktop's zoom of its windows (1 = the page's own size); the browser and the phone have their own. */
+  zoom?: number;
+  /** Desktop only: whether widgets can be kept below the windows (X11 with wmctrl). */
+  layerAvailable: boolean;
+  /**
+   * Desktop only: the daily copy of everything into a folder of this computer (boni-desktop's backup.cjs).
+   * `last` is when the last good copy was made, `error` why the last try failed (a code).
+   */
+  backup?: {
+    on: boolean;
+    dir: string;
+    keep: number;
+    last: number | null;
+    bytes: number;
+    error: string | null;
+    running: boolean;
+  };
+}
+
+export interface SettingsPatch {
+  theme?: Theme;
+  language?: Lang;
+  showWidgets?: boolean;
+  autostart?: boolean;
+  /** Hide or show one widget on this computer. */
+  widgetHidden?: { id: string; hidden: boolean };
+  /** Forget where the widgets were moved and show the hidden ones again. */
+  resetWidgets?: boolean;
+  /** Desktop only: the daily copy on or off, its folder, or one copy now. */
+  backupOn?: boolean;
+  backupDir?: string;
+  backupNow?: boolean;
+  zoom?: number;
+}
+
+export interface LoginForm {
+  serverUrl: string;
+  user: string;
+  password: string;
+  device: string;
+}
+
+export type LoginAnswer =
+  | { ok: true; settings: ClientSettings }
+  | {
+      ok: false;
+      code: "bad-url" | "missing" | "offline" | "bad-login" | "too-many" | "old-server" | "server";
+    };
+
+/** Messages the desktop shell sends to a page. */
+export type ShellEvent =
+  /** Every minute to one page (the coordinator): send the offline queue; reload when there is no live connection. */
+  | { type: "tick"; minute: number }
+  /** The server changed something (live): load that again. "all" after a (re)connection or a login. */
+  | { type: "changed"; what: "charts" | "widgets" | "data" | "shortcuts" | "all" }
+  /** Reload charts and lists (tray "Refresh", a change made in another window). */
+  | { type: "refresh" }
+  /** Open something in the main window (tray, widget menu): "capture", "settings", "chart:<id>", "edit:<id>". */
+  | { type: "navigate"; screen: string }
+  /** The settings changed (another window, the live connection, a login). */
+  | { type: "settings"; settings: ClientSettings }
+  /** How much of a file chosen on the phone has gone (Android, task 114): its key, as `chooseFiles` gave it. */
+  | { type: "upload"; key: string; sent: number }
+  /**
+   * An automation's run as it goes (F14d P2, AU-97, AU-99): the desktop passes on the server's `run` events. Its
+   * state, the step that ended and its counts by output; never its rows, which «Ejecuciones» asks for apart.
+   */
+  | {
+      type: "run";
+      automation: string;
+      run: string;
+      state: string;
+      step?: string;
+      out?: Record<string, number>;
+    };
+
+export interface DesktopHost {
+  /** This device's widget list changed (from the server): the shell opens, closes and resizes their windows. */
+  setWidgets(widgets: Widget[]): void;
+  /** Ask the other windows to reload (after a change made here). */
+  broadcastRefresh(): void;
+  /** Bring up the main window, optionally on something (see ShellEvent "navigate"). */
+  openMain(screen?: string): void;
+  /** The tray menu speaks the app's language. */
+  setLabels(labels: Record<string, string>): void;
+  /** The peek window (a note opened from another app) goes away. */
+  peekHide?(): void;
+  /** A note in the peek window, a window of its own (task 30: a mail from the conversation): "note:<id>". */
+  openPeek?(screen: string): void;
+  /** The page (the main window's or the peek's) listens now: the shell may send it a note to open. */
+  pageReady?(): void;
+  /** What a link asked of the main window while it was being made (once; task 169): "note:<id>", "proposal:<id>". */
+  takeLaunch?(): Promise<string | null>;
+  /** Widget windows: moved or resized by the user (the shell follows the real pointer), hidden from the menu. */
+  widget: {
+    dragStart(kind: "move" | "resize"): void;
+    dragMove(): void;
+    dragEnd(): void;
+    hide(): void;
+  };
+}
+
+/** A launcher entry: what it opens ("shortcut:<id>", "chart:<id>"), its name and colour. */
+export interface LaunchTarget {
+  target: string;
+  label: string;
+  color: string | null;
+}
+
+/** What only a phone has (the Android app): home-screen shortcuts. */
+export interface PhoneHost {
+  /** Asks the launcher to pin a shortcut to `target` on the home screen; false if it cannot. */
+  pin(entry: LaunchTarget): Promise<boolean>;
+  /**
+   * Every shortcut and chart, so pinned entries keep their names and those whose target is gone stop working;
+   * the first `menu` of them also show when the app's icon is held.
+   */
+  setTargets(entries: LaunchTarget[], menu: number): void;
+  /** What a launcher entry opened when it started the app (once). Later ones arrive as "navigate" events. */
+  takeLaunch(): Promise<string | null>;
+  /** A picture page (a home-screen widget) has drawn its chart: the app takes the picture now. */
+  pictureReady(): void;
+}
+
+export interface Host {
+  transport: Transport;
+  store: TextStore;
+  getSettings(): Promise<ClientSettings>;
+  setSettings(patch: SettingsPatch): Promise<ClientSettings>;
+  login(form: LoginForm): Promise<LoginAnswer>;
+  logout(): Promise<ClientSettings>;
+  /** The device name offered at the first login (an old token's device, or the computer's name). */
+  suggestedDevice(): Promise<string>;
+  onEvent(cb: (e: ShellEvent) => void): () => void;
+  desktop: DesktopHost | null;
+  phone: PhoneHost | null;
+  /** The host holds a live connection to the server (desktop, Android): without it, "offline" means nothing. */
+  live: boolean;
+  /**
+   * Downloads everything of the account as one zip (`GET /api/export`, docs/nucleo.md 9.3) and saves it where
+   * the user's downloads go. Only where a host can save a file (the browser, for now).
+   */
+  saveExport?: () => Promise<"saved" | "offline" | "forbidden" | "error">;
+  /**
+   * Opens an attachment (`GET /api/data/files/<sha256>`): the desktop app saves it in a private temporary
+   * folder and opens it with the system's app; a browser downloads it.
+   */
+  openFile?: (sha256: string, name: string) => Promise<"opened" | "shown" | "offline" | "error">;
+  /**
+   * Opens an outside http(s) address where the host can (task 55: a mail in its webmail): the desktop's system
+   * browser, Android's intent; none: a browser's new tab. The app itself never navigates away.
+   */
+  openUrl?: (url: string) => Promise<"opened" | "error">;
+  /**
+   * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
+   * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on
+   * the phone: there the page never has the file (`chooseFiles`).
+   */
+  uploadFile?: (
+    file: File,
+    progress: (sent: number, size: number) => void,
+  ) => Promise<UploadAnswer>;
+  /**
+   * The phone's own picker for «Adjuntar» in the conversation (Android, task 114): what was chosen (none if
+   * cancelled), each sent by the app from where it is on the phone, a part at a time, as the desktop sends a dropped
+   * file; the page gets a name and a size, never the file or its place.
+   */
+  chooseFiles?: () => Promise<readonly ChosenFile[]>;
+  /**
+   * The page inside another app's window (Boni Calendar's note peek, decided 2026-10-22): it says when it listens,
+   * asks to be put away and to open a note in Boni. The notes to show arrive as `navigate` events.
+   */
+  embed?: EmbedHost;
+  /**
+   * Keeps the list of what was typed and has no answer yet (`core/unsent.ts`), at once: called as the window goes,
+   * it is on the device before the page is gone (task 100). The desktop's main process writes it synchronously; a
+   * browser, its localStorage. None: the store's write, which may not finish (Android's is a native call).
+   */
+  keepUnsent?: (text: string) => void;
+}
+
+/** A file chosen with the phone's picker: its name and size, and how the app sends it (`send`, once). */
+export interface ChosenFile {
+  name: string;
+  size: number;
+  send(progress: (sent: number, size: number) => void): Promise<UploadAnswer>;
+}
+
+export interface EmbedHost {
+  ready(): void;
+  hide(): void;
+  openInBoni(id: string): void;
+}
+
+declare global {
+  interface Window {
+    /** Given by Boni Calendar's peek window (its preload) to the page it loads from the server. */
+    boniEmbed?: EmbedHost & {
+      onNote(cb: (id: string | null) => void): void;
+      /** A proposal of the inbox to show (one drawn in Boni Calendar); older calendars do not send them. */
+      onProposal?(cb: (id: string) => void): void;
+    };
+    boniAndroid?: AndroidNative;
+    boniDesktop?: {
+      request(method: string, path: string, body?: unknown): Promise<TransportAnswer>;
+      storeRead(name: string): Promise<string | null>;
+      storeWrite(name: string, text: string): Promise<void>;
+      storeRemove(name: string): Promise<void>;
+      getSettings(): Promise<ClientSettings>;
+      setSettings(patch: SettingsPatch): Promise<ClientSettings>;
+      login(form: LoginForm): Promise<LoginAnswer>;
+      logout(): Promise<ClientSettings>;
+      suggestedDevice(): Promise<string>;
+      onEvent(cb: (e: ShellEvent) => void): () => void;
+      setWidgets(widgets: Widget[]): void;
+      broadcastRefresh(): void;
+      openMain(screen?: string): void;
+      setLabels(labels: Record<string, string>): void;
+      widgetDragStart(kind: "move" | "resize"): void;
+      widgetDragMove(): void;
+      widgetDragEnd(): void;
+      widgetHide(): void;
+      peekHide?(): void;
+      openPeek?(screen: string): void;
+      pageReady?(): void;
+      takeLaunch?(): Promise<string | null>;
+      openFile?(sha256: string, name: string): Promise<"opened" | "shown" | "offline" | "error">;
+      openUrl?(url: string): Promise<"opened" | "error">;
+      uploadFile?(
+        file: File,
+        progress: (sent: number, size: number) => void,
+      ): Promise<UploadAnswer>;
+      keepUnsent?(text: string): void;
+    };
+  }
+}
+
+function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
+  return {
+    transport: { request: (method, path, body) => b.request(method, path, body) },
+    store: {
+      read: (name) => b.storeRead(name),
+      write: (name, text) => b.storeWrite(name, text),
+      remove: (name) => b.storeRemove(name),
+    },
+    getSettings: () => b.getSettings(),
+    setSettings: (patch) => b.setSettings(patch),
+    login: (form) => b.login(form),
+    logout: () => b.logout(),
+    suggestedDevice: () => b.suggestedDevice(),
+    onEvent: (cb) => b.onEvent(cb),
+    desktop: {
+      setWidgets: (w) => b.setWidgets(w),
+      broadcastRefresh: () => b.broadcastRefresh(),
+      openMain: (screen) => b.openMain(screen),
+      setLabels: (labels) => b.setLabels(labels),
+      peekHide: () => b.peekHide?.(),
+      // A shell from before 0.4.65 has none: the mail opens in the side panel then.
+      ...(b.openPeek ? { openPeek: (screen: string) => b.openPeek?.(screen) } : {}),
+      pageReady: () => b.pageReady?.(),
+      // A shell from before 0.4.92 has none: the link's note comes after the page, as a "navigate" event.
+      takeLaunch: () => b.takeLaunch?.().catch(() => null) ?? Promise.resolve(null),
+      widget: {
+        dragStart: (kind) => b.widgetDragStart(kind),
+        dragMove: () => b.widgetDragMove(),
+        dragEnd: () => b.widgetDragEnd(),
+        hide: () => b.widgetHide(),
+      },
+    },
+    phone: null,
+    live: true,
+    ...(b.openFile
+      ? {
+          openFile: (sha: string, name: string) =>
+            b.openFile?.(sha, name) ?? Promise.resolve("error" as const),
+        }
+      : {}),
+    ...(b.openUrl
+      ? { openUrl: (url: string) => b.openUrl?.(url) ?? Promise.resolve("error" as const) }
+      : {}),
+    // A shell from before 0.4.86 has none: nothing can be dropped there.
+    ...(b.uploadFile
+      ? {
+          uploadFile: (file: File, progress: (sent: number, size: number) => void) =>
+            b.uploadFile?.(file, progress) ?? Promise.resolve({ error: "offline" as const }),
+        }
+      : {}),
+    // A shell from before 0.4.88 has none: the store's own write keeps the list then.
+    ...(b.keepUnsent ? { keepUnsent: (text: string) => b.keepUnsent?.(text) } : {}),
+  };
+}
+
+const PREFIX = "boni:";
+const SETTINGS_KEY = `${PREFIX}settings`;
+const TOKEN_KEY = `${PREFIX}token`;
+
+function safeGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function safeSet(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // private window: nothing is kept
+  }
+}
+
+const DEFAULTS: ClientSettings = {
+  serverUrl: "",
+  hasToken: false,
+  user: "",
+  device: "",
+  legacyToken: false,
+  sessionEnded: false,
+  live: false,
+  theme: "dark",
+  language: "es",
+  showWidgets: false,
+  hiddenWidgets: [],
+  autostart: false,
+  layerAvailable: false,
+};
+
+/**
+ * A plain browser (development with `make dev`, which proxies /api to BONI_SERVER): same-origin requests,
+ * localStorage for the rest, no live connection (the minute ticks reload).
+ */
+export function browserHost(): Host {
+  const listeners = new Set<(e: ShellEvent) => void>();
+  const embed = typeof window === "undefined" ? undefined : window.boniEmbed;
+  // In Boni Calendar's peek the page is served by Boni's server: its address is this page's.
+  const defaults = embed ? { ...DEFAULTS, serverUrl: location.origin } : DEFAULTS;
+  embed?.onNote((id) => {
+    for (const l of listeners) l({ type: "navigate", screen: id ? `note:${id}` : "blank" });
+  });
+  embed?.onProposal?.((id) => {
+    for (const l of listeners) l({ type: "navigate", screen: `proposal:${id}` });
+  });
+  const read = (): ClientSettings => {
+    let saved: Partial<ClientSettings> = {};
+    try {
+      saved = JSON.parse(safeGet(SETTINGS_KEY) ?? "{}");
+    } catch {
+      saved = {};
+    }
+    return { ...defaults, ...saved, hasToken: Boolean(safeGet(TOKEN_KEY)) };
+  };
+  const write = (next: Partial<ClientSettings>) => {
+    const { hasToken: _h, ...current } = read();
+    safeSet(SETTINGS_KEY, JSON.stringify({ ...current, ...next }));
+    const s = read();
+    for (const l of listeners) l({ type: "settings", settings: s });
+    return s;
+  };
+  return {
+    transport: {
+      async request(method, path, body): Promise<TransportAnswer> {
+        const s = read();
+        const token = safeGet(TOKEN_KEY);
+        if (!s.serverUrl || !token) return { ok: false, offline: false, notConfigured: true };
+        try {
+          const r = await fetch(`/${path}`, {
+            method,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "X-Boni-Client": "boni-web",
+              ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: AbortSignal.timeout(requestTimeout(path)),
+          });
+          // The server no longer takes the token (revoked, or a server made anew): said once, as the desktop
+          // and Android hosts do, until a new sign-in.
+          if (r.status === 401 && !s.sessionEnded) write({ sessionEnded: true });
+          return { ok: true, status: r.status, body: await r.text() };
+        } catch (e) {
+          return { ok: false, offline: true, message: String((e as Error).message ?? e) };
+        }
+      },
+    },
+    uploadFile(file, progress) {
+      const token = safeGet(TOKEN_KEY);
+      const path = uploadPath(file.name);
+      if (!token || !path) return Promise.resolve({ error: path ? "offline" : "bad-name" });
+      if (file.size > MAX_DROP_BYTES) return Promise.resolve({ error: "too-big" });
+      // XMLHttpRequest says how much of the body has gone; fetch does not.
+      return new Promise<UploadAnswer>((resolve) => {
+        const x = new XMLHttpRequest();
+        x.open("POST", `/${path}`);
+        x.setRequestHeader("Authorization", `Bearer ${token}`);
+        x.setRequestHeader("X-Boni-Client", "boni-web");
+        x.upload.onprogress = (e) => progress(e.loaded, file.size);
+        x.onload = () => resolve({ status: x.status, body: x.responseText });
+        x.onerror = () => resolve({ error: "offline" });
+        x.onabort = () => resolve({ error: "offline" });
+        x.send(file);
+      });
+    },
+    async openFile(sha, name) {
+      const token = safeGet(TOKEN_KEY);
+      if (!token || !/^[0-9a-f]{64}$/.test(sha)) return "error";
+      try {
+        const r = await fetch(`/api/data/files/${sha}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!r.ok) return "error";
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        return "opened";
+      } catch {
+        return "offline";
+      }
+    },
+    async saveExport() {
+      const token = safeGet(TOKEN_KEY);
+      if (!token) return "error";
+      try {
+        const r = await fetch("/api/export", { headers: { Authorization: `Bearer ${token}` } });
+        if (r.status === 403) return "forbidden";
+        if (!r.ok) return "error";
+        const name =
+          /filename="([\w.-]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ??
+          "boni.zip";
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        return "saved";
+      } catch {
+        return "offline";
+      }
+    },
+    store: {
+      read: async (name) => safeGet(`${PREFIX}store:${name}`),
+      write: async (name, text) => safeSet(`${PREFIX}store:${name}`, text),
+      remove: async (name) => safeSet(`${PREFIX}store:${name}`, null),
+    },
+    keepUnsent: (text) => safeSet(`${PREFIX}store:unsent.json`, text === "[]" ? null : text),
+    getSettings: async () => read(),
+    async setSettings(patch) {
+      const { resetWidgets: _reset, widgetHidden, ...rest } = patch;
+      const hidden = new Set(read().hiddenWidgets);
+      if (widgetHidden) {
+        if (widgetHidden.hidden) hidden.add(widgetHidden.id);
+        else hidden.delete(widgetHidden.id);
+      }
+      return write({ ...rest, hiddenWidgets: [...hidden] });
+    },
+    async login(form) {
+      try {
+        const r = await fetch("/api/v1/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: form.user, password: form.password, device: form.device }),
+        });
+        if (r.status === 401) return { ok: false, code: "bad-login" };
+        if (r.status === 429) return { ok: false, code: "too-many" };
+        if (!r.ok) return { ok: false, code: "server" };
+        const j = await r.json();
+        safeSet(TOKEN_KEY, j.token);
+        return {
+          ok: true,
+          settings: write({
+            serverUrl: form.serverUrl,
+            user: j.user,
+            device: j.device,
+            sessionEnded: false,
+          }),
+        };
+      } catch {
+        return { ok: false, code: "offline" };
+      }
+    },
+    async logout() {
+      safeSet(TOKEN_KEY, null);
+      return write({ user: "" });
+    },
+    suggestedDevice: async () => (embed ? "Boni Calendar (notas)" : "navegador"),
+    onEvent(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    desktop: null,
+    phone: null,
+    live: false,
+    ...(embed
+      ? {
+          embed: {
+            ready: () => embed.ready(),
+            hide: () => embed.hide(),
+            openInBoni: (id: string) => embed.openInBoni(id),
+          },
+        }
+      : {}),
+  };
+}
+
+export const host: Host =
+  typeof window === "undefined"
+    ? browserHost()
+    : window.boniDesktop
+      ? desktopHost(window.boniDesktop)
+      : window.boniAndroid
+        ? androidHost(window.boniAndroid)
+        : browserHost();
+
+/** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */
+export async function openUrl(url: string): Promise<"opened" | "error"> {
+  if (!/^https?:\/\/\S{1,2000}$/.test(url)) return "error";
+  if (host.openUrl) return host.openUrl(url);
+  window.open(url, "_blank", "noopener,noreferrer");
+  return "opened";
+}

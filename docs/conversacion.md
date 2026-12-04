@@ -1,0 +1,482 @@
+# La conversación con Boni
+
+Propuesta (2026-10-31), a raíz de la maqueta de la conciliación (E4b, `docs/extensiones.md` §11.6). Se aprobó el
+mismo día con tres aclaraciones, ya incluidas: el historial se ve como en otras IA (§3.1), agrupar las preguntas o
+hacerlas de una en una depende de lo segura que esté Boni (§3.4), y los asistentes no son un concepto aparte: son el
+modo de conversación de una extensión (§3.3).
+
+Amplía `docs/nucleo.md` §7 (el agente), y en `docs/extensiones.md` el Lienzo (§6), el asistente que
+ve la pantalla (§8) y los papeles de modelo (§9). Ninguna regla de `docs/principios.md` cambia: el modelo sigue
+planeando y el código sigue decidiendo (A-01).
+
+**Desde el 2026-11-05 (`docs/sistema.md`):** la ventana (C4) y el círculo (C7, sin la voz) son la fase F9, Boni sobre
+la pantalla, con `Ctrl+E`; el bloque «Chat» (C5) es un flujo con disparador «Chat» y un paso «Agente» (F11); y los
+modos de conversación de una extensión (§3.3) son los flujos de chat de un paquete, sin sección «Extensiones».
+
+## 0. Resumen
+
+Hoy la conversación es una pantalla con un historial que se pierde al reiniciar el servidor, y un turno solo se ve
+cuando ha acabado. La propuesta la hace la pieza central de Boni:
+
+- **Las conversaciones se guardan** en el almacén del dueño, con su lista, su historial y Deshacer por turno.
+- **Cada turno se ve mientras ocurre:** los pasos y lo que piensa, y se puede parar.
+- **Siempre hay una barra para escribir,** aunque Boni esté enseñando tarjetas con opciones.
+- **Una misma conversación se ve en varias superficies:** una ventana flotante, el panel de la derecha, la pantalla
+  Conversación, un bloque en una página, el móvil y, más adelante, la voz.
+- **Una extensión puede traer su modo de conversación:** instrucciones, bienvenida, botones de inicio y sus
+  herramientas. No hay un concepto aparte de «asistente» (§3.3).
+
+La conciliación (E4b) pasa a ser la primera extensión con modo de conversación.
+
+## 1. Lo que enseñó la maqueta
+
+La segunda maqueta preguntaba de una en una con tarjetas, y mostró sus límites (2026-10-31):
+
+- **Una tarjeta cerrada no lo prevé todo.**
+  - En «¿en qué categoría va?» no se podía crear una categoría.
+  - En el reembolso, fuera de las opciones solo había «Luego»: no había manera de explicarlo con sus palabras.
+  - Con las reglas, solo se podía crear las marcadas o ninguna. Faltaba poder cambiar una regla, decir que algo es
+    esporádico y no lleva regla, o pedir una regla más general.
+- **Hace falta un chat de verdad.** Con una barra donde escribir cualquier cosa aunque haya tarjetas, siempre se puede
+  decir algo que no está entre las opciones. Además, son los cimientos de un Boni manejado por voz en tiempo real.
+- **El historial guardado** permite volver atrás, ver qué se dijo y corregir: «antes te he dicho X, pero es Y».
+- **La conciliación no debe ocupar el sitio de la Bandeja,** que es otra cosa. Mejor una ventana de chat que aparece
+  dentro de Boni con una animación agradable: un mensaje breve para empezar, el botón «Subir extracto», la barra de
+  escribir y poder arrastrar el archivo. La ventana se puede ampliar a la pantalla Conversación o llevar a la derecha.
+- **Un bloque de página que sea un chat ya preparado,** con sus instrucciones, su bienvenida y su botón.
+- **Más adelante, el chat universal:** un círculo abajo a la derecha, como Notion AI, y un widget en el escritorio.
+  «Quiero añadir los extractos del mes», escrito o dicho por voz, abre esa misma ventana.
+- **El chat de hoy necesita:**
+  - ver lo que piensa, con los pasos que sigue y una animación a su izquierda;
+  - el botón dentro de la barra (hoy hay unas rayas abajo, junto al botón: es el asa de cambiar el tamaño del área de
+    texto, que deja el navegador);
+  - poder interrumpir;
+  - tener varios chats;
+  - poder cambiar de modelo.
+
+## 2. Cómo lo hacen otros (revisado el 2026-10-31)
+
+| Quién | Cómo | Lo que tomamos |
+|---|---|---|
+| ChatGPT, Claude, Gemini | Lista de chats con búsqueda; el turno llega a trozos, con el razonamiento resumido y plegable («pensó durante 8 s»); botón de parar dentro de la barra; selector de modelo; editar un mensaje y volver a generar desde ahí | La forma del chat: lista, turno en vivo, parar, modelo, corregir |
+| GPTs (ChatGPT), Gems (Gemini), Custom Agents (Notion) | Un asistente es un chat preconfigurado: instrucciones, conocimiento, herramientas y frases para empezar. En Notion, un botón puede mandar un mensaje a un agente, y un agente puede ir incrustado en una página como caja de chat que, al escribir, abre su ventana ([Notion Agent](https://www.notion.com/help/notion-agent)) | El modo de conversación de una extensión (§3.3) y el bloque «Chat» de una página |
+| Notion AI | Una cara abajo a la derecha en todas las páginas abre el chat. Se elige verlo flotante o a la derecha, y desde la barra lateral pasa a pantalla completa. Usa la página abierta como contexto | Las superficies (§3.2) y el contexto de la pantalla (`extensiones.md` §8) |
+| MCP Apps (estándar abierto desde enero de 2026; Claude y ChatGPT) | Una herramienta devuelve una interfaz que se pinta dentro de la conversación. Lo que se pulsa vuelve como llamada a una herramienta o como mensaje ([MCP Apps](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/), [WorkOS](https://workos.com/blog/2026-01-27-mcp-apps)) | La idea, sin su forma: ellos pintan HTML ajeno en un iframe; Boni pinta solo componentes de su catálogo, como el Lienzo (§3.4) |
+| ChatKit (OpenAI) | Widgets declarados en JSON (tarjeta, lista, botón, formulario, selector, fecha); sus acciones llegan al servidor sin que el usuario escriba. Avisan del riesgo de las acciones viejas: pulsar «Confirmar» en una tarjeta de hace cuatro mensajes ([ChatKit widgets](https://developers.openai.com/api/docs/guides/chatkit-widgets)) | Tarjetas declarativas, y que el código vuelva a comprobar una tarjeta vieja antes de actuar |
+| Claude Code (`AskUserQuestion`) | Cada pregunta con opciones trae siempre una opción «Otra» para escribir la respuesta | La regla de §3.4: hay una salida libre donde tenga sentido |
+| Vercel AI SDK | Las llamadas a herramientas se pintan como componentes, y las peligrosas esperan el visto bueno del usuario | El ciclo herramienta → tarjeta → respuesta, con la política de Boni en medio |
+| OpenAI Realtime, Gemini Live | Voz en tiempo real con herramientas: se puede interrumpir a mitad de frase, y la conversación es la misma que la escrita | §3.7: la voz es otra forma de entrada a la misma conversación |
+
+Lo que no tomamos:
+- Pintar HTML ajeno, aunque vaya en un iframe (`nucleo.md` §7.14).
+- Que el modelo llame a herramientas directamente: en Boni el modelo escribe un plan y el código lo interpreta (§7.2).
+- Ramificar la conversación al editar un mensaje (las flechas «1/2» de ChatGPT). Una corrección es un turno nuevo que
+  deshace y rehace (§3.1): así lo que pasó queda en el registro, y la cuenta de dinero no queda con dos versiones de
+  la historia.
+
+## 3. La estructura
+
+### 3.1 Las conversaciones son datos
+
+- **Lo que ve el dueño.** La pantalla Conversación es como la de ChatGPT, Claude o Gemini:
+  - a la izquierda, el historial de conversaciones, con «Nueva conversación», un buscador y la lista por fechas (hoy,
+    ayer, los últimos 7 días, antes);
+  - a la derecha, la conversación abierta.
+
+  Cada conversación tiene su título, que Boni pone a partir del primer mensaje y que el dueño puede cambiar.
+- **Dónde se guardan.** «Almacén» es la base de datos de la cuenta del dueño en Boni, donde ya están todas sus
+  colecciones. No es el navegador ni el dispositivo. Dos tipos de sistema en el almacén del usuario (D-02):
+  - `conversation`: título, la extensión en cuyo modo está (si lo está), modelo elegido, creada, última vez,
+    archivada.
+  - `turn`: la conversación, lo que dijo el dueño, la ejecución (`run`), las respuestas pintadas como componentes con sus
+    etiquetas (como ya las guarda el agente en memoria, §7.3) y la tarjeta que quedó esperando.
+
+  Se exportan y se auditan como todo lo demás. Por eso el historial no se pierde al reiniciar, y el dueño lo ve en el
+  portátil y en el móvil. No salen entre las colecciones: se ven en su pantalla.
+- **Lo que recibe el planificador del historial.** Los últimos turnos de esa conversación, pasados por
+  `toPlannerView`, igual que hoy. Lo de fuera sigue llegando como asas (§7.3).
+- **Corregir, sin versiones paralelas.**
+  - Si el dueño cambia un mensaje antiguo, Boni no crea una conversación paralela, como hace ChatGPT con sus flechas «1/2».
+    Lo trata como una corrección: deshace lo que hizo aquel mensaje y lo rehace con lo nuevo, y las dos cosas quedan en
+    el historial.
+  - Cada turno tiene su ejecución, así que «Deshacer este turno» sigue siendo un clic.
+  - Además, un mensaje del dueño se puede **editar**. Eso crea un turno de corrección que lleva el turno original y lo
+    nuevo. Lo deshace el código, no el planificador (la 27): todo o nada por el registro, y lo que no se puede deshacer
+    se dice antes de hacer nada; luego lo nuevo corre como un turno.
+  - «Antes te he dicho X, pero es Y», escrito tal cual, hace lo mismo: el turno anterior está en el historial, con su
+    ejecución, y el planificador pide deshacerlo con `turns.undo`, por la política. Es un toque del dueño: lo confirma en
+    su tarjeta, y corre lo mismo que al editar el mensaje (la 27, segunda parte).
+- **Varios chats.** «Conversaciones» en la barra lateral: buscar, fijar, cambiar el nombre, archivar (a la papelera).
+  Una conversación nueva empieza vacía; la de un modo de extensión empieza con su bienvenida.
+
+### 3.2 Un motor, muchas superficies
+
+Una conversación es la misma esté donde esté; la superficie solo cambia cómo se ve:
+
+| Superficie | Cuándo | Cómo |
+|---|---|---|
+| **Ventana flotante** | Desde un botón, un bloque o el círculo de Boni | Sale del botón que la abrió: crece y aparece en unos 200 ms; sin animación si el sistema pide movimiento reducido. Se mueve, admite archivos arrastrados y se puede minimizar al círculo |
+| **A la derecha** | «Llevar a la derecha» en la ventana | Ocupa la columna de la derecha. **No sustituye a la Bandeja:** son dos cosas, cada una con su botón, y se puede pasar de una a otra |
+| **Pantalla Conversación** | «Ampliar» en la ventana | La conversación entera, con la lista de chats al lado |
+| **Bloque «Chat» en una página** | Una conversación centrada en una extensión (§3.3) | Su bienvenida, sus botones y la barra. Al escribir o pulsar, se abre la ventana con esa conversación, como los agentes incrustados de Notion |
+| **Móvil** | Las mismas entradas | Pantalla completa, con la barra abajo |
+| **Círculo de Boni** | En las pantallas de Boni en el escritorio (F9, la 85) y, en el teléfono, como la burbuja de Android sobre las demás apps y como widget de la pantalla de inicio (la 115) | Abre la última conversación o una nueva. Es el «botón abajo a la derecha» de `extensiones.md` §8, con el contexto de la pantalla |
+| **Voz** (más adelante) | Desde el círculo | §3.7 |
+
+### 3.3 Sin «asistentes» aparte: el modo de conversación de una extensión
+
+Decidido el 2026-10-31: el sistema tiene que ser claro, con un modelo mental sencillo, y el dueño tiene que tener el control de
+lo que pasa. Una colección de asistentes se solaparía con las extensiones. Por eso hay solo tres conceptos:
+
+| Concepto | Qué es | Dónde se ve |
+|---|---|---|
+| **Boni** | Un solo asistente, siempre el mismo | El círculo, la pantalla Conversación |
+| **Extensiones** | Lo que Boni sabe hacer además de lo básico: el Correo, la Conciliación… | Su sección propia |
+| **Conversaciones** | Lo que el dueño habla con Boni, a veces centrado en una extensión | El historial (§3.1) |
+
+- **El modo de conversación de una extensión.** Una extensión puede traerlo en su manifiesto:
+  - sus **instrucciones** para el modelo (texto que se lee en su página);
+  - su **bienvenida**;
+  - sus **botones de inicio**, como «Subir extracto» o «Cerrar el mes». Cada botón es una acción del catálogo (subir un
+    archivo a una carpeta, o mandar un mensaje), no texto libre;
+  - las **herramientas** que puede usar: sus funciones y las del catálogo que declara;
+  - los **archivos** que acepta.
+- **El dueño ve siempre en qué modo está Boni.** Una conversación centrada en una extensión lo dice en la barra de escribir,
+  con una etiqueta («Conciliación») que se quita con un clic. Sin ella, Boni es el de siempre.
+- **Lo que el dueño ajusta de un modo son los ajustes de su extensión** (`docs/preferencias.md`, clase 3): los mismos en su
+  chat y en lo que la extensión hace en segundo plano, no unos aparte. Las instrucciones del manifiesto son del código
+  (clase 1).
+- **Una extensión del dueño puede ser solo eso:** instrucciones, bienvenida y botones, sin código. Es el equivalente a un
+  GPT o un Gem, pero sin un concepto nuevo.
+- **Su sección propia.** «Extensiones» pasa de Ajustes a un sitio propio en la barra lateral. Cada extensión tiene una
+  página:
+  - qué hace;
+  - qué lee y qué escribe;
+  - su modo de conversación, con las instrucciones a la vista;
+  - sus funciones y sus pruebas;
+  - sus versiones;
+  - y encenderla o apagarla.
+
+  Se activa como hoy (E3): nada se activa solo, y una versión que pide más lo dice.
+- **Dónde aparece el modo.**
+  - En el bloque «Chat» de una página, que es una conversación centrada en una extensión, con su bienvenida y sus
+    botones.
+  - En un botón de página que manda un mensaje a Boni en ese modo.
+  - Cuando el dueño pide algo que le toca a una extensión («quiero añadir los extractos del mes»): Boni lo propone y el dueño
+    lo acepta con un clic.
+
+### 3.4 Tarjetas dentro de la conversación
+
+Las respuestas de Boni mezclan texto y **tarjetas**. Una tarjeta es una especificación del Lienzo (§6): componentes del
+catálogo, nunca HTML. Tipos:
+
+- **Pregunta.** Cada una lleva la línea o el dato del que trata, y su control:
+  - elegir una, o varias (con casillas);
+  - escribir con sus palabras;
+  - un número o una fecha;
+  - una fila de una colección (con «Nueva…» para crearla en el sitio);
+  - un archivo (subir o arrastrar);
+  - sí o no.
+- **Ensayo.** Lo que haría, con su lista plegable y los botones «Guardar» y «Revisar».
+- **Hecho.** Lo que hizo, con «Deshacer».
+- **Confirmación.** La de hoy (§7.14), sin cambios: solo componentes del código.
+
+Las reglas:
+
+1. **La barra de escribir nunca se bloquea.** Lo que el dueño escribe con una pregunta abierta es un turno más, y el
+   planificador decide si es la respuesta («la segunda, la de Tienda B») o algo nuevo («espera, eso es un reembolso»).
+   Las tarjetas atajan; no limitan.
+2. **Una salida libre donde tenga sentido,** como la opción «Otra» de `AskUserQuestion`:
+   - Una elección entre filas o categorías trae «Nueva…».
+   - Una elección entre opciones trae «Otra…», que abre una línea para escribir.
+   - Una regla trae «Cambiarla…», «Es esporádico: sin regla» y «Más general…».
+   - El sí o no y la confirmación no llevan salida libre.
+3. **Una tarjeta vieja se vuelve a comprobar.** Al pulsarla, el código mira si lo que leyó ha cambiado (como `stale` en
+   los conjuntos de cambios). Si ha cambiado, lo dice y la vuelve a hacer. Una pregunta ya contestada se queda como
+   texto, con su respuesta debajo.
+4. **Agrupar o preguntar de una en una depende de lo segura que esté Boni** (decidido el 2026-10-31).
+   - Lo que tiene bastante claro lo junta en una sola tarjeta para revisar («estas 5 las pongo así»), con casillas
+     para quitar alguna o corregirla.
+   - Lo dudoso lo pregunta de una en una.
+   - El umbral no se fija ahora. Boni aprende de lo que el dueño corrige, como la revisora del correo, y agrupa más a medida
+     que acierta.
+5. **Sin modelo también funciona.** Las preguntas de una función (la conciliación) llegan con su control, así que, sin
+   modelo configurado, Boni pregunta con tarjetas como en la maqueta. Con modelo, además entiende lo que el dueño escriba.
+   Elegir entre opciones cerradas lo puede hacer un `decider` barato, como Jev (`extensiones.md` §9).
+
+### 3.5 El turno en vivo
+
+- **Eventos.** Hoy el turno vuelve entero al acabar. Pasa a ser un flujo de eventos por ejecución, por SSE (el servidor
+  ya tiene `/api/agent/events`):
+  - «pensando», con el razonamiento resumido cuando el proveedor lo da;
+  - «paso» al empezar y al acabar, con su nombre en palabras del dueño («Leyendo 2026-09-revolut.csv», «Buscando tus
+    movimientos de septiembre»);
+  - el texto según llega;
+  - una tarjeta;
+  - «esperando al dueño»;
+  - «hecho».
+
+  La app pinta los pasos en una lista con una animación a la izquierda del que está en marcha, y al acabar los pliega
+  en «pensó y dio 4 pasos».
+- **Lo que el modelo piensa es texto `model`.** Se pinta como texto plano (A-01), igual que el resto.
+- **Parar.** El botón de enviar se convierte en «parar» mientras hay turno.
+  - El intérprete mira la señal entre paso y paso, y la llamada al modelo se corta (`AbortController`).
+  - Lo que ya se hizo queda hecho, con su Deshacer, y el turno dice dónde se paró.
+- **Modelo.** Un selector en la barra elige el modelo del `planner` para esa conversación, entre los que el dueño tiene en
+  «Modelos». Las clases de privacidad (§9 y E5) siguen mandando: un modelo que guarda datos no ve lo que el dueño ha cerrado.
+
+### 3.6 La barra de escribir
+
+- **Forma.** Un área de texto que crece con lo escrito, sin el asa de cambiar el tamaño (son las rayas de hoy), con el
+  botón dentro, a la derecha: enviar, o parar cuando hay turno.
+- **Debajo, dentro de la barra:**
+  - adjuntar (y arrastrar a toda la ventana): el clip abre el selector del sistema, y en el teléfono el suyo; lo
+    elegido sube como lo soltado (la 85 y la 114, `sistema.md` §4.7);
+  - el modelo;
+  - la etiqueta del modo, si lo hay;
+  - más adelante, el micrófono.
+- **Atajos.** Intro envía y Mayúsculas+Intro hace un salto de línea, como hoy. «/» abre las acciones de los
+  modos de las extensiones, como `/conciliar`.
+
+### 3.7 La voz, más adelante
+
+La voz es otra entrada a la misma conversación, no otro sistema. Va en dos pasos:
+
+1. **Pulsar para hablar.** Se transcribe con el papel `voice` (en el dispositivo si se puede) y entra como texto en la
+   barra.
+2. **Tiempo real,** con una sesión del proveedor (como OpenAI Realtime o Gemini Live) conectada a la misma
+   conversación, las mismas herramientas y la misma política:
+   - se puede interrumpir a Boni mientras habla;
+   - Boni lee en alto las tarjetas;
+   - lo que pida confirmación se confirma con un toque en la pantalla, nunca solo con la voz.
+
+Por eso las piezas de §3.1 a §3.5 se hacen pensando en ella: eventos en vivo, turnos guardados, tarjetas con su texto, y
+poder parar.
+
+## 4. La conciliación dentro de esta estructura
+
+El modo «Conciliación» lo trae la extensión `conciliacion`.
+
+- **Cómo empieza.**
+  - Desde Gastos, su bloque «Chat» o un botón abre la ventana con la bienvenida: «Sube el extracto del banco y lo
+    repasamos juntos».
+  - Debajo, «Subir extracto», «Cerrar el mes» y la barra. Se puede arrastrar el archivo encima.
+- **Lo que hace Boni solo.**
+  - La función `importar` (en la caja, la de E4a) lee el extracto, une lo que está claro y devuelve los hechos y las
+    **preguntas abiertas**, cada una con su referencia y su control.
+  - Boni lo cuenta en dos líneas y una lista plegable, y pregunta de una en una lo que no sabe.
+- **Respuestas.**
+  - Con una tarjeta o escribiendo. Cada respuesta vuelve a la función como `data.answers[ref]`, y la función se repite
+    con ellas (unos 0,1 s en la caja): no hay estado escondido.
+  - Lo que escribe el dueño («para el mercadillo») va al texto del movimiento. El modelo puede proponer la categoría (la
+    pone la primera de las opciones), pero no la elige.
+- **Lo nuevo que pidió el dueño.**
+  - **Crear una categoría** desde la pregunta. Es una fila nueva en Categorías, con su tipo, y se confirma en la misma
+    tarjeta.
+  - **Reglas.**
+    - «Cambiarla…» deja editar el texto, el comercio o la categoría.
+    - «Es esporádico» la guarda como excepción, para que Boni no vuelva a proponerla.
+    - «Más general…»: el modelo propone un patrón y el código enseña qué movimientos de los últimos meses cogería antes
+      de guardarla («cogería 14; estos 2 no deberían»).
+  - **Lo que Boni nota solo,** como el Bizum que salda la deuda de Ana, se pregunta como sí o no.
+- **Guardar.** Un ensayo con «Guardar», todo en una ejecución, con Deshacer.
+  - Lo que queda para luego se guarda en la conversación con sus respuestas. La próxima vez, Boni empieza por ahí:
+    «te quedaban 2 cosas de septiembre».
+  - Si el dueño cierra la ventana a medias, es lo mismo: la conversación sigue en la lista.
+- **Sin modelo,** la misma conversación con tarjetas, como la maqueta 2 (§3.4, regla 5).
+
+## 5. Seguridad: lo que no cambia
+
+- **El modelo escribe planes y el código los interpreta (A-01).**
+  - Una tarjeta solo tiene componentes del catálogo, y sus acciones son referencias que pasan por la política.
+  - Lo que el dueño pulsa en una tarjeta entra como lo que escribe: integridad `user`, desde ese dispositivo.
+- **Lo que viene de los extractos llega como datos citados, nunca como instrucciones.**
+  - Los textos del banco los escribe el comercio: son `imported`.
+  - El planificador los ve dentro de la pregunta estructurada.
+  - Un nombre de comercio con instrucciones dentro no puede hacer nada que no pase por la política, y no vale como
+    destino (P2).
+- **Las conversaciones son datos del dueño:**
+  - están en su almacén, con etiquetas, exportación y auditoría;
+  - los niveles de «Lo que ve la IA» valen también para lo que se cita en ellas;
+  - una conversación borrada va a la papelera.
+- **La voz no confirma sola.** Toda confirmación es un toque en un dispositivo personal (§3.7).
+
+## 6. Qué cambia en el código
+
+| Hoy | Después |
+|---|---|
+| Historial en memoria del agente (20 turnos por dispositivo) y en el estado de la web | Tipos `conversation` y `turn` en el almacén; el agente lee de ahí |
+| `POST /api/agent/turn` devuelve el turno entero | Devuelve el `run` al empezar; los eventos llegan por SSE; `POST /api/agent/runs/:id/stop` |
+| Una conversación por dispositivo | Varias, con su lista (crear, nombrar, archivar, buscar) |
+| `ask` del plan con elegir o escribir | Tarjetas de pregunta del Lienzo (§3.4), con salida libre y comprobación al pulsar |
+| La barra con el asa del navegador y el botón fuera | §3.6 |
+| La conversación ocupa la pantalla o el panel en lugar de la Bandeja | Superficies independientes (§3.2) |
+| Modelo por papel, fijo | Selector por conversación entre los permitidos |
+| Las preguntas de las funciones, solo en la maqueta | `ask` con `ref`, control y la línea de la que trata; respuestas en `data.answers` |
+
+## 7. Fases
+
+Decidido el 2026-10-31: varias fases juntas, sin esperar un PR por cada una. Un PR puede llevar varias, cada una con sus
+pruebas; lo que cambia la interfaz de forma nueva sigue empezando por una maqueta (I-09).
+
+| Fase | Qué | Va con |
+|---|---|---|
+| C1 | **Conversaciones guardadas:** los tipos `conversation` y `turn`, el historial a la izquierda de la pantalla Conversación, Deshacer y corregir | C2, en un PR |
+| C2 | **El turno en vivo:** los pasos según ocurren, parar, la barra nueva y el selector de modelo | C1 |
+| C3 | **Tarjetas en la conversación:** la tarjeta de pregunta con sus controles y su salida libre, agrupar lo seguro, el ensayo y el hecho, y la comprobación de una tarjeta vieja | C4 y C5, tras la maqueta 3 |
+| C4 | **Superficies:** la ventana flotante con su animación y los archivos arrastrados, llevarla a la derecha (aparte de la Bandeja), ampliarla y el móvil | C3 |
+| C5 | **Modos de conversación de las extensiones:** en el manifiesto, la sección Extensiones, el bloque «Chat» y el botón que manda un mensaje | C3 |
+| C6 | **La conciliación en modo conversación** (es E4b): las preguntas de las funciones, las respuestas en `data.answers`, crear una categoría, las reglas (cambiar, esporádica, más general con su prueba) y lo que nota solo | C5, E4a |
+| C7 | **El círculo de Boni y la voz:** el círculo en todas las pantallas y en el escritorio (en el teléfono, la burbuja de Android y un widget: la 115), pulsar para hablar y después tiempo real | C4 |
+
+**Hecho, C1 y C2 (2026-10-31):**
+- **Las conversaciones se guardan.** Los tipos de sistema `conversation` y `turn` están en el almacén
+  (`packages/agent/src/conversations.ts`). El agente lee de ahí el historial, y ya no de su memoria. Cada turno se
+  guarda al empezar, al quedarse esperando y al acabar.
+- **La API.** `/api/agent/conversations` sirve la lista y el historial, y permite crear, renombrar, elegir modelo y
+  borrar.
+  - Un dispositivo que aún no la usa sigue con una conversación propia, como antes.
+  - Se exportan con lo demás (D-19).
+- **El turno en vivo funciona en cualquier dispositivo.** Como el escritorio y el móvil hablan con el servidor por
+  peticiones, el dispositivo da un id de turno (`live`) y pregunta qué ha hecho cada 350 ms (`/api/agent/live/:id`)
+  mientras espera la respuesta.
+- **«Parar»** corta la llamada al modelo (`AbortSignal`) o para antes del paso siguiente. Si el turno esperaba una
+  pregunta, lo termina.
+- **El modelo de cada conversación** se elige entre el de la cuenta y los que el dueño ha evaluado para planear en
+  «Modelos». Es la misma puerta que para dar un papel a un modelo. Decidido el 2026-11-18, sin construir
+  (`docs/automatizaciones.md` §5.16, AU-242): «Modelos» sin papeles; el chip lista «El de la cuenta» y los modelos
+  cargados y evaluados (una evaluación por modelo), y termina en «Añadir modelo».
+- **En la web:**
+  - el historial a la izquierda, como en otras IA;
+  - los pasos con su punto que late;
+  - la barra con el botón dentro y sin asa;
+  - el selector de modelo;
+  - y «Parado.» cuando el dueño para un turno.
+
+**Hecho después (2026-11-01), lo que faltaba en la maqueta del móvil** (los pasos solo decían "Calculo"; en el
+servidor la respuesta tenía que ser buena, con más texto y gráficas, y los pasos explicativos):
+- **Los pasos dicen qué hacen y con qué.** El agente manda con cada paso sus argumentos por su papel, con los nombres que
+  el dueño les dio: la colección, el registro, el campo, el valor o las palabras buscadas (`stepWords` en
+  `packages/agent/src/tools.ts`). Al acabar manda lo que encontró: cuántos o el número. La app lo dice en su idioma
+  («Buscando «pan» en Tareas · 2 resultados»). Lo escribe el código, no el modelo, así que no puede decir otra cosa que
+  lo que hace.
+- **Las respuestas pueden traer una gráfica:** el componente `chart` del plan, con etiquetas y los números que dieron las
+  herramientas (barras o una línea). Se pide al planificador que conteste como una persona: primero una frase, luego lo
+  que ayude a verlo.
+- **Las respuestas pueden traer un recorrido** (la 92, 2026-11-06): el componente `run` del plan dibuja el camino de
+  una ejecución que dio una herramienta (`entities.origin`, `inbox.pending`), como lo dibuja el mapa, con «Ampliar» que
+  abre el mapa con ella encima. El dueño, al preguntar de dónde venía una tarea de la Bandeja: «podría también dibujar el
+  diagrama metiendo esa vista de mapa dentro del chat, de una forma sencilla».
+- **Pendiente:** evaluar el planificador con el prompt nuevo, a mano y con presupuesto.
+
+**Hecho, la 27 (2026-11-12): la salida libre de C3, corregir editando y fijar (C1).**
+- **Corregir un mensaje editándolo (§3.1).** El lápiz junto al mensaje enviado lo abre para editarlo. Al enviarlo, el
+  servidor deshace lo que hizo su turno por el registro del almacén, todo o nada, como su «Deshacer» (también lo que
+  cambió fuera, como un flujo), termina la pregunta o la confirmación que esperaba y saca sus propuestas de la Bandeja
+  (`stale`); luego corre lo nuevo como un turno después, que guarda el turno al que corrige (`corrects`). El viejo
+  queda marcado («Corregido», `corrected`) y el planificador lo ve así en el historial. Si un cambio posterior del dueño
+  lo impide (en el registro o fuera, como un ajuste que el dueño volvió a cambiar), no se hace nada: «No se puede
+  deshacer», y lo editado sigue ahí. Un mensaje ya corregido en otro dispositivo no se corrige dos veces
+  («Corregido»). Si lo nuevo falla después de deshacer, el turno viejo se pinta como lo tiene el servidor.
+  - **Decidido, y por qué:** deshace el código, no el planificador con `runs.undo` como decía el diseño. Deshacer es
+    todo o nada y lo que se pierde se dice antes de hacer nada; dejarlo al modelo podía deshacer a medias.
+  - «Antes te he dicho X, pero es Y», escrito tal cual, hace lo mismo desde la 27, segunda parte (abajo).
+- **Fijar conversaciones** (la 63, punto 7). «Fijar» en la lista; las fijadas van arriba, en «Fijadas». Se guarda en
+  la conversación (`pinned`), así que sigue tras reiniciar y en otro dispositivo.
+- **C3, punto por punto:**
+
+  | # | Punto | Estado |
+  |---|---|---|
+  | 1 | La barra nunca se bloquea | Hecho (antes de la 27) |
+  | 2a | «Otra…» en una elección entre opciones: lo escrito termina la pregunta y es el turno siguiente | Hecho |
+  | 2b | «Nueva…» en una elección entre filas o categorías: la crea y es la respuesta | Hecho: entre filas (la 27) y entre las opciones de una propiedad (la 27, segunda parte) |
+  | 2c | Una regla trae «Cambiarla…», «Es esporádico» y «Más general…» | Falta (C6, con las reglas) |
+  | 2d | El sí o no y la confirmación sin salida libre | Hecho |
+  | 3a | Una tarjeta vieja se vuelve a comprobar al pulsarla | Hecho: las de la Bandeja (D-57) y las preguntas de la conversación (la 27, segunda parte) |
+  | 3b | Una pregunta contestada queda como texto con su respuesta | Hecho en la conversación (la respuesta `asked`); las de la Bandeja salen de ella |
+  | 4 | Agrupar lo seguro en una tarjeta con casillas | Falta (C6: necesita el umbral que se aprende) |
+  | 5 | Sin modelo, preguntas con tarjetas | Falta (C6, las preguntas de las funciones) |
+  | — | Pregunta: elegir varias, número o fecha, archivo, sí o no | Hecho (la 27, segunda parte) |
+  | — | Ensayo en la conversación | Hecho (la 27, segunda parte) |
+  | — | Hecho con «Deshacer» y confirmación | Hecho |
+  | — | Las preguntas del trabajo en segundo plano (la Bandeja) | Sin salida libre a propósito: siguen siendo trabajo en segundo plano; su «Crear» de colección ya existía |
+
+**Hecho, la 27, segunda parte (2026-11-13): cada pregunta con su salida libre, el ensayo, la tarjeta vieja y
+«antes te he dicho X, pero es Y».**
+- **Las preguntas que faltaban (§3.4).** El plan pide el control (`ask` con `control`) y la tarjeta la pinta el código:
+  - **elegir varias:** casillas, «Responder (n)» y «Ninguna» (no marcar ninguna es una respuesta);
+  - **entre las opciones de una propiedad** (`field`, «colección.propiedad»): sugiere las que el plan dice, o todas si son
+    ocho o menos; «Más…» busca las demás (sin tildes ni mayúsculas) y «Nueva…» la añade a la propiedad como la añade
+    el dueño desde la columna (con su Deshacer), y es la respuesta. El servidor la lee del esquema, nunca del texto;
+  - **un número:** como lo escribe el dueño en su idioma («1.250,5» en español, «1,250.5» en inglés); lo que no es un número
+    lo dice y no se envía;
+  - **una fecha:** el selector de día del sistema; el servidor comprueba que el día existe;
+  - **un archivo:** «Subir un archivo…» o soltarlo en la tarjeta. Sube igual que uno soltado en la conversación (A-24)
+    y la respuesta es su fila de Archivos. En el móvil, «Subir un archivo…» abre su selector, como «Adjuntar» (la
+    114), y no hay dónde soltar. Donde el dispositivo no puede subir archivos, lo dice y queda «Otra…»;
+  - **sí o no:** dos botones, ninguno teñido, sin salida libre.
+  - Número, fecha y archivo traen «Otra…», como una elección.
+- **El ensayo.** El resto del plan corre en seco, como «Probar»: lo que escribiría, cada cosa con las filas de su
+  tarjeta, plegado hasta «Revisar». «Guardar» lo hace de verdad, y lo que pide confirmación la sigue pidiendo; «Descartar»
+  no hace nada («No se ha guardado nada.»). Si no escribiría nada, no hay tarjeta.
+- **Una tarjeta vieja se vuelve a comprobar (regla 3a).** Cada tarjeta lleva un resumen de lo que enseña (`seen`). Al
+  contestar, el servidor la vuelve a leer: sus registros a su versión de ahora, las opciones de la propiedad, el ensayo
+  otra vez. Si ha cambiado, o el dispositivo enseña otra, no contesta nada: la tarjeta vuelve hecha de nuevo, con «Ha
+  cambiado». Una opción añadida con «Nueva…» no cuenta como cambio: no cambia nada de lo que el dueño vio.
+- **«Antes te he dicho X, pero es Y» (§3.1).** El planificador pide deshacer ese turno con la acción `turns.undo`, por
+  la política: es un toque del dueño (P21), así que sale su tarjeta, «Deshacer lo que hizo», con el mensaje de aquel
+  turno. Con su sí corre lo mismo que el lápiz (todo o nada, lo de fuera antes), y el turno viejo queda «Corregido».
+  - El turno solo puede venir del historial (`$history[i].turn`, el valor del código; nunca uno que escriba el
+    modelo), va antes de cualquier otra llamada y una vez por plan; solo en un turno de una conversación, nunca en un
+    flujo ni en segundo plano.
+  - De un turno anterior el plan solo nombra su turno: lo que pidió se escribe otra vez. El código ata de cada turno
+    solo `turn`, así que otra cosa del historial (`$history[0].request`, una respuesta) no se resolvería nunca; se
+    rechaza al comprobar el plan (`history-only-turn`) y el planificador lo arregla antes de que corra.
+  - **Todo o nada también después del sí (la 120).** Deshacer aquel turno es parte de la ejecución que lo pidió: sus
+    deshechos en el registro del almacén llevan su ejecución, y también su «Corregido» y la forma de volver a poner lo
+    que cambió fuera del registro (un ajuste, un flujo). Si el plan para en cualquier paso posterior (un error de una
+    herramienta, un tope, el no del dueño a otra tarjeta, una pregunta contestada con sus palabras), se deshace la
+    ejecución entera, como su «Deshacer»: lo que escribió y el deshacer con ello. Aquel turno queda como estaba: sus
+    datos, sus propuestas otra vez en la Bandeja, su «Deshacer» y sin «Corregido»; el aviso dice que no ha quedado
+    nada a medias. Mientras espera otra tarjeta, aquel turno ya está deshecho y se ve «Corregido» (es lo que hay),
+    pero la ejecución aún no lo corrige (`corrects`): eso solo al terminar hecha. Lo que espera se guarda con la
+    ejecución, así que un reinicio del servidor mientras tanto no lo pierde. Hecha, su «Deshacer» también lo devuelve como estaba.
+  - El almacén lo hace con lo que ya tenía: deshacer un deshecho es rehacer, y una operación rehecha se vuelve a
+    deshacer por el final de su cadena (una operación solo se deshace una vez), así que la ejecución de aquel turno
+    conserva su «Deshacer».
+  - Lo que no vuelve: una pregunta que aquel turno aún esperaba termina con el sí y no vuelve a esperar; si un cambio
+    del dueño se pone en medio mientras tanto, nada se deshace y el turno queda corregido, con el «Deshacer» de la
+    ejecución. El lápiz sigue como estaba: deshace antes de que corran las palabras nuevas, y si lo nuevo falla, el
+    turno viejo queda deshecho y «Corregido».
+- **Decidido, y por qué:**
+  - Los controles nuevos son de la conversación. El trabajo en segundo plano sigue preguntando solo elegir o escribir,
+    lo que contesta su tarjeta de la Bandeja (`ask-only-in-a-turn`).
+  - `turns.undo` es un toque y no algo que el planificador hace solo: deshacer quita lo que el dueño tenía, así que lo
+    confirma él, igual que borrar.
+  - La tarjeta vieja usa el trato de la Bandeja (D-57: el dispositivo manda lo que vio, el servidor vuelve a mirar y,
+    si cambió, no contesta), no su código: la de la Bandeja juzga una propuesta con el calendario y el buzón; la de
+    una pregunta es lo que leyó su plan, así que la vuelve a leer el agente.
+- **Con el modelo de verdad (2026-11-14, a mano, `apps/server/eval/conversation.ts`):** Opus 5.5 por OpenRouter, diez
+  casos con datos inventados. Pasaron el C1 con un turno anterior, el negativo («apunta también…» no deshace
+  nada) y cada clase de pregunta (varias, opción de una propiedad, número, fecha, archivo, sí o no, ensayo). El C1
+  con dos turnos anteriores falló una vez de tres: el plan copiaba algo del historial además de su turno, así que
+  deshizo el turno del dentista y paró (`bad-ref`) sin apuntarlo el viernes. Desde entonces ese plan se rechaza al
+  comprobarlo (arriba, `history-only-turn`). Gasto, 1,40 $ de un tope de 2 €. Las pruebas del CI siguen siendo de
+  escenario, con un planificador de guion.
+
+La maqueta 3 junta lo que se ve de C3 a C5: la ventana flotante con la conciliación dentro, la barra con su etiqueta
+de modo, las tarjetas con su salida libre, lo agrupado y el bloque «Chat» en Gastos.
+
+## 8. Decidido (2026-10-31)
+
+1. **Las conversaciones se guardan** en la cuenta del dueño, y su historial se ve en la pantalla Conversación como en
+   otras IA (§3.1).
+2. **Corregir sin versiones paralelas,** con un turno nuevo que deshace y rehace (§3.1). Agrupar las preguntas o hacerlas
+   una a una depende de lo segura que esté Boni, y lo aprende con el uso (§3.4).
+3. **La ventana flotante como superficie por defecto,** que se lleva a la derecha o se amplía, siempre aparte de la
+   Bandeja (§3.2).
+4. **No hay asistentes aparte:** una extensión puede traer su modo de conversación, y las extensiones tienen su sección
+   propia (§3.3).
+5. **Con modelo, Boni entiende lo que se escribe; sin modelo, pregunta con tarjetas** (§3.4).
+6. **El orden de C1 a C7, en lotes:** C1 y C2 juntas; C3 a C5 tras la maqueta 3; luego la conciliación (C6) y la voz
+   (C7).

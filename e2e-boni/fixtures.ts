@@ -1,0 +1,3324 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
+import { boniEngine, boniTypes } from "./boni-records.ts";
+import { moneyEngine, moneyTypes } from "./money-records.ts";
+
+/** The server's documented answers (`api/examples`): the fake server below answers with them. */
+const DIR = join(import.meta.dirname, "..", "apps", "boni-web", "api", "examples");
+export const EXAMPLES: Record<string, string> = Object.fromEntries(
+  readdirSync(DIR).map((f) => [f, readFileSync(join(DIR, f), "utf8")]),
+);
+
+export interface Shell {
+  /** What the page asked the server: "POST api/v1/actions {...}". */
+  requests: string[];
+  /** Calls to the shell: "moveBy 10 0", "openMain charts"... */
+  calls: string[];
+}
+
+/** One step's test as the fake server answers it (`automations[].test.steps`). */
+export interface AutoTestSpec {
+  state?: "done" | "failed" | "skipped" | "stopped" | "waiting";
+  in?: Record<string, number>;
+  out?: Record<string, number>;
+  ms?: number;
+  wouldWrite?: number;
+  error?: Record<string, unknown>;
+  rows?: Record<string, Record<string, unknown>[] | { count: number; fields: number }>;
+  /** «Consola» of a «Código» (AU-33), as the server keeps it with the step's test. */
+  console?: { lines: Record<string, unknown>[]; dropped: number };
+  /** What a «Código» read through its connections (AU-101), as the server gives it with the step's test. */
+  reads?: { collection: string; rows: number }[];
+  /** «Haría esto» of a «Código» (AU-181): what its requests would save, as the server keeps it (`CodeWould`). */
+  would?: Record<string, unknown>;
+  /** «Lo que hizo» of an «Agente» (AU-54), as the server keeps it with the step's test (`AgentRecord`). */
+  agent?: Record<string, unknown>;
+  /** What its calls to a model cost (AU-54, `AiRecord`). */
+  ai?: Record<string, unknown>;
+  /** A «Preguntar»'s questions (AU-125, AU-203, `AskRecord`); a test that waits has one without `ended`. */
+  ask?: Record<string, unknown>;
+  /** What an «Avisar» would send (AU-201, `NoticeRecord`). */
+  notices?: Record<string, unknown>;
+}
+
+/**
+ * A run the fake server keeps (F14d P2, «Ejecuciones»): S2's `RunSummary` with what its view gives. `steps`, each
+ * step's record by id (S2's `RunStep`), absent or null when only its summary is left (AU-103); `rows`, a step's rows
+ * by «in:<input>» or «out:<output>», as a test's are given. `changed`: undoing it is refused, that row's title having
+ * changed since. `advancing`: each time its view is asked one more of its steps has run, then it ends as `state`.
+ */
+export interface FakeRun {
+  id: string;
+  at: number;
+  state?: string;
+  test?: boolean;
+  version?: number | null;
+  startedBy?: string;
+  ms?: number | null;
+  step?: string | null;
+  error?: Record<string, unknown> | null;
+  line?: {
+    writes: { collection: string; name: string | null; action: string; n: number }[];
+    asked: { collection: string; name: string | null; action: string; n: number }[];
+    outside: boolean;
+  } | null;
+  retryOf?: string | null;
+  undone?: number | null;
+  trigger?: string;
+  fields?: Record<string, unknown>;
+  steps?: Record<string, Record<string, unknown>> | null;
+  rows?: Record<string, Record<string, Record<string, unknown>[]>>;
+  wrote?: boolean;
+  /** What it told when it ended (S4): a failure of a streak, or what a run that started alone saved. */
+  notice?: { kind: "failed" | "wrote"; text: string } | null;
+  changed?: string;
+  advancing?: boolean;
+  /** A run that waits for an answer (AU-203): until when. */
+  until?: number | null;
+  /** F14d P3b (AU-193): the proposal it left in the inbox and where it is; accepting or rejecting it moves it. */
+  proposal?: { id: string; status: "pending" | "accepted" | "rejected" | "stale" } | null;
+  /** Every change it asked, as the server's `AskedView`: what «Ver todo» reads, 50 at a time. */
+  asked?: Record<string, unknown>[];
+  /** A waiting run's questions (AU-247), as the server's run view gives them; answering one marks it answered. */
+  asks?: Record<string, unknown>[];
+}
+
+export interface Options {
+  /** Answer of POST actions: "ok", "invalid" or "offline". */
+  action?: "ok" | "invalid" | "offline";
+  /** Every request fails as if there were no network. */
+  offline?: boolean;
+  configured?: boolean;
+  /** Configured with a device token of the first clients (no user): the page asks to log in. */
+  legacy?: boolean;
+  language?: "es" | "en";
+  /** The text of the book «Rayuela» (r1) in place of its own: a long note's, for the editor's timing (A-15). */
+  rayuelaBody?: string;
+  /** Records of other collections a mention `[[Título]]` may name besides the books (GET api/data/titled, task 110). */
+  titled?: { id: string; type: string; collection: string; title: string; updated: number }[];
+  /** Files on the device (store), by name. */
+  files?: Record<string, string>;
+  /**
+   * Automations of the new format the account has (F14b, docs/automatizaciones.md §5.7): served by the routes of
+   * apps/server/src/automations/routes.ts as the server keeps them (made, read, kept, duplicated, deleted and
+   * restored here) and listed in «Automatizaciones» before the flows of before. `trigger`: its first step's type.
+   * `steps` and `arrows`, a whole draft instead (C2); `places`, the boxes the server keeps of it (AU-05).
+   */
+  automations?: {
+    id: string;
+    name: string;
+    trigger?: string | null;
+    updated?: number;
+    steps?: Record<string, unknown>[];
+    arrows?: Record<string, unknown>[];
+    places?: { step: string; x: number; y: number }[];
+    /**
+     * What the server answers a test of it (E, AU-64, AU-90 to AU-94). `steps`: each step's test by id, its rows by
+     * «in:<input>» or «out:<output>» (as given, or `{ count, fields }`: made up as «valor <fila>-<campo>» in fields
+     * «campo_1»…), its counts from them unless given; `state`, `problems` and `failedAt`, the answer's. `kept`: the
+     * tests are already there when the editor opens, made at that time (only those of `keptOnly`, when given);
+     * `tested`, the fields they were made with.
+     */
+    test?: {
+      steps: Record<string, AutoTestSpec>;
+      state?: "done" | "failed" | "invalid" | "waiting";
+      problems?: Record<string, unknown>[];
+      failedAt?: string;
+      /** The test's answer (AU-202): the last «Responder» that ran (`RunReply`). */
+      reply?: Record<string, unknown>;
+      /**
+       * A test that waits (AU-203) goes on when its panel answers: these steps' tests, its state and its answer.
+       * `expired`: the server no longer has it (404), as after a restart.
+       */
+      answered?: {
+        steps: Record<string, AutoTestSpec>;
+        state?: "done" | "failed";
+        reply?: Record<string, unknown>;
+        expired?: boolean;
+      };
+      kept?: number;
+      keptOnly?: string[];
+      tested?: Record<string, Record<string, unknown>>;
+    };
+    /**
+     * F14d P1: published `versions` times (each version the draft as given, the last one running) and its switch.
+     * Never published, without it: «Sin publicar». P3b (AU-98, AU-192): `docs`, what a version's document has
+     * instead of the draft's (its steps, arrows or name), by its number; `by`, whose it is («preset»: Boni's); `names`,
+     * the names the code of the one that runs cited, by step (`versionOf`'s `names`).
+     */
+    published?: {
+      versions: number;
+      enabled?: boolean;
+      docs?: Record<number, Record<string, unknown>>;
+      by?: Record<number, "user" | "preset">;
+      names?: Record<string, Record<string, string>>;
+    };
+    /** P3b (AU-191): deleted, so it is only in «Eliminadas». */
+    deleted?: boolean;
+    /**
+     * What `GET …/publish` says besides `rev`, `running`, `first` and `same` (which the fake computes): the diff, what
+     * stops it, what is worth a look and «Lo que podrá hacer», as the server computes them with `@boni/automations`.
+     * With `blocks`, publishing is refused as `blocked`.
+     */
+    publish?: Record<string, unknown>;
+    /**
+     * What `POST …/run` answers (S2's shape): started by default, the run going as `gives` says (it advances a step
+     * each time its view is asked); `refused`, refused with it.
+     */
+    run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
+    /**
+     * F14d P2: its runs, any order (the list gives them newest first, fifty a page). `manyRuns`: that many more,
+     * hourly before the oldest given, each ended well with one row created (a year of hourly runs, A-15). A run
+     * «Ejecutar» starts goes first, advancing.
+     */
+    runs?: FakeRun[];
+    manyRuns?: number;
+    /** The published cells with their counts (AU-208), as `GET automations/:id/learning` answers them. */
+    learning?: Record<string, unknown>[];
+    /** F16 P1 (AU-221): one of Boni's own: «De: Boni» in the list and its view, never deleted. */
+    boni?: boolean;
+    /**
+     * F16 P1 (AU-225): the flow of before it was converted from, as `AutomationView.conversion` says it; `flows`, the
+     * flow's version each of its versions came from («Convertida» in «Versiones»), by its number. It is in the band's
+     * list (`GET automations/conversion`), with its runs since `at` and those of them that failed.
+     */
+    conversion?: {
+      state: "converted" | "reverted" | "kept";
+      at: number;
+      changes?: string[];
+      skipped?: number;
+      flows?: Record<number, number>;
+    };
+  }[];
+  /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
+  conversionClosed?: number;
+  /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
+  sharedDevice?: boolean;
+  /** Answers of the agent's API (and the mailbox's, "GET api/mail"), in order, by "METHOD path" ("POST
+   * api/agent/turn"); the last one repeats. */
+  agent?: Record<string, unknown[]>;
+  /** The account's pages (`/api/pages`, kept in memory as the server would); null: a server without
+   * them. By default one page as the first Boni's home becomes (`PAGE_FROM_HOME`). */
+  pages?: FakePage[] | null;
+  /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
+  ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
+  /** How long accepting a proposal takes (ms; default as any request, 20). */
+  acceptMs?: number;
+  /** One path answered after `ms` (the line at the top while the app waits, I-15); with `cut`, not answered but cut
+   * then, as the desktop's main process does at its limit (task 175, I-44). */
+  slow?: { path: string; ms: number; cut?: boolean };
+  /** How long a turn takes to answer (ms; default 20): its live steps are asked for meanwhile. */
+  turnMs?: number;
+  /** How long «Buscar» (Ctrl+K) takes to answer its records (GET api/data/search, task 169; ms, default 20). */
+  searchMs?: number;
+  /**
+   * A turn's live events as the server keeps them: each look gets those after the `after` it asks from, and takes
+   * `ms` to answer (instead of `agent["GET api/agent/live/:id"]`, which answers in order whatever it asks).
+   */
+  live?: { events: unknown[]; ms: number };
+  /** Inicio's «Hoy» (`/api/data/today`): today's items of the calendars; null: a server without it. */
+  today?: unknown[] | null;
+  /** The mail's collection as the server keeps it (`t_01m6correo`, read only, opened as a mail), with one mail (`m1`). */
+  mail?: boolean;
+  /**
+   * Images kept in the account's files (`i1`… named `foto-01.png`…, task 2h), each a real PNG of this size (default
+   * 640×480) to paint in place; `png` is made here from the size.
+   */
+  images?: { count: number; width?: number; height?: number; png?: string };
+  /** How long a dropped file takes to go up (ms; default 600), in six steps. */
+  uploadMs?: number;
+  /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
+  peek?: boolean;
+  /**
+   * Two agenda collections with their roles (tasks with a box, events with a day and hours), for the correction's
+   * kinds (task 47); `"mother"`: both inside a mother «Agenda» (F6).
+   */
+  agenda?: boolean | "mother";
+  /** A collection with an amount, a day and a category, and those roles: «Dinero» on its page (task 4). */
+  travel?: boolean;
+  /** Who reads and writes each collection (`/api/data/usage`, F6). */
+  usage?: unknown;
+  /**
+   * «Movimientos» and «Categorías» shaped like the owner's, a year of them, counted with the real engine and the page's
+   * controls (money-records.ts; D-59).
+   */
+  money?: boolean;
+}
+
+export interface FakePage {
+  id: string;
+  title: string;
+  icon?: string;
+  parent?: string | null;
+  position?: number;
+  template?: "uso-ia" | "actividad" | "registro";
+  spec: { version: 1; full?: boolean; blocks: Record<string, unknown>[] };
+}
+
+/** A template page as the server seeds it (apps/server/src/pages.ts `seedTemplates`). */
+export const TEMPLATE = (name: "uso-ia" | "actividad" | "registro"): FakePage => {
+  const t = templatePage(name);
+  const spec = resolveTemplateLinks(t.spec, [{ id: "registro", template: "registro" }]);
+  return {
+    id: name,
+    title: t.title,
+    icon: t.icon,
+    template: name,
+    spec: spec as FakePage["spec"],
+  };
+};
+
+/** What an account that used the first Boni gets once (apps/server/src/pages.ts, seedFromV1). */
+export const PAGE_FROM_HOME: FakePage = {
+  id: "gastos",
+  title: "Gastos",
+  spec: {
+    version: 1,
+    full: true,
+    blocks: [
+      { id: "b1", type: "action", screen: "capture-expense", label: "Apuntar gasto" },
+      { id: "b2", type: "action", screen: "capture-expense", label: "Café", shortcut: "cafe" },
+      { id: "b3", type: "chart", chart: "spending-by-category" },
+      { id: "b4", type: "chart", chart: "monthly-spending" },
+      { id: "b5", type: "chart", chart: "eating-out" },
+    ],
+  },
+};
+
+/**
+ * Opens the page with a stand-in for the desktop shell (`window.boniDesktop`, as preload.cjs gives it): its
+ * requests are answered from api/examples, its files live in memory, and what the page asks is recorded.
+ */
+const engined = new WeakSet<Page>();
+
+/** A PNG of one colour, this size, as base64: an image that decodes as a real one does (its pixels, its size). */
+export function pngOf(width: number, height: number): string {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;
+  head[9] = 2;
+  const line = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) line.set([90 + (x % 120), 140, 200], 1 + x * 3);
+  const raw = Buffer.concat(Array.from({ length: height }, () => line));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+}
+
+export async function openApp(page: Page, url = "/", opts: Options = {}): Promise<void> {
+  const pages = opts.pages === undefined ? [PAGE_FROM_HOME] : opts.pages;
+  if (opts.images && !opts.images.png)
+    opts = {
+      ...opts,
+      images: {
+        ...opts.images,
+        png: pngOf(opts.images.width ?? 640, opts.images.height ?? 480),
+      },
+    };
+  await page.addInitScript(
+    ({ examples, opts, pages, boni, money }) => {
+      const w = window as unknown as Record<string, unknown>;
+      const record = (key: string, v: string) => {
+        const list = (w[key] as string[] | undefined) ?? [];
+        list.push(v);
+        w[key] = list;
+      };
+      const files = new Map<string, string>(Object.entries(opts.files ?? {}));
+      const listeners = new Set<(e: unknown) => void>();
+      let uploads = 0;
+      let settings = {
+        serverUrl: opts.configured === false ? "" : "https://boni.example.ts.net",
+        hasToken: opts.configured !== false,
+        user: opts.configured === false || opts.legacy ? "" : "ejemplo",
+        device: opts.configured === false ? "" : "portatil",
+        legacyToken: Boolean(opts.legacy),
+        sessionEnded: false,
+        live: true,
+        theme: "dark",
+        language: opts.language ?? "es",
+        showWidgets: true,
+        hiddenWidgets: [] as string[],
+        autostart: true,
+        layerAvailable: true,
+      };
+      const agentCalls: Record<string, number> = {};
+      let ghosts = opts.ghosts ?? [];
+      // The inbox as the server keeps it: accepting or rejecting a proposal takes it out.
+      let inbox = (
+        opts.agent?.["GET api/agent/proposals"]?.[0] as { proposals: { id: string }[] } | undefined
+      )?.proposals;
+      // The questions as the server keeps them: answering or putting one away takes it out.
+      let asked = (
+        opts.agent?.["GET api/agent/requests"]?.[0] as { requests: { id: string }[] } | undefined
+      )?.requests;
+      // The pauses and suggestions that wait (AU-209, AU-210): «Quitar pausa» or «No» takes one out.
+      let learned = (
+        opts.agent?.["GET api/agent/requests"]?.[0] as
+          | {
+              learning?: { automation: string; step: string; collection: string; action: string }[];
+            }
+          | undefined
+      )?.learning;
+      // What «Revisar instrucciones» suggests (AU-211): «Aceptar» or «No» takes it out.
+      let suggested = (
+        opts.agent?.["GET api/agent/requests"]?.[0] as
+          | { instructions?: { id: string }[] }
+          | undefined
+      )?.instructions;
+      // The pages as the server keeps them (apps/server/src/pages.ts), with its trash for Undo.
+      const pageList = (pages ?? []).map((x, i) => ({
+        icon: "",
+        parent: null,
+        position: i + 1,
+        ...x,
+      })) as Record<string, unknown>[];
+      const trash: Record<string, unknown>[] = [];
+      let made = 0;
+      const pageAnswer = (method: string, p: string, body?: unknown): [number, string] => {
+        if (pages === null) return [503, '{"error":"agent-off"}'];
+        const info = ({ spec: _s, ...rest }: Record<string, unknown>) => rest;
+        const m = /^api\/pages\/([^/]+)(\/restore)?$/.exec(p);
+        const b = (body ?? {}) as Record<string, unknown>;
+        if (!m) {
+          if (method === "GET") return [200, JSON.stringify({ pages: pageList.map(info) })];
+          const page = {
+            id: `p${++made}`,
+            title: b.title,
+            icon: "",
+            parent: b.parent ?? null,
+            position: pageList.length + 1,
+            spec: b.spec ?? { version: 1, blocks: [] },
+          };
+          pageList.push(page);
+          return [200, JSON.stringify({ page })];
+        }
+        const id = m[1]!;
+        if (m[2]) {
+          const i = trash.findIndex((x) => x.id === id);
+          if (i < 0) return [404, '{"error":"not-found"}'];
+          const [back] = trash.splice(i, 1);
+          pageList.push(back!);
+          return [200, JSON.stringify({ page: back })];
+        }
+        const i = pageList.findIndex((x) => x.id === id);
+        if (i < 0) return [404, '{"error":"not-found"}'];
+        if (method === "GET") return [200, JSON.stringify({ page: pageList[i] })];
+        if (method === "DELETE") {
+          const [gone] = pageList.splice(i, 1);
+          trash.push(gone!);
+          for (const x of pageList) if (x.parent === id) x.parent = gone!.parent ?? null;
+          return [200, "{}"];
+        }
+        pageList[i] = { ...pageList[i], ...b };
+        return [200, JSON.stringify({ page: pageList[i] })];
+      };
+      // The user's collections as databases (apps/server/src/data.ts), kept in memory.
+      const libros = {
+        id: "t_libro",
+        key: "libros",
+        name: "Libros",
+        icon: "📚",
+        titleField: "f_titulo",
+        count: 3,
+        level: "visible",
+        fields: [
+          { id: "f_titulo", key: "titulo", name: "Título", type: "text" },
+          {
+            id: "f_estado",
+            key: "estado",
+            name: "Estado",
+            type: "select",
+            options: [
+              { id: "o_pendiente", name: "Pendiente" },
+              { id: "o_leyendo", name: "Leyendo" },
+              { id: "o_leido", name: "Leído" },
+            ],
+          },
+          { id: "f_paginas", key: "paginas", name: "Páginas", type: "number" },
+          { id: "f_fin", key: "fin", name: "Terminado", type: "date" },
+          { id: "f_fav", key: "fav", name: "Favorito", type: "checkbox" },
+          // A relation to the same collection (books that go together), edited with the picker.
+          {
+            id: "f_relacionado",
+            key: "relacionado",
+            name: "Relacionado",
+            type: "relation",
+            relation: { target: "t_libro", many: true },
+          },
+        ],
+        rowUi: { open: true, hidden: [] as string[] },
+      };
+      // A collection from the vault's private/ (Colecciones lists it, locked).
+      const documentos = {
+        id: "t_private_documentos",
+        name: "Documentos",
+        icon: "",
+        titleField: "f_title",
+        count: 2,
+        level: "private",
+        zone: "private",
+        fields: [{ id: "f_title", key: "title", name: "Título", type: "text" }],
+        rowUi: { open: false, hidden: [] as string[] },
+      };
+      // Two agenda collections with their roles (task 47): tasks keep a box, events a day and hours; their keys
+      // differ, so a correction between them has to move the day and the hours by their roles.
+      const tareas = {
+        id: "t_tareas",
+        key: "tareas",
+        name: "Tareas",
+        icon: "",
+        titleField: "f_tt",
+        count: 0,
+        level: "visible",
+        fields: [
+          { id: "f_tt", key: "titulo", name: "Título", type: "text" },
+          { id: "f_tdia", key: "dia", name: "Día", type: "date" },
+          { id: "f_tini", key: "inicio", name: "Inicio", type: "time" },
+          { id: "f_tfin", key: "fin", name: "Fin", type: "time" },
+          { id: "f_thecha", key: "hecha", name: "Hecha", type: "checkbox" },
+        ],
+        roles: { date: "f_tdia", time: "f_tini", endTime: "f_tfin", done: "f_thecha" } as Record<
+          string,
+          string
+        >,
+        // Boni Calendar shows it (D-64: while it has a day).
+        calendar: true,
+        rowUi: { open: false, hidden: [] as string[] },
+      };
+      const eventos = {
+        id: "t_eventos",
+        key: "eventos",
+        name: "Eventos",
+        icon: "",
+        titleField: "f_et",
+        count: 0,
+        level: "visible",
+        fields: [
+          { id: "f_et", key: "titulo", name: "Título", type: "text" },
+          { id: "f_efecha", key: "fecha", name: "Fecha", type: "date" },
+          { id: "f_ehora", key: "hora", name: "Hora de inicio", type: "time" },
+          { id: "f_ehfin", key: "hora_fin", name: "Hora de fin", type: "time" },
+        ],
+        roles: { date: "f_efecha", time: "f_ehora", endTime: "f_ehfin" } as Record<string, string>,
+        calendar: true,
+        rowUi: { open: false, hidden: [] as string[] },
+      };
+      // In a mother «Agenda» (F6): her daughters carry her id as their parent.
+      const mother = {
+        id: "t_agenda",
+        key: "agenda",
+        name: "Agenda",
+        icon: "",
+        titleField: "f_at",
+        count: 0,
+        level: "visible",
+        fields: [{ id: "f_at", key: "titulo", name: "Título", type: "text" }],
+        rowUi: { open: false, hidden: [] as string[] },
+      };
+      const viaje = {
+        id: "t_gastos_viaje",
+        key: "gastos_viaje",
+        name: "Gastos de viaje",
+        icon: "",
+        titleField: "f_gc",
+        count: 0,
+        level: "visible",
+        fields: [
+          { id: "f_gc", key: "concepto", name: "Concepto", type: "text" },
+          { id: "f_gd", key: "dia", name: "Día", type: "date" },
+          { id: "f_gi", key: "importe", name: "Importe", type: "money" },
+          { id: "f_gk", key: "categoria", name: "Categoría", type: "select" },
+        ],
+        roles: { date: "f_gd", amount: "f_gi", category: "f_gk" } as Record<string, string>,
+        rowUi: { open: false, hidden: [] as string[] },
+      };
+      const agenda =
+        opts.agenda === "mother"
+          ? [mother, { ...tareas, parent: "t_agenda" }, { ...eventos, parent: "t_agenda" }]
+          : opts.agenda
+            ? [tareas, eventos]
+            : [];
+      // The mail's collection (apps/server/src/mail.ts), read only and opened as a mail (D-22), with one mail.
+      const correos = {
+        // As the server makes it: a generated id, and the key the planner names it by.
+        id: "t_01m6correo",
+        key: "correo",
+        name: "Correos",
+        icon: "",
+        titleField: "f_asunto",
+        count: 1,
+        level: "visible",
+        fields: [
+          { id: "f_asunto", key: "asunto", name: "Asunto", type: "text" },
+          { id: "f_de", key: "de", name: "De", type: "email" },
+          { id: "f_de_nombre", key: "de_nombre", name: "Nombre", type: "text" },
+          { id: "f_para", key: "para", name: "Para", type: "text" },
+          { id: "f_cc", key: "cc", name: "Cc", type: "text" },
+          { id: "f_fecha", key: "fecha", name: "Fecha", type: "datetime" },
+          { id: "f_adjuntos", key: "adjuntos", name: "Adjuntos", type: "text" },
+          { id: "f_id_mensaje", key: "id_mensaje", name: "Id del mensaje", type: "text" },
+          {
+            id: "f_archivos",
+            key: "archivos",
+            name: "Archivos",
+            type: "relation",
+            relation: { target: "t_archivo", many: true },
+          },
+        ],
+        rowUi: { open: true, hidden: [] as string[] },
+        readOnly: true,
+        view: "mail",
+      };
+      // The account's files, where a mail's attachments are kept (apps/server/src/mail.ts).
+      const archivos = {
+        id: "t_archivo",
+        name: "Archivos",
+        icon: "",
+        titleField: "f_title",
+        count: 2,
+        level: "visible",
+        fields: [
+          { id: "f_title", key: "title", name: "Título", type: "text" },
+          { id: "f_boni_file", key: "boni_file", name: "Archivo", type: "file" },
+          { id: "f_folder", key: "folder", name: "Carpeta", type: "text" },
+        ],
+        rowUi: { open: true, hidden: [] as string[] },
+      };
+      const fileRows = [
+        {
+          id: "a1",
+          values: { f_title: "actas.pdf", f_boni_file: "sha-actas", f_folder: "correo/2026-10" },
+          updated: 7,
+        },
+        {
+          id: "a2",
+          values: {
+            f_title: "orden-del-dia.docx",
+            f_boni_file: "sha-orden",
+            f_folder: "correo/2026-10",
+          },
+          updated: 7,
+        },
+        // An image the mail showed in place (task 48): kept as a file, painted after the text.
+        {
+          id: "a3",
+          values: { f_title: "foto.png", f_boni_file: "sha-foto", f_folder: "correo/2026-10" },
+          updated: 7,
+        },
+        // Images of a note's text (task 2h).
+        ...Array.from({ length: opts.images?.count ?? 0 }, (_, i) => ({
+          id: `i${i + 1}`,
+          values: {
+            f_title: `foto-${String(i + 1).padStart(2, "0")}.png`,
+            f_boni_file: `sha-img-${i + 1}`,
+            f_folder: "notas",
+          },
+          updated: 7,
+        })),
+      ];
+      const mailRow = {
+        id: "m1",
+        values: {
+          f_asunto: "Actas pendientes",
+          f_de: "coordinacion@example.edu",
+          f_de_nombre: "Coordinación de ejemplo",
+          f_para: "ejemplo@example.edu",
+          f_fecha: "2026-10-27T09:15:00Z",
+          f_adjuntos: "actas.pdf, orden-del-dia.docx, foto.png",
+          f_id_mensaje: "m1@example.com",
+          f_archivos: ["a1", "a2", "a3"],
+        },
+        updated: 7,
+        // As Gmail's text part writes it: a placeholder where the image was, and the earlier message quoted.
+        body: "Hola, antes del jueves revisad las actas, por favor.\n\n[image: foto.png]\n\nGracias.\n\n<b>no es html</b>\n\nEl lun, 26 oct 2026, 18:02, Lucía Ejemplo <lucia.ejemplo@example.com> escribió:\n> Os paso las actas del tribunal.\n> Un saludo",
+      };
+      const today = new Date().toISOString().slice(0, 10);
+      let rows: { id: string; values: Record<string, unknown>; updated: number; body?: string }[] =
+        [
+          {
+            id: "r1",
+            values: {
+              f_titulo: "Rayuela",
+              f_estado: "o_leyendo",
+              f_paginas: 600,
+              f_relacionado: ["r2"],
+            },
+            updated: 3,
+            // The lines its History (ROW_HISTORY) says who wrote.
+            body:
+              opts.rayuelaBody ??
+              "Boni es el núcleo: un servidor, una cuenta.\n\nPropuesta del correo: revisar el presupuesto.\n\n- 24 oct: «Modelos» desplegado.\n",
+          },
+          {
+            id: "r2",
+            values: { f_titulo: "Ficciones", f_estado: "o_leido", f_fin: today },
+            updated: 2,
+          },
+          { id: "r3", values: { f_titulo: "Pedro Páramo", f_estado: "o_pendiente" }, updated: 1 },
+        ];
+      const gone: typeof rows = [];
+      /** The books' titles by id, for what points to them. */
+      const titlesOf = () =>
+        Object.fromEntries(rows.map((r) => [r.id, String(r.values.f_titulo ?? "")]));
+      let rowSeq = 0;
+      // The tree (apps/server/src/data.ts `treeOf`): each collection's mother and whether its notes show in the
+      // sidebar (a folder of notes by default), and the records with a note. Collections made here are empty.
+      const madeCols: {
+        id: string;
+        name: string;
+        icon: string;
+        titleField: string;
+        count: number;
+        level: string;
+        fields: { id: string; name: string; type: string }[];
+        rowUi: { open: boolean; hidden: string[] };
+      }[] = [];
+      const parents: Record<string, string> = {};
+      const eye: Record<string, boolean> = { t_libro: false, t_private_documentos: true };
+      const treeNotes = [
+        {
+          id: "r1",
+          type: "t_libro",
+          title: "Rayuela",
+          ai: ["mcp:claude-ejemplo", "model:planner:anthropic/claude-opus-5-5"],
+          aiAt: Date.UTC(2026, 9, 24, 10),
+        },
+        {
+          id: "d1",
+          type: "t_private_documentos",
+          title: "Contrato de ejemplo",
+          ai: [],
+          aiAt: null,
+        },
+        { id: "d2", type: "t_private_documentos", title: "Póliza de ejemplo", ai: [], aiAt: null },
+      ];
+      const madeRows: {
+        id: string;
+        type: string;
+        values: Record<string, unknown>;
+        body: string;
+      }[] = [];
+      const userCols = () => [
+        libros,
+        documentos,
+        ...agenda,
+        ...(opts.travel ? [viaje] : []),
+        ...madeCols,
+      ];
+      const own = (id: string) =>
+        (id === "t_libro" ? rows.length : id === documentos.id ? 2 : 0) +
+        madeRows.filter((r) => r.type === id).length;
+      const deep = (id: string): number =>
+        own(id) +
+        userCols()
+          .filter((c) => parents[c.id] === id)
+          .reduce((n, c) => n + deep(c.id), 0);
+      const treeAnswer = (type: string | null): [number, string] => {
+        const notes = treeNotes.concat(
+          madeRows
+            .filter((r) => r.body)
+            .map((r) => ({
+              id: r.id,
+              type: r.type,
+              title: String(r.values.f_titulo ?? ""),
+              ai: [],
+              aiAt: null,
+            })),
+        );
+        if (type) return [200, JSON.stringify({ notes: notes.filter((n) => n.type === type) })];
+        return [
+          200,
+          JSON.stringify({
+            collections: userCols().map((c) => ({
+              id: c.id,
+              ...(parents[c.id] ? { parent: parents[c.id] } : {}),
+              name: c.name,
+              icon: c.icon,
+              count: deep(c.id),
+              level: c.level,
+              notes: eye[c.id] ?? true,
+            })),
+            notes: notes.filter((n) => eye[n.type] ?? true),
+          }),
+        ];
+      };
+      const goneCols: { id: string; name: string; type: string }[] = [];
+      // «Mis datos» (apps/server/src/myData.ts): a row per page and collection kept here, then Boni's; a change to a
+      // row is done to what it is, with the server's rules (a name used once, a private one not lowered from here,
+      // only an empty collection deleted).
+      const MY = "t_sys_datos";
+      const R = "sys_data_";
+      const LEVELS = ["visible", "opaque", "restricted", "private"];
+      const LEVEL_NAMES = ["Visible", "Opaca", "Restringida", "Privada"];
+      const levelId = (l: string) => `o_nivel_${l}`;
+      // Boni's own rows change nowhere here.
+      const BONI_FIXED = ["f_titulo", "f_madre", "f_nivel", "f_barra"];
+      const whoId = (id: string) => `o_w_${id.replace(/[^a-z0-9]/gi, "_")}`;
+      const usageOf = () =>
+        ((opts.usage as { types?: object } | undefined)?.types ?? {}) as Record<
+          string,
+          { reads: { id: string; name: string }[]; writes: { id: string; name: string }[] }
+        >;
+      const goneMine: (typeof madeCols)[number][] = [];
+      const parentOf = (c: { id: string; parent?: string }) => parents[c.id] ?? c.parent;
+      const myRows = () => {
+        const out: {
+          id: string;
+          values: Record<string, unknown>;
+          updated: number;
+          fixed?: string[];
+        }[] = [];
+        const own = pageList.filter((x) => !x.template);
+        const walkPages = (parent: unknown, depth: number) => {
+          for (const x of own.filter((y) =>
+            parent === null
+              ? !y.parent || !own.some((z) => z.id === y.parent)
+              : y.parent === parent,
+          )) {
+            out.push({
+              id: `${R}${x.id}`,
+              values: {
+                f_titulo: x.title,
+                f_tipo: "o_tipo_pagina",
+                ...(x.parent && own.some((z) => z.id === x.parent)
+                  ? { f_madre: `${R}${x.parent}` }
+                  : {}),
+              },
+              updated: 0,
+              // A page has no level and no eye (as the server's `dataRowFixed` says).
+              fixed: ["f_nivel", "f_barra"],
+            });
+            if (depth < 6) walkPages(x.id, depth + 1);
+          }
+        };
+        walkPages(null, 0);
+        const cols = userCols() as { id: string; name: string; level: string; parent?: string }[];
+        const isRoot = (c: (typeof cols)[number]) => {
+          const m = parentOf(c);
+          return !m || !cols.some((y) => y.id === m);
+        };
+        const walk = (parent: string | null) => {
+          for (const c of cols
+            .filter((x) => (parent === null ? isRoot(x) : parentOf(x) === parent))
+            .sort((a, z) => a.name.localeCompare(z.name, "es"))) {
+            const u = usageOf()[c.id];
+            out.push({
+              id: `${R}${c.id}`,
+              values: {
+                f_titulo: c.name,
+                f_tipo: "o_tipo_coleccion",
+                ...(isRoot(c) ? {} : { f_madre: `${R}${parentOf(c)}` }),
+                f_nivel: levelId(c.level),
+                f_notas: deep(c.id),
+                f_barra: eye[c.id] ?? true,
+                ...(u?.reads.length ? { f_lee: u.reads.map((w) => whoId(w.id)) } : {}),
+                ...(u?.writes.length ? { f_escribe: u.writes.map((w) => whoId(w.id)) } : {}),
+              },
+              updated: 0,
+            });
+            walk(c.id);
+          }
+        };
+        walk(null);
+        for (const x of pageList.filter((y) => y.template))
+          out.push({
+            id: `${R}${x.id}`,
+            values: { f_titulo: x.title, f_tipo: "o_tipo_boni" },
+            updated: 0,
+            fixed: BONI_FIXED,
+          });
+        for (const x of boni as { id: string; name: string; count?: number }[])
+          out.push({
+            id: `${R}${x.id}`,
+            values: {
+              f_titulo: x.name,
+              f_tipo: "o_tipo_boni",
+              f_nivel: levelId("private"),
+              f_notas: x.count ?? 0,
+            },
+            updated: 0,
+            fixed: BONI_FIXED,
+          });
+        return out;
+      };
+      // Its views and what this device's head keeps (task 69), kept as the server keeps any collection's.
+      let myUi: { open: boolean; hidden: string[]; views?: unknown[] } = {
+        open: false,
+        hidden: [],
+      };
+      const myType = () => {
+        const who = new Map<string, string>();
+        for (const u of Object.values(usageOf()))
+          for (const w of [...u.reads, ...u.writes]) who.set(whoId(w.id), w.name);
+        const whoOptions = [...who].map(([id, name]) => ({ id, name }));
+        return {
+          id: MY,
+          key: "datos",
+          name: "Mis datos",
+          icon: "🗂️",
+          titleField: "f_titulo",
+          count: myRows().length,
+          level: "private",
+          rules: [],
+          rowUi: myUi,
+          system: true,
+          editable: ["f_titulo", "f_madre", "f_nivel", "f_barra"],
+          fields: [
+            { id: "f_titulo", key: "titulo", name: "Nombre", type: "text" },
+            {
+              id: "f_tipo",
+              key: "tipo",
+              name: "Tipo",
+              type: "select",
+              options: [
+                { id: "o_tipo_pagina", name: "Página" },
+                { id: "o_tipo_coleccion", name: "Colección" },
+                { id: "o_tipo_boni", name: "De Boni" },
+              ],
+            },
+            {
+              id: "f_madre",
+              key: "madre",
+              name: "Padre",
+              type: "relation",
+              relation: { target: MY, many: false },
+            },
+            {
+              id: "f_nivel",
+              key: "nivel",
+              name: "Nivel",
+              type: "select",
+              options: LEVELS.map((l, i) => ({ id: levelId(l), name: LEVEL_NAMES[i] })),
+            },
+            { id: "f_notas", key: "notas", name: "Elementos", type: "number" },
+            { id: "f_barra", key: "barra", name: "En la barra", type: "checkbox" },
+            {
+              id: "f_lee",
+              key: "lee",
+              name: "Leída por",
+              type: "multiselect",
+              options: whoOptions,
+            },
+            {
+              id: "f_escribe",
+              key: "escribe",
+              name: "Escrita por",
+              type: "multiselect",
+              options: whoOptions,
+            },
+            { id: "f_origen", key: "origen", name: "Origen", type: "select", options: [] },
+          ],
+        };
+      };
+      const myAnswer = (method: string, p: string, body?: unknown): [number, string] | null => {
+        const values = ((body ?? {}) as { values?: Record<string, unknown> }).values ?? {};
+        const rowOf = (id: string) =>
+          JSON.stringify({ row: myRows().find((r) => r.id === id) ?? null });
+        if (p === `api/data/types/${MY}/rows` && method === "GET") {
+          const list = myRows();
+          return [
+            200,
+            JSON.stringify({
+              rows: list,
+              titles: Object.fromEntries(list.map((r) => [r.id, String(r.values.f_titulo)])),
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        }
+        if (p === `api/data/types/${MY}/rows` && method === "POST") {
+          const taken = (n: string) =>
+            userCols().some((c) => c.name.toLowerCase() === n.toLowerCase());
+          let name = "Nueva colección";
+          for (let n = 2; taken(name); n++) name = `Nueva colección ${n}`;
+          const id = `t_hecha_${madeCols.length + goneMine.length + 1}`;
+          madeCols.push({
+            id,
+            name,
+            icon: "",
+            titleField: "f_titulo",
+            count: 0,
+            level: "visible",
+            fields: [{ id: "f_titulo", name: "Título", type: "text" }],
+            rowUi: { open: false, hidden: [] },
+          });
+          return [200, rowOf(`${R}${id}`)];
+        }
+        const m = /^api\/data\/rows\/(sys_data_[^/]+?)(\/restore)?$/.exec(p);
+        if (!m) return null;
+        const id = m[1]!;
+        const target = id.slice(R.length);
+        const col = userCols().find((c) => c.id === target) as
+          | { id: string; name: string; level: string }
+          | undefined;
+        const page = pageList.find((x) => x.id === target);
+        if (m[2] && method === "POST") {
+          const i = goneMine.findIndex((c) => c.id === target);
+          if (i >= 0) madeCols.push(...goneMine.splice(i, 1));
+          const j = trash.findIndex((x) => x.id === target);
+          if (j >= 0) pageList.push(...trash.splice(j, 1));
+          return [200, "{}"];
+        }
+        if (!col && !page) return [400, '{"error":"read-only"}'];
+        if (method === "DELETE") {
+          if (page) {
+            pageList.splice(pageList.indexOf(page), 1);
+            trash.push(page);
+            return [200, "{}"];
+          }
+          const i = madeCols.findIndex((c) => c.id === target);
+          if (i < 0 || deep(target) > 0 || treeNotes.some((n) => n.type === target))
+            return [409, '{"error":"not-empty"}'];
+          goneMine.push(...madeCols.splice(i, 1));
+          return [200, "{}"];
+        }
+        for (const [f, v] of Object.entries(values)) {
+          if (f === "f_titulo") {
+            const name = String(v ?? "").trim();
+            if (!name) return [400, '{"error":"bad-body"}'];
+            if (page) page.title = name;
+            else if (col) {
+              if (
+                userCols().some(
+                  (c) => c.id !== col.id && c.name.toLowerCase() === name.toLowerCase(),
+                )
+              )
+                return [409, '{"error":"taken"}'];
+              col.name = name;
+            }
+          } else if (f === "f_madre") {
+            const to = typeof v === "string" ? v.slice(R.length) : null;
+            if (page) page.parent = to;
+            else if (col) {
+              if (to && !userCols().some((c) => c.id === to)) return [400, '{"error":"bad-body"}'];
+              if (to) parents[col.id] = to;
+              else delete parents[col.id];
+            }
+          } else if (f === "f_nivel" && col) {
+            const level = String(v).replace("o_nivel_", "");
+            if (col.level === "private" && level !== "private") return [409, '{"error":"locked"}'];
+            col.level = level;
+          } else if (f === "f_barra" && col) eye[col.id] = Boolean(v);
+          else return [400, '{"error":"read-only"}'];
+        }
+        return [200, rowOf(id)];
+      };
+      // «Flujos» (apps/server/src/flowsCollection.ts): a row per flow the agent's list has (its `GET api/agent/flows`),
+      // a change to a row done to its flow with the server's rules (Boni's keep their name and are never deleted).
+      const FL = "t_sys_flujos";
+      const FR = "sys_flow_";
+      // The automations of the new format (AU-61): their rows first, the newest first; never a draft parsed.
+      const AR = "sys_auto_";
+      type AutoHere = {
+        id: string;
+        rev: number;
+        doc: { name: string; steps: { id: string; type: string }[] } & Record<string, unknown>;
+        places: { step: string; x: number; y: number }[];
+        updated: number;
+        deleted: boolean;
+        /** E: what a test answers, the tests kept, the fields of the last, and each tested step as it was. */
+        spec?: NonNullable<Options["automations"]>[number]["test"];
+        tests: Record<string, Record<string, unknown>>;
+        tested: Record<string, Record<string, unknown>>;
+        prints: Record<string, string>;
+        /** F14d: the versions, each the document it published, and the switch. */
+        versions: {
+          n: number;
+          at: number;
+          doc: AutoHere["doc"];
+          by?: string;
+          names?: Record<string, Record<string, string>>;
+          flow?: number;
+        }[];
+        enabled: boolean;
+        publish?: Record<string, unknown>;
+        run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
+        /** F14d P2: its runs (each view asked counted, for `advancing`) and the draft's pins (AU-93). */
+        runs: (FakeRun & { seenAt?: number })[];
+        pins: Record<string, { at: number; out: Record<string, number>; stale: boolean }>;
+        /** F16 P1: one of Boni's, and the conversion it came from (its state changes with «⋯»). */
+        boni?: boolean;
+        conversion?: NonNullable<Options["automations"]>[number]["conversion"];
+      };
+      const autoDoc = (id: string, name: string, trigger?: string | null) => ({
+        format: 1,
+        id,
+        version: 0,
+        name,
+        steps: trigger
+          ? [{ id: "s_inicio", name: "Disparado por el usuario", type: trigger, params: {} }]
+          : [],
+        arrows: [],
+        settings: {},
+      });
+      const autos: AutoHere[] = (opts.automations ?? []).map((a) => ({
+        id: a.id,
+        rev: 1,
+        doc: a.steps
+          ? ({
+              ...autoDoc(a.id, a.name),
+              steps: a.steps,
+              arrows: a.arrows ?? [],
+            } as AutoHere["doc"])
+          : autoDoc(a.id, a.name, a.trigger),
+        places: a.places ?? [],
+        updated: a.updated ?? 0,
+        deleted: a.deleted ?? false,
+        spec: a.test,
+        tests: {},
+        tested: a.test?.tested ?? {},
+        prints: {},
+        versions: [],
+        enabled: false,
+        publish: a.publish,
+        run: a.run,
+        runs: (a.runs ?? []).map((r) => ({ ...r })),
+        pins: {},
+        boni: a.boni,
+        conversion: a.conversion ? { ...a.conversion } : undefined,
+      }));
+      let conversionClosed = opts.conversionClosed ?? null;
+      for (const [i, a] of autos.entries()) {
+        const p = opts.automations?.[i]?.published;
+        if (!p) continue;
+        for (let n = 1; n <= p.versions; n++)
+          a.versions.push({
+            n,
+            at: 1_700_000_000_000 + n * 86_400_000,
+            doc: { ...a.doc, ...p.docs?.[n], version: n },
+            by: p.by?.[n],
+            names: n === p.versions ? p.names : undefined,
+            flow: opts.automations?.[i]?.conversion?.flows?.[n],
+          });
+        a.enabled = p.enabled ?? true;
+      }
+      // A year of hourly runs (A-15): made up before the oldest given, each one row created.
+      for (const [i, a] of autos.entries()) {
+        const n = opts.automations?.[i]?.manyRuns ?? 0;
+        const oldest = Math.min(Date.now(), ...a.runs.map((r) => r.at));
+        for (let k = 1; k <= n; k++)
+          a.runs.push({
+            id: `r_01jhora${String(k).padStart(6, "0")}`,
+            at: oldest - k * 3_600_000,
+            state: "done",
+            version: a.versions.at(-1)?.n ?? 1,
+            startedBy: "schedule",
+            ms: 900,
+            line: {
+              writes: [{ collection: "c_tareas", name: "Tareas", action: "create", n: 1 }],
+              asked: [],
+              outside: false,
+            },
+          });
+      }
+      /** The draft against a version: what a print sees (no `version`), as the server's `isSame` does. */
+      const sameDoc = (x: AutoHere["doc"], y: AutoHere["doc"]) =>
+        JSON.stringify({ ...x, version: 0, id: "" }) ===
+        JSON.stringify({ ...y, version: 0, id: "" });
+      const runningOf = (a: AutoHere) => a.versions.at(-1) ?? null;
+      /** What makes a step's test stale (AU-91): anything but its name and its place. */
+      const printOf = (step: Record<string, unknown>) =>
+        JSON.stringify({ ...step, name: undefined });
+      const testRows = (spec: AutoTestSpec | undefined, key: string) => {
+        const r = spec?.rows?.[key];
+        return r === undefined ? null : r;
+      };
+      const countOf = (r: ReturnType<typeof testRows>) =>
+        r === null ? 0 : Array.isArray(r) ? r.length : r.count;
+      const sideCounts = (spec: AutoTestSpec | undefined, side: "in" | "out") => {
+        const out: Record<string, number> = {};
+        for (const k of Object.keys(spec?.rows ?? {}))
+          if (k.startsWith(`${side}:`)) out[k.slice(side.length + 1)] = countOf(testRows(spec, k));
+        return out;
+      };
+      const stepTest = (spec: AutoTestSpec, at: number) => ({
+        state: spec.state ?? "done",
+        at,
+        ms: spec.ms ?? 120,
+        in: spec.in ?? sideCounts(spec, "in"),
+        out: spec.out ?? sideCounts(spec, "out"),
+        retries: 0,
+        failed: 0,
+        wouldWrite: spec.wouldWrite ?? 0,
+        ...(spec.error ? { error: spec.error } : {}),
+        ...(spec.console ? { console: spec.console } : {}),
+        ...(spec.reads ? { reads: spec.reads } : {}),
+        ...(spec.would ? { would: spec.would } : {}),
+        ...(spec.agent ? { agent: spec.agent } : {}),
+        ...(spec.ai ? { ai: spec.ai } : {}),
+        ...(spec.ask ? { ask: spec.ask } : {}),
+        ...(spec.notices ? { notices: spec.notices } : {}),
+        stale: false,
+      });
+      const stepsBefore = (a: AutoHere, step: string) => {
+        const arrows = (a.doc.arrows ?? []) as { from: { step: string }; to: { step: string } }[];
+        const seen = new Set<string>();
+        const walk = (id: string) => {
+          for (const x of arrows)
+            if (x.to.step === id && !seen.has(x.from.step)) {
+              seen.add(x.from.step);
+              walk(x.from.step);
+            }
+        };
+        walk(step);
+        return seen;
+      };
+      const stepsAfter = (a: AutoHere, step: string) => {
+        const arrows = (a.doc.arrows ?? []) as { from: { step: string }; to: { step: string } }[];
+        const seen = new Set<string>();
+        const walk = (id: string) => {
+          for (const x of arrows)
+            if (x.from.step === id && !seen.has(x.to.step)) {
+              seen.add(x.to.step);
+              walk(x.to.step);
+            }
+        };
+        walk(step);
+        return seen;
+      };
+      for (const a of autos)
+        if (a.spec?.kept !== undefined)
+          for (const s of a.doc.steps) {
+            const spec = a.spec.steps[s.id];
+            if (!spec || (a.spec.keptOnly && !a.spec.keptOnly.includes(s.id))) continue;
+            a.tests[s.id] = stepTest(spec, a.spec.kept);
+            a.prints[s.id] = printOf(s);
+          }
+      const autoTrigger = (a: AutoHere) => {
+        const first = a.doc.steps[0]?.type;
+        return first === "manual" ? "Disparado por el usuario" : (first ?? "—");
+      };
+      const liveAutos = () => autos.filter((a) => !a.deleted).sort((a, z) => z.updated - a.updated);
+      const autoView = (a: AutoHere) =>
+        JSON.stringify({
+          id: a.id,
+          rev: a.rev,
+          automation: a.doc,
+          places: a.places,
+          tests: a.tests,
+          tested: a.tested,
+          pins: a.pins ?? {},
+          device: "d_portatil",
+          updated: a.updated,
+          conversion: a.conversion
+            ? {
+                state: a.conversion.state,
+                at: a.conversion.at,
+                changes: a.conversion.changes ?? [],
+                skipped: a.conversion.skipped ?? 0,
+              }
+            : null,
+          boni: a.boni === true,
+        });
+      /** The steps in the order a run reaches them: from the first trigger along the arrows, then the rest. */
+      const orderOf = (a: AutoHere) => {
+        const arrows = (a.doc.arrows ?? []) as { from: { step: string }; to: { step: string } }[];
+        const out: string[] = [];
+        const first = a.doc.steps[0]?.id;
+        const queue = first ? [first] : [];
+        while (queue.length) {
+          const s = queue.shift() as string;
+          if (out.includes(s)) continue;
+          out.push(s);
+          for (const x of arrows) if (x.from.step === s) queue.push(x.to.step);
+        }
+        return out;
+      };
+      const isEnded = (state: string) => !["queued", "running"].includes(state);
+      /**
+       * A fake run as it is now: an advancing one runs a step a second from the first time its view is asked (the
+       * browser asks again every 2.5 s while it is under way), then ends as `state`.
+       */
+      const runState = (a: AutoHere, r: AutoHere["runs"][number]) => {
+        const final = r.state ?? "done";
+        const given = r.steps === null ? null : (r.steps ?? null);
+        const made = (id: string) =>
+          given?.[id] ?? {
+            state: "done",
+            in: { main: 1 },
+            out: { main: 1 },
+            ms: 100,
+            retries: 0,
+            failed: 0,
+            asked: 0,
+          };
+        const order = orderOf(a);
+        if (!r.advancing) {
+          const steps: Record<string, Record<string, unknown>> = {};
+          if (given) for (const id of Object.keys(given)) steps[id] = made(id);
+          return { state: final, step: r.step ?? null, steps, done: isEnded(final) };
+        }
+        const k = r.seenAt === undefined ? -1 : Math.floor((Date.now() - r.seenAt) / 1_000);
+        if (k >= order.length) {
+          const steps: Record<string, Record<string, unknown>> = {};
+          for (const id of order) steps[id] = made(id);
+          return { state: final, step: r.step ?? null, steps, done: isEnded(final) };
+        }
+        const steps: Record<string, Record<string, unknown>> = {};
+        for (const id of order.slice(0, Math.max(0, k))) steps[id] = made(id);
+        const at = order[Math.max(0, k)] as string;
+        if (k >= 0) steps[at] = { ...made(at), state: "running", out: {} };
+        return { state: k < 0 ? "queued" : "running", step: k < 0 ? null : at, steps, done: false };
+      };
+      const runWrote = (r: AutoHere["runs"][number]) => r.wrote ?? !!r.line?.writes.length;
+      const runSummary = (a: AutoHere, r: AutoHere["runs"][number]) => {
+        const now = runState(a, r);
+        const ms = r.ms ?? 900;
+        return {
+          id: r.id,
+          automation: a.id,
+          version: r.test ? null : (r.version ?? a.versions.at(-1)?.n ?? null),
+          test: !!r.test,
+          state: now.state,
+          startedBy: r.startedBy ?? (r.test ? "test" : "user"),
+          device: "d_portatil",
+          at: r.at,
+          started: now.state === "queued" || now.state === "missed" ? null : r.at + 40,
+          ended: now.done ? r.at + 40 + ms : null,
+          ms: now.done ? ms : null,
+          step: now.step,
+          error: now.done ? (r.error ?? null) : null,
+          line: now.done && !r.test ? (r.line ?? { writes: [], asked: [], outside: false }) : null,
+          undone: r.undone ?? null,
+          retryOf: r.retryOf ?? null,
+          until: r.until ?? null,
+          slot: null,
+          notice: now.done ? (r.notice ?? null) : null,
+        };
+      };
+      const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
+        const now = runState(a, r);
+        const doc = r.test
+          ? a.doc
+          : (a.versions.find((v) => v.n === (r.version ?? a.versions.at(-1)?.n))?.doc ?? a.doc);
+        return {
+          run: runSummary(a, r),
+          automation: doc,
+          trigger: r.trigger ?? a.doc.steps[0]?.id ?? "",
+          fields: r.fields ?? {},
+          steps: now.steps,
+          undoable: !r.test && now.done && runWrote(r) && !r.undone,
+          wrote: runWrote(r),
+          published: a.versions.at(-1)?.n ?? null,
+          proposal: r.proposal ?? null,
+          asks: r.asks ?? [],
+        };
+      };
+      /**
+       * A run's proposal decided in the inbox (AU-193): accepted, what it asked is what it wrote, undone with it;
+       * rejected, it says so. When the inbox's answer was an error: «stale» (a row changed since) leaves it no longer
+       * valid, any other (a shared device's refusal) leaves it waiting.
+       */
+      const runProposalDecided = (
+        proposal: string,
+        how: "accept" | "reject",
+        failed: string | null,
+      ) => {
+        for (const a of autos)
+          for (const r of a.runs) {
+            if (r.proposal?.id !== proposal) continue;
+            if (failed) {
+              if (failed === "stale") r.proposal = { id: proposal, status: "stale" };
+              continue;
+            }
+            r.proposal = { id: proposal, status: how === "accept" ? "accepted" : "rejected" };
+            // Accepted, what it saved is undone with the run; its line keeps what it said when it ended, as the
+            // server's does (runs.ts `lineOf` is written once).
+            if (how === "accept") r.wrote = true;
+          }
+      };
+      /** A run «Ejecutar» or «Reintentar» starts: refused while another is under way (one at a time, S2). */
+      const startRun = (a: AutoHere, r: FakeRun) => {
+        const live = a.runs.find((x) => !runState(a, x).done);
+        if (live) return { refused: "running", run: live.id };
+        const made: AutoHere["runs"][number] = { ...r, advancing: true, seenAt: undefined };
+        a.runs.push(made);
+        return made;
+      };
+      const automationAnswer = (
+        method: string,
+        id: string | undefined,
+        rest: string | undefined,
+        body: unknown,
+        query = "",
+      ): [number, string] => {
+        // What the app asked of these routes, every method (`window.__automations`: "METHOD id/rest"); with
+        // `window.__automationsDown` set, the server is down and each is answered 503; with
+        // `window.__automationsRefuse` naming a route's end («/layout»), that route is refused with a 409.
+        record("__automations", `${method} ${[id, rest].filter(Boolean).join("")}`.trim());
+        if (w.__automationsDown) return [503, '{"error":"unavailable"}'];
+        if (rest && w.__automationsRefuse === rest) return [409, '{"error":"conflict"}'];
+        const b = (body ?? {}) as {
+          automation?: AutoHere["doc"];
+          name?: string;
+          places?: AutoHere["places"];
+        };
+        const bad: [number, string] = [400, '{"error":"bad-request"}'];
+        const gone: [number, string] = [404, '{"error":"not-found"}'];
+        // F16 P1 (AU-225): the band's list, by name, each with its runs since and how many failed; «Cerrar» for
+        // the account (`window.__autoConversion` has every touch). A shared device is refused (http.ts).
+        if (id === "conversion" && !rest) {
+          if (method === "GET") {
+            const items = autos
+              .filter((x) => x.conversion && !x.deleted)
+              .map((x) => {
+                const c = x.conversion as NonNullable<AutoHere["conversion"]>;
+                const since = x.runs.filter((r) => r.at >= c.at);
+                return {
+                  id: x.id,
+                  name: x.doc.name,
+                  boni: x.boni === true,
+                  state: c.state,
+                  at: c.at,
+                  changes: c.changes ?? [],
+                  skipped: c.skipped ?? 0,
+                  runs: since.length,
+                  failed: since.filter((r) => r.state === "failed").length,
+                };
+              })
+              .sort((x, y) => x.name.localeCompare(y.name, "es"));
+            return [200, JSON.stringify({ closed: conversionClosed, items })];
+          }
+          if (method !== "POST") return bad;
+          if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+          record("__autoConversion", "close");
+          conversionClosed ??= Date.now();
+          return [200, JSON.stringify({ closed: conversionClosed })];
+        }
+        if (!id) {
+          if (method !== "POST" || !Array.isArray(b.automation?.steps)) return bad;
+          const made = `a_01jejemplo${String(autos.length + 1).padStart(4, "0")}`;
+          const a = {
+            id: made,
+            rev: 1,
+            doc: { ...b.automation, id: made },
+            places: [],
+            updated: Date.now(),
+            deleted: false,
+            versions: [],
+            enabled: false,
+            runs: [],
+            pins: {},
+          };
+          autos.push(a as AutoHere);
+          return [200, autoView(a)];
+        }
+        const a = autos.find((x) => x.id === id);
+        if (!a) return gone;
+        if (rest === "/restore" && method === "POST") {
+          if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+          // Recovered, it comes back off (AU-191), with its draft, versions and runs.
+          a.deleted = false;
+          a.enabled = false;
+          return [200, '{"ok":true}'];
+        }
+        if (a.deleted) return gone;
+        if (!rest && method === "GET") return [200, autoView(a)];
+        // A shared device sees and tests; every other touch is refused (decision 13, http.ts).
+        if (opts.sharedDevice && method !== "GET" && rest !== "/test")
+          return [403, '{"error":"personal-device-only"}'];
+        // «Volver al flujo de antes» and «Convertir otra vez» (decision 21): off with the flow running, or again with
+        // its switch as it was before going back (conversion.ts); no version changes. Every touch:
+        // `window.__autoConversion`.
+        if (rest === "/conversion" && method === "POST") {
+          const req = (body ?? {}) as { do?: unknown };
+          record("__autoConversion", `${id} ${String(req.do)}`);
+          const c = a.conversion as (typeof a.conversion & { wasOn?: boolean }) | undefined;
+          if (!c || c.state === "kept") return gone;
+          if (req.do === "back") {
+            if (c.state === "converted") c.wasOn = a.enabled;
+            c.state = "reverted";
+            a.enabled = false;
+          } else if (req.do === "again") {
+            if (c.state === "reverted") a.enabled = c.wasOn ?? true;
+            c.state = "converted";
+          } else return bad;
+          return [200, JSON.stringify({ state: c.state, enabled: a.enabled })];
+        }
+        // While the flow of before runs, it is neither published nor switched (`publish.ts`).
+        if (
+          a.conversion?.state === "reverted" &&
+          (rest === "/enabled" || (rest === "/publish" && method === "POST"))
+        )
+          return [200, '{"refused":"reverted"}'];
+        // «Publicar» (AU-96): what the screen shows of the draft; publishing it by its `rev`, the first turning it on
+        // (AU-194). Every publish asked: `window.__autoPublish`.
+        const running = runningOf(a);
+        // «Volver a esta» (AU-98): with `?version=`, the screen is about that version's document.
+        const asked = new URLSearchParams(query).get("version");
+        const old = asked === null ? null : a.versions.find((v) => v.n === Number(asked));
+        if (rest === "/publish" && method === "GET") {
+          // What each screen asked about (`window.__autoPublishView`): "" for the draft, "version=N" for an old one.
+          record("__autoPublishView", query);
+          if (asked !== null && !old) return gone;
+          const subject = old?.doc ?? a.doc;
+          return [
+            200,
+            JSON.stringify({
+              rev: a.rev,
+              running: running?.n ?? null,
+              first: running === null,
+              same: !!running && sameDoc(running.doc, subject),
+              diff: null,
+              blocks: [],
+              looks: [],
+              abilities: [],
+              outside: [],
+              ...(running
+                ? {
+                    diff: {
+                      added: [],
+                      removed: [],
+                      changed: [],
+                      arrows: { added: [], removed: [] },
+                      triggers: [],
+                      limits: [],
+                    },
+                  }
+                : {}),
+              ...a.publish,
+              ...(w.__autoBlocks ? { blocks: w.__autoBlocks } : {}),
+            }),
+          ];
+        }
+        // `window.__autoStale` naming it: another device saves its draft as it is published. `window.__autoBlocks`:
+        // what the server finds that stops it from then on (S1 validates again when it publishes).
+        if (rest === "/publish" && method === "POST") {
+          const req = (body ?? {}) as { rev?: unknown; version?: unknown };
+          record("__autoPublish", JSON.stringify(req));
+          // «Volver a esta» (AU-98): that version's document again, as a new one; the draft untouched.
+          if (typeof req.version === "number") {
+            const v = a.versions.find((x) => x.n === req.version);
+            if (!v) return gone;
+            if (running && sameDoc(running.doc, v.doc)) return [200, '{"refused":"unchanged"}'];
+            const n = (running?.n ?? 0) + 1;
+            a.versions.push({ n, at: Date.now(), doc: { ...v.doc, version: n } });
+            return [200, JSON.stringify({ version: n, enabled: a.enabled })];
+          }
+          if (typeof req.rev !== "number") return bad;
+          if (w.__autoStale === a.id) {
+            w.__autoStale = null;
+            a.rev++;
+          }
+          if (req.rev !== a.rev) return [200, JSON.stringify({ refused: "stale", rev: a.rev })];
+          const blocks = (w.__autoBlocks ?? a.publish?.blocks) as unknown[] | undefined;
+          if (blocks?.length)
+            return [200, JSON.stringify({ refused: "blocked", problems: blocks })];
+          if (running && sameDoc(running.doc, a.doc)) return [200, '{"refused":"unchanged"}'];
+          const n = (running?.n ?? 0) + 1;
+          a.versions.push({ n, at: Date.now(), doc: { ...a.doc, version: n } });
+          if (!running) a.enabled = true;
+          return [200, JSON.stringify({ version: n, enabled: a.enabled })];
+        }
+        if (rest === "/versions" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              versions: a.versions.map((v) => ({
+                n: v.n,
+                at: v.at,
+                device: "d_portatil",
+                by: v.by ?? "user",
+                ...(v.flow !== undefined ? { flow: v.flow } : {}),
+              })),
+              running: running?.n ?? null,
+              enabled: a.enabled,
+            }),
+          ];
+        const vm = rest ? /^\/versions\/(\d+)$/.exec(rest) : null;
+        if (vm && method === "GET") {
+          const v = a.versions.find((x) => x.n === Number(vm[1]));
+          if (!v) return gone;
+          return [
+            200,
+            JSON.stringify({
+              n: v.n,
+              at: v.at,
+              device: "d_portatil",
+              by: v.by ?? "user",
+              automation: v.doc,
+              ...(v.names ? { names: v.names } : {}),
+            }),
+          ];
+        }
+        // The cells' counts (AU-208), and «Quitar pausa» or «No» (AU-209, AU-210): every body asked,
+        // `window.__autoLearn`.
+        if (rest === "/learning" && method === "GET")
+          return [
+            200,
+            JSON.stringify({ cells: opts.automations?.find((x) => x.id === id)?.learning ?? [] }),
+          ];
+        if (rest === "/learning" && method === "POST") {
+          const req = (body ?? {}) as {
+            do?: unknown;
+            suggestion?: unknown;
+            step?: unknown;
+            collection?: unknown;
+            action?: unknown;
+          };
+          record("__autoLearn", JSON.stringify(body));
+          if (req.do === "take" || req.do === "drop") {
+            suggested = suggested?.filter((x) => x.id !== req.suggestion);
+            return [200, '{"done":true}'];
+          }
+          learned = learned?.filter(
+            (x) =>
+              !(
+                x.automation === id &&
+                x.step === req.step &&
+                x.collection === req.collection &&
+                x.action === req.action
+              ),
+          );
+          return [200, '{"done":true}'];
+        }
+        if (rest === "/enabled" && method === "PUT") {
+          const req = (body ?? {}) as { enabled?: unknown };
+          if (typeof req.enabled !== "boolean") return bad;
+          if (!running) return [200, '{"refused":"unpublished"}'];
+          a.enabled = req.enabled;
+          return [200, JSON.stringify({ enabled: a.enabled })];
+        }
+        // «Ejecutar» (AU-97), S2's shape: the published version, refused off or never published. Every body asked:
+        // `window.__autoRuns`.
+        if (rest === "/run" && method === "POST") {
+          const req = (body ?? {}) as { trigger?: unknown; fields?: unknown };
+          if (typeof req.trigger !== "string" || !req.fields || typeof req.fields !== "object")
+            return bad;
+          record("__autoRuns", JSON.stringify(req));
+          if (!running) return [200, '{"refused":"unpublished"}'];
+          if (!a.enabled) return [200, '{"refused":"off"}'];
+          if (a.run?.refused)
+            return [
+              200,
+              JSON.stringify({
+                refused: a.run.refused,
+                problems: a.run.problems,
+                run: "r_01jejemplo0000",
+              }),
+            ];
+          const made = startRun(a, {
+            id: `r_01jejemplo${String(a.runs.length + 1).padStart(4, "0")}`,
+            at: Date.now(),
+            version: running.n,
+            trigger: req.trigger,
+            fields: req.fields as Record<string, unknown>,
+            ...a.run?.gives,
+          });
+          if ("refused" in made) return [200, JSON.stringify(made)];
+          return [200, JSON.stringify({ run: runSummary(a, made) })];
+        }
+        // «Ejecuciones» (AU-99): fifty a page, the newest first, «Fallos» and «Pruebas» as the store filters them.
+        // Every page asked: `window.__autoRunPages` («filter before»).
+        if (rest === "/runs" && method === "GET") {
+          const q = new URLSearchParams(query);
+          const filter = q.get("filter") ?? "all";
+          const before = q.get("before");
+          if (!["all", "failed", "tests"].includes(filter)) return bad;
+          record("__autoRunPages", `${filter} ${before ?? ""}`.trim());
+          const all = [...a.runs]
+            .sort((x, y) => y.at - x.at)
+            .filter((r) =>
+              filter === "tests"
+                ? !!r.test
+                : filter === "failed"
+                  ? !r.test && ["failed", "interrupted"].includes(runState(a, r).state)
+                  : true,
+            );
+          const from = before ? all.findIndex((r) => r.id === before) + 1 : 0;
+          if (before && from === 0) return bad;
+          const page = all.slice(from, from + 50);
+          return [
+            200,
+            JSON.stringify({
+              runs: page.map((r) => runSummary(a, r)),
+              next: all.length > from + 50 ? (page.at(-1)?.id ?? null) : null,
+            }),
+          ];
+        }
+        const rm = rest
+          ? /^\/runs\/([^/]+)(\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?$/.exec(rest)
+          : null;
+        const fr = rm ? a.runs.find((r) => r.id === rm[1]) : undefined;
+        if (rm && !fr) return gone;
+        if (rm && fr) {
+          const what = rm[2];
+          // A run as its view says it: each view asked moves an advancing run one step on (AU-97).
+          if (!what && method === "GET") {
+            if (fr.advancing && fr.seenAt === undefined) {
+              fr.seenAt = Date.now();
+              // The desktop follows it by the server's `run` events (state and step, never rows): one a second.
+              const tick = setInterval(() => {
+                const now = runState(a, fr);
+                const emit = (window as unknown as { __emit?: (e: unknown) => void }).__emit;
+                emit?.({
+                  type: "run",
+                  automation: a.id,
+                  run: fr.id,
+                  state: now.state,
+                  step: now.step ?? undefined,
+                });
+                if (now.done) clearInterval(tick);
+              }, 1_000);
+            }
+            return [200, JSON.stringify(runViewOf(a, fr))];
+          }
+          if (what === "/rows" && method === "GET") {
+            const q = new URLSearchParams(query);
+            const at = `${q.get("side")}:${q.get("name") ?? ""}`;
+            const offset = Number(q.get("offset") ?? "0");
+            record("__autoRunRows", `${fr.id} ${q.get("step")} ${at} ${offset}`);
+            const all = fr.rows?.[q.get("step") ?? ""]?.[at] ?? [];
+            return [
+              200,
+              JSON.stringify({
+                rows: all.slice(offset, offset + 50).map((r) => ({ label: {}, ...r })),
+                total: all.length,
+              }),
+            ];
+          }
+          // «Ver todo» of what a run asked (AU-193): 50 from ?offset. Every page: `window.__autoAsked`.
+          if (what === "/asked" && method === "GET") {
+            const offset = Number(new URLSearchParams(query).get("offset") ?? "0");
+            record("__autoAsked", `${fr.id} ${offset}`);
+            const all = fr.asked ?? [];
+            return [
+              200,
+              JSON.stringify({ asked: all.slice(offset, offset + 50), total: all.length }),
+            ];
+          }
+          // A waiting run's question answered from «Ejecuciones» (AU-247): one a call, marked answered in the view.
+          // Every body: `window.__autoAnswer`.
+          if (what === "/answer" && method === "POST") {
+            const req = (body ?? {}) as { step?: string; i?: number };
+            record("__autoAnswer", JSON.stringify({ run: fr.id, ...req }));
+            const ask = (fr.asks ?? []).find((x) => x.step === req.step) as
+              | { questions?: { answered?: boolean }[] }
+              | undefined;
+            const q = ask?.questions?.[req.i ?? -1];
+            if (!q) return [200, JSON.stringify({ gone: true })];
+            q.answered = true;
+            return [200, JSON.stringify({ run: fr.id })];
+          }
+          // «Reintentar» (AU-100): another run with its trigger and fields, by the version that runs now; with `undo`,
+          // that one undone first. Every body: `window.__autoRetry`.
+          if (what === "/retry" && method === "POST") {
+            const req = (body ?? {}) as { undo?: unknown };
+            record("__autoRetry", JSON.stringify({ run: fr.id, ...req }));
+            if (fr.test) return [200, '{"refused":"test"}'];
+            if (!running) return [200, '{"refused":"unpublished"}'];
+            if (req.undo === true && runViewOf(a, fr).undoable) fr.undone = Date.now();
+            const made = startRun(a, {
+              ...fr,
+              id: `r_01jreintento${String(a.runs.length + 1).padStart(4, "0")}`,
+              at: Date.now(),
+              version: running.n,
+              retryOf: fr.id,
+              startedBy: "user",
+              undone: null,
+              changed: undefined,
+              advancing: false,
+            });
+            if ("refused" in made) return [200, JSON.stringify(made)];
+            return [
+              200,
+              JSON.stringify({ run: runSummary(a, made), version: running.n, was: fr.version }),
+            ];
+          }
+          // «Deshacer lo que hizo» (AU-18): all or nothing; `changed`, a row that changed since stops it.
+          if (what === "/undo" && method === "POST") {
+            record("__autoUndo", fr.id);
+            if (fr.changed)
+              return [
+                200,
+                JSON.stringify({ refused: "changed", row: "r_01jfila", title: fr.changed }),
+              ];
+            if (!runViewOf(a, fr).undoable) return [200, '{"refused":"nothing"}'];
+            fr.undone = Date.now();
+            return [200, JSON.stringify({ run: runSummary(a, fr) })];
+          }
+          // «Abrir en el editor con estos datos» (AU-100): the trigger's output of that run, pinned on the draft.
+          if (what === "/pin" && method === "POST") {
+            const v = runViewOf(a, fr);
+            const rec = v.steps[v.trigger] as { out?: Record<string, number> } | undefined;
+            if (!rec) return [200, '{"refused":"untested"}'];
+            a.pins[v.trigger] = { at: fr.at, out: rec.out ?? {}, stale: false };
+            record("__autoPins", `RUN ${v.trigger}`);
+            return [200, JSON.stringify({ pins: a.pins, trigger: v.trigger })];
+          }
+          return bad;
+        }
+        // «Fijar» and «Soltar» (AU-93): the last test that ended well; none, refused as `untested`. Every one asked:
+        // `window.__autoPins` («PUT step»).
+        const pm = rest ? /^\/pins\/([^/]+)$/.exec(rest) : null;
+        if (pm) {
+          const step = pm[1] as string;
+          record("__autoPins", `${method} ${step}`);
+          if (method === "DELETE") {
+            delete a.pins[step];
+            return [200, JSON.stringify({ pins: a.pins })];
+          }
+          if (method !== "PUT") return bad;
+          const tst = a.tests[step] as
+            | {
+                state?: string;
+                at?: number;
+                out?: Record<string, number>;
+              }
+            | undefined;
+          if (tst?.state !== "done") return [200, '{"refused":"untested"}'];
+          a.pins[step] = { at: tst.at ?? Date.now(), out: tst.out ?? {}, stale: false };
+          return [200, JSON.stringify({ pins: a.pins })];
+        }
+        if (!rest && method === "DELETE") {
+          a.deleted = true;
+          return [200, '{"ok":true}'];
+        }
+        if (rest === "/draft" && method === "PUT") {
+          if (!Array.isArray(b.automation?.steps) || typeof b.automation?.name !== "string")
+            return bad;
+          a.doc = { ...b.automation, id: a.id };
+          a.rev++;
+          a.updated = Date.now();
+          // A step that changed since its test, and what hangs from it, is stale (AU-92); moved or renamed, not.
+          const changed = a.doc.steps
+            .filter((x) => a.prints[x.id] !== undefined && a.prints[x.id] !== printOf(x))
+            .map((x) => x.id);
+          const stale = new Set(changed);
+          for (const c of changed) for (const d of stepsAfter(a, c)) stale.add(d);
+          const said = [...stale].filter((x) => a.tests[x] && !a.tests[x].stale);
+          for (const x of said) a.tests[x] = { ...a.tests[x], stale: true };
+          return [200, JSON.stringify({ rev: a.rev, stale: said })];
+        }
+        // The boxes (AU-05): kept apart from the draft, so its `rev` stays; a box of a step it has not, refused.
+        if (rest === "/layout" && method === "PUT") {
+          const ids = new Set(a.doc.steps.map((s) => s.id));
+          if (!Array.isArray(b.places) || b.places.some((p) => !ids.has(p.step))) return bad;
+          const by = new Map(a.places.map((p) => [p.step, p]));
+          for (const p of b.places) by.set(p.step, { step: p.step, x: p.x, y: p.y });
+          a.places = [...by.values()].filter((p) => ids.has(p.step));
+          return [200, '{"ok":true}'];
+        }
+        // «Probar» and «Probar paso» (AU-90, AU-91): what `test` says; «Probar paso» runs the step and what before it
+        // has no test or a stale one, and leaves the rest as it was. Every body asked: `window.__autoTests`.
+        if (rest === "/test" && method === "POST") {
+          const req = (body ?? {}) as { trigger?: unknown; fields?: unknown; step?: unknown };
+          if (typeof req.trigger !== "string" || !req.fields || typeof req.fields !== "object")
+            return bad;
+          record("__autoTests", JSON.stringify(req));
+          const spec = a.spec;
+          // The answers to a test that waits (AU-203): it goes on with them, as the server's `answerTest`.
+          const answers = (body as { answers?: unknown } | undefined)?.answers;
+          if (answers && typeof answers === "object") {
+            const then = spec?.answered;
+            if (!then || then.expired) return [404, '{"error":"not-found"}'];
+            const at = Date.now();
+            for (const [x, st] of Object.entries(then.steps)) a.tests[x] = stepTest(st, at);
+            return [
+              200,
+              JSON.stringify({
+                state: then.state ?? "done",
+                problems: [],
+                ms: 200,
+                ran: Object.keys(then.steps),
+                reused: [],
+                tests: a.tests,
+                ...(then.reply ? { reply: then.reply } : {}),
+              }),
+            ];
+          }
+          if (spec?.state === "invalid")
+            return [
+              200,
+              JSON.stringify({
+                state: "invalid",
+                problems: spec.problems ?? [],
+                ms: 0,
+                ran: [],
+                reused: [],
+                tests: a.tests,
+              }),
+            ];
+          const ids = a.doc.steps.map((x) => x.id);
+          const step = typeof req.step === "string" ? req.step : null;
+          let ran = ids;
+          let reused: string[] = [];
+          if (step) {
+            const before = stepsBefore(a, step);
+            reused = ids.filter((x) => before.has(x) && a.tests[x] && !a.tests[x].stale);
+            ran = ids.filter((x) => x === step || (before.has(x) && !reused.includes(x)));
+          }
+          // A pinned step gives its pinned output and does not run (AU-93).
+          const pinned = ran.filter((x) => a.pins[x]);
+          ran = ran.filter((x) => !a.pins[x]);
+          reused = [...reused, ...pinned];
+          const at = Date.now();
+          let ms = 0;
+          for (const x of ran) {
+            const st = spec?.steps[x];
+            if (!st) {
+              delete a.tests[x];
+              continue;
+            }
+            a.tests[x] = stepTest(st, at);
+            a.prints[x] = printOf(a.doc.steps.find((y) => y.id === x) as Record<string, unknown>);
+            ms += st.ms ?? 120;
+          }
+          a.tested = { ...a.tested, [req.trigger]: req.fields as Record<string, unknown> };
+          return [
+            200,
+            JSON.stringify({
+              state: spec?.state ?? "done",
+              problems: [],
+              ms,
+              ran: ran.filter((x) => a.tests[x]),
+              reused,
+              pinned,
+              tests: a.tests,
+              ...(spec?.failedAt ? { failedAt: spec.failedAt } : {}),
+              ...(spec?.reply ? { reply: spec.reply } : {}),
+            }),
+          ];
+        }
+        // The rows of a test, 50 at a time (AU-71, AU-72): `window.__autoRows` has every page asked.
+        if (rest === "/test/rows" && method === "GET") {
+          const q = new URLSearchParams(query);
+          const step = q.get("step") ?? "";
+          const side = q.get("side");
+          const name = q.get("name") ?? "";
+          const offset = Number(q.get("offset") ?? "0");
+          if ((side !== "in" && side !== "out") || !Number.isInteger(offset) || offset < 0)
+            return bad;
+          if (!a.tests[step]) return gone;
+          record("__autoRows", `${step} ${side}:${name} ${offset}`);
+          const r = testRows(a.spec?.steps[step], `${side}:${name}`);
+          const total = countOf(r);
+          const rows: Record<string, unknown>[] = [];
+          for (let i = offset; i < Math.min(total, offset + 50); i++) {
+            if (Array.isArray(r)) rows.push({ label: {}, ...(r[i] as Record<string, unknown>) });
+            else if (r) {
+              const json: Record<string, unknown> = {};
+              for (let f = 1; f <= r.fields; f++) json[`campo_${f}`] = `valor ${i + 1}-${f}`;
+              rows.push({ json, label: {} });
+            }
+          }
+          return [200, JSON.stringify({ rows, total })];
+        }
+        // The first rows of the last test as `step` sees them (AU-20), as the server's `testSample` gives them:
+        // `window.__autoSample` has every step asked.
+        if (rest === "/test/sample" && method === "GET") {
+          const step = new URLSearchParams(query).get("step") ?? "";
+          record("__autoSample", step);
+          const arrows = (a.doc.arrows ?? []) as {
+            from: { step: string; output: string };
+            to: { step: string };
+          }[];
+          // A row's label as the server gives it (the spec's rows say `{}`): what a preview joins with the text
+          // around a citation.
+          const label = {
+            integrity: "user",
+            sensitivity: "personal",
+            thirdParty: false,
+            sources: [],
+          };
+          const rowAt = (id: string, output: string, i: number | "last") => {
+            if (!a.tests[id]) return null;
+            const r = testRows(a.spec?.steps[id], `out:${output}`);
+            const n = countOf(r);
+            const at = i === "last" ? n - 1 : i;
+            if (!r || at < 0 || at >= n) return null;
+            if (Array.isArray(r)) return { ...(r[at] as Record<string, unknown>), label };
+            const json: Record<string, unknown> = {};
+            for (let f = 1; f <= r.fields; f++) json[`campo_${f}`] = `valor ${at + 1}-${f}`;
+            return { json, label };
+          };
+          const into = arrows.filter((x) => x.to.step === step);
+          const total = into.reduce(
+            (n, x) =>
+              n +
+              (a.tests[x.from.step]
+                ? countOf(testRows(a.spec?.steps[x.from.step], `out:${x.from.output}`))
+                : 0),
+            0,
+          );
+          const first = into[0] ? rowAt(into[0].from.step, into[0].from.output, 0) : null;
+          const steps: Record<string, unknown> = {};
+          for (const id of stepsBefore(a, step)) {
+            const s = (a.doc.steps as { id: string; name: string }[]).find((x) => x.id === id);
+            const out = arrows.find((x) => x.from.step === id)?.from.output ?? "main";
+            if (s && a.tests[id])
+              steps[s.name] = {
+                item: rowAt(id, out, 0),
+                first: rowAt(id, out, 0),
+                last: rowAt(id, out, "last"),
+              };
+          }
+          return [200, JSON.stringify({ current: first, total, steps })];
+        }
+        // The line under an expression at a row (AU-23), as the server's `previewExpression` gives it:
+        // `window.__autoPreview` has every ask (JSON of step, param, row, expr). A citation of a field gives that
+        // field of the row, upper-cased when the expression says `toUpperCase`; `$json.nada.` throws, as reading
+        // a field of nothing does, with a message that carries markup (painted as text, A-01).
+        if (rest === "/test/preview" && method === "GET") {
+          const q = new URLSearchParams(query);
+          const step = q.get("step") ?? "";
+          const row = Number(q.get("row") ?? 0);
+          const expr = q.get("expr") ?? "";
+          record("__autoPreview", JSON.stringify({ step, param: q.get("param"), row, expr }));
+          const untested = [...stepsBefore(a, step)].filter((s) => !a.tests[s]);
+          if (untested.length) return [200, JSON.stringify({ state: "untested", steps: untested })];
+          const into = (
+            (a.doc.arrows ?? []) as {
+              from: { step: string; output: string };
+              to: { step: string };
+            }[]
+          ).find((x) => x.to.step === step);
+          const r = into
+            ? testRows(a.spec?.steps[into.from.step], `out:${into.from.output}`)
+            : null;
+          const of = countOf(r);
+          if (!r || of === 0) return [200, '{"state":"noRows"}'];
+          const at = Math.min(Math.max(0, row), of - 1);
+          const json: Record<string, unknown> = Array.isArray(r)
+            ? (((r[at] as { json?: Record<string, unknown> }).json ?? {}) as Record<
+                string,
+                unknown
+              >)
+            : Object.fromEntries(
+                Array.from({ length: r.fields }, (_, f) => [
+                  `campo_${f + 1}`,
+                  `valor ${at + 1}-${f + 1}`,
+                ]),
+              );
+          if (expr.includes("$json.nada."))
+            return [
+              200,
+              JSON.stringify({
+                state: "failed",
+                failure: {
+                  code: "code.threw",
+                  detail: {
+                    message: "Cannot read properties of undefined (reading '<b>x</b>')",
+                    line: 1,
+                  },
+                },
+                row: at,
+                of,
+              }),
+            ];
+          const codeValue = (code: string) => {
+            const field = /\$json\.(\w+)/.exec(code)?.[1];
+            const v = field ? json[field] : null;
+            return typeof v === "string" && code.includes("toUpperCase")
+              ? v.toUpperCase()
+              : (v ?? null);
+          };
+          // Text around the code is joined with it, as a text; one code part alone gives its value as it is.
+          const parts = expr.split(/(\{\{[\s\S]*?\}\})/).filter(Boolean);
+          const value =
+            parts.length === 1 && parts[0].startsWith("{{")
+              ? codeValue(parts[0])
+              : parts.map((x) => (x.startsWith("{{") ? String(codeValue(x) ?? "") : x)).join("");
+          return [200, JSON.stringify({ state: "value", value, row: at, of })];
+        }
+        if (rest === "/duplicate" && method === "POST") {
+          if (typeof b.name !== "string" || !b.name.trim()) return bad;
+          const made = `a_01jejemplo${String(autos.length + 1).padStart(4, "0")}`;
+          const copy = {
+            id: made,
+            rev: 1,
+            doc: { ...JSON.parse(JSON.stringify(a.doc)), id: made, name: b.name },
+            places: JSON.parse(JSON.stringify(a.places)),
+            updated: Date.now(),
+            deleted: false,
+            // A copy is a new draft: never published, off (AU-194).
+            versions: [],
+            enabled: false,
+          };
+          autos.push(copy as AutoHere);
+          return [200, autoView(copy)];
+        }
+        return bad;
+      };
+      type FlowHere = {
+        id: string;
+        name: string;
+        version: number;
+        trigger: Record<string, unknown>;
+        by: string;
+        enabled: boolean;
+        steps: number;
+        runs: number;
+        last: number | null;
+      };
+      let flowsHere: FlowHere[] | null = null;
+      const flowsGone: FlowHere[] = [];
+      const flowsNow = (): FlowHere[] => {
+        flowsHere ??= JSON.parse(
+          JSON.stringify(
+            ((opts.agent?.["GET api/agent/flows"]?.[0] as { flows?: unknown[] } | undefined)
+              ?.flows ?? []) as FlowHere[],
+          ),
+        ) as FlowHere[];
+        return flowsHere;
+      };
+      let flowsUi: { open: boolean; hidden: string[]; views?: unknown[] } = {
+        open: false,
+        hidden: [],
+      };
+      const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+      const flowWords = (on: Record<string, unknown>) => {
+        if (typeof on.created === "string") {
+          const named = [correos, libros, ...madeCols].find(
+            (c) => (c as { key?: string }).key === on.created,
+          );
+          return `Llega a ${named?.name ?? on.created}`;
+        }
+        const sch = on.schedule as { every?: string; at?: string; day?: number } | undefined;
+        if (sch) {
+          const at = sch.at ?? "08:00";
+          if (sch.every === "hour")
+            return at.slice(3) === "00" ? "Cada hora" : `Cada hora a y ${at.slice(3)}`;
+          if (sch.every === "week") return `Cada ${DAYS[sch.day ?? 1]} a las ${at}`;
+          return `Cada día a las ${at}`;
+        }
+        // Boni's «Aviso del presupuesto» (the server's `triggerWords`).
+        if (on.spending === "warn") return "El gasto llega al aviso";
+        return "Disparado por el usuario";
+      };
+      const wordId = (w: string) => `o_disp_${w.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+      const autoRows = () =>
+        liveAutos().map((a) => ({
+          id: `${AR}${a.id}`,
+          values: {
+            f_titulo: a.doc.name,
+            f_disparador: wordId(autoTrigger(a)),
+            f_estado: !a.versions.length
+              ? "o_estado_sin_publicar"
+              : a.enabled
+                ? "o_estado_encendido"
+                : "o_estado_apagado",
+            f_ejecuciones: 0,
+            f_de: a.boni ? "o_de_boni" : "o_de_tu",
+          },
+          updated: a.updated,
+          fixed: ["f_titulo", "f_estado"],
+        }));
+      const flowRows = () => [...autoRows(), ...oldFlowRows()];
+      const deletedAutoRows = () =>
+        autos
+          .filter((a) => a.deleted)
+          .sort((a, z) => z.updated - a.updated)
+          .map((a) => ({
+            id: `${AR}${a.id}`,
+            values: {
+              f_titulo: a.doc.name,
+              f_estado: a.versions.length ? "o_estado_apagado" : "o_estado_sin_publicar",
+            },
+            updated: a.updated,
+          }));
+      const oldFlowRows = () =>
+        flowsNow()
+          .slice()
+          .sort(
+            (a, z) => Number(z.enabled) - Number(a.enabled) || a.name.localeCompare(z.name, "es"),
+          )
+          .map((f) => ({
+            id: `${FR}${f.id}`,
+            values: {
+              f_titulo: f.name,
+              f_disparador: wordId(flowWords(f.trigger)),
+              f_estado: f.enabled ? "o_estado_encendido" : "o_estado_apagado",
+              f_de: f.by === "preset" ? "o_de_boni" : "o_de_tu",
+              f_ejecuciones: f.runs,
+              ...(f.last !== null ? { f_ultima: new Date(f.last).toISOString() } : {}),
+            },
+            updated: f.last ?? 0,
+            ...(f.by === "preset" ? { fixed: ["f_titulo"] } : {}),
+          }));
+      // As apps/server/src/flowsCollection.ts makes it (AU-60, AU-61): six columns.
+      const flowsType = () => ({
+        id: FL,
+        key: "flujos",
+        name: "Automatizaciones",
+        icon: "⚡",
+        titleField: "f_titulo",
+        count: flowsNow().length + liveAutos().length,
+        level: "private",
+        rules: [],
+        rowUi: flowsUi,
+        system: true,
+        editable: ["f_titulo", "f_estado"],
+        fields: [
+          { id: "f_titulo", key: "titulo", name: "Nombre", type: "text" },
+          {
+            id: "f_disparador",
+            key: "disparador",
+            name: "Se inicia",
+            type: "select",
+            options: [
+              ...new Set([
+                ...liveAutos().map(autoTrigger),
+                ...flowsNow().map((f) => flowWords(f.trigger)),
+              ]),
+            ].map((w) => ({ id: wordId(w), name: w })),
+          },
+          {
+            id: "f_estado",
+            key: "estado",
+            name: "Estado",
+            type: "select",
+            options: [
+              { id: "o_estado_encendido", name: "Encendida" },
+              { id: "o_estado_apagado", name: "Apagada" },
+              { id: "o_estado_sin_publicar", name: "Sin publicar" },
+            ],
+          },
+          { id: "f_ultima", key: "ultima", name: "Última ejecución", type: "datetime" },
+          { id: "f_ejecuciones", key: "ejecuciones", name: "Ejecuciones", type: "number" },
+          {
+            id: "f_de",
+            key: "de",
+            name: "De",
+            type: "select",
+            options: [
+              { id: "o_de_tu", name: "Tú" },
+              { id: "o_de_boni", name: "Boni" },
+            ],
+          },
+        ],
+      });
+      const flowsAnswer = (method: string, p: string, body?: unknown): [number, string] | null => {
+        const values = ((body ?? {}) as { values?: Record<string, unknown> }).values ?? {};
+        const rowOf = (id: string) =>
+          JSON.stringify({ row: flowRows().find((r) => r.id === id) ?? null });
+        if (p === `api/data/types/${FL}/rows` && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows: flowRows(),
+              titles: {},
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        if (p === `api/data/types/${FL}/rows` && method === "POST") {
+          const n = flowsNow().length + flowsGone.length + 1;
+          const name =
+            typeof values.f_titulo === "string" && values.f_titulo
+              ? values.f_titulo
+              : "Nuevo flujo";
+          const id = `nuevo-flujo-${n}`;
+          flowsNow().push({
+            id,
+            name,
+            version: 1,
+            trigger: { manual: true },
+            by: "user",
+            enabled: false,
+            steps: 0,
+            runs: 0,
+            last: null,
+          });
+          return [200, rowOf(`${FR}${id}`)];
+        }
+        if (p === `api/data/types/${FL}/row-ui`) {
+          flowsUi = { ...flowsUi, ...((body ?? {}) as Partial<typeof flowsUi>) };
+          return [200, JSON.stringify(flowsUi)];
+        }
+        // «Eliminar» of an automation's row and its Undo (AU-62); the rest of the row is read only.
+        const am = /^api\/data\/rows\/(sys_auto_[^/]+?)(\/restore)?$/.exec(p);
+        if (am) {
+          const a = autos.find((x) => `${AR}${x.id}` === am[1]);
+          if (!a) return [404, '{"error":"not-found"}'];
+          if (am[2] && method === "POST") a.deleted = false;
+          else if (method === "DELETE" && a.boni) return [400, '{"error":"flow-boni-delete"}'];
+          else if (method === "DELETE") a.deleted = true;
+          else return [400, '{"error":"read-only"}'];
+          return [200, "{}"];
+        }
+        const m = /^api\/data\/rows\/(sys_flow_[^/]+?)(\/restore)?$/.exec(p);
+        if (!m) return null;
+        const id = m[1] as string;
+        const fid = id.slice(FR.length);
+        if (m[2] && method === "POST") {
+          const i = flowsGone.findIndex((f) => f.id === fid);
+          if (i >= 0) flowsNow().push(...flowsGone.splice(i, 1));
+          return [200, "{}"];
+        }
+        const f = flowsNow().find((x) => x.id === fid);
+        if (!f) return [404, '{"error":"not-found"}'];
+        if (method === "DELETE") {
+          if (f.by === "preset") return [400, '{"error":"flow-boni-delete"}'];
+          flowsGone.push(...flowsNow().splice(flowsNow().indexOf(f), 1));
+          return [200, "{}"];
+        }
+        for (const [k, v] of Object.entries(values)) {
+          if (k === "f_titulo") {
+            if (f.by === "preset") return [400, '{"error":"flow-boni-name"}'];
+            f.name = String(v ?? "").trim() || f.name;
+            f.version++;
+          } else if (k === "f_estado") f.enabled = v === "o_estado_encendido";
+          else return [400, '{"error":"read-only"}'];
+        }
+        return [200, rowOf(id)];
+      };
+      const dataAnswer = (method: string, p: string, body?: unknown): [number, string] => {
+        const mine = myAnswer(method, p, body);
+        if (mine) return mine;
+        const ours = flowsAnswer(method, p, body);
+        if (ours) return ours;
+        const b = (body ?? {}) as { values?: Record<string, unknown> };
+        if (p === "api/data/types" && method === "POST") {
+          const want = (body ?? {}) as { name?: string; parent?: string };
+          const name = String(want.name ?? "").trim();
+          if (!name) return [400, '{"error":"bad-body"}'];
+          if (userCols().some((c) => c.name.toLowerCase() === name.toLowerCase()))
+            return [409, '{"error":"taken"}'];
+          const id = `t_hecha_${madeCols.length + 1}`;
+          madeCols.push({
+            id,
+            name,
+            icon: "",
+            titleField: "f_titulo",
+            count: 0,
+            level: "visible",
+            fields: [{ id: "f_titulo", name: "Título", type: "text" }],
+            rowUi: { open: false, hidden: [] },
+          });
+          if (want.parent) parents[id] = want.parent;
+          return [200, JSON.stringify({ id })];
+        }
+        if (p === "api/data/usage")
+          return [200, JSON.stringify(opts.usage ?? { days: 30, types: {} })];
+        // A new column (task 40), or a relation drawn in a diagram (F6): on the collection, its id back. The books'
+        // other columns are made below, as the server makes them (beside another, a copy: task 76).
+        const fieldsOf = /^api\/data\/types\/([^/]+)\/fields$/.exec(p);
+        const drawn = (body as { type?: string } | undefined)?.type === "relation";
+        if (fieldsOf && method === "POST" && (fieldsOf[1] !== "t_libro" || drawn)) {
+          const col = userCols().find((c) => c.id === fieldsOf[1]) as
+            | { fields: Record<string, unknown>[] }
+            | undefined;
+          if (!col) return [404, '{"error":"not-found"}'];
+          const want = (body ?? {}) as { name?: string; type?: string; target?: string };
+          const id = `f_hecho_${col.fields.length + 1}`;
+          col.fields.push({
+            id,
+            name: want.name,
+            type: want.type,
+            ...(want.type === "relation" ? { relation: { target: want.target, many: false } } : {}),
+          });
+          return [200, JSON.stringify({ id })];
+        }
+        // A collection's roles given or taken away (null), as the server's `schema.set_roles`; a calendar of Boni
+        // Calendar shows while it has a day (D-64).
+        const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
+        if (rolesFor && method === "PUT") {
+          const col = userCols().find((c) => c.id === rolesFor[1]) as
+            | { roles?: Record<string, string>; calendar?: boolean }
+            | undefined;
+          if (!col) return [404, '{"error":"not-found"}'];
+          const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
+          const next = { ...(col.roles ?? {}) };
+          for (const [r, f] of Object.entries(want))
+            if (f === null) delete next[r];
+            else next[r] = f;
+          col.roles = next;
+          if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
+            col.calendar = !!(next.date || next.start);
+          return [200, JSON.stringify({ roles: next })];
+        }
+        if (p === "api/data/today")
+          return opts.today === null
+            ? [404, '{"error":"not-found"}']
+            : [200, JSON.stringify({ day: today, items: opts.today ?? [] })];
+        if (p === "api/data/types")
+          return [
+            200,
+            JSON.stringify({
+              types: [
+                libros,
+                documentos,
+                ...agenda,
+                ...(opts.travel ? [viaje] : []),
+                ...(opts.mail ? [correos] : []),
+                ...(opts.mail || opts.images ? [archivos] : []),
+                ...madeCols.map((c) => ({ ...c, count: own(c.id), parent: parents[c.id] })),
+                ...boni,
+                ...money,
+                myType(),
+                flowsType(),
+              ],
+            }),
+          ];
+        // The books' columns (task 40), as the server's data.ts changes them: added, renamed, of another kind,
+        // a list's values, out and back.
+        const colOp = /^api\/data\/types\/t_libro\/fields(?:\/([^/]+))?(\/restore)?$/.exec(p);
+        if (colOp) {
+          type Col = {
+            id: string;
+            key?: string;
+            name: string;
+            type: string;
+            options?: { id: string; name: string }[];
+          };
+          const cols = libros.fields as Col[];
+          const want = (body ?? {}) as {
+            name?: string;
+            type?: string;
+            options?: { id?: string; name: string }[];
+            beside?: { field: string; side: "left" | "right" };
+            copy?: string;
+          };
+          const taken = (name: string, but?: string) =>
+            cols.some((c) => c.id !== but && c.name.toLowerCase() === name.toLowerCase());
+          if (!colOp[1] && method === "POST") {
+            // Beside another (task 76), or a copy of one with its values, right of it.
+            const near = want.copy ?? want.beside?.field;
+            const j = near ? cols.findIndex((c) => c.id === near) : cols.length;
+            if (j < 0) return [404, '{"error":"not-found"}'];
+            const from = want.copy ? (cols[j] as Col) : undefined;
+            const name = String(want.name ?? "").trim();
+            const kind = from?.type ?? want.type;
+            if (!name || !kind) return [400, '{"error":"bad-body"}'];
+            if (taken(name)) return [409, '{"error":"taken"}'];
+            const base = `f_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+            let id = base;
+            for (let n = 2; cols.some((c) => c.id === id); n++) id = `${base}_${n}`;
+            const at = want.beside?.side === "left" ? j : near ? j + 1 : j;
+            cols.splice(at, 0, {
+              id,
+              name,
+              type: kind,
+              ...(from?.options
+                ? { options: from.options.map((o) => ({ ...o })) }
+                : kind.endsWith("select")
+                  ? { options: [] }
+                  : {}),
+            });
+            if (from)
+              for (const r of rows) if (r.values[from.id] != null) r.values[id] = r.values[from.id];
+            return [200, JSON.stringify({ id })];
+          }
+          const i = cols.findIndex((c) => c.id === colOp[1]);
+          if (colOp[2]) {
+            const back = goneCols.find((c) => c.id === colOp[1]);
+            if (!back) return [404, '{"error":"not-found"}'];
+            cols.push(back);
+            return [200, "{}"];
+          }
+          if (i < 0) return [404, '{"error":"not-found"}'];
+          const col = cols[i] as Col;
+          if (method === "DELETE") {
+            goneCols.push(col);
+            cols.splice(i, 1);
+            return [200, "{}"];
+          }
+          if (want.name !== undefined) {
+            if (taken(want.name, col.id)) return [409, '{"error":"taken"}'];
+            col.name = want.name;
+          }
+          if (want.type !== undefined) {
+            if (rows.some((r) => r.values[col.id] !== undefined && r.values[col.id] !== null))
+              return [409, '{"error":"in-use"}'];
+            col.type = want.type;
+          }
+          if (want.options)
+            col.options = want.options.map((o) => ({
+              id: o.id ?? `o_${o.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+              name: o.name,
+            }));
+          return [200, "{}"];
+        }
+        const typeOp = /^api\/data\/types\/([^/]+)(?:\/(tree|parent|name))?$/.exec(p);
+        if (typeOp && (method === "PUT" || method === "DELETE")) {
+          const id = typeOp[1]!;
+          if (!userCols().some((c) => c.id === id)) return [404, '{"error":"not-found"}'];
+          // Renamed from the sidebar (task 42): a name is used once.
+          if (typeOp[2] === "name") {
+            const name = String((body as { name?: string }).name ?? "").trim();
+            if (!name) return [400, '{"error":"bad-body"}'];
+            if (userCols().some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase()))
+              return [409, '{"error":"taken"}'];
+            const col = userCols().find((c) => c.id === id);
+            if (col) col.name = name;
+            return [200, "{}"];
+          }
+          if (typeOp[2] === "tree") {
+            eye[id] = Boolean((body as { notes?: boolean }).notes);
+            return [200, "{}"];
+          }
+          if (typeOp[2] === "parent") {
+            const to = (body as { parent?: string | null }).parent;
+            if (to) parents[id] = to;
+            else delete parents[id];
+            return [200, "{}"];
+          }
+          if (method === "DELETE" && !typeOp[2]) {
+            if (deep(id) > 0 || treeNotes.some((n) => n.type === id))
+              return [409, '{"error":"not-empty"}'];
+            madeCols.splice(
+              madeCols.findIndex((c) => c.id === id),
+              1,
+            );
+            return [200, "{}"];
+          }
+        }
+        const moved = /^api\/data\/rows\/([^/]+)\/type$/.exec(p);
+        if (moved && method === "PUT") {
+          const to = String((body as { type?: string }).type ?? "");
+          // A book to another collection (its row's «Mover a…»): out of «Libros».
+          if (
+            to !== "t_libro" &&
+            userCols().some((c) => c.id === to) &&
+            rows.some((r) => r.id === moved[1])
+          ) {
+            rows = rows.filter((r) => r.id !== moved[1]);
+            return [200, "{}"];
+          }
+          const n = treeNotes.find((x) => x.id === moved[1]);
+          if (!n || !userCols().some((c) => c.id === to)) return [404, '{"error":"not-found"}'];
+          n.type = to;
+          return [200, "{}"];
+        }
+        const madeList =
+          /^api\/data\/types\/(t_hecha_\d+|t_private_documentos|t_agenda)\/rows$/.exec(p);
+        if (madeList && method === "GET" && madeList[1] !== documentos.id)
+          return [
+            200,
+            JSON.stringify({
+              rows: madeRows.filter((r) => r.type === madeList[1]),
+              titles: {},
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        if (madeList && method === "POST") {
+          const row = {
+            id: `m${madeRows.length + 1}`,
+            type: madeList[1]!,
+            values: { ...(b.values ?? {}) },
+            body: "",
+          };
+          madeRows.push(row);
+          return [200, JSON.stringify({ row })];
+        }
+        // A note of the tree renamed from the sidebar (task 42): its title.
+        const noteRow = /^api\/data\/rows\/(d\d+)$/.exec(p);
+        const tn = noteRow && method === "PUT" && treeNotes.find((n) => n.id === noteRow[1]);
+        if (tn) {
+          const title = (b.values ?? {})[documentos.titleField];
+          if (typeof title === "string") tn.title = title;
+          return [
+            200,
+            JSON.stringify({
+              row: { id: tn.id, type: tn.type, values: { f_title: tn.title }, updated: 1 },
+            }),
+          ];
+        }
+        const madeRow = /^api\/data\/rows\/(m\d+)$/.exec(p);
+        const mr = madeRow && madeRows.find((r) => r.id === madeRow[1]);
+        if (mr) {
+          if (method === "PUT") {
+            Object.assign(mr.values, b.values ?? {});
+            const text = (body as { body?: string }).body;
+            if (text !== undefined) mr.body = text;
+          }
+          return [200, JSON.stringify({ row: { ...mr, updated: 1 } })];
+        }
+        // A page's numbers and charts (apps/server/src/blocks.ts), counted over the books here.
+        if (p === "api/data/blocks") {
+          const list = ((body ?? {}) as { blocks?: Record<string, unknown>[] }).blocks ?? [];
+          const results = Object.fromEntries(
+            list.map((x) => {
+              if (x.collection !== "t_libro")
+                return [
+                  x.id,
+                  {
+                    problems: [
+                      { block: x.id, key: "collection", code: "not-in-data", value: x.collection },
+                    ],
+                  },
+                ];
+              const field = libros.fields.find((f) => f.id === x.groupBy) as
+                | { options?: { id: string; name: string }[] }
+                | undefined;
+              const by = new Map<string, number>();
+              for (const r of rows) {
+                const k = String(r.values[String(x.groupBy)] ?? "");
+                by.set(k, (by.get(k) ?? 0) + 1);
+              }
+              const points =
+                x.type === "number"
+                  ? []
+                  : [...by].map(([k, v]) => ({
+                      key: k || "_",
+                      label: field?.options?.find((o) => o.id === k)?.name ?? (k || "(vacío)"),
+                      value: v,
+                      partial: false,
+                      no_data: false,
+                    }));
+              const kind = x.type === "graph" ? x.shape : x.type === "bars" ? "hbar" : "number";
+              const data = {
+                chart_id: "",
+                title: x.title,
+                subtitle: "octubre 2026 · hasta hoy",
+                kind,
+                measure: "count",
+                unit: "",
+                series: [{ key: "main", name: "", points, role: "main" }],
+                total: rows.length,
+                computed_at: new Date().toISOString(),
+              };
+              return [x.id, { data }];
+            }),
+          );
+          return [200, JSON.stringify({ results })];
+        }
+        const rowUi = /^api\/data\/types\/([^/]+)\/row-ui$/.exec(p);
+        if (rowUi) {
+          if (rowUi[1] === MY) {
+            myUi = { ...myUi, ...((body ?? {}) as Partial<typeof myUi>) };
+            return [200, JSON.stringify(myUi)];
+          }
+          const t = userCols().find((x) => x.id === rowUi[1]);
+          if (!t) return [404, '{"error":"not-found"}'];
+          t.rowUi = { ...t.rowUi, ...((body ?? {}) as Partial<typeof t.rowUi>) };
+          return [200, JSON.stringify(t.rowUi)];
+        }
+        const protect = /^api\/data\/types\/([^/]+)\/protection$/.exec(p);
+        if (protect) {
+          const t = userCols().find((x) => x.id === protect[1]);
+          const want = (body ?? {}) as { level?: string; unlock?: boolean };
+          if (!t) return [404, '{"error":"not-found"}'];
+          if (t.level === "private" && want.level !== "private" && !want.unlock)
+            return [409, '{"error":"locked"}'];
+          t.level = String(want.level);
+          return [200, JSON.stringify({ id: t.id, level: t.level })];
+        }
+        if (opts.mail && p === "api/data/types/t_01m6correo/rows" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows: [mailRow],
+              titles: {},
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        if (opts.mail && p === "api/data/rows/m1" && method === "GET")
+          return [200, JSON.stringify({ row: { ...mailRow, type: "t_01m6correo" } })];
+        // An earlier mail of its thread (task 68: a card's «+1 correo»).
+        if (opts.mail && p === "api/data/rows/m0" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              row: {
+                id: "m0",
+                type: "t_01m6correo",
+                values: {
+                  f_asunto: "Actas: primera convocatoria",
+                  f_de: "coordinacion@example.edu",
+                  f_de_nombre: "Coordinación de ejemplo",
+                  f_para: "ejemplo@example.edu",
+                  f_fecha: "2026-10-15T08:00:00Z",
+                  f_id_mensaje: "m0@example.com",
+                },
+                updated: 5,
+                body: "Os convocamos para revisar las actas.",
+              },
+            }),
+          ];
+        // An image of the mail, as the server gives it to paint in place (a data: address).
+        if (
+          opts.images?.png &&
+          /^api\/data\/files\/sha-img-\d+\/inline$/.test(p) &&
+          method === "GET"
+        )
+          return [200, JSON.stringify({ mime: "image/png", data: opts.images.png })];
+        if (opts.mail && /^api\/data\/files\/[^/]+\/inline$/.test(p) && method === "GET")
+          return [200, JSON.stringify({ mime: "image/png", data: "iVBORw0KGgo=" })];
+        const fileRow = (opts.mail || opts.images) && /^api\/data\/rows\/(a\d|i\d+)$/.exec(p);
+        if (fileRow && method === "GET") {
+          const row = fileRows.find((r) => r.id === fileRow[1]);
+          return row ? [200, JSON.stringify({ row: { ...row, type: "t_archivo" } })] : [404, "{}"];
+        }
+        // What a row points to, and its titles (apps/server/src/related.ts): here only the titles.
+        if (/^api\/data\/rows\/[^/]+\/related$/.test(p) && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              groups: [],
+              titles: {
+                ...titlesOf(),
+                ...(opts.mail
+                  ? Object.fromEntries(fileRows.map((r) => [r.id, r.values.f_title]))
+                  : {}),
+              },
+            }),
+          ];
+        if (p === "api/data/types/t_libro/rows" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows,
+              titles: titlesOf(),
+              truncated: false,
+              ghosts,
+              // Each row's system columns (apps/server/src/audit.ts `systemColumns`).
+              columns: Object.fromEntries(
+                rows.map((r, i) => [
+                  r.id,
+                  {
+                    created: Date.UTC(2026, 9, 1 + i, 9),
+                    updated: r.updated > 1000 ? r.updated : Date.UTC(2026, 9, 20, 9),
+                    version: 2,
+                    createdBy: i === 0 ? "import" : "user:portatil",
+                    updatedBy: i === 1 ? "mcp:claude-ejemplo" : "user:portatil",
+                    editors: ["user:portatil"],
+                    viewers: i === 1 ? ["mcp:claude-ejemplo"] : [],
+                    seenAt: i === 1 ? Date.UTC(2026, 9, 24, 10) : null,
+                    origin: i === 1 ? "model" : "user",
+                    size: 420 + i,
+                  },
+                ]),
+              ),
+            }),
+          ];
+        if (p === "api/data/types/t_libro/rows") {
+          const row = { id: `n${++rowSeq}`, values: { ...(b.values ?? {}) }, updated: Date.now() };
+          rows = [row, ...rows];
+          return [200, JSON.stringify({ row })];
+        }
+        const m = /^api\/data\/rows\/([^/]+)(\/restore)?$/.exec(p);
+        if (!m) return [404, '{"error":"not-found"}'];
+        if (m[2]) {
+          const back = gone.find((x) => x.id === m[1]);
+          if (back) rows = [back, ...rows];
+          return [200, "{}"];
+        }
+        const i = rows.findIndex((x) => x.id === m[1]);
+        if (i < 0) return [404, '{"error":"not-found"}'];
+        if (method === "GET")
+          return [200, JSON.stringify({ row: { body: "", ...rows[i], type: "t_libro" } })];
+        if (method === "DELETE") {
+          gone.push(rows[i]!);
+          rows = rows.filter((x) => x.id !== m[1]);
+          return [200, "{}"];
+        }
+        const values = { ...rows[i]!.values, ...(b.values ?? {}) };
+        for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
+        const bb = (body ?? {}) as { body?: string };
+        rows[i] = {
+          ...rows[i]!,
+          values,
+          updated: Date.now(),
+          ...(bb.body !== undefined ? { body: bb.body } : {}),
+        } as (typeof rows)[number];
+        return [200, JSON.stringify({ row: rows[i] })];
+      };
+      const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
+        const p = path.split("?")[0]!;
+        // What a request carried, for tests that check it (`window.__bodies`: "METHOD path {json}").
+        if (body !== undefined) record("__bodies", `${method} ${p} ${JSON.stringify(body)}`);
+        const tree = /^api\/data\/tree(?:\?type=([^&]+))?$/.exec(path);
+        if (tree && method === "GET")
+          return treeAnswer(tree[1] ? decodeURIComponent(tree[1]) : null);
+        // The records a mention names (apps/server/src/related.ts `titledRows`): the books and `titled`, by title.
+        if (p === "api/data/titled" && method === "GET") {
+          const want = (new URLSearchParams(path.split("?")[1] ?? "").get("title") ?? "")
+            .trim()
+            .toLowerCase();
+          const hits = [
+            ...rows.map((r) => ({
+              id: r.id,
+              type: "t_libro",
+              collection: "Libros",
+              title: String(r.values.f_titulo ?? ""),
+              updated: Date.UTC(2026, 9, 20, 9),
+            })),
+            ...(opts.titled ?? []),
+          ].filter((h) => h.title.trim().toLowerCase() === want);
+          return [200, JSON.stringify({ rows: hits.slice(0, 20), count: hits.length })];
+        }
+        // What «Buscar» finds among the records (apps/server/src/related.ts `foundRows`): the books and `titled`
+        // with every word in the title first, then the books with them in their text.
+        if (p === "api/data/search" && method === "GET") {
+          const fold = (x: string) =>
+            x
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "");
+          const words = fold(new URLSearchParams(path.split("?")[1] ?? "").get("q") ?? "")
+            .split(/[^\p{L}\p{N}]+/u)
+            .filter(Boolean);
+          const has = (x: string) => {
+            const f = fold(x);
+            return words.length > 0 && words.every((w) => f.includes(w));
+          };
+          const all = [
+            ...rows.map((r) => ({
+              id: r.id,
+              type: "t_libro",
+              collection: "Libros",
+              title: String(r.values.f_titulo ?? ""),
+              updated: Date.UTC(2026, 9, 20, 9),
+              text: String((r as { body?: unknown }).body ?? ""),
+            })),
+            ...(opts.titled ?? []).map((t) => ({ ...t, text: "" })),
+          ];
+          const found = [
+            ...all.filter((h) => has(h.title)).map((h) => ({ ...h, inTitle: true })),
+            ...all
+              .filter((h) => !has(h.title) && has(h.text))
+              .map((h) => ({ ...h, inTitle: false })),
+          ].map(({ text: _, ...h }) => h);
+          return [200, JSON.stringify({ rows: found.slice(0, 30) })];
+        }
+        // «Eliminadas» (AU-191): the list's own read with `deleted=1`, the deleted automations' rows.
+        if (
+          p === `api/data/types/${FL}/rows` &&
+          method === "GET" &&
+          new URLSearchParams(path.split("?")[1] ?? "").get("deleted") === "1"
+        ) {
+          const gone = deletedAutoRows();
+          return [200, JSON.stringify({ rows: gone, count: gone.length })];
+        }
+        const audited = p.startsWith("api/data/audit/");
+        if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body);
+        if (p === "api/pages-trash")
+          return [
+            200,
+            JSON.stringify({ pages: trash.map((x) => ({ ...x, spec: undefined, deleted: 1 })) }),
+          ];
+        if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
+        const automation =
+          /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
+            p,
+          );
+        if (automation)
+          return automationAnswer(
+            method,
+            automation[1],
+            automation[2],
+            body,
+            path.split("?")[1] ?? "",
+          );
+        if (p === "api/agent/proposals" && inbox)
+          return [200, JSON.stringify({ proposals: inbox })];
+        if (p === "api/agent/requests" && asked)
+          return [
+            200,
+            JSON.stringify({
+              requests: asked,
+              ...(learned ? { learning: learned } : {}),
+              ...(suggested ? { instructions: suggested } : {}),
+            }),
+          ];
+        if (opts.live && p.startsWith("api/agent/live/") && method === "GET") {
+          const from = Number(new URLSearchParams(path.split("?")[1] ?? "").get("after")) || 0;
+          return [200, JSON.stringify({ events: opts.live.events.slice(from), done: false })];
+        }
+        const answered = /^api\/agent\/requests\/([^/]+)\//.exec(p);
+        if (answered && asked) asked = asked.filter((x) => x.id !== answered[1]);
+        const decided = /^api\/agent\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
+        if (decided && inbox) inbox = inbox.filter((x) => x.id !== decided[1]);
+        if (decided) {
+          // The run whose proposal it is moves with it (AU-193), unless the answer given is an error.
+          const key = `POST api/agent/proposals/:id/${decided[2]}`;
+          const list = opts.agent?.[key];
+          const item = list?.[Math.min(agentCalls[key] ?? 0, list.length - 1)] as
+            | { __status?: unknown; error?: unknown }
+            | undefined;
+          runProposalDecided(
+            decided[1] as string,
+            decided[2] as "accept" | "reject",
+            typeof item?.__status === "number" ? String(item.error ?? "error") : null,
+          );
+        }
+        // A decision taken back («Deshacer»): the proposal waits again, where it was.
+        const restored = /^api\/agent\/proposals\/([^/]+)\/restore$/.exec(p);
+        if (restored && inbox) {
+          const all = (
+            opts.agent?.["GET api/agent/proposals"]?.[0] as
+              | { proposals: { id: string }[] }
+              | undefined
+          )?.proposals;
+          const back = all?.find((x) => x.id === restored[1]);
+          if (back && !inbox.some((x) => x.id === back.id))
+            inbox = (all ?? []).filter(
+              (x) => x.id === back.id || inbox?.some((y) => y.id === x.id),
+            );
+        }
+        if (decided) ghosts = ghosts.filter((g) => g.proposal !== decided[1]);
+        if (
+          audited ||
+          p.startsWith("api/agent/") ||
+          p === "api/mail" ||
+          p.startsWith("api/mail/")
+        ) {
+          let key = `${method} ${p
+            .replace(/\/proposals\/[^/]+\//, "/proposals/:id/")
+            .replace(/\/requests\/[^/]+\//, "/requests/:id/")
+            .replace(/\/runs\/[^/]+\//, "/runs/:id/")
+            .replace(/\/runs\/[^/]+$/, "/runs/:id")
+            .replace(/\/visibility\/[^/]+$/, "/visibility/:type")
+            .replace(/\/decisions\/[^/]+$/, "/decisions/:area")
+            .replace(/\/extensions\/[^/]+\/(activate|reject|revert)$/, "/extensions/:id/$1")
+            .replace(/\/extensions\/(?!proposals$)[^/]+$/, "/extensions/:id")
+            .replace(/\/models\/roles\/[^/]+$/, "/models/roles/:role")
+            .replace(/\/audit\/actions\/[^/]+$/, "/audit/actions/:seq")
+            .replace(/\/audit\/rows\/[^/]+$/, "/audit/rows/:id")
+            .replace(/\/models\/keys\/[^/]+$/, "/models/keys/:connection")
+            .replace(/\/models\/tags\/[^/]+$/, "/models/tags/:tag")
+            .replace(/\/models\/account\/[^/]+$/, "/models/account/:kind")
+            .replace(/\/live\/[^/]+$/, "/live/:id")
+            .replace(/\/origin\/[^/]+$/, "/origin/:id")
+            .replace(/\/chats\/[^/]+$/, "/chats/:id")
+            .replace(/\/flows\/(?!catalog$|check$)[^/]+$/, "/flows/:id")
+            .replace(/\/flows\/[^/]+\/(enabled|revert|run|test|draft)$/, "/flows/:id/$1")
+            .replace(/\/mail\/webmail\/[^/]+$/, "/mail/webmail/:id")}`;
+          // «Modelo»'s choices by kind of call (§5.16): `GET api/agent/models/choices?kind=reading` when a test gives
+          // that kind its own answers, else the same for every kind.
+          const byKind =
+            p === "api/agent/models/choices" ? `${key}?${path.split("?")[1] ?? ""}` : null;
+          if (byKind && opts.agent?.[byKind]?.length) key = byKind;
+          const list = opts.agent?.[key];
+          // A flow's draft kept as the server keeps it (task 80), unless a test says otherwise.
+          if (!list?.length && key === "PUT api/agent/flows/:id/draft")
+            return [200, JSON.stringify({ draft: { ...(body as object), updated: Date.now() } })];
+          if (!list?.length) return [503, '{"error":"agent-off"}'];
+          const n = agentCalls[key] ?? 0;
+          agentCalls[key] = n + 1;
+          // An answer with `__status` is an error the server would send (`{ __status: 400, error: "auth" }`).
+          const item = list[Math.min(n, list.length - 1)] as Record<string, unknown> | undefined;
+          if (item && typeof item === "object" && typeof item.__status === "number") {
+            const { __status, ...rest } = item;
+            return [__status as number, JSON.stringify(rest)];
+          }
+          // What a turn set on a page's controls, as the server's pages.set_value would (a page's chat, D-61):
+          // `__values: { page, values: { blockId: value } }`, applied to the pages kept here, then left out.
+          if (item && typeof item === "object" && item.__values) {
+            const { __values, ...rest } = item as {
+              __values: { page: string; values: Record<string, unknown> };
+            };
+            const pg = pageList.find((x) => x.id === __values.page) as
+              | { spec: { blocks: Record<string, unknown>[] } }
+              | undefined;
+            if (pg)
+              pg.spec = {
+                ...pg.spec,
+                blocks: pg.spec.blocks.map((b) =>
+                  typeof b.id === "string" && b.id in __values.values
+                    ? { ...b, value: __values.values[b.id] }
+                    : b,
+                ),
+              };
+            return [200, JSON.stringify(rest)];
+          }
+          return [200, JSON.stringify(item)];
+        }
+        const ok = (name: string): [number, string] => [200, examples[name]!];
+        if (method === "DELETE") return [204, ""];
+        if (p.endsWith("/home")) return ok("home.json");
+        if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
+        if (p.includes("/options/")) return ok("options-people.json");
+        if (p.endsWith("/charts/catalog")) return ok("chart-catalog.json");
+        if (p.endsWith("/charts/preview")) return ok("chart-preview-split.json");
+        if (p.endsWith("/charts") && method === "GET") return ok("charts.json");
+        if (p.endsWith("/charts/order")) return ok("charts.json");
+        if (p.includes("/data")) {
+          if (p.includes("spending-by-category")) {
+            return ok(
+              path.includes("drill=")
+                ? "chart-spending-by-category-drill.json"
+                : "chart-spending-by-category.json",
+            );
+          }
+          if (p.includes("monthly-spending")) return ok("chart-monthly-spending.json");
+          return ok("chart-eating-out.json");
+        }
+        if (p.endsWith("/shortcuts") && method === "GET") return ok("shortcuts.json");
+        if (p.endsWith("/shortcuts/order")) return ok("shortcuts.json");
+        // a saved shortcut comes back as it was sent (a new one gets an id)
+        if (p.includes("/shortcuts") && body !== undefined)
+          return [
+            200,
+            JSON.stringify({ ...(body as object), id: (body as { id?: string }).id || "nuevo" }),
+          ];
+        if (p.endsWith("/widgets") && method === "GET") return ok("widgets.json");
+        if (p.includes("/widgets"))
+          return [200, '{"id":"w-new","chart_id":"eating-out","size":"medium"}'];
+        // Undo of a capture just saved (apps/server/src/v1/service.ts undoAction).
+        if (/\/actions\/[^/]+$/.test(p) && method === "DELETE")
+          return [
+            200,
+            JSON.stringify({ status: "ok", message: "Deshecho", field_errors: {}, navigate: null }),
+          ];
+        if (p.endsWith("/actions")) {
+          if (opts.action === "offline") return null;
+          return ok(
+            opts.action === "invalid" ? "action-result-invalid.json" : "action-result-ok.json",
+          );
+        }
+        // a saved chart comes back as it was sent (a new one gets an id)
+        if (p.includes("/charts") && body !== undefined)
+          return [
+            200,
+            JSON.stringify({ ...(body as object), id: (body as { id?: string }).id || "nueva" }),
+          ];
+        return [404, examples["error.json"]!];
+      };
+      // Boni's own collections (boni-records.ts): counted in Node with the real engine, as the server would; a block
+      // of Libros' rows, picked here by its filter and the bar clicked.
+      const day = () => new Date().toISOString().slice(0, 10);
+      const call = (kind: string, b: unknown) =>
+        (w.__boniEngine as (k: string, b: unknown, t: string) => Promise<unknown>)(kind, b, day());
+      const isSys = (x: unknown) =>
+        String((x as { collection?: unknown })?.collection ?? "").startsWith("t_sys_");
+      // The movements and their categories (money-records.ts), counted in Node with the page's controls.
+      const moneyIds = new Set((money as { id: string }[]).map((t) => t.id));
+      const isMoney = (x: unknown) =>
+        moneyIds.has(String((x as { collection?: unknown })?.collection ?? ""));
+      const spend = (kind: string, b: unknown) =>
+        (w.__moneyEngine as (k: string, b: unknown, t: string) => Promise<unknown>)(kind, b, day());
+      const engine = async (
+        method: string,
+        path: string,
+        body?: unknown,
+      ): Promise<[number, string] | null> => {
+        const p = path.split("?")[0]!;
+        const own = /^api\/data\/types\/(t_sys_[a-z]+)\/rows$/.exec(p);
+        // «Mis datos» and «Flujos» are made apart (myRows, flowRows), as on the server.
+        if (own && method === "GET" && own[1] !== "t_sys_datos" && own[1] !== "t_sys_flujos")
+          return [200, JSON.stringify(await call("list", own[1]))];
+        const spent = /^api\/data\/types\/([a-z0-9_]+)\/rows$/.exec(p);
+        if (spent && method === "GET" && moneyIds.has(spent[1] as string))
+          return [200, JSON.stringify(await spend("list", spent[1]))];
+        if (p === "api/data/blocks/rows") {
+          const b = (body ?? {}) as { block?: Record<string, unknown>; drill?: string };
+          // A page's table (task 102): the movements counted in Node with its rules and the page's values; any other
+          // collection's rows whole (the app reads the same rules over them).
+          if (b.block?.type === "database") {
+            const src = String(b.block.source ?? "");
+            if (moneyIds.has(src)) return [200, JSON.stringify(await spend("rows", b))];
+            const get = `api/data/types/${src}/rows`;
+            const all = (await engine("GET", get)) ?? answer("GET", get);
+            if (!all || all[0] !== 200) return all;
+            const got = JSON.parse(all[1]) as { rows?: unknown[] };
+            return [200, JSON.stringify({ ...got, type: src, total: got.rows?.length ?? 0 })];
+          }
+          if (isSys(b.block)) return [200, JSON.stringify(await call("rows", b))];
+          if (isMoney(b.block)) return [200, JSON.stringify(await spend("rows", b))];
+          const x = b.block ?? {};
+          const picked = rows.filter(
+            (r) =>
+              (!x.filterField || r.values[String(x.filterField)] === x.filterValue) &&
+              (!b.drill || String(r.values[String(x.groupBy)] ?? "") === b.drill),
+          );
+          return [
+            200,
+            JSON.stringify({
+              type: "t_libro",
+              rows: picked,
+              total: picked.length,
+              titles: {},
+              columns: {},
+            }),
+          ];
+        }
+        if (p === "api/data/blocks") {
+          const list = ((body ?? {}) as { blocks?: unknown[] }).blocks ?? [];
+          if (list.some(isMoney)) return [200, JSON.stringify(await spend("blocks", body))];
+          if (!list.some(isSys)) return null;
+          const mine = (await call("blocks", { blocks: list.filter(isSys) })) as {
+            results: object;
+          };
+          const rest = list.filter((x) => !isSys(x));
+          const theirs = rest.length
+            ? (JSON.parse(answer(method, path, { blocks: rest })?.[1] ?? "{}") as {
+                results?: object;
+              })
+            : {};
+          return [200, JSON.stringify({ results: { ...theirs.results, ...mine.results } })];
+        }
+        return null;
+      };
+      // `window.__previewSlow` ({ expr, ms }): a preview whose expression has `expr` in it is answered after `ms`, so
+      // a later ask can be answered first (AU-23: the latest wins).
+      const slowPreview = (path: string) => {
+        const slow = w.__previewSlow as { expr: string; ms: number } | undefined;
+        if (!slow || !path.includes("/test/preview?")) return 20;
+        const expr = new URLSearchParams(path.split("?")[1]).get("expr") ?? "";
+        return expr.includes(slow.expr) ? slow.ms : 20;
+      };
+      w.boniDesktop = {
+        async request(method: string, path: string, body?: unknown) {
+          record(
+            "__requests",
+            `${method} ${path}${body === undefined ? "" : ` ${JSON.stringify(body)}`}`,
+          );
+          if (!settings.serverUrl || !settings.hasToken)
+            return { ok: false, offline: false, notConfigured: true };
+          const a = opts.offline
+            ? null
+            : ((await engine(method, path, body)) ?? answer(method, path, body));
+          await new Promise((r) =>
+            setTimeout(
+              r,
+              opts.acceptMs && /^api\/agent\/proposals\/[^/]+\/accept/.test(path)
+                ? opts.acceptMs
+                : opts.searchMs && path.startsWith("api/data/search?")
+                  ? opts.searchMs
+                  : opts.turnMs && path === "api/agent/turn"
+                    ? opts.turnMs
+                    : opts.live && path.startsWith("api/agent/live/")
+                      ? opts.live.ms
+                      : opts.slow && path === opts.slow.path
+                        ? opts.slow.ms
+                        : slowPreview(path),
+            ),
+          );
+          if (opts.slow?.cut && path === opts.slow.path)
+            return {
+              ok: false,
+              offline: true,
+              message: "The operation was aborted due to timeout",
+            };
+          if (!a) return { ok: false, offline: true, message: "refused" };
+          return { ok: true, status: a[0], body: a[1] };
+        },
+        storeRead: async (name: string) => files.get(name) ?? null,
+        storeWrite: async (name: string, text: string) => void files.set(name, text),
+        storeRemove: async (name: string) => void files.delete(name),
+        getSettings: async () => settings,
+        async setSettings(patch: Record<string, unknown>) {
+          const {
+            resetWidgets: _r,
+            widgetHidden,
+            ...rest
+          } = patch as {
+            resetWidgets?: boolean;
+            widgetHidden?: { id: string; hidden: boolean };
+          };
+          record("__calls", `setSettings ${JSON.stringify(patch)}`);
+          let hidden = settings.hiddenWidgets.filter((id) => id !== widgetHidden?.id);
+          if (widgetHidden?.hidden) hidden = [...hidden, widgetHidden.id];
+          settings = { ...settings, ...rest, hiddenWidgets: hidden };
+          for (const l of listeners) l({ type: "settings", settings });
+          return settings;
+        },
+        async login(form: { serverUrl: string; user: string; password: string; device: string }) {
+          record("__calls", `login ${form.serverUrl} ${form.user} ${form.device}`);
+          await new Promise((r) => setTimeout(r, 50));
+          if (form.password !== "una-contrasena-larga") return { ok: false, code: "bad-login" };
+          settings = {
+            ...settings,
+            serverUrl: form.serverUrl,
+            hasToken: true,
+            user: form.user,
+            device: form.device,
+            legacyToken: false,
+            sessionEnded: false,
+          };
+          for (const l of listeners) l({ type: "settings", settings });
+          return { ok: true, settings };
+        },
+        async logout() {
+          record("__calls", "logout");
+          settings = { ...settings, hasToken: false, user: "" };
+          return settings;
+        },
+        suggestedDevice: async () => "portatil",
+        onEvent(cb: (e: unknown) => void) {
+          listeners.add(cb);
+          (w as Record<string, unknown>).__emit = (e: unknown) => {
+            for (const l of listeners) l(e);
+          };
+          // A proposal arrives in the server's inbox (the next look at it finds it).
+          (w as Record<string, unknown>).__pushProposal = (p: { id: string }) => {
+            inbox = [...(inbox ?? []), p];
+          };
+          return () => listeners.delete(cb);
+        },
+        setWidgets: (list: unknown[]) => record("__calls", `setWidgets ${list.length}`),
+        broadcastRefresh: () => record("__calls", "broadcastRefresh"),
+        openMain: (screen?: string) => record("__calls", `openMain ${screen ?? ""}`.trim()),
+        setLabels: () => undefined,
+        widgetDragStart: (kind: string) => record("__calls", `dragStart ${kind}`),
+        widgetDragMove: () => record("__calls", "dragMove"),
+        widgetDragEnd: () => record("__calls", "dragEnd"),
+        widgetHide: () => record("__calls", "hide"),
+        ...(opts.peek
+          ? { openPeek: (screen: string) => record("__calls", `openPeek ${screen}`) }
+          : {}),
+        // A file dropped on Boni's window (0.4.86, A-24): it goes up in steps and the server keeps it as a row of
+        // his files, answering as `POST api/data/files/upload` does (apps/server/src/drops.ts).
+        async uploadFile(file: File, progress: (sent: number, size: number) => void) {
+          record("__calls", `upload ${file.name} ${file.size}`);
+          const steps = 6;
+          for (let i = 1; i < steps; i++) {
+            await new Promise((r) => setTimeout(r, (opts.uploadMs ?? 600) / steps));
+            progress(Math.floor((file.size * i) / steps), file.size);
+          }
+          const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+          const state = ["pdf", "csv", "txt", "xlsx"].includes(ext)
+            ? "text"
+            : ["jpg", "jpeg", "png"].includes(ext)
+              ? "image"
+              : "unreadable";
+          uploads += 1;
+          return {
+            status: 200,
+            body: JSON.stringify({
+              id: `e_01drop${uploads}`,
+              name: file.name,
+              type: "t_01archivos",
+              mime: file.type,
+              size: file.size,
+              folder: "conversación/2026-11",
+              state,
+            }),
+          };
+        },
+      };
+    },
+    {
+      examples: EXAMPLES,
+      opts,
+      pages,
+      boni: boniTypes(new Date().toISOString().slice(0, 10)),
+      money: opts.money ? moneyTypes() : [],
+    },
+  );
+  if (!engined.has(page)) {
+    engined.add(page);
+    await page.exposeFunction("__boniEngine", boniEngine);
+    await page.exposeFunction("__moneyEngine", moneyEngine);
+  }
+  await page.goto(url);
+}
+
+/**
+ * Something of the sidebar's «Páginas» opened by its name: one of Boni's template pages or own collections unfolds
+ * the «Boni» branch first (it starts folded).
+ */
+export async function openInTree(page: Page, name: string): Promise<void> {
+  const list = page.locator(".sidebar").getByRole("list", { name: /^(Páginas|Pages)$/ });
+  const item = list.getByRole("button", { name, exact: true });
+  const unfold = list.getByRole("button", { name: /^(Mostrar subpáginas|Show subpages): Boni$/ });
+  // Boni's branch unfolds by itself when one of its pages is the one open; else it is unfolded here.
+  await item.or(unfold).first().waitFor();
+  if (!(await item.isVisible())) await unfold.click();
+  await item.click();
+}
+
+/**
+ * Waits for an element's own animations to end: a menu grows in (scaled from 95 %), so where it opened is measured
+ * once it has grown.
+ */
+export async function grown(l: Locator) {
+  await l.evaluate((el) =>
+    Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => true),
+  );
+}
+
+/**
+ * A mail card's source line keeps its icons whole however long its sender (task 68, I-21): the sender ends before
+ * them, cut with «…»; each icon `size` px (28; 44 on the phone, for the finger), inside the line.
+ */
+export async function iconsWhole(card: Locator, size = 28) {
+  const see = card.getByRole("button", { name: "Ver correo" });
+  const gmail = card.getByRole("button", { name: "Abrir en Gmail" });
+  await expect(see).toBeVisible();
+  await expect(gmail).toBeVisible();
+  const text = await card.locator(".inbox-source-text").boundingBox();
+  const tools = await card.locator(".inbox-source-tools").boundingBox();
+  const line = await card.locator(".inbox-source").boundingBox();
+  if (!text || !tools || !line) throw new Error("the card's source line is not on screen");
+  expect(text.x + text.width).toBeLessThanOrEqual(tools.x + 0.5);
+  expect(tools.x + tools.width).toBeLessThanOrEqual(line.x + line.width + 0.5);
+  expect(Math.round((await see.boundingBox())?.width ?? 0)).toBe(size);
+  expect(Math.round((await gmail.boundingBox())?.width ?? 0)).toBe(size);
+  expect(
+    await card
+      .locator(".inbox-source-text")
+      .evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow),
+  ).toBe("ellipsis");
+}
+
+/**
+ * Changes the open view's layout (task 69), as a person does: a page's block by its one tab, a collection's view
+ * by its settings' «Diseño». `db` is the block (`.db`).
+ */
+export async function setLayout(page: Page, db: Locator, name: string): Promise<void> {
+  const head = db.locator(".db-head").first();
+  const tab = head.getByRole("button", { name: "Diseño", exact: true });
+  if (await tab.count()) {
+    await tab.click();
+    await page.getByRole("dialog", { name: "Diseño" }).getByRole("radio", { name }).click();
+    return;
+  }
+  await head.getByRole("button", { name: "Ajustes de la vista" }).click();
+  const box = page.getByRole("dialog", { name: "Ajustes de la vista" });
+  await box.getByRole("menuitem", { name: /^Diseño/ }).click();
+  await box.getByRole("radio", { name }).click();
+  await page.keyboard.press("Escape");
+}
+
+/** Filters the open view by a property's value from the bar (task 69): the head's «Filtro», the property, its value. */
+export async function addFilter(page: Page, db: Locator, field: string, value: string) {
+  await db.locator(".db-head").first().getByRole("button", { name: "Filtro", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Añadir filtro" })
+    .getByRole("menuitemradio", { name: field, exact: true })
+    .click();
+  await page.getByRole("combobox", { name: "Valor" }).selectOption({ label: value });
+  await page.keyboard.press("Escape");
+}
+
+/** Takes a filter away by its chip in the bar (task 69). */
+export async function removeFilter(page: Page, db: Locator, text: string) {
+  await db.locator(".db-bar").getByRole("button", { name: text }).click();
+  await page.getByRole("button", { name: "Quitar filtro" }).click();
+}
+
+export async function recorded(page: Page): Promise<Shell> {
+  return page.evaluate(() => {
+    const w = window as unknown as Record<string, string[] | undefined>;
+    return { requests: w.__requests ?? [], calls: w.__calls ?? [] };
+  });
+}
+
+/** Sends a shell event (tick, refresh, navigate) to the page. */
+export async function emit(page: Page, event: unknown) {
+  await page.evaluate(
+    (e) => (window as unknown as { __emit: (e: unknown) => void }).__emit(e),
+    event,
+  );
+}
+
+/** Boni's log of runs («Registro»): from the conversation's tools (it is no longer in the sidebar). */
+export async function openLog(page: Page, names = { chat: "Conversación", log: "Registro" }) {
+  await page.locator(".sidebar").getByRole("button", { name: names.chat }).click();
+  await page.locator(".chat-tools").getByRole("button", { name: names.log }).click();
+}

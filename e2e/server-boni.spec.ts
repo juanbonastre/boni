@@ -1,0 +1,465 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { proposeEntries, seedAccount, setRoles } from "./server-data.ts";
+
+/**
+ * Boni Calendar against Boni (decided 2026-10-22: one truth): an account whose calendar and money are its own
+ * collections (invented, as the owner's came into Boni). Its events come from Boni, its edits go to Boni, Boni's own
+ * edits reach it live, the inbox's proposals show in it, and "Apuntar gasto" puts the movement into Boni.
+ */
+const NOW = "2025-09-17T14:29";
+const PASSWORD = "una contraseña larga de ejemplo";
+test.describe.configure({ mode: "serial" });
+
+const note = (title: string, date: string, start: string, extra = "") =>
+  `---\ntitle: "${title}"\ndate: "${date}"\nstartTime: "${start}"\nendTime: "${start.replace(/^(\d\d)/, (h) => String(Number(h) + 1).padStart(2, "0"))}"\ntimezone: "Europe/Madrid"\ncompleted:\n${extra}---\n`;
+const CLASS = "agenda/docencia/2025-09-17 Clase del servidor.md";
+
+let dir: string;
+let proc: ChildProcess | null = null;
+let url: string;
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "boni-e2e-boni-"));
+  seedAccount(
+    dir,
+    "elena",
+    PASSWORD,
+    [
+      {
+        key: "docencia",
+        name: "Docencia",
+        folder: "agenda/docencia/",
+        // A list to split the calendar by («Separar por», D-24).
+        fields: {
+          area: { type: "select", options: ["Docencia", "Gestiones"] },
+          tipo: { type: "select", options: ["Clase", "Tutoría"] },
+        },
+        calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
+      },
+      { key: "persona", name: "Persona", folder: "registros/personas/", thirdParty: true },
+      { key: "categoria", name: "Categorías", folder: "registros/finanzas/categorias/" },
+      {
+        key: "movimiento",
+        name: "Movimiento",
+        folder: "registros/finanzas/movimientos/",
+        sensitivity: "sensitive",
+        fields: {
+          date: "date",
+          category: { type: "relation", to: "categoria" },
+          people: { type: "relation", to: "persona", many: true },
+        },
+      },
+      { key: "nota", name: "Nota", folder: "" },
+    ],
+    {
+      [CLASS]: note("Clase del servidor", "2025-09-17", "09:00", "area: Docencia\ntipo: Clase\n"),
+      "agenda/docencia/2025-09-18 Tutoría.md": note(
+        "Tutoría",
+        "2025-09-18",
+        "12:00",
+        "area: Gestiones\ntipo: Tutoría\n",
+      ),
+      // Money: a movement, a person, the categories (rows of Categorías).
+      "registros/finanzas/categorias/comida-restaurante.md":
+        "---\nnombre: comida/restaurante\n---\n\n# comida/restaurante\n",
+      "registros/finanzas/categorias/bebida-cafe.md":
+        "---\nnombre: bebida/cafe\n---\n\n# bebida/cafe\n",
+      "registros/personas/lucia-ferri.md":
+        "---\ntype: person\nsummary: Amiga inventada\n---\n\n# Lucia Ferri\n",
+      "registros/finanzas/movimientos/2026/10/2026-10-02-cafe.md":
+        '---\ntype: movement\ndate: 2026-10-02\namount: -1.6\ncurrency: EUR\naccount: ing\ncategory: bebida/cafe\nmerchant: "Bar Ejemplo"\npeople: ["[[lucia-ferri]]"]\nstatus: pendiente\nsource: banco\n---\n',
+    },
+  );
+  // Two proposals waiting in the inbox (as a mail read in the background leaves them: values by field key).
+  // Movimiento gets its day's role (as `roles --apply` does): a calendar candidate, not a calendar yet.
+  setRoles(dir, 1, "movimiento", { date: "date" });
+  // Docencia's, as the owner's Agenda has them: an account with roles goes by them alone (D-64).
+  setRoles(dir, 1, "docencia", {
+    date: "date",
+    time: "starttime",
+    endTime: "endtime",
+    endDate: "enddate",
+    done: "completed",
+  });
+  proposeEntries(dir, 1, "docencia", [
+    { title: "Revisión propuesta", date: "2025-09-19", starttime: "10:00", endtime: "11:00" },
+    { title: "Entrega hecha", date: "2025-09-19", starttime: "12:00", endtime: "13:00" },
+  ]);
+  const port = await freePort();
+  url = `http://127.0.0.1:${port}`;
+  proc = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "apps/server/src/main.ts"],
+    {
+      env: {
+        ...process.env,
+        BONI_DB: join(dir, "db.sqlite"),
+        BONI_PORT: String(port),
+        BONI_WRITE: "1",
+        // The inbox is the agent's; no model is called here.
+        ANTHROPIC_API_KEY: "sk-invented-for-tests",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  await new Promise<void>((resolve, reject) => {
+    proc?.stdout?.on("data", (d) => String(d).includes("boni-calendar-server on") && resolve());
+    proc?.on("exit", (c) => reject(new Error(`server exited ${c}`)));
+  });
+});
+
+test.afterAll(() => {
+  proc?.kill();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function connect(page: Page) {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("Control+,");
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(PASSWORD);
+  await form.getByRole("button", { name: "Conectar" }).click();
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+}
+async function token(device = "portatil-boni") {
+  const r = await fetch(`${url}/api/login`, {
+    method: "POST",
+    body: JSON.stringify({ user: "elena", password: PASSWORD, device }),
+  });
+  return ((await r.json()) as { token: string }).token;
+}
+type Rows = { rows: { id: string; title?: string; values: Record<string, unknown> }[] };
+const rowsOf = async (type: string, h: Record<string, string>) =>
+  (await (await fetch(`${url}/api/data/types/${type}/rows`, { headers: h })).json()) as Rows;
+
+test("the calendar comes from Boni: its edits go to Boni", async ({ page }) => {
+  await connect(page);
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
+  await expect(page.locator(".ev", { hasText: "Tutoría" })).toHaveCount(1);
+  await page.locator(".ev", { hasText: "Clase del servidor" }).click();
+  await page.locator(".popover .title-input").fill("Clase renombrada en el calendario");
+  await page.locator(".popover .title-input").press("Enter");
+  await page.keyboard.press("Escape");
+  // In Boni (its rows, as Boni's own pages see them).
+  const h = { authorization: `Bearer ${await token()}` };
+  await expect
+    .poll(async () => JSON.stringify(await rowsOf("t_docencia", h)))
+    .toContain("Clase renombrada en el calendario");
+});
+
+test("a new event typed in the calendar is an entry titled as typed, never «Sin título»", async ({
+  page,
+}) => {
+  await connect(page);
+  const cols = await page.locator(".cols-viewport").boundingBox();
+  if (!cols) throw new Error("no grid");
+  const x = cols.x + (cols.width / 7) * 4.5; // Friday 19
+  await page.mouse.move(x, cols.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(x, cols.y + 360, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page
+    .locator(".popover .title-input")
+    .pressSequentially("Resonancia inventada", { delay: 80 });
+  await page.locator(".popover .title-input").press("Enter");
+  await page.keyboard.press("Escape");
+  const h = { authorization: `Bearer ${await token()}` };
+  const titles = async () => {
+    const r = await rowsOf("t_docencia", h);
+    return r.rows.map((row) => String(row.values.f_title ?? ""));
+  };
+  await expect
+    .poll(async () => (await titles()).filter((t) => t === "Resonancia inventada"), {
+      timeout: 40_000,
+    })
+    .toHaveLength(1);
+  expect((await titles()).filter((t) => t === "" || t.startsWith("Sin título"))).toEqual([]);
+});
+
+test("Boni's own edits reach the calendar live", async ({ page }) => {
+  await connect(page);
+  const h = { authorization: `Bearer ${await token()}` };
+  const tut = (await rowsOf("t_docencia", h)).rows.find((r) => r.values.f_title === "Tutoría");
+  await fetch(`${url}/api/data/rows/${tut?.id}`, {
+    method: "PUT",
+    headers: h,
+    body: JSON.stringify({ values: { f_title: "Tutoría cambiada en Boni" } }),
+  });
+  await expect(page.locator(".ev", { hasText: "Tutoría cambiada en Boni" })).toHaveCount(1, {
+    timeout: 5000,
+  });
+});
+
+test("a proposal waiting in Boni's inbox shows dashed in the calendar, read only, and goes once decided", async ({
+  page,
+}) => {
+  await connect(page);
+  const h = { authorization: `Bearer ${await token()}` };
+  const ghost = page.locator(".ev.proposal", { hasText: "Revisión propuesta" });
+  await expect(ghost).toHaveCount(1, { timeout: 15_000 });
+  await expect(ghost).toHaveCSS("outline-style", "dashed");
+  await page
+    .locator(".cols-viewport")
+    .screenshot({ path: "e2e/screenshots/calendar-proposal.png" });
+  // Dragging it moves nothing; its detail says where it is decided, with every field off.
+  const box = await ghost.boundingBox();
+  if (!box) throw new Error("no proposal");
+  await page.mouse.move(box.x + box.width / 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 120, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await ghost.boundingBox())?.y).toBe(box.y);
+  await ghost.click();
+  await expect(page.locator(".popover .detail-kind")).toHaveText("Propuesta");
+  await expect(page.locator(".popover .detail-note")).toContainText("Bandeja de Boni");
+  await expect(page.locator(".popover .title-input")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // Still only a proposal: nothing in Boni's rows.
+  const rows = (await (
+    await fetch(`${url}/api/data/types/t_docencia/rows`, { headers: h })
+  ).json()) as { rows: unknown[]; ghosts: unknown[] };
+  expect(JSON.stringify(rows.rows)).not.toContain('"Revisión propuesta"');
+  expect(JSON.stringify(rows.ghosts)).toContain('"Revisión propuesta"');
+  const list = (await (await fetch(`${url}/api/agent/proposals`, { headers: h })).json()) as {
+    proposals: {
+      id: string;
+      card?: { canMarkDone?: boolean; now?: { state: string | null } };
+    }[];
+  };
+  const p = list.proposals.find((x) => JSON.stringify(x).includes("Revisión propuesta"));
+  expect(p).toBeTruthy();
+  await fetch(`${url}/api/agent/proposals/${p?.id}/reject`, { method: "POST", headers: h });
+  await expect(ghost).toHaveCount(0, { timeout: 5000 });
+  // «Ya lo hice» on the other one: it is made already done (the calendar's task column), struck through here.
+  const done = list.proposals.find((x) => JSON.stringify(x).includes("Entrega hecha"));
+  expect(done?.card?.canMarkDone).toBe(true);
+  // Its day is gone, so its card says «Ya pasó»; accepting sends the word the card showed, as the Bandeja does
+  // (D-57: without it the server answers 409 «changed»).
+  expect(done?.card?.now?.state).toBe("past");
+  const accepted = await fetch(`${url}/api/agent/proposals/${done?.id}/accept`, {
+    method: "POST",
+    headers: h,
+    body: JSON.stringify({ edits: { done: true }, seen: done?.card?.now?.state }),
+  });
+  expect(((await accepted.json()) as { error: unknown }).error).toBeNull();
+  await expect(page.locator(".ev.done", { hasText: "Entrega hecha" })).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await expect(page.locator(".ev.proposal", { hasText: "Entrega hecha" })).toHaveCount(0);
+});
+
+test('"Apuntar gasto": the movement goes into Boni, never as a proposal; Undo takes it out', async () => {
+  const h = { authorization: `Bearer ${await token()}` };
+  const r = await fetch(`${url}/api/v1/actions`, {
+    method: "POST",
+    headers: h,
+    body: JSON.stringify({
+      action: "expenses.capture",
+      client_id: "0f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c21",
+      values: {
+        kind: "gasto",
+        amount: 12.5,
+        account: "revolut",
+        category: "comida/restaurante",
+        concept: "Menu con Lucia",
+        merchant: "Bar Pepe",
+        people: ["lucia-ferri"],
+        shared: false,
+        date: "2026-10-12",
+      },
+      created_at: "2026-10-12T18:30:00+02:00",
+    }),
+  });
+  expect(((await r.json()) as { status: string }).status).toBe("ok");
+  const rows = JSON.stringify(await rowsOf("t_movimiento", h));
+  expect(rows).toContain("Bar Pepe");
+  // The owner's own capture is never a proposal in his inbox.
+  const inbox = (await (await fetch(`${url}/api/agent/proposals`, { headers: h })).json()) as {
+    proposals: unknown[];
+  };
+  expect(JSON.stringify(inbox.proposals)).not.toContain("menu-con-lucia");
+  expect(JSON.stringify(inbox.proposals)).not.toContain("Bar Pepe");
+  // A shortcut that saves at once is counted at once; Undo in its notice takes the movement out (the same device).
+  const cafe = "5b1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+  const saved = await fetch(`${url}/api/v1/actions`, {
+    method: "POST",
+    headers: h,
+    body: JSON.stringify({
+      action: "expenses.capture",
+      client_id: cafe,
+      values: {
+        kind: "gasto",
+        amount: 1.6,
+        account: "efectivo",
+        category: "comida/restaurante",
+        concept: "Cafe deshecho",
+        date: "2026-10-13",
+      },
+      created_at: new Date().toISOString(),
+    }),
+  });
+  expect(((await saved.json()) as { status: string }).status).toBe("ok");
+  const rowsNow = async () => JSON.stringify(await rowsOf("t_movimiento", h));
+  expect(await rowsNow()).toContain("Cafe deshecho");
+  const other = { authorization: `Bearer ${await token("movil-ejemplo")}` };
+  expect(
+    (await fetch(`${url}/api/v1/actions/${cafe}`, { method: "DELETE", headers: other })).status,
+  ).toBe(404);
+  const undone = await fetch(`${url}/api/v1/actions/${cafe}`, { method: "DELETE", headers: h });
+  expect(undone.status).toBe(200);
+  expect(await rowsNow()).not.toContain("Cafe deshecho");
+  expect(
+    (await fetch(`${url}/api/v1/actions/${cafe}`, { method: "DELETE", headers: h })).status,
+  ).toBe(422);
+});
+
+test("the money's collections: the categories are rows of Categorías, and a capture is filed under its row", async () => {
+  const h = { authorization: `Bearer ${await token()}` };
+  // "Apuntar gasto": the categories from Categorías, the movement into Boni with its category.
+  const options = (await (
+    await fetch(`${url}/api/v1/options/categories`, { headers: h })
+  ).json()) as { options: { value: string }[] };
+  expect(options.options.map((o) => o.value)).toEqual(["bebida/cafe", "comida/restaurante"]);
+  const r = await fetch(`${url}/api/v1/actions`, {
+    method: "POST",
+    headers: h,
+    body: JSON.stringify({
+      action: "expenses.capture",
+      client_id: "5b2e7c1a-9d4f-4e8b-a6c3-2f1d0e9b8a77",
+      values: {
+        kind: "gasto",
+        amount: 2.4,
+        account: "efectivo",
+        category: "bebida/cafe",
+        concept: "Cafe con categoria",
+        shared: false,
+        date: "2026-10-13",
+      },
+      created_at: "2026-10-13T09:00:00+02:00",
+    }),
+  });
+  expect(((await r.json()) as { status: string }).status).toBe("ok");
+  const cafe = (await rowsOf("t_movimiento", h)).rows.find((x) =>
+    JSON.stringify(x).includes("Cafe con categoria"),
+  );
+  expect(cafe).toBeTruthy();
+  const cats = await rowsOf("t_categoria", h);
+  const cafeCat = cats.rows.find((x) => x.values.f_nombre === "bebida/cafe")?.id;
+  expect(cafeCat).toBeTruthy();
+  expect(Object.values(cafe?.values ?? {})).toContain(cafeCat);
+});
+
+test("«Calendarios»: a dated collection is offered under «Añadir calendario», added it is a calendar, and «Quitar calendario» takes it away with its entries kept", async ({
+  page,
+}) => {
+  await connect(page);
+  const list = page.locator(".cal-list");
+  await expect(list.locator(".account-name").first()).toHaveText("Calendarios");
+  await list.getByRole("button", { name: "Añadir calendario", exact: true }).click();
+  const item = list.getByRole("menuitem", { name: /Movimiento/ });
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toBeVisible();
+  // Nothing else with a day is left to offer.
+  await list.getByRole("button", { name: "Añadir calendario", exact: true }).click();
+  await expect(list.locator(".menu")).toContainText("Ninguna colección con fecha");
+  await page.keyboard.press("Escape");
+  // Its properties take the calendar away; the movements stay in Boni.
+  await list.locator(".cal-row", { hasText: "Movimiento" }).locator(".gear").click();
+  await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
+  await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toHaveCount(0);
+  const h = { authorization: `Bearer ${await token()}` };
+  expect((await rowsOf("t_movimiento", h)).rows.length).toBeGreaterThan(0);
+});
+
+test("«Separar por»: a calendar split by a field is a folded group with one calendar per value, their colours kept; whole again", async ({
+  page,
+}) => {
+  await connect(page);
+  const list = page.locator(".cal-list");
+  await list.locator(".cal-row", { hasText: "Docencia" }).locator(".gear").click();
+  const modal = page.locator(".modal");
+  await modal.getByLabel("Separar por").selectOption({ label: "area" });
+  // The sidebar: the definition as a group («Docencia · por area») with a calendar per option inside.
+  await expect(list.locator(".cal-group-head")).toContainText("Docencia");
+  await expect(list.locator(".cal-group-by")).toHaveText("por area");
+  const members = list.locator(".cal-row.member .cal-name");
+  await expect(members.filter({ hasText: /^Docencia$/ })).toHaveCount(1);
+  await expect(members.filter({ hasText: /^Gestiones$/ })).toHaveCount(1);
+  // The properties stayed on the definition: the calendars by value, each with its colour; one chosen is kept.
+  await expect(modal.locator(".schema-member")).toHaveCount(await members.count());
+  await modal
+    .locator(".schema-member", { hasText: "Gestiones" })
+    .getByRole("button", { name: "Gestiones: #fb923c" })
+    .click();
+  const h = { authorization: `Bearer ${await token()}` };
+  await expect
+    .poll(async () => {
+      const snap = (await (await fetch(`${url}/api/snapshot`, { headers: h })).json()) as {
+        views: { id: string; color: string; group?: { id: string } }[];
+      };
+      return snap.views.find((v) => v.id.endsWith("--o-gestiones"))?.color ?? "";
+    })
+    .toBe("#fb923c");
+  await expect(
+    list.locator(".cal-row.member", { hasText: "Gestiones" }).locator(".swatch"),
+  ).toHaveCSS("--c", "#fb923c");
+  await page.keyboard.press("Escape");
+  // The group row is the definition's: its gear opens its properties, its eye hides every calendar inside.
+  const groupRow = list.locator(".cal-group-row");
+  await groupRow.getByRole("button", { name: "Propiedades de Docencia" }).click();
+  await expect(modal).toContainText("Propiedades de Docencia");
+  await expect(modal.getByLabel("Separar por")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await groupRow.getByRole("button", { name: "Ocultar todos" }).click();
+  await expect(list.locator(".cal-row.member.off")).toHaveCount(await members.count());
+  await groupRow.getByRole("button", { name: "Mostrar todos" }).click();
+  await expect(list.locator(".cal-row.member.off")).toHaveCount(0);
+  // A calendar inside has its own properties: its colour, and the way to the definition's.
+  await list.locator(".cal-row.member", { hasText: "Gestiones" }).locator(".gear").click();
+  await expect(modal).toContainText("Propiedades de Gestiones");
+  await expect(modal.locator(".swatch.pick.on")).toHaveCSS("--c", "#fb923c");
+  await modal.getByRole("button", { name: "Ajustes de Docencia" }).click();
+  await expect(modal).toContainText("Propiedades de Docencia");
+  await page.keyboard.press("Escape");
+  // A calendar inside split again, from its own properties: a node under the node, with the kinds found in it.
+  await list
+    .locator(".cal-row.member", { hasText: /^Docencia$/ })
+    .locator(".gear")
+    .click();
+  await expect(modal).toContainText("Propiedades de Docencia");
+  await modal.getByLabel("Separar por").selectOption({ label: "tipo" });
+  const inner = list.locator(".cal-group .cal-group");
+  await expect(inner.locator(".cal-group-head")).toContainText("Docencia");
+  await expect(inner.locator(".cal-group-by")).toHaveText("por tipo");
+  await expect(inner.locator(".cal-row .cal-name")).toHaveText(["Clase"]);
+  await expect(list.locator(".cal-row.member", { hasText: /^Gestiones$/ })).toHaveCount(1);
+  // Its properties stayed on the node; whole again from there, then the definition whole.
+  await expect(modal).toContainText("Propiedades de Docencia");
+  await modal.getByLabel("Separar por").selectOption("");
+  await expect(list.locator(".cal-group .cal-group")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Ajustes de Docencia" }).click();
+  // Whole again: one calendar, no group.
+  await modal.getByLabel("Separar por").selectOption("");
+  await expect(list.locator(".cal-group-head")).toHaveCount(0);
+  await expect(list.locator(".cal-row", { hasText: "Docencia" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+});

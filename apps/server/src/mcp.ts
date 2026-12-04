@@ -1,0 +1,1952 @@
+import { randomUUID } from "node:crypto";
+import {
+  type Decision,
+  decide,
+  leaf,
+  plain,
+  proposeFlow,
+  readStore,
+  type ToolDef,
+  ToolError,
+  type ToolRegistry,
+  type Val,
+} from "@boni/agent";
+import {
+  type FieldDef,
+  type FieldType,
+  type Interface,
+  interfacesOf,
+  type Label,
+  label,
+  MAX_DESCRIPTION,
+  type Roles,
+  rolesOf,
+  type SelectOption,
+  type TypeDef,
+} from "@boni/entities";
+import { FUNCTION_LIMITS, manifestErrors } from "@boni/extensions";
+import type { Scope } from "@boni/identity";
+import { DEFAULT_LIMITS as BOX_LIMITS, MAX_LIMITS as BOX_MAX } from "@boni/sandbox";
+import {
+  BODY,
+  closedToAi,
+  MAX_FILE_BYTES,
+  type Seen,
+  type StoredEntity,
+  type UserStore,
+  type Writes,
+} from "@boni/store";
+import {
+  type DatabaseFilter,
+  type FilterItem,
+  filterErrors,
+  filterRulesOf,
+  isFilterGroup,
+  matchesFilters,
+} from "@boni/views";
+import { ACTIONS } from "./actions.ts";
+import {
+  describeAutomations,
+  MAX_AUTOMATION_RUNS,
+  type McpAutomationsCtx,
+  proposeForMcp,
+  runsForMcp,
+  testForMcp,
+} from "./automations/mcpTools.ts";
+import { relationId, relationTargets } from "./byName.ts";
+import { calendarDefs } from "./calendarStore.ts";
+import { CATALOGUE, installed } from "./extensions.ts";
+import { MAX_RUNS, runFacts } from "./flowActions.ts";
+import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
+import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
+import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
+import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
+import { storeFiles } from "./money/storeFiles.ts";
+import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
+import { originFacts, pendingFacts } from "./origin.ts";
+import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
+import { proposals, propose } from "./proposals.ts";
+import { undoKept } from "./runUndo.ts";
+import { codeHash } from "./sandbox.ts";
+
+/**
+ * Boni's MCP server (decided 2026-10-22: everything done through vault-mcp moves to Boni). The assistants that
+ * worked on the vault (Claude Code) work on Boni's collections instead, with the same kinds of tools: a guide,
+ * the collections, search, query by properties, read, create, edit the text, append, set properties, the
+ * recent changes, trash and undo. It is a Model Context Protocol server over HTTP (JSON-RPC 2.0 answered as
+ * JSON, no stream), on the tailnet entry only, for a session of the account (`cli.ts token` makes one).
+ *
+ * What it says about itself and about the data is computed when it is asked, never written by hand (decided
+ * 2026-10-27; docs/contexto.md): `guide` gives the user's instructions for assistants, every collection with what
+ * goes in it (its description) and the tools, from this code. A collection's description replaces a folder's README.
+ *
+ * What a model may see is the agent's own view (`readStore`): a restricted or private collection, or a part of
+ * one, does not exist here; an opaque one is listed but its values are not given. Writes go only to what is
+ * visible, labelled as written by a model (`model`, from this device: never authority for Boni's agent), each
+ * call one run that `undo` (or Boni) takes back whole. A note is found by its id, or by its collection and title
+ * (D-17: records are known by their id, never by a path).
+ */
+
+const PROTOCOL = "2025-06-18";
+/** The record whose text is the user's instructions for assistants (a setting: its id). */
+const INSTRUCTIONS = "mcp/instructions";
+/** Several notes trashed in one call (one run, undone together). */
+const MAX_BATCH = 500;
+const MAX_TEXT = 200_000;
+
+interface Ctx {
+  store: UserStore;
+  device: string;
+  /** The account's mailbox, so a reading of mail from before flows is still known as «Leer correo»'s. */
+  mailAccount: string | null;
+  now: () => number;
+  /** What this session may do (an assistant's token, `cli.ts token --scope`); null: everything. */
+  scope: readonly Scope[] | null;
+  /** This call's run: its writes are undone together, and its audit action names it. */
+  run: string;
+  /** What of the owner's entities this call sends back to the model (the audit). */
+  seen: Seen[];
+  /** «Probar» a flow, as the editor's route runs it (agent.ts `tryFlow`); none without the agent. */
+  tryFlow?: FlowTry;
+  /** What the Bandeja's cards are checked against now (task 73): the clock, the zone and the external calendars. */
+  inbox?: () => InboxContext;
+  /** The zone the account's days are in (the server's). */
+  tz: string;
+  /** The list of actions the policy decides this call's against (tests only; actions.ts `ACTIONS` when missing). */
+  actions?: ToolRegistry;
+}
+/** Tries a saved flow dry with its form's values (`said`: whose they are); the route's status and answer. */
+export type FlowTry = (
+  flow: string,
+  inputs: Record<string, string>,
+  said: Label,
+) => Promise<{ status: number; body: unknown }>;
+/** Arguments as the audit keeps them: no long texts (what a call writes is in the operation log anyway). */
+const auditArgs = (a: Args): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(a)
+      .filter(([k]) => !["body", "new_text", "old_text", "text", "content", "data"].includes(k))
+      .map(([k, v]) => [
+        k,
+        typeof v === "string" ? v.slice(0, 300) : JSON.stringify(v ?? null).slice(0, 300),
+      ]),
+  );
+type Args = Record<string, unknown>;
+class ToolFail extends Error {}
+
+const str = (v: unknown, name: string, max = 2000): string => {
+  if (typeof v !== "string" || !v.trim()) throw new ToolFail(`${name}: expected text`);
+  if (v.length > max) throw new ToolFail(`${name}: too long`);
+  return v;
+};
+const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
+  v === undefined || v === null ? undefined : str(v, name, max);
+
+// ------------------------------------------------------------------ the view a model has
+
+function view(c: Ctx) {
+  const ro = readStore(c.store, c.now);
+  // The entries a call names again and again (a query's every note points to one of a few projects): each read once
+  // in the call (task 43: a query of 2,805 tasks read their project 2,805 times, 1.9 s with the NAS held).
+  const got = new Map<string, StoredEntity | null>();
+  const roGet = (id: string) => {
+    if (!got.has(id)) got.set(id, ro.get(id));
+    return got.get(id) ?? null;
+  };
+  const types = () =>
+    Object.values(ro.schema().types).filter((t) => !t.system && !t.archived) as TypeDef[];
+  const level = (t: string) => c.store.aiAccess()[t] ?? "visible";
+  const typeNamed = (name: string): TypeDef => {
+    const n = name.trim().toLowerCase();
+    const t = types().find((x) => x.id === name || x.name.toLowerCase() === n || x.key === n);
+    if (!t) throw new ToolFail(`no collection "${name}" (see collections)`);
+    return t;
+  };
+  const fields = (t: TypeDef) => t.fields.filter((f) => !f.hidden && !f.archived);
+  const titleOf = (id: string) => {
+    const e = roGet(id);
+    const t = e ? c.store.schema().types[e.entity.type] : undefined;
+    return e && t ? String(e.entity.values[t.titleField] ?? "") : "";
+  };
+  const shown = (f: FieldDef, v: unknown): unknown => {
+    if (v === null || v === undefined) return null;
+    if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? v;
+    if (f.type === "multiselect")
+      return (Array.isArray(v) ? v : [v]).map((x) => f.options?.find((o) => o.id === x)?.name ?? x);
+    if (f.type === "relation") {
+      const ids = Array.isArray(v) ? v : [v];
+      const t = ids.map((id) => titleOf(String(id)) || `(${id})`);
+      return f.relation?.many ? t : (t[0] ?? null);
+    }
+    if (f.type === "file") return `file:${v}`;
+    return v;
+  };
+  /** An entity as a model gets it (null when it may not see it; values kept when opaque). */
+  const asNote = (s: StoredEntity, withBody: boolean) => {
+    const t = c.store.schema().types[s.entity.type] as TypeDef;
+    const opaque = Object.values(s.labels).some((l) => l.noModel);
+    const props: Record<string, unknown> = {};
+    if (!opaque)
+      for (const f of fields(t)) {
+        const v = shown(f, s.entity.values[f.id]);
+        if (v !== null && v !== undefined && v !== "") props[f.name] = v;
+      }
+    // The audit: the fields it got (a relation's entries by their titles), its text or not.
+    const sent: Seen = {
+      entity: s.entity.id,
+      type: t.id,
+      version: s.entity.version,
+      fields: opaque
+        ? []
+        : [
+            ...new Set([
+              t.titleField,
+              ...fields(t)
+                .filter((f) => props[f.name] !== undefined)
+                .map((f) => f.id),
+            ]),
+          ],
+      shapes: [],
+      body: withBody && !opaque && s.entity.body ? "text" : null,
+      files: [],
+    };
+    c.seen.push(sent);
+    if (!opaque)
+      for (const f of fields(t))
+        if (f.type === "relation" && props[f.name] !== undefined)
+          for (const id of [s.entity.values[f.id]].flat()) {
+            const r = roGet(String(id));
+            const rt = r ? c.store.schema().types[r.entity.type] : undefined;
+            if (r && rt)
+              c.seen.push({
+                entity: r.entity.id,
+                type: rt.id,
+                version: r.entity.version,
+                fields: [rt.titleField],
+                shapes: [],
+                body: null,
+                files: [],
+              });
+          }
+    return {
+      id: s.entity.id,
+      collection: t.name,
+      title: opaque ? undefined : String(s.entity.values[t.titleField] ?? ""),
+      updated: new Date(s.entity.updated).toISOString(),
+      version: s.entity.version,
+      ...(opaque ? { opaque: true } : { properties: props }),
+      ...(withBody && !opaque && s.entity.body ? { body: s.entity.body } : {}),
+    };
+  };
+  const find = (ref: Args): StoredEntity => {
+    const id = optStr(ref.id, "id", 80);
+    const title = optStr(ref.title, "title", 300);
+    let s: StoredEntity | null = null;
+    if (id) s = ro.get(id);
+    else if (title && ref.collection) {
+      const t = typeNamed(String(ref.collection));
+      const want = title.trim().toLowerCase();
+      const hits = ro.list(t.id, { deep: true }).filter(
+        (x) =>
+          String(x.entity.values[t.titleField] ?? "")
+            .trim()
+            .toLowerCase() === want,
+      );
+      if (hits.length > 1)
+        throw new ToolFail(`${hits.length} notes of ${t.name} have that title: use the id`);
+      s = hits[0] ?? null;
+    } else throw new ToolFail("give the id, or the collection and the title");
+    if (!s || s.entity.deleted !== undefined) throw new ToolFail("not found (or not for a model)");
+    return s;
+  };
+  /** What goes in a collection, as its description says (none yet: undefined). */
+  const description = (t: TypeDef) => t.description?.text;
+  /** The name of the collection a collection is inside (its mother), when the model may see her. */
+  const mother = (t: TypeDef) =>
+    t.parent ? types().find((m) => m.id === t.parent)?.name : undefined;
+  return { ro, types, level, typeNamed, fields, shown, asNote, find, description, mother };
+}
+
+/**
+ * `read`: a note as `asNote` gives it, whole, when its text is at most `PART` characters and no part is asked for
+ * (the answer every assistant knew, unchanged). Over it, or when a part is asked for, its text comes as a part,
+ * never as `body` (`body` is always the whole text, the one `edit` with `body` replaces): the outline and the
+ * start, one section, or a range (task 112, A-30; `noteParts.ts`).
+ */
+function readNote(v: ReturnType<typeof view>, a: Args) {
+  const s = v.find(a);
+  const ranged = a.offset !== undefined || a.length !== undefined;
+  const opaque = Object.values(s.labels).some((l) => l.noModel);
+  const text = s.entity.body ?? "";
+  const total = charCount(text);
+  if (a.section === undefined && !ranged && (opaque || total <= PART)) return v.asNote(s, true);
+  if (opaque) throw new ToolFail("its text is not for a model");
+  if (a.section !== undefined && ranged)
+    throw new ToolFail("give section, or offset and length, not both");
+  const cutSay = (from: number, next: number, end: number, deepest?: number, more?: number) =>
+    [
+      `This is characters ${from} to ${next} of ${total}${end < total ? ` (the section ends at ${end})` : ""}: read on with section (a heading of the outline) or with offset ${next} and length (at most ${PART}).`,
+      ...(deepest
+        ? [`The outline goes down to level ${deepest}; a section read lists its own.`]
+        : []),
+      ...(more ? [`${more} more headings are left out: read on by range.`] : []),
+    ].join(" ");
+  let part: Record<string, unknown>;
+  if (ranged) {
+    const whole = (x: unknown, name: string, min: number, max: number, dflt: number) => {
+      if (x === undefined || x === null) return dflt;
+      if (typeof x !== "number" || !Number.isInteger(x) || x < min || x > max)
+        throw new ToolFail(`${name}: a whole number from ${min} to ${max}`);
+      return x;
+    };
+    const offset = whole(a.offset, "offset", 0, total, 0);
+    const length = whole(a.length, "length", 1, PART, PART);
+    const got = charSlice(text, offset, length);
+    const end = offset + charCount(got);
+    part = { offset, length: end - offset, text: got, ...(end < total ? { next: end } : {}) };
+  } else if (a.section !== undefined) {
+    const outline = outlineOf(text);
+    const want = str(a.section, "section", 300);
+    const hits = headed(outline, want);
+    if (!hits.length) throw new ToolFail(`no heading "${want}" in this note`);
+    if (hits.length > 1)
+      throw new ToolFail(
+        `${hits.length} headings are "${want}" (at ${hits.map((h) => h.at).join(", ")}): read the one you want with offset and length`,
+      );
+    const sec = hits[0] as (typeof hits)[number];
+    const end = sec.at + sec.chars;
+    const start = startOf(text, sec.at, end);
+    if (start.next >= end) part = { section: sec, text: start.text };
+    else {
+      const fit = fitOutline(outline.filter((h) => h.at > sec.at && h.at < end));
+      part = {
+        section: sec,
+        outline: fit.outline,
+        text: start.text,
+        next: start.next,
+        cut: cutSay(sec.at, start.next, end, fit.deepest, fit.more),
+      };
+    }
+  } else {
+    const fit = fitOutline(outlineOf(text));
+    const start = startOf(text);
+    part = {
+      outline: fit.outline,
+      text: start.text,
+      next: start.next,
+      cut: cutSay(0, start.next, total, fit.deepest, fit.more),
+    };
+  }
+  const { body: _whole, ...note } = v.asNote(s, true);
+  return { ...note, chars: total, ...part };
+}
+
+// ------------------------------------------------------------------ writing
+
+function writer(c: Ctx) {
+  const run = c.run;
+  const meta = { actor: "agent" as const, run, device: c.device, by: `mcp:${c.device}` };
+  const def = (t: string) => c.store.schema().types[t] as TypeDef;
+  const lbl = (t: string, f: FieldDef | null) =>
+    label(
+      "model",
+      f?.sensitivity ?? def(t).sensitivity,
+      [{ kind: "model", id: `mcp:${c.device}` }],
+      Boolean(def(t).thirdParty),
+    );
+  const option = (t: string, f: FieldDef, name: string) => {
+    const cur = def(t).fields.find((x) => x.id === f.id) as FieldDef;
+    const o = cur.options?.find((x) => x.name === name || x.id === name);
+    if (o) return o.id;
+    const id = `o_${name
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .slice(0, 40)}_${Date.now().toString(36)}`;
+    c.store.applySchema(
+      {
+        op: "set_options",
+        type: t,
+        field: f.id,
+        options: [...(cur.options ?? []), { id, name, label: lbl(t, f) }],
+      },
+      meta,
+    );
+    return id;
+  };
+  // A relation names a note of its target's branch by id or title; never one of a collection kept from the models.
+  const levels = c.store.aiAccess();
+  const seen = (type: string) => !closedToAi(levels[type]) && levels[type] !== "opaque";
+  /** Properties by their names into the type's fields (an unknown name is an error, never a new field). */
+  const writes = (t: TypeDef, props: Args): Writes => {
+    const out: Writes = {};
+    for (const [name, raw] of Object.entries(props)) {
+      const f = t.fields.find(
+        (x) => !x.archived && !x.hidden && (x.name === name || x.key === name || x.id === name),
+      );
+      if (!f) throw new ToolFail(`no property "${name}" in ${t.name}`);
+      let v: unknown = raw;
+      if (raw !== null)
+        switch (f.type) {
+          case "select":
+            v = option(t.id, f, String(raw));
+            break;
+          case "multiselect":
+            v = (Array.isArray(raw) ? raw : [raw]).map((x) => option(t.id, f, String(x)));
+            break;
+          case "relation": {
+            const targets = relationTargets(c.store, f.relation?.target ?? "", seen);
+            const ids = (Array.isArray(raw) ? raw : [raw]).map((x) => {
+              const id = relationId(targets, x);
+              if (!id) throw new ToolFail(`${name}: no "${x}" to point to`);
+              return id;
+            });
+            v = f.relation?.many ? ids : ids[0];
+            break;
+          }
+          case "file":
+            throw new ToolFail(`${name}: files are not written here`);
+        }
+      out[f.id] = { value: v, label: lbl(t.id, f) };
+    }
+    return out;
+  };
+  return { run, meta, lbl, writes };
+}
+
+// ------------------------------------------------------------------ the tools
+
+/** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
+function moneyOpen(c: Ctx): void {
+  const levels = c.store.aiAccess();
+  for (const t of ["t_movimiento", "t_deuda"])
+    if (closedToAi(levels[t]) || levels[t] === "opaque")
+      throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
+}
+
+/** The reconciliation's statements, read-only here. */
+function moneyFiles(c: Ctx): MoneyFiles {
+  moneyOpen(c);
+  return storeFiles(c.store);
+}
+
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  /**
+   * The registered actions this tool is (docs/sistema.md §4.1, A-26): the policy decides each one for an assistant
+   * (P24) before the tool runs, and a refusal is the tool's error. A tool that is none says why in `notAction`.
+   */
+  actions?: readonly string[];
+  /** Why this tool is no action of the list (it reads the log, it is the Undo of actions, an extension's dry run). */
+  notAction?: string;
+  /** What the policy proposes is what this tool does (flows_propose: the flow waits for the owner in the Bandeja). */
+  proposes?: boolean;
+  /** The call's arguments as its one action's, labelled as a model's: the policy judges them, not only the action. */
+  argsOf?(c: Ctx, a: Args): Record<string, Val>;
+  call(c: Ctx, a: Args): unknown | Promise<unknown>;
+}
+/** The scope each tool needs (docs/extensiones.md §11, E3): reading, writing, or proposing extensions. */
+const READS = new Set([
+  "automations_describe",
+  "automations_test",
+  "automations_runs",
+  "flows_describe",
+  "guide",
+  "collections",
+  "search",
+  "query",
+  "read",
+  "origin",
+  "inbox",
+  "recent_changes",
+  "extensions_describe",
+  "flows_test",
+  "flows_runs",
+]);
+const PROPOSES = new Set(["extensions_propose", "extensions_test"]);
+const scopeOf = (name: string): Scope =>
+  READS.has(name) ? "read" : PROPOSES.has(name) ? "extensions:propose" : "write";
+const mayUse = (c: Ctx, name: string) => !c.scope || c.scope.includes(scopeOf(name));
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
+  type: "object",
+  properties,
+  required,
+  additionalProperties: false,
+});
+const REF = {
+  id: { type: "string", description: "The note's id (from search, query or read)" },
+  collection: { type: "string", description: "With `title`: the collection the note is in" },
+  title: { type: "string", description: "With `collection`: the note's exact title" },
+};
+
+/**
+ * The actions of «Páginas y vistas», «Datos» and «Calendarios» (F10) for an assistant: the planner's own (pageActions.ts,
+ * dataActions.ts), run with this call's run (`undo` takes them back) and its words as a model's. What it names (a
+ * collection, its fields) is found as the models see them: a collection closed to them is not there. Deleting is
+ * the owner's card, and has no tool here.
+ */
+const ACTION_TOOLS: readonly {
+  name: string;
+  action: string;
+  description: string;
+  required: string[];
+  /** Arguments that may be null (to the top). */
+  nullable?: string[];
+}[] = [
+  {
+    name: "pages_create",
+    action: "pages.create",
+    description:
+      "Makes one of the owner's pages (in Boni's sidebar), empty, with its title (parent: a page id to put it under); then add its blocks with pages_add_block. Returns its id.",
+    required: ["title"],
+  },
+  {
+    name: "pages_add_block",
+    action: "pages.add_block",
+    description:
+      'Adds a block at the end of a page, as the owner does with «/». block: a text {"type": "heading" | "text" | "bullet" | "todo" | "quote" | "callout", "text"} or {"type": "divider"}; or what reads a collection, by its name and its properties\' names: a number {"type": "number", "collection", "measure": "count" | "sum" | "avg", "field"}, a bar list {"type": "bars", ..., "groupBy": property}, a chart {"type": "graph", ..., "groupBy": property or "@month" | "@week" | "@day", "shape": "bar" | "hbar" | "line" | "area" | "donut"} (each with "period": "month" | "30d" | "12m" | "year" | "all", "title", "filterField", "filterValue"), a table {"type": "database", "collection", "view": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "hide": [properties], "filter": [{"field", "op", "value"}]}}, or a value of the page shown as a control {"type": "control", "name", "kind": "option" | "month" | "number" | "text", "collection" and "field" for an option (a select or a relation property), "value"}: a number, bar list or chart names it as "filterValue": "$<its name>" or "period": "$<its name>" (a month control), a table\'s rule as {"field", "op", "from": "<its name>"}.',
+    required: ["page", "block"],
+  },
+  {
+    name: "pages_set_view",
+    action: "pages.set_view",
+    description:
+      "Changes how a table of a page shows its collection (block: the table's block id; view: as in pages_add_block).",
+    required: ["page", "block", "view"],
+  },
+  {
+    name: "pages_set_value",
+    action: "pages.set_value",
+    description:
+      "Changes what one of a page's controls holds (control: its block id or its name; value: an option's name, a record's title for a relation, YYYY-MM, YYYY-MM-DD/YYYY-MM-DD for a period, a number or a text; null: none). The page's numbers, charts and tables follow it.",
+    required: ["page", "control", "value"],
+    nullable: ["value"],
+  },
+  {
+    name: "pages_update",
+    action: "pages.update",
+    description:
+      "Renames a page, changes its icon (one emoji) or moves it under another page (parent: its id; null: to the top).",
+    required: ["page"],
+  },
+  {
+    name: "rename_collection",
+    action: "schema.rename_type",
+    description:
+      "Renames one of the owner's collections (type: its key, as collections gives it); its key and its notes stay.",
+    required: ["type", "name"],
+  },
+  {
+    name: "move_collection",
+    action: "schema.move_type",
+    description:
+      "Moves one of the owner's collections inside another (parent: that one's key; null: to the top), with what is inside it.",
+    required: ["type"],
+    nullable: ["parent"],
+  },
+  {
+    name: "change_property",
+    action: "schema.update_field",
+    description:
+      "Changes a property of a collection (field: its key): its name, its kind (with values, only among kinds of text) or a list's options (comma-separated; one still in use stays).",
+    required: ["type", "field"],
+  },
+  {
+    name: "move_note",
+    action: "entities.move",
+    description:
+      "Moves a note to another of the owner's collections (type: its key), keeping its id and its history.",
+    required: ["id", "type"],
+  },
+  {
+    name: "collection_view",
+    action: "schema.set_view",
+    description:
+      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "hide": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
+    required: ["type", "name"],
+    nullable: ["view"],
+  },
+  {
+    name: "notes_in_tree",
+    action: "schema.set_tree",
+    description:
+      'Shows a collection\'s notes under it in Boni\'s sidebar tree (on: "true") or only the collection ("false").',
+    required: ["type", "on"],
+  },
+  {
+    name: "set_roles",
+    action: "schema.set_roles",
+    description:
+      'Gives a collection\'s properties the roles the apps use it by, or takes them away (roles: {role: its property, or null}): "date" (a day) or "start" (an instant) puts it in Boni Calendar\'s list to add, with "time", "endTime", "endDate" or "end"; "done" (a checkbox) makes its records tasks; "amount" (a number) with a day, and "category", makes it money.',
+    required: ["type", "roles"],
+  },
+  {
+    name: "calendars",
+    action: "calendars.list",
+    description:
+      "The owner's calendars in Boni Calendar (each one's id, name, collection, colour, the field it is split by, the calendar a split one is under) and the collections that could be one.",
+    required: [],
+  },
+  {
+    name: "calendars_add",
+    action: "calendars.add",
+    description:
+      "Shows one of the owner's collections with a date as a calendar in Boni Calendar (type: its key), with the first colour free.",
+    required: ["type"],
+  },
+  {
+    name: "calendars_split",
+    action: "calendars.split",
+    description:
+      "Splits a calendar (its id, as calendars gives it) into one per value of a property of its collection (field: its key), or makes it whole again (field null).",
+    required: ["calendar"],
+    nullable: ["field"],
+  },
+  {
+    name: "calendars_color",
+    action: "calendars.color",
+    description: "Changes a calendar's colour (color: #rrggbb).",
+    required: ["calendar", "color"],
+  },
+  {
+    name: "calendars_reminders",
+    action: "calendars.reminders",
+    description:
+      'Sets a calendar\'s own reminders: timed "10m, 1h, 2d" (before they start), all_day "0d@09:00, 1d@18:00"; "none" for none.',
+    required: ["calendar"],
+  },
+];
+/** How a model's words are labelled here: a model's, from this device's MCP (never authority for Boni's agent). */
+const saidBy = (c: Ctx): Label =>
+  label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
+/** What the automations' tools get of a call (automations/mcpTools.ts): the model's words as its own. */
+const automationsCtx = (c: Ctx): McpAutomationsCtx => ({
+  store: c.store,
+  device: c.device,
+  now: c.now,
+  run: c.run,
+  tz: c.tz,
+  registry: c.actions ?? ACTIONS,
+  said: saidBy(c),
+});
+
+/**
+ * What the policy says of a tool for an assistant (P24): the first of its actions it does not allow, or null. An
+ * assistant here is on the owner's own device (its token is his, `cli.ts token`): what a model in his turn may do, but no
+ * card to confirm, so a confirmation is a refusal; a proposal runs only where proposing is the tool's job.
+ */
+export function mcpDecision(
+  tool: Pick<Tool, "actions" | "proposes">,
+  device: string,
+  args: Record<string, Val> = {},
+  get: (name: string) => ToolDef | null = (n) => ACTIONS.get(n),
+): Exclude<Decision, { kind: "allow" }> | null {
+  for (const name of tool.actions ?? []) {
+    const d = decide(
+      { tool: get(name), args, control: null },
+      { kind: "assistant", trust: "personal", device },
+      { writes: 0, sensitiveReads: 0 },
+    );
+    if (d.kind === "allow" || (d.kind === "propose" && tool.proposes)) continue;
+    return d;
+  }
+  return null;
+}
+
+/**
+ * Whether what an action's arguments name is wholly open to the models (its level «visible»), as every write of this
+ * server: a collection, a calendar (its collection's, F10), a note. The policy judges labels; the levels are the
+ * store's, so this stays here, keyed on the action's own argument roles.
+ */
+function openToModels(c: Ctx, def: ToolDef, a: Args): void {
+  const v = view(c);
+  for (const [k, x] of Object.entries(def.args)) {
+    const given = a[k];
+    if (typeof given !== "string") continue;
+    if (x.role === "type") {
+      const t = Object.values(c.store.schema().types).find(
+        (d) => d.key === given || d.id === given,
+      );
+      if (t && v.level(t.id) !== "visible")
+        throw new ToolFail(`${t.name} is not writable for a model`);
+    }
+    if (k === "calendar") {
+      const p = calendarDefs(c.store).find(
+        (d) => d.def.id === given || d.path?.some((n) => n.id === given),
+      );
+      if (p && v.level(p.type) !== "visible")
+        throw new ToolFail("that calendar is not writable for a model");
+    }
+    if (x.role === "entity") {
+      const e = v.ro.get(given);
+      if (
+        e &&
+        (v.level(e.entity.type) !== "visible" || Object.values(e.labels).some((l) => l.noModel))
+      )
+        throw new ToolFail("that note is not writable for a model");
+    }
+  }
+}
+
+function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
+  const def = ACTIONS.get(t.action);
+  if (!def) throw new Error(`no action ${t.action}`);
+  const props = Object.fromEntries(
+    Object.entries(def.args).map(([k, a]) => [
+      k,
+      a.role === "definition"
+        ? { type: t.nullable?.includes(k) ? ["object", "null"] : "object" }
+        : a.role === "page" || t.nullable?.includes(k)
+          ? { type: ["string", "null"] }
+          : { type: "string" },
+    ]),
+  );
+  const argsOf = (c: Ctx, a: Args): Record<string, Val> => {
+    const said = saidBy(c);
+    const args: Record<string, Val> = {};
+    for (const k of Object.keys(def.args))
+      if (a[k] !== undefined) args[k] = leaf(a[k] as never, said);
+    return args;
+  };
+  return {
+    name: t.name,
+    description: t.description,
+    inputSchema: obj(props, t.required),
+    actions: [t.action],
+    argsOf,
+    async call(c, a) {
+      openToModels(c, def, a);
+      const said = saidBy(c);
+      const args = argsOf(c, a);
+      const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
+      try {
+        const out = await def.run(
+          { store: readStore(c.store, c.now), service: { store: c.store, meta } } as never,
+          args,
+          said,
+        );
+        return { ...(plain(out) as Record<string, unknown>), run: c.run };
+      } catch (e) {
+        if (e instanceof ToolError) throw new ToolFail(e.message);
+        throw e;
+      }
+    },
+  };
+}
+
+/** The record the user keeps as instructions for assistants: the one the setting names. */
+function instructionsOf(c: Ctx, v: ReturnType<typeof view>): StoredEntity | null {
+  const id = c.store.setting(INSTRUCTIONS);
+  const named = id ? v.ro.get(id) : null;
+  return named && named.entity.deleted === undefined ? named : null;
+}
+
+/** The first sentence of a tool's description: enough to choose it (its whole text comes with tools/list). */
+const firstSentence = (text: string) => /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
+
+/** A name as ASCII words for ids and keys ("Cola de Boni" → "cola_de_boni"). */
+const slug = (name: string, max = 36) => {
+  const s = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, max);
+  return /^[a-z]/.test(s) ? s : `c_${s}`.slice(0, max);
+};
+
+/** Property types a model may give a new collection (relations and files are made in Boni itself). */
+const NEW_FIELD_TYPES: readonly FieldType[] = [
+  "text",
+  "longtext",
+  "number",
+  "select",
+  "multiselect",
+  "checkbox",
+  "date",
+  "datetime",
+  "time",
+  "url",
+  "email",
+  "phone",
+];
+
+/** What a collection can do, as the apps name it (docs/clases.md §6: Calendario, Tareas, Dinero). */
+const CAN: Record<Interface, string> = { dated: "Calendario", doable: "Tareas", money: "Dinero" };
+/** The roles of a collection played by fields the model may see (a hidden field says nothing, not even its role). */
+const seenRoles = (c: Ctx, type: string, visible: readonly string[]): Roles =>
+  Object.fromEntries(
+    Object.entries(rolesOf(c.store.schema(), type)).filter(([, f]) => visible.includes(f)),
+  );
+const can = (c: Ctx, type: string, visible: readonly string[]) =>
+  interfacesOf(seenRoles(c, type, visible)).map((i) => CAN[i]);
+/** The role a field plays in its collection, if any (`date`, `done`, `amount`…). */
+const roleOf = (c: Ctx, type: string, field: string) =>
+  Object.entries(rolesOf(c.store.schema(), type)).find(([, f]) => f === field)?.[0];
+
+const TOOLS: Tool[] = [
+  {
+    name: "guide",
+    actions: ["schema.describe"],
+    description:
+      "Start here: the owner's instructions for assistants, his collections with what goes in each and how many notes they have (computed now), and what each tool does.",
+    inputSchema: obj({}),
+    call(c) {
+      const v = view(c);
+      const own = instructionsOf(c, v);
+      if (own?.entity.body)
+        c.seen.push({
+          entity: own.entity.id,
+          type: own.entity.type,
+          version: own.entity.version,
+          fields: [],
+          shapes: [],
+          body: "text",
+          files: [],
+        });
+      return {
+        instructions:
+          own?.entity.body ?? "(the owner has no instructions for assistants in Boni yet)",
+        collections: v.types().map((t) => {
+          const about = v.description(t);
+          return {
+            name: t.name,
+            ...(v.mother(t) ? { inside: v.mother(t) } : {}),
+            ...(about ? { description: about } : {}),
+            notes: c.store.count(t.id),
+            level: v.level(t.id),
+          };
+        }),
+        tools: TOOLS.filter((t) => mayUse(c, t.name)).map((t) => ({
+          name: t.name,
+          does: firstSentence(t.description),
+        })),
+        writes:
+          "Every write is labelled as a model's and is one run that `undo` takes back whole. Read a note before changing it.",
+      };
+    },
+  },
+  {
+    name: "collections",
+    actions: ["schema.describe"],
+    description:
+      "The owner's collections a model may see: name, the collection it is inside (its mother: a mother's queries include it), what goes in it, how many notes, its level, what it can do (Calendario, Tareas, Dinero) and its properties, each with the role it plays.",
+    inputSchema: obj({}),
+    call(c) {
+      const v = view(c);
+      return v.types().map((t) => {
+        const fields = v.fields(t);
+        const does = can(
+          c,
+          t.id,
+          fields.map((f) => f.id),
+        );
+        return {
+          name: t.name,
+          ...(v.mother(t) ? { inside: v.mother(t) } : {}),
+          ...(v.description(t) ? { description: v.description(t) } : {}),
+          notes: c.store.count(t.id),
+          level: v.level(t.id),
+          ...(does.length ? { can: does } : {}),
+          properties: fields.map((f) => {
+            const role = roleOf(c, t.id, f.id);
+            return { name: f.name, type: f.type, ...(role ? { role } : {}) };
+          }),
+        };
+      });
+    },
+  },
+  {
+    name: "search",
+    actions: ["entities.search"],
+    description:
+      "Full-text search over the notes (titles, properties, text); optionally in one collection.",
+    inputSchema: obj(
+      {
+        query: { type: "string" },
+        collection: { type: "string" },
+        limit: { type: "number", description: "At most 50 (default 20)" },
+      },
+      ["query"],
+    ),
+    call(c, a) {
+      const v = view(c);
+      const type = a.collection ? v.typeNamed(String(a.collection)).id : undefined;
+      const limit = Math.min(50, Math.max(1, Number(a.limit) || 20));
+      // FTS5 syntax is not for the caller: each word as a phrase.
+      const q = str(a.query, "query", 500)
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => `"${w.replace(/"/g, "")}"`)
+        .join(" ");
+      return v.ro
+        .search(q, { ...(type ? { type } : {}), limit })
+        .map((id) => v.ro.get(id))
+        .filter((s): s is StoredEntity => !!s)
+        .map((s) => v.asNote(s, false));
+    },
+  },
+  {
+    name: "query",
+    actions: ["entities.query", "entities.aggregate"],
+    description:
+      "The notes of a collection, the collections inside it included (each note says its own), that match Notion-style filters on its properties as notes show them: options and related notes by their names ({property, op, value}; ops: is, is_not, contains, not_contains, empty, not_empty, checked, unchecked, before, after, gt, lt; value 'today' for dates; all must hold, and {or: [rules]} or {and: [rules]} is a group of rules, one of which or all of which must hold), newest first.",
+    inputSchema: obj(
+      {
+        collection: { type: "string" },
+        filter: { type: "array", items: { type: "object" } },
+        limit: { type: "number", description: "At most 200 (default 50)" },
+        offset: { type: "number", description: "Skip this many first (to read on, page by page)" },
+      },
+      ["collection"],
+    ),
+    call(c, a) {
+      const v = view(c);
+      const t = v.typeNamed(String(a.collection));
+      const raw = Array.isArray(a.filter) ? (a.filter as Args[]) : [];
+      const ruleOf = (r: Args): DatabaseFilter => {
+        const f = v.fields(t).find((x) => x.name === r.property || x.key === r.property);
+        if (!f) throw new ToolFail(`no property "${String(r.property)}" in ${t.name}`);
+        return {
+          field: f.id,
+          op: r.op as DatabaseFilter["op"],
+          ...(r.value !== undefined ? { value: r.value as string } : {}),
+        };
+      };
+      // A group, as Notion's API writes it: {or: [rules]} or {and: [rules]} (one level, as a view's, task 75).
+      const items: FilterItem[] = raw.map((r) => {
+        const join = Array.isArray(r.or) ? "or" : Array.isArray(r.and) ? "and" : null;
+        if (!join) return ruleOf(r);
+        const inner = (join === "or" ? r.or : r.and) as unknown[];
+        if (!inner.every((x) => x && typeof x === "object" && !Array.isArray(x)))
+          throw new ToolFail("bad filter");
+        return { join, rules: (inner as Args[]).map(ruleOf) };
+      });
+      if (filterErrors(items).length) throw new ToolFail("bad filter");
+      const rules = filterRulesOf(items);
+      const typeOf = (id: string) => t.fields.find((f) => f.id === id)?.type;
+      const today = new Date(c.now()).toISOString().slice(0, 10);
+      // A model names options and related notes as notes show them (never by id): compare what it sees, in any case.
+      const named = new Map(
+        v
+          .fields(t)
+          .filter((f) => ["select", "multiselect", "relation"].includes(f.type))
+          .filter((f) => rules.some((r) => r.field === f.id))
+          .map((f) => [f.id, f]),
+      );
+      const fold = (x: unknown) =>
+        String(x ?? "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+      const seen = (values: Record<string, unknown>) => {
+        const out = { ...values };
+        for (const [id, f] of named) {
+          const x = v.shown(f, values[id]);
+          out[id] = Array.isArray(x) ? x.map(fold) : x;
+        }
+        return out;
+      };
+      const seenRule = (r: DatabaseFilter): DatabaseFilter =>
+        named.has(r.field) && typeof r.value === "string" ? { ...r, value: fold(r.value) } : r;
+      const asSeen = items.map(
+        (x): FilterItem =>
+          isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
+      );
+      return v.ro
+        .list(t.id, { deep: true })
+        .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, today))
+        .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
+        .slice(Math.max(0, Math.floor(Number(a.offset) || 0)))
+        .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 50)))
+        .map((s) => v.asNote(s, false));
+    },
+  },
+  {
+    name: "read",
+    actions: ["entities.get"],
+    description: `One note with its properties and text (a long one in parts: its outline and start first, then a section or a range): by id, or by collection and exact title. A text over ${PART} characters comes without \`body\`: its \`outline\` (each heading with its level, where it starts and its size in characters, subsections included), its start in \`text\` and \`next\`; ask for the rest with \`section\` (a heading of the outline: it comes whole with its subsections, or its own outline and start when it is over ${PART} itself) or with \`offset\` and \`length\` (characters, at most ${PART}; \`next\` is where to go on). A short note comes whole, as always.`,
+    inputSchema: obj({
+      ...REF,
+      section: {
+        type: "string",
+        description: "A heading of the note's outline: that section, with its subsections",
+      },
+      offset: { type: "number", description: "Where a range starts (characters, from 0)" },
+      length: {
+        type: "number",
+        description: `How many characters from offset (at most ${PART}, the default)`,
+      },
+    }),
+    call(c, a) {
+      return readNote(view(c), a);
+    },
+  },
+  {
+    name: "origin",
+    actions: ["entities.origin"],
+    description:
+      "Where a note comes from (the owner's «¿De dónde viene?»): who made it (by: flow, chat, user, assistant, import, connector, boni; who: the automation's, the assistant's or the device's name), when, the automation whose run made or proposed it, the note that started that run (a mail, as read gives it), when it was proposed and accepted in Boni's inbox (alone: Boni accepted it on its own), and its run. By id, or by collection and exact title.",
+    inputSchema: obj(REF),
+    call(c, a) {
+      const v = view(c);
+      const s = v.find(a);
+      const o = originFacts(c.store, s.entity.id, { mailAccount: c.mailAccount });
+      if (!o) throw new ToolFail("not found (or not for a model)");
+      const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+      // The note that started it, only as a model may see it.
+      const input = o.input ? v.ro.get(o.input) : null;
+      return {
+        id: s.entity.id,
+        by: o.by,
+        who: o.flow?.name ?? o.device,
+        run: o.run,
+        at: iso(o.at),
+        device: o.device,
+        flow: o.flow,
+        input: input && input.entity.deleted === undefined ? v.asNote(input, false) : null,
+        proposed: iso(o.proposal?.created ?? null),
+        accepted: iso(o.proposal?.decided ?? null),
+        alone: o.proposal?.alone ?? false,
+      };
+    },
+  },
+  {
+    name: "inbox",
+    actions: ["inbox.pending"],
+    description:
+      "The proposals waiting in Boni's inbox (Bandeja), newest first, each with where it comes from: its title and collection, its day and its state checked now (state: done, the same task already done; calendar, already in the calendar; past, its day or hour has passed; null), when it was proposed, who proposed it (by: flow or chat; who: the automation's name), the note that started it (a mail, as read gives it) and its run. `text`: only those whose title has these words. The owner accepts or rejects them in Boni.",
+    inputSchema: obj({
+      text: { type: "string", description: "Words of its title" },
+      limit: { type: "number", description: "At most 50 (default 20)" },
+    }),
+    call(c, a) {
+      const v = view(c);
+      const fold = (s: string) =>
+        s
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+      const words = fold(optStr(a.text, "text", 300) ?? "")
+        .split(/\s+/)
+        .filter(Boolean);
+      const limit = Math.min(Math.max(Number(a.limit) || 20, 1), 50);
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const seen = (t: string | null) => {
+        if (!t) return true;
+        const l = v.level(t);
+        return !closedToAi(l) && l !== "opaque" && !!v.ro.schema().types[t];
+      };
+      // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
+      const ctx = c.inbox?.() ?? inboxContext(c.store, { now: c.now() });
+      return pendingFacts(c.store, { mailAccount: c.mailAccount })
+        .filter((p) => seen(p.type) && words.every((w) => fold(p.title).includes(w)))
+        .slice(0, limit)
+        .map((p) => {
+          const input = p.input ? v.ro.get(p.input) : null;
+          const row = c.store.journal.proposal(p.id);
+          let card: InboxCard | null = null;
+          try {
+            card = row ? inboxCard(c.store, row, { decide: false }, ctx) : null;
+          } catch {
+            // a proposal the card cannot read still shows
+          }
+          return {
+            id: p.id,
+            title: p.title,
+            collection: p.type ? (c.store.schema().types[p.type]?.name ?? null) : null,
+            day: card?.day ?? null,
+            state: card?.now.state ?? null,
+            proposed: iso(p.created),
+            by: p.by,
+            who: p.flow?.name ?? null,
+            run: p.run,
+            flow: p.flow,
+            input: input && input.entity.deleted === undefined ? v.asNote(input, false) : null,
+          };
+        });
+    },
+  },
+  {
+    name: "create",
+    actions: ["entities.create"],
+    description:
+      "A new note in a collection: its title, properties by name, its text. It is known by its id (notes have no paths).",
+    inputSchema: obj(
+      {
+        collection: { type: "string" },
+        title: { type: "string" },
+        properties: { type: "object" },
+        body: { type: "string" },
+      },
+      ["collection", "title"],
+    ),
+    call(c, a) {
+      const v = view(c);
+      const t = v.typeNamed(String(a.collection));
+      if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
+      const w = writer(c);
+      const writes = w.writes(t, (a.properties as Args) ?? {});
+      writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
+      const body = optStr(a.body, "body");
+      if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
+      const made = c.store.create(t.id, writes, w.meta);
+      return { id: made.entity.id, run: w.run };
+    },
+  },
+  {
+    name: "upload_file",
+    actions: ["entities.create"],
+    description:
+      "Adds a file to Boni (collection Archivos): `path` is its folder and name, a bank statement registros/finanzas/extractos/<name>.csv, where finanzas_import reads it. content_base64: the file's bytes (at most ~6 MB). Never over another file of that folder and name.",
+    inputSchema: obj({ path: { type: "string" }, content_base64: { type: "string" } }, [
+      "path",
+      "content_base64",
+    ]),
+    call(c, a) {
+      const v = view(c);
+      const t = v.typeNamed("Archivos");
+      if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
+      const path = str(a.path, "path", 500);
+      const name = path.split("/").pop() ?? "";
+      if (
+        !/^[^/.][^\\]*$/.test(path) ||
+        path.split("/").some((p) => p === "" || p === "." || p === "..") ||
+        path.toLowerCase().endsWith(".md") ||
+        /^(private|restricted)\//.test(path) ||
+        !name.includes(".")
+      )
+        throw new ToolFail("path: a folder and a file name (not a note)");
+      const folder = path.slice(0, path.lastIndexOf("/"));
+      const taken = c.store
+        .entities(t.id)
+        .some((e) => e.values[FOLDER_FIELD] === folder && e.values[t.titleField] === name);
+      if (taken) throw new ToolFail("path: taken");
+      const raw = str(a.content_base64, "content_base64", Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4);
+      const bytes = Buffer.from(raw, "base64");
+      if (!bytes.length) throw new ToolFail("content_base64: empty");
+      const w = writer(c);
+      const sha = c.store.putFile(bytes, mimeOf(name));
+      const made = c.store.create(
+        t.id,
+        {
+          [t.titleField]: { value: name, label: w.lbl(t.id, null) },
+          [FILE_FIELD]: { value: sha, label: w.lbl(t.id, null) },
+          [FOLDER_FIELD]: { value: folder, label: w.lbl(t.id, null) },
+        },
+        w.meta,
+      );
+      return { id: made.entity.id, run: w.run, bytes: bytes.length };
+    },
+  },
+  {
+    name: "edit",
+    actions: ["entities.update"],
+    description: `Changes a note's text: replaces old_text (it must appear exactly once) with new_text; or the whole text with \`body\` and the \`version\` read last, only for a note read whole (one over ${PART} characters, read in parts, changes with old_text or append).`,
+    inputSchema: obj({
+      ...REF,
+      old_text: { type: "string" },
+      new_text: { type: "string" },
+      body: { type: "string" },
+      version: { type: "number" },
+    }),
+    call(c, a) {
+      const v = view(c);
+      const s = v.find(a);
+      const t = c.store.schema().types[s.entity.type] as TypeDef;
+      if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
+        throw new ToolFail("not writable for a model");
+      const now = s.entity.body ?? "";
+      let next: string;
+      if (a.body !== undefined) {
+        // Whole text only over a text read whole (task 112, A-30): a long note is read in parts, so a body written
+        // from them would drop what was not read; its changes go by old_text or append.
+        const long = charCount(now);
+        if (long > PART)
+          throw new ToolFail(
+            `this note has ${long} characters, more than read gives whole (${PART}): change it with old_text and new_text, or append`,
+          );
+        if (a.version !== s.entity.version)
+          throw new ToolFail("changed since you read it: read again");
+        next = optStr(a.body, "body") ?? "";
+      } else {
+        const old = str(a.old_text, "old_text", MAX_TEXT);
+        const n = now.split(old).length - 1;
+        if (n !== 1) throw new ToolFail(n ? `old_text appears ${n} times` : "old_text not found");
+        // A function as the replacement: a string one gives "$`", "$&", "$'", "$$" and "$1" a meaning (A-25).
+        const neu = String(a.new_text ?? "");
+        next = now.replace(old, () => neu);
+      }
+      const w = writer(c);
+      c.store.update(
+        s.entity.id,
+        { [BODY]: { value: next || null, label: w.lbl(t.id, null) } },
+        w.meta,
+      );
+      return { id: s.entity.id, run: w.run };
+    },
+  },
+  {
+    name: "append",
+    actions: ["entities.update"],
+    description: "Adds text at the end of a note (a log entry, a capture).",
+    inputSchema: obj({ ...REF, text: { type: "string" } }, ["text"]),
+    call(c, a) {
+      const v = view(c);
+      const s = v.find(a);
+      const t = c.store.schema().types[s.entity.type] as TypeDef;
+      if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
+        throw new ToolFail("not writable for a model");
+      const now = s.entity.body ?? "";
+      const text = str(a.text, "text", MAX_TEXT);
+      const next = now && !now.endsWith("\n") ? `${now}\n${text}` : `${now}${text}`;
+      const w = writer(c);
+      c.store.update(s.entity.id, { [BODY]: { value: next, label: w.lbl(t.id, null) } }, w.meta);
+      return { id: s.entity.id, run: w.run };
+    },
+  },
+  {
+    name: "set_properties",
+    actions: ["entities.update"],
+    description: "Sets properties of a note by their names (null clears one).",
+    inputSchema: obj({ ...REF, properties: { type: "object" } }, ["properties"]),
+    call(c, a) {
+      const v = view(c);
+      const s = v.find(a);
+      const t = c.store.schema().types[s.entity.type] as TypeDef;
+      if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
+        throw new ToolFail("not writable for a model");
+      const w = writer(c);
+      c.store.update(s.entity.id, w.writes(t, (a.properties as Args) ?? {}), w.meta);
+      return { id: s.entity.id, run: w.run };
+    },
+  },
+  {
+    name: "recent_changes",
+    notAction: "it reads the operation log, what actions did, not one of them",
+    description: "The latest changes in the owner's Boni (what, when, by whom), newest first.",
+    inputSchema: obj({ limit: { type: "number", description: "At most 100 (default 30)" } }),
+    call(c, a) {
+      const v = view(c);
+      const n = Math.min(100, Math.max(1, Number(a.limit) || 30));
+      // Only the latest operations, without what each changed: the whole log of a big store is more than the
+      // server's memory (2026-10-28: reading it to keep the last ones stopped the server).
+      return c.store
+        .recentOps(n * 4)
+        .flatMap((r) => {
+          if (r.kind === "schema") return [];
+          const s = v.ro.get(r.target);
+          if (!s) return [];
+          const note = v.asNote(s, false);
+          return [
+            {
+              at: new Date(r.at).toISOString(),
+              kind: r.kind,
+              by: r.device ?? r.actor,
+              run: r.run,
+              note: {
+                id: note.id,
+                collection: note.collection,
+                title: note.title,
+              },
+            },
+          ];
+        })
+        .slice(0, n);
+    },
+  },
+  {
+    name: "trash",
+    actions: ["entities.delete"],
+    description:
+      "Sends notes to Boni's trash (they can be restored): one by its reference, or several by `ids`, all in one run that `undo` takes back together. Ask the owner first, saying exactly what goes.",
+    inputSchema: obj({
+      ...REF,
+      ids: {
+        type: "array",
+        items: { type: "string" },
+        description: `Several notes at once (at most ${MAX_BATCH})`,
+      },
+    }),
+    call(c, a) {
+      const v = view(c);
+      let targets: StoredEntity[];
+      if (Array.isArray(a.ids)) {
+        const ids = [...new Set(a.ids.map((x) => str(x, "ids", 80)))];
+        if (!ids.length || ids.length > MAX_BATCH) throw new ToolFail(`ids: 1 to ${MAX_BATCH}`);
+        targets = ids.map((id) => v.find({ id }));
+      } else targets = [v.find(a)];
+      // All checked before any goes: a call trashes everything it names or nothing.
+      for (const s of targets)
+        if (v.level(s.entity.type) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
+          throw new ToolFail(`${s.entity.id}: not writable for a model`);
+      const w = writer(c);
+      for (const s of targets) c.store.remove(s.entity.id, w.meta);
+      return targets.length === 1
+        ? { id: targets[0]?.entity.id, run: w.run }
+        : { trashed: targets.length, run: w.run };
+    },
+  },
+  {
+    name: "set_description",
+    actions: ["schema.rename_type"],
+    description:
+      "Says in a few words what goes in a collection (it replaces a folder's README: the owner reads it on the collection's page and `guide` gives it to every assistant). Empty text takes it away. When the owner asks, or when he agrees to your wording.",
+    inputSchema: obj({ collection: { type: "string" }, description: { type: "string" } }, [
+      "collection",
+      "description",
+    ]),
+    call(c, a) {
+      const v = view(c);
+      const t = v.typeNamed(String(a.collection));
+      if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
+      const text = typeof a.description === "string" ? a.description.trim() : "";
+      if (text.length > MAX_DESCRIPTION)
+        throw new ToolFail(`description: at most ${MAX_DESCRIPTION} characters`);
+      const w = writer(c);
+      c.store.applySchema(
+        {
+          op: "describe_type",
+          type: t.id,
+          description: text ? { text, label: w.lbl(t.id, null) } : null,
+        },
+        w.meta,
+      );
+      return { collection: t.name, run: w.run };
+    },
+  },
+  {
+    name: "create_collection",
+    actions: ["schema.create_type", "schema.add_field"],
+    description: `A new collection, only when the owner asks for one: its name, what goes in it (description) and its properties ({name, type, options}; types: ${NEW_FIELD_TYPES.join(", ")}). Every note of it also has a title (title_property, «Título» unless said) and a text of its own. Inside another collection (inside): it has that one's properties too, and that one's queries include it. One run: \`undo\` takes it back while it is empty.`,
+    inputSchema: obj(
+      {
+        name: { type: "string" },
+        description: { type: "string" },
+        inside: { type: "string", description: "The collection it goes inside (its mother)" },
+        title_property: { type: "string" },
+        properties: { type: "array", items: { type: "object" } },
+      },
+      ["name", "description"],
+    ),
+    call(c, a) {
+      const v = view(c);
+      const name = str(a.name, "name", 80).trim();
+      if (v.types().some((t) => t.name.toLowerCase() === name.toLowerCase()))
+        throw new ToolFail(`there is a collection "${name}" already`);
+      const about = str(a.description, "description", MAX_DESCRIPTION).trim();
+      const mother = a.inside === undefined ? null : v.typeNamed(str(a.inside, "inside", 80));
+      const w = writer(c);
+      const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
+      const taken = c.store.schema().types;
+      let id = `t_${slug(name)}`;
+      for (let n = 2; taken[id]; n++) id = `t_${slug(name, 32)}_${n}`;
+      const fields: FieldDef[] = [];
+      const field = (fname: string, type: FieldType, options?: SelectOption[]) => {
+        let fid = `f_${slug(fname)}`;
+        for (let n = 2; fields.some((f) => f.id === fid); n++) fid = `f_${slug(fname, 32)}_${n}`;
+        if (fields.some((f) => f.name.toLowerCase() === fname.toLowerCase()))
+          throw new ToolFail(`two properties named "${fname}"`);
+        fields.push({
+          id: fid,
+          key: fid.slice(2).replace(/_/g, "-").slice(0, 40),
+          name: fname,
+          type,
+          ...(options ? { options } : {}),
+          label: lbl,
+        });
+      };
+      // Inside another, the title is its mother's.
+      if (!mother)
+        field(optStr(a.title_property, "title_property", 80)?.trim() || "Título", "text");
+      const props = Array.isArray(a.properties) ? (a.properties as Args[]) : [];
+      if (props.length > 60) throw new ToolFail("properties: at most 60");
+      for (const p of props) {
+        const pname = str(p.name, "properties.name", 80).trim();
+        const type = String(p.type ?? "text") as FieldType;
+        if (!NEW_FIELD_TYPES.includes(type))
+          throw new ToolFail(`${pname}: type is one of ${NEW_FIELD_TYPES.join(", ")}`);
+        let options: SelectOption[] | undefined;
+        if (type === "select" || type === "multiselect") {
+          const names = Array.isArray(p.options)
+            ? p.options.map((o) => str(o, "options", 80).trim())
+            : [];
+          if (!names.length) throw new ToolFail(`${pname}: a ${type} needs its options`);
+          options = [...new Set(names)].map((o, i) => ({
+            id: `o_${slug(o, 30)}_${i}`,
+            name: o,
+            label: lbl,
+          }));
+        }
+        field(pname, type, options);
+      }
+      const def: TypeDef = {
+        id,
+        key: id.slice(2).replace(/_/g, "-").slice(0, 40),
+        name,
+        ...(mother ? { parent: mother.id } : {}),
+        fields,
+        titleField: mother ? mother.titleField : (fields[0] as FieldDef).id,
+        sensitivity: mother ? mother.sensitivity : "personal",
+        schemaVersion: 1,
+        label: lbl,
+        description: { text: about, label: lbl },
+      };
+      try {
+        c.store.applySchema({ op: "create_type", type: def }, w.meta);
+      } catch (e) {
+        throw new ToolFail(e instanceof Error ? e.message : String(e));
+      }
+      return { collection: name, properties: fields.map((f) => f.name), run: w.run };
+    },
+  },
+  {
+    name: "finanzas_import",
+    actions: ["entities.create"],
+    description:
+      "Monthly reconciliation, step 2 (its procedure is a note: search «conciliación»): reads the bank statements (Revolut, ING) kept in Archivos in the folder registros/finanzas/extractos (added with upload_file), joins each new line with the movement the owner noted in the app or creates a pending movement, and applies the collection Reglas. Dry run unless dry_run is false; `output` is the report for the owner. Unclear lines are listed, never imported.",
+    inputSchema: obj({ dry_run: { type: "boolean", default: true }, reason: { type: "string" } }),
+    call(c, a) {
+      const apply = a.dry_run === false;
+      const run = apply ? `mcp-${randomUUID()}` : undefined;
+      const r = reconcileImport(c.store, moneyFiles(c), {
+        apply,
+        today: new Date(c.now()).toISOString().slice(0, 10),
+        ...(run ? { run } : {}),
+      });
+      return {
+        output: r.report.join("\n"),
+        created: r.created.length,
+        joined: r.joined.length,
+        unclear: r.unclear,
+        ...(run ? { run } : {}),
+      };
+    },
+  },
+  {
+    name: "finanzas_close",
+    actions: ["entities.update"],
+    description:
+      "Monthly reconciliation, step 5: checks a month's pending movements (category, bank line, shared expenses and their debts, refunds), marks the complete ones conciliado and says what each of the rest needs, which bank texts have no rule and who owes what. Dry run unless dry_run is false.",
+    inputSchema: obj(
+      {
+        month: { type: "string", description: "YYYY-MM" },
+        dry_run: { type: "boolean", default: true },
+        reason: { type: "string" },
+      },
+      ["month"],
+    ),
+    call(c, a) {
+      const month = str(a.month, "month", 7);
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new ToolFail("month: YYYY-MM");
+      const apply = a.dry_run === false;
+      const run = apply ? `mcp-${randomUUID()}` : undefined;
+      moneyOpen(c);
+      const r = reconcileClose(c.store, { month, apply, ...(run ? { run } : {}) });
+      return {
+        output: r.report.join("\n"),
+        ready: r.ready.length,
+        blocked: r.blocked.length,
+        ...(run ? { run } : {}),
+      };
+    },
+  },
+  {
+    name: "extensions_describe",
+    notAction: "the catalogue of extensions: what there is to switch on, read from the code",
+    description:
+      "What Boni's extensions may be made of and what is installed: the catalogue (connectors, reading modules, plans, model roles), the limits of functions and of the box they run in, each installed extension (its version, whether it is on, its functions with their hashes and what they read and write) and the versions waiting for the owner.",
+    inputSchema: obj({}),
+    call(c) {
+      return {
+        catalogue: CATALOGUE,
+        functions: {
+          limits: FUNCTION_LIMITS,
+          box: { default: BOX_LIMITS, most: BOX_MAX },
+          how: "A function is JavaScript run in a box without network, files, clock or chance: `name(input, ctx)` gets `{ rows: { <collection key>: [{ id, version, values }] }, data }` (only the fields it declares in `reads`, by key: an option by its name, a relation by the ids it points to, `$title` and `$text` for a row's title and text) and `ctx = { day, random() }`, and gives back `{ summary?, report?: [lines], changes: [create | update | ask] }`, checked against its `writes` (said the same way; an option the field does not have is refused). Every function needs tests; the owner activates a version in Boni.",
+        },
+        installed: installed(c.store).map((i) => ({
+          id: i.manifest.id,
+          name: i.manifest.name,
+          version: i.manifest.version,
+          enabled: i.enabled,
+          functions: (i.manifest.functions ?? []).map((f) => ({
+            name: f.name,
+            hash: f.hash,
+            reads: f.reads,
+            writes: f.writes,
+          })),
+        })),
+        waiting: proposals(c.store).map((p) => ({ id: p.id, version: p.version, at: p.at })),
+      };
+    },
+  },
+  {
+    name: "extensions_propose",
+    notAction:
+      "a proposal of an extension for the owner to see in Ajustes; switching one on is his (P16, extensions.enable)",
+    description:
+      "Proposes an extension or a new version of one: its manifest with its functions (code and its sha256, what each reads field by field, what it may write) and their tests. It is checked, its tests run in Boni's box and each function is tried on the owner's data without saving anything (`data`: what each function would get from its automation, by name). Only if every test passes does it wait in Boni for the owner; nothing is activated here.",
+    inputSchema: obj(
+      {
+        manifest: { type: "object" },
+        data: {
+          type: "object",
+          description:
+            "For the dry run: what each function would get from its automation, by the function's name",
+        },
+      },
+      ["manifest"],
+    ),
+    async call(c, a) {
+      const data =
+        a.data && typeof a.data === "object" && !Array.isArray(a.data)
+          ? (a.data as Record<string, unknown>)
+          : undefined;
+      return propose(c.store, a.manifest, `mcp:${c.device}`, {
+        ...(data ? { data } : {}),
+        now: c.now,
+      });
+    },
+  },
+  {
+    name: "extensions_test",
+    notAction: "an extension's tests in the sandbox, dry: nothing of the owner's is written",
+    description: "Runs a manifest's tests in Boni's box, proposing nothing.",
+    inputSchema: obj({ manifest: { type: "object" } }, ["manifest"]),
+    async call(_c, a) {
+      const errors = manifestErrors(a.manifest, CATALOGUE);
+      const m = a.manifest as { functions?: { name: string; code: string; hash: string }[] };
+      for (const f of m.functions ?? [])
+        if (codeHash(String(f.code)) !== f.hash)
+          errors.push(`functions.${f.name}.hash: not its code's sha256`);
+      if (errors.length) return { errors };
+      return { errors, tests: await runTests(a.manifest as Parameters<typeof runTests>[0]) };
+    },
+  },
+  {
+    name: "extensions_run",
+    notAction:
+      "an extension's function, dry, and its change set decided by the policy as a step's (decideApply)",
+    description:
+      "Runs a function of an active extension on the owner's data: by default a dry run (what it would make, change or ask, nothing saved). With `apply`, it is applied only if Boni's policy allows it now, as one run the owner can undo; otherwise it says it waits for the owner. What `data` brings counts as from outside.",
+    inputSchema: obj(
+      {
+        extension: { type: "string" },
+        function: { type: "string" },
+        data: { description: "What the function gets from its automation" },
+        apply: { type: "boolean" },
+      },
+      ["extension", "function"],
+    ),
+    async call(c, a) {
+      const ext = installed(c.store).find((i) => i.manifest.id === a.extension && i.enabled);
+      if (!ext)
+        throw new ToolFail("not an active extension (only the owner activates one, in Boni)");
+      const name = str(a.function, "function", 64);
+      // What an assistant passes may come from anywhere: it counts as external (P4 makes it wait for the owner).
+      const outside = label("external", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
+      const r = await callFunction(
+        c.store,
+        ext.manifest,
+        name,
+        a.data !== undefined ? { data: { value: a.data, label: outside } } : {},
+      );
+      if (!r.ok) throw new ToolFail(r.message);
+      const plan = dryRun(c.store, r.changeSet, r.read);
+      if (a.apply !== true) return { summary: r.changeSet.summary ?? "", dryRun: plan };
+      const d = decideApply(r.changeSet, r.label, {
+        kind: "turn",
+        trust: "personal",
+        device: c.device,
+      });
+      if (d.kind !== "allow") return { applied: false, waitsForJuan: d.rule, dryRun: plan };
+      const done = applyChangeSet(c.store, ext.manifest, name, r.changeSet, r.label, r.read, {
+        device: c.device,
+      });
+      if (!done.ok) throw new ToolFail(done.message);
+      return {
+        applied: true,
+        run: done.run,
+        created: done.created.length,
+        updated: done.updated.length,
+        asks: done.asks,
+      };
+    },
+  },
+  {
+    name: "automations_describe",
+    actions: ["automations.read"],
+    description:
+      "What the owner's automations are made of and which he has: the format of a document, the catalogue of steps (each type with its parameters and actions by key), the collections an automation may read and write (by key, with their fields), and each automation with its published document (never a draft; Boni's own are named without theirs). A new one, or a change, is proposed with automations_propose; the owner opens it as a draft in Boni.",
+    inputSchema: obj({}),
+    call(c) {
+      return describeAutomations(
+        automationsCtx(c),
+        flowCatalog(ACTIONS, c.store, ["tasks", "events"]).collections,
+      );
+    },
+  },
+  {
+    name: "automations_propose",
+    actions: ["automations.create", "automations.edit"],
+    proposes: true,
+    description:
+      "Proposes an automation for the owner, or a change of one of his (id: its id, from automations_describe): the whole document, as automations_describe says it. It is checked as Boni checks one before publishing, every write's «Sí» comes down to «Preguntar», it is tried dry as «Probar» tries it (fields: what its trigger gives, by name), and it waits in Boni as a card: nothing is kept by the test, nothing is published or turned on. The owner opens it as a draft from his own device. Answers its problems (step:code), or {proposed, proposal, tested, waitsFor}.",
+    inputSchema: obj(
+      {
+        id: { type: "string", description: "The automation it changes (none: a new one)" },
+        automation: { type: "object", description: "The whole document" },
+        fields: { type: "object", description: "What its trigger gives the dry run, by name" },
+      },
+      ["automation"],
+    ),
+    async call(c, a) {
+      const id = a.id === undefined ? null : str(a.id, "id", 80);
+      const fields =
+        a.fields && typeof a.fields === "object" && !Array.isArray(a.fields)
+          ? (a.fields as Record<string, unknown>)
+          : undefined;
+      return proposeForMcp(automationsCtx(c), {
+        id,
+        automation: a.automation,
+        ...(fields ? { fields } : {}),
+      });
+    },
+  },
+  ...ACTION_TOOLS.map(actionTool),
+  {
+    name: "automations_test",
+    actions: ["automations.test"],
+    description:
+      "Tries one of the owner's automations as «Probar» does in Boni (id: its id; fields: what its trigger gives, by name; trigger: which, if it has several), writing nothing and keeping nothing; or a document (automation) kept nowhere, checked as a proposal is and tried the same way. Facts only: which steps ran, how many rows went in and out, how many writes it would have asked, and the codes of what failed.",
+    inputSchema: obj(
+      {
+        id: { type: "string" },
+        automation: { type: "object" },
+        trigger: { type: "string" },
+        fields: { type: "object" },
+      },
+      [],
+    ),
+    async call(c, a) {
+      const fields =
+        a.fields && typeof a.fields === "object" && !Array.isArray(a.fields)
+          ? (a.fields as Record<string, unknown>)
+          : undefined;
+      return testForMcp(automationsCtx(c), {
+        ...(a.id === undefined ? {} : { id: str(a.id, "id", 80) }),
+        ...(a.automation === undefined ? {} : { automation: a.automation }),
+        ...(a.trigger === undefined ? {} : { trigger: str(a.trigger, "trigger", 80) }),
+        ...(fields ? { fields } : {}),
+      });
+    },
+  },
+  {
+    name: "automations_runs",
+    actions: ["automations.read"],
+    description: `The runs of one of the owner's automations (id: its id, from automations_describe; without it, all of them), the newest first, up to ${MAX_AUTOMATION_RUNS}: when each started and ended, its state, the step it stopped at and the code of why, and how many rows it wrote or asked for, by collection (codes and counts, no texts).`,
+    inputSchema: obj({ id: { type: "string" }, limit: { type: "number" } }, []),
+    call(c, a) {
+      const r = runsForMcp(automationsCtx(c), {
+        id: a.id === undefined ? null : str(a.id, "id", 80),
+        ...(typeof a.limit === "number" ? { limit: a.limit } : {}),
+      });
+      if (!r) throw new ToolFail("unknown automation");
+      return r;
+    },
+  },
+  // The tools of before, for one more version (AU-144): each calls its twin and says its name.
+  {
+    name: "flows_describe",
+    actions: ["automations.read"],
+    description:
+      "Old name of automations_describe, for one more version: use automations_describe. It answers the same, and the plan language flows_propose still takes.",
+    inputSchema: obj({}),
+    call(c) {
+      const catalog = flowCatalog(ACTIONS, c.store, ["tasks", "events"]);
+      return {
+        ...describeAutomations(automationsCtx(c), catalog.collections),
+        language: {
+          steps:
+            "the same plan language as Boni's planner: {version: 1, steps: [{id, op: call|read|ask|reply, ...}]}",
+          readers: catalog.readers,
+          asks: catalog.asks,
+          replies: catalog.replies,
+          functions: catalog.fns,
+          limits: catalog.limits,
+        },
+        tools: catalog.tools.filter((t) => t.effect !== "flow" && t.effect !== "flow_save"),
+        triggers: {
+          manual:
+            '{"manual": true, "inputs": [{"name": "tema"}]}: by hand, its form\'s names as $tema',
+          schedule:
+            '{"schedule": {"every": "day" | "week" | "hour", "at": "HH:MM", "day": 0-6}}: on its own, given $today',
+        },
+        // What it answered before, for this one more version (AU-144): a «Función» step's extensions, and his
+        // automations of the format of before with their plans (those not yet converted still run on it).
+        extension_functions: {
+          how: '«Función» is {"op": "call", "tool": "function.run", "args": {"funcion": {"lit": "<id>"}, "datos": <what it gets as its data>}}: it runs the function in the box and gives back what it would change (nuevas, cambiadas, preguntas, resumen), writing nothing; «Aplicar cambios» is {"op": "call", "tool": "function.apply", "args": {"cambios": {"ref": "$<that step\'s id>"}}}, a write the policy decides (in the background, one proposal for the whole set).',
+          active: catalog.functions.map((f) => ({ id: f.id, name: f.name, tests: f.tests })),
+        },
+        flows: c.store.journal.flows().map((f) => ({
+          id: f.id,
+          name: f.name,
+          enabled: f.enabled,
+          version: f.version,
+          trigger: f.trigger,
+          steps: stepsOf(f.plan).length,
+          plan: f.plan,
+        })),
+      };
+    },
+  },
+  {
+    name: "flows_propose",
+    actions: ["automations.create", "automations.edit"],
+    proposes: true,
+    description:
+      "Old name of automations_propose, for one more version: use automations_propose. It takes the format of before (flow: the id of the automation it changes; name; trigger, by hand with a form or on a schedule; plan, in Boni's plan language), translates it to an automation, and proposes it as automations_propose does. A plan with no step yet in an automation (changing or deleting a row by its id) is refused with its problem: no automation of the format of before is proposed any more.",
+    inputSchema: obj(
+      {
+        flow: {
+          type: "string",
+          description: "The id of the automation it changes (none: a new one)",
+        },
+        name: { type: "string" },
+        trigger: { type: "object" },
+        plan: { type: "object" },
+      },
+      ["name", "trigger", "plan"],
+    ),
+    async call(c, a) {
+      const name = str(a.name, "name", 80);
+      const id = a.flow === undefined ? null : str(a.flow, "flow", 80);
+      // The trigger of before arrives as the planner writes it ({manual}/{schedule}) or as its `lit`.
+      return proposeForMcp(automationsCtx(c), { id, name, trigger: a.trigger, plan: a.plan });
+    },
+  },
+  {
+    name: "flows_test",
+    actions: ["automations.test"],
+    description:
+      "Old name of automations_test, for one more version: use automations_test (flow: the automation's id; inputs: its form's values by name). One of the format of before, not yet converted, is still tried as before.",
+    inputSchema: obj(
+      {
+        flow: { type: "string" },
+        inputs: { type: "object", additionalProperties: { type: "string" } },
+      },
+      ["flow"],
+    ),
+    async call(c, a) {
+      const inputs: Record<string, string> = {};
+      if (a.inputs && typeof a.inputs === "object")
+        for (const [k, v] of Object.entries(a.inputs)) if (typeof v === "string") inputs[k] = v;
+      const id = str(a.flow, "flow", 80);
+      // A flow of before (not yet converted) is tried as before, for this one more version: an id an assistant
+      // already holds keeps its answer. Decisions and counts, never his texts.
+      if (!c.store.journal.automation(id) && c.store.journal.flow(id)) {
+        if (!c.tryFlow) throw new ToolFail("the agent is off");
+        const said = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
+        const r = await c.tryFlow(id, inputs, said);
+        if (r.status !== 200)
+          throw new ToolFail(String((r.body as { error?: unknown }).error ?? r.status));
+        return testFacts(r.body as TestView);
+      }
+      return testForMcp(automationsCtx(c), { id, fields: inputs });
+    },
+  },
+  {
+    name: "flows_runs",
+    actions: ["automations.read"],
+    description: `Old name of automations_runs, for one more version: use automations_runs (flow: the automation's id; without it, all of them; up to ${MAX_AUTOMATION_RUNS}). One of the format of before, not yet converted, still gives its runs as before.`,
+    inputSchema: obj({ flow: { type: "string" }, limit: { type: "number" } }, []),
+    call(c, a) {
+      const id = a.flow === undefined ? null : str(a.flow, "flow", 80);
+      // A flow of before keeps its runs as before, for this one more version (as `flows_test`).
+      if (id !== null && !c.store.journal.automation(id) && c.store.journal.flow(id)) {
+        const n = typeof a.limit === "number" ? Math.floor(a.limit) : 10;
+        const runs = c.store.journal
+          .runsOfFlow(id, Math.min(MAX_RUNS, Math.max(1, n)))
+          .map((r) => runFacts(c.store, r, c.tz));
+        return { runs };
+      }
+      const r = runsForMcp(automationsCtx(c), {
+        id,
+        ...(typeof a.limit === "number" ? { limit: a.limit } : {}),
+      });
+      if (!r) throw new ToolFail("unknown flow");
+      return r;
+    },
+  },
+  {
+    name: "undo",
+    notAction: "the Undo of what actions did (their run), not one of them",
+    description: "Takes back a whole write of this server (its run, as each write returned it).",
+    inputSchema: obj({ run: { type: "string" } }, ["run"]),
+    call(c, a) {
+      const run = str(a.run, "run", 80);
+      if (!run.startsWith("mcp-")) throw new ToolFail("only this server's runs");
+      // Its operations, then the settings it rewrote (a calendar, a collection's tabs or tree: runUndo.ts).
+      const ops = c.store.runUndoable(run)
+        ? c.store.undoRun(run, { actor: "agent", device: c.device, by: `mcp:${c.device}` }).length
+        : 0;
+      return { undone: ops + undoKept(c.store, run) };
+    },
+  },
+];
+
+/** The tools that run their action itself (`def.run`, `actionTool`): actions.test.ts holds the rest to `MCP_MODULES`. */
+export const mcpActionTools = (): { name: string; action: string }[] =>
+  ACTION_TOOLS.map(({ name, action }) => ({ name, action }));
+
+/** The MCP's tools by name (the list of actions says which action each one is, actions.ts). */
+export const mcpToolNames = (): string[] => TOOLS.map((t) => t.name);
+/** Each tool with the actions it is, or why it is none (actions.test.ts compares them with the list, A-26). */
+export const mcpTools = (): Pick<Tool, "name" | "actions" | "notAction" | "proposes">[] =>
+  TOOLS.map(({ name, actions, notAction, proposes }) => ({
+    name,
+    ...(actions ? { actions } : {}),
+    ...(notAction ? { notAction } : {}),
+    ...(proposes ? { proposes } : {}),
+  }));
+
+// ------------------------------------------------------------------ JSON-RPC
+
+interface Rpc {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Args;
+}
+
+async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
+  const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
+  const fail = (code: number, message: string) => ({
+    jsonrpc: "2.0",
+    id: m.id ?? null,
+    error: { code, message },
+  });
+  if (m.id === undefined) return null; // a notification: nothing to answer
+  switch (m.method) {
+    case "initialize":
+      return reply({
+        protocolVersion:
+          typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "boni", version: "1.0.0" },
+        instructions:
+          "The owner's Boni: his data as collections of notes. Call `guide` first: his instructions for assistants, every collection with what goes in it, and the tools.",
+      });
+    case "ping":
+      return reply({});
+    case "tools/list":
+      return reply({
+        tools: TOOLS.filter((t) => mayUse(c, t.name)).map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+        })),
+      });
+    case "tools/call": {
+      const tool = TOOLS.find((t) => t.name === m.params?.name);
+      if (!tool) return fail(-32602, `unknown tool ${String(m.params?.name)}`);
+      if (!mayUse(c, tool.name))
+        return reply({
+          content: [{ type: "text", text: `this session may not ${scopeOf(tool.name)}` }],
+          isError: true,
+        });
+      const args = (m.params?.arguments as Args) ?? {};
+      c.run = `mcp-${randomUUID()}`;
+      c.seen = [];
+      // Every call is in the audit: who (this device's MCP), what with which arguments (no long texts), what
+      // of the owner's entities went back to the model, and whether it failed.
+      const record = (result: unknown) =>
+        c.store.audit.record({
+          at: c.now(),
+          by: `mcp:${c.device}`,
+          run: c.run,
+          tool: `mcp.${tool.name}`,
+          target: auditArgs(args),
+          decision: "allow",
+          result,
+          seen: c.seen,
+        });
+      // The policy first, for each action the tool is (P24): a refusal is in the audit with its rule.
+      const list = c.actions ?? ACTIONS;
+      const refused = mcpDecision(tool, c.device, tool.argsOf?.(c, args) ?? {}, (n) => list.get(n));
+      if (refused) {
+        const why = `the policy refuses this for an assistant (${refused.rule}: ${refused.kind === "deny" ? refused.reason : refused.kind})`;
+        c.store.audit.record({
+          at: c.now(),
+          by: `mcp:${c.device}`,
+          run: c.run,
+          tool: `mcp.${tool.name}`,
+          target: auditArgs(args),
+          decision: "deny",
+          rule: refused.rule,
+          result: { error: why },
+          seen: [],
+        });
+        return reply({ content: [{ type: "text", text: why }], isError: true });
+      }
+      try {
+        const out = await tool.call(c, args);
+        record(null);
+        return reply({
+          content: [{ type: "text", text: JSON.stringify(out, null, 1) }],
+          isError: false,
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        record({ error: msg.slice(0, 200) });
+        return reply({ content: [{ type: "text", text: msg }], isError: true });
+      }
+    }
+    default:
+      return fail(-32601, `no method ${String(m.method)}`);
+  }
+}
+
+/** One HTTP request's JSON-RPC message (or batch): the answer to send, or null (202, nothing to say). */
+export async function mcpAnswer(
+  store: UserStore,
+  device: string,
+  body: unknown,
+  now: () => number = Date.now,
+  scope: readonly Scope[] | null = null,
+  mailAccount: string | null = null,
+  tryFlow?: FlowTry,
+  inbox?: () => InboxContext,
+  tz = "Europe/Madrid",
+  actions?: ToolRegistry,
+): Promise<unknown | null> {
+  const c: Ctx = {
+    ...(actions ? { actions } : {}),
+    ...(inbox ? { inbox } : {}),
+    tz,
+    store,
+    device,
+    now,
+    run: "",
+    seen: [],
+    scope,
+    mailAccount,
+    ...(tryFlow ? { tryFlow } : {}),
+  };
+  if (Array.isArray(body)) {
+    const out: unknown[] = [];
+    for (const m of body) {
+      const a = await answer(c, m as Rpc);
+      if (a !== null) out.push(a);
+    }
+    return out.length ? out : null;
+  }
+  if (!body || typeof body !== "object")
+    return { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } };
+  return answer(c, body as Rpc);
+}

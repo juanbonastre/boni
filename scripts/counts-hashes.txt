@@ -1,0 +1,13 @@
+# The owner's name and GitHub account, as salted SHA-256 of each value folded (no accents, lower case): what T-17
+# looks for in every tracked file without the values being written in this public repo. Kinds: name (a first name
+# or a surname), account (the GitHub account: allowed only in a repository's address and the Android applicationId).
+# The owner's addresses (owner-email) and machine names (machine) are hashed under the same salt in a private file
+# outside git (boni-counts-private.txt in the clone's common git folder, scripts/counts.mjs privatePath()), read where
+# it is; where it is not (CI, a fresh clone) the check says those two kinds were not looked for. A guess can be
+# checked against a hash: they keep the values out of reading and search, not from someone who already suspects
+# them. Add one without writing it anywhere: printf '%s\n' '<kind> <value>' | node scripts/counts.mjs --hash
+# (a name or account line goes here, an owner-email or machine line into the private file).
+salt 62798085d406aa6e4ddce0f03b4be713
+account ddee4b4f4185261173d97a40c4f4f299c1f7cfc400fa8f474c3435133ae91963
+name 68cf5a0b10a1d970d27d6314075f5e9c8abf35dbac07313d0248254e53e07dd6
+name dbda141d4dc8a0413c45402cf23e35c333c3e1fbd6dfa00f0a0b53e9ab576e52

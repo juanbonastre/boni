@@ -1,0 +1,355 @@
+import { dirname, join } from "node:path";
+import { AnthropicProvider, JevProvider, OpenAIProvider } from "@boni/agent";
+import { devicesOf, wrappedKeysIn } from "@boni/identity";
+import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
+import { AgentHost } from "./agent.ts";
+import { listUsers } from "./auth.ts";
+import { wireAutomationModels } from "./automations/ai.ts";
+import { wireBoni } from "./automations/boni.ts";
+import { AutomationScheduler } from "./automations/scheduler.ts";
+import { startBackups } from "./backups.ts";
+import { Feeds, makeFetcher } from "./feeds.ts";
+import { compactStores, startFileMoves } from "./fileMoves.ts";
+import { FlowScheduler } from "./flowScheduler.ts";
+import { makeApp, serve } from "./http.ts";
+import { Mails } from "./mail.ts";
+import { memory, memoryLine } from "./memory.ts";
+import { AccountModels } from "./models.ts";
+import { note, watchSlowness } from "./perf.ts";
+import { Push } from "./reminders.ts";
+import { loadKey } from "./secret.ts";
+import { databasePaths, openServerDb } from "./startup.ts";
+
+/**
+ * Boni Calendar server. Environment:
+ *   BONI_DB     the old calendar database: its accounts and sessions move to system.db once   default ./data/boni-calendar.db
+ *   BONI_SYSTEM_DB  the single Boni account's system.db (accounts, devices, sessions)   default: next to BONI_DB
+ *   BONI_PORT   port to listen on (behind Tailscale serve)    default 8787
+ *   BONI_HOST   address to listen on                          default 127.0.0.1
+ *   BONI_PUBLIC_PORT  a second entry serving only the public allow-list (routes.ts), for Funnel   optional
+ *   BONI_PUBLIC_HOST  address of that entry                    default 0.0.0.0
+ *   BONI_WEB    the built web app to serve (apps/calendar-web/dist)     optional
+ *   BONI_BONI_WEB  Boni's built web app (apps/boni-web/dist), at /boni/ on the tailnet entry   optional
+ *   BONI_WRITE  "1": devices may change the calendar, and captures are written   default read-only
+ *   BONI_SECRET_KEY  32 bytes in base64 to encrypt accounts' secrets   default: secret.key next to the DB
+ *   BONI_FEEDS_ALLOW_PRIVATE  "1": external calendars may be on private addresses (tests only)
+ *   BONI_PUSH_HOSTS  hosts devices may register as UnifiedPush addresses, comma separated (e.g. the ntfy
+ *                    server); push is off without it
+ *   BONI_PUSH_TOKEN  sent as a bearer token when posting to them (an ntfy account that may write up* topics)
+ *   BONI_BACKUPS     daily copies to keep in backups/ next to the databases (system.db, and each account's
+ *                    store, encrypted with the account's key)   default 14 (0: none)
+ *   BONI_TRUSTED_PROXIES  addresses whose X-Forwarded-For is trusted besides loopback, comma separated (the
+ *                    public node's sidecar on an internal network)   optional
+ *   BONI_TZ     the time zone of the Boni API v1 and of the agent ("today")   default Europe/Madrid
+ *   ANTHROPIC_API_KEY  turns the agent on (tailnet only) with Anthropic's models; off without it
+ *   BONI_PLANNER_MODEL / BONI_READER_MODEL   default claude-opus-5-5 / claude-haiku-4-5
+ *   OPENROUTER_API_KEY  without ANTHROPIC_API_KEY: the agent with OpenRouter's models (the defaults are then
+ *                    anthropic/claude-haiku-5.5 / deepseek/deepseek-v4.1-flash); choosing them in the app
+ *                    comes with plan PR 20. With it, also the decider (Jev, through OpenRouter's decisions)
+ *   TYPESAFE_API_KEY  the decider (Jev) straight from TypeSafe: the mail's collection and its proposals' fields
+ *                    (docs/extensiones.md 9); without either key the reader decides
+ *   BONI_DECIDER_MODEL  default jev-1.14.0 (TypeSafe) / typesafe/jev-1.14 (OpenRouter); "off": no decider
+ *   BONI_TURN_ENGINE  "before": every turn of the conversation runs on the old engine (the way back of AU-143)
+ *                    default: a turn's plan runs on the new engine when it does there what it did (automations/turn.ts)
+ *   BONI_FILES  "db": the accounts' files go back into their stores (docs/datos.md §6.1, the way back of D1)
+ *                    default: on disk, users/<id>/files, moved out of the stores while the server runs
+ * Memory: no cap is set here; Node's heap and SQLite's cache come from the limit the process sees (memory.ts, DT-07).
+ */
+const paths = databasePaths();
+const dbPath = paths.system;
+const { db } = openServerDb(paths);
+const key = loadKey(dbPath); // secret.key next to the databases, as before
+const mem = memory();
+console.log(memoryLine(mem));
+const onDisk = dbPath !== ":memory:";
+const usersDir = join(dirname(dbPath), "users");
+// Step 4 of the files' move (§6.1): a store whose files were emptied out is compacted now, before it is opened.
+if (onDisk)
+  compactStores(
+    usersDir,
+    listUsers(db).map((u) => u.id),
+    (l) => console.log(l),
+  );
+const feeds = new Feeds(
+  makeFetcher({ allowPrivate: process.env.BONI_FEEDS_ALLOW_PRIVATE === "1" }),
+);
+const hosts = (process.env.BONI_PUSH_HOSTS ?? "")
+  .split(",")
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+const push = hosts.length
+  ? new Push(db, {
+      hosts,
+      ...(process.env.BONI_PUSH_TOKEN ? { token: process.env.BONI_PUSH_TOKEN } : {}),
+    })
+  : undefined;
+const tz = process.env.BONI_TZ ?? "Europe/Madrid";
+const apiKey = process.env.ANTHROPIC_API_KEY ?? "";
+const routerKey = process.env.OPENROUTER_API_KEY ?? "";
+const router = (model: string, o: { reasoning?: "off" } = {}) =>
+  new OpenAIProvider({ apiKey: routerKey, model, baseURL: "https://openrouter.ai/api/v1", ...o });
+const deciderModel = process.env.BONI_DECIDER_MODEL;
+const typesafeKey = process.env.TYPESAFE_API_KEY ?? "";
+const decider =
+  deciderModel === "off"
+    ? undefined
+    : typesafeKey
+      ? new JevProvider({ apiKey: typesafeKey, via: "typesafe", model: deciderModel })
+      : routerKey
+        ? new JevProvider({ apiKey: routerKey, via: "openrouter", model: deciderModel })
+        : undefined;
+// The stores' commits never pay a checkpoint (a second on the NAS's disk): a thread of its own does them every
+// few seconds (task 43); a commit that still takes long is said with the WAL's size, so the log can answer.
+const agent = new AgentHost({
+  dataDir: onDisk ? dirname(dbPath) : null,
+  storeOptions: {
+    ...(onDisk ? { autoCheckpoint: false } : {}),
+    files: process.env.BONI_FILES === "db" ? "db" : "disk",
+    cacheBytes: mem.cache,
+    onSlowCommit: (ms, walBytes) => {
+      note("commit", ms, 250);
+      console.warn(`slow commit: ${ms} ms, wal ${(walBytes / 1e6).toFixed(1)} MB`);
+    },
+  },
+  providers: apiKey
+    ? {
+        planner: new AnthropicProvider({
+          apiKey,
+          model: process.env.BONI_PLANNER_MODEL ?? "claude-opus-5-5",
+          effort: "medium",
+          fallbacks: true,
+        }),
+        reader: new AnthropicProvider({
+          apiKey,
+          model: process.env.BONI_READER_MODEL ?? "claude-haiku-4-5",
+        }),
+        ...(decider ? { decider } : {}),
+      }
+    : routerKey
+      ? {
+          planner: router(process.env.BONI_PLANNER_MODEL ?? "anthropic/claude-haiku-5.5"),
+          reader: router(process.env.BONI_READER_MODEL ?? "deepseek/deepseek-v4.1-flash", {
+            reasoning: "off",
+          }),
+          ...(decider ? { decider } : {}),
+        }
+      : null,
+  tz,
+});
+const keep = Number(process.env.BONI_BACKUPS ?? 14);
+// system.db, and each account's store (encrypted with the account's data key).
+const stopBackups =
+  dbPath !== ":memory:" && keep > 0
+    ? startBackups(db, join(dirname(dbPath), "backups"), keep, {
+        usersDir,
+        accounts: () => listUsers(db).map((u) => u.id),
+        store: (a) => agent.store(a),
+        master: key,
+      })
+    : () => {};
+// The accounts' files out of their stores onto disk, a step at a time while the server answers, and their sweep.
+const keys = wrappedKeyProvider(key, wrappedKeysIn(db));
+const stopFileMoves =
+  onDisk && agent.hasData
+    ? startFileMoves({
+        usersDir,
+        backupsDir: join(dirname(dbPath), "backups"),
+        accounts: () => listUsers(db).map((u) => u.id),
+        store: (a) => agent.store(a),
+        keyOf: (a) => keys.dataKey(String(a)),
+        log: (l) => console.log(l),
+      })
+    : () => {};
+// «Modelos»: each account may choose its own model per role and its own keys; what it chose nothing for runs as
+// above (the environment), described here so the page can show it.
+const plannerModel = process.env.BONI_PLANNER_MODEL;
+const readerModel = process.env.BONI_READER_MODEL;
+const models = new AccountModels({
+  db,
+  key,
+  host: agent,
+  zone: tz,
+  defaults: apiKey
+    ? {
+        planner: { connection: "anthropic", model: plannerModel ?? "claude-opus-5-5" },
+        reader: { connection: "anthropic", model: readerModel ?? "claude-haiku-4-5" },
+        reviewer: { connection: "anthropic", model: readerModel ?? "claude-haiku-4-5" },
+        ...(decider
+          ? {
+              decider: {
+                connection: typesafeKey ? ("typesafe" as const) : ("openrouter" as const),
+                model: deciderModel ?? (typesafeKey ? "jev-1.14.0" : "typesafe/jev-1.14"),
+              },
+            }
+          : {}),
+      }
+    : routerKey
+      ? {
+          planner: {
+            connection: "openrouter",
+            model: plannerModel ?? "anthropic/claude-haiku-5.5",
+          },
+          reader: {
+            connection: "openrouter",
+            model: readerModel ?? "deepseek/deepseek-v4.1-flash",
+          },
+          reviewer: {
+            connection: "openrouter",
+            model: readerModel ?? "deepseek/deepseek-v4.1-flash",
+          },
+          ...(decider
+            ? {
+                decider: {
+                  connection: "openrouter" as const,
+                  model: deciderModel ?? "typesafe/jev-1.14",
+                },
+              }
+            : {}),
+        }
+      : {},
+  serverKeys: {
+    ...(apiKey ? { anthropic: apiKey } : {}),
+    ...(routerKey ? { openrouter: routerKey } : {}),
+    ...(typesafeKey ? { typesafe: typesafeKey } : {}),
+  },
+});
+agent.models = models;
+agent.providersFor = (account) => models.providers(account);
+agent.overBudget = (account, asking) => models.overBudget(account, asking);
+agent.plannerChoices = (account) => models.plannerChoices(account);
+agent.plannerFor = (account, id) => models.plannerProvider(account, id);
+// The AI steps of automations (docs/automatizaciones.md §7, AU-199): the same «Modelos», by the account a store is of.
+wireAutomationModels({
+  models,
+  accountOf: (store) => agent.accountOf(store),
+});
+// The Boni steps of automations (AU-127, AU-223): today's code through the account's agent, as a flow ran it.
+wireBoni({
+  reaches: (store) => agent.accountOf(store) !== null,
+  agentOf: (store) => {
+    const account = agent.accountOf(store);
+    if (account === null) throw new Error("boni: a store of no account");
+    return agent.agent(account, true);
+  },
+  // «Probar» of «Aviso del presupuesto»: the month's spending and the budget, as now, whatever is typed (models.ts).
+  triggerRow: (store, automation) => {
+    const account = agent.accountOf(store);
+    return automation === "budgetNotice" && account !== null ? models.noticeRow(account) : null;
+  },
+  // «Leer correo»'s pieces and «Probar» of «Llega un correo» (AU-249): the mail's own code (mail.ts).
+  mail: (store) => {
+    const account = agent.accountOf(store);
+    return account === null ? null : mails.hooksFor(account);
+  },
+  mailRow: (store, id) => {
+    const account = agent.accountOf(store);
+    return account === null ? null : mails.mailRow(account, id);
+  },
+});
+// The accounts' mailboxes (mail.ts): new mail into each account's "Correos" every few minutes.
+const mails = new Mails({ db, key, host: agent, feeds });
+agent.mailAccountOf = (account) => mails.settings(account)?.user || null;
+agent.mailTypeOf = (account) => mails.state(account).type;
+agent.mailModulesOf = (account) => mails.moduleIdsOf(account);
+agent.mailSample = (account, mail, plan) => mails.sample(account, mail, plan);
+// The owner's reading guide reaches the readers of mail in the conversation too (docs/correo.md §4.1, task 23).
+agent.readingGuideOf = (account) => mails.readingGuide(account);
+mails.start(() => listUsers(db));
+// Each account's flows on a schedule (docs/flujos.md F4), checked once a minute in the server's zone.
+const flowScheduler = new FlowScheduler({
+  host: agent,
+  accounts: () => listUsers(db).map((u) => u.id),
+  tz,
+  log: (line) => console.log(line),
+});
+if (agent.on) flowScheduler.start();
+// Each account's «Programada» automations (docs/automatizaciones.md AU-114): no model runs them, so they go on whether
+// or not the agent is on; only an account whose store is open has any (automations/scheduler.ts).
+const automationScheduler = new AutomationScheduler({
+  accounts: () => listUsers(db).map((u) => u.id),
+  hasStore: (account) => agent.hasData && agent.hasStore(account),
+  store: (account) => agent.store(account),
+  zone: () => tz,
+  log: (line) => console.log(line),
+  // His personal devices, by name as the operation log keeps them (automations/learning.ts, AU-207).
+  personal: (account) => {
+    const user = listUsers(db).find((u) => u.id === account);
+    return new Set(
+      user
+        ? devicesOf(db, user.name)
+            .filter((d) => d.trust === "personal")
+            .map((d) => d.name)
+        : [],
+    );
+  },
+});
+automationScheduler.start();
+// A run of an automation cut by the last stop is «Interrumpida» (decision 12): opening each account's store marks
+// its runs that were queued or running, and none is continued by itself (automations/runs.ts).
+if (agent.hasData) for (const u of listUsers(db)) agent.store(u.id);
+// What is slow, once a minute in the log (perf.ts; task 35): `boni-status` shows it.
+const stopSlowness = watchSlowness(console.warn, { sample: true });
+const checkpoints = onDisk
+  ? startCheckpoints({ paths: () => agent.storePaths(), log: console.warn })
+  : null;
+const app = makeApp({
+  db,
+  write: process.env.BONI_WRITE === "1",
+  key,
+  feeds,
+  ...(push ? { push } : {}),
+  webDir: process.env.BONI_WEB ?? null,
+  boniWebDir: process.env.BONI_BONI_WEB ?? null,
+  tz,
+  agent,
+  mails,
+  trustedProxies: new Set(
+    (process.env.BONI_TRUSTED_PROXIES ?? "")
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean),
+  ),
+});
+const port = Number(process.env.BONI_PORT ?? 8787);
+const host = process.env.BONI_HOST ?? "127.0.0.1";
+// The whole API (the tailnet's entry). The log line is what the NAS notes check for.
+const server = serve(app, "tailnet");
+server.listen(port, host, () => console.log(`boni-calendar-server on http://${host}:${port}`));
+console.log(agent.on ? "agent on (tailnet only)" : "agent off (no ANTHROPIC_API_KEY)");
+// Which decider (Jev) is on, never its key: so a deploy can tell whether OPENROUTER_API_KEY reached it.
+console.log(
+  agent.on && decider
+    ? `decider on (Jev via ${typesafeKey ? "typesafe" : "openrouter"})`
+    : "decider off (no TYPESAFE_API_KEY or OPENROUTER_API_KEY)",
+);
+// The public entry (behind Funnel): the same app, only the allow-list.
+const publicPort = process.env.BONI_PUBLIC_PORT ? Number(process.env.BONI_PUBLIC_PORT) : null;
+const publicServer = publicPort === null ? null : serve(app, "public");
+if (publicServer && publicPort !== null) {
+  const publicHost = process.env.BONI_PUBLIC_HOST ?? "0.0.0.0";
+  publicServer.listen(publicPort, publicHost, () =>
+    console.log(
+      `boni-calendar-server public entry (allow-list) on http://${publicHost}:${publicPort}`,
+    ),
+  );
+}
+
+const stop = () => {
+  stopBackups();
+  stopFileMoves();
+  void checkpoints?.stop();
+  app.close();
+  void mails.close();
+  void flowScheduler.close();
+  void automationScheduler.close();
+  agent.close();
+  server.close();
+  publicServer?.close();
+  db.close();
+  // The watchdog's thread first (perf.ts), at most half a second: the exit then waits for no debugger.
+  void Promise.race([stopSlowness(), new Promise((r) => setTimeout(r, 500))]).finally(() =>
+    process.exit(0),
+  );
+};
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);

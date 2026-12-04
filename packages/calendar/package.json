@@ -1,0 +1,25 @@
+{
+  "name": "@boni/calendar",
+  "description": "Boni Calendar's engine, pure TypeScript: time and timezones, collections seen as calendars, layout, repetitions, reminders and quick create",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:timed": "BONI_TESTS=timed vitest run"
+  },
+  "devDependencies": {
+    "@boni/pace": "workspace:*",
+    "vitest": "5.0.4"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

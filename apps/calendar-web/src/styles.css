@@ -1,0 +1,2400 @@
+/*
+ * Boni Calendar's styles. They are scoped to the element the app is mounted in, so the app can live
+ * inside another app (the Obsidian plugin) without styling it or being styled by it: at build time
+ * (`scopeCss` in vite.config.ts) `:root` becomes `:where(.boni)`, the app's root, and every other
+ * selector is put under it. So here `:root` means "the app's root", which also carries the theme
+ * (`data-theme`) and the `mod-select` class.
+ */
+:root {
+  /* Motion (docs/design-guide.md, "Calidad"): a strong ease-out for what enters, leaves or answers a press. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font:
+    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius: 8px;
+  --bg: #16171a;
+  --surface: #1d1e22;
+  --surface-2: #232429;
+  --sidebar: #121316;
+  --line: #25262b;
+  --line-soft: #1f2024;
+  --line-strong: #34363d;
+  --text: #e9eaed;
+  --muted: #8b8f99;
+  --accent: #7b8cff;
+  --accent-soft: rgba(123, 140, 255, 0.16);
+  --now: #ff5f5f;
+  --hover: rgba(255, 255, 255, 0.06);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --ev-mix: 24%;
+  color-scheme: dark;
+  /* The app's own box: overlays (popovers, menus, dialogs, toasts) are placed and clipped inside it,
+     and sizes that would use vh/vw use cqh/cqw so they follow the app, not the window. */
+  position: relative;
+  contain: layout;
+  container-type: size;
+  overflow: hidden;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f5f5f7;
+  --sidebar: #f3f3f6;
+  --line: #e6e6ea;
+  --line-soft: #efeff2;
+  --line-strong: #d4d4db;
+  --text: #1b1c20;
+  --muted: #666a75;
+  --accent: #4b5ce0;
+  --accent-soft: rgba(75, 92, 224, 0.12);
+  --now: #e5383b;
+  --hover: rgba(0, 0, 0, 0.05);
+  --shadow: 0 12px 40px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.1);
+  --ev-mix: 20%;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+kbd {
+  font: 11px / 1 var(--font);
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 3px 5px;
+  margin-left: auto;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 11.5px;
+}
+.spacer {
+  flex: 1;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.icon-btn:hover,
+.icon-btn.active {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-btn.tiny {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 500;
+}
+.pill:hover {
+  border-color: var(--line-strong);
+}
+/* Text in controls stays on one line, everywhere (docs/design-guide.md, "Text never wraps inside a
+   control"). Layout makes room instead: rows that pair a label with a control wrap the control under
+   the label, and a control that still does not fit cuts its label with an ellipsis. */
+button,
+select,
+.btn,
+.mini-btn,
+.chip,
+.select,
+.menu-item,
+.segmented > button {
+  white-space: nowrap;
+}
+.btn,
+.mini-btn,
+.chip,
+.segmented > button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.segmented {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn.add {
+  margin-top: 10px;
+}
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- layout */
+.app {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  height: 100%;
+}
+.app.no-sidebar {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app.with-panel {
+  grid-template-columns: 252px minmax(0, 1fr) 352px;
+}
+.app.no-sidebar.with-panel {
+  grid-template-columns: minmax(0, 1fr) 352px;
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 62px;
+  padding: 0 18px 0 22px;
+  flex: none;
+}
+/* ---------- waiting (docs/design-guide.md «Waiting», I-15; decided 2026-11-03) ----------
+   One line for everything on the top edge of the top bar while a request, the connection or the calendar itself
+   is in flight; WaitLine.tsx shows it after 250 ms and for 500 ms at least. "Reduce motion" keeps it still. */
+.wait-line {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 95;
+}
+.wait-line::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: wait-slide 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes wait-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wait-line::before {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+.title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.title-year {
+  color: var(--muted);
+  font-weight: 500;
+}
+.title-week {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.view-picker {
+  position: relative;
+}
+
+/* ---------------------------------------------------------------- menus */
+.menu {
+  position: absolute;
+  z-index: 70;
+  min-width: 180px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.view-menu {
+  right: 0;
+  top: 36px;
+  min-width: 230px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+.menu-item:hover {
+  background: var(--hover);
+}
+.menu-item.danger {
+  color: #ff7b7b;
+}
+.menu-item.custom {
+  height: 34px;
+}
+.menu-item.custom input {
+  width: 52px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  padding: 0 6px;
+}
+.menu-item.custom label {
+  flex: 1;
+}
+.menu-check {
+  width: 16px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--accent);
+}
+.menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 5px 4px;
+}
+.menu-tick {
+  margin-left: auto;
+  color: var(--accent);
+}
+.menu-anchor {
+  position: relative;
+}
+.detail-menu {
+  right: 0;
+  top: 32px;
+}
+.choice {
+  position: relative;
+}
+.choice-menu {
+  left: 0;
+  top: 30px;
+  min-width: 190px;
+  max-height: 260px;
+  overflow: auto;
+}
+.choice-btn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 26px;
+  align-items: center;
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+.choice-btn:hover {
+  background: var(--hover);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--c, var(--muted)) 24%, var(--surface));
+  color: color-mix(in srgb, var(--c, var(--muted)) 40%, var(--text));
+}
+
+/* ---------------------------------------------------------------- sidebar */
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 8px 6px;
+}
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 8px;
+}
+.sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+}
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--line-soft);
+}
+.foot-btn {
+  color: var(--muted);
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.foot-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.mini {
+  padding: 4px 6px 10px;
+}
+.mini-head {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin-bottom: 4px;
+}
+.mini-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.mini-actions {
+  margin-left: auto;
+  display: flex;
+}
+.mini-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+}
+.mini-dow {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--muted);
+  height: 22px;
+  line-height: 22px;
+}
+.mini-day {
+  height: 26px;
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--text);
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.mini-day.other {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.mini-day.in {
+  background: var(--accent-soft);
+}
+.mini-day.in-start {
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+}
+.mini-day.in-end {
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+.mini-day:hover:not(.in) {
+  background: var(--hover);
+  border-radius: 8px;
+}
+.mini-day.today {
+  color: var(--now);
+  font-weight: 700;
+}
+
+.cal-list {
+  padding: 8px 0 12px;
+}
+.account {
+  margin-bottom: 4px;
+}
+.account-head {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 8px 8px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.account-head:hover {
+  color: var(--text);
+}
+.account-name {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chev {
+  transition: transform 150ms var(--ease-out);
+}
+.chev.closed {
+  transform: rotate(-90deg);
+}
+.cal-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  padding-right: 2px;
+}
+.cal-row:hover {
+  background: var(--hover);
+}
+.cal-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  text-align: left;
+}
+.cal-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-row.off .cal-name {
+  color: var(--muted);
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--c);
+  border: 2px solid var(--c);
+  flex: none;
+}
+.swatch.sm {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border-width: 0;
+}
+.swatch.pick {
+  cursor: pointer;
+}
+.swatch.pick.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.cal-row.off .swatch {
+  background: transparent;
+}
+.row-btn {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+.cal-row:hover .row-btn,
+.row-btn.keep {
+  opacity: 1;
+}
+.cal-row.off .eye {
+  opacity: 0.7;
+}
+.add-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  margin-top: 6px;
+  color: var(--muted);
+  border-radius: 7px;
+}
+/* «+ Añadir calendario» and its menu of collections (under the button, inside the sidebar). */
+.add-calendar {
+  position: relative;
+}
+.add-calendar .menu {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 100%;
+  margin-top: 2px;
+  z-index: 20;
+}
+.add-calendar .menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+.add-calendar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.add-calendar-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.menu-note {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.schema-remove,
+.schema-group-link {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 8px;
+}
+/* A split definition in the sidebar: a folded row with its name and the field, its calendars indented inside. */
+.cal-group-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  padding-right: 2px;
+}
+.cal-group-row:hover {
+  background: var(--hover);
+}
+.cal-group-row:hover .row-btn {
+  opacity: 1;
+}
+.cal-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+}
+.cal-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-group-by {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.cal-row,
+.cal-group-row {
+  padding-left: calc(var(--depth, 0) * 14px);
+}
+/* The calendars a split makes, each with its colour, in the definition's properties. */
+.schema-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.schema-member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.schema-member-name {
+  flex: 0 0 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.add-account:disabled {
+  opacity: 0.7;
+}
+.swatches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- time grid */
+.grid {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  user-select: none;
+  /* Fingers are handled by the calendar (useTouch.ts): the browser neither scrolls nor zooms here. */
+  touch-action: none;
+  -webkit-touch-callout: none;
+  overflow: clip; /* clip, unlike hidden, can never be scrolled by focus or scrollIntoView */
+  --colw: 200px;
+  --hh: 48px;
+}
+.grid-head {
+  display: flex;
+  flex: none;
+  height: 54px;
+  border-bottom: 1px solid var(--line);
+}
+.gutter-head {
+  width: calc(var(--gutter) * var(--gutters, 1));
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0 8px 8px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tz-label {
+  font-variant-numeric: tabular-nums;
+}
+.week-no {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  font-size: 10.5px;
+}
+.head-viewport,
+.allday-viewport,
+.cols-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip; /* clip, unlike hidden, can never be scrolled by focus or scrollIntoView */
+}
+.strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  transform-origin: 0 0;
+}
+.head-viewport .strip {
+  height: 100%;
+  width: 100%;
+}
+.day-head {
+  position: absolute;
+  top: 0;
+  width: var(--colw);
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  /* Narrow columns (a side panel, a pane of another app) give up the padding first. */
+  padding: 0 0 8px min(12px, 12%);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+  border-left: 1px solid var(--line-soft);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.dh-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* When the name and the number do not both fit, the number stays. */
+@container (max-width: 64px) {
+  .dh-name {
+    display: none;
+  }
+}
+.day-head:hover {
+  color: var(--text);
+}
+.dh-num {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.day-head.today .dh-name {
+  color: var(--accent);
+}
+.day-head.today .dh-num {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 50%;
+  min-width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.allday-row {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  min-height: 30px;
+}
+.allday-label {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-top: 7px;
+  font-size: 10.5px;
+}
+.allday-viewport .strip {
+  height: 100%;
+  width: 100%;
+}
+.col-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-soft);
+}
+.bar {
+  position: absolute;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  padding: 0 7px;
+  text-align: left;
+  border-radius: 5px;
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) var(--ev-mix), var(--bg));
+  color: color-mix(in srgb, var(--c) 30%, var(--text));
+  font-size: 11.5px;
+  font-weight: 550;
+  overflow: hidden;
+}
+:root[data-theme="light"] .bar,
+:root[data-theme="light"] .ev,
+:root[data-theme="light"] .mchip {
+  --fgmix: 55%;
+}
+.bar.cut-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.bar.cut-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.bar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar.selected,
+.ev.selected {
+  box-shadow: 0 0 0 2px var(--accent);
+  z-index: 4;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.gutter {
+  position: relative;
+  width: var(--gutter);
+  flex: none;
+  overflow: clip; /* clip, unlike hidden, can never be scrolled by focus or scrollIntoView */
+}
+.gutter-inner {
+  transform-origin: 0 0;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1152px;
+  will-change: transform;
+}
+.hour-label {
+  position: absolute;
+  right: 10px;
+  height: 14px;
+  line-height: 14px;
+  transform: translateY(-50%) scaleY(var(--inv, 1));
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.now-label {
+  position: absolute;
+  right: 10px;
+  height: 16px;
+  line-height: 16px;
+  transform: translateY(-50%) scaleY(var(--inv, 1));
+  font-size: 10.5px;
+  color: var(--now);
+  font-weight: 650;
+  background: var(--bg);
+  padding: 0 0 0 3px;
+  font-variant-numeric: tabular-nums;
+}
+.cols-strip {
+  height: 1152px;
+  width: 100%;
+}
+.lines {
+  transform-origin: 0 0;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1152px;
+  will-change: transform;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, transparent 1px, transparent 1px);
+  background-size:
+    100% 48px,
+    100% 24px;
+}
+.lines.fine {
+  background-image:
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
+}
+.col {
+  position: absolute;
+  top: 0;
+  width: var(--colw);
+  height: 100%;
+  border-left: 1px solid var(--line-soft);
+  contain: layout style;
+}
+.col.is-today {
+  background-color: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--now);
+  z-index: 3;
+  pointer-events: none;
+  transform: scaleY(var(--inv, 1));
+}
+.now-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--now);
+}
+
+.ev {
+  position: absolute;
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: default;
+  container-type: size;
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) var(--ev-mix), var(--bg));
+  color: color-mix(in srgb, var(--c) var(--fgmix, 30%), var(--text));
+  transition:
+    box-shadow 0.12s,
+    opacity 0.12s;
+}
+.ev:hover {
+  background: color-mix(in srgb, var(--c) calc(var(--ev-mix) + 8%), var(--bg));
+}
+/* A new event without a title yet: only its range, lightly highlighted, while its detail is open. */
+.ev.draft,
+.bar.draft,
+.mchip.draft,
+.mchip.draft:hover,
+.mchip.draft.selected {
+  border-left-color: transparent;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  box-shadow: none;
+}
+.ev.draft .ev-body,
+.bar.draft > .bar-title,
+.bar.draft > .rep,
+.mchip.draft > *,
+.mchip.draft::before {
+  visibility: hidden;
+}
+/* A proposal waiting in Boni's inbox (plan b2, decided 2026-10-23: dashed only in calendars): its calendar's colour as a
+   dashed outline over a faint fill, read only (no resize handles); a click opens it in Boni to accept or reject. */
+.ev.proposal,
+.bar.proposal,
+.mchip.proposal {
+  border-left-color: transparent;
+  background: color-mix(in srgb, var(--c) 7%, var(--bg));
+  outline: 1.5px dashed var(--c);
+  outline-offset: -1.5px;
+  cursor: pointer;
+}
+.ev.proposal:hover,
+.bar.proposal:hover,
+.mchip.proposal:hover {
+  background: color-mix(in srgb, var(--c) 15%, var(--bg));
+}
+.mchip.proposal::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
+.ev.proposal .ev-resize,
+.bar.proposal [data-bar-edge] {
+  display: none;
+}
+/* A record linked to an external calendar's event (task 50): its own colour, and the right edge in the colour of
+   the calendar whose time it follows; the month's dot is half and half. Its time is not dragged: no handles. */
+.ev.linked,
+.bar.linked {
+  border-right: 3px solid var(--c2, var(--c));
+}
+.mchip.linked::before {
+  background: linear-gradient(90deg, var(--c) 50%, var(--c2, var(--c)) 50%);
+}
+.ev.linked .ev-resize,
+.bar.linked [data-bar-edge] {
+  display: none;
+}
+.ev.dragging {
+  opacity: 0.92;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  cursor: grabbing;
+}
+.ev.cut-top {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.ev.cut-bottom {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ev-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 7px 3px 6px;
+  font-size: 12px;
+  line-height: 1.25;
+  pointer-events: none;
+  /* While zooming the strip is stretched on the compositor; this cancels it so the text keeps its size. */
+  transform: scaleY(var(--inv, 1));
+  transform-origin: 0 0;
+}
+.grid.zoom-armed .ev-body,
+.grid.zoom-armed .hour-label,
+.grid.zoom-armed .now-label {
+  /* Own compositor layers only while zooming: the counter-scale then costs no repaint, and text at rest
+     is painted straight into the (pixel-aligned) strip so it stays sharp. */
+  will-change: transform;
+}
+.ev-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-time {
+  font-size: 11px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container (max-height: 42px) {
+  .ev-body {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    padding-top: 2px;
+    padding-bottom: 0;
+  }
+  .ev-time {
+    flex: none;
+  }
+}
+@container (max-width: 74px) {
+  .ev-time {
+    display: none;
+  }
+}
+@container (max-height: 22px) {
+  .ev-time {
+    display: none;
+  }
+  .ev-body {
+    font-size: 11px;
+  }
+}
+.grid.zoom-coarse .ev-time {
+  display: none;
+}
+.ev-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+.ev.task .ev-body {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.ev.task .ev-time {
+  display: none;
+}
+.ev-check {
+  pointer-events: auto;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1.5px solid currentColor;
+  cursor: pointer;
+}
+/* The camera pill of an event whose video call can be joined now (task 49): a click opens it. */
+.ev-join {
+  pointer-events: auto;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: currentColor;
+  color: var(--c);
+  cursor: pointer;
+}
+.ev-join svg {
+  color: #fff;
+}
+.ev.done {
+  opacity: 0.6;
+}
+.ev.done .ev-title {
+  text-decoration: line-through;
+}
+.ev.done .ev-check {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--bg);
+}
+.ev.done .ev-check svg {
+  color: var(--bg);
+}
+/* A task of the whole day, in the week's all-day row and in the month, and a month chip: its box too (task 44). */
+.bar .ev-check {
+  margin-right: 5px;
+}
+.mchip .ev-check {
+  width: 11px;
+  height: 11px;
+  color: var(--c);
+}
+.mchip.task::before {
+  display: none;
+}
+.bar.done {
+  opacity: 0.6;
+}
+.bar.done .bar-title {
+  text-decoration: line-through;
+}
+.bar.done .ev-check,
+.mchip.done .ev-check {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--bg);
+}
+.bar.done .ev-check svg,
+.mchip.done .ev-check svg {
+  color: var(--bg);
+}
+
+/* ---------------------------------------------------------------- month */
+.month {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  user-select: none;
+}
+.month-dow {
+  display: grid;
+  grid-template-columns: repeat(7, var(--mcol, 1fr));
+  flex: none;
+  height: 30px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.month-dow span {
+  padding: 6px 10px 0 0;
+  text-align: right;
+}
+.month-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip; /* clip, unlike hidden, can never be scrolled by focus or scrollIntoView */
+}
+.month-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  will-change: transform;
+}
+.week-row {
+  position: absolute;
+  left: 0;
+  width: calc(7 * var(--mcol));
+  display: grid;
+  grid-template-columns: repeat(7, var(--mcol));
+  border-top: 1px solid var(--line);
+}
+.mcell {
+  position: relative;
+  border-left: 1px solid var(--line-soft);
+  padding: 0 4px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mcell:first-child {
+  border-left: 0;
+}
+.mcell.odd {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+.mnum {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 1px 5px;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.mnum:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.mcell.today .mnum {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 650;
+}
+.week-row .bar {
+  z-index: 2;
+}
+.mchip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+.mchip:hover,
+.mchip.selected {
+  background: var(--hover);
+}
+.mchip.selected {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+.mchip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  flex: none;
+}
+.mchip-time {
+  color: var(--muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}
+.mchip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mchip.done .mchip-title {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.more {
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: left;
+  flex: none;
+}
+.more:hover {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- detail */
+.popover {
+  position: fixed;
+  z-index: 50;
+  max-height: calc(100cqh - 90px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.popover.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.detail-panel {
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  overflow: auto;
+  min-height: 0;
+}
+.detail {
+  padding: 6px 0 10px;
+}
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 16px;
+}
+.detail-kind {
+  font-weight: 600;
+  font-size: 13px;
+}
+/* A proposal of Boni's inbox, shown read only: where it is decided. */
+.detail-note {
+  margin: 0 16px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 12px;
+}
+.task-toggle {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--c);
+  flex: none;
+}
+.task-toggle:disabled {
+  cursor: default;
+}
+.cal-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--c);
+}
+.title-input {
+  font-size: 16px;
+  font-weight: 600;
+}
+.detail-section {
+  border-top: 1px solid var(--line);
+  padding: 8px 8px;
+}
+.prop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.prop-row.top {
+  align-items: flex-start;
+  padding-top: 5px;
+}
+/* The event's video call, one button under the head (task 49); its other links as pills by their host. */
+.detail-join {
+  padding: 0 16px 8px;
+}
+.detail-join .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.detail-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* An external event's link to a record of the user's (task 50): the question when one looks the same, then
+   «Enlazar» (a record near it) and «Crear nota» (a calendar), outside the fields its calendar locks. In the record,
+   the external event it follows and «Quitar enlace»; its time is the external one's, so the when is not editable. */
+.detail-link {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 0 16px 8px;
+}
+/* Their menus open under the row, aligned to its left, so they stay inside the popover whatever button opened them. */
+.detail-link .choice {
+  position: static;
+}
+.detail-link .choice-menu {
+  left: 16px;
+  right: auto;
+  top: 100%;
+  max-width: calc(100% - 32px);
+}
+.detail-link .choice-btn {
+  width: auto;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+}
+.detail-link .choice-btn:hover {
+  background: var(--hover);
+}
+.detail-link-ask {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+.detail-link-ask span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.when-locked {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.linked-row .prop-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.linked-row .linked-what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-pill {
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.link-pill:hover {
+  background: var(--hover);
+}
+.prop-icon {
+  width: 18px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  flex: none;
+}
+.prop-name {
+  width: 96px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-value {
+  flex: 1;
+  min-width: 0;
+}
+.prop-value.ro {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: 12.5px;
+}
+.meta .prop-name {
+  flex: 1;
+  width: auto;
+}
+.field-input {
+  width: 100%;
+  height: 28px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  outline: none;
+}
+textarea.field-input {
+  height: auto;
+  padding: 5px 6px;
+  resize: vertical;
+  min-height: 54px;
+}
+.field-input:hover {
+  background: var(--hover);
+}
+.field-input:focus {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+.field-input::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.title-input.field-input {
+  height: 32px;
+  padding: 0 6px;
+}
+.when-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 34px;
+  min-height: 30px;
+}
+.when-row .time-input {
+  width: 70px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.duration {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.date-input {
+  width: auto;
+  color-scheme: inherit;
+}
+.date-line .small {
+  white-space: nowrap;
+}
+.flags {
+  justify-content: space-between;
+}
+.toggle-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  padding: 4px 0;
+  cursor: pointer;
+}
+.toggle-row input,
+.check {
+  accent-color: var(--accent);
+}
+.tz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.field-input.date-input {
+  padding: 0 4px;
+}
+
+/* ---------------------------------------------------------------- modals */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 6, 8, 0.55);
+  backdrop-filter: blur(2px);
+}
+.scrim.top {
+  place-items: start center;
+  padding-top: 14cqh;
+}
+.modal {
+  width: min(520px, 92cqw);
+  max-height: 86cqh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.modal.wide {
+  width: min(640px, 94cqw);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  padding: 14px 14px 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-head h2 {
+  margin: 0;
+  flex: 1;
+  font-size: 15px;
+}
+.modal-body {
+  padding: 6px 20px 18px;
+  overflow: auto;
+}
+.modal-body h3 {
+  margin: 18px 0 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.setting {
+  display: flex;
+  flex-wrap: wrap; /* a control that does not fit beside its label goes under it, never squeezed */
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 4px 0;
+}
+.setting-label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+.segmented {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 2px;
+}
+.segmented button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.segmented button.on {
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.select {
+  height: 30px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  padding: 0 8px;
+  max-width: 220px;
+}
+.schema-head {
+  margin: 18px 0 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.schema-list {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.schema-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+}
+.schema-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 2px 2px;
+}
+.option-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 18%, var(--surface));
+}
+.option-edit .field-input {
+  width: 110px;
+  height: 24px;
+}
+
+.palette {
+  width: min(620px, 92cqw);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.palette-input {
+  width: 100%;
+  height: 52px;
+  padding: 0 20px;
+  font-size: 15px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  border-bottom: 1px solid var(--line);
+}
+.palette-preview {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px 0;
+}
+.palette-list {
+  max-height: 340px;
+  overflow: auto;
+  padding: 8px;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.palette-item.on {
+  background: var(--accent-soft);
+}
+.pad {
+  padding: 14px;
+}
+.shortcuts {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+}
+.shortcut {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 30px;
+}
+.shortcut kbd {
+  margin: 0;
+  min-width: 140px;
+  text-align: center;
+}
+.tips {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.toast button {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.date-field {
+  position: relative;
+  display: inline-flex;
+}
+.date-btn {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.date-btn:hover {
+  background: var(--hover);
+}
+.date-field.empty .date-btn {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.date-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- context menu */
+.ctx {
+  position: fixed;
+  z-index: 95;
+  min-width: 232px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.ctx .menu-item {
+  height: 30px;
+}
+.ctx .menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ctx .menu-item:disabled:hover {
+  background: none;
+}
+.ctx-icon {
+  width: 18px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  flex: none;
+}
+.ctx .danger .ctx-icon {
+  color: inherit;
+}
+.ctx .grow {
+  flex: 1;
+}
+.ctx-note {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ctx-sub-wrap {
+  position: relative;
+}
+.ctx-sub {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: -6px;
+  min-width: 200px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.ctx.flip .ctx-sub {
+  left: auto;
+  right: calc(100% + 4px);
+}
+.ctx-status {
+  padding: 2px 8px 6px 34px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ctx-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px 6px;
+}
+.ctx-colors .swatch {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------------------------------------------------------------- selection bar */
+.selbar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 6px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.selbar-count {
+  font-weight: 600;
+}
+.selbar-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.selbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+.selbar-btn:hover {
+  background: var(--hover);
+}
+.selbar-btn.danger {
+  color: #ff7b7b;
+}
+
+:root.mod-select .popover {
+  pointer-events: none;
+  opacity: 0.3;
+}
+
+/* ---------------------------------------------------------------- recurrence */
+.scope {
+  width: min(440px, 92cqw);
+}
+.scope-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+.scope-options .btn {
+  justify-content: center;
+  height: 36px;
+}
+.btn.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}
+.rec-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-input.num {
+  width: 64px;
+  text-align: center;
+  border-color: var(--line-strong);
+}
+.field-input.date {
+  width: auto;
+  border-color: var(--line-strong);
+  margin-left: 8px;
+}
+.rec-ends {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.rec-ends label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.weekday-pick {
+  display: inline-flex;
+  gap: 4px;
+}
+.weekday-pick button {
+  width: 32px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+.weekday-pick button.on {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-color: var(--accent);
+}
+.rep {
+  flex: none;
+  opacity: 0.75;
+}
+.ev-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ev-head .ev-title {
+  min-width: 0;
+}
+
+.bar-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.bar-handle.start {
+  left: 0;
+}
+.bar-handle.end {
+  right: 0;
+}
+.bar {
+  cursor: grab;
+}
+.date-field.disabled .date-btn {
+  opacity: 0.5;
+}
+
+/* Long option labels (e.g. "Entre semana (lunes a viernes)") must not wrap and overflow their row. */
+.menu-item {
+  white-space: nowrap;
+}
+.chip {
+  white-space: nowrap;
+}
+.choice-menu {
+  left: auto;
+  right: 0;
+  width: max-content;
+  min-width: 190px;
+  max-width: 320px;
+}
+.choice-menu .menu-item {
+  height: auto;
+  min-height: 30px;
+}
+
+.ev-resize.top {
+  top: 0;
+  bottom: auto;
+}
+@container (max-height: 30px) {
+  .ev-resize.top {
+    display: none;
+  }
+}
+
+.segmented.small button {
+  height: 24px;
+  padding: 0 12px;
+}
+
+.vault-path {
+  margin-right: 10px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  direction: rtl;
+  text-align: left;
+}
+.vault-list {
+  margin: 6px 0 10px;
+  font-size: 12.5px;
+}
+.vault-list summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.vault-list ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 180px;
+  overflow: auto;
+}
+.vault-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+.vault-note-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-list li > .muted {
+  flex: none;
+  white-space: nowrap;
+}
+.vault-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+/* ---------------------------------------------------------------- external calendars (Settings) */
+.ext-hint {
+  margin: -4px 0 10px;
+}
+.ext-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ext-form,
+.server-form {
+  margin: 4px 0 12px;
+  padding: 4px 12px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+.ext-form .field-input,
+.server-form .field-input,
+.desktop-settings .field-input {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.field-input[aria-invalid="true"] {
+  border-color: var(--danger, #e5484d);
+}
+.ext-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.detail-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- phone layout (.app.compact) */
+.app.compact,
+.app.compact.no-sidebar,
+.app.compact.with-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* The sidebar is a drawer over the calendar. */
+.app.compact .sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 85;
+  width: min(300px, 86cqw);
+  box-shadow: var(--shadow);
+}
+.drawer-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 84;
+  background: rgba(5, 6, 8, 0.45);
+}
+/* The detail is a sheet at the bottom; expanded, it takes the whole screen. */
+.app.compact .popover {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  max-height: 72cqh;
+  border-radius: 14px 14px 0 0;
+  border-bottom: 0;
+}
+.app.compact .detail-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+}
+.app.compact .title {
+  font-size: 18px;
+}
+.app.compact .toast,
+.app.compact .selbar {
+  bottom: 88px;
+}
+.fab {
+  position: absolute;
+  right: 16px;
+  bottom: 20px;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.month-body {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+/* Fingers: nothing is hover-only, and edges to resize are big enough to hold. */
+@media (pointer: coarse) {
+  /* Under a finger the row buttons are always there and big enough to hit (the phone's drawer too). */
+  .row-btn {
+    opacity: 1;
+    width: 36px;
+    height: 36px;
+  }
+  .cal-row,
+  .cal-group-row {
+    min-height: 40px;
+  }
+  .ev-resize {
+    height: 14px;
+  }
+}
+.server-error {
+  color: var(--now);
+  margin: 4px 0 0;
+}
+.network-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--now) 50%, var(--line-strong));
+  border-radius: 10px;
+  color: var(--text);
+}
+.network-hint > span {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+/* Settings → Reminders: one block per calendar. */
+.reminder-cal {
+  margin: 4px 0 10px;
+}
+.reminder-cal-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 10px 0 2px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.reminder-cal-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A list of reminders is one line of text: it ellipsizes like any other control. */
+.reminders-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+.reminders-picker .choice-btn {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.reminders-picker .choice-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Text selection in the app's own colour, not the browser's. */
+::selection {
+  background: var(--accent-soft);
+}
+/* "Reduce motion" (the system's setting): nothing glides, fades or slides. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

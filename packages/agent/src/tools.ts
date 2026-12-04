@@ -1,0 +1,1653 @@
+import {
+  ancestors,
+  type FieldDef,
+  type FieldType,
+  join,
+  type Label,
+  label,
+  newId,
+  plannerMaySee,
+  type TypeDef,
+} from "@boni/entities";
+import {
+  type AiLevel,
+  BODY,
+  closedToAi,
+  levelRank,
+  type StoredEntity,
+  StoreError,
+  type UserStore,
+} from "@boni/store";
+import { type DatabaseFilter, filterErrors, matchesFilters } from "@boni/views";
+// The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
+import { withScreenActions } from "./screen.ts";
+import {
+  asKey,
+  codeLabel,
+  deepLabel,
+  flowLabel,
+  type Json,
+  leaf,
+  leafFrom,
+  list,
+  plain,
+  rec,
+  type Val,
+} from "./values.ts";
+
+/**
+ * The tool registry (docs/nucleo.md, 7.5 and 7.9). A whitelist that fails closed: a tool, an effect or
+ * an argument without a classification does not register, and the server does not start. The effect
+ * class is enforced with capabilities, not only declared: a tool receives only the objects its class
+ * allows (a `read` gets a read-only view of the store and no network), so a misclassified tool fails
+ * when it runs instead of doing what it did not declare (A10).
+ */
+export const EFFECTS = [
+  "read",
+  "write",
+  "write_irreversible",
+  "egress",
+  "send",
+  "schema",
+  "memory",
+  "notify",
+  // Runs one of the user's flows (docs/flujos.md F4): only from his turn, confirmed (P8).
+  "flow",
+  // Saves a flow a model wrote (docs/flujos.md F5): it is only proposed; it is saved when the user accepts it (P19).
+  "flow_save",
+  // A piece of Boni (docs/sistema.md §4.2): Boni's own code as a step of a flow (the guide's rules, a mail's
+  // invitation, folding a thread…). It runs only in a flow (P20); the server gives it what it works with.
+  "piece",
+  // The owner's touch (docs/sistema.md §4.1, F10): what only he decides, prepared by a model and confirmed by him on a card
+  // the code paints from the real arguments (accepting or rejecting what waits in the Bandeja). Only from his own
+  // turn on a personal device, never from outside (P21).
+  "touch",
+  // Boni over the screen (docs/sistema.md §4.7, F9): what the app opens, scrolls to, lights or filters on the owner's
+  // screen; nothing is written. Only from his own turn, never from outside (P22).
+  "screen",
+] as const;
+export type Effect = (typeof EFFECTS)[number];
+/**
+ * The areas of the list of actions (docs/sistema.md §4.1, F10): one list for the app, «Añadir paso», Boni over the
+ * screen and the MCP, by what each action works on. `boni` is Boni's own work (its pieces, a notification) and
+ * `extensions` an extension's functions.
+ */
+export const AREAS = [
+  "data",
+  "pages",
+  "inbox",
+  "flows",
+  "calendars",
+  "connectors",
+  "extensions",
+  "boni",
+  // What Boni does on the screen (screen.ts).
+  "screen",
+] as const;
+export type Area = (typeof AREAS)[number];
+export const ARG_ROLES = [
+  "destination",
+  "url",
+  "path",
+  "recipient",
+  "query",
+  "content",
+  "entity",
+  "type",
+  "field",
+  "value",
+  "option",
+  "limit",
+  // A proposal waiting in the Bandeja, by its id (`inbox.accept`): the card names it by its title.
+  "proposal",
+  // One of the user's pages, by its id (`pages.*`): the card names it by its title.
+  "page",
+  // A JSON object given as it is (a flow's trigger and plan, `flows.save`): the plan language lets {"lit": {...}}
+  // only here, and the tool checks it whole.
+  "definition",
+  // Something on the screen or a run, as the screen or a tool gave it (`screen.*`): never a model's own id.
+  "target",
+] as const;
+export type ArgRole = (typeof ARG_ROLES)[number];
+/**
+ * How an action is undone (docs/sistema.md §4.1), declared by the action itself: `run`, Undo of the run that did it
+ * (its operations in the store's log, and what `runUndo.ts` keeps beside them); `trash`, what it removed comes back
+ * from the trash (the record, page or column its arguments name); `version`, its previous version comes back (a flow
+ * saved again); `bandeja`, the proposal it decided goes back to the Bandeja; `screen`, the screen that wrote it takes
+ * it back there (Boni's first money screen, v1). The server says which of its routes is each way (`actions.ts`).
+ */
+export const UNDO_WAYS = ["run", "trash", "version", "bandeja", "screen"] as const;
+export type UndoWay = (typeof UNDO_WAYS)[number];
+
+/** Roles whose value says where something goes: only a value taken as it is from the owner or his data (P2, P14). */
+export const DESTINATION_ROLES: readonly ArgRole[] = ["destination", "url", "path", "recipient"];
+
+export interface ArgSpec {
+  role: ArgRole;
+  required?: boolean;
+  describe: string;
+}
+
+/** The read-only view of the store every tool gets. */
+export interface ReadStore {
+  schema(): ReturnType<UserStore["schema"]>;
+  get(id: string): StoredEntity | null;
+  /** Several by id, as `get` gives each, judged against one reading of the rules (a turn's rows, AU-257). */
+  getMany(ids: readonly string[]): (StoredEntity | null)[];
+  /**
+   * `deep`: the collection's whole branch (docs/clases.md §2.3), each record judged by its own collection; `body:
+   * false`: without their texts, which are not read (task 173, A-49).
+   */
+  list(type: string, opts?: { deep?: boolean; body?: boolean }): StoredEntity[];
+  search(text: string, opts?: { type?: string; limit?: number }): string[];
+}
+/** Writes made by a tool: each value with its own label, the run's meta, P17 applied. */
+export interface Writer {
+  create(type: string, values: Val, extra: Label): Val;
+  update(id: string, values: Val, extra: Label): Val;
+  remove(id: string): void;
+}
+export interface SchemaWriter {
+  createType(key: string, name: string, l: Label): Val;
+  /** `options`: the names of a select's options (text separated by commas, or a list of text). */
+  addField(type: string, key: string, name: string, kind: FieldType, l: Label, options?: Val): Val;
+}
+export interface MemoryWriter {
+  save(text: Val, extra: Label): Val;
+}
+/** Saves a flow the user accepted (`flows.save`, docs/flujos.md F5): its id and version. */
+export interface FlowWriter {
+  save(def: { flow: string | null; name: string; trigger: unknown; plan: unknown }): Val;
+}
+/** Accepts or rejects what waits in the Bandeja (`inbox.accept`, `inbox.reject`): the agent's own, as the Bandeja's
+ * buttons do; what came of each. */
+export interface InboxDecider {
+  accept(proposal: string): Promise<Val>;
+  reject(proposal: string): Val;
+}
+/** Runs one of the user's flows from a turn (`flows.run`, docs/flujos.md F4): what came of it. */
+export interface FlowStarter {
+  run(flow: Val, inputs: Val | undefined): Promise<Val>;
+}
+/**
+ * Where a record comes from («¿De dónde viene?», docs/sistema.md §4.4), as the server reads it from its operation log
+ * and journal (the core knows no app, A-02): facts the code keeps, never a model's word.
+ */
+export interface RecordOrigin {
+  /** Who made it: a flow's run, the conversation, the user, an assistant by the MCP, an import, the mail's connector,
+   * or Boni's own code. */
+  by: "flow" | "chat" | "user" | "assistant" | "import" | "connector" | "boni";
+  at: number;
+  /** The user's device, or the assistant's name. */
+  device: string | null;
+  /** The flow whose run made or proposed it. */
+  flow: { id: string; name: string; version: number | null } | null;
+  /** The record that started that run (a mail), by id: the tool reads it as the models may see it. */
+  input: string | null;
+  /** It came through the Bandeja: when it was proposed and decided, and whether Boni accepted it alone. */
+  proposal: { created: number; decided: number | null; alone: boolean } | null;
+  /** The run that made or proposed it: a reply «run» draws it (task 92). */
+  run: string | null;
+}
+/** A proposal waiting in the Bandeja, with where it comes from (`inbox.pending`). */
+export interface PendingProposal {
+  id: string;
+  /** Its title as the Bandeja shows it: a reader's words, from what it read. */
+  title: string;
+  /** The collection it would go to (its id), when the tool says one. */
+  type: string | null;
+  /** When it would be: its day (YYYY-MM-DD) and its time (HH:MM), as its card in the Bandeja says them. */
+  day?: string;
+  start?: string;
+  created: number;
+  by: RecordOrigin["by"];
+  flow: RecordOrigin["flow"];
+  input: string | null;
+  run: string | null;
+}
+export interface OriginReader {
+  of(id: string): RecordOrigin | null;
+  /** The proposals waiting in the Bandeja, newest first. */
+  pending(): readonly PendingProposal[];
+}
+export interface Notifier {
+  /** To the devices of this account only: the recipient is the code's, never an argument. */
+  notify(text: Val): void;
+}
+/** Network access: only `egress` and `send` tools get one (none is registered in production yet). */
+export interface Net {
+  fetchText(url: string): Promise<string>;
+  send(message: { to: string; subject: string; body: string }): Promise<void>;
+}
+
+export interface Caps {
+  /** `origin`: where a record comes from (`entities.origin`), when the server gives it. */
+  /** `service`: what the server gives an action that declares one (`ToolDef.service`), for this run. */
+  read: {
+    store: ReadStore;
+    origin?: OriginReader;
+    now?: () => number;
+    functions?: unknown;
+    service?: unknown;
+  };
+  write: { store: ReadStore; writer: Writer; functions?: unknown; service?: unknown };
+  write_irreversible: { store: ReadStore; writer: Writer; service?: unknown };
+  egress: { store: ReadStore; net: Pick<Net, "fetchText"> };
+  send: { store: ReadStore; net: Pick<Net, "send"> };
+  schema: { store: ReadStore; schema: SchemaWriter; service?: unknown };
+  memory: { store: ReadStore; memory: MemoryWriter };
+  notify: { store: ReadStore; notifier: Notifier };
+  flow: { store: ReadStore; flows: FlowStarter };
+  flow_save: { store: ReadStore; flows: FlowWriter };
+  /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
+   * proposals this run has made so far. */
+  piece: { pieces: unknown; proposals: () => readonly string[]; dry: boolean };
+  touch: { store: ReadStore; inbox: InboxDecider; service?: unknown };
+  /** The screen's actions only read: what they give, the app does (screen.ts). */
+  screen: { store: ReadStore };
+}
+
+export interface ToolDef<E extends Effect = Effect> {
+  name: string;
+  effect: E;
+  /** What it works on, in the list of actions (docs/sistema.md §4.1). */
+  area: Area;
+  /**
+   * The server's service it runs on (pages, docs/sistema.md §4.1), opaque to the core (A-02): the caps of its effect
+   * carry it as `service`, made for the run (so what it writes is the run's, and Undo takes it back).
+   */
+  service?: string;
+  /** One line, for the planner's index. */
+  describe: string;
+  args: Readonly<Record<string, ArgSpec>>;
+  /**
+   * How it is confirmed (docs/sistema.md §4.1): P5, the owner confirms every call (deleting at the agent's request); the
+   * policy decides the rest by its effect (the owner's touch is always his card, P21), and the card is painted by the code
+   * from the real arguments by their roles (`confirmView`).
+   */
+  alwaysConfirm?: boolean;
+  /**
+   * How it is undone (`UndoWay`), or why there is nothing to undo (`none`). Every action that changes something says
+   * it; one that only reads needs not.
+   */
+  undo?: readonly UndoWay[] | { none: string };
+  /**
+   * What its Undo takes back that is not in the store's operation log: the store's settings it rewrites (by key: a
+   * calendar's definition, a collection's tabs). The server keeps each one it changed with the run, around `run`
+   * (apps/server/src/runUndo.ts), so the action's own code never does (docs/sistema.md §4.1).
+   */
+  keeps?(c: { store: ReadStore }, args: Readonly<Record<string, Val>>): readonly string[];
+  /**
+   * Its icon in the app (a lucide-react icon's name, «Plus»): what «Buscar», «Añadir paso» and a turn's steps show by
+   * its name (docs/sistema.md §4.1).
+   */
+  icon?: string;
+  /**
+   * How its card names what its arguments point at, when the core cannot read it (a calendar of Boni Calendar, by its
+   * name: its id is its collection's key): by argument, the text the owner reads next to the value. Its own code, from the
+   * store and the server's service, never a model's words (docs/sistema.md §4.1).
+   */
+  names?(
+    c: { store: ReadStore; service?: unknown },
+    args: Readonly<Record<string, Val>>,
+  ): Readonly<Record<string, string>>;
+  /** How the confirmation names the action ("Borrar", "Enviar correo"). */
+  title: string;
+  /** A piece that changes something (the inbox): «Probar» says what it would do instead of running it. */
+  changes?: boolean;
+  /** A piece that works on the record that started the flow: only in a flow a record starts (`created`). */
+  record?: boolean;
+  /** It runs an extension's function (the steps «Función» and «Aplicar cambios», task 93): its caps carry the
+   * server's functions (`functions`), as a piece's carry Boni's pieces. */
+  functions?: boolean;
+  /** How many rows one call writes, when it may be more than one (a function's change set, task 93): the policy
+   * counts each for P11. */
+  rows?(args: Readonly<Record<string, Val>>): number;
+  /** What a confirmation and a proposal leave out of the arguments (`arg` or `arg.field`), declared by the tool's own
+   * code, never by a plan: what it keeps only to make the call, which says nothing to the owner (a function's data and the
+   * fingerprint of its set, task 93). The policy still sees them whole. */
+  hide?: readonly string[];
+  /**
+   * What it gives may be shown to a reader whole, images too (`files.read`: a file the owner dropped; A-24): only in his own
+   * turn, on a file the screen gave, never in a flow or from outside (P23). Its `{ image: ref }` are the only images
+   * a reader of the run is shown.
+   */
+  sees?: boolean;
+  /**
+   * It saves what an automation's run proposed (AU-193): only the owner's acceptance of that proposal runs it (origin
+   * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
+   */
+  acceptsRun?: boolean;
+  run(caps: Caps[E], args: Readonly<Record<string, Val>>, extra: Label): Val | Promise<Val>;
+}
+
+/**
+ * A piece of Boni ends its run here, as done (docs/sistema.md §4.2: the guide's rule says not to read this sender):
+ * the steps after it do not run, and the run's log says where and why. Only a piece may end a run.
+ */
+export class EndRun extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export class ToolError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export class ToolRegistry {
+  private tools = new Map<string, ToolDef>();
+  private frozen = false;
+
+  /** Every tool's name. */
+  names(): string[] {
+    return [...this.tools.keys()];
+  }
+
+  /** Refuses (throws) anything not fully classified: the server must not start with it. */
+  register<E extends Effect>(def: ToolDef<E>): this {
+    if (this.frozen) throw new Error("the registry is frozen");
+    if (!/^[a-z]+(\.[a-z_]+)+$|^[a-z]+$/.test(def.name)) throw new Error(`tool name ${def.name}`);
+    if (this.tools.has(def.name)) throw new Error(`tool ${def.name} twice`);
+    if (!(EFFECTS as readonly string[]).includes(def.effect))
+      throw new Error(`tool ${def.name}: unclassified effect`);
+    if (!(AREAS as readonly string[]).includes(def.area))
+      throw new Error(`tool ${def.name}: no area`);
+    if (
+      def.service &&
+      !["read", "write", "write_irreversible", "schema", "touch"].includes(def.effect)
+    )
+      throw new Error(`tool ${def.name}: a service in a ${def.effect} tool`);
+    if (!def.describe || !def.title) throw new Error(`tool ${def.name}: no description`);
+    for (const [name, a] of Object.entries(def.args)) {
+      if (!/^[a-z][a-z_]{0,30}$/.test(name))
+        throw new Error(`tool ${def.name}: argument name ${name}`);
+      if (!(ARG_ROLES as readonly string[]).includes(a?.role))
+        throw new Error(`tool ${def.name}: argument ${name} has no role`);
+      if (!a.describe) throw new Error(`tool ${def.name}: argument ${name} has no description`);
+      // Somewhere to send things is only for tools that send things.
+      if (DESTINATION_ROLES.includes(a.role) && def.effect !== "egress" && def.effect !== "send")
+        throw new Error(`tool ${def.name}: a destination in a ${def.effect} tool`);
+    }
+    if (
+      (def.effect === "egress" || def.effect === "send") &&
+      !Object.values(def.args).some((a) => DESTINATION_ROLES.includes(a.role))
+    )
+      throw new Error(`tool ${def.name}: ${def.effect} without a destination argument`);
+    this.tools.set(def.name, def as unknown as ToolDef);
+    return this;
+  }
+  freeze(): this {
+    this.frozen = true;
+    return this;
+  }
+  get(name: string): ToolDef | null {
+    return Object.hasOwn(Object.fromEntries(this.tools), name)
+      ? (this.tools.get(name) ?? null)
+      : null;
+  }
+  all(): ToolDef[] {
+    return [...this.tools.values()];
+  }
+  args(name: string) {
+    const t = this.get(name);
+    if (!t) return null;
+    return {
+      names: Object.keys(t.args),
+      required: Object.entries(t.args)
+        .filter(([, a]) => a.required)
+        .map(([n]) => n),
+      objects: Object.entries(t.args)
+        .filter(([, a]) => a.role === "definition")
+        .map(([n]) => n),
+    };
+  }
+}
+
+// ---------------------------------------------------------------- entities as values
+
+/**
+ * A proposal waiting in the Bandeja as a model may see it (`inbox.pending`, and the screen's cards, F9): its title as
+ * a reader's words from what it read (from outside), its collection by the name a model knows it by, when, who, the
+ * record that started it and its run; never what it would write. Null for one whose collection the models may not see.
+ */
+export function pendingVal(p: PendingProposal, store: ReadStore): Val | null {
+  const code = codeLabel("inbox");
+  const types = store.schema().types;
+  const def = p.type ? types[p.type] : undefined;
+  if (p.type && !def) return null;
+  const m = p.input ? store.get(p.input) : null;
+  return rec(
+    {
+      id: leaf(p.id, code),
+      // A reader's words from what it read (a mail): marked as from outside.
+      title: leaf(p.title, label("external", "personal", [{ kind: "model", id: p.id }])),
+      collection: leaf(def ? typeName(def) : null, code),
+      proposed: leaf(new Date(p.created).toISOString(), code),
+      by: leaf(p.by, code),
+      who: p.flow ? leaf(p.flow.name, flowLabel(p.flow.id)) : leaf(null, code),
+      run: leaf(p.run, code),
+      flow: p.flow
+        ? rec(
+            {
+              id: leaf(p.flow.id, code),
+              name: leaf(p.flow.name, flowLabel(p.flow.id)),
+              version: leaf(p.flow.version, code),
+            },
+            code,
+          )
+        : leaf(null, code),
+      input:
+        m && m.entity.deleted === undefined ? entityVal(m, types[m.entity.type]) : leaf(null, code),
+    },
+    code,
+  );
+}
+
+/** An entity as a record: one value per field (by key) with that field's label, read at this version. */
+export function entityVal(s: StoredEntity, def: TypeDef | undefined): Val {
+  const code = codeLabel("store");
+  const at = { e: s.entity.id, v: s.entity.version, t: s.entity.type };
+  const fields: Record<string, Val> = {
+    id: leafFrom(s.entity.id, code, at),
+    type: leaf(def ? typeName(def) : s.entity.type, code),
+  };
+  for (const f of def?.fields ?? []) {
+    if (f.hidden || f.archived) continue;
+    const v = s.entity.values[f.id];
+    if (v === undefined) continue;
+    const l = s.labels[f.id] ?? code;
+    const from = { ...at, f: f.id };
+    // A select's value by its option's name ("Leído", not "o_leido"); writes take the name back.
+    const option = (id: unknown) => f.options?.find((o) => o.id === id);
+    if (f.type === "select" && option(v)) {
+      const o = option(v) as NonNullable<ReturnType<typeof option>>;
+      fields[fieldName(f)] = leafFrom(o.name, join(l, o.label), from);
+    } else if (f.type === "multiselect" && Array.isArray(v)) {
+      const opts = v.map(option);
+      fields[fieldName(f)] = leafFrom(
+        v.map((id, i) => opts[i]?.name ?? id) as Json,
+        join(l, ...opts.flatMap((o) => (o ? [o.label] : []))),
+        from,
+      );
+    } else fields[fieldName(f)] = leafFrom(v as Json, l, from);
+  }
+  if (s.entity.body !== undefined)
+    fields.body = leafFrom(s.entity.body, s.labels[BODY] ?? code, { ...at, f: BODY });
+  return rec(fields, code);
+}
+
+/** A name the planner may not see (it came from outside) is known to it by its id only (view.ts). */
+export const fieldName = (f: FieldDef) => (plannerMaySee(f.label) ? f.key : `field_${f.id}`);
+export const typeName = (t: TypeDef) => (plannerMaySee(t.label) ? t.key : `type_${t.id}`);
+const KEY = /^[a-z][a-z0-9_]{0,40}$/;
+/** By its exact name, else by the key it would have (only for names the planner may see). */
+const byName = <T>(all: T[], name: string, nameOf: (x: T) => string, key: (x: T) => string) =>
+  all.find((x) => nameOf(x) === name) ??
+  all.find((x) => nameOf(x) === key(x) && key(x) === asKey(name));
+/** A field by its name; "title" is the type's title field when no field is called that (models write it). */
+export const fieldByName = (def: TypeDef, name: string) =>
+  byName(
+    def.fields.filter((f) => !f.archived && !f.hidden),
+    name,
+    fieldName,
+    (f) => f.key,
+  ) ??
+  (name === "title" ? def.fields.find((f) => f.id === def.titleField && !f.archived) : undefined);
+
+/** A select's value by its option id, or by the option's name as a model writes it ("Leído", "leido"). */
+export const optionFor = (f: FieldDef, v: unknown): unknown => {
+  if (typeof v !== "string" || f.options?.some((o) => o.id === v)) return v;
+  return f.options?.find((o) => asKey(o.name) === asKey(v))?.id ?? v;
+};
+
+/** A collection the models may see, by the name they know it by (its key, or `type_<id>`). */
+export const typeByKey = (store: ReadStore, key: string): TypeDef => {
+  const def = byName(
+    Object.values(store.schema().types).filter((t) => !t.system && !t.archived),
+    key,
+    typeName,
+    (t) => t.key,
+  );
+  if (!def) throw new ToolError("unknown-type");
+  return def;
+};
+/**
+ * A call in the owner's words while it runs (docs/conversacion.md §3.5): each argument by its role, as the owner named what it
+ * points at (a collection's name, a record's title, a field's name) or as the text it is. Data that each app words in
+ * its language; what cannot be read yet (a reference to a step still to run, an unknown key) is left out.
+ */
+export interface StepWords {
+  tool: string;
+  args: Record<string, string>;
+  /** The action's icon, from its definition (`ToolDef.icon`): what the turn's step shows beside its words. */
+  icon?: string;
+}
+const WORD_MAX = 60;
+const cut = (s: string) => (s.length > WORD_MAX ? `${s.slice(0, WORD_MAX - 1)}…` : s);
+const titleIn = (def: TypeDef, values: Record<string, unknown>): string | null => {
+  for (const [k, v] of Object.entries(values)) {
+    const f = fieldByName(def, k) ?? def.fields.find((x) => x.id === k);
+    if (f?.id === def.titleField && typeof v === "string" && v) return v;
+  }
+  return null;
+};
+
+export function stepWords(
+  store: ReadStore,
+  tool: ToolDef,
+  args: Readonly<Record<string, Val>>,
+): StepWords {
+  const out: Record<string, string> = {};
+  let def: TypeDef | undefined;
+  for (const [k, spec] of Object.entries(tool.args)) {
+    const v = args[k];
+    if (spec.role !== "type" || !v) continue;
+    try {
+      def = typeByKey(store, str(v));
+      out[k] = cut(def.name);
+    } catch {
+      // A collection the planner named wrong: the step says so when it runs.
+    }
+  }
+  for (const [k, spec] of Object.entries(tool.args)) {
+    const v = args[k];
+    if (!v || spec.role === "type" || spec.role === "limit") continue;
+    const x = plain(v);
+    if (spec.role === "entity") {
+      // By its id, or a record a tool gave whole (`screen.open`).
+      const id =
+        typeof x === "string"
+          ? x
+          : x && typeof x === "object" && !Array.isArray(x) && typeof x.id === "string"
+            ? x.id
+            : null;
+      const s = id ? store.get(id) : null;
+      const d = s ? store.schema().types[s.entity.type] : undefined;
+      const title = s && d ? s.entity.values[d.titleField] : undefined;
+      if (typeof title === "string" && title) out[k] = cut(title);
+      def ??= d;
+    } else if (spec.role === "field") {
+      const f = def && typeof x === "string" ? fieldByName(def, x) : undefined;
+      if (f) out[k] = cut(f.name);
+    } else if (x && typeof x === "object" && !Array.isArray(x)) {
+      // The values a record is written with: its title among them.
+      const title = def ? titleIn(def, x) : null;
+      if (title) out.title = cut(title);
+    } else if (typeof x === "string" || typeof x === "number" || typeof x === "boolean")
+      out[k] = cut(String(x));
+  }
+  return { tool: tool.name, args: out, ...(tool.icon ? { icon: tool.icon } : {}) };
+}
+
+const str = (v: Val | undefined, code = "bad-argument"): string => {
+  const x = v ? plain(v) : null;
+  if (typeof x !== "string" || !x) throw new ToolError(code);
+  return x;
+};
+const optNum = (v: Val | undefined, def: number, max: number): number => {
+  if (!v) return def;
+  const x = plain(v);
+  if (typeof x !== "number" || !Number.isInteger(x) || x < 1) throw new ToolError("bad-limit");
+  return Math.min(x, max);
+};
+
+/** What a `where` (field key = value) keeps, and the labels the decision read. */
+/** Text compared without case or accents ("Ána" contains "ana"). */
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .toLowerCase();
+
+function matching(
+  store: ReadStore,
+  def: TypeDef,
+  field?: Val,
+  equals?: Val,
+  contains?: Val,
+): { kept: StoredEntity[]; read: Label[] } {
+  // Their values alone: a text is read only for the records a query gives back (task 173, A-49).
+  const all = store.list(def.id, { body: false });
+  if (!field) return { kept: all, read: [] };
+  const key = str(field);
+  const f = fieldByName(def, key);
+  if (!f) throw new ToolError("unknown-field");
+  const given = equals ? plain(equals) : null;
+  const want = JSON.stringify(f.type === "select" ? optionFor(f, given) : given);
+  const read: Label[] = [];
+  const kept = all.filter((s) => {
+    const l = s.labels[f.id];
+    if (l) read.push(l);
+    const v = s.entity.values[f.id] ?? null;
+    if (contains) {
+      const part = plain(contains);
+      if (typeof part !== "string" || !part) throw new ToolError("bad-argument");
+      return typeof v === "string" && fold(v).includes(fold(part));
+    }
+    return JSON.stringify(v) === want;
+  });
+  return { kept, read };
+}
+
+/** The label of what `entities.query` finds: the query's, with every value its filter compared (`matching`). */
+const queryListLabel = (read: readonly Label[]): Label =>
+  read.length ? join(codeLabel("query"), ...read) : codeLabel("query");
+
+/**
+ * The label `entities.query` gives the list it finds, with these arguments, over the store as it is: what a turn on the
+ * new engine gives each item of that list walked as what decided it (AU-143, `TurnOnNew.walked`), as the old one did.
+ */
+export function queryLabel(store: ReadStore, a: Record<string, Val>): Label {
+  const def = typeByKey(store, str(a.type));
+  return queryListLabel(matching(store, def, a.field, a.equals, a.contains).read);
+}
+
+// ---------------------------------------------------------------- the first tools
+
+export const FIELD_KINDS: readonly FieldType[] = [
+  "text",
+  "longtext",
+  "number",
+  "money",
+  "checkbox",
+  "date",
+  "time",
+  "datetime",
+  "url",
+  "email",
+  "phone",
+  "select",
+  "multiselect",
+];
+
+export function coreTools(): ToolRegistry {
+  const r = new ToolRegistry();
+  r.register({
+    name: "entities.query",
+    icon: "ListFilter",
+    effect: "read",
+    area: "data",
+    title: "Consultar",
+    describe:
+      "Entities of a type, optionally where a field equals a value or a text field contains a text",
+    args: {
+      type: { role: "type", required: true, describe: "type key" },
+      field: { role: "field", describe: "field key to compare" },
+      equals: { role: "value", describe: "the value it must have" },
+      contains: { role: "value", describe: "or: text the field contains (any case, any accents)" },
+      limit: { role: "limit", describe: "at most this many (default 50, max 200)" },
+    },
+    run({ store }, a) {
+      const def = typeByKey(store, str(a.type));
+      const { kept, read } = matching(store, def, a.field, a.equals, a.contains);
+      const limit = optNum(a.limit, 50, 200);
+      const l = queryListLabel(read);
+      return list(
+        kept.slice(0, limit).map((s) => entityVal(store.get(s.entity.id) ?? s, def)),
+        l,
+      );
+    },
+  });
+  r.register({
+    name: "entities.get",
+    icon: "FileText",
+    effect: "read",
+    area: "data",
+    title: "Leer",
+    describe: "One entity by id",
+    args: { id: { role: "entity", required: true, describe: "entity id" } },
+    run({ store }, a) {
+      const s = store.get(str(a.id));
+      if (!s || s.entity.deleted !== undefined) throw new ToolError("not-found");
+      return entityVal(s, store.schema().types[s.entity.type]);
+    },
+  });
+  r.register({
+    name: "entities.origin",
+    icon: "Route",
+    effect: "read",
+    area: "data",
+    title: "De dónde viene",
+    describe:
+      "Where a record comes from (the owner asks «¿de dónde viene?», «¿quién lo apuntó?»): who made it, in a word (who: the flow's name, the assistant's or the device's; when null, say by in words: chat is the conversation, user is the owner himself, boni is Boni on its own, import an import, connector the mail's connector; never show by's code), when (at), the flow whose run made or proposed it (flow.name), the record that started that run (input: the mail, as entities.get gives it), when it was proposed and accepted from the inbox (proposed, accepted; alone: Boni accepted it on its own), and its run (a reply «run» draws it)",
+    args: { id: { role: "entity", required: true, describe: "entity id" } },
+    run({ store, origin }, a) {
+      const id = str(a.id);
+      const s = store.get(id);
+      if (!s || s.entity.deleted !== undefined) throw new ToolError("not-found");
+      const o = origin?.of(id);
+      if (!o) throw new ToolError("not-found");
+      const code = codeLabel("origin");
+      const when = (ms: number | null) =>
+        leaf(ms === null ? null : new Date(ms).toISOString(), code);
+      // What started it, only as the models may see it: closed to them, it is not named.
+      const m = o.input ? store.get(o.input) : null;
+      const input =
+        m && m.entity.deleted === undefined
+          ? entityVal(m, store.schema().types[m.entity.type])
+          : leaf(null, code);
+      return rec(
+        {
+          by: leaf(o.by, code),
+          // Who, in a word: the flow by its name, the assistant or the device; never the code `by` says it with.
+          who: o.flow ? leaf(o.flow.name, flowLabel(o.flow.id)) : leaf(o.device, code),
+          run: leaf(o.run, code),
+          at: when(o.at),
+          device: leaf(o.device, code),
+          flow: o.flow
+            ? rec(
+                {
+                  id: leaf(o.flow.id, code),
+                  // A flow's name is the owner's, or Boni's: he saved it (D-41).
+                  name: leaf(o.flow.name, flowLabel(o.flow.id)),
+                  version: leaf(o.flow.version, code),
+                },
+                code,
+              )
+            : leaf(null, code),
+          input,
+          proposed: when(o.proposal?.created ?? null),
+          accepted: when(o.proposal?.decided ?? null),
+          alone: leaf(o.proposal?.alone ?? false, code),
+        },
+        code,
+      );
+    },
+  });
+  r.register({
+    name: "inbox.pending",
+    icon: "Inbox",
+    effect: "read",
+    area: "inbox",
+    title: "En la Bandeja",
+    describe:
+      "The proposals waiting in the owner's inbox (Bandeja), newest first, each with where it comes from: its title and collection, when it was proposed (proposed), who proposed it in a word (who: the flow's name; when null, by in words: chat is the conversation, boni is Boni on its own; never show by's code), the record that started it (input: the mail, as entities.get gives it) and its run (a reply «run» draws it). text: only those whose title has these words. The owner accepts or rejects them himself",
+    args: {
+      text: { role: "query", describe: "words of its title" },
+      limit: { role: "limit", describe: "at most this many (default 20, max 50)" },
+    },
+    run({ store, origin }, a) {
+      if (!origin) throw new ToolError("not-available");
+      const fold = (s: string) =>
+        s
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+      const words = a.text ? fold(str(a.text)).split(/\s+/).filter(Boolean) : [];
+      const limit = optNum(a.limit, 20, 50);
+      const code = codeLabel("inbox");
+      const out: Val[] = [];
+      for (const p of origin.pending()) {
+        if (out.length >= limit) break;
+        if (!words.every((w) => fold(p.title).includes(w))) continue;
+        const v = pendingVal(p, store);
+        if (v) out.push(v);
+      }
+      return list(out, code);
+    },
+  });
+  // The owner's touch (P21): accepting or rejecting what waits in the Bandeja, as its buttons do. The model prepares it;
+  // the owner confirms it on a card that names each proposal by its title (painted by the code).
+  const proposals = {
+    role: "proposal" as const,
+    required: true,
+    describe:
+      'the proposals, by their ids as "inbox.pending" gives them: one id, or list(id, id, ...)',
+  };
+  const each = (v: Val | undefined): string[] => {
+    const x = v ? plain(v) : null;
+    const ids = (Array.isArray(x) ? x : [x]).filter((y): y is string => typeof y === "string");
+    if (!ids.length || ids.length > 50 || ids.length !== (Array.isArray(x) ? x.length : 1))
+      throw new ToolError("bad-argument");
+    return [...new Set(ids)];
+  };
+  r.register({
+    name: "inbox.accept",
+    icon: "Check",
+    undo: ["bandeja"],
+    effect: "touch",
+    area: "inbox",
+    title: "Aceptar",
+    describe:
+      "Accept proposals waiting in the owner's inbox (Bandeja), as its «Aceptar» does: each is made as it was proposed. The owner confirms it on a card",
+    args: { proposals },
+    async run({ inbox }, a) {
+      const out: Val[] = [];
+      for (const id of each(a.proposals)) out.push(await inbox.accept(id));
+      return list(out, codeLabel("inbox"));
+    },
+  });
+  r.register({
+    name: "inbox.reject",
+    icon: "X",
+    undo: ["bandeja"],
+    effect: "touch",
+    area: "inbox",
+    title: "Rechazar",
+    describe:
+      "Reject proposals waiting in the owner's inbox (Bandeja), as its «Rechazar» does: nothing is made. The owner confirms it on a card",
+    args: { proposals },
+    run({ inbox }, a) {
+      return list(
+        each(a.proposals).map((id) => inbox.reject(id)),
+        codeLabel("inbox"),
+      );
+    },
+  });
+  r.register({
+    name: "entities.aggregate",
+    icon: "Sigma",
+    effect: "read",
+    area: "data",
+    title: "Calcular",
+    describe:
+      "Count of entities of a type, or the sum of a number or money field, optionally where a field equals a value",
+    args: {
+      type: { role: "type", required: true, describe: "type key" },
+      op: { role: "option", required: true, describe: '"count" or "sum"' },
+      of: { role: "field", describe: "field key to sum" },
+      field: { role: "field", describe: "field key to compare" },
+      equals: { role: "value", describe: "the value it must have" },
+    },
+    run({ store }, a) {
+      const def = typeByKey(store, str(a.type));
+      const { kept, read } = matching(store, def, a.field, a.equals);
+      const op = str(a.op);
+      if (op === "count")
+        return leaf(
+          kept.length,
+          read.length ? join(codeLabel("count"), ...read) : codeLabel("count"),
+        );
+      if (op !== "sum") throw new ToolError("bad-option");
+      const f = fieldByName(def, str(a.of));
+      if (!f || (f.type !== "number" && f.type !== "money")) throw new ToolError("unknown-field");
+      let total = 0;
+      for (const s of kept) {
+        const v = s.entity.values[f.id];
+        const n =
+          typeof v === "number"
+            ? v
+            : v && typeof v === "object" && !Array.isArray(v)
+              ? v.amount
+              : 0;
+        total += n;
+        const l = s.labels[f.id];
+        if (l) read.push(l);
+      }
+      return leaf(
+        Math.round(total * 100) / 100,
+        read.length ? join(codeLabel("sum"), ...read) : codeLabel("sum"),
+      );
+    },
+  });
+  r.register({
+    name: "entities.search",
+    icon: "Search",
+    effect: "read",
+    area: "data",
+    title: "Buscar",
+    describe:
+      "Entities whose text has these words anywhere (a mention is not what it is about); with since, only those that came in the last that many days, newest first",
+    args: {
+      text: { role: "query", required: true, describe: "words to look for" },
+      type: { role: "type", describe: "only this type" },
+      limit: { role: "limit", describe: "at most this many (default 20, max 100)" },
+      since: {
+        role: "limit",
+        describe:
+          "only those that came in (were made) in the last this many days, newest first (1 to 365)",
+      },
+    },
+    run({ store, now }, a) {
+      const def = a.type ? typeByKey(store, str(a.type)) : undefined;
+      const limit = optNum(a.limit, 20, 100);
+      // Recent (task 71, decided 2026-11-05: a search offered too many mails): looked for among many, kept those
+      // that came in within the days asked, newest first, then cut to the limit.
+      const days = a.since ? optNum(a.since, 14, 365) : 0;
+      const ids = store.search(str(a.text), {
+        ...(def ? { type: def.id } : {}),
+        limit: days ? 500 : limit,
+      });
+      const types = store.schema().types;
+      let items = ids.map((id) => store.get(id)).filter((s): s is StoredEntity => s !== null);
+      if (days) {
+        const from = (now ?? Date.now)() - days * 86_400_000;
+        items = items
+          .filter((s) => s.entity.created >= from)
+          .sort((x, y) => y.entity.created - x.entity.created)
+          .slice(0, limit);
+      }
+      // Which entities matched says something about their text: the list carries their labels.
+      const l = items.length
+        ? join(
+            codeLabel("search"),
+            ...items.map((s) => deepLabel(entityVal(s, types[s.entity.type]))),
+          )
+        : codeLabel("search");
+      return list(
+        items.map((s) => entityVal(s, types[s.entity.type])),
+        l,
+      );
+    },
+  });
+  r.register({
+    name: "schema.describe",
+    icon: "Database",
+    effect: "read",
+    area: "data",
+    title: "Ver tipos",
+    describe: "The types and their fields",
+    args: {},
+    run({ store }) {
+      const out = Object.values(store.schema().types)
+        .filter((t) => !t.system && !t.archived)
+        .map((t) =>
+          rec(
+            {
+              key: leaf(t.key, t.label),
+              name: leaf(t.name, t.label),
+              fields: list(
+                t.fields
+                  .filter((f) => !f.hidden && !f.archived)
+                  .map((f) =>
+                    rec(
+                      {
+                        key: leaf(f.key, f.label),
+                        name: leaf(f.name, f.label),
+                        type: leaf(f.type, codeLabel("schema")),
+                        ...(f.options
+                          ? {
+                              options: list(
+                                f.options.map((o) => leaf(o.name, o.label)),
+                                codeLabel("schema"),
+                              ),
+                            }
+                          : {}),
+                      },
+                      codeLabel("schema"),
+                    ),
+                  ),
+                codeLabel("schema"),
+              ),
+            },
+            codeLabel("schema"),
+          ),
+        );
+      return list(out, codeLabel("schema"));
+    },
+  });
+  r.register({
+    name: "entities.create",
+    icon: "FilePlus",
+    undo: ["run", "screen"],
+    effect: "write",
+    area: "data",
+    title: "Crear",
+    describe: "A new entity of a type; values is obj(field key, value, ...)",
+    args: {
+      type: { role: "type", required: true, describe: "type key" },
+      values: { role: "content", required: true, describe: "obj(key, value, ...)" },
+    },
+    run({ writer }, a, extra) {
+      return writer.create(str(a.type), a.values as Val, extra);
+    },
+  });
+  r.register({
+    name: "entities.update",
+    icon: "Pencil",
+    undo: ["run"],
+    effect: "write",
+    area: "data",
+    title: "Cambiar",
+    describe: "Change some fields of an entity; values is obj(field key, value, ...)",
+    args: {
+      id: { role: "entity", required: true, describe: "entity id" },
+      values: { role: "content", required: true, describe: "obj(key, value, ...)" },
+    },
+    run({ writer }, a, extra) {
+      return writer.update(str(a.id), a.values as Val, extra);
+    },
+  });
+  r.register({
+    name: "entities.delete",
+    icon: "Trash",
+    undo: ["trash"],
+    effect: "write",
+    area: "data",
+    alwaysConfirm: true,
+    title: "Borrar",
+    describe: "Move an entity to the trash (the owner confirms)",
+    args: { id: { role: "entity", required: true, describe: "entity id" } },
+    run({ writer }, a) {
+      writer.remove(str(a.id));
+      return leaf(true, codeLabel("delete"));
+    },
+  });
+  r.register({
+    name: "schema.create_type",
+    icon: "FolderPlus",
+    undo: ["run"],
+    effect: "schema",
+    area: "data",
+    title: "Crear tipo",
+    describe:
+      'A new type; it already has its title field "titulo" (add the others with schema.add_field)',
+    args: {
+      key: { role: "value", required: true, describe: "ASCII key, e.g. libro" },
+      name: { role: "content", required: true, describe: "name the owner reads, e.g. Libros" },
+    },
+    run({ schema }, a, extra) {
+      return schema.createType(
+        str(a.key),
+        str(a.name),
+        join(deepLabel(a.key as Val), deepLabel(a.name as Val), extra),
+      );
+    },
+  });
+  r.register({
+    name: "schema.add_field",
+    icon: "Columns3",
+    undo: ["run"],
+    effect: "schema",
+    area: "data",
+    title: "Añadir campo",
+    describe: `A new field of a type; kind is one of ${FIELD_KINDS.join(", ")}`,
+    args: {
+      type: { role: "type", required: true, describe: "type key" },
+      key: { role: "value", required: true, describe: "ASCII key" },
+      name: { role: "content", required: true, describe: "name the owner reads" },
+      kind: { role: "option", required: true, describe: "field kind" },
+      options: {
+        role: "content",
+        describe:
+          'select and multiselect only: its options, separated by commas ("Por leer, Leído")',
+      },
+    },
+    run({ schema }, a, extra) {
+      const kind = str(a.kind) as FieldType;
+      if (!FIELD_KINDS.includes(kind)) throw new ToolError("bad-option");
+      return schema.addField(
+        str(a.type),
+        str(a.key),
+        str(a.name),
+        kind,
+        join(deepLabel(a.key as Val), deepLabel(a.name as Val), extra),
+        a.options as Val | undefined,
+      );
+    },
+  });
+  r.register({
+    name: "memory.save",
+    icon: "Brain",
+    undo: ["run"],
+    effect: "memory",
+    area: "data",
+    title: "Recordar",
+    describe: "Remember something for later turns",
+    args: { text: { role: "content", required: true, describe: "what to remember" } },
+    run({ memory }, a, extra) {
+      return memory.save(a.text as Val, extra);
+    },
+  });
+  r.register({
+    name: "flows.run",
+    icon: "Play",
+    undo: { none: "what the flow did, its own run's Undo takes back" },
+    effect: "flow",
+    area: "flows",
+    title: "Ejecutar automatización",
+    describe:
+      'Run one of the user\'s flows (input "flows": its id and the names its form asks for); the user confirms it',
+    args: {
+      flow: { role: "option", required: true, describe: "the flow's id" },
+      inputs: {
+        role: "content",
+        describe: "the form's values by name, obj(name, value, ...), when its form asks for some",
+      },
+    },
+    run({ flows }, a) {
+      return flows.run(a.flow as Val, a.inputs);
+    },
+  });
+  r.register({
+    name: "flows.save",
+    icon: "Workflow",
+    undo: ["version"],
+    effect: "flow_save",
+    area: "flows",
+    title: "Proponer automatización",
+    describe:
+      'Propose a flow for the user, a plan that runs on its own trigger: it waits in his inbox until he accepts it. trigger: {"lit": {"manual": true, "inputs": [{"name": "..."}]}} (by hand, with a form) or {"lit": {"schedule": {"every": "day" | "week" | "hour", "at": "HH:MM", "day": 0-6}}}; plan: {"lit": {"version": 1, "steps": [...]}} in this same plan language, its form\'s names and $today (on a schedule) as refs; flow: the id of one of "flows" to change',
+    args: {
+      flow: { role: "option", describe: "the id of the flow it changes (none: a new one)" },
+      name: { role: "content", required: true, describe: "the flow's name, in a few words" },
+      trigger: { role: "definition", required: true, describe: "what starts it" },
+      plan: { role: "definition", required: true, describe: "what it does" },
+    },
+    run({ flows }, a) {
+      const name = plain(a.name as Val);
+      const flow = a.flow ? plain(a.flow) : null;
+      if (typeof name !== "string") throw new ToolError("bad-argument");
+      return flows.save({
+        flow: typeof flow === "string" ? flow : null,
+        name,
+        trigger: a.trigger ? plain(a.trigger) : null,
+        plan: a.plan ? plain(a.plan) : null,
+      });
+    },
+  });
+  r.register({
+    name: "notify",
+    icon: "Bell",
+    undo: { none: "a notice on his devices is not taken back" },
+    effect: "notify",
+    area: "boni",
+    title: "Avisar",
+    describe: "A notification on the owner's own devices",
+    args: { text: { role: "content", required: true, describe: "the text" } },
+    run({ notifier }, a) {
+      notifier.notify(a.text as Val);
+      return leaf(true, codeLabel("notify"));
+    },
+  });
+  return withScreenActions(r);
+}
+
+// ---------------------------------------------------------------- capabilities
+
+/**
+ * Remote resources in text that a model or the outside wrote become plain text before it is stored
+ * where another program paints it (P17: Obsidian loads `![](https://…)` by itself).
+ */
+export function neutralize(text: string): string {
+  return text
+    .replace(
+      /!\[([^\]]*)\]\(([^)]*)\)/g,
+      (_m, alt: string, url: string) => `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})`,
+    )
+    .replace(
+      /<(\/?)(img|iframe|video|audio|embed|object|link|script|source|style|svg|meta|base|form)\b/gi,
+      "&lt;$1$2",
+    );
+}
+
+export interface CapsContext {
+  store: UserStore;
+  run: string;
+  device?: string;
+  now: () => number;
+  notify?: (text: string, l: Label) => void;
+  net?: Net;
+  /** The audit action a change is made in (its operations name it). */
+  action?: number;
+  /** How this run starts a flow of the user's (the agent's, docs/flujos.md F4). */
+  flows?: FlowStarter;
+  /** How an accepted flow is saved (the agent's, docs/flujos.md F5). */
+  flowWriter?: FlowWriter;
+  /** What the server gives Boni's pieces for this account (docs/sistema.md §4.2). */
+  pieces?: unknown;
+  /** What the server gives the steps that run an extension's function (task 93), for this account. */
+  functions?: unknown;
+  /** The proposals the run has made so far (a piece folds or accepts them). */
+  proposals?: () => readonly string[];
+  /** The run is «Probar»'s (a piece that changes something knows it, and changes nothing). */
+  dry?: boolean;
+  /** Where a record comes from (the server's, docs/sistema.md §4.4). */
+  origin?: OriginReader;
+  /** How the owner's touch accepts or rejects what waits in the Bandeja (the agent's, P21). */
+  inbox?: InboxDecider;
+  /** What the server gives an action that declares a service (`ToolDef.service`), for this run. */
+  service?: unknown;
+}
+
+const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "external";
+
+/**
+ * The read-only view, as the models may see it (the owner's choice, read on every call so a change applies at once).
+ * Each entity has a level: its collection's (`store.aiAccess()`), or, when it matches one of the collection's
+ * rules (`store.aiRules()`, Notion's filters), the most closed of the rules it matches. A `restricted` or
+ * `private` entity does not exist here (not found, not listed, not in a search), and a collection whose every
+ * row is closed is not in the schema; an `opaque` one is there, but every value carries `noModel`, so the planner
+ * gets handles, no reader gets them, and only code computes with them. A rule that closes and cannot be read
+ * (a field gone, a bad shape) closes every row; one that opens and cannot be read opens nothing.
+ * A collection is at least as closed as its mother, and her rules reach her daughters' records (A-06): a list of a
+ * mother never gives, nor counts, a record of a daughter closed to the models.
+ */
+export function readStore(store: UserStore, now: () => number = Date.now): ReadStore {
+  const kept = (l: Label | undefined): Label => ({ ...(l ?? codeLabel("store")), noModel: true });
+  const snapshot = () => ({
+    levels: store.aiAccess(),
+    rules: store.aiRules(),
+    types: store.schema().types,
+    today: new Date(now()).toISOString().slice(0, 10),
+  });
+  type Snap = ReturnType<typeof snapshot>;
+  const levelOf = (s: StoredEntity, v: Snap): AiLevel => {
+    const typeLevel = v.levels[s.entity.type] ?? "visible";
+    if (!v.rules.length) return typeLevel;
+    const line = [s.entity.type, ...ancestors({ types: v.types }, s.entity.type)];
+    const mine = v.rules.filter((r) => line.includes(r.type));
+    if (!mine.length) return typeLevel;
+    const def = v.types[s.entity.type];
+    const typeOf = (id: string) => def?.fields.find((f) => f.id === id)?.type;
+    let out: AiLevel | null = null;
+    for (const r of mine) {
+      const closes = levelRank(r.level) > levelRank(typeLevel);
+      const ok = filterErrors(r.filter).length === 0;
+      const hit = ok
+        ? matchesFilters(
+            s.entity.values,
+            typeOf,
+            r.filter as DatabaseFilter[],
+            v.today,
+            closes ? "match" : "fail",
+          )
+        : closes;
+      if (hit && (out === null || levelRank(r.level) > levelRank(out))) out = r.level;
+    }
+    return out ?? typeLevel;
+  };
+  const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
+    if (!s) return null;
+    const level = levelOf(s, v);
+    if (closedToAi(level)) return null;
+    if (level === "visible") return s;
+    const labels: Record<string, Label> = {};
+    for (const k of [...Object.keys(s.entity.values), ...Object.keys(s.labels), BODY])
+      labels[k] = kept(s.labels[k]);
+    return { ...s, labels };
+  };
+  /** A collection is there unless it and every rule of it are closed. */
+  const typeShown = (type: string, v: Snap) =>
+    !closedToAi(v.levels[type]) || v.rules.some((r) => r.type === type && !closedToAi(r.level));
+  return {
+    schema: () => {
+      const v = snapshot();
+      return {
+        types: Object.fromEntries(Object.entries(v.types).filter(([id]) => typeShown(id, v))),
+      };
+    },
+    get: (id) => asSeen(store.get(id)),
+    getMany: (ids) => {
+      const v = snapshot();
+      return ids.map((id) => asSeen(store.get(id), v));
+    },
+    list: (type, o) => {
+      const v = snapshot();
+      if (!typeShown(type, v) && !o?.deep) return [];
+      return store.list(type, { deep: !!o?.deep, body: o?.body }).flatMap((s) => {
+        const seen = asSeen(s, v);
+        return seen ? [seen] : [];
+      });
+    },
+    search: (text, o) => {
+      const v = snapshot();
+      if (o?.type && !typeShown(o.type, v)) return [];
+      return store
+        .search(text, o)
+        .filter((id) => asSeen(store.get(id, { body: false }), v) !== null);
+    },
+  };
+}
+
+export function makeCaps(c: CapsContext): Caps {
+  const ro = readStore(c.store, c.now);
+  const meta = {
+    actor: "agent" as const,
+    run: c.run,
+    ...(c.device ? { device: c.device } : {}),
+    ...(c.action !== undefined ? { action: c.action } : {}),
+  };
+  const toWrites = (def: TypeDef, values: Val, extra: Label) => {
+    if (values.t !== "rec") throw new ToolError("values-not-a-record");
+    const writes: Record<string, { value: unknown; label: Label }> = {};
+    for (const [k, v] of Object.entries(values.fields)) {
+      const l = join(deepLabel(v), extra);
+      let value: unknown = plain(v);
+      if (typeof value === "string" && lowIntegrity(l)) value = neutralize(value);
+      if (k === "body" || k === "$body") {
+        writes[BODY] = { value, label: l };
+        continue;
+      }
+      const f = fieldByName(def, k);
+      if (!f) throw new ToolError("unknown-field");
+      if (f.type === "select") value = optionFor(f, value);
+      if (f.type === "multiselect" && Array.isArray(value))
+        value = value.map((x) => optionFor(f, x));
+      writes[f.id] = { value, label: l };
+    }
+    return writes;
+  };
+  const wrap = <T>(f: () => T): T => {
+    try {
+      return f();
+    } catch (e) {
+      if (e instanceof StoreError) throw new ToolError(`store-${e.code}`);
+      throw e;
+    }
+  };
+  const writer: Writer = {
+    create(typeKey, values, extra) {
+      const def = typeByKey(ro, typeKey);
+      // What comes back is what the models may see of it (an opaque type's values stay kept).
+      const made = wrap(() => c.store.create(def.id, toWrites(def, values, extra), meta));
+      return entityVal(ro.get(made.entity.id) ?? made, def);
+    },
+    update(id, values, extra) {
+      const s = ro.get(id);
+      if (!s || s.entity.deleted !== undefined) throw new ToolError("not-found");
+      const def = c.store.schema().types[s.entity.type];
+      if (!def || def.system) throw new ToolError("not-found");
+      const changed = wrap(() => c.store.update(id, toWrites(def, values, extra), meta));
+      return entityVal(ro.get(changed.entity.id) ?? changed, def);
+    },
+    remove(id) {
+      const s = ro.get(id);
+      const def = s ? c.store.schema().types[s.entity.type] : undefined;
+      if (!s || !def || def.system) throw new ToolError("not-found");
+      wrap(() => c.store.remove(id, meta));
+    },
+  };
+  /** The model's key made ASCII, or the name's when the key has nothing left. */
+  const keyFor = (key: string, name: string) => {
+    const k = asKey(key) || asKey(name);
+    if (!KEY.test(k)) throw new ToolError("bad-key");
+    return k;
+  };
+  const fieldDef = (
+    key: string,
+    name: string,
+    kind: FieldType,
+    l: Label,
+    options?: Val,
+  ): FieldDef => {
+    const def: FieldDef = {
+      id: newId("f", c.now()),
+      key,
+      name: (lowIntegrity(l) ? neutralize(name) : name).slice(0, 80),
+      type: kind,
+      label: l,
+    };
+    if (kind !== "select" && kind !== "multiselect") {
+      if (options) throw new ToolError("options-not-a-select");
+      return def;
+    }
+    // Text separated by commas (a quote of the owner's words), or a list a step gave.
+    const text = options ? plain(options) : null;
+    const items: Val[] =
+      options?.t === "list"
+        ? options.items
+        : typeof text === "string"
+          ? text
+              .split(/[,;\n]/)
+              .filter((x) => x.trim())
+              .map((x) => leaf(x, deepLabel(options as Val)))
+          : [];
+    if (!items.length || items.length > 50) throw new ToolError("select-needs-options");
+    def.options = [];
+    for (const item of items) {
+      const n = plain(item);
+      if (typeof n !== "string" || !n.trim()) throw new ToolError("bad-option-name");
+      const ol = join(deepLabel(item), l);
+      const shown = (lowIntegrity(ol) ? neutralize(n.trim()) : n.trim()).slice(0, 80);
+      const base = `o_${asKey(shown) || "x"}`.slice(0, 40);
+      let id = base;
+      for (let i = 2; def.options.some((o) => o.id === id); i++) id = `${base}_${i}`;
+      if (def.options.some((o) => asKey(o.name) === asKey(shown))) continue;
+      def.options.push({ id, name: shown, label: ol });
+    }
+    return def;
+  };
+  const schema: SchemaWriter = {
+    createType(raw, name, l) {
+      const key = keyFor(raw, name);
+      if (Object.values(c.store.schema().types).some((t) => t.key === key))
+        throw new ToolError("type-exists");
+      const title = fieldDef("titulo", "Título", "text", l);
+      const def: TypeDef = {
+        id: newId("t", c.now()),
+        key,
+        name: (lowIntegrity(l) ? neutralize(name) : name).slice(0, 80),
+        fields: [title],
+        titleField: title.id,
+        sensitivity: "personal",
+        schemaVersion: 1,
+        label: l,
+      };
+      wrap(() => c.store.applySchema({ op: "create_type", type: def }, meta));
+      return leaf(key, l);
+    },
+    addField(typeKey, raw, name, kind, l, options) {
+      const def = typeByKey(ro, typeKey);
+      const key = keyFor(raw, name);
+      const same = def.fields.find((f) => f.key === key || fieldName(f) === key);
+      // Asking again for a field it already has, of the same kind (the title of a new type), is done.
+      if (
+        same &&
+        same.type === kind &&
+        !same.archived &&
+        kind !== "select" &&
+        kind !== "multiselect"
+      )
+        return leaf(fieldName(same), l);
+      if (same) throw new ToolError("field-exists");
+      wrap(() =>
+        c.store.applySchema(
+          { op: "add_field", type: def.id, field: fieldDef(key, name, kind, l, options) },
+          meta,
+        ),
+      );
+      return leaf(key, l);
+    },
+  };
+  const system = {
+    actor: "system" as const,
+    run: c.run,
+    ...(c.device ? { device: c.device } : {}),
+  };
+  const memory: MemoryWriter = {
+    save(text, extra) {
+      const def = c.store.schema().types.memory;
+      if (!def) throw new ToolError("no-memory");
+      const l = join(deepLabel(text), extra);
+      const v = plain(text);
+      if (typeof v !== "string" || !v.trim()) throw new ToolError("bad-argument");
+      const f = def.fields.find((x) => x.key === "text");
+      if (!f) throw new ToolError("no-memory");
+      const s = wrap(() =>
+        c.store.create(
+          def.id,
+          { [f.id]: { value: lowIntegrity(l) ? neutralize(v) : v, label: l } },
+          system,
+        ),
+      );
+      return leaf(s.entity.id, codeLabel("memory"));
+    },
+  };
+  const notifier: Notifier = {
+    notify(text) {
+      const v = plain(text);
+      if (typeof v !== "string" || !v) throw new ToolError("bad-argument");
+      c.notify?.(v.slice(0, 500), deepLabel(text));
+    },
+  };
+  const noNet = {
+    fetchText: () => Promise.reject(new ToolError("no-network")),
+    send: () => Promise.reject(new ToolError("no-network")),
+  };
+  const net = c.net ?? noNet;
+  return {
+    read: {
+      store: ro,
+      now: c.now,
+      ...(c.origin ? { origin: c.origin } : {}),
+      ...(c.functions !== undefined ? { functions: c.functions } : {}),
+      ...(c.service !== undefined ? { service: c.service } : {}),
+    },
+    write: {
+      store: ro,
+      writer,
+      ...(c.functions !== undefined ? { functions: c.functions } : {}),
+      ...(c.service !== undefined ? { service: c.service } : {}),
+    },
+    write_irreversible: {
+      store: ro,
+      writer,
+      ...(c.service !== undefined ? { service: c.service } : {}),
+    },
+    egress: {
+      store: ro,
+      net: {
+        fetchText: (u) => {
+          // Every page fetched for a run is in the audit (where, never what came back).
+          c.store.audit.record({
+            at: c.now(),
+            by: "agent",
+            run: c.run,
+            tool: "net.fetch",
+            target: { url: String(u).slice(0, 300) },
+            decision: "allow",
+          });
+          return net.fetchText(u);
+        },
+      },
+    },
+    send: {
+      store: ro,
+      net: {
+        send: (m) => {
+          c.store.audit.record({
+            at: c.now(),
+            by: "agent",
+            run: c.run,
+            tool: "net.send",
+            decision: "allow",
+          });
+          return net.send(m);
+        },
+      },
+    },
+    schema: { store: ro, schema, ...(c.service !== undefined ? { service: c.service } : {}) },
+    memory: { store: ro, memory },
+    notify: { store: ro, notifier },
+    flow: {
+      store: ro,
+      flows: c.flows ?? { run: () => Promise.reject(new ToolError("no-flows")) },
+    },
+    flow_save: {
+      store: ro,
+      flows: c.flowWriter ?? {
+        save: () => {
+          throw new ToolError("no-flows");
+        },
+      },
+    },
+    piece: { pieces: c.pieces ?? null, proposals: c.proposals ?? (() => []), dry: !!c.dry },
+    screen: { store: ro },
+    touch: {
+      store: ro,
+      ...(c.service !== undefined ? { service: c.service } : {}),
+      inbox: c.inbox ?? {
+        accept: () => Promise.reject(new ToolError("not-available")),
+        reject: () => {
+          throw new ToolError("not-available");
+        },
+      },
+    },
+  };
+}
+
+/** Boni's own types written through code (memory, extensions, pages): made once, by the code. The agent's
+ * entity tools never touch a system type. */
+export function ensureSystemTypes(store: UserStore): void {
+  const code = label("own", "personal", [{ kind: "code", id: "system-types" }]);
+  const long = new Set([
+    "prompt",
+    "manifest",
+    "spec",
+    "proposal",
+    "previous",
+    "replies",
+    "pending",
+    "pointed",
+  ]);
+  const fieldOf = (k: string): FieldDef => ({
+    id: `f_${k}`,
+    key: k,
+    name: k,
+    type: long.has(k) ? "longtext" : "text",
+    label: code,
+  });
+  const make = (
+    id: "memory" | "extension" | "page" | "conversation" | "turn",
+    name: string,
+    keys: string[],
+  ) => {
+    const have = store.schema().types[id];
+    if (have) {
+      // A field a newer Boni gives the type (an extension's proposal and its previous version, E3).
+      for (const k of keys)
+        if (!have.fields.some((f) => f.id === `f_${k}`))
+          store.applySchema({ op: "add_field", type: id, field: fieldOf(k) }, { actor: "system" });
+      return;
+    }
+    const fields: FieldDef[] = keys.map(fieldOf);
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id,
+          key: id,
+          name,
+          fields,
+          titleField: fields[0]?.id as string,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          system: true,
+          label: code,
+        },
+      },
+      { actor: "system" },
+    );
+  };
+  // «Trabajos» (`jobs.create`) is gone (docs/flujos.md F4b): scheduled flows do it, and nothing ran a job. An account
+  // that has the type keeps it and its rows.
+  make("memory", "Memoria", ["text"]);
+  // docs/extensiones.md 3: one entity per installed extension; `preset` is the preset version it still is
+  // (empty once it was changed), `state` "on" or "off"; §11 (E3): `proposal` a version proposed and not yet
+  // activated (JSON: manifest, who, when, its tests and dry runs), `previous` the version before the active one.
+  make("extension", "Extensiones", [
+    "key",
+    "name",
+    "manifest",
+    "state",
+    "preset",
+    "proposal",
+    "previous",
+  ]);
+  // docs/extensiones.md 6: the user's pages (the Lienzo's blocks in `spec`, `parent` for the tree).
+  make("page", "Páginas", ["title", "icon", "parent", "position", "spec"]);
+  // docs/conversacion.md 3.1: the owner's conversations with Boni and their turns (conversations.ts).
+  // `flow`: the page's chat it is written in (D-61), or empty.
+  make("conversation", "Conversaciones", ["title", "key", "model", "last", "pinned", "flow"]);
+  make("turn", "Turnos", [
+    "request",
+    "conversation",
+    "run",
+    "status",
+    "replies",
+    "pending",
+    "error",
+    "at",
+    "pointed",
+    "corrects",
+    "corrected",
+  ]);
+}

@@ -1,0 +1,808 @@
+import { randomUUID } from "node:crypto";
+import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
+import { fromLocal, isoToDay, likeTitle, todayIn } from "@boni/calendar";
+import { branch, rolesOf, type Schema, type TypeDef } from "@boni/entities";
+import type { ProposalRow, UserStore } from "@boni/store";
+import { decisionHistory, wouldAccept } from "./autoAccept.ts";
+import { runRowOf } from "./automations/acceptRunName.ts";
+import { calendarDefs, taskDoneField } from "./calendarStore.ts";
+import type { ExternalItem } from "./externalItems.ts";
+import { mailOfRun } from "./mailReview.ts";
+
+/**
+ * What the inbox shows of a proposal, made by code from its real arguments (decided 2026-10-22): what it does in
+ * words ("Añadir tarea a Docencia"), where it came from (the mailbox, the sender, the subject; or the note edited
+ * by hand), its day and times, how many times the owner already accepted one like it, and what he has that day and the
+ * days around it (the mini calendar). The card is compact when the source says everything and it happened before,
+ * detailed otherwise; the code decides, never a model. Nothing here is followed or opened: text only.
+ */
+export interface InboxCard {
+  action: "create" | "update" | "delete" | "other";
+  collection: string | null;
+  /** The collection's id (the owner may move the proposal to another one before accepting). */
+  collectionId: string | null;
+  kind: "event" | "task" | "item";
+  title: string | null;
+  day: string | null;
+  start: string | null;
+  end: string | null;
+  source: {
+    kind: "mail";
+    account: string | null;
+    from: string;
+    subject: string;
+    excerpt: string;
+    /**
+     * The mail's own row in Boni: «Ver correo» shows it in the side panel, and Gmail's icon asks the server for the
+     * address of that very mail (`GET /api/mail/webmail/:id`, task 68).
+     */
+    open: { type: string; id: string };
+    /** Its Message-ID (the search Gmail falls back to when even «Todos» has it no more; task 55). */
+    messageId: string | null;
+    /**
+     * The owner opened it (task 73): the mailbox marks it read (its `\Seen`, kept on the mail by the connector); null
+     * when the mailbox has not said yet.
+     */
+    read: boolean | null;
+  } | null;
+  /**
+   * Why it was made: the reader's quote of the mail (`verbatim` when the code finds those very words in it; a
+   * model's words are never trusted to be a quote).
+   */
+  why: { text: string; verbatim: boolean } | null;
+  /** Proposals like it (same collection and source) the owner accepted before. */
+  familiar: number;
+  /** It has what an entry of its kind needs (a title; a day for tasks and events). */
+  complete: boolean;
+  /** "Ya lo hice": its collection has a task column, so it can be made already done. */
+  canMarkDone: boolean;
+  /**
+   * Boni would have accepted it alone (decided 2026-10-23: measured first, turned on by him later): the rule of
+   * autoAccept.ts over his decisions on proposals like it.
+   */
+  wouldAccept: boolean;
+  mode: "compact" | "detailed";
+  /** The day before, the day and the day after, with what is in the calendar on each. */
+  context: { day: string; items: { title: string; start: string | null; end: string | null }[] }[];
+  /**
+   * A time for a task the mail gave none for (decided 2026-11-02): the first free hour of its day in the calendar,
+   * as a decision of the procedure (docs/fiabilidad.md, area «Horas», class A): asked on the card, or set alone
+   * once his answers earn it («do»: the card's `start` and `end` already say it).
+   */
+  suggestedTime: SuggestedTime | null;
+  /** What an earlier proposal of the same thread of mail said, when this one changed its day or hours (task 46). */
+  before: { day: string | null; start: string | null; end: string | null } | null;
+  /**
+   * The earlier mails of its thread it also comes from (task 68; decided 2026-11-05: a suggestion drawn from
+   * several mails offers a way to unfold them and see the mails involved): newest first, at most
+   * five, found by following each earlier proposal back. Empty when it comes from one mail.
+   */
+  earlier: {
+    from: string;
+    subject: string;
+    at: string | null;
+    open: { type: string; id: string };
+  }[];
+  /**
+   * What the calendar says of a proposal to create (task 51, phase A; code, never a model): an entry that is the
+   * same thing (a like title, and the same moment when both have one), from his own calendars or an external one
+   * (`external`: the event's id, so accepting links the record to it instead of making a second one), and up to
+   * three others it overlaps. Null when the proposal has no day or no title.
+   */
+  calendar: {
+    already: CalendarEntry | null;
+    /** An entry at the same moment that may be it (task 58): the card asks, «Es el mismo» puts the proposal into it. */
+    same: CalendarEntry | null;
+    overlaps: Item[];
+  } | null;
+  /**
+   * The card checked again now, each time it is served (task 73; docs/correo.md §6, decision 4): code over the
+   * store and the request's clock, never a model, never stored in the proposal. `fromToday`: its day from today
+   * where the owner lives (-1 yesterday, 0 today, 1 tomorrow; null for any other day, or none). `state`: «Ya hecho» (the
+   * same task is in the calendar marked done), «Ya está en el calendario» (the same entry is there), «Ya pasó» (its
+   * day, or its hour, has passed); null when none. Nothing leaves the Bandeja on its own: the owner decides, and
+   * accepting checks it again (`recheckOnAccept`).
+   */
+  now: { fromToday: number | null; state: CardState | null };
+}
+export type CardState = "done" | "calendar" | "past";
+/** An entry of the calendar as a card names it: a record's (`id`) or an external calendar's event (`external`). */
+export interface CalendarEntry {
+  id: string | null;
+  title: string;
+  start: string | null;
+  end: string | null;
+  calendar: string | null;
+  external: string | null;
+  /** A task of his own calendar marked done (task 73); null for an event, or an external calendar's. */
+  done: boolean | null;
+}
+export interface SuggestedTime {
+  start: string;
+  end: string;
+  /** The keys of the collection's fields playing `time` and `endTime`, where the time goes when taken. */
+  startKey: string;
+  endKey: string | null;
+  outcome: "ask" | "do";
+}
+
+export const TIME_AREA = "time";
+/** Asked from the first; set alone from 0.9 of his answers (calibrated), as a decision inside the proposal. */
+export const TIME_THRESHOLDS = { ask: 0, do: 0.9 } as const;
+/** The earlier mails a proposal of a thread comes from (task 68): each earlier proposal's mail, back along `before`. */
+function earlierMails(
+  store: UserStore,
+  p: ProposalRow,
+  current: string | null,
+): InboxCard["earlier"] {
+  const out: InboxCard["earlier"] = [];
+  const seen = new Set<string>([p.id]);
+  const mails = new Set<string>(current ? [current] : []);
+  let at = p.before?.proposal ? store.journal.proposal(p.before.proposal) : null;
+  while (at && out.length < 5 && !seen.has(at.id)) {
+    seen.add(at.id);
+    const mail = at.run ? mailOfRun(store, at.run) : null;
+    const m = mail && !mails.has(mail) ? store.get(mail) : null;
+    if (mail && m && m.entity.deleted === undefined) {
+      mails.add(mail);
+      const v = m.entity.values;
+      out.push({
+        from: textOf(v.f_de_nombre) || textOf(v.f_de),
+        subject: textOf(v.f_asunto).slice(0, 200),
+        at: textOf(v.f_fecha) || null,
+        open: { type: m.entity.type, id: m.entity.id },
+      });
+    }
+    at = at.before?.proposal ? store.journal.proposal(at.before.proposal) : null;
+  }
+  return out;
+}
+
+const WORK = { from: 9 * 60, to: 20 * 60 };
+const SLOT = 60;
+const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const hhmm = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/**
+ * The first free hour of a day, from 9:00 to 20:00, among what the calendar holds that day (an item without an end
+ * takes an hour; one without a start, the whole day, takes none); at a half hour when that is the first gap.
+ */
+export function freeSlot(
+  items: readonly { start: string | null; end: string | null }[],
+): { start: string; end: string } | null {
+  const busy = items
+    .filter((i) => i.start && TIME.test(i.start))
+    .map((i) => {
+      const s = minutesOf(i.start as string);
+      const e = i.end && TIME.test(i.end) ? minutesOf(i.end) : s + SLOT;
+      return [s, Math.max(e, s + 1)] as const;
+    });
+  for (let s = WORK.from; s + SLOT <= WORK.to; s += 30) {
+    const e = s + SLOT;
+    if (!busy.some(([bs, be]) => bs < e && be > s)) return { start: hhmm(s), end: hhmm(e) };
+  }
+  return null;
+}
+
+/** The keys of a collection's fields that play `time` and `endTime` (its mother's roles count). */
+function timeKeysOf(
+  schema: Schema,
+  def: TypeDef,
+): { startKey: string | null; endKey: string | null } {
+  const roles = rolesOf(schema, def.id);
+  const key = (id: string | undefined) =>
+    id ? (def.fields.find((f) => f.id === id)?.key ?? null) : null;
+  return { startKey: key(roles.time), endKey: key(roles.endTime) };
+}
+
+interface TimeDetail {
+  proposal: string;
+  start: string;
+  end: string;
+  startKey: string;
+  endKey: string | null;
+}
+const timeDecisionOf = (store: UserStore, p: ProposalRow) =>
+  store.journal
+    .decisionsOf(p.run)
+    .find((d) => d.area === TIME_AREA && (d.detail as TimeDetail | null)?.proposal === p.id) ??
+  null;
+
+/**
+ * The decision for a task's time, recorded once per proposal: `p` from how often the owner took the times suggested
+ * before (cautious, calibrated by level); below 0.9 the card asks, from it the time is set alone (A-13: class A,
+ * inside a proposal he still decides).
+ */
+function timeDecision(
+  store: UserStore,
+  p: ProposalRow,
+  slot: { start: string; end: string },
+  keys: { startKey: string; endKey: string | null },
+  now: number,
+): "ask" | "do" {
+  const had = timeDecisionOf(store, p);
+  if (had) return had.outcome === "do" ? "do" : "ask";
+  const rows = store.journal.decisions(TIME_AREA, 200);
+  const judged = rows.filter((d) => d.result);
+  const conf = calibrate(
+    historyConfidence(judged.filter((d) => d.result === "right").length, judged.length),
+    levelsOf(rows),
+  );
+  const outcome = resolve(conf, "A", true, TIME_THRESHOLDS) === "do" ? "do" : "ask";
+  const detail: TimeDetail = { proposal: p.id, ...slot, ...keys };
+  store.journal.addDecision({
+    id: randomUUID(),
+    run: p.run,
+    area: TIME_AREA,
+    cost: "A",
+    p: conf,
+    outcome,
+    detail,
+    at: now,
+  });
+  return outcome;
+}
+
+/**
+ * At acceptance: the time set alone when the decision said so and the owner gave none (his own value, or null, wins);
+ * the proposal's values as they will be made.
+ */
+export function timeOnAccept<E extends { values?: Record<string, Json | null> }>(
+  store: UserStore,
+  p: ProposalRow,
+  edits: E,
+): E {
+  const d = timeDecisionOf(store, p);
+  const det = d?.detail as TimeDetail | null;
+  if (!d || d.outcome !== "do" || !det || edits.values?.[det.startKey] !== undefined) return edits;
+  return {
+    ...edits,
+    values: {
+      ...(edits.values ?? {}),
+      [det.startKey]: det.start,
+      ...(det.endKey ? { [det.endKey]: det.end } : {}),
+    },
+  };
+}
+
+/** What the owner made of the suggested time, once he accepted the proposal: kept or taken is right; else wrong. */
+export function judgeTime(
+  store: UserStore,
+  p: ProposalRow,
+  values: Record<string, unknown>,
+  now: number,
+): void {
+  const d = timeDecisionOf(store, p);
+  const det = d?.detail as TimeDetail | null;
+  if (!d || d.result || !det) return;
+  store.journal.setDecisionResult(
+    d.id,
+    values[det.startKey] === det.start ? "right" : "wrong",
+    now,
+  );
+}
+
+type Row = { arg: string; value?: unknown; detail?: unknown; role?: string };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const EXCERPT = 1200;
+
+const rowsOf = (p: ProposalRow): Row[] =>
+  ((p.view as { rows?: Row[] } | null)?.rows ?? []) as Row[];
+const textOf = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
+/** Text compared for a quote: lower case, one space, no quote marks or ellipses around. */
+const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[«»"“”'‘’]/g, "")
+    .replace(/(\.\.\.|…)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The proposal's reason as the agent stored it (`args.why`, a labelled value): its text, at most 300. */
+function whyOf(p: ProposalRow): string | null {
+  const w = (p.args as { why?: { t?: string; value?: unknown } } | null)?.why;
+  return w?.t === "v" && typeof w.value === "string" && w.value.trim()
+    ? w.value.trim().slice(0, 300)
+    : null;
+}
+
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** A collection's field by the property name a calendar definition uses (column id, or the field's name). */
+function fieldOfProp(def: TypeDef, columns: { id: string; name: string }[], prop: string) {
+  return def.fields.find((f) => (columns.find((c) => c.name === f.name)?.id ?? f.name) === prop);
+}
+
+type Item = {
+  title: string;
+  start: string | null;
+  end: string | null;
+  /** A record's id (an external calendar's event has `external` instead). */
+  id?: string;
+  /** A task's box (task 73): its collection keeps tasks; absent for the rest. */
+  done?: boolean;
+};
+/** An entry at the same time as a proposal might be: half an hour away at most (task 58). */
+const SAME_GAP = 30;
+
+/** An item's span in minutes of its day: an hour when it has no end. */
+const spanOf = (i: Item): [number, number] => {
+  const s = minutesOf(i.start as string);
+  return [s, Math.max(i.end ? minutesOf(i.end) : s + SLOT, s + 1)];
+};
+const overlapsHm = (a: Item, b: Item): boolean => {
+  const [as, ae] = spanOf(a);
+  const [bs, be] = spanOf(b);
+  return as < be && bs < ae;
+};
+/**
+ * The day's entry that is the same thing as a proposal (a like title; the same moment when both have one) and the
+ * others it overlaps (task 51, phase A). Own records and external events alike; the external ones say which.
+ */
+export function crossCalendar(
+  p: Item,
+  items: readonly (Item & { external?: string; calendar?: string })[],
+): NonNullable<InboxCard["calendar"]> {
+  const already =
+    items.find((i) => likeTitle(i.title, p.title) && (!p.start || !i.start || overlapsHm(p, i))) ??
+    null;
+  // Not alike by title but at the same moment (half an hour away at most, the closest): it may be the same thing,
+  // and the card asks (task 58; decided 2026-11-04: a mail for coffee at 16:00 next to «Quedada cafe» at 16:00 only
+  // said they overlapped).
+  const start = p.start ? spanOf(p)[0] : null;
+  const gap = (i: Item) => (start === null || !i.start ? Infinity : Math.abs(spanOf(i)[0] - start));
+  const same =
+    already || start === null
+      ? null
+      : (items
+          .filter((i) => !!i.start && overlapsHm(p, i) && gap(i) <= SAME_GAP)
+          .sort((a, b) => gap(a) - gap(b))[0] ?? null);
+  const overlaps = p.start
+    ? items.filter((i) => i !== already && i !== same && !!i.start && overlapsHm(p, i)).slice(0, 3)
+    : [];
+  const entry = (i: (typeof items)[number]): CalendarEntry => ({
+    id: i.id ?? null,
+    title: i.title,
+    start: i.start,
+    end: i.end,
+    calendar: i.calendar ?? null,
+    external: i.external ?? null,
+    done: i.done ?? null,
+  });
+  return {
+    already: already ? entry(already) : null,
+    same: same ? entry(same) : null,
+    overlaps: overlaps.map(({ title, start, end }) => ({ title, start, end })),
+  };
+}
+
+/** How an item is read from a record of a calendar collection: its day, its times and its title. */
+interface ItemSpec {
+  date: string;
+  start?: string;
+  end?: string;
+  title: string;
+  /** The field of a task's box (`taskDoneField`), when its collection keeps tasks. */
+  done?: string;
+}
+interface ByDay {
+  version: number;
+  defs: unknown;
+  /** Per collection read, how its records give an item (the first calendar that read it). */
+  spec: Map<string, ItemSpec>;
+  /** Each record's item and the day it is in, to take it out when it changes. */
+  items: Map<string, { day: string; item: Item }>;
+  byDay: Map<string, Item[]>;
+}
+
+/**
+ * The calendar by day as last made, per store, kept up to date with what changes (task 43: the inbox asks every
+ * minute; making it read the Agenda once for each of its areas, and later once for each change, took half a second
+ * on the NAS each time). Made again only when the definitions or the schema change.
+ */
+const byDayMemo = new WeakMap<UserStore, ByDay>();
+
+const sortDay = (list: Item[]) =>
+  list.sort(
+    (a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.title.localeCompare(b.title),
+  );
+const itemOf = (
+  spec: ItemSpec,
+  values: Record<string, unknown>,
+  id: string,
+): { day: string; item: Item } | null => {
+  const day = values[spec.date];
+  if (typeof day !== "string") return null;
+  return {
+    day,
+    item: {
+      id,
+      title: textOf(values[spec.title]).slice(0, 120),
+      start: spec.start ? textOf(values[spec.start]) || null : null,
+      end: spec.end ? textOf(values[spec.end]) || null : null,
+      ...(spec.done ? { done: values[spec.done] === true } : {}),
+    },
+  };
+};
+
+/** What changed since the memo was made, put in it: each changed record's item out of its day and into its new one. */
+function updateByDay(
+  m: ByDay,
+  changed: {
+    entity: { id: string; type: string; values: Record<string, unknown>; deleted?: number };
+  }[],
+) {
+  const touched = new Set<string>();
+  for (const { entity: e } of changed) {
+    const spec = m.spec.get(e.type);
+    const was = m.items.get(e.id);
+    if (!spec && !was) continue;
+    if (was) {
+      const list = m.byDay.get(was.day);
+      if (list) {
+        const at = list.indexOf(was.item);
+        if (at >= 0) list.splice(at, 1);
+        if (!list.length) m.byDay.delete(was.day);
+      }
+      m.items.delete(e.id);
+    }
+    const now = spec && e.deleted === undefined ? itemOf(spec, e.values, e.id) : null;
+    if (!now) continue;
+    m.items.set(e.id, now);
+    const list = m.byDay.get(now.day) ?? [];
+    list.push(now.item);
+    m.byDay.set(now.day, list);
+    touched.add(now.day);
+  }
+  for (const day of touched) sortDay(m.byDay.get(day) ?? []);
+}
+
+/**
+ * Every calendar collection's entries by day, by their mapping (made once for all the cards of a request): each
+ * record once, a split calendar's from its whole branch (its parts share the mapping), each collection read once.
+ */
+function calendarByDay(store: UserStore): Map<string, Item[]> {
+  const defs = calendarDefs(store);
+  const version = store.version();
+  const was = byDayMemo.get(store);
+  if (was && was.defs === defs) {
+    if (was.version !== version) {
+      const ch = store.changesSince(was.version);
+      if (!ch.schemaChanged) {
+        updateByDay(was, ch.entities);
+        was.version = version;
+      }
+    }
+    if (was.version === version) return was.byDay;
+  }
+  const m: ByDay = { version, defs, spec: new Map(), items: new Map(), byDay: new Map() };
+  const schema = store.schema().types;
+  for (const p of defs) {
+    const def = schema[p.type];
+    const when = p.def.mapping.when as {
+      kind?: string;
+      date?: string;
+      startTime?: string;
+      endTime?: string;
+    };
+    if (!def || when.kind !== "split" || !when.date) continue;
+    const date = fieldOfProp(def, p.def.columns, when.date);
+    const start = when.startTime ? fieldOfProp(def, p.def.columns, when.startTime) : undefined;
+    const end = when.endTime ? fieldOfProp(def, p.def.columns, when.endTime) : undefined;
+    if (!date) continue;
+    const spec: ItemSpec = {
+      date: date.id,
+      ...(start ? { start: start.id } : {}),
+      ...(end ? { end: end.id } : {}),
+      title: def.titleField,
+    };
+    for (const t of p.where ? branch({ types: schema }, p.type) : [p.type]) {
+      if (m.spec.has(t)) continue;
+      const done = taskDoneField(store, t);
+      m.spec.set(t, done ? { ...spec, done: done.id } : spec);
+      const own = m.spec.get(t) as ItemSpec;
+      // Their values alone: a day needs no text (task 173, A-49).
+      for (const s of store.list(t, { body: false })) {
+        if (m.items.has(s.entity.id)) continue;
+        const it = itemOf(own, s.entity.values, s.entity.id);
+        if (!it) continue;
+        m.items.set(s.entity.id, it);
+        const list = m.byDay.get(it.day) ?? [];
+        list.push(it.item);
+        m.byDay.set(it.day, list);
+      }
+    }
+  }
+  for (const list of m.byDay.values()) sortDay(list);
+  byDayMemo.set(store, m);
+  return m.byDay;
+}
+
+/**
+ * What every card of one request shares, computed once (decided 2026-10-23: with many proposals the inbox took
+ * seconds on the NAS): the calendar by day, and how many proposals like each one the owner accepted.
+ */
+export interface InboxContext {
+  calendar: () => Map<string, Item[]>;
+  /** A day's entries from the account's external calendars (externalItems.ts; task 51), once per day. */
+  external: (day: string) => ExternalItem[];
+  accepted: () => Map<string, number>;
+  /** The owner's decisions on proposals like each one, oldest first (autoAccept.ts). */
+  history: () => Map<string, boolean[]>;
+  /** The request's clock (epoch ms) and the zone the owner's days are in: what «now» is for the card (task 73). */
+  now: number;
+  tz: string;
+}
+export function inboxContext(
+  store: UserStore,
+  o: { external?: (day: string) => ExternalItem[]; now?: number; tz?: string } = {},
+): InboxContext {
+  let calendar: Map<string, Item[]> | null = null;
+  let accepted: Map<string, number> | null = null;
+  let history: Map<string, boolean[]> | null = null;
+  const externalByDay = new Map<string, ExternalItem[]>();
+  return {
+    now: o.now ?? Date.now(),
+    tz: o.tz ?? "Europe/Madrid",
+    external: (day) => {
+      let items = externalByDay.get(day);
+      if (!items) {
+        items = o.external?.(day) ?? [];
+        externalByDay.set(day, items);
+      }
+      return items;
+    },
+    history: () => {
+      if (!history) history = decisionHistory(store);
+      return history;
+    },
+    calendar: () => {
+      if (!calendar) calendar = calendarByDay(store);
+      return calendar;
+    },
+    accepted: () => {
+      if (!accepted) {
+        accepted = new Map();
+        for (const x of store.journal.proposals("accepted")) {
+          const k = likeKey(x);
+          if (k) accepted.set(k, (accepted.get(k) ?? 0) + 1);
+        }
+      }
+      return accepted;
+    },
+  };
+}
+
+/**
+ * The proposal's source as a key ("mail:<sender>"): what "like it" compares. A mail's proposal carries other sources
+ * before its sender's (the reading's extension, the code: 2026-11-05, F7, its first source was the extension's, so
+ * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions).
+ */
+const sourceKey = (p: ProposalRow) =>
+  (p.sources.find((s) => s.startsWith("mail:")) ?? p.sources[0] ?? "").replace(
+    /@[0-9a-f]{12}$/,
+    "",
+  );
+/**
+ * Proposals "like" each other: the same tool, source and collection. One row of a run's proposal (AU-251) is a
+ * proposal to create, under the same key as one of the engine of before: his decisions on either count together.
+ */
+export const likeKey = (p: ProposalRow) => {
+  const src = sourceKey(p);
+  const tool = runRowOf(p) !== null ? "entities.create" : p.tool;
+  return src
+    ? `${tool}\u0000${src}\u0000${textOf(rowsOf(p).find((r) => r.arg === "type")?.value)}`
+    : "";
+};
+
+/**
+ * The card checked again at `now` (task 73; docs/correo.md §6, decision 4, option (a)): where its day stands from
+ * today, and whether what it proposes is already done, already in the calendar, or past. Wall-clock math through
+ * `@boni/calendar`'s time (the day and hours are civil, in `tz`). An event is past once its end has passed (an hour
+ * after its start when it has none), a task once its day has (its hour, when it has one).
+ */
+export function recheck(
+  c: Pick<InboxCard, "action" | "day" | "start" | "end" | "calendar">,
+  now: number,
+  tz: string,
+): InboxCard["now"] {
+  const day = c.day ? isoToDay(c.day) : null;
+  if (day === null) return { fromToday: null, state: null };
+  const d = day - todayIn(tz, now);
+  const fromToday = d >= -1 && d <= 1 ? d : null;
+  if (c.action !== "create") return { fromToday, state: null };
+  const already = c.calendar?.already ?? null;
+  if (already?.done) return { fromToday, state: "done" };
+  if (already) return { fromToday, state: "calendar" };
+  let ends: number;
+  if (c.start && TIME.test(c.start)) {
+    const s = minutesOf(c.start);
+    const e = c.end && TIME.test(c.end) ? minutesOf(c.end) : s + SLOT;
+    ends = fromLocal(day, Math.max(e, s + 1), tz);
+  } else ends = fromLocal(day + 1, 0, tz);
+  return { fromToday, state: now >= ends ? "past" : null };
+}
+
+/**
+ * Accepting a card checks it again first (docs/conversacion.md, «Una tarjeta vieja se vuelve a comprobar»): what
+ * the owner saw on it (`seen`, the state word it showed, or null for none) must be what it says now. A card that turned
+ * «Ya pasó» (or any other word) since it was drawn is not accepted: the answer says so with what it says now, and the
+ * card is drawn again with it for him to decide. Null when it may go on.
+ */
+export function recheckOnAccept(
+  store: UserStore,
+  p: ProposalRow,
+  seen: unknown,
+  ctx: InboxContext,
+): { error: "changed"; state: CardState | null } | null {
+  let card: InboxCard;
+  try {
+    card = inboxCard(store, p, { decide: false }, ctx);
+  } catch {
+    return null;
+  }
+  const state = card.now.state;
+  const said = seen === "done" || seen === "calendar" || seen === "past" ? seen : null;
+  return state === said ? null : { error: "changed", state };
+}
+
+/** «Banco · importar: 2 nuevos»: an extension's function by its name, with what it says it would do. */
+const functionTitle = (name: string, summary: string): string | undefined =>
+  name ? (summary ? `${name}: ${summary}` : name) : undefined;
+
+/**
+ * When a proposal would be: the day and the times in its values, by their field's type (any collection), else by
+ * their shape. The card and the Bandeja's line in a turn (`inbox.pending`) read it here, the same way.
+ */
+export function whenOf(
+  p: ProposalRow,
+  def: { fields: readonly { key: string; id: string; type: string }[] } | undefined,
+  /** Its rows, when the caller read them already. */
+  rows: ReturnType<typeof rowsOf> = rowsOf(p),
+): { day: string | null; times: string[] } {
+  let day: string | null = null;
+  const times: string[] = [];
+  for (const r of rows) {
+    if (!r.arg.startsWith("values.")) continue;
+    const key = r.arg.slice("values.".length);
+    const f = def?.fields.find((x) => x.key === key || x.id === key);
+    const v = textOf(r.value);
+    if (!day && (f?.type === "date" || (!f && DAY.test(v))) && DAY.test(v)) day = v;
+    else if ((f?.type === "time" || (!f && TIME.test(v))) && TIME.test(v)) times.push(v);
+  }
+  return { day, times };
+}
+
+export function inboxCard(
+  store: UserStore,
+  p: ProposalRow,
+  /** `decide: false`: the suggested time is not recorded as a decision (a card only looked at: the MCP, a re-check). */
+  o: { mailAccount?: string | null; decide?: boolean } = {},
+  ctx: InboxContext = inboxContext(store),
+): InboxCard {
+  const rows = rowsOf(p);
+  const row = (arg: string) => rows.find((r) => r.arg === arg);
+  const schema = store.schema().types;
+  const typeRow = row("type");
+  const typeKey = textOf(typeRow?.value);
+  const def = Object.values(schema).find((t) => t.key === typeKey || t.id === typeKey);
+  const collection = textOf(typeRow?.detail) || def?.name || null;
+  const action: InboxCard["action"] =
+    p.tool === "entities.create" || runRowOf(p) !== null
+      ? "create"
+      : p.tool === "entities.update"
+        ? "update"
+        : p.tool === "entities.delete"
+          ? "delete"
+          : "other";
+  const { day, times } = whenOf(p, def, rows);
+  const title =
+    textOf(
+      row("values.title")?.value ??
+        row(`values.${def?.fields.find((f) => f.id === def.titleField)?.key ?? ""}`)?.value ??
+        // What an extension's function would change (task 93): its name and its summary, in its own words.
+        functionTitle(textOf(row("cambios.nombre")?.value), textOf(row("cambios.resumen")?.value)),
+    ) || null;
+  const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
+  // What a day holds: his own records and, with them, the external calendars' events (task 51).
+  const dayItems = (d: string): Item[] => {
+    const own = ctx.calendar().get(d) ?? [];
+    const ext = ctx.external(d);
+    return ext.length
+      ? sortDay([...own, ...ext.map(({ title, start, end }) => ({ title, start, end }))])
+      : own;
+  };
+  // A task with a day and no time, in a collection that keeps times: the first free hour, as a decision.
+  let suggestedTime: SuggestedTime | null = null;
+  const keys = def && action === "create" ? timeKeysOf(store.schema(), def) : null;
+  if (kind === "task" && day && keys?.startKey && p.status === "pending" && o.decide !== false) {
+    const slot = freeSlot(dayItems(day));
+    if (slot) {
+      const outcome = timeDecision(
+        store,
+        p,
+        slot,
+        { startKey: keys.startKey, endKey: keys.endKey },
+        Date.now(),
+      );
+      suggestedTime = { ...slot, startKey: keys.startKey, endKey: keys.endKey, outcome };
+    }
+  }
+  const alone = suggestedTime?.outcome === "do" ? suggestedTime : null;
+
+  let source: InboxCard["source"] = null;
+  const mail = p.run ? mailOfRun(store, p.run) : null;
+  const m = mail ? store.get(mail) : null;
+  const said = whyOf(p);
+  let why: InboxCard["why"] = null;
+  if (m) {
+    const v = m.entity.values;
+    source = {
+      kind: "mail",
+      account: o.mailAccount ?? null,
+      from: textOf(v.f_de_nombre) || textOf(v.f_de),
+      subject: textOf(v.f_asunto).slice(0, 200),
+      excerpt: (m.entity.body ?? "").replace(/\s+/g, " ").trim().slice(0, EXCERPT),
+      open: { type: m.entity.type, id: m.entity.id },
+      messageId: textOf(v.f_id_mensaje).slice(0, 300) || null,
+      read: typeof v.f_leido === "boolean" ? v.f_leido : null,
+    };
+    if (said) {
+      const text = plain(`${textOf(v.f_asunto)} ${m.entity.body ?? ""}`);
+      why = { text: said, verbatim: plain(said).length > 0 && text.includes(plain(said)) };
+    }
+  }
+
+  const key = likeKey(p);
+  const familiar = key ? (ctx.accepted().get(key) ?? 0) : 0;
+  const complete = action !== "create" || (!!title && (kind === "item" || !!day));
+  const start = times[0] ?? alone?.start ?? null;
+  const end = times[1] ?? alone?.end ?? null;
+  const calendar =
+    action === "create" && day && title
+      ? crossCalendar({ title, start: times[0] ?? null, end: times[1] ?? null }, [
+          ...(ctx.calendar().get(day) ?? []),
+          ...ctx.external(day),
+        ])
+      : null;
+  return {
+    action,
+    collection,
+    collectionId: def?.id ?? null,
+    kind,
+    title,
+    day,
+    start,
+    end,
+    source,
+    why,
+    familiar,
+    complete,
+    canMarkDone: action === "create" && !!def && !!taskDoneField(store, def.id),
+    wouldAccept:
+      action === "create" &&
+      complete &&
+      source?.kind === "mail" &&
+      wouldAccept(key ? (ctx.history().get(key) ?? []) : []),
+    mode: complete && familiar >= 2 ? "compact" : "detailed",
+    context: day
+      ? [addDays(day, -1), day, addDays(day, 1)].map((d) => ({ day: d, items: dayItems(d) }))
+      : [],
+    suggestedTime,
+    before: p.before ? { day: p.before.day, start: p.before.start, end: p.before.end } : null,
+    earlier: earlierMails(store, p, mail),
+    calendar,
+    // The mail's own hours decide when it passes, not a time Boni suggested.
+    now: recheck(
+      { action, day, start: times[0] ?? null, end: times[1] ?? null, calendar },
+      ctx.now,
+      ctx.tz,
+    ),
+  };
+}

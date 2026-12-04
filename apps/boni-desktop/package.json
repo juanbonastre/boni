@@ -1,0 +1,69 @@
+{
+  "name": "boni",
+  "version": "0.4.95",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Boni: páginas, bases de datos, gráficas, conversación y capturas",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "prepare-web": "node scripts/copy-web.mjs",
+    "dist": "node scripts/copy-web.mjs && electron-builder --linux deb --publish never"
+  },
+  "devDependencies": {
+    "electron": "44.7.2",
+    "electron-builder": "26.15.3"
+  },
+  "author": "Boni <boni@example.com>",
+  "homepage": "https://github.com/juanbonastre/boni",
+  "build": {
+    "appId": "dev.boni.app",
+    "productName": "Boni",
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "*.cjs",
+      "!*.test.cjs",
+      "icon.png",
+      "tray.png",
+      "web/**/*"
+    ],
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "icon.png",
+      "maintainer": "Boni <boni@example.com>",
+      "synopsis": "Boni: páginas, bases de datos, gráficas y conversación",
+      "description": "Boni: páginas como Notion con tus colecciones, gráficas, la conversación con Boni, capturas y widgets de escritorio; cliente del servidor de Boni.",
+      "executableName": "boni",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "wmctrl"
+      ]
+    },
+    "protocols": [
+      {
+        "name": "Boni",
+        "schemes": [
+          "boni"
+        ]
+      }
+    ]
+  },
+  "desktopName": "boni.desktop"
+}

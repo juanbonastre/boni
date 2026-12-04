@@ -1,0 +1,1654 @@
+import { readFile, stat } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import type { ToolRegistry } from "@boni/agent";
+import {
+  formatReminderDefaults,
+  parseReminderDefaults,
+  type RowChange,
+  toLocal,
+} from "@boni/calendar";
+import { rolesOf } from "@boni/entities";
+import { exportChunks, releaseSent } from "@boni/export";
+import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
+import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
+import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
+import { type AgentHost, serveAgent, tryFlow } from "./agent.ts";
+import {
+  auditAction,
+  auditActions,
+  auditRow,
+  auditSettings,
+  auditStorage,
+  auditSummary,
+  recordFileRead,
+  recordUserRead,
+  setAuditSettings,
+  systemColumns,
+} from "./audit.ts";
+import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
+import { BlocksError, blockRowsOf, computeBlocks } from "./blocks.ts";
+import { createByName } from "./byName.ts";
+import {
+  type CalendarSource,
+  calendarDefs,
+  StoreCalendar,
+  taskDoneField,
+} from "./calendarStore.ts";
+import {
+  addColumn,
+  addFile,
+  changeColumn,
+  createCollection,
+  createRow,
+  DataError,
+  deleteCollection,
+  fileInline,
+  flowRowOf,
+  getRow,
+  listRows,
+  listTypes,
+  moveCollection,
+  moveRow,
+  myDataRowOf,
+  removeColumn,
+  removeRow,
+  renameCollection,
+  restoreColumn,
+  restoreRow,
+  setProtection,
+  setRowUi,
+  setRule,
+  treeNotes,
+  treeOf,
+  updateRow,
+} from "./data.ts";
+import type { Db } from "./db.ts";
+import { receiveDrop } from "./drops.ts";
+import { ExternalItems } from "./externalItems.ts";
+import type { Feeds } from "./feeds.ts";
+import { checkFlow } from "./flows.ts";
+import {
+  createFlowRow,
+  deleteAutomationRow,
+  deletedAutomationRows,
+  deleteFlowRow,
+  restoreFlowRow,
+  SYS_FLOWS,
+  updateFlowRow,
+  withFlows,
+} from "./flowsCollection.ts";
+import { inboxContext } from "./inboxCard.ts";
+import { clientAddress, LoginGuard } from "./limits.ts";
+import { MailError, type Mails } from "./mail.ts";
+import { mcpAnswer } from "./mcp.ts";
+import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
+import {
+  createPage,
+  getPage,
+  listPages,
+  listTrash,
+  PageError,
+  removePage,
+  restorePage,
+  seedFromV1,
+  seedTemplates,
+  updatePage,
+} from "./pages.ts";
+import { noteRequest } from "./perf.ts";
+import { foundRows, relatedTo, titledRows } from "./related.ts";
+import { noticesOfAccount, type Push } from "./reminders.ts";
+import { bodyOf, CORS, header, SAFE, send, sendFileChunks, tokenOf } from "./reply.ts";
+import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
+import type { SecretKey } from "./secret.ts";
+import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
+import { todayOf } from "./today.ts";
+import { usageOf } from "./usage.ts";
+import { serveV1 } from "./v1/http.ts";
+import { V1Service } from "./v1/service.ts";
+import { V1Store } from "./v1/store.ts";
+import { StoreMoney } from "./v1/storeMoney.ts";
+import { type PushKeys, validKeys } from "./webpush.ts";
+
+/**
+ * The server's HTTP API (JSON), all under /api, every call but login with `Authorization: Bearer
+ * <token>`:
+ *   POST /api/login     { user, password, device } -> { token, user }
+ *   POST /api/logout
+ *   GET  /api/me        -> { user }
+ *   GET  /api/snapshot  -> the calendar now (definitions, rows, version, ignored notes)
+ *   GET  /api/changes?since=N -> rows changed or removed after version N (or { full: true })
+ *   GET  /api/stream    -> Server-Sent Events: one "changes" event per new version
+ *   POST /api/apply     { base, changes } -> { version, aliases } | 409 { conflict } (with BONI_WRITE)
+ *   GET  /api/account   -> { prefs, externals, updated }: what the account shares among its devices
+ *   PUT  /api/account/prefs     { prefs }      -> { updated }
+ *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
+ *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }] } (collections with a day and no calendar)
+ *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
+ *   POST /api/collections/remove { id } -> {} (with BONI_WRITE): the calendar's definition gone, its records kept
+ *   POST /api/collections/split { id, field | null } -> {} (with BONI_WRITE): one calendar per value of the field
+ *   POST /api/collections/color { id, color } -> {} (with BONI_WRITE): a calendar's colour, kept in its definition
+ *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
+ *        its link to an external calendar's event in, made and mapped if missing (task 50)
+ *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
+ *        a calendar's reminders, kept in its definition
+ *   GET  /api/reminders?tz=&hours=&locale=&h24= -> { notices }: the account's reminders of the coming hours
+ *   PUT  /api/push { endpoint } / DELETE /api/push: this device's UnifiedPush address (told when they change);
+ *        { endpoint, for: "notices", keys: { p256dh, auth } }: Boni's app, told Boni's notices sealed for it (task 62)
+ *   GET  /api/mail · PUT /api/mail { host, port, user, password?, folder, collections, on } · POST /api/mail/check ·
+ *        POST /api/mail/reread { days } (the pending proposals of that mail withdrawn, the mail read again) ·
+ *        GET · PUT /api/mail/guide { instructions?, rules?, keepExamples? } (the reading guide, docs/nucleo.md 7.4b) ·
+ *        GET · PUT /api/mail/authserv { id: string | null } («Autenticación», AU-250: an owner's route) ·
+ *        POST /api/mail/review (the reviewer now) · POST /api/mail/suggestion { id, accept } (the owner's answer) ·
+ *        POST /api/mail/propose { id } (a mail's tasks proposed now, from the conversation: task 30) ·
+ *        POST /api/mail/forget: the account's mailbox (mail.ts; a personal device; the password never comes back)
+ * The stream also sends an "account" event ({ updated }) when the account's prefs or calendars change.
+ * The first Boni's API v1 (/api/v1/..., /healthz) is v1/http.ts, on the tailnet only; the agent's
+ * conversation API (/api/agent/...) is agent.ts, on the tailnet only too.
+ * Anything else is the web app (static files of apps/calendar-web/dist), so a browser can open the calendar.
+ */
+export interface ServerOptions {
+  db: Db;
+  /** Whether devices may change the calendar and the v1 captures be written (BONI_WRITE). */
+  write?: boolean;
+  /** Encrypts the account's secrets (secret.ts). */
+  key: SecretKey;
+  /** Downloads external calendars for the accounts (feeds.ts). */
+  feeds: Feeds;
+  /** Tells devices by UnifiedPush when their reminders may have changed (reminders.ts); off without it. */
+  push?: Push;
+  /** Limits on logging in (limits.ts); the defaults when missing. */
+  guard?: LoginGuard;
+  /** The built web app to serve, if any. */
+  webDir?: string | null;
+  /** Boni's web app (apps/boni-web/dist), served at /boni/ on the tailnet entry only, like its APIs. */
+  boniWebDir?: string | null;
+  /** Which entry this server is (routes.ts); "tailnet" (everything) when missing. */
+  listener?: Listener;
+  /** The allow-list (tests only; ROUTES when missing). */
+  routes?: Readonly<Record<string, "public" | "tailnet">>;
+  /** The list of actions the routes reach through the policy (tests only; actions.ts `ACTIONS` when missing). */
+  actions?: ToolRegistry;
+  /** The server's time zone for the Boni API v1 (BONI_TZ): "today", a capture's time. */
+  tz?: string;
+  /** The clock (tests only). */
+  now?: () => number;
+  /** The agent's conversation API (agent.ts); off (503) when missing. */
+  agent?: AgentHost;
+  /** The accounts' mailboxes (mail.ts); 503 when missing. */
+  mails?: Mails;
+  /** Proxies whose X-Forwarded-For is trusted besides loopback (BONI_TRUSTED_PROXIES; limits.ts). */
+  trustedProxies?: ReadonlySet<string>;
+}
+
+export interface App {
+  handler(listener: Listener): (req: IncomingMessage, res: ServerResponse) => void;
+  /** Stops its timers. */
+  close(): void;
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".map": "application/json",
+};
+
+/**
+ * The web app's own files: only its scripts and styles run (inline style attributes are React's), it
+ * talks to this server or to https (external calendars without a server), and no other site may frame it.
+ */
+const PAGE = {
+  ...SAFE,
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+    "connect-src 'self' https:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; " +
+    "frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+};
+
+/** One server per entry, all sharing one app (login limits, live streams): see `makeApp`. */
+export function makeServer(opts: ServerOptions): Server {
+  const app = makeApp(opts);
+  const server = serve(app, opts.listener ?? "tailnet");
+  server.on("close", () => app.close());
+  return server;
+}
+
+/** An HTTP server for one entry of `app`. */
+export function serve(app: App, listener: Listener): Server {
+  const handle = app.handler(listener);
+  // A slow client cannot hold a connection open forever while sending its request (the live stream's
+  // answer is long, its request is not): 30 s to send it whole. A file dropped on Boni's window may be 1 GB
+  // (A-24): it may take as long as it keeps arriving, and stops after a minute with nothing.
+  const server = createServer((req, res) => {
+    if (req.method === "POST" && (req.url ?? "").startsWith(UPLOAD_PATH)) {
+      req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.socket.destroy());
+      res.once("close", () => req.socket.setTimeout(0));
+    } else {
+      const t = setTimeout(() => {
+        if (!req.complete) req.socket.destroy();
+      }, REQUEST_MS);
+      t.unref();
+      res.once("close", () => clearTimeout(t));
+    }
+    handle(req, res);
+  });
+  server.requestTimeout = 0;
+  server.headersTimeout = 15_000;
+  return server;
+}
+/** How long a request may take to arrive whole; an upload instead, how long it may stall (A-24). */
+export const REQUEST_MS = 30_000;
+export const UPLOAD_IDLE_MS = 60_000;
+const UPLOAD_PATH = "/api/data/files/upload";
+
+/**
+ * The server's state and routes. The tailnet entry and the public one are two servers over the same
+ * app, so a failed login on one counts on the other and a change made through one reaches the live
+ * streams of the other.
+ */
+/** Data errors that say the request clashes with what is there (409), not that it is malformed. */
+// «locked»: a private collection lowered away from its own page (myData.ts says it as the protection route does).
+const CONFLICTS = new Set(["taken", "not-empty", "in-use", "locked"]);
+
+export function makeApp(opts: ServerOptions): App {
+  const { db, key, feeds, push } = opts;
+  const writable = opts.write === true;
+  const routes = opts.routes ?? ROUTES;
+  const guard = opts.guard ?? new LoginGuard();
+  /** Live streams of each account, told when its prefs or calendars change. */
+  const accountListeners = new Map<number, Set<(updated: number) => void>>();
+  const accountChanged = (userId: number, updated: number) => {
+    for (const l of accountListeners.get(userId) ?? []) l(updated);
+    push?.changed([userId]);
+  };
+  /**
+   * An account's calendar: its own collections in Boni (their definitions are in its store, `calendar/defs`);
+   * none when it keeps none.
+   */
+  const storeCalendars = new Map<number, StoreCalendar>();
+  const onStore = (account: number): boolean => {
+    if (!opts.agent?.hasData) return false;
+    try {
+      return calendarDefs(opts.agent.store(account)).length > 0;
+    } catch {
+      return false;
+    }
+  };
+  const calendarOf = (user: { id: number }): CalendarSource | null => {
+    if (!onStore(user.id)) return null;
+    let c = storeCalendars.get(user.id);
+    if (!c) {
+      c = new StoreCalendar((opts.agent as NonNullable<typeof opts.agent>).store(user.id), {
+        write: writable,
+      });
+      storeCalendars.set(user.id, c);
+      const id = user.id;
+      c.subscribe(() => push?.changed([id]));
+    }
+    return c;
+  };
+  if (push) {
+    // Each calendar watched from the start: a change tells the account's devices (and its series are topped up).
+    for (const u of listUsers(db)) {
+      try {
+        calendarOf(u);
+      } catch (e) {
+        console.warn("calendar", e instanceof Error ? e.message : e);
+      }
+    }
+  }
+  const webRoot = opts.webDir ? resolve(opts.webDir) : null;
+  const boniRoot = opts.boniWebDir ? resolve(opts.boniWebDir) : null;
+
+  const tz = opts.tz ?? "Europe/Madrid";
+  if (opts.agent) {
+    // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
+    // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
+    const external = new ExternalItems(opts.feeds, tz);
+    const agentHost = opts.agent;
+    // F10: the actions of «Conectores» run on the accounts' mailboxes, as Ajustes does.
+    agentHost.mails = opts.mails ?? null;
+    agentHost.externalItems = (account, days) =>
+      external.items(account, readAccount(db, key, account).externals, days);
+    agentHost.linkField = async (account, typeId, device) =>
+      (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
+    // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
+    if (push)
+      agentHost.pushNotice = (account, text) =>
+        void push
+          .notice(account, text)
+          .catch((e) => console.warn("push notice failed", e instanceof Error ? e.message : e));
+  }
+  const v1store = new V1Store(db);
+  /** The account's store when it keeps its movements in Boni (the collection Movimiento). */
+  const moneyStore = (account: number) => {
+    if (!opts.agent?.hasData) return null;
+    const store = opts.agent.store(account);
+    return store.schema().types.t_movimiento ? store : null;
+  };
+  const v1 = new V1Service({
+    store: v1store,
+    tz,
+    writable,
+    // "Apuntar gasto": the movement goes into Boni as a record of Movimiento.
+    intoBoni: (account, movement, device) => {
+      const store = moneyStore(account);
+      return store ? createByName(store, "t_movimiento", movement, device) : null;
+    },
+    outOfBoni: (account, record, device) => {
+      const store = moneyStore(account);
+      if (!store) return false;
+      try {
+        removeRow(store, record, device);
+      } catch {
+        return false;
+      }
+      return true;
+    },
+    moneyOf: (account) => {
+      const store = moneyStore(account);
+      return store ? new StoreMoney(store) : null;
+    },
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+  // A chart of the first pages pointed at on the screen (F9): its spec, and its numbers over the money given.
+  if (opts.agent)
+    opts.agent.savedChart = (account, id) => {
+      const spec = v1.savedChart(account, id);
+      return spec
+        ? { spec, collection: "t_movimiento", over: (money) => v1.computeOver(money, spec) }
+        : null;
+    };
+  const hasMoney = () => listUsers(db).some((u) => moneyStore(u.id) !== null);
+  // Captures that could not be written yet, and the apps told when their money changes.
+  const flush = () => {
+    try {
+      const n = v1.flushOutbox();
+      if (n) console.log(`v1 outbox: ${n} capture(s) written`);
+    } catch (e) {
+      console.error("v1 outbox", e);
+    }
+  };
+  flush();
+  const timers = [setInterval(flush, 60_000), setInterval(() => v1.checkData(), 60_000)];
+  for (const t of timers) t.unref();
+
+  const authed = (req: IncomingMessage, res: ServerResponse): User | null => {
+    const user = userOf(db, tokenOf(req));
+    if (!user) send(res, 401, { error: "unauthorized" });
+    return user;
+  };
+
+  const api = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    listener: Listener,
+  ): Promise<void> => {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, CORS);
+      return void res.end();
+    }
+    const { route, params } = routeOf(req.method, url.pathname, routes);
+    // Before anything else, login included: on the public entry only the allow-list exists.
+    if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
+    // A route that changes something reaches its actions through the policy engine first, as the owner's own hand on this
+    // device (P25, docs/sistema.md §4.1); with no session, the route itself answers 401. One that runs its action
+    // itself (`ROUTE_RUNS`) is decided there, with the real arguments: once.
+    if (Object.hasOwn(ROUTE_ACTIONS, route) && !Object.hasOwn(ROUTE_RUNS, route)) {
+      const s = sessionUser(db, tokenOf(req));
+      const d = s ? routeDecision(route, s, opts.actions) : null;
+      if (d) return send(res, 403, { error: "policy", rule: d.rule });
+    }
+    if (route === "GET /healthz" || url.pathname.startsWith("/api/v1/"))
+      return serveV1(
+        { svc: v1, db, guard, tz, hasMoney, proxies: opts.trustedProxies },
+        req,
+        res,
+        url,
+        route,
+        params,
+        listener,
+      );
+    // «Automatizaciones» (docs/automatizaciones.md §7, AU-168): each route runs its action (automations/actions.ts)
+    // through `runAction`, which asks the policy with the real arguments as the owner's hand. Changing one (and so
+    // setting a «Sí» and publishing) is from a personal device, as a flow (D-41, decision 13); reading and testing
+    // one, any of his: «Probar» writes in no collection (AU-90).
+    if (url.pathname.startsWith("/api/agent/automations")) {
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent) return send(res, 503, { error: "agent-off" });
+      if (req.method !== "GET" && !SHARED_DEVICE_ROUTES.has(route) && s.trust !== "personal")
+        return send(res, 403, { error: "personal-device-only" });
+      const store = opts.agent.store(s.user.id);
+      const id = params.id ?? "";
+      const automation = async (name: string, args: Record<string, unknown>) => {
+        const r = await runAction(name, args, {
+          store,
+          trust: s.trust,
+          device: s.device,
+          zone: (opts.agent as AgentHost).tz,
+          ...(opts.actions ? { registry: opts.actions } : {}),
+        });
+        if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
+        if ("error" in r) {
+          const status =
+            r.error === "not-found"
+              ? 404
+              : r.error === "too-large"
+                ? 413
+                : r.error === "not-available"
+                  ? 503
+                  : r.error === "personal-device-only"
+                    ? 403
+                    : 400;
+          return send(res, status, { error: r.error });
+        }
+        return send(res, 200, r.out ?? {});
+      };
+      switch (route) {
+        case "GET /api/agent/automations/:id":
+          return automation("automations.read", { id });
+        // F16 P1 (automations/conversion.ts): the conversion's band and «⋯ → Conversión», by any of his devices;
+        // «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» on the band, from a personal one only.
+        case "GET /api/agent/automations/conversion":
+          return automation("automations.read", { id: "conversion", part: "conversion" });
+        case "POST /api/agent/automations/conversion":
+          return automation("automations.convert", { do: "close" });
+        case "POST /api/agent/automations/:id/conversion": {
+          const b = await bodyOf(req);
+          return automation("automations.convert", { id, do: b.do });
+        }
+        case "POST /api/agent/automations": {
+          const b = await bodyOf(req);
+          return automation("automations.create", { automation: b.automation });
+        }
+        case "PUT /api/agent/automations/:id/draft": {
+          const b = await bodyOf(req);
+          return automation("automations.edit", { id, automation: b.automation });
+        }
+        case "PUT /api/agent/automations/:id/layout": {
+          const b = await bodyOf(req);
+          return automation("automations.arrange", { id, places: b.places });
+        }
+        case "POST /api/agent/automations/:id/duplicate": {
+          const b = await bodyOf(req);
+          return automation("automations.duplicate", { id, name: b.name });
+        }
+        case "DELETE /api/agent/automations/:id":
+          return automation("automations.delete", { id });
+        case "POST /api/agent/automations/:id/restore":
+          return automation("automations.restore", { id });
+        // «Probar» and «Probar paso» (AU-90, AU-91): the trigger, its fields and, for one step, that step.
+        case "POST /api/agent/automations/:id/test": {
+          const b = await bodyOf(req);
+          return automation("automations.test", {
+            id,
+            trigger: b.trigger,
+            fields: b.fields,
+            ...(b.step !== undefined ? { step: b.step } : {}),
+            // The answers of the test's panel to the test that waits (AU-203).
+            ...(b.answers !== undefined ? { answers: b.answers } : {}),
+          });
+        }
+        // The last test's rows, a page at a time (AU-71, AU-72), and the sample a step's expressions preview with
+        // (AU-20): reads of the automation, so automations.read, told which part.
+        case "GET /api/agent/automations/:id/test/rows": {
+          const q = url.searchParams;
+          const offset = Number(q.get("offset") ?? "0");
+          return automation("automations.read", {
+            id,
+            part: "rows",
+            step: q.get("step") ?? "",
+            side: q.get("side") ?? "",
+            name: q.get("name") ?? "",
+            offset: Number.isInteger(offset) ? offset : -1,
+          });
+        }
+        case "GET /api/agent/automations/:id/test/sample":
+          return automation("automations.read", {
+            id,
+            part: "sample",
+            step: url.searchParams.get("step") ?? "",
+          });
+        // The line under an expression (AU-23, AU-27): what it is worth with one row, worked out by the box with the
+        // text being typed (`expr`), asked when the owner stops typing. A read: it keeps nothing.
+        case "GET /api/agent/automations/:id/test/preview": {
+          const q = url.searchParams;
+          const row = Number(q.get("row") ?? "0");
+          const expr = q.get("expr");
+          return automation("automations.read", {
+            id,
+            part: "preview",
+            step: q.get("step") ?? "",
+            param: q.get("param") ?? "",
+            row: Number.isInteger(row) ? row : -1,
+            ...(expr !== null ? { expr } : {}),
+          });
+        }
+        // «Publicar» (AU-96), for the draft or, with ?version=, for «Volver a esta» (AU-98); and «Versiones».
+        case "GET /api/agent/automations/:id/publish": {
+          const version = url.searchParams.get("version");
+          return automation("automations.read", {
+            id,
+            part: "publish",
+            ...(version !== null ? { version } : {}),
+          });
+        }
+        case "GET /api/agent/automations/:id/versions":
+          return automation("automations.read", { id, part: "versions" });
+        case "GET /api/agent/automations/:id/versions/:n":
+          return automation("automations.read", { id, part: "version", version: params.n ?? "" });
+        // «Publicar» the draft the screen showed (rev) or, «Volver a esta», an old version again (version); and the
+        // switch «Encendida» (AU-194). Both from a personal device only (decision 13).
+        case "POST /api/agent/automations/:id/publish": {
+          const b = await bodyOf(req);
+          return automation("automations.publish", {
+            id,
+            ...(b.rev !== undefined ? { rev: b.rev } : {}),
+            ...(b.version !== undefined ? { version: b.version } : {}),
+          });
+        }
+        case "PUT /api/agent/automations/:id/enabled": {
+          const b = await bodyOf(req);
+          return automation("automations.enable", { id, enabled: b.enabled });
+        }
+        // «Ejecutar» (AU-97), «Reintentar» and «Deshacer y reintentar» (AU-18, AU-100), «Deshacer lo que hizo»
+        // (AU-18), «Fijar» (AU-93) and «Abrir en el editor con estos datos» (AU-100): from a personal device only
+        // (decision 13). A run answers at once with its summary and goes on in the server (runs.ts).
+        case "POST /api/agent/automations/:id/run": {
+          const b = await bodyOf(req);
+          return automation("automations.run", { id, trigger: b.trigger, fields: b.fields });
+        }
+        case "POST /api/agent/automations/:id/runs/:run/retry": {
+          const b = await bodyOf(req);
+          return automation("automations.run", {
+            id,
+            retry: params.run ?? "",
+            ...(b.undo !== undefined ? { undo: b.undo } : {}),
+          });
+        }
+        // «Quitar pausa» and «No» to a suggestion (AU-209, AU-210), «Aceptar» or «No» to «Revisar instrucciones»'s
+        // (AU-211): from a personal device only (decision 13).
+        case "POST /api/agent/automations/:id/learning": {
+          const b = await bodyOf(req);
+          return automation("automations.learn", {
+            id,
+            do: b.do,
+            step: b.step,
+            collection: b.collection,
+            action: b.action,
+            // «Aceptar» and «No» in «Ver el cambio» (AU-211).
+            suggestion: b.suggestion,
+          });
+        }
+        case "GET /api/agent/automations/:id/learning":
+          return automation("automations.read", { id, part: "learning" });
+        // A waiting run's question, answered from the run (AU-247): any device of the account unless its step asks
+        // for a personal one, a speaker never (decision 26; `answerRun` holds it). No `answer` puts it away.
+        case "POST /api/agent/automations/:id/runs/:run/answer": {
+          const b = await bodyOf(req);
+          return automation("automations.answer", {
+            id,
+            run: params.run ?? "",
+            step: b.step,
+            i: b.i,
+            ...(b.answer !== undefined && b.answer !== null ? { answer: b.answer } : {}),
+          });
+        }
+        case "POST /api/agent/automations/:id/runs/:run/undo":
+          return automation("automations.undo_run", { id, run: params.run ?? "" });
+        case "PUT /api/agent/automations/:id/pins/:step":
+          return automation("automations.pin", { id, step: params.step ?? "" });
+        case "DELETE /api/agent/automations/:id/pins/:step":
+          return automation("automations.pin", { id, step: params.step ?? "", off: true });
+        case "POST /api/agent/automations/:id/runs/:run/pin":
+          return automation("automations.pin", { id, run: params.run ?? "" });
+        // «Ejecuciones» (AU-99): the list, 50 at a time (?filter=all|failed|tests, ?before=<run id>), one run and a
+        // page of one of its steps' rows; reads of the automation, so automations.read, told which part.
+        case "GET /api/agent/automations/:id/runs": {
+          const q = url.searchParams;
+          return automation("automations.read", {
+            id,
+            part: "runs",
+            filter: q.get("filter") ?? "all",
+            ...(q.get("before") ? { before: q.get("before") } : {}),
+          });
+        }
+        case "GET /api/agent/automations/:id/runs/:run":
+          return automation("automations.read", { id, part: "run", run: params.run ?? "" });
+        case "GET /api/agent/automations/:id/runs/:run/rows": {
+          const q = url.searchParams;
+          const offset = Number(q.get("offset") ?? "0");
+          return automation("automations.read", {
+            id,
+            part: "runRows",
+            run: params.run ?? "",
+            step: q.get("step") ?? "",
+            side: q.get("side") ?? "",
+            name: q.get("name") ?? "",
+            offset: Number.isInteger(offset) ? offset : -1,
+          });
+        }
+        // «Ver todo» of what a run asked (AU-193): 50 at a time from ?offset.
+        case "GET /api/agent/automations/:id/runs/:run/asked": {
+          const offset = Number(url.searchParams.get("offset") ?? "0");
+          return automation("automations.read", {
+            id,
+            part: "asked",
+            run: params.run ?? "",
+            offset: Number.isInteger(offset) ? offset : -1,
+          });
+        }
+        default:
+          return send(res, 404, { error: "not-found" });
+      }
+    }
+    if (url.pathname.startsWith("/api/agent/")) {
+      if (
+        req.method !== "GET" &&
+        req.method !== "POST" &&
+        req.method !== "PUT" &&
+        // Only a conversation and a flow are deleted here (to the trash), and a flow's draft («Descartar»).
+        !(
+          req.method === "DELETE" &&
+          (route === "DELETE /api/agent/conversations/:id" ||
+            route === "DELETE /api/agent/flows/:id" ||
+            route === "DELETE /api/agent/flows/:id/draft")
+        )
+      )
+        return send(res, 404, { error: "not-found" });
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent) return send(res, 503, { error: "agent-off" });
+      return serveAgent(opts.agent, req, res, route, params, {
+        account: s.user.id,
+        device: s.device,
+        trust: s.trust,
+      });
+    }
+    if (route.endsWith(" /api/mcp")) {
+      // Boni's MCP (mcp.ts): the assistants' tools over the account's collections. JSON answers only (no
+      // stream to open), a personal device's session (`cli.ts token`).
+      if (req.method === "GET") return send(res, 405, { error: "no-stream" });
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      let body: unknown;
+      try {
+        body = await bodyOf(req);
+      } catch {
+        return send(res, 400, {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32700, message: "parse error" },
+        });
+      }
+      const out = await mcpAnswer(
+        opts.agent.store(s.user.id),
+        s.device,
+        body,
+        opts.now ?? Date.now,
+        s.scope,
+        opts.agent.mailAccountOf?.(s.user.id) ?? null,
+        (flow, inputs, said) =>
+          tryFlow(
+            opts.agent as AgentHost,
+            { account: s.user.id, device: s.device, trust: s.trust },
+            flow,
+            { inputs },
+            said,
+            false,
+          ),
+        () =>
+          inboxContext((opts.agent as AgentHost).store(s.user.id), {
+            external: (day) => opts.agent?.externalItems?.(s.user.id, [day]) ?? [],
+            now: (opts.now ?? Date.now)(),
+            tz: (opts.agent as AgentHost).tz,
+          }),
+        (opts.agent as AgentHost).tz,
+        opts.actions,
+      );
+      if (out === null) {
+        res.writeHead(202, { ...CORS, ...SAFE });
+        return void res.end();
+      }
+      return send(res, 200, out);
+    }
+    if (route.includes(" /api/data/")) {
+      // The user's collections as databases (data.ts): only from a personal device, reading too (the rows
+      // hold what the AI may not see and money).
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const store = opts.agent.store(s.user.id);
+      const now = opts.now ?? Date.now;
+      // Boni's own records as read-only collections (systemCollections.ts), made only when a route needs them, and
+      // «Mis datos» over them (myData.ts).
+      const sys = () =>
+        withMyData(
+          store,
+          withFlows(
+            store,
+            systemCollections(store, {
+              now: now(),
+              usdToEur: opts.agent?.models?.config(s.user.id).usdToEur ?? 0.9,
+              // The zone the blocks take «today» in (below), so a record and «this month» agree.
+              tz: opts.tz ?? "Europe/Madrid",
+            }),
+          ),
+          { now: now(), tz: opts.tz ?? "Europe/Madrid" },
+        );
+      // A flow turned on from «Flujos» passes the same checklist as in its editor.
+      const flowProblems = (f: { trigger: unknown; plan: unknown }) => {
+        const host = opts.agent;
+        // With no agent here its checklist cannot be made: a flow is not turned on blind.
+        if (!host) return [{ step: null, at: null, code: "no-agent" }];
+        return checkFlow(store, host.tools, f, {
+          modules: host.mailModulesOf?.(s.user.id) ?? ["tasks", "events"],
+          mailType: host.mailTypeOf?.(s.user.id) ?? null,
+        }).problems;
+      };
+      try {
+        if (route === "GET /api/data/today") {
+          // Inicio's «Hoy» on the phone (today.ts): the device's timezone says which day it is.
+          const tz = url.searchParams.get("tz") ?? "UTC";
+          try {
+            new Intl.DateTimeFormat("en", { timeZone: tz });
+          } catch {
+            return send(res, 400, { error: "tz" });
+          }
+          const calendar = calendarOf(s.user);
+          return send(
+            res,
+            200,
+            calendar
+              ? await todayOf(store, calendar, { tz, now: now(), device: s.device })
+              : { day: null, items: [] },
+          );
+        }
+        // Who reads and writes each collection (F6): the flows that name it, and who did in the last 30 days.
+        if (route === "GET /api/data/usage")
+          return send(res, 200, usageOf(store, { now: now(), tz: opts.tz ?? "Europe/Madrid" }));
+        if (route === "GET /api/data/tree") {
+          const type = url.searchParams.get("type");
+          return send(res, 200, type ? { notes: treeNotes(store, type) } : treeOf(store));
+        }
+        if (route === "POST /api/data/types")
+          return send(res, 200, createCollection(store, await bodyOf(req), s.device));
+        if (route === "DELETE /api/data/types/:type") {
+          deleteCollection(store, params.type ?? "", s.device);
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/parent") {
+          moveCollection(store, params.type ?? "", await bodyOf(req), s.device);
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/name") {
+          renameCollection(store, params.type ?? "", await bodyOf(req), s.device);
+          return send(res, 200, {});
+        }
+        // A collection's columns, as Notion's properties (task 40).
+        if (route === "POST /api/data/types/:type/fields")
+          return send(res, 200, addColumn(store, params.type ?? "", await bodyOf(req), s.device));
+        if (route === "PUT /api/data/types/:type/fields/:field") {
+          changeColumn(store, params.type ?? "", params.field ?? "", await bodyOf(req), s.device);
+          return send(res, 200, {});
+        }
+        if (route === "DELETE /api/data/types/:type/fields/:field") {
+          removeColumn(store, params.type ?? "", params.field ?? "", s.device);
+          return send(res, 200, {});
+        }
+        if (route === "POST /api/data/types/:type/fields/:field/restore") {
+          restoreColumn(store, params.type ?? "", params.field ?? "", s.device);
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/rows/:id/type") {
+          moveRow(store, params.id ?? "", await bodyOf(req), s.device);
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/tree") {
+          const b = await bodyOf(req);
+          if (typeof b.notes !== "boolean") return send(res, 400, { error: "bad-request" });
+          const r = await runAction(
+            "schema.set_tree",
+            { type: argNames(store).type(params.type ?? ""), on: b.notes },
+            {
+              store,
+              trust: s.trust,
+              device: s.device,
+              ...(opts.actions ? { registry: opts.actions } : {}),
+            },
+          );
+          if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
+          if ("error" in r)
+            return send(res, r.error === "unknown-type" || r.error === "not-found" ? 404 : 400, {
+              error: r.error === "unknown-type" ? "not-found" : r.error,
+            });
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/roles") {
+          // {roles: {role: field id | null}}: the page's controls name fields by id, the action by name.
+          const b = await bodyOf(req);
+          const raw = b.roles;
+          if (!raw || typeof raw !== "object" || Array.isArray(raw))
+            return send(res, 400, { error: "bad-request" });
+          const names = argNames(store);
+          const roles: Record<string, string | null> = {};
+          for (const [r, f] of Object.entries(raw as Record<string, unknown>)) {
+            if (f !== null && typeof f !== "string")
+              return send(res, 400, { error: "bad-request" });
+            roles[r] = f === null ? null : names.field(params.type, f);
+          }
+          const r = await runAction(
+            "schema.set_roles",
+            { type: names.type(params.type ?? ""), roles },
+            {
+              store,
+              trust: s.trust,
+              device: s.device,
+              ...(opts.actions ? { registry: opts.actions } : {}),
+            },
+          );
+          if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
+          if ("error" in r)
+            return send(res, r.error === "unknown-type" || r.error === "not-found" ? 404 : 400, {
+              error: r.error === "unknown-type" ? "not-found" : r.error,
+            });
+          return send(res, 200, { roles: rolesOf(store.schema(), params.type ?? "") });
+        }
+        if (route === "GET /api/data/types") {
+          // The collections Boni Calendar shows (its definitions are read once and kept: calendarDefs).
+          const shown = new Set(calendarDefs(store).map((p) => p.type));
+          return send(res, 200, {
+            // What each collection can do (its roles, its mother's too: docs/clases.md §6), and which box marks one
+            // of its records done: the phone ticks it.
+            types: listTypes(store, sys()).map((t) => {
+              if (t.system) return t;
+              const done = taskDoneField(store, t.id);
+              const roles = rolesOf(store.schema(), t.id);
+              // The roles its mother gives (changed at hers): the page shows them, never changes them here.
+              const own = store.schema().types[t.id]?.roles ?? {};
+              const given = (Object.keys(roles) as (keyof typeof roles)[]).filter(
+                (r) => own[r] !== roles[r],
+              );
+              return {
+                ...t,
+                roles,
+                ...(given.length ? { givenRoles: given } : {}),
+                ...(done ? { done: done.id } : {}),
+                ...(shown.has(t.id) ? { calendar: true } : {}),
+                // The mail's collection: what arrived, read only, opened as a mail (decided 2026-11-02; D-22).
+                ...(t.id === opts.agent?.mailTypeOf?.(s.user.id)
+                  ? { readOnly: true, view: "mail" }
+                  : {}),
+              };
+            }),
+          });
+        }
+        if (route === "GET /api/data/types/:type/rows") {
+          const type = params.type ?? "";
+          // «Eliminadas» of «Automatizaciones» (AU-191): its deleted automations, as rows of the same collection.
+          if (type === SYS_FLOWS && url.searchParams.get("deleted") === "1")
+            return send(res, 200, { rows: deletedAutomationRows(store), columns: {} });
+          if (isSystemCollection(type))
+            return send(res, 200, { ...listRows(store, type, sys()), columns: {} });
+          const out = listRows(store, type);
+          const ids = out.rows.map((r) => r.id);
+          recordUserRead(store, s.device, "data.rows", type, ids, false, now());
+          return send(res, 200, { ...out, columns: systemColumns(store, ids) });
+        }
+        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
+          // «Nuevo» in «Flujos»: a flow by hand, off; its row back.
+          const b = (await bodyOf(req)) as { values?: unknown };
+          const id = createFlowRow(store, b.values ?? {}, now());
+          return send(res, 200, { row: flowRowOf(sys(), id) });
+        }
+        if (route === "POST /api/data/types/:type/rows" && params.type === SYS_DATA) {
+          // «Nuevo» in «Mis datos»: a collection (or a page), its row back.
+          const b = (await bodyOf(req)) as { values?: unknown };
+          const id = createMyData(store, b.values ?? {}, s.device);
+          return send(res, 200, {
+            row: myDataRowOf(sys(), id),
+          });
+        }
+        if (route === "POST /api/data/types/:type/rows") {
+          const b = (await bodyOf(req)) as { values?: unknown };
+          return send(res, 200, {
+            row: createRow(store, params.type ?? "", b.values ?? {}, s.device),
+          });
+        }
+        if (route === "POST /api/data/blocks" || route === "POST /api/data/blocks/rows") {
+          // A page's numbers and charts (blocks.ts), or the rows one of them counts; "today" in the server's
+          // zone like the API v1.
+          const day = toLocal(now(), opts.tz ?? "Europe/Madrid").day;
+          const today = new Date(day * 86_400_000).toISOString().slice(0, 10);
+          const o = { today, device: s.device, now: now(), sys };
+          const body = await bodyOf(req);
+          return send(
+            res,
+            200,
+            route.endsWith("/rows") ? blockRowsOf(store, body, o) : computeBlocks(store, body, o),
+          );
+        }
+        // The records a mention `[[Título]]` of a note names (task 110).
+        if (route === "GET /api/data/titled")
+          return send(res, 200, titledRows(store, url.searchParams.get("title") ?? ""));
+        // What «Buscar» (Ctrl+K) finds among the records and pages (task 169).
+        if (route === "GET /api/data/search")
+          return send(res, 200, foundRows(store, url.searchParams.get("q") ?? ""));
+        if (route === "GET /api/data/rows/:id/related")
+          return send(res, 200, relatedTo(store, params.id ?? ""));
+        if (route === "GET /api/data/rows/:id") {
+          const row = getRow(store, params.id ?? "");
+          recordUserRead(store, s.device, "data.row", row.type, [row.id], true, now());
+          return send(res, 200, { row, columns: systemColumns(store, [row.id])[row.id] });
+        }
+        // The audit (audit.ts): who did and saw what, a row's history, storage, and which reads are kept.
+        if (route === "GET /api/data/audit/summary")
+          return send(res, 200, auditSummary(store, url, now()));
+        if (route === "GET /api/data/audit/actions")
+          return send(res, 200, auditActions(store, url));
+        if (route === "GET /api/data/audit/actions/:seq") {
+          const a = auditAction(store, Number(params.seq));
+          return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });
+        }
+        if (route === "GET /api/data/audit/rows/:id") {
+          const a = auditRow(store, params.id ?? "");
+          return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });
+        }
+        if (route === "GET /api/data/audit/verify") return send(res, 200, store.audit.verify());
+        if (route === "GET /api/data/audit/storage")
+          return send(res, 200, await auditStorage(store));
+        if (route === "GET /api/data/audit/settings") return send(res, 200, auditSettings(store));
+        if (route === "PUT /api/data/audit/settings") {
+          const r = setAuditSettings(store, await bodyOf(req));
+          return r ? send(res, 200, r) : send(res, 400, { error: "bad-request" });
+        }
+        // A row of «Flujos» is a flow: what changes in it is done to the flow (flowsCollection.ts).
+        if (flowRowTarget(params.id ?? "") !== null) {
+          const id = params.id ?? "";
+          if (route === "PUT /api/data/rows/:id") {
+            const b = (await bodyOf(req)) as { values?: unknown };
+            updateFlowRow(store, id, b.values, flowProblems, now());
+            return send(res, 200, { row: flowRowOf(sys(), id) });
+          }
+          if (route === "DELETE /api/data/rows/:id") {
+            deleteFlowRow(store, id);
+            return send(res, 200, {});
+          }
+          if (route === "POST /api/data/rows/:id/restore") {
+            restoreFlowRow(store, id);
+            return send(res, 200, {});
+          }
+        }
+        // A row of an automation of the new format (AU-62): «Eliminar» and its Undo; it changes in its editor.
+        if (automationRowTarget(params.id ?? "") !== null) {
+          const id = params.id ?? "";
+          if (route === "PUT /api/data/rows/:id") throw new DataError("read-only");
+          if (
+            route === "DELETE /api/data/rows/:id" ||
+            route === "POST /api/data/rows/:id/restore"
+          ) {
+            deleteAutomationRow(store, id, route === "DELETE /api/data/rows/:id");
+            return send(res, 200, {});
+          }
+        }
+        // A row of «Mis datos» is a collection or a page: what changes in it is done to that (myData.ts).
+        if (dataRowTarget(params.id ?? "") !== null) {
+          const id = params.id ?? "";
+          if (route === "PUT /api/data/rows/:id") {
+            const b = (await bodyOf(req)) as { values?: unknown };
+            updateMyData(store, id, b.values, s.device);
+            return send(res, 200, {
+              row: myDataRowOf(sys(), id),
+            });
+          }
+          if (route === "DELETE /api/data/rows/:id") {
+            deleteMyData(store, id, s.device);
+            return send(res, 200, {});
+          }
+          if (route === "POST /api/data/rows/:id/restore") {
+            restoreMyData(store, id, s.device);
+            return send(res, 200, {});
+          }
+        }
+        if (route === "PUT /api/data/rows/:id") {
+          const b = (await bodyOf(req)) as { values?: unknown; body?: unknown };
+          return send(res, 200, {
+            row: updateRow(store, params.id ?? "", b.values, s.device, b.body),
+          });
+        }
+        if (route === "DELETE /api/data/rows/:id") {
+          removeRow(store, params.id ?? "", s.device);
+          return send(res, 200, {});
+        }
+        if (route === "POST /api/data/rows/:id/restore") {
+          restoreRow(store, params.id ?? "", s.device);
+          return send(res, 200, {});
+        }
+        if (route === "PUT /api/data/types/:type/row-ui") {
+          const r = setRowUi(store, params.type ?? "", await bodyOf(req));
+          return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+        }
+        if (route === "PUT /api/data/types/:type/protection") {
+          const r = setProtection(store, params.type ?? "", await bodyOf(req), s.device);
+          return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+        }
+        if (
+          route === "POST /api/data/types/:type/rules" ||
+          route === "PUT /api/data/rules/:id" ||
+          route === "DELETE /api/data/rules/:id"
+        ) {
+          const r = setRule(
+            store,
+            route.startsWith("POST") ? { type: params.type } : { ruleId: params.id },
+            await bodyOf(req),
+            s.device,
+            route.startsWith("DELETE"),
+          );
+          return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+        }
+        // A file dropped on Boni's window, streamed as it arrives (drops.ts, A-24); its name in the query.
+        if (route === "POST /api/data/files/upload") {
+          const r = await receiveDrop(store, req, url.searchParams.get("name"), s.device, now());
+          // What was not read of a refused file is not waited for: the connection closes with the answer.
+          if ("error" in r && !req.complete) res.setHeader("connection", "close");
+          return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
+        }
+        // A file pasted or dropped into a page: kept as a row of a collection that holds files.
+        if (route === "POST /api/data/files") {
+          const r = addFile(store, await bodyOf(req), s.device);
+          return "error" in r
+            ? send(res, r.status, { error: r.error, options: r.options })
+            : send(res, 200, r);
+        }
+        // An image a note shows in its text, as data any host's transport carries (text).
+        if (route === "GET /api/data/files/:sha/inline") {
+          const f = fileInline(store, params.sha ?? "");
+          if (f) recordFileRead(store, s.device, params.sha ?? "", now());
+          return f ? send(res, 200, f) : send(res, 404, { error: "not-found" });
+        }
+        // Sent a part at a time: a dropped file may be 1 GB (A-24).
+        if (route === "GET /api/data/files/:sha") {
+          const sha = params.sha ?? "";
+          const f = store.fileInfo(sha);
+          if (!f) return send(res, 404, { error: "not-found" });
+          recordFileRead(store, s.device, sha, now());
+          return sendFileChunks(res, f.mime, f.size, store.fileChunks(sha));
+        }
+      } catch (e) {
+        if (e instanceof DataError)
+          return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
+            error: e.code,
+          });
+        if (e instanceof BlocksError) return send(res, 400, { error: e.code });
+        throw e;
+      }
+    }
+    if (
+      route.startsWith("GET /api/pages") ||
+      route.startsWith("POST /api/pages") ||
+      route.startsWith("PUT /api/pages") ||
+      route.startsWith("DELETE /api/pages")
+    ) {
+      // The user's pages (pages.ts, docs/extensiones.md 6): any device of the account reads them; only a
+      // personal one changes them.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      const store = opts.agent.store(s.user.id);
+      const id = params.id ?? "";
+      if (route === "GET /api/pages") {
+        seedFromV1(store, v1store, s.user.id);
+        seedTemplates(store);
+        return send(res, 200, { pages: listPages(store) });
+      }
+      if (route === "GET /api/pages-trash") return send(res, 200, { pages: listTrash(store) });
+      if (route === "GET /api/pages/:id") {
+        const p = getPage(store, id);
+        return p ? send(res, 200, { page: p }) : send(res, 404, { error: "not-found" });
+      }
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      try {
+        if (route === "POST /api/pages") {
+          const b = await bodyOf(req);
+          return send(res, 200, { page: createPage(store, b, s.device, b.id) });
+        }
+        if (route === "PUT /api/pages/:id")
+          return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
+        if (route === "POST /api/pages/:id/restore")
+          return send(res, 200, { page: restorePage(store, id, s.device) });
+        if (route === "DELETE /api/pages/:id") {
+          removePage(store, id, s.device);
+          return send(res, 200, {});
+        }
+      } catch (e) {
+        if (e instanceof PageError)
+          return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
+            error: e.code,
+          });
+        throw e;
+      }
+    }
+    if (
+      route === "GET /api/mail" ||
+      route === "PUT /api/mail" ||
+      route === "POST /api/mail/check" ||
+      route === "POST /api/mail/reread" ||
+      route === "GET /api/mail/guide" ||
+      route === "PUT /api/mail/guide" ||
+      route === "GET /api/mail/authserv" ||
+      route === "PUT /api/mail/authserv" ||
+      route === "POST /api/mail/review" ||
+      route === "POST /api/mail/suggestion" ||
+      route === "POST /api/mail/propose" ||
+      route === "POST /api/mail/forget" ||
+      route === "GET /api/mail/webmail/:id"
+    ) {
+      // The account's mailbox (mail.ts), from a personal device only; the password never comes back.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const mails = opts.mails;
+      if (!mails || !opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      const id = s.user.id;
+      if (route === "GET /api/mail") return send(res, 200, { mail: mails.view(id) });
+      // Where a mail opens in its webmail (task 68): Gmail's own address of it, in its account.
+      if (route === "GET /api/mail/webmail/:id") {
+        try {
+          return send(res, 200, { url: await mails.webmail(id, params.id ?? "") });
+        } catch (e) {
+          if (e instanceof MailError)
+            return send(res, e.code === "not-found" ? 404 : 409, { error: e.code });
+          throw e;
+        }
+      }
+      if (route === "POST /api/mail/forget") {
+        mails.forget(id);
+        return send(res, 200, { mail: null });
+      }
+      if (route === "POST /api/mail/check") {
+        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
+        await mails.check(id);
+        return send(res, 200, { mail: mails.view(id) });
+      }
+      if (route === "GET /api/mail/guide") return send(res, 200, { guide: mails.guide(id) });
+      // «Autenticación» (AU-250): the servers his mail shows, and the one he trusts; only his hand sets it.
+      if (route === "GET /api/mail/authserv") {
+        const a = mails.authserv(id);
+        return a ? send(res, 200, a) : send(res, 404, { error: "not-configured" });
+      }
+      if (route === "PUT /api/mail/authserv") {
+        try {
+          const b = (await bodyOf(req)) as { id?: unknown } | null;
+          return send(res, 200, mails.setAuthserv(id, b?.id ?? null));
+        } catch (e) {
+          if (e instanceof MailError)
+            return send(res, e.code === "not-configured" ? 404 : 400, { error: e.code });
+          throw e;
+        }
+      }
+      if (route === "PUT /api/mail/guide") {
+        try {
+          const b = await bodyOf(req);
+          return send(res, 200, { guide: mails.saveGuide(id, b) });
+        } catch (e) {
+          if (e instanceof MailError) return send(res, 400, { error: e.code });
+          throw e;
+        }
+      }
+      if (route === "POST /api/mail/review") {
+        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
+        // «Revisar la guía» off, or no models: Ajustes says so (D-51).
+        if (mails.reviewOff(id)) return send(res, 409, { error: "review-off" });
+        await mails.reviewNow(id);
+        return send(res, 200, { mail: mails.view(id) });
+      }
+      if (route === "POST /api/mail/suggestion") {
+        const b = await bodyOf(req);
+        try {
+          const guide = mails.answerSuggestion(
+            id,
+            String(b.id ?? ""),
+            b.accept === true,
+            b.changed === true,
+          );
+          return send(res, 200, { guide, mail: mails.view(id) });
+        } catch (e) {
+          if (e instanceof MailError) return send(res, 409, { error: e.code });
+          throw e;
+        }
+      }
+      if (route === "POST /api/mail/propose") {
+        const b = await bodyOf(req);
+        try {
+          // Task 54: what happened («proposals» made; «already» waiting; «decided» taken), and again on demand.
+          const r = await mails.proposeFor(id, String(b.id ?? ""), b.again === true);
+          return send(res, 200, { proposals: r.n, already: r.already, decided: r.decided });
+        } catch (e) {
+          if (!(e instanceof MailError)) throw e;
+          const status = e.code === "not-found" ? 404 : e.code === "agent-off" ? 503 : 409;
+          return send(res, status, { error: e.code });
+        }
+      }
+      if (route === "POST /api/mail/reread") {
+        if (!mails.view(id)) return send(res, 404, { error: "not-configured" });
+        const b = await bodyOf(req);
+        const days = typeof b.days === "number" && Number.isFinite(b.days) ? b.days : 7;
+        return send(res, 200, await mails.reread(id, days));
+      }
+      try {
+        const b = await bodyOf(req);
+        const mail = await mails.save(id, {
+          ...(typeof b.host === "string" ? { host: b.host } : {}),
+          ...(typeof b.port === "number" ? { port: b.port } : {}),
+          ...(typeof b.user === "string" ? { user: b.user } : {}),
+          ...(typeof b.password === "string" && b.password ? { password: b.password } : {}),
+          ...(typeof b.folder === "string" ? { folder: b.folder } : {}),
+          ...(Array.isArray(b.collections) ? { collections: b.collections as string[] } : {}),
+          ...(typeof b.on === "boolean" ? { on: b.on } : {}),
+        });
+        if (mail.on) void mails.check(id);
+        return send(res, 200, { mail });
+      } catch (e) {
+        if (e instanceof MailError) return send(res, 400, { error: e.code });
+        throw e;
+      }
+    }
+    if (route === "GET /api/export") {
+      // Everything of the account in one zip (docs/nucleo.md 9.3), from a personal device only.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (!opts.agent?.hasData) return send(res, 503, { error: "no-store" });
+      // Sent as it is made, an entry at a time and at the client's pace (the attachments alone are more than
+      // the container's memory: never the whole zip at once).
+      const chunks = exportChunks(opts.agent.store(s.user.id), {
+        views: { charts: v1store.charts(s.user.id), shortcuts: v1store.shortcuts(s.user.id) },
+        log: url.searchParams.get("log") === "1",
+      });
+      res.writeHead(200, {
+        ...CORS,
+        ...SAFE,
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="boni-${new Date().toISOString().slice(0, 10)}.zip"`,
+        "cache-control": "no-store",
+      });
+      const release = releaseSent();
+      for (const c of chunks) {
+        if (res.destroyed) return;
+        release(c.length);
+        if (!res.write(c))
+          await new Promise<void>((ok) => {
+            const done = () => {
+              res.off("drain", done);
+              res.off("close", done);
+              ok();
+            };
+            res.on("drain", done);
+            res.on("close", done);
+          });
+      }
+      return void res.end();
+    }
+    if (route === "POST /api/login") {
+      const b = await bodyOf(req);
+      const name = String(b.user ?? "").slice(0, 64);
+      const from = clientAddress(
+        req.socket.remoteAddress,
+        header(req, "x-forwarded-for"),
+        opts.trustedProxies,
+      );
+      if (!guard.allow(name, from)) {
+        console.warn(`login refused (too many attempts): ${JSON.stringify(name)} from ${from}`);
+        res.setHeader("retry-after", "900");
+        return send(res, 429, { error: "too-many" });
+      }
+      const r = login(db, name, String(b.password ?? ""), String(b.device ?? ""), listener);
+      if (!r) {
+        console.warn(`login failed: ${JSON.stringify(name)} from ${from}`);
+        guard.failed(name, from);
+        return send(res, 401, { error: "bad-login" });
+      }
+      guard.succeeded(name);
+      return send(res, 200, { token: r.token, user: { name: r.user.name } });
+    }
+    const user = authed(req, res);
+    if (!user) return;
+    // An account that keeps no calendar has none here.
+    const calendar = calendarOf(user);
+    if (!calendar) return send(res, 403, { error: "no-calendar" });
+    // Boni Calendar's own routes that run their action itself (`ROUTE_RUNS`): what it answers, or the answer each
+    // refusal always had here (the calendar's codes, never the action's words).
+    const calendarAction = async (
+      who: { id: number },
+      name: string,
+      args: (n: ReturnType<typeof argNames>) => Record<string, unknown>,
+    ): Promise<{ out: unknown } | { status: void }> => {
+      const s = sessionUser(db, tokenOf(req));
+      const store = (opts.agent as NonNullable<typeof opts.agent>).store(who.id);
+      if (!s) return { status: send(res, 401, { error: "unauthorized" }) };
+      const r = await runAction(name, args(argNames(store)), {
+        store,
+        trust: s.trust,
+        device: s.device,
+        ...(opts.actions ? { registry: opts.actions } : {}),
+      });
+      if ("refused" in r) return { status: send(res, 403, { error: "policy", rule: r.refused }) };
+      if ("error" in r) {
+        // As before: a collection that is no calendar's, a field it cannot be split by, a colour that is none.
+        const [status, error] =
+          r.error === "not-a-candidate" || r.error === "unknown-type"
+            ? [409, "not-a-candidate"]
+            : r.error === "bad-field" || r.error === "unknown-field"
+              ? [400, "bad-field"]
+              : r.error === "bad-color" || r.error === "no-such-calendar"
+                ? [404, "no-such-calendar"]
+                : [400, r.error];
+        return { status: send(res, status, { error }) };
+      }
+      calendar.changed();
+      return r;
+    };
+    switch (route) {
+      case "POST /api/logout":
+        logout(db, tokenOf(req) ?? "");
+        return send(res, 200, {});
+      case "GET /api/me":
+        return send(res, 200, { user: { name: user.name }, write: calendar.writable });
+      case "POST /api/apply": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        const base = Number(b.base);
+        if (!Number.isInteger(base) || !Array.isArray(b.changes))
+          return send(res, 400, { error: "bad-request" });
+        const r = await calendar.apply(
+          base,
+          b.changes as RowChange[],
+          tokenOf(req) ?? "",
+          sessionUser(db, tokenOf(req))?.device,
+        );
+        return r.ok
+          ? send(res, 200, r)
+          : send(res, 409, { error: "conflict", conflict: r.conflict });
+      }
+      case "GET /api/account":
+        return send(res, 200, readAccount(db, key, user.id));
+      case "PUT /api/account/prefs": {
+        const prefs = validPrefs((await bodyOf(req)).prefs);
+        if (!prefs) return send(res, 400, { error: "bad-request" });
+        const updated = savePrefs(db, user.id, prefs);
+        accountChanged(user.id, updated);
+        return send(res, 200, { updated });
+      }
+      case "PUT /api/account/externals": {
+        const list = validExternals((await bodyOf(req)).externals);
+        if (!list) return send(res, 400, { error: "bad-request" });
+        const updated = saveExternals(db, key, user.id, list);
+        feeds.keepOnly(
+          user.id,
+          list.map((c) => c.id),
+        );
+        accountChanged(user.id, updated);
+        return send(res, 200, { updated });
+      }
+      case "GET /api/external": {
+        const id = url.searchParams.get("id");
+        const cal = readAccount(db, key, user.id).externals.find((c) => c.id === id);
+        if (!cal) return send(res, 404, { error: "not-found" });
+        try {
+          const t0 = Date.now();
+          const copy = await feeds.get(user.id, cal.id, cal.url, url.searchParams.has("fresh"));
+          // Downloaded now (not the copy of a few minutes ago): said, so the log answers when a change took long.
+          if (copy.at >= t0)
+            console.log(
+              `external ${cal.id}: ${Math.round(copy.text.length / 1024)} KB in ${Date.now() - t0} ms`,
+            );
+          return send(res, 200, copy);
+        } catch (e) {
+          return send(res, 502, {
+            error: "feed",
+            message: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
+      case "PUT /api/collections/reminders": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        // Only what parses as reminders is written (never free text into a definition).
+        const reminders =
+          b.reminders === null
+            ? null
+            : b.reminders === undefined
+              ? undefined
+              : formatReminderDefaults(parseReminderDefaults(b.reminders));
+        const r = await calendar.setReminders(b.collectionId, {
+          ...(reminders !== undefined ? { reminders } : {}),
+          ...(b.eventColumn === true ? { eventColumn: true } : {}),
+        });
+        return r === "ok" ? send(res, 200, {}) : send(res, 409, { error: "conflict" });
+      }
+      case "GET /api/collections/candidates":
+        return send(res, 200, { candidates: await calendar.candidates() });
+      case "POST /api/collections/add": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.type !== "string") return send(res, 400, { error: "bad-request" });
+        const r = await calendarAction(user, "calendars.add", (n) => ({
+          type: n.type(b.type as string),
+        }));
+        if (!("out" in r)) return r.status;
+        return send(res, 200, { id: (r.out as { id: string }).id });
+      }
+      case "POST /api/collections/remove": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.id !== "string") return send(res, 400, { error: "bad-request" });
+        const r = await calendarAction(user, "calendars.remove", () => ({ calendar: b.id }));
+        return "out" in r ? send(res, 200, {}) : r.status;
+      }
+      case "POST /api/collections/split": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.id !== "string" || (b.field !== null && typeof b.field !== "string"))
+          return send(res, 400, { error: "bad-request" });
+        const field = b.field;
+        const r = await calendarAction(user, "calendars.split", (n) => ({
+          calendar: b.id,
+          ...(typeof field === "string"
+            ? {
+                field: n.field(n.calendarType(b.id as string), field),
+              }
+            : {}),
+        }));
+        return "out" in r ? send(res, 200, {}) : r.status;
+      }
+      case "POST /api/collections/link-column": {
+        // Task 50: the column a record keeps its link to an external calendar's event in, made and mapped if missing.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.collectionId !== "string") return send(res, 400, { error: "bad-request" });
+        const column = await calendar.ensureLinkColumn(b.collectionId);
+        return column ? send(res, 200, { column }) : send(res, 404, { error: "no-such-calendar" });
+      }
+      case "POST /api/collections/color": {
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const b = await bodyOf(req);
+        if (typeof b.id !== "string" || typeof b.color !== "string")
+          return send(res, 400, { error: "bad-request" });
+        const r = await calendarAction(user, "calendars.color", () => ({
+          calendar: b.id,
+          color: b.color,
+        }));
+        return "out" in r ? send(res, 200, {}) : r.status;
+      }
+      case "GET /api/reminders": {
+        const q = url.searchParams;
+        const tz = q.get("tz") ?? "UTC";
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: tz });
+        } catch {
+          return send(res, 400, { error: "tz" });
+        }
+        const hours = Math.min(14 * 24, Math.max(1, Number(q.get("hours")) || 7 * 24));
+        const notices = await noticesOfAccount(
+          calendar,
+          readAccount(db, key, user.id),
+          feeds,
+          user.id,
+          {
+            tz,
+            hours,
+            locale: q.get("locale") === "en" ? "en" : "es",
+            h24: q.get("h24") !== "0",
+          },
+        );
+        return send(res, 200, { notices });
+      }
+      case "PUT /api/push": {
+        const b = await bodyOf(req);
+        const endpoint = String(b.endpoint ?? "");
+        if (!push) return send(res, 404, { error: "no-push" });
+        if (!push.allowed(endpoint)) return send(res, 400, { error: "push-host" });
+        // Boni's app, for notices: only with the keys its device made, so a notice never travels in the clear.
+        if (b.for === "notices" && !validKeys(b.keys))
+          return send(res, 400, { error: "push-keys" });
+        push.register(
+          tokenHash(tokenOf(req) ?? ""),
+          user.id,
+          endpoint,
+          b.for === "notices" ? (b.keys as PushKeys) : undefined,
+        );
+        return send(res, 200, {});
+      }
+      case "DELETE /api/push":
+        push?.unregister(tokenHash(tokenOf(req) ?? ""));
+        return send(res, 200, {});
+      case "GET /api/snapshot":
+        return send(res, 200, await calendar.snapshot());
+      case "GET /api/changes": {
+        await calendar.snapshot();
+        const since = Number(url.searchParams.get("since"));
+        if (!Number.isInteger(since)) return send(res, 400, { error: "since" });
+        return send(res, 200, calendar.changes(since));
+      }
+      case "GET /api/stream": {
+        await calendar.snapshot();
+        res.writeHead(200, {
+          ...CORS,
+          ...SAFE,
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store",
+          connection: "keep-alive",
+        });
+        res.write(": connected\n\n");
+        const off = calendar.subscribe((c) =>
+          res.write(`event: changes\ndata: ${JSON.stringify(c)}\n\n`),
+        );
+        const onAccount = (updated: number) =>
+          res.write(`event: account\ndata: ${JSON.stringify({ updated })}\n\n`);
+        const mine = accountListeners.get(user.id) ?? new Set();
+        accountListeners.set(user.id, mine);
+        mine.add(onAccount);
+        // A comment now and then keeps proxies and phones from dropping a quiet connection.
+        const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+        req.on("close", () => {
+          off();
+          mine.delete(onAccount);
+          clearInterval(ping);
+        });
+        return;
+      }
+      default:
+        return send(res, 404, { error: "not-found" });
+    }
+  };
+
+  const staticFile = async (
+    res: ServerResponse,
+    pathname: string,
+    listener: Listener,
+  ): Promise<void> => {
+    // /boni/... is Boni's web app (tailnet only); everything else is the calendar's.
+    const boni = pathname === "/boni" || pathname.startsWith("/boni/");
+    // The tailnet's address is Boni's (`boni.`, decided 2026-10-23): its root opens Boni, not the calendar's page
+    // (which, logged out, shows invented data). The public entry (`calendar.`) keeps the calendar there.
+    const home = pathname === "/" || pathname === "/index.html";
+    if (home && listener === "tailnet" && boniRoot) {
+      res.writeHead(302, { ...SAFE, location: "/boni/" });
+      return void res.end();
+    }
+    if (boni && pathname === "/boni") {
+      res.writeHead(301, { ...SAFE, location: "/boni/" });
+      return void res.end();
+    }
+    const root = boni ? (listener === "tailnet" ? boniRoot : null) : webRoot;
+    if (!root) return send(res, 404, { error: "not-found" });
+    let rel: string;
+    try {
+      rel = normalize(decodeURIComponent(boni ? pathname.slice("/boni".length) : pathname)).replace(
+        /^([/\\])+/,
+        "",
+      );
+    } catch {
+      return send(res, 404, { error: "not-found" });
+    }
+    let file = join(root, rel || "index.html");
+    // Inside the web app's folder only (not a sibling that merely starts with the same name).
+    if (file !== root && !file.startsWith(root + sep))
+      return send(res, 404, { error: "not-found" });
+    try {
+      if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+      const data = await readFile(file);
+      res.writeHead(200, {
+        ...PAGE,
+        "content-type": MIME[extname(file)] ?? "application/octet-stream",
+        "cache-control": rel.startsWith("assets/")
+          ? "public, max-age=31536000, immutable"
+          : "no-cache",
+      });
+      res.end(data);
+    } catch {
+      send(res, 404, { error: "not-found" });
+    }
+  };
+
+  return {
+    close: () => {
+      for (const t of timers) clearInterval(t);
+      for (const c of storeCalendars.values()) c.close();
+      storeCalendars.clear();
+    },
+    handler: (listener) => (req, res) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      // How long each API request took, counted by its route when slow (perf.ts: the minute's line in the log).
+      if (url.pathname.startsWith("/api/")) {
+        const t0 = performance.now();
+        res.on("finish", () =>
+          noteRequest(routeOf(req.method, url.pathname, routes).route, performance.now() - t0),
+        );
+      }
+      const handle =
+        url.pathname.startsWith("/api/") || url.pathname === "/healthz"
+          ? api(req, res, url, listener)
+          : staticFile(res, url.pathname, listener);
+      handle.catch((e) => {
+        console.error(e);
+        if (!res.headersSent) send(res, 500, { error: "server" });
+        else res.end();
+      });
+    },
+  };
+}

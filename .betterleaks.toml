@@ -1,0 +1,24 @@
+# The secret scanner's rules for this repository (docs/principios.md, T-22; task 190): betterleaks' own default rules
+# (the gitleaks format, which betterleaks v1 reads), less the values that are not secrets here, each with why.
+# `scripts/clean-repo.mjs` runs betterleaks over the public repository's single commit and its tracked files and
+# passes this file with `-c`; the findings left that are known not to be secrets, by rule and file, are in
+# `scripts/secrets-known.txt`.
+title = "Boni"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ids and invented values of the tests and examples, never a secret"
+regexes = [
+  # A request's or a record's id, a UUID: `client_id` in the API's examples and tests.
+  '''\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b''',
+  # A collection's generated key (`c_` and a ULID), as tests shape the owner's data.
+  '''\bc_[0-9a-z]{20,26}\b''',
+  # A value that says it is invented («clave-…», and the words scripts/counts.mjs takes as invented).
+  '''(?i)\bclave-|example|ejemplo|fake|dummy|redacted|placeholder''',
+]
+paths = [
+  # RFC 8291 Appendix A's published example keys, the test vectors of Web Push's encryption.
+  '''(^|/)apps/server/src/webpush\.test\.ts$''',
+]

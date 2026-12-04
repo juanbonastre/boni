@@ -1,0 +1,529 @@
+# Datos: cómo guarda Boni lo que sabe
+
+**Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Nada construido: las fases D1 a D7
+están todas pendientes**, y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
+guardar las observaciones»).
+
+Extiende `docs/nucleo.md` §5 («Almacén») y §7.7 («Registro y deshacer»), `docs/clases.md` §6 («Interfaces») y lo que
+ven los modelos (`ai_access`, `zones`, `ai_rules`). No cambia el motor del agente ni el de políticas (`docs/nucleo.md`
+§7): el modelo sigue sin ser de fiar y toda escritura la sigue decidiendo el código (A-01).
+
+Los puntos van numerados (DT-nn) con su fase y su estado, y `make check` los compara con las pruebas (T-10,
+`make rules`).
+
+## 0. Resumen
+
+- Boni va a guardar **cuatro clases de datos** con necesidades distintas: registros (se editan), observaciones (solo
+  se añaden, millones al año), ficheros y audio (pesan, no cambian) y derivados (se pueden borrar y rehacer). Hoy las
+  cuatro van en un solo fichero SQLite, y por eso pesa 787 MB con 14 MB de registros.
+- **Un espacio es una carpeta**: los registros en SQLite, las observaciones por meses (el abierto en SQLite, los
+  cerrados en Parquet), los ficheros en disco por su huella, lo derivado aparte. El almacén de hoy es el espacio
+  personal; un equipo es un espacio con miembros.
+- **El historial pasa a ser hechos por campo** (registro, campo, valor, cuándo, quién, ejecución), con el texto como
+  diferencias. De ahí salen, sin mecanismos nuevos: la procedencia por campo, Deshacer por ejecución, por actor y por
+  campo, la mezcla de lo que editan a la vez una persona y un agente, y «los cambios desde N», que es lo que piden
+  las apps, el buscador, los disparadores y la copia.
+- **Personas, asistentes, automatizaciones y conexiones son actores** de una misma tabla, con un solo sistema de
+  permisos; lo que hoy ven los modelos es su primera parte.
+- **Las interfaces** («Fechable» y dos nuevas) las declaran igual las colecciones y las series de observaciones: una
+  vista de un día enseña juntas las dos cosas.
+- **El motor: SQLite por espacio** (decidido el 2026-12-01, §9), después de pesarlo otra vez contra Postgres en
+  igualdad de condiciones (§4.9). Lo reabriría que Boni pasara a ser un servicio alojado para muchos equipos.
+- **La memoria no es la restricción** (§5): el tope del servidor es de 2 GiB desde el 2026-12-01; el documento
+  recomienda un cuarto de la máquina cuando llegue D5.
+- Siete fases, cada una se puede publicar sola. Las dos primeras ya tienen números: los ficheros fuera de la base de
+  datos (787 → unos 375 MB) y el historial como hechos (→ unos 120–150 MB, estimado).
+
+## 1. Lo que se pidió (2026-11-30)
+
+No edita solo una persona: también agentes, automatizaciones y conexiones. Boni debería llegar a recoger todo lo
+posible sobre él (conversaciones de varias fuentes, ubicaciones, estado de dispositivos, incluso audio). Más adelante,
+equipos: colaborar, compartir colecciones. Qué fue de las colecciones con interfaces («Fechable»). Un análisis no
+condicionado por lo que hay. Tras las medidas: «Diseñarlo», usando más recursos del servidor si se puede.
+
+## 2. Lo que hay hoy (T-05)
+
+- **Un fichero SQLite por cuenta** (`users/<cuenta>.db`) y `system.db` para cuentas, dispositivos, sesiones y claves
+  (D-02). `node:sqlite` síncrono, WAL, un escritor por cuenta, el volcado del WAL en un hilo aparte. No se fija
+  `cache_size` ni `mmap_size`.
+- **Registros**: una tabla `entities` para todas las colecciones (valores en JSON, el texto en `body`), `types`,
+  `links`. 14 MB.
+- **Historial**: `ops` (cuándo, actor, dispositivo, ejecución, antes y después). Un cambio guarda solo los campos
+  escritos, pero el texto entero dos veces aunque cambie una letra, y campos que se escriben sin cambiar (4,2
+  escritos por edición, 0,8 cambian). 250 MB; una nota de 13 KB deja 168 KB por edición. Deshacer: una operación o
+  una ejecución entera (`undo`, `undoRun`), nunca por actor ni por campo.
+- **Procedencia por campo**: `field_prov` (registro, campo, etiqueta, operación). 35 MB, dos veces y media los
+  registros.
+- **Ficheros**: dentro de SQLite (`files`, y `file_parts` en trozos de 1 MiB), ya con su huella sha256 como clave.
+  413 MB en 867 ficheros. `docs/nucleo.md` §5.1 dice que van en disco (`users/<id>/files/<sha256>`): está atrasado, y
+  la fase D1 lo hace verdad. La exportación ya los escribe así.
+- **Actores**: `user`, `agent`, `import`, `connector`, `system`, como un texto en cada operación.
+- **Permisos**: solo lo que ven los modelos: un nivel por colección (`ai_access`), zonas (`zones`) y reglas con filtro
+  (`ai_rules`). Aparte, cada automatización declara sus conexiones con colecciones (`docs/automatizaciones.md` §5.5)
+  y cada extensión lo que lee y escribe. Entre personas no hay nada: ni diseño ni código.
+- **Interfaces**: diseñadas en `docs/clases.md` §6 y hechas como «roles» (`packages/entities/src/roles.ts`: con fecha,
+  se marca hecha, dinero). Es la respuesta a «qué fue de Fechable»: existe, la colección dice sus papeles (en la app,
+  las etiquetas Calendario, Tareas y Dinero) y el servidor lee por papel y no por nombre de colección (`rolesOf`).
+  Lo que falta es lo que añade este diseño: que también las declare lo que no es una colección.
+- **Apps**: leen y escriben en el servidor; guardan la última respuesta y una cola de capturas (`queue.json`). No hay
+  copia local ni protocolo de sincronía.
+- **Copias**: `VACUUM INTO` diario del almacén entero, 14 copias por defecto: cada una repite los 413 MB de ficheros.
+- **No hay**: observaciones de mucho volumen, vectores, ni manera de rehacer el índice de búsqueda desde los
+  registros.
+
+## 3. Lo que se toma de fuera, y sus trampas
+
+Ideas, no código. Las referencias vienen del informe de búsqueda del 30-11 (tarea 177), de lo que buscó la medida
+178 (`docs/rendimiento.md`) y de lo que añade este documento; **ninguna se releyó al escribirlo**. La sesión que abra
+cada fase relee las de su fila y lo dice en su PR (`AGENTS.md`, punto 9).
+
+| Pieza | De dónde | Qué se toma | Trampas |
+|---|---|---|---|
+| Hechos por campo | Datomic y XTDB (entidad, atributo, valor, transacción); el registro de sucesos | El historial como lista de hechos con su transacción | Rehacer el presente recorriendo hechos es lento: el estado actual se queda en su tabla. Los hechos viejos tienen que sobrevivir a los cambios de esquema |
+| Texto como diferencias | Git (cadenas de deltas con tope), Myers | Guardar lo quitado y lo puesto | Una cadena larga es lenta y un eslabón roto la pierde: texto entero cada tanto y huella del resultado. Las posiciones en JavaScript son UTF-16: no partir un emoji |
+| Mezcla con el servidor como autoridad | Figma (gana el último por propiedad), Linear y Replicache (el cliente rehace lo suyo sobre lo que dice el servidor), CouchDB (`_changes?since=N`) | Mezcla por campo, orden del servidor, «desde N» | El orden nunca sale del reloj de un dispositivo. La lista «desde N» hay que filtrarla por permisos, y perder un permiso tiene que llegar a la copia local |
+| CRDT (Automerge, Yjs) | — | No se toma | Están hechos para cuando no hay servidor. Aquí siempre lo hay, y es él quien decide permisos y políticas en cada escritura; un CRDT las decide tarde o no las decide |
+| Ficheros por su huella | Git, restic, el artículo de SQLite sobre blobs dentro y fuera | La huella como nombre; fuera de la base a partir de unos 100 KB | Escribir en un temporal, sincronizar y renombrar. Que base y ficheros no se desacompasen en la copia. Borrar con plazo, no al momento |
+| Observaciones | Parquet por mes con DuckDB (medida 178); Home Assistant (lo crudo se purga, las estadísticas quedan); la cronología de Google (puntos → estancias y trayectos); HealthKit (muestras con tipo, instante y origen) | Meses cerrados inmutables, niveles de retención, segmentos derivados | Lo que llega tarde a un mes cerrado. Borrar en ficheros inmutables. El límite de memoria de DuckDB no cubre todo lo que reserva. Su binario para la imagen del servidor (Alpine, musl): sin comprobar |
+| Espacios | Una base por inquilino (Durable Objects, Turso), los espacios de Notion y Anytype | Un espacio = una carpeta | Consultas entre bases, y una migración por cada fichero |
+| Permisos | Los niveles de Notion; Zanzibar (relaciones) como lo que no hace falta | Una escalera de niveles por actor y ámbito | Lo derivado (búsqueda, resúmenes, sumas) enseña lo que el permiso tapa si no hereda el permiso |
+
+## 4. El modelo
+
+### 4.1 Cuatro clases de datos
+
+| Clase | Ejemplos | Qué necesita | Dónde |
+|---|---|---|---|
+| **Registros** | notas, tareas, movimientos, personas | editarse, Deshacer, saber quién, relaciones, permisos por campo | SQLite del espacio |
+| **Observaciones** | ubicación, estado de un dispositivo, mensajes de otra fuente, transcripciones | añadirse muy deprisa, leerse por tiempo, caducar por niveles | por meses: el abierto en SQLite, los cerrados en Parquet |
+| **Ficheros y audio** | adjuntos, fotos, grabaciones | no cambiar nunca, servirse por tramos, copiarse una sola vez | disco, por su huella |
+| **Derivados** | índice de búsqueda, vectores, resúmenes, estancias | poder borrarse y rehacerse | un fichero aparte, fuera de la copia |
+
+La frontera entre registro y observación: una observación no la edita nadie y nada apunta a ella por dentro; cuando
+importa (se quiere corregir, enlazar, marcar hecha) **se promueve** a registro (§4.7).
+
+### 4.2 Un espacio es una carpeta
+
+```
+users/<cuenta>.db          registros, historial, permisos (lo de hoy)
+users/<cuenta>/files/ab/<sha256>
+users/<cuenta>/obs/abierto.db, obs/<serie>/2026-11.parquet
+users/<cuenta>/derivado.db
+spaces/<id>.db, spaces/<id>/…    un espacio compartido, igual por dentro (fase D6)
+```
+
+La base de hoy no se mueve: la carpeta nace a su lado. Copiar, exportar o borrar un espacio es copiar, exportar o
+borrar su base y su carpeta.
+
+- **DT-30** (D6, pendiente) · Un espacio es una base y una carpeta. Una colección vive en un solo espacio, y
+  compartirla es moverla a un espacio compartido: con ensayo antes, en una sola ejecución que se deshace entera
+  (D-16).
+- **DT-31** (D6, pendiente) · Un espacio compartido tiene miembros (cuentas del mismo servidor), cada uno con su nivel
+  (§4.5). El asistente o la automatización de un miembro actúa ahí con el menor de los dos niveles: el suyo y el de su
+  dueño.
+- **DT-32** (D6, pendiente) · Un enlace se guarda en el espacio de su origen. Del espacio personal a uno compartido,
+  sí (una nota mía sobre un proyecto del equipo: solo la veo yo); de uno compartido al personal, nunca: enseñaría a
+  los demás que el registro existe.
+- **DT-33** (D6, pendiente) · Una serie marcada «de otras personas» (mensajes ajenos, audio con otras voces) y lo que
+  se derive de ella no salen del espacio personal (decisión 7).
+
+### 4.3 Registros: el historial como hechos
+
+El estado actual se queda como está, entero, en `entities`. Cambia cómo se guarda lo que pasó:
+
+```sql
+CREATE TABLE changes (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, run TEXT,
+                      device TEXT, undoes INTEGER);                    -- una cabecera por escritura
+CREATE TABLE facts   (record TEXT NOT NULL, field TEXT NOT NULL, change INTEGER NOT NULL, kind INTEGER NOT NULL,
+                      value, label INTEGER NOT NULL,                   -- label: número en un diccionario
+                      PRIMARY KEY (record, field, change)) WITHOUT ROWID;
+```
+
+`kind`: valor nuevo; empalmes de un texto; texto entero; alta, borrado o vuelta de un registro; cambio de esquema.
+El valor anterior de un campo es el de su hecho anterior (una búsqueda por la clave).
+
+- **DT-08** (D2, pendiente) · Cada escritura es una cabecera (número de orden, cuándo, quién, ejecución, dispositivo)
+  y un hecho por cada campo que cambia de verdad. Un campo escrito con el valor que ya tenía no deja hecho.
+- **DT-09** (D2, pendiente) · Un cambio en un texto largo se guarda como empalmes (dónde, lo quitado, lo puesto): se
+  puede aplicar hacia delante y hacia atrás sin leer nada más. Cada tantos empalmes, o cuando suman más que el texto,
+  se guarda el texto entero. Cada hecho de texto lleva la huella del resultado. Las posiciones cuentan como cuenta
+  JavaScript y nunca parten un carácter (un emoji).
+- **DT-10** (D2, pendiente) · Leer un registro no recorre hechos: el estado actual está entero en `entities`. Rehacer
+  cualquier registro desde sus hechos da exactamente lo que hay en `entities`; lo comprueba una prueba y, con los
+  datos reales, `diagnose`.
+- **DT-11** (D2, pendiente) · La etiqueta de procedencia va en el hecho. `field_prov` deja de ser otra copia: es «el
+  último hecho de cada campo» (registro, campo, cambio).
+- **DT-12** (D2, pendiente) · Deshacer escribe hechos nuevos que devuelven el valor anterior; la historia no se
+  reescribe. Deshacer una ejecución hace lo mismo que hoy, también con las ejecuciones anteriores a la migración.
+- **DT-13** (D2, pendiente) · La migración del historial sigue los pasos del §6.2: copia antes, conversión por
+  tramos, comprobación registro a registro, las dos formas escritas a la vez durante un plazo y vuelta atrás probada.
+- **DT-14** (D2, pendiente) · La historia de un registro se lee por su índice, nunca recorriendo la tabla (A-47), y
+  se mide con el volumen del dueño antes de publicarse (A-15).
+
+Con sus números (tarea 176): 235 MB de hoy serían unos 21 MB, y `field_prov`, de 35 a unos 5 (estimado).
+
+### 4.4 Varios escritores: mezcla, Deshacer y «los cambios desde N»
+
+Hoy cada registro tiene una `version`, y una escritura que no parte de la última se rechaza entera (así lo hace el
+`edit` del MCP). Con hechos, la pregunta se hace campo a campo.
+
+- **DT-15** (D3, pendiente) · Toda escritura dice el número de orden que vio de ese registro. El servidor la mezcla
+  por campo: si desde entonces otro cambió campos distintos, entran las dos. El orden es el del servidor, nunca el
+  reloj de un dispositivo.
+- **DT-16** (D3, pendiente) · Si chocan en el mismo campo una persona y un actor que no lo es, se queda lo de la
+  persona y lo otro va a la Bandeja como propuesta (decisión 5). Entre dos personas gana la última y la otra queda en
+  la historia. En un texto, dos empalmes que no se pisan entran los dos.
+- **DT-17** (D3, pendiente) · Se deshace una ejecución, lo que hizo un actor desde un momento, o un campo. Un campo
+  que después cambió otro no se pisa: se dice cuál y se salta.
+- **DT-18** (D3, pendiente) · «Los cambios desde N» es una sola lista, filtrada por lo que puede leer quien la pide.
+  De ella leen las apps (el aviso de cambios de hoy), el índice de búsqueda y lo derivado, los disparadores («Cuando
+  cambia una colección», F18 de `docs/automatizaciones.md`) y la copia.
+- **DT-34** (D7, pendiente) · Un dispositivo guarda una copia de las colecciones que se elijan, pide «los cambios
+  desde N» y manda sus escrituras pendientes con el número que vio; lo que contesta el servidor manda, y lo pendiente
+  se rehace encima. La cola de capturas de hoy es su primera forma. Observaciones y ficheros no van por ahí: se piden
+  por tramo de tiempo y por huella.
+- **DT-35** (D7, pendiente) · Cuando un actor pierde un permiso, el servidor le dice a su copia que olvide ese
+  ámbito, y la lista «desde N» deja de dárselo.
+
+### 4.5 Actores y permisos
+
+- **DT-19** (D4, pendiente) · Persona, asistente, automatización, conexión y sistema son filas de una tabla de
+  actores, cada una con su nombre y su dueño; cada cambio cita la suya. Los cinco textos de hoy se convierten.
+- **DT-20** (D4, pendiente) · Un permiso es (actor, ámbito, nivel). El ámbito es un espacio, una colección, un campo,
+  una serie o un filtro; los niveles van en orden: nada, sabe que existe, lee, propone, escribe, administra. Lo que
+  hoy ven los modelos (`ai_access`, `zones`, `ai_rules`) se traduce a estas filas sin cambiar lo que ve cada uno: una
+  prueba compara antes y después, colección por colección.
+- **DT-21** (D4, pendiente) · Lo que declara una automatización o una extensión se recorta por su permiso: vale el
+  menor de los dos. El motor de políticas sigue decidiendo cada llamada (A-01); el permiso es el suelo, no lo
+  sustituye.
+- **DT-22** (D4, pendiente) · Lo derivado hereda el permiso más estricto de aquello de lo que sale: ni la búsqueda ni
+  un resumen ni una suma enseñan lo que el actor no puede leer.
+
+«Propone» ya existe (la Bandeja); para una persona de un equipo es «comenta». La escalera es la misma para todos.
+
+### 4.6 Observaciones
+
+Una **serie** es un flujo de observaciones de un origen: «ubicación del móvil», «batería del portátil», «mensajes de
+tal fuente». Se llama serie y no flujo porque «flujo» ya es otra cosa en Boni.
+
+- **DT-23** (D5, pendiente) · Una serie se define como datos, igual que una colección: sus columnas, su origen (un
+  actor), sus interfaces, su etiqueta y su retención. Sus filas solo se añaden; cada una lleva su instante y un
+  número, y subir dos veces la misma no la duplica.
+- **DT-24** (D5, pendiente) · El mes abierto vive en un SQLite propio del espacio y los cerrados en un Parquet por
+  serie y mes, ordenado por instante. Un mes se cierra unos días después de acabar; lo que llegue más tarde va a un
+  fichero aparte de ese mes y se junta al compactar.
+- **DT-25** (D5, pendiente) · Las preguntas sobre meses cerrados corren en un proceso aparte con su propio tope de
+  memoria, que arranca cuando hace falta y se va cuando no; si se cae, el servidor sigue. Lo reciente lo lee el
+  servidor de su SQLite.
+- **DT-26** (D5, pendiente) · Las observaciones se borran por serie y tramo de tiempo: primero a la papelera (30
+  días, se deshace), después se rehace el fichero del mes sin ellas. La retención por niveles la aplica el sistema al
+  compactar, y cada vez queda dicho como un cambio (qué serie, qué tramo, qué regla).
+
+Medido (tarea 178, cinco años inventados): Parquet ocupa un tercio (503 MB frente a 1.650), las preguntas de cinco
+años tardan 0,1–0,2 s sin parar el servidor (en SQLite, 0,5–2 s parándolo) y lo reciente es diez veces más rápido en
+SQLite. Añadir retrasa una lectura 6–16 ms como mucho.
+
+### 4.7 Interfaces: el puente
+
+- **DT-27** (D5, pendiente) · Una serie declara interfaces como una colección (un papel, una columna). A las tres de
+  hoy se suman «Lugar» (latitud, longitud, precisión) y «Personas» (quién). Una pregunta por interfaz («todo lo
+  fechable entre A y B») devuelve juntos registros y observaciones, solo lo que quien pregunta puede leer.
+- **DT-28** (D5, pendiente) · Promover una observación, o un tramo, crea un registro que dice de dónde viene («¿De
+  dónde viene?») y se lleva lo que necesita: sigue valiendo cuando lo crudo caduque.
+- **DT-29** (D5, pendiente) · Lo derivado vive en su propio fichero, no entra en la copia y nunca es la única copia de
+  nada: se borra y se rehace desde registros y observaciones, y una prueba lo hace.
+
+Una vista no enseña 8.640 puntos de un día: enseña lo derivado de ellos (estancias y trayectos), y de ahí se promueve
+(«estuve en tal sitio de 17:10 a 18:40» pasa a ser un evento si importa).
+
+### 4.8 Ficheros y audio
+
+- **DT-01** (D1, hecho) · Un fichero se guarda en disco, en la carpeta de su espacio, con su huella sha256 como
+  nombre. La base guarda solo su ficha (huella, tipo, tamaño, fecha). Ningún fichero nuevo entra en SQLite.
+- **DT-02** (D1, hecho) · Un fichero se escribe en un temporal de la misma carpeta calculando su huella, se
+  sincroniza y se renombra; la ficha se guarda después. Nunca hay una ficha sin su fichero, y se lee y se sirve por
+  tramos, nunca entero en memoria.
+- **DT-03** (D1, hecho) · Borrar un registro no borra su fichero: un barrido quita los ficheros que ninguna ficha
+  cita pasados 30 días, y Deshacer dentro del plazo lo devuelve. La misma huella no se comparte entre espacios.
+- **DT-04** (D1, hecho) · La copia diaria copia la base y solo los ficheros que la copia anterior no tiene;
+  restaurar una copia da el almacén entero. La exportación no cambia.
+- **DT-05** (D1, hecho) · La migración de los ficheros sigue los pasos del §6.1: copia antes, sacarlos por tramos
+  sin parar el servidor comprobando cada huella, vaciar la base solo cuando todos están comprobados, y vuelta atrás
+  probada.
+- **DT-06** (D1, hecho) · `diagnose` y «Mis datos» dicen lo que pesan los ficheros, y sus líneas suman el almacén
+  entero (hoy dicen 0,0 MB de 413).
+
+El audio no tiene fase aquí: cómo se graba y dónde se transcribe es un diseño propio. Este fija solo su forma: la
+grabación es un fichero por su huella, la transcripción es una serie (texto, instante, quién habla) y la retención va
+por niveles (lo crudo unos meses; después, transcripción y resumen). Cuenta, no medida: voz a 16–24 kbit/s son 7–11 MB
+por hora, 40–60 GB al año si se guardan dieciséis horas al día.
+
+### 4.9 El motor: SQLite por espacio, y no Postgres como centro
+
+**Decidido (2026-12-01): SQLite por espacio.** La elección dependía de para quién va a ser Boni, y se decidió: una persona
+y pocos equipos (§9, decisión 1). Postgres como centro no se toma. La comparación se queda aquí, porque dice por qué
+y qué lo reabriría.
+
+Con la memoria real de la máquina (§5), lo que más pesaba contra Postgres en el análisis (unos 2 GB de suelo frente a
+un tope de 512 MB) ya no vale. En igualdad de condiciones:
+
+| | SQLite por espacio (una carpeta) | Postgres como centro |
+|---|---|---|
+| Varios escritores | Un escritor por espacio con transacciones cortas: sobra para una persona, sus agentes y un equipo (su historia entera son 24.637 operaciones) | Muchos a la vez sin turnarse; se nota con muchas personas en el mismo espacio |
+| Lecturas largas | Paran el servidor si van en su hilo (tareas 173 y 174): hay que llevarlas a hilos de solo lectura (DT-36) | Fuera del hilo del servidor por construcción |
+| Corrección | Una transacción síncrona no se entrelaza con nada | Cada espera dentro de una transacción es un punto donde entra otra petición: una clase de errores nueva en todo el código que hoy da eso por hecho |
+| Permisos | En el código (DT-20 a DT-22); entre espacios aísla el fichero | Los mismos en el código, más reglas por fila como segunda barrera; un filtro mal puesto cruza espacios |
+| Observaciones, vectores, lugar, texto | SQLite más Parquet con DuckDB (medido); vectores y cercanía, sin medir | Extensiones maduras (series, vectores, geografía, búsqueda en español) en un solo motor; para sumar años enteros, Parquet con DuckDB sigue siendo más rápido |
+| Sincronía (D7) | Hay que construirla (DT-34, DT-35) | Hay motores hechos que parten de Postgres (ElectricSQL, PowerSync, Zero; sin releer, y cada uno con su modelo de permisos) |
+| Los datos | Un fichero y una carpeta: se copian, se entregan o se borran enteros; una clave por espacio | Un servicio: se copia con sus herramientas, y entregar unos datos es una exportación |
+| Instalar y operar | Un contenedor | Dos, y un servicio que actualizar y vigilar |
+| Pruebas | En memoria, sin nada más | Un Postgres por tanda de pruebas (o uno dentro del proceso; sin comprobar) |
+| Coste de llegar | D1 y D2, acotados y con números | Reescribir `packages/store` y hacer asíncrono todo lo que lo llama, antes de ganar nada |
+
+**Por qué SQLite por espacio.** Lo que pide el dueño lo da el modelo (hechos, actores, permisos, series, interfaces), que
+es el mismo con los dos. Lo que duele hoy (el peso, el hilo parado) se arregla con D1, D2, hilos de lectura y más
+memoria, por mucho menos. Y un espacio que es una carpeta da aislamiento, copia y borrado sin construir nada. Lo que
+Postgres da y SQLite no (sincronía ya hecha, muchos equipos en un solo servicio) llega en D7 y en un Boni alojado, no
+antes.
+
+**Qué lo reabriría:**
+- Que Boni pase a ser un servicio que el dueño aloja para muchos equipos (lo contrario de lo que decidió): ahí un
+  Postgres se opera mejor que miles de ficheros. Cuanto más tarde, más caro: D2 a D4 se habrán hecho sobre SQLite.
+- Que al diseñar D7 un prototipo con uno de esos motores de sincronía ahorre la fase entera: se mide entonces.
+- Que haya contención real al escribir (muchas personas a la vez en un espacio).
+
+Para que cambiar siga siendo barato: cada clase de dato se usa detrás de una interfaz de `packages/store`, el núcleo
+no depende de ninguna app (A-02), y los hechos de D2 son filas que solo se añaden con un número de orden, justo lo que
+esos motores replican. El modelo no cambia con el motor: hechos en una tabla, permisos como reglas de fila,
+observaciones en tablas partidas o en Parquet, ficheros en disco o en un almacén de objetos.
+
+- **DT-36** (D3, pendiente) · Las lecturas largas (una colección entera, la búsqueda, la exportación, `diagnose`, la
+  copia diaria) corren en hilos de solo lectura con su propia conexión; el hilo del servidor se queda con las
+  escrituras y con leer un registro. Es lo que piden las tareas 173 y 174; si llegan antes, traen este punto.
+
+## 5. Recursos del servidor
+
+La memoria no es la restricción. La máquina tiene unos 16 GiB y cuatro núcleos, compartidos con otros servicios; el
+servidor de Boni usaba 163 MiB de un tope de 512 MiB. El tope es solo un ajuste del despliegue (el repo no fija
+ninguno), y desde el 2026-12-01 es de 2 GiB. Lo que sigue es lo que quiere cada pieza, no lo que cabe.
+
+| Pieza | Qué quiere de memoria | Disco | Qué gana con más |
+|---|---|---|---|
+| Servidor (Node) | hoy 163 MiB en total; un montón con límite de 1 GiB | — | margen para peticiones grandes; poco más |
+| SQLite de registros | una caché del tamaño de la base (hoy la de por defecto, unos 2 MB); las conexiones de lectura, con el fichero mapeado, para compartir la caché del sistema y no tener una cada una | 787 MB hoy; 120–150 tras D1 y D2 | **mucho**: nada de lo que se lee a menudo toca el disco |
+| SQLite del mes abierto | unos 16 MB | decenas de MB | nada |
+| Proceso de análisis (DuckDB) | un límite de 1 GiB y dos de los cuatro núcleos; 0 cuando no corre (midió 296 MB de máximo) | 100 MB por año de observaciones (medida 178) | más hilos, y agrupar sin volcar a disco |
+| Ficheros | nada (por tramos) | su tamaño, una vez | nada |
+| Derivados | el índice de búsqueda, como hoy; los vectores, sin medir | sin medir | sin medir |
+| Caché del sistema | lo que quede libre | — | las lecturas en frío de Parquet y de SQLite |
+
+- **DT-07** (D1, hecho) · Ningún tope va escrito en el código: al arrancar, el servidor lee el límite de memoria
+  que ve y de él saca el montón de Node y la caché de SQLite, y lo dice en su log.
+
+**El tope, en función de la máquina.** `M` es su memoria, `O` lo que necesita lo demás que corre en ella y `p` la
+parte que se le da a Boni. El presupuesto es `B = p × (M − O)`:
+
+- servidor: `0,5 × B`, entre 512 MiB y 2 GiB; el montón de Node, la mitad; la caché de SQLite, el tamaño de la base
+  hasta un quinto del tope;
+- análisis: límite de DuckDB `0,25 × B`, entre 256 MiB y 4 GiB, y el tope de su proceso una vez y media ese límite
+  (su límite no cubre todo lo que reserva);
+- el resto, un octavo de `B` como mínimo, sin asignar: es la caché del sistema.
+
+| B | Servidor | Análisis (límite / tope) | Libre |
+|---|---|---|---|
+| 512 MiB (hasta el 2026-12-01) | 512 MiB | no cabe | 0 |
+| 1 GiB | 512 MiB | 256 / 384 MiB | 128 MiB |
+| 2 GiB | 1 GiB | 512 / 768 MiB | 256 MiB |
+| **4 GiB** (un cuarto de la suya) | 2 GiB | 1 / 1,5 GiB | 512 MiB |
+| 8 GiB | 2 GiB | 2 / 3 GiB | 3 GiB |
+
+**Recomendación para su máquina: un cuarto.** El servidor, a 2 GiB: su almacén entero cabe en caché, hoy y más aún
+tras D1 y D2. Con D5, el análisis suma hasta 1,5 GiB solo mientras corre. En el peor momento son 4 de 16 GiB; lo
+normal, menos de 1. Por encima de eso, con su volumen, no se gana nada que se vea. D1 a D4 funcionan también con 512
+MiB; D5 no.
+
+**Lo que hay** (decisión 4): el servidor ya tiene su tope en 2 GiB, la primera mitad de esa recomendación. El cuarto
+entero (lo del análisis) no está decidido y no hace falta hasta D5. El tope por sí solo no agranda la caché de
+SQLite: eso lo trae DT-07.
+
+**DuckDB va siempre en su proceso**, aunque ahora quepa de sobra dentro del servidor: es código nativo (un fallo suyo
+tiraría el servidor, que hoy no carga ninguno), una pregunta desbocada se corta matando el proceso, su memoria y sus
+núcleos se acotan aparte, y puede necesitar otra imagen (la del servidor es Alpine).
+
+Servir y copiar por tramos, nunca un fichero entero en memoria, no cambia con el tope.
+
+## 6. Fases
+
+Cada fase es una tarea de la cola. Su primer PR trae una prueba pendiente por cada punto suyo, y antes de darla por
+hecha un agente que no la construyó compara su sección con el cambio (`docs/agents/conformance.md`).
+
+| Fase | Qué | Criterio de hecho (lo que verá el dueño) | Estado |
+|---|---|---|---|
+| **D1** Ficheros | Los ficheros, fuera de la base de datos; la copia diaria, solo lo nuevo; los topes calculados | Su almacén pasa de 787 a unos 375 MB; «Mis datos» dice lo que pesan sus ficheros; la copia diaria y la exportación tardan menos; sus adjuntos abren como siempre | en main |
+| **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | pendiente |
+| **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | pendiente |
+| **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | pendiente |
+| **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | pendiente |
+| **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
+| **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo | pendiente |
+
+D3 necesita D2; D4, D3; D7, D3 y D4. D5 y D6 no dependen una de otra: van en este orden porque pidió antes recoger que
+compartir.
+
+### 6.1 D1: cómo se migra su almacén
+
+Ya está medio hecho: cada fichero tiene su huella como clave y la exportación ya los escribe como `files/<sha256>`.
+
+1. **Antes**: se comprueba que hay disco libre para dos veces el almacén, y se hace una copia entera (`VACUUM INTO`),
+   marcada para que la rotación de las 14 no la borre, abierta y contada.
+2. **Sacar**, con el servidor en marcha y por tramos (A-47): cada fichero se escribe en disco (DT-02), se compara su
+   huella y se marca. Mientras dura, lo nuevo se escribe en los dos sitios y se lee del disco si está marcado. Se puede
+   cortar y repetir: lo ya sacado se salta.
+3. **Comprobar**: una segunda pasada lee cada fichero del disco y compara huella y tamaño con su ficha.
+4. **Vaciar**: se quitan los blobs por tandas y, en el siguiente arranque, antes de atender, se compacta la base. Lo
+   que tarda se mide antes con una copia de su tamaño.
+
+**Vuelta atrás**: hasta el paso 3, apagar un ajuste (los blobs siguen dentro). Después del 4, la migración inversa
+(meterlos), que es el mismo código al revés y tiene su prueba. La copia del paso 1 es el último recurso. El paso 4 se
+da en cuanto el 3 pasa, sin esperar a que el dueño lo diga, y la copia se guarda 30 días (decisión 2).
+
+**Cómo quedó (tarea 180).** El estado de la migración es una fila de la base (`file_store`: `blobs`, `moving`,
+`checking`, `emptying`, `compact`, `disk`), y cada fichero lleva dos marcas (`disk`: 0 sin sacar, 1 escrito y su huella
+comparada, 2 leído otra vez del disco, −1 dañado; `inside`: sus bytes siguen en la base). El servidor
+(`apps/server/src/fileMoves.ts`) lo hace solo al arrancar y cada hora, un tramo de 16 MB cada vez, devolviendo el
+bucle entre tramos: el paso 1 deja `user-<id>-before-d1-<día>.db.sealed` junto a las copias diarias (sellada con la
+clave de la cuenta, abierta y contada otra vez; la rotación de las 14 no la ve y se borra a los 30 días); los pasos 2
+a 4 siguen hasta `compact`, y el siguiente arranque compacta (`VACUUM INTO` a una copia que sustituye a la base: hace
+falta disco para la base pequeña, no para dos veces la grande) antes de abrir ningún almacén. Un fichero cuyos bytes no
+dan su huella se queda dentro y la migración espera a que alguien lo mire (el log lo nombra). La vuelta atrás es
+`BONI_FILES=db`: hasta el paso 3 lee los blobs que siguen dentro; después, la migración inversa los mete otra vez
+comparando cada huella, y deja las marcas a 0 para que una nueva salida empiece de cero.
+
+**Medido** (tarea 180, `packages/store/src/files.volume.test.ts`, en CI con cada `make check`: 800 ficheros
+inventados, 400 MB, 4.800 registros con historial, cada paso en su proceso con el montón a 256 MB): copia del paso 1,
+0,6 s; sacar, 3,0 s (tras un corte a medias con SIGKILL, lo que quedaba); comprobar, 1,5 s; vaciar, 0,15 s; compactar,
+0,1 s (416 → 15 MB); la vuelta atrás, por debajo de su cota de 30 s. Ningún paso pasó de 301 MB de memoria, y el orden
+de los registros de un mismo instante (A-48) es el mismo antes, después de compactar y después de volver.
+
+**Para desplegarlo**: nada que hacer a mano. La imagen arranca Node con el montón que da `heap.ts` (la mitad del límite
+del contenedor) y el log dice `memory: limit … heap … sqlite cache …`; la primera hora hace la copia y saca los
+ficheros (`files 1: …` en el log, una línea por paso con lo que tardó); el siguiente reinicio compacta
+(`files 1: compacted … MB -> … MB`). Si falta disco para dos veces el almacén, no empieza y lo dice; si la
+compactación falla (disco, una copia que no se comprueba), el servidor arranca igual con el almacén sin compactar,
+lo dice (`files 1: not compacted …`) y lo intenta en el siguiente arranque. Volver atrás: `BONI_FILES=db` y reiniciar.
+
+**Lo que falta** (revisión de conformidad de la tarea 180): `getFile` y `fileInline` (adjuntos que se leen para un
+modelo o se ven en línea) aún leen el fichero entero, hasta 50 MB, como antes de D1, frente al «nunca entero» de DT-02;
+el paso 1 (la copia, sellarla y contarla) es síncrono y no devuelve el bucle, y no se ha medido con un almacén de su
+tamaño; el tope de 512 MB de la prueba de volumen es un montón de 256 MB más una comprobación de la memoria residente,
+no un tope del sistema; los 30 días de DT-03 cuentan desde el primer barrido que ve el fichero sin citar (hasta 31
+días); ni la copia diaria ni la exportación se han cronometrado («tardan menos» está por medir).
+
+### 6.2 D2: cómo se migra su historial
+
+1. **Antes**: la misma copia marcada.
+2. **Convertir**, por tramos y fuera de las peticiones: cada operación de `ops` da una cabecera y un hecho por campo
+   que cambió; los textos, sus empalmes. La medida 176, que hizo un trabajo parecido, tardó 134 s en su servidor.
+3. **Comprobar**: rehacer cada registro desde sus hechos tiene que dar su fila de `entities`. Al que no (su alta es
+   anterior al registro, o vino de una importación) se le pone un hecho «estado al migrar» y se cuenta cuántos son.
+4. **Plazo**: durante unos días se escriben las dos formas y se lee de los hechos. Una ejecución anterior a la
+   migración se tiene que poder deshacer: es una prueba y una comprobación con sus datos.
+5. **Vaciar**: se borra `ops`, `field_prov` pasa a su forma nueva y se compacta.
+
+**Vuelta atrás**: hasta el paso 5, un ajuste (`ops` sigue completo). Después, la copia marcada, perdiendo lo escrito
+desde entonces: por eso el plazo. El paso 5 se da cuando el plazo acaba con todo comprobado, sin esperar a que el dueño
+lo diga, y la copia marcada se guarda 30 días (decisión 2).
+
+## 7. Lo que se queda como está, y por qué
+
+- **`entities`, `types`, `links`**: 14 MB; lo lento ahí se arregla con índices (A-47), no con otra forma. No hay caso
+  para tablas por colección.
+- **SQLite, un escritor por espacio, WAL**: con una persona y sus agentes sobra. Lo que para el servidor son las
+  lecturas y las copias largas (tareas 173 y 174), y esas se van al proceso de análisis, a índices o a D1.
+- **`system.db`** (D-02): en D6 gana qué cuentas abren qué espacio; nada de lo que hay dentro.
+- **El motor de políticas y las etiquetas** (A-01): los permisos van por debajo, no en su lugar.
+- **La Bandeja, y la ejecución como unidad de Deshacer**: el diseño se apoya en las dos.
+- **Las interfaces en la colección, una madre por colección** (`docs/clases.md`).
+- **El índice de búsqueda dentro de la base de registros**: se actualiza en la misma transacción. Lo derivado nuevo
+  nace fuera.
+- **«Correos» como colección**: 540 filas. Una colección de solo lectura que crezca mucho es candidata a serie; hoy
+  no.
+- **Una cuenta por persona, el servidor como única autoridad**: ni federación entre servidores ni dispositivos que se
+  sincronicen entre sí.
+
+## 8. Lo que no está medido
+
+- Cuánto mejora el servidor con 2 GiB (el tope ya está) y con la caché grande (DT-07), y si un despliegue conserva
+  ese tope: ninguna de las dos cosas está comprobada.
+- Cuántos sitios del código escriben SQL fuera de la capa del almacén (lo que costaría cambiar de motor).
+- D1: el disco libre de su servidor y servir ficheros desde su disco (lo demás, medido con su tamaño en otra máquina:
+  §6.1).
+- D2: el tamaño real de las diferencias (los 20 MB son una cota alta de una estimación); cuánto tarda la conversión;
+  cuántos registros no se rehacen desde su historial.
+- D5: DuckDB en el procesador y el disco de su servidor, y si tiene binario para su imagen; el servidor real y DuckDB
+  a la vez; buscar texto y cercanía con índices; días civiles en su zona (se midió con días UTC).
+- Vectores (memoria y disco), audio (volumen real, dónde se transcribe), el tamaño de una copia local en el móvil.
+- Candidato sin diseñar: lo que Boni anota de sí mismo (llamadas a modelos, accesos de la auditoría, pasos de las
+  ejecuciones) solo se añade y crece con el uso: encaja como series. Se decide al abrir D5.
+
+## 9. Decisiones (tomadas el 2026-12-01)
+
+Se tomaron el 2026-12-01 en el chat de la sesión que coordina, a partir de un resumen de este apartado. La 1, a las
+00:20. La 2, la 3, la 5, la 6, la 7 y la 8, juntas a las 00:22: se aceptaron las recomendadas de las seis que quedaban.
+La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo que lo reabriría.
+
+1. **Para quién va a ser Boni** (el motor, §4.9). **Decidido: una persona y pocos equipos.** Él y unos pocos equipos, y
+   otras personas en sus propias máquinas: SQLite por espacio. *Qué ve*: nada en la app; es cómo se instala y qué son
+   «sus datos». Ejemplo: una persona con un equipo de cinco instala Boni en su propia máquina pequeña, o el dueño le crea
+   un espacio en la suya; ese espacio es una carpeta que se copia, se le entrega o se borra entera.
+   *No se tomó*: Boni como servicio que el dueño aloja para muchos equipos, con Postgres como centro (su equipo serían
+   filas junto a las de todos, y entregarle sus datos, una exportación). Se reabre si Boni pasa a ser eso (§4.9).
+2. **Cuándo se vacía lo viejo tras una migración** (D1 y D2). **Decidido: la recomendada.** Se vacía en cuanto todo
+   está comprobado, y la copia de antes se guarda 30 días. *Cuándo*: una vez por migración. Ejemplo, D1: esa noche su
+   almacén pasa de 787 a 375 MB, y en disco hay además una copia de 787 MB durante un mes.
+   *No se tomó*: vaciar solo cuando él lo diga. Se reabre si una comprobación deja dudas: entonces se le pregunta.
+3. **Cuánto historial se guarda** (D2). **Decidido: la recomendada.** Todo, para siempre. Ejemplo, el plan de Boni,
+   editado cuarenta veces hoy: en 2028 ve y deshace cada una de las cuarenta (su historial entero son hoy unos 20 MB,
+   estimado).
+   *No se tomó*: pasado un año, una versión por día. Se reabre si el historial medido pesa mucho más que lo estimado.
+4. **Qué parte de la máquina es para Boni** (§5). **Sin contestar; lo que hay: el tope del servidor es de 2 GiB desde
+   el 2026-12-01**, en su despliegue. «Un cuarto de la máquina» sigue siendo la recomendación del documento, no una
+   decisión suya: lo que falta (hasta 1,5 GiB para el análisis, solo mientras corre) se le pregunta al abrir D5. Sin
+   verificar: que un despliegue conserve el tope, y que con él algo vaya más rápido (§8).
+   *La otra salida*: quedarse en 512 MiB, con lo que D1 a D4 funcionan igual y D5 no cabe.
+5. **Qué pasa cuando él y un agente cambian el mismo campo a la vez** (D3). **Decidido: la recomendada.** Queda lo
+   suyo y lo otro va a la Bandeja. *Cuándo*: en cada choque, sin preguntarle. Ejemplo: corrige el título de una tarea
+   en el móvil mientras una automatización lo reescribe; queda su título y en la Bandeja hay una propuesta con el
+   otro.
+   *No se tomó*: que gane el último (su título desaparecería y solo el historial lo diría). Se reabre si la Bandeja se
+   llena de propuestas que él descarta siempre.
+6. **Cuánto se guarda de lo crudo de cada serie** (D5). **Decidido: la recomendada.** Todo para las series pequeñas;
+   por niveles para el audio (lo crudo un tiempo y después lo resumido). *Cuándo*: una vez por serie, al encenderla;
+   después actúa cada mes. Ejemplo, la ubicación de hoy vista en 2028: ve el camino exacto del paseo de esta tarde
+   (cinco años de todo fueron 503 MB en la medida).
+   *No se tomó*: lo crudo un año y después solo las estancias, para todas las series. Se reabre serie a serie si una
+   pesa más de lo previsto.
+7. **Lo que se graba de otras personas** (D5 y D6). **Decidido: la recomendada.** Nunca sale del espacio personal
+   (DT-33). Ejemplo, un grupo de mensajería y un compañero que busca «presupuesto» en un espacio compartido: no
+   encuentra el mensaje de otra persona.
+   *No se tomó*: permitirlo serie a serie. Se reabre si él quiere compartir una serie así con un equipo.
+8. **Qué ve la otra persona al compartir una colección** (D6). **Decidido: la recomendada.** Desde ese momento, sin el
+   historial. *Cuándo*: cada vez que comparte una. Ejemplo, comparte «Proyecto»: la otra persona ve cada registro
+   como está y lo que cambie después.
+   *No se tomó*: compartir también el historial (vería que en octubre un título era otro y quién lo cambió). Se
+   reabre si al compartir hace falta: sería una opción en ese diálogo.
+
+## 10. Dónde se aparta de la dirección que vio el dueño
+
+- **La procedencia por campo entra en los hechos** (DT-11): un concepto y 30 MB menos.
+- **«Los cambios desde N» no es solo la sincronía**: es la misma lista para las apps, la búsqueda, los disparadores y
+  la copia (DT-18). Por eso va en D3, antes que la copia en el dispositivo.
+- **El texto guarda también lo quitado** (DT-09): 0,9 MB más, a cambio de deshacer sin recorrer la cadena.
+- **DuckDB, siempre en su proceso** (DT-25), también ahora que la memoria sobra (§5); la dirección lo dejaba abierto.
+- **Postgres, pesado otra vez sin el argumento de la memoria** (§4.9): dejó de ser «solo si» y pasó a ser la primera
+  decisión, que eligió SQLite por espacio (2026-12-01).
+- **«Solo se añade» no es «no se borra»**: las observaciones se borran por tramo, con papelera (DT-26).
+- **Las vistas enseñan segmentos derivados**, no las observaciones crudas, y se promueve desde ellos (§4.7).
+- **Los enlaces entre espacios van en un solo sentido** (DT-32).
+- **El audio no tiene fase**: su forma está aquí, su diseño no.

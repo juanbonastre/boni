@@ -1,0 +1,28 @@
+{
+  "name": "boni",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "version": "0.0.1",
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare": "node scripts/commit-rules.mjs install",
+    "lint": "biome check . && node scripts/counts.mjs && node scripts/method.mjs && node scripts/changelog.mjs",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "BONI_TESTS=parallel pnpm -r --if-present test && pnpm -r --if-present --workspace-concurrency=1 test:timed && node --test scripts/map.test.mjs scripts/queue.test.mjs scripts/design-rules.test.mjs scripts/ci.test.mjs scripts/hooks.test.mjs scripts/counts.test.mjs scripts/method.test.mjs scripts/changelog.test.mjs scripts/clean-repo.test.mjs scripts/android-version.test.mjs",
+    "dev": "pnpm --filter @boni/calendar-web dev",
+    "build": "pnpm --filter @boni/calendar-web build",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@boni/pace": "workspace:*",
+    "@playwright/test": "1.64.1",
+    "typescript": "7.0.2"
+  }
+}

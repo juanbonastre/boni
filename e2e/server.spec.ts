@@ -1,0 +1,611 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { mcpOf, seedAccount, titleInStore } from "./server-data.ts";
+
+/**
+ * The app with Boni Calendar Server: a real server (apps/server) with an invented account whose calendar is in
+ * its own collections, the app connecting to it from its own origin (like the desktop and Android apps do).
+ */
+const NOW = "2025-09-17T14:29";
+const PASSWORD = "una contraseña larga de ejemplo";
+test.describe.configure({ mode: "serial" });
+
+const note = (title: string, date: string, start: string) =>
+  `---\ntitle: "${title}"\ndate: "${date}"\nstartTime: "${start}"\nendTime: "${start.replace(/^(\d\d)/, (h) => String(Number(h) + 1).padStart(2, "0"))}"\ntimezone: "Europe/Madrid"\ncompleted:\n---\n`;
+
+let dir: string;
+let proc: ChildProcess | null = null;
+let url: string;
+let mcp: ReturnType<typeof mcpOf>;
+/** The record each invented note became (devices know rows by its id). */
+let ids = new Map<string, string>();
+const idOf = async (path: string) => ids.get(path) ?? "";
+/** An entry's title as Boni has it, by its id or its invented note (null: no such entry). */
+const titleOf = async (ref: string) => (await mcp.read(ids.get(ref) ?? ref))?.title ?? null;
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+
+let port = 0;
+/** Starts the server (on the same port as before, if it ran: the app keeps the address). */
+async function startServer() {
+  port = port || (await freePort());
+  url = `http://127.0.0.1:${port}`;
+  proc = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "apps/server/src/main.ts"],
+    {
+      env: {
+        ...process.env,
+        BONI_DB: join(dir, "db.sqlite"),
+        BONI_PORT: String(port),
+        BONI_WRITE: "1",
+        BONI_FEEDS_ALLOW_PRIVATE: "1", // the invented calendar is served from this machine
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  await new Promise<void>((resolve, reject) => {
+    proc?.stdout?.on("data", (d) => String(d).includes("boni-calendar-server on") && resolve());
+    proc?.on("exit", (c) => reject(new Error(`server exited ${c}`)));
+  });
+}
+function stopServer() {
+  proc?.kill();
+  proc = null;
+}
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "boni-e2e-server-"));
+  ids = seedAccount(
+    dir,
+    "elena",
+    PASSWORD,
+    [
+      {
+        key: "docencia",
+        name: "Docencia",
+        folder: "agenda/docencia/",
+        calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
+      },
+      {
+        key: "planes",
+        name: "Planes",
+        folder: "agenda/planes/",
+        calendar: calendarDef("planes", "Planes", "agenda/planes"),
+      },
+    ],
+    {
+      "agenda/docencia/2025-09-17 Clase del servidor.md": note(
+        "Clase del servidor",
+        "2025-09-17",
+        "09:00",
+      ),
+    },
+  );
+  await startServer();
+  mcp = mcpOf(dir, () => url, "elena");
+});
+
+test.afterAll(() => {
+  stopServer();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function connect(page: Page, password = PASSWORD) {
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("Control+,");
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(password);
+  await form.getByRole("button", { name: "Conectar" }).click();
+}
+
+test("a browser logs in to the server and shows its calendar, live", async ({ page }) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await connect(page, "mal");
+  await expect(page.locator(".modal")).toContainText("Usuario o contraseña incorrectos");
+
+  await page.locator(".modal .server-form input").nth(2).fill(PASSWORD);
+  await page.locator(".modal .server-form").getByRole("button", { name: "Conectar" }).click();
+  await expect(page.locator(".modal")).toContainText("Conectado como elena");
+  await expect(page.locator(".modal")).toContainText("En directo · 1 nota");
+  await page.screenshot({ path: "e2e/screenshots/server-settings.png" });
+  await page.keyboard.press("Escape");
+  // The account's entry, not the sample data.
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
+  await expect(page.locator(".ev", { hasText: "Clase FUP" })).toHaveCount(0);
+
+  // Made in Boni meanwhile (an assistant, a page): it shows up without reloading.
+  const made = await mcp.call("create", {
+    collection: "Docencia",
+    title: "Llegada en vivo",
+    properties: { Fecha: "2025-09-18", Inicio: "11:00", Fin: "12:00", Zona: "Europe/Madrid" },
+  });
+  expect(made.error, made.text).toBe(false);
+  await expect(page.locator(".ev", { hasText: "Llegada en vivo" })).toHaveCount(1, {
+    timeout: 5000,
+  });
+});
+
+test("the last copy shows without a connection, and logging out goes back", async ({ page }) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
+  await page.waitForTimeout(2500); // the copy is saved a moment after the last change
+
+  stopServer();
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(1);
+  await page.keyboard.press("Control+,");
+  await expect(page.locator(".modal")).toContainText("Sin conexión: se ve la última copia");
+
+  // Back online: it reconnects on its own.
+  await startServer();
+  await expect(page.locator(".modal")).toContainText("En directo", { timeout: 15_000 });
+  await page.locator(".modal").getByRole("button", { name: "Cerrar sesión" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Clase FUP" }).first()).toBeVisible();
+  await expect(page.locator(".ev", { hasText: "Clase del servidor" })).toHaveCount(0);
+});
+
+test("with a server, an event opens its note where the device opens notes", async ({ page }) => {
+  await page.addInitScript(() => {
+    const ok = (value: unknown) => ({ ok: true, value });
+    const opened: string[] = [];
+    // biome-ignore lint/suspicious/noExplicitAny: what the test double below recorded
+    (window as any).__opened = opened;
+    // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell's notes bridge
+    (window as any).boniNotes = {
+      openNote: async (path: string) => {
+        opened.push(path);
+        return ok(null);
+      },
+    };
+  });
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("Control+,");
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(PASSWORD);
+  await form.getByRole("button", { name: "Conectar" }).click();
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  await page.locator(".ev", { hasText: "Clase del servidor" }).click();
+  await page.locator(".popover").getByRole("button", { name: "Abrir nota en Obsidian" }).click();
+  // By its record's id (notes have no paths).
+  const id = await idOf("agenda/docencia/2025-09-17 Clase del servidor.md");
+  expect(id).toMatch(/^e_/);
+  // biome-ignore lint/suspicious/noExplicitAny: reads what the test double recorded
+  expect(await page.evaluate(() => (window as any).__opened)).toEqual([id]);
+});
+
+test("with Boni's desktop app: a double click peeks at the note, the button opens it in Boni, Ctrl+click only selects", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const ok = (value: unknown) => ({ ok: true, value });
+    const opened: [string, boolean][] = [];
+    // biome-ignore lint/suspicious/noExplicitAny: what the test double below recorded
+    (window as any).__opened = opened;
+    // biome-ignore lint/suspicious/noExplicitAny: test double of the desktop shell's notes bridge
+    (window as any).boniNotes = {
+      noteApp: "boni",
+      openNote: async (path: string, opts?: { peek?: boolean }) => {
+        opened.push([path, opts?.peek === true]);
+        return ok(null);
+      },
+    };
+  });
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("Control+,");
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(2).fill(PASSWORD);
+  await form.getByRole("button", { name: "Conectar" }).click();
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  // Rows are known by their record's id: that is what opens in Boni.
+  const path = await idOf("agenda/docencia/2025-09-17 Clase del servidor.md");
+  // biome-ignore lint/suspicious/noExplicitAny: reads what the test double recorded
+  const opened = () => page.evaluate(() => (window as any).__opened as [string, boolean][]);
+  const ev = page.locator(".ev", { hasText: "Clase del servidor" });
+  // The detail never shows during a double click (it waits a moment where a double click opens the peek).
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: a flag the test reads back
+    const w = window as any;
+    w.__popoverSeen = false;
+    new MutationObserver(() => {
+      if (document.querySelector(".popover")) w.__popoverSeen = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await ev.dblclick();
+  await expect.poll(opened).toEqual([[path, true]]);
+  await page.waitForTimeout(500);
+  // biome-ignore lint/suspicious/noExplicitAny: reads the flag
+  expect(await page.evaluate(() => (window as any).__popoverSeen)).toBe(false);
+  await expect(page.locator(".popover")).toHaveCount(0); // the peek shows it, not the detail
+  // Ctrl+click selects (it adds or takes out the event) and never opens it (decided 2026-11-03; task 38).
+  const chosen = page.locator(".ev.selected");
+  const before = await chosen.count();
+  await ev.click({ modifiers: ["Control"] });
+  await expect(chosen).toHaveCount(before === 1 ? 0 : 1);
+  await ev.click({ modifiers: ["Control"] });
+  await expect(chosen).toHaveCount(before);
+  await page.waitForTimeout(300);
+  expect(await opened()).toEqual([[path, true]]);
+  // The note opens in Boni from the event's detail.
+  await ev.click();
+  await page.locator(".popover").getByRole("button", { name: "Abrir en Boni" }).click();
+  await expect.poll(async () => (await opened()).length).toBe(2);
+  expect((await opened())[1]).toEqual([path, false]);
+  await page.keyboard.press("Escape");
+  // The month too.
+  await page.keyboard.press("m");
+  await page.locator(".mchip", { hasText: "Clase del servidor" }).dblclick();
+  await expect.poll(async () => (await opened()).at(-1)).toEqual([path, true]);
+});
+
+test("edits go to Boni through the server: only the edited property, new events, deletions", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  const path = "agenda/docencia/2025-09-17 Clase del servidor.md";
+  const before = (await mcp.read(await idOf(path)))?.properties as Record<string, unknown>;
+  await page.locator(".ev", { hasText: "Clase del servidor" }).click();
+  await page.locator(".popover .title-input").fill("Clase renombrada");
+  await page.locator(".popover .title-input").press("Enter");
+  await expect.poll(() => titleOf(path)).toBe("Clase renombrada");
+  const after = (await mcp.read(await idOf(path)))?.properties as Record<string, unknown>;
+  expect(Object.keys(after).filter((k) => after[k] !== before[k])).toEqual(["Título"]);
+  await page.keyboard.press("Escape");
+
+  // A new event becomes an entry once it has a title; the server's copy replaces the device's one.
+  const cols = await page.locator(".cols-viewport").boundingBox();
+  if (!cols) throw new Error("no grid");
+  const x = cols.x + (cols.width / 7) * 3.5; // Thursday 18
+  await page.mouse.move(x, cols.y + 500);
+  await page.mouse.down();
+  await page.mouse.move(x, cols.y + 560, { steps: 6 });
+  await page.mouse.up();
+  // Still without a title it is no note yet: it stays on this device (not lost when the server answers).
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.locator(".popover .title-input").pressSequentially("Tutoría", { delay: 80 });
+  await page.waitForTimeout(800);
+  await page.locator(".popover .title-input").fill("Tutoría inventada");
+  await page.locator(".popover .title-input").press("Enter");
+  // An entry of Docencia (made in Boni: no note path), with the area its collection gives new entries, kept
+  // while the device sent its draft again.
+  const made = async () => {
+    const r = await mcp.call("read", { collection: "Docencia", title: "Tutoría inventada" });
+    return r.error ? null : (JSON.parse(r.text) as { properties: Record<string, unknown> });
+  };
+  await expect.poll(async () => (await made())?.properties.area).toBe("[[docencia]]");
+  await page.waitForTimeout(1000);
+  await expect(page.locator(".ev", { hasText: "Tutoría inventada" })).toHaveCount(1);
+  await expect(page.locator(".popover .title-input")).toHaveValue("Tutoría inventada");
+
+  await page.keyboard.press("Escape");
+  await page.locator(".ev", { hasText: "Tutoría inventada" }).click();
+  await page.keyboard.press("Escape");
+  await page.locator(".ev", { hasText: "Tutoría inventada" }).click();
+  await page.keyboard.press("Delete");
+  await expect.poll(made).toBeNull();
+  await expect(page.locator(".ev", { hasText: "Tutoría inventada" })).toHaveCount(0);
+});
+
+test("a new event typed and the app closed at once: the entry is on the server when it opens again", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  const cols = await page.locator(".cols-viewport").boundingBox();
+  if (!cols) throw new Error("no grid");
+  const x = cols.x + (cols.width / 7) * 1.5; // Tuesday 16
+  await page.mouse.move(x, cols.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(x, cols.y + 360, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.keyboard.type("Creada y cerrada");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Creada y cerrada" })).toHaveCount(1);
+  // Closed within the second (the window gone, its requests with it): what waited goes when it opens again.
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Creada y cerrada" })).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const made = async () => {
+    const r = await mcp.call("read", { collection: "Docencia", title: "Creada y cerrada" });
+    return r.error ? null : (JSON.parse(r.text) as { id: string }).id;
+  };
+  await expect.poll(made, { timeout: 10_000 }).not.toBeNull();
+  // And a second start finds it as the server's entry, once.
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Creada y cerrada" })).toHaveCount(1);
+});
+
+test("a title typed while the new event waits for the server's answer, and the app closed at once: it is kept", async ({
+  page,
+}) => {
+  // Task 98 (main's CI, 2026-11-12): the event's first write (no title yet) waited for its answer, so its title did
+  // not leave until it came, and the device's copy of the queue was written only after IndexedDB opened; a window
+  // closed in between lost the event. Here that answer is late and IndexedDB slow, as on a busy machine (from the
+  // moment the app is connected, until the window goes).
+  await page.addInitScript(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name: string, version?: number) => {
+      const req = open(name, version);
+      const slow = (window as unknown as { slowOutbox?: boolean }).slowOutbox;
+      if (name !== "boni-calendar-server-outbox" || !slow) return req;
+      let onsuccess: ((e: Event) => void) | null = null;
+      Object.defineProperty(req, "onsuccess", {
+        configurable: true,
+        get: () => onsuccess,
+        set: (fn: ((e: Event) => void) | null) => {
+          onsuccess = fn;
+        },
+      });
+      req.addEventListener("success", (e) => setTimeout(() => onsuccess?.call(req, e), 5000));
+      return req;
+    };
+  });
+  let first = true;
+  await page.route("**/api/apply", async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    const answer = await route.fetch();
+    await new Promise((r) => setTimeout(r, 5000));
+    await route.fulfill({ response: answer }).catch(() => {});
+  });
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.evaluate(() => {
+    (window as unknown as { slowOutbox?: boolean }).slowOutbox = true;
+  });
+  await page.keyboard.press("Escape");
+  const cols = await page.locator(".cols-viewport").boundingBox();
+  if (!cols) throw new Error("no grid");
+  const x = cols.x + (cols.width / 7) * 4.5; // Friday 19
+  await page.mouse.move(x, cols.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(x, cols.y + 360, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.keyboard.type("Titulada mientras esperaba");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Titulada mientras esperaba" })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Titulada mientras esperaba" })).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const made = async () => {
+    const r = await mcp.call("read", {
+      collection: "Docencia",
+      title: "Titulada mientras esperaba",
+    });
+    return r.error ? null : (JSON.parse(r.text) as { id: string }).id;
+  };
+  await expect.poll(made, { timeout: 10_000 }).not.toBeNull();
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Titulada mientras esperaba" })).toHaveCount(1);
+});
+
+test("a new event typed and moved to another calendar at once is one entry there when the app opens again", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  const cols = await page.locator(".cols-viewport").boundingBox();
+  if (!cols) throw new Error("no grid");
+  const x = cols.x + (cols.width / 7) * 2.5; // Wednesday 17
+  await page.mouse.move(x, cols.y + 420);
+  await page.mouse.down();
+  await page.mouse.move(x, cols.y + 480, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".popover .title-input")).toBeFocused();
+  await page.keyboard.type("Movida a Planes");
+  // The calendar changed right after the title (2026-11-04: made in one calendar, named and moved to another, the
+  // event was gone when the app opened again: the server took the move as a removal).
+  await page
+    .locator(".popover .prop-row")
+    .filter({ has: page.locator(".prop-name", { hasText: /^Calendario$/ }) })
+    .locator(".choice-btn")
+    .click();
+  await page.locator(".choice-menu").getByRole("button", { name: "Planes" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ev", { hasText: "Movida a Planes" })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Movida a Planes" })).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const made = async () => {
+    const r = await mcp.call("read", { collection: "Planes", title: "Movida a Planes" });
+    return r.error ? null : (JSON.parse(r.text) as { id: string }).id;
+  };
+  await expect.poll(made, { timeout: 10_000 }).not.toBeNull();
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Movida a Planes" })).toHaveCount(1);
+  const gone = await mcp.call("read", { collection: "Docencia", title: "Movida a Planes" });
+  expect(gone.error).toBeTruthy();
+});
+
+test("without a connection, edits wait on the device (also over a restart) and go when it is back", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(page);
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(2500); // the copy is saved a moment after the last change
+  // Made in Boni (no note path): known by its id.
+  const made = await mcp.call("read", { collection: "Docencia", title: "Llegada en vivo" });
+  const id = (JSON.parse(made.text) as { id: string }).id;
+  const titleNow = async () => {
+    const r = await mcp.call("read", { id });
+    return r.error ? null : (JSON.parse(r.text) as { title: string }).title;
+  };
+
+  stopServer();
+  await page.locator(".ev", { hasText: "Llegada en vivo" }).click();
+  await page.locator(".popover .title-input").fill("Cambiada sin conexión");
+  await page.locator(".popover .title-input").press("Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  expect(titleInStore(dir, 1, id)).toBe("Llegada en vivo");
+
+  // Closed and opened again without a connection: the change is still there.
+  await page.reload();
+  await expect(page.locator(".ev", { hasText: "Cambiada sin conexión" })).toHaveCount(1);
+
+  await startServer();
+  await expect.poll(titleNow, { timeout: 15_000 }).toBe("Cambiada sin conexión");
+  await expect(page.locator(".ev", { hasText: "Cambiada sin conexión" })).toHaveCount(1);
+});
+
+/** An invented external calendar, served from this machine (the server downloads it). */
+const FEED = [
+  "BEGIN:VCALENDAR",
+  "VERSION:2.0",
+  "BEGIN:VEVENT",
+  "UID:taller@example.com",
+  "DTSTART;TZID=Europe/Madrid:20250916T190000",
+  "DTEND;TZID=Europe/Madrid:20250916T200000",
+  "SUMMARY:Taller de la cuenta",
+  "END:VEVENT",
+  "END:VCALENDAR",
+].join("\r\n");
+const NEW_EVENT = [
+  "BEGIN:VEVENT",
+  "UID:nuevo@example.com",
+  "DTSTART;TZID=Europe/Madrid:20250918T190000",
+  "DTEND;TZID=Europe/Madrid:20250918T200000",
+  "SUMMARY:Taller nuevo",
+  "END:VEVENT",
+].join("\r\n");
+
+test("external calendars and preferences belong to the account: every device sees them, the server downloads them", async ({
+  browser,
+}) => {
+  let served = 0;
+  let body = FEED;
+  const feed = createHttp((_, res) => {
+    served++;
+    res.end(body);
+  });
+  await new Promise<void>((r) => feed.listen(0, "127.0.0.1", () => r()));
+  const feedUrl = `http://127.0.0.1:${(feed.address() as { port: number }).port}/ejemplo.ics`;
+
+  // The laptop had the calendar on its own, from before (kept on the device).
+  const laptop = await (await browser.newContext()).newPage();
+  await laptop.addInitScript((url) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem(
+      "boni-calendar:settings",
+      JSON.stringify({
+        externals: [{ id: "ext-portatil", name: "Talleres", url, color: "#3b82f6" }],
+      }),
+    );
+  }, feedUrl);
+  // Before it connects, the device downloads its calendar itself (a plain browser: blocked by CORS here).
+  const direct = laptop.waitForRequest((r) => r.url().includes("ejemplo.ics"));
+  await laptop.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await laptop.waitForSelector(".ev");
+  await direct;
+  const asked: string[] = [];
+  laptop.on("request", (r) => r.url().includes("ejemplo.ics") && asked.push(r.url()));
+  await connect(laptop);
+  await expect(laptop.locator(".modal")).toContainText("En directo");
+  await expect(laptop.getByText("añadidos a tu cuenta: 1")).toBeVisible();
+  await laptop.keyboard.press("Escape");
+  await expect(laptop.locator(".ev", { hasText: "Taller de la cuenta" })).toHaveCount(1);
+  expect(asked).toEqual([]); // downloaded by the server, not by the device
+  expect(served).toBeGreaterThan(0);
+  // Changed at the other service: «Actualizar» on the calendar downloads it anew, not the server's copy (task 60).
+  body = FEED.replace("END:VCALENDAR", () => `${NEW_EVENT}\r\nEND:VCALENDAR`);
+  await laptop.locator(".cal-row", { hasText: "Talleres" }).click({ button: "right" });
+  await laptop.getByRole("menuitem", { name: "Actualizar" }).click();
+  await expect(laptop.locator(".ev", { hasText: "Taller nuevo" })).toHaveCount(1, {
+    timeout: 10_000,
+  });
+
+  // The phone, a new device: nothing to add, the account's calendar is there.
+  const phone = await (await browser.newContext()).newPage();
+  await phone.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await connect(phone);
+  await expect(phone.locator(".modal")).toContainText("En directo");
+  await expect(phone.locator(".ext-hint")).toContainText("cifrados en tu cuenta");
+  await expect(phone.locator(".ext-settings")).toContainText("Talleres");
+  await phone.keyboard.press("Escape");
+  await expect(phone.locator(".ev", { hasText: "Taller de la cuenta" })).toHaveCount(1);
+
+  // A preference changed on the phone reaches the laptop live; the theme stays per device.
+  const settingsOf = (p: typeof phone) =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hooks
+    p.evaluate(() => (window as any).__app.getState().settings);
+  await phone.evaluate(() =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hooks
+    (window as any).__app.getState().setSettings({ h24: false, theme: "light" }),
+  );
+  await expect.poll(async () => (await settingsOf(laptop)).h24).toBe(false);
+  expect((await settingsOf(laptop)).theme).toBe("dark");
+
+  // Removed on the laptop: gone from the phone too.
+  await laptop.keyboard.press("Control+,");
+  await laptop
+    .locator(".ext-settings .setting", { hasText: "Talleres" })
+    .getByTitle("Quitar")
+    .click();
+  await laptop.keyboard.press("Escape");
+  await expect(phone.locator(".ev", { hasText: "Taller de la cuenta" })).toHaveCount(0, {
+    timeout: 5000,
+  });
+  feed.close();
+});
+
+test("after too many failed logins the server makes new ones wait, and the app says so", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("Control+,");
+  const form = page.locator(".modal .server-form");
+  await form.locator("input").nth(0).fill(url);
+  await form.locator("input").nth(1).fill("nadie");
+  for (let i = 0; i < 6; i++) {
+    await form.locator("input").nth(2).fill(`mal-${i}`);
+    await form.getByRole("button", { name: "Conectar" }).click();
+    await expect(page.locator(".modal .server-error")).toBeVisible();
+  }
+  await expect(page.locator(".modal .server-error")).toContainText("Demasiados intentos fallidos");
+});

@@ -1,0 +1,289 @@
+/**
+ * Which API routes each entry of the server may serve (docs/nucleo.md, 11; decided 2026-10-19: the whole
+ * API on the tailnet, an allow-list on the public entry behind Funnel). The list fails closed: a route
+ * missing here is never served on the public entry, and routes.test.ts fails while any route of
+ * http.ts is missing, so a new route cannot become public by accident. Today every route is the
+ * calendar's, which was already public; the Boni API v1 (v1/http.ts, the first Boni's apps) is
+ * "tailnet", as the first Boni's server was, and so is the agent's (agent.ts). A ":name" segment matches any
+ * one segment; a fixed route wins over a pattern ("charts/order" before "charts/:id").
+ */
+export type Listener = "tailnet" | "public";
+
+export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
+  "POST /api/login": "public",
+  "POST /api/logout": "public",
+  "GET /api/me": "public",
+  "GET /api/snapshot": "public",
+  "GET /api/changes": "public",
+  "GET /api/stream": "public",
+  "POST /api/apply": "public",
+  "GET /api/account": "public",
+  "PUT /api/account/prefs": "public",
+  "PUT /api/account/externals": "public",
+  "GET /api/external": "public",
+  "PUT /api/collections/reminders": "public",
+  "GET /api/collections/candidates": "public",
+  "POST /api/collections/add": "public",
+  "POST /api/collections/remove": "public",
+  "POST /api/collections/split": "public",
+  "POST /api/collections/color": "public",
+  "POST /api/collections/link-column": "public",
+  "GET /api/reminders": "public",
+  "PUT /api/push": "public",
+  "DELETE /api/push": "public",
+  "GET /healthz": "tailnet",
+  "POST /api/v1/login": "tailnet",
+  "POST /api/v1/logout": "tailnet",
+  "GET /api/v1/me": "tailnet",
+  "GET /api/v1/events": "tailnet",
+  "GET /api/v1/home": "tailnet",
+  "GET /api/v1/screens/:id": "tailnet",
+  "GET /api/v1/options/:source": "tailnet",
+  "POST /api/v1/actions": "tailnet",
+  "DELETE /api/v1/actions/:id": "tailnet",
+  "GET /api/v1/charts": "tailnet",
+  "POST /api/v1/charts": "tailnet",
+  "GET /api/v1/charts/catalog": "tailnet",
+  "POST /api/v1/charts/preview": "tailnet",
+  "PUT /api/v1/charts/order": "tailnet",
+  "GET /api/v1/charts/:id": "tailnet",
+  "PUT /api/v1/charts/:id": "tailnet",
+  "DELETE /api/v1/charts/:id": "tailnet",
+  "GET /api/v1/charts/:id/data": "tailnet",
+  "GET /api/v1/shortcuts": "tailnet",
+  "POST /api/v1/shortcuts": "tailnet",
+  "PUT /api/v1/shortcuts/order": "tailnet",
+  "PUT /api/v1/shortcuts/:id": "tailnet",
+  "DELETE /api/v1/shortcuts/:id": "tailnet",
+  "GET /api/v1/widgets": "tailnet",
+  "POST /api/v1/widgets": "tailnet",
+  "PUT /api/v1/widgets/:id": "tailnet",
+  "DELETE /api/v1/widgets/:id": "tailnet",
+  "POST /api/agent/turn": "tailnet",
+  "POST /api/agent/answer": "tailnet",
+  "POST /api/agent/confirm": "tailnet",
+  "POST /api/agent/decline": "tailnet",
+  "GET /api/agent/conversations": "tailnet",
+  "POST /api/agent/conversations": "tailnet",
+  "GET /api/agent/conversations/:id": "tailnet",
+  "PUT /api/agent/conversations/:id": "tailnet",
+  "DELETE /api/agent/conversations/:id": "tailnet",
+  "POST /api/agent/chats": "tailnet",
+  "GET /api/agent/chats/:id": "tailnet",
+  "PUT /api/agent/chats/:id": "tailnet",
+  "GET /api/agent/planners": "tailnet",
+  "GET /api/agent/live/:id": "tailnet",
+  "POST /api/agent/live/:id/stop": "tailnet",
+  "GET /api/agent/proposals": "tailnet",
+  "GET /api/agent/requests": "tailnet",
+  "GET /api/agent/map": "tailnet",
+  "GET /api/agent/flows": "tailnet",
+  "GET /api/agent/actions": "tailnet",
+  "GET /api/agent/flows/catalog": "tailnet",
+  "POST /api/agent/flows/check": "tailnet",
+  "POST /api/agent/flows": "tailnet",
+  "GET /api/agent/flows/:id": "tailnet",
+  "PUT /api/agent/flows/:id": "tailnet",
+  "PUT /api/agent/flows/:id/enabled": "tailnet",
+  "PUT /api/agent/flows/:id/draft": "tailnet",
+  "DELETE /api/agent/flows/:id/draft": "tailnet",
+  "POST /api/agent/flows/:id/revert": "tailnet",
+  "DELETE /api/agent/flows/:id": "tailnet",
+  "POST /api/agent/flows/:id/run": "tailnet",
+  "POST /api/agent/press": "tailnet",
+  "POST /api/agent/flows/:id/test": "tailnet",
+  // «Automatizaciones» (served in http.ts, each as its action, AU-168): C1's six, C2's layout and E's «Probar» with
+  // the rows and the sample of its last test, and F14c's line under an expression (AU-23).
+  "POST /api/agent/automations": "tailnet",
+  "GET /api/agent/automations/:id": "tailnet",
+  "PUT /api/agent/automations/:id/draft": "tailnet",
+  "PUT /api/agent/automations/:id/layout": "tailnet",
+  "POST /api/agent/automations/:id/duplicate": "tailnet",
+  "DELETE /api/agent/automations/:id": "tailnet",
+  "POST /api/agent/automations/:id/restore": "tailnet",
+  "POST /api/agent/automations/:id/test": "tailnet",
+  "GET /api/agent/automations/:id/test/rows": "tailnet",
+  "GET /api/agent/automations/:id/test/sample": "tailnet",
+  "GET /api/agent/automations/:id/test/preview": "tailnet",
+  // F14d S1: what «Publicar» shows and «Versiones» (automations.read's parts; publish.ts).
+  "GET /api/agent/automations/:id/publish": "tailnet",
+  "GET /api/agent/automations/:id/versions": "tailnet",
+  "GET /api/agent/automations/:id/versions/:n": "tailnet",
+  // F14d P1: «Publicar» and the switch «Encendida» (automations.publish, automations.enable).
+  "POST /api/agent/automations/:id/publish": "tailnet",
+  "PUT /api/agent/automations/:id/enabled": "tailnet",
+  // F14d S2: «Ejecuciones», one run and a page of its rows (automations.read's parts; automations/runs.ts).
+  "GET /api/agent/automations/:id/runs": "tailnet",
+  "GET /api/agent/automations/:id/runs/:run": "tailnet",
+  "GET /api/agent/automations/:id/runs/:run/rows": "tailnet",
+  "GET /api/agent/automations/:id/runs/:run/asked": "tailnet",
+  // F14d P2: «Ejecutar», «Reintentar», «Deshacer lo que hizo» and «Fijar» (automations.run, undo_run, pin; runs.ts).
+  "POST /api/agent/automations/:id/run": "tailnet",
+  "POST /api/agent/automations/:id/runs/:run/retry": "tailnet",
+  "POST /api/agent/automations/:id/runs/:run/undo": "tailnet",
+  // F15 P2: the cells' counts, «Quitar pausa» and «No» to a suggestion (automations.read, automations.learn).
+  "GET /api/agent/automations/:id/learning": "tailnet",
+  "POST /api/agent/automations/:id/learning": "tailnet",
+  // F15 P2 (C): a waiting run's question answered from the run (automations.answer; AU-247).
+  "POST /api/agent/automations/:id/runs/:run/answer": "tailnet",
+  "PUT /api/agent/automations/:id/pins/:step": "tailnet",
+  "DELETE /api/agent/automations/:id/pins/:step": "tailnet",
+  "POST /api/agent/automations/:id/runs/:run/pin": "tailnet",
+  // F16 P1: the conversion's band and «⋯ → Conversión» (automations.read), «Volver al flujo de antes», «Convertir
+  // otra vez» and «Cerrar» on the band (automations.convert; automations/conversion.ts).
+  "GET /api/agent/automations/conversion": "tailnet",
+  "POST /api/agent/automations/conversion": "tailnet",
+  "POST /api/agent/automations/:id/conversion": "tailnet",
+  "GET /api/agent/models": "tailnet",
+  "GET /api/agent/models/catalogue": "tailnet",
+  "PUT /api/agent/models/roles/:role": "tailnet",
+  "PUT /api/agent/models/keys/:connection": "tailnet",
+  "PUT /api/agent/models/budget": "tailnet",
+  "POST /api/agent/models/evaluate": "tailnet",
+  "GET /api/agent/models/list": "tailnet",
+  "GET /api/agent/models/choices": "tailnet",
+  "GET /api/agent/models/evaluation": "tailnet",
+  "POST /api/agent/models/list": "tailnet",
+  "POST /api/agent/models/list/remove": "tailnet",
+  "PUT /api/agent/models/order": "tailnet",
+  "POST /api/agent/models/tags": "tailnet",
+  "PUT /api/agent/models/tags/:tag": "tailnet",
+  "PUT /api/agent/models/tagged": "tailnet",
+  "PUT /api/agent/models/account/:kind": "tailnet",
+  "POST /api/agent/models/list/evaluate": "tailnet",
+  "POST /api/agent/requests/:id/answer": "tailnet",
+  "POST /api/agent/requests/:id/dismiss": "tailnet",
+  "POST /api/agent/proposals/:id/accept": "tailnet",
+  "POST /api/agent/proposals/:id/reject": "tailnet",
+  "POST /api/agent/proposals/:id/restore": "tailnet",
+  "GET /api/agent/runs": "tailnet",
+  "GET /api/agent/decisions": "tailnet",
+  "PUT /api/agent/decisions/:area": "tailnet",
+  "PUT /api/agent/learning": "tailnet",
+  "GET /api/agent/runs/:id": "tailnet",
+  "GET /api/agent/origin/:id": "tailnet",
+  "POST /api/agent/runs/:id/undo": "tailnet",
+  "POST /api/agent/runs/:id/automation": "tailnet",
+  "GET /api/agent/events": "tailnet",
+  "GET /api/agent/visibility": "tailnet",
+  "PUT /api/agent/visibility/:type": "tailnet",
+  "GET /api/agent/extensions": "tailnet",
+  "PUT /api/agent/extensions/:id": "tailnet",
+  "GET /api/agent/extensions/proposals": "tailnet",
+  "POST /api/agent/extensions/:id/activate": "tailnet",
+  "POST /api/agent/extensions/:id/reject": "tailnet",
+  "POST /api/agent/extensions/:id/revert": "tailnet",
+  "GET /api/export": "tailnet",
+  "GET /api/mail": "tailnet",
+  "PUT /api/mail": "tailnet",
+  "POST /api/mail/check": "tailnet",
+  "POST /api/mail/reread": "tailnet",
+  "GET /api/mail/guide": "tailnet",
+  "GET /api/mail/authserv": "tailnet",
+  "GET /api/pages": "tailnet",
+  "GET /api/pages/:id": "tailnet",
+  "GET /api/pages-trash": "tailnet",
+  "GET /api/data/types": "tailnet",
+  "GET /api/data/usage": "tailnet",
+  "POST /api/data/types": "tailnet",
+  "DELETE /api/data/types/:type": "tailnet",
+  "PUT /api/data/types/:type/parent": "tailnet",
+  "PUT /api/data/types/:type/name": "tailnet",
+  "POST /api/data/types/:type/fields": "tailnet",
+  "PUT /api/data/types/:type/fields/:field": "tailnet",
+  "DELETE /api/data/types/:type/fields/:field": "tailnet",
+  "POST /api/data/types/:type/fields/:field/restore": "tailnet",
+  "PUT /api/data/rows/:id/type": "tailnet",
+  "GET /api/data/tree": "tailnet",
+  "GET /api/data/today": "tailnet",
+  "GET /api/data/types/:type/rows": "tailnet",
+  "POST /api/data/types/:type/rows": "tailnet",
+  "POST /api/data/blocks": "tailnet",
+  "POST /api/data/blocks/rows": "tailnet",
+  "GET /api/data/rows/:id": "tailnet",
+  "GET /api/data/rows/:id/related": "tailnet",
+  "GET /api/data/titled": "tailnet",
+  "GET /api/data/search": "tailnet",
+  "PUT /api/data/rows/:id": "tailnet",
+  "DELETE /api/data/rows/:id": "tailnet",
+  "POST /api/data/rows/:id/restore": "tailnet",
+  "POST /api/data/files": "tailnet",
+  "POST /api/data/files/upload": "tailnet",
+  "GET /api/data/files/:sha": "tailnet",
+  "GET /api/data/files/:sha/inline": "tailnet",
+  "POST /api/mcp": "tailnet",
+  "GET /api/mcp": "tailnet",
+  "GET /api/data/audit/summary": "tailnet",
+  "GET /api/data/audit/actions": "tailnet",
+  "GET /api/data/audit/actions/:seq": "tailnet",
+  "GET /api/data/audit/rows/:id": "tailnet",
+  "GET /api/data/audit/verify": "tailnet",
+  "GET /api/data/audit/storage": "tailnet",
+  "GET /api/data/audit/settings": "tailnet",
+  "PUT /api/data/audit/settings": "tailnet",
+  "PUT /api/data/types/:type/protection": "tailnet",
+  "PUT /api/data/types/:type/row-ui": "tailnet",
+  "PUT /api/data/types/:type/tree": "tailnet",
+  "PUT /api/data/types/:type/roles": "tailnet",
+  "POST /api/data/types/:type/rules": "tailnet",
+  "PUT /api/data/rules/:id": "tailnet",
+  "DELETE /api/data/rules/:id": "tailnet",
+  "POST /api/pages": "tailnet",
+  "PUT /api/pages/:id": "tailnet",
+  "DELETE /api/pages/:id": "tailnet",
+  "POST /api/pages/:id/restore": "tailnet",
+  "PUT /api/mail/guide": "tailnet",
+  "PUT /api/mail/authserv": "tailnet",
+  "POST /api/mail/review": "tailnet",
+  "POST /api/mail/suggestion": "tailnet",
+  "POST /api/mail/propose": "tailnet",
+  "POST /api/mail/forget": "tailnet",
+  "GET /api/mail/webmail/:id": "tailnet",
+};
+
+/**
+ * The route of a request ("GET /api/v1/charts/:id") and its parameters, or the request itself
+ * ("METHOD /path", no parameters) when no route has that shape.
+ */
+export function routeOf(
+  method: string | undefined,
+  pathname: string,
+  routes: Readonly<Record<string, "public" | "tailnet">> = ROUTES,
+): { route: string; params: Record<string, string> } {
+  const own = `${method} ${pathname}`;
+  if (Object.hasOwn(routes, own)) return { route: own, params: {} };
+  const parts = pathname.split("/");
+  for (const route of Object.keys(routes)) {
+    const [m, path = ""] = route.split(" ");
+    if (m !== method || !path.includes("/:")) continue;
+    const want = path.split("/");
+    if (want.length !== parts.length) continue;
+    const params: Record<string, string> = {};
+    let ok = true;
+    for (let i = 0; i < want.length && ok; i++) {
+      const w = want[i] as string;
+      const p = parts[i] as string;
+      if (w.startsWith(":")) {
+        let v: string;
+        try {
+          v = decodeURIComponent(p);
+        } catch {
+          v = "";
+        }
+        if (v) params[w.slice(1)] = v;
+        else ok = false;
+      } else ok = w === p;
+    }
+    if (ok) return { route, params };
+  }
+  return { route: own, params: {} };
+}
+
+/** Whether `route` ("METHOD /path") may be served on `listener`. */
+export function allowed(
+  route: string,
+  listener: Listener,
+  routes: Readonly<Record<string, "public" | "tailnet">> = ROUTES,
+): boolean {
+  return listener === "tailnet" || (Object.hasOwn(routes, route) && routes[route] === "public");
+}

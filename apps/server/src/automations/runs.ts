@@ -1,0 +1,1558 @@
+/**
+ * «Ejecutar», «Ejecuciones» and what is done with a run, on the server (docs/automatizaciones.md §5.8, phase F14d S2:
+ * AU-97, AU-99, AU-18, AU-100, AU-93, AU-190). A run for real starts only here, and only through `runPublished`
+ * (publish.ts): the published version, its «Sí», on. This keeps it.
+ *
+ * - **One at a time** (AU-97): an automation with a run queued or running refuses another (`running`, with its id);
+ *   the runs of one account go one after another in the order they arrived, in one lane per store. The route answers
+ *   at once with the run: `running` when it started, `queued` behind another; the run goes on in the server.
+ * - **Kept as it goes** (AU-99): its row when it is asked, each step's record and rows as the step ends
+ *   (`onStep`), its end. So a run in progress is read up to its last finished step, and one a restart cut is
+ *   found still `running` at start-up and closed as `interrupted`, never run again (AU-190, decision 12):
+ *   `interruptRuns`, called when the server opens the account's store.
+ * - **Told as it goes**: an event `run` per start, per step that ends (its counts, never its rows) and per end, on
+ *   the account's stream of events (agent.ts, `onRunEvent`).
+ * - **What it tells and what stays** (S4): as it ends, what it tells is kept with it and goes with its last event
+ *   (notices.ts: a failure once per streak, what it saved once per run, only for one that started alone; AU-102,
+ *   AU-167), and its automation's runs no longer whole are let go (keep.ts, AU-103).
+ * - **Undone whole** (AU-18): every operation it saved carries its id, and «Deshacer lo que hizo» is the store's
+ *   `undoRun`, all or nothing in one transaction: a row changed since undoes none and says which.
+ * - **Retried by hand** (AU-100): the same trigger and fields, the version published now; «Deshacer y reintentar»
+ *   undoes the run first, so nothing is written twice.
+ * - **What it waits for** (`asked`): kept with the run (`ASKED_STEP`), counted in its line, and made one proposal in
+ *   the inbox (proposal.ts, AU-193, S3): accepted, it is saved with the run's id, so «Deshacer lo que hizo» takes it
+ *   back too.
+ * - **At its hour** (S3, AU-114): `startScheduledRun` starts a «Programada» in the same lane, `startedBy` `schedule`
+ *   and the hour kept (`slot`), and `missRun` keeps an hour it could not run as «No corrió» (scheduler.ts).
+ */
+
+import { EventEmitter } from "node:events";
+import type { Trust } from "@boni/agent";
+import {
+  type AnyAsked,
+  type AskRecord,
+  type Automation,
+  answerFits,
+  arrowsInto,
+  BONI_TRIGGER_OWNER,
+  BONI_TRIGGERS,
+  type Box,
+  CannotRun,
+  type Cell,
+  type ChatMessage,
+  chatStart,
+  type Execution,
+  executionOrder,
+  type GivenAnswer,
+  isPageAsked,
+  parseAutomation,
+  type StartedBy,
+  type StepError,
+  type StepRecord,
+  stepPrints,
+} from "@boni/automations";
+import { label } from "@boni/entities";
+import {
+  type AutomationRunFilter,
+  type AutomationRunRow,
+  type AutomationRunState,
+  StoreError,
+  type UserStore,
+} from "@boni/store";
+import { handLabel } from "../actions.ts";
+import { isFileRow } from "../fileActions.ts";
+import { getPage } from "../pages.ts";
+import { runRowOf } from "./acceptRunName.ts";
+import { sandboxBox } from "./box.ts";
+import { chatRunEnded } from "./chatTurn.ts";
+import { pruneRuns } from "./keep.ts";
+import { learnUndo, recordRun } from "./learning.ts";
+import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
+import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
+import {
+  type BoniStart,
+  isRefusal,
+  type Refusal,
+  type RunRequest,
+  resumePublished,
+  runPublished,
+} from "./publish.ts";
+import {
+  ASKED_STEP,
+  keepAsked,
+  keepStep,
+  newRunId,
+  type PinView,
+  pinsView,
+  type RunRecord,
+  type RunStepView,
+  triggerOutput,
+  triggerPrint,
+} from "./record.ts";
+import {
+  automationLabel,
+  BAD,
+  type Hand,
+  isError,
+  keptTests,
+  NOT_FOUND,
+  open,
+  publishedOf,
+  ROWS_PAGE,
+  type RowView,
+  type ServiceError,
+  sha256,
+  testedFields,
+} from "./service.ts";
+import {
+  type AskPlace,
+  addAskCards,
+  askCardId,
+  askPlace,
+  endAskCards,
+  mayAnswer,
+  notifyAsks,
+  untilOf,
+  waitingAsks,
+} from "./waits.ts";
+
+/** «Lo que hizo en una línea» (AU-99): the app words it with i18n.ts. */
+export interface RunLine {
+  /** Saved, from the log: by collection (its key and its name now) and action. */
+  writes: RunCount[];
+  /** Proposed («Preguntar»): it waits for the owner, S3's proposal. */
+  asked: RunCount[];
+  /** «Con datos de fuera» (AU-182): something it saved without asking holds a value from outside. */
+  outside: boolean;
+  /**
+   * «Decidido por un modelo» (AU-200, AU-204): an «Agente» of the run saved something without asking, by its
+   * record's lines (`applied`). Absent in a line kept before it existed.
+   */
+  byAgent?: boolean;
+  /** Its «Responder»'s reply (AU-202), plain and cut to `REPLY_LINE` characters. Absent when none ran. */
+  reply?: string;
+  /** A «Preguntar» of the run ended by «sin respuesta» (AU-125, AU-203): its line says so. */
+  noAnswer?: boolean;
+}
+/** How much of a run's reply its line carries (AU-202: «sus primeros 200 caracteres»). */
+export const REPLY_LINE = 200;
+export interface RunCount {
+  collection: string;
+  name: string | null;
+  action: "create" | "update" | "trash";
+  n: number;
+}
+
+/** A run as the list and its detail say it (AU-99). */
+export interface RunSummary {
+  id: string;
+  automation: string;
+  version: number | null;
+  test: boolean;
+  state: AutomationRunState;
+  startedBy: string;
+  device: string | null;
+  /** A «Programada»'s: the hour it ran for (AU-114). */
+  slot: number | null;
+  /** The proposal of what it asked, in the inbox (AU-193). */
+  proposal: string | null;
+  at: number;
+  started: number | null;
+  ended: number | null;
+  ms: number | null;
+  step: string | null;
+  error: (StepError & { step: string | null }) | null;
+  line: RunLine | null;
+  undone: number | null;
+  retryOf: string | null;
+  /** What it told when it ended (AU-102, AU-167; notices.ts): only a run that started alone tells. */
+  notice: RunNotice | null;
+  /** When its steps and rows were let go (AU-103, keep.ts): its line stays, and «Deshacer lo que hizo» still works. */
+  pruned: number | null;
+}
+
+/** The event a run sends as it goes, on the account's stream (agent.ts): never its rows. */
+export interface RunEvent {
+  automation: string;
+  run: string;
+  state: AutomationRunState;
+  step?: string;
+  out?: Record<string, number>;
+  /** What it told as it ended (AU-102, AU-167). */
+  notice?: AutomationNotice;
+}
+
+/** Who starts a run: the owner's hand, with his device's trust and his zone. */
+export type RunHand = Hand & { trust: Trust; zone: string };
+
+/** What a run's touches may refuse, beside `runPublished`'s, in a 200 with `{refused}` (the routes' note). */
+export type RunRefusal =
+  | Refusal
+  | { refused: "running"; run: string }
+  | { refused: "test" }
+  | { refused: "nothing" }
+  | { refused: "changed"; row: string; title: string }
+  | { refused: "untested" }
+  /** Its steps and rows were let go (AU-103): only its line is left. */
+  | { refused: "pruned" };
+
+/** The runs of one store: their lane and their events. */
+interface Lane {
+  tail: Promise<unknown>;
+  pending: number;
+  events: EventEmitter;
+}
+const lanes = new WeakMap<UserStore, Lane>();
+function laneOf(store: UserStore): Lane {
+  let lane = lanes.get(store);
+  if (!lane) {
+    lane = { tail: Promise.resolve(), pending: 0, events: new EventEmitter() };
+    lane.events.setMaxListeners(0);
+    lanes.set(store, lane);
+  }
+  return lane;
+}
+
+/** Listens to the events of the runs of an account's store; gives what stops listening. */
+export function onRunEvent(store: UserStore, listener: (e: RunEvent) => void): () => void {
+  const events = laneOf(store).events;
+  events.on("run", listener);
+  return () => events.off("run", listener);
+}
+const told = (store: UserStore, e: RunEvent) => laneOf(store).events.emit("run", e);
+
+/** What Boni learned of a cell (learning.ts: a pause, a suggestion), told once on the stream with the run it came of. */
+export function tellLearned(store: UserStore, notices: readonly AutomationNotice[]): void {
+  for (const notice of notices) {
+    const r = store.journal.automationRun(notice.run);
+    if (r) told(store, { automation: notice.automation, run: notice.run, state: r.state, notice });
+  }
+}
+
+/** A run ended: what it tells is kept with it and goes with its last event, and what is no longer whole is let go. */
+function hasEnded(store: UserStore, id: string, run: string, state: AutomationRunState): void {
+  const notice = keepNotice(store, run);
+  pruneRuns(store, id);
+  told(store, { automation: id, run, state, ...(notice ? { notice } : {}) });
+}
+
+/** Resolves when the store's lane has no run queued or running: for tests and for closing a store. */
+export function settled(store: UserStore): Promise<unknown> {
+  return laneOf(store).tail;
+}
+
+export function summaryOf(r: AutomationRunRow): RunSummary {
+  return {
+    id: r.id,
+    automation: r.automation,
+    version: r.version,
+    test: r.test,
+    state: r.state,
+    startedBy: r.startedBy,
+    device: r.device,
+    slot: r.slot,
+    proposal: r.proposal,
+    at: r.at,
+    started: r.started,
+    ended: r.ended,
+    ms: r.ms,
+    step: r.step,
+    error: r.error ? (JSON.parse(r.error) as RunSummary["error"]) : null,
+    line: r.line ? (JSON.parse(r.line) as RunLine) : null,
+    undone: r.undone,
+    retryOf: r.retryOf,
+    notice: r.notice ? (JSON.parse(r.notice) as RunNotice) : null,
+    pruned: r.pruned,
+  };
+}
+
+/** The collection of a type id, by its key and name now. */
+function collectionOf(store: UserStore, type: string): { key: string; name: string | null } {
+  const t = store.schema().types[type];
+  return { key: t?.key ?? type, name: t && !t.archived ? t.name : null };
+}
+const nameOfKey = (store: UserStore, key: string): string | null => {
+  const t = Object.values(store.schema().types).find((x) => x.key === key);
+  return t && !t.archived ? t.name : null;
+};
+
+/** The marks a run's own record gives its line (AU-202, AU-204, AU-125): nothing from a row, only code's words. */
+export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Partial<RunLine> {
+  if (!e) return {};
+  const steps = Object.values(e.steps ?? {});
+  const byAgent = steps.some((s) =>
+    s.agent?.units.some((u) => u.lines.some((l) => "state" in l && l.state === "applied")),
+  );
+  const noAnswer = steps.some((s) => s.ask?.ended === "noAnswer");
+  return {
+    ...(byAgent ? { byAgent } : {}),
+    ...(e.reply ? { reply: [...e.reply.text].slice(0, REPLY_LINE).join("") } : {}),
+    ...(noAnswer ? { noAnswer } : {}),
+  };
+}
+
+/** What a run asked, of rows and of its chat's page (AU-137), in the order each kind was asked. */
+export const askedOfRun = (e: Pick<Execution, "asked" | "pageAsked">): AnyAsked[] => [
+  ...e.asked,
+  ...(e.pageAsked ?? []),
+];
+
+/** What a run did in one line (AU-99, AU-182): what it saved by the log, what it asked by its record. */
+export function lineOf(
+  store: UserStore,
+  run: string,
+  asked: readonly AnyAsked[],
+  e?: Pick<Execution, "steps" | "reply">,
+): RunLine {
+  const w = store.journal.automationRunWrites(run);
+  const writes: RunCount[] = w.counts.map((c) => {
+    const col = collectionOf(store, c.type);
+    return {
+      collection: col.key,
+      name: col.name,
+      action: c.kind === "delete" ? "trash" : c.kind,
+      n: c.n,
+    };
+  });
+  const byKey = new Map<string, RunCount>();
+  for (const a of asked) {
+    // A change of the chat's page (AU-137) is counted as a change of no collection, by its page's title.
+    if (isPageAsked(a)) {
+      const k = `\u0000page:${a.page}`;
+      const had = byKey.get(k);
+      if (had) had.n++;
+      else
+        byKey.set(k, {
+          collection: "",
+          name: getPage(store, a.page)?.title ?? null,
+          action: "update",
+          n: 1,
+        });
+      continue;
+    }
+    const collection = a.change.kind === "create" ? a.change.collection : a.change.row.collection;
+    const k = `${collection}\u0000${a.change.kind}`;
+    const had = byKey.get(k);
+    if (had) had.n++;
+    else
+      byKey.set(k, {
+        collection,
+        name: nameOfKey(store, collection),
+        action: a.change.kind,
+        n: 1,
+      });
+  }
+  return { writes, asked: [...byKey.values()], outside: w.outside, ...marksOf(e) };
+}
+
+/** Why a run for real cannot start now, before anything is kept: the same order as `runPublished`'s, and one at a time. */
+function cannotStart(
+  store: UserStore,
+  id: string,
+  hand: RunHand,
+): RunRefusal | ServiceError | null {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return NOT_FOUND;
+  // A run for real is his hand's, from a personal device (decision 13); a shared one looks (the routes' note).
+  if (hand.trust !== "personal") return { refused: "not-personal" };
+  if (row.published === null) return { refused: "unpublished" };
+  if (!row.enabled) return { refused: "off" };
+  const busy = store.journal.openAutomationRun(id);
+  if (busy) return { refused: "running", run: busy.id };
+  return null;
+}
+
+const validRequest = (r: RunRequest | undefined): r is RunRequest =>
+  !!r &&
+  typeof r.trigger === "string" &&
+  !!r.fields &&
+  typeof r.fields === "object" &&
+  !Array.isArray(r.fields);
+
+/**
+ * «Ejecutar» (AU-97): keeps the run as asked and starts it in the account's lane; answers when it started, or at
+ * once when it waits behind another. What `runPublished` refuses before running (`invalid`, with its problems) is
+ * answered as the route's refusal and nothing is kept; refused once it was queued, the run ends `failed` saying so.
+ */
+export async function startRun(
+  store: UserStore,
+  id: string,
+  request: RunRequest,
+  hand: RunHand,
+  o: { box?: Box; retryOf?: string; startedBy?: StartedBy } = {},
+): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  const no = cannotStart(store, id, hand);
+  if (no) return no;
+  if (!validRequest(request)) return BAD;
+  // A trigger that exists only in one of Boni's automations is started by its code (`runBoni`), never by a hand: as
+  // the flow's «Ejecutar» was refused, so figures typed by hand never reach its steps (F16 S2c, AU-220).
+  const type = publishedOf(store, id)?.automation.steps.find((s) => s.id === request.trigger)?.type;
+  if (type && BONI_TRIGGER_OWNER[type]) return { refused: "invalid", problems: [] };
+  return enqueue(store, id, request, hand, { ...o, startedBy: o.startedBy ?? "user" });
+}
+
+/** Who a scheduled run is in the store: no device and no hand; its trigger's row is the code's (the hour). */
+const scheduledHand = (zone: string): RunHand => ({
+  device: "",
+  now: Date.now(),
+  trust: "personal",
+  zone,
+});
+
+/**
+ * A «Programada» at its hour (AU-114): as «Ejecutar», in the account's lane, with `startedBy` `schedule`, the hour
+ * that was due kept with the run (an hour the store already has is refused: it never runs twice) and given by the
+ * trigger. Whatever it writes is decided as a run by hand is (AU-195). Refused: unpublished, off, or one under way.
+ */
+export async function startScheduledRun(
+  store: UserStore,
+  id: string,
+  trigger: string,
+  slot: number,
+  zone: string,
+  o: { box?: Box } = {},
+): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return NOT_FOUND;
+  if (row.published === null) return { refused: "unpublished" };
+  if (!row.enabled) return { refused: "off" };
+  const busy = store.journal.openAutomationRun(id);
+  if (busy) return { refused: "running", run: busy.id };
+  return enqueue(store, id, { trigger, fields: { date: slot } }, scheduledHand(zone), {
+    ...o,
+    startedBy: "schedule",
+    slot,
+  });
+}
+
+/**
+ * A run of one of Boni's automations, started by its code (F16 S2c: «Aviso del presupuesto» when the month's spending
+ * passes the warning), in the account's lane as any run, with no device and no hand: its trigger's row is the one
+ * Boni's code made (`BoniStart`), kept in the run's row as `request.fields`. It resolves once the run has ended (or
+ * waits on a question a version of the owner's added), so the code that started it goes on as it did after a flow's run.
+ * It is `schedule`'s, as Boni's runs of before are once copied (conversions.ts), so the policy treats it as a run
+ * that started alone (AU-167). Refused before it started (off, unpublished, not Boni's), it says so and keeps nothing.
+ */
+export async function runBoni(
+  store: UserStore,
+  id: string,
+  request: RunRequest,
+  start: BoniStart,
+  zone: string,
+  /**
+   * `startedBy`: `user` when his hand asked for it through Boni's code («Proponer tarea», «Otra vez» of a mail,
+   * AU-253), so «Regla del remitente» does not skip it; by default `schedule`, a run that started alone (AU-167).
+   */
+  o: { box?: Box; startedBy?: StartedBy } = {},
+): Promise<RunSummary | RunRefusal | ServiceError> {
+  let ended = () => {};
+  const over = new Promise<void>((r) => {
+    ended = r;
+  });
+  const r = await enqueue(store, id, request, scheduledHand(zone), {
+    ...(o.box ? { box: o.box } : {}),
+    startedBy: o.startedBy ?? "schedule",
+    boni: start,
+    ended: () => ended(),
+  });
+  if ("refused" in r || "error" in r) return r;
+  await over;
+  const kept = store.journal.automationRun(r.run.id);
+  return kept ? summaryOf(kept) : NOT_FOUND;
+}
+
+/**
+ * A message of a page's chat, as its automation's run (AU-137): in the account's lane as any run, `user`'s, from the
+ * device that sent it, its trigger's row `chatStart`'s over the stored version (runPublished). Any device of his
+ * sends one, a shared one too (the chat is open wherever the page is): nothing it writes is saved without a «Sí» on a
+ * personal device (A-45, A-46). It resolves once the run has ended or waits, with what it did; refused before it
+ * started (unpublished, off, one under way, no chat of that page), it says so and keeps nothing.
+ */
+export async function runChat(
+  store: UserStore,
+  id: string,
+  message: ChatMessage,
+  hand: RunHand,
+  o: { box?: Box } = {},
+): Promise<{ run: string; execution: Execution | null } | RunRefusal | ServiceError> {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return NOT_FOUND;
+  if (row.published === null) return { refused: "unpublished" };
+  if (!row.enabled) return { refused: "off" };
+  const busy = store.journal.openAutomationRun(id);
+  if (busy) return { refused: "running", run: busy.id };
+  const doc = publishedOf(store, id)?.automation;
+  const start = doc ? chatStart(doc, message) : null;
+  if (!start) return { refused: "invalid", problems: [] };
+  let execution: Execution | null = null;
+  let ended = () => {};
+  const over = new Promise<void>((r) => {
+    ended = r;
+  });
+  const r = await enqueue(store, id, { trigger: start.trigger, fields: start.fields.json }, hand, {
+    ...(o.box ? { box: o.box } : {}),
+    startedBy: "user",
+    chat: { message, seen: (e) => (execution = e) },
+    ended: () => ended(),
+  });
+  if ("refused" in r || "error" in r) return r;
+  await over;
+  return { run: r.run.id, execution };
+}
+
+/**
+ * An hour of a «Programada» past its margin (AU-114): kept as «No corrió», with no step, so «Ejecuciones» says it and
+ * the hour is not tried again. False when the store already had that hour.
+ */
+export function missRun(
+  store: UserStore,
+  id: string,
+  trigger: string,
+  slot: number,
+  now = Date.now(),
+): boolean {
+  const run = newRunId();
+  const kept = store.journal.missAutomationRun({
+    id: run,
+    automation: id,
+    version: store.journal.automation(id)?.published ?? null,
+    trigger,
+    fields: JSON.stringify({ date: slot }),
+    slot,
+    at: now,
+  });
+  if (kept) hasEnded(store, id, run, "missed");
+  return kept;
+}
+
+/** Keeps a run as asked and runs it in the account's lane (`startRun`, `startScheduledRun`). */
+async function enqueue(
+  store: UserStore,
+  id: string,
+  request: RunRequest,
+  hand: RunHand,
+  o: {
+    box?: Box;
+    retryOf?: string;
+    startedBy: StartedBy;
+    slot?: number;
+    /** Boni's code starts it (`runBoni`), and is told when it has ended. */
+    boni?: BoniStart;
+    /** A page's chat's message starts it (`runChat`), which is told what the run did. */
+    chat?: ChatRun;
+    ended?: () => void;
+  },
+): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
+  const version = store.journal.automation(id)?.published ?? null;
+  const run = newRunId();
+  const test = false; // the run's row; the engine is given it by `runPublished` alone (AU-95)
+  store.journal.createAutomationRun({
+    id: run,
+    automation: id,
+    version,
+    test,
+    state: "queued",
+    trigger: request.trigger,
+    fields: JSON.stringify(request.fields),
+    startedBy: o.startedBy,
+    device: hand.device || null,
+    retryOf: o.retryOf ?? null,
+    at: Date.now(),
+    started: null,
+    doc: null,
+    ...(o.slot !== undefined ? { slot: o.slot } : {}),
+  });
+  const lane = laneOf(store);
+  const waiting = lane.pending > 0;
+  lane.pending++;
+  const begun = new Promise<RunRefusal | ServiceError | null>((resolve) => {
+    lane.tail = lane.tail
+      .then(() =>
+        execute(
+          store,
+          id,
+          run,
+          request,
+          hand,
+          o.startedBy,
+          o.box ?? sandboxBox(),
+          waiting,
+          resolve,
+          o.boni,
+          o.chat,
+        ),
+      )
+      .catch((e) => {
+        console.error(`automation run ${run}:`, e);
+        resolve({ error: "bad-request" });
+      })
+      .finally(() => {
+        lane.pending--;
+        o.ended?.();
+      });
+  });
+  if (!waiting) {
+    const refused = await begun;
+    if (refused) return refused;
+  }
+  const kept = store.journal.automationRun(run);
+  return kept ? { run: summaryOf(kept) } : NOT_FOUND;
+}
+
+/** Runs a kept run when its turn comes, keeping each step as it ends; `begun` is told once: started, or refused. */
+async function execute(
+  store: UserStore,
+  id: string,
+  run: string,
+  request: RunRequest,
+  hand: RunHand,
+  startedBy: StartedBy,
+  box: Box,
+  queued: boolean,
+  begun: (refused: RunRefusal | ServiceError | null) => void,
+  boni?: BoniStart,
+  chat?: ChatRun,
+): Promise<void> {
+  const started = Date.now();
+  store.journal.startAutomationRun(run, started);
+  let n = 0;
+  let going = false;
+  const onStep = (step: string, record: StepRecord, phase: "started" | "ended") => {
+    if (!going) {
+      going = true;
+      told(store, { automation: id, run, state: "running" });
+      begun(null);
+    }
+    if (phase === "started") {
+      store.journal.setAutomationRunStep(run, step);
+      return;
+    }
+    keepStep(store, run, n++, step, record);
+    told(store, {
+      automation: id,
+      run,
+      state: "running",
+      step,
+      out: Object.fromEntries(Object.entries(record.out).map(([k, v]) => [k, v.length])),
+    });
+  };
+  let result: Execution | Refusal | ServiceError;
+  try {
+    result = await runPublished(
+      store,
+      id,
+      request,
+      hand,
+      run,
+      box,
+      { onStep, ...(boni ? { boni } : {}), ...(chat ? { chat: chat.message } : {}) },
+      startedBy,
+    );
+  } catch (e) {
+    result = { error: "bad-request" };
+    console.error(`automation run ${run}:`, e);
+  }
+  const ended = Date.now();
+  if (isRefusal(result) || isError(result)) {
+    if (!going) {
+      // Refused before any step: nothing ran and nothing was saved. Asked now, the route says why and keeps nothing;
+      // asked earlier and queued since, the run says it did not start.
+      begun(result);
+      if (!queued) {
+        store.journal.dropAutomationRun(run);
+        return;
+      }
+      store.journal.endAutomationRun(run, {
+        state: "failed",
+        ended,
+        ms: 0,
+        step: null,
+        error: JSON.stringify({
+          message: isRefusal(result) ? result.refused : result.error,
+          step: null,
+          refused: result,
+        }),
+        line: JSON.stringify(lineOf(store, run, [])),
+      });
+      hasEnded(store, id, run, "failed");
+    }
+    return;
+  }
+  chat?.seen(result);
+  if (result.state === "waiting") return wait(store, id, run, result, ended - started, ended);
+  finish(store, id, run, result, ended - started, ended);
+}
+
+/** What `runChat` gives a run: the message, and where it is told what the run did. */
+interface ChatRun {
+  message: ChatMessage;
+  seen: (e: Execution) => void;
+}
+
+/**
+ * A run reached a «Preguntar» (AU-203): it waits, keeping what it needs to go on, and its turn let go (the lane goes
+ * on with the next). Its questions are in the run, and in the Bandeja and notified as each step's «Por dónde» says
+ * (AU-246, AU-247: one notification per run of a step, marked in what it keeps). Nothing is proposed yet: its
+ * proposal is made once, as it ends.
+ */
+function wait(
+  store: UserStore,
+  id: string,
+  run: string,
+  e: Execution,
+  ms: number,
+  now: number,
+): void {
+  // A run a chat started asks in that chat, as a card of its turn (AU-222): never in the Bandeja, nor notified.
+  const inChat = startedInChat(store, run, e);
+  if (!inChat) notifyAsks(store, id, run, e, automationLabel(id));
+  store.journal.waitAutomationRun(run, {
+    ms,
+    line: JSON.stringify(lineOf(store, run, askedOfRun(e), e)),
+    automation: id,
+    until: untilOf(e),
+    execution: JSON.stringify(e),
+  });
+  if (!inChat) addAskCards(store, id, run, e, now);
+  told(store, { automation: id, run, state: "waiting" });
+}
+
+/** Whether a run started in its automation's «Mensaje de chat» (AU-222): its trigger, in the version it runs. */
+export function startedInChat(
+  store: UserStore,
+  run: string,
+  e: Pick<Execution, "trigger">,
+): boolean {
+  const r = store.journal.automationRun(run);
+  const doc = r ? docOf(store, r) : null;
+  return doc?.steps.find((s) => s.id === e.trigger)?.type === BONI_TRIGGERS.chat;
+}
+
+/** A run ended, at once or after waiting: what it asked is one proposal (AU-193), its end is kept and told. */
+function finish(
+  store: UserStore,
+  id: string,
+  run: string,
+  result: Execution,
+  ms: number,
+  ended: number,
+): void {
+  const state = result.state === "failed" ? "failed" : "done";
+  // What it asked of rows and of its chat's page (AU-137), kept together.
+  const asked = askedOfRun(result);
+  keepAsked(store, run, asked);
+  // What it asked is one proposal in the inbox, for the owner to accept or reject (AU-193).
+  if (asked.length) proposeRun(store, id, run, asked);
+  store.journal.endAutomationRun(run, {
+    state,
+    ended,
+    ms,
+    step: result.error?.step ?? null,
+    error: result.error ? JSON.stringify(result.error) : null,
+    line: JSON.stringify(lineOf(store, run, asked, result)),
+  });
+  // What it saved with «Sí» is one decision of each cell, judged later (AU-207).
+  recordRun(store, run, result);
+  hasEnded(store, id, run, state);
+}
+
+// ---------------------------------------------------------------- a run that waits (AU-203)
+
+/** By the «Preguntar»'s step, by the question's place: its answer, or null for none (put away). */
+type KeptAnswers = Record<string, Record<string, GivenAnswer | null>>;
+
+const keptAnswers = (text: string): KeptAnswers => {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as KeptAnswers) : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * A waiting run goes on (AU-203): in the account's lane, behind what is queued (its turn, as any run), from what it
+ * kept. Called when a step's every question has an entry and when its limit passes (the scheduler); one that no
+ * longer waits by its turn (it went on already, was cancelled or undone) does nothing.
+ */
+export function goOn(
+  store: UserStore,
+  run: string,
+  o: { zone: string; box?: Box },
+): Promise<Execution | null> {
+  const lane = laneOf(store);
+  lane.pending++;
+  const going = lane.tail
+    .then(() => carryOn(store, run, o.zone, o.box ?? sandboxBox()))
+    .then((e) => {
+      if (e) chatEnded(store, run, e);
+      return e;
+    })
+    .catch((e) => {
+      console.error(`automation run ${run}:`, e);
+      return null;
+    })
+    .finally(() => {
+      lane.pending--;
+    });
+  lane.tail = going.then(() => {});
+  return going;
+}
+
+/**
+ * Goes on with a waiting run by its turn: the version it started with, its steps as they were, and the lowest «Sí»
+ * between that version's and the one published now (`lowerYes`: a step that is not the same in both asks, so waiting
+ * never keeps a «Sí» the owner took back), and a cell paused since asks (AU-210). Off, deleted or sent back to its flow
+ * meanwhile, it is cancelled.
+ */
+async function carryOn(
+  store: UserStore,
+  run: string,
+  zone: string,
+  box: Box,
+): Promise<Execution | null> {
+  const r = store.journal.automationRun(run);
+  const w = store.journal.automationWait(run);
+  if (!r || r.state !== "waiting" || !w) return null;
+  const id = r.automation;
+  const row = store.journal.automation(id);
+  const v = r.version === null ? null : store.journal.automationVersion(id, r.version);
+  // Back on the flow of before (AU-225, AU-228: one id, one engine), it is cancelled as when off.
+  const reverted = store.journal.flowConversion(id)?.state === "reverted";
+  if (!row || row.deleted || !row.enabled || !v || reverted) {
+    cancelWait(store, r, Date.now());
+    return null;
+  }
+  const kept = JSON.parse(w.execution) as Execution;
+  // The steps whose every question has an entry go on; the rest stay as they were, past their limit or not.
+  const given = keptAnswers(w.answers);
+  const answers: Record<string, (GivenAnswer | null)[]> = {};
+  for (const [step, ask] of waitingAsks(kept)) {
+    const got = given[step];
+    if (got && ask.questions.every((_, i) => String(i) in got)) {
+      answers[step] = ask.questions.map((_, i) => got[String(i)] ?? null);
+      delete given[step];
+    }
+  }
+  store.journal.setAutomationWaitAnswers(run, JSON.stringify(given));
+  const hand: RunHand = { device: r.device ?? "", now: Date.now(), trust: "personal", zone };
+  store.journal.resumeAutomationRun(run);
+  told(store, { automation: id, run, state: "running" });
+  let n = Object.keys(kept.steps).length;
+  const onStep = (step: string, record: StepRecord, phase: "started" | "ended") => {
+    if (phase === "started") {
+      store.journal.setAutomationRunStep(run, step);
+      return;
+    }
+    keepStep(store, run, n++, step, record);
+    told(store, {
+      automation: id,
+      run,
+      state: "running",
+      step,
+      out: Object.fromEntries(Object.entries(record.out).map(([k, v]) => [k, v.length])),
+    });
+  };
+  let result: Execution;
+  try {
+    // Its version, read again by its number, and the lowest «Sí» are publish.ts's (AU-95: only it runs for real).
+    const going = await resumePublished(
+      store,
+      id,
+      {
+        version: v.n,
+        trigger: r.trigger,
+        fields: JSON.parse(r.fields) as Record<string, Cell>,
+        startedBy: r.startedBy as StartedBy,
+      },
+      hand,
+      run,
+      { kept, answers, box },
+      { onStep },
+    );
+    if (isError(going)) throw new CannotRun("its version is no longer kept");
+    result = going;
+  } catch (e) {
+    // It cannot go on as it started (its version no longer valid, say): it fails saying so, nothing more runs.
+    const ended = Date.now();
+    store.journal.dropAutomationWait(run);
+    endAskCards(store, run, "expired", ended);
+    store.journal.endAutomationRun(run, {
+      state: "failed",
+      ended,
+      ms: r.ms ?? 0,
+      step: null,
+      error: JSON.stringify({
+        message: e instanceof CannotRun ? e.message : "it could not go on",
+        step: null,
+      }),
+      line: r.line ?? JSON.stringify(lineOf(store, run, askedOfRun(kept))),
+    });
+    if (!(e instanceof CannotRun)) console.error(`automation run ${run}:`, e);
+    hasEnded(store, id, run, "failed");
+    return null;
+  }
+  const ended = Date.now();
+  if (result.state === "waiting") {
+    wait(store, id, run, result, result.ms, ended);
+    return result;
+  }
+  store.journal.dropAutomationWait(run);
+  // A question it no longer waits for (another failed and stopped it, say): its card ends as expired.
+  endAskCards(store, run, "expired", ended);
+  finish(store, id, run, result, result.ms, ended);
+  return result;
+}
+
+/** What a card's answer may be, as the route reads it (the Bandeja's controls). */
+export type AskGiven =
+  | { yes: boolean }
+  | { choice: number }
+  | { choices: number[] }
+  | { text: string }
+  | { number: number }
+  | { date: string }
+  | { file: string };
+
+/** What a question was answered with, as the Bandeja and «Ejecuciones» send it; null when it is none of them. */
+export function askGivenOf(b: unknown): AskGiven | null {
+  if (!b || typeof b !== "object") return null;
+  const g = b as Record<string, unknown>;
+  if (typeof g.yes === "boolean") return { yes: g.yes };
+  if (Number.isInteger(g.choice)) return { choice: g.choice as number };
+  if (Array.isArray(g.choices) && g.choices.length <= 100 && g.choices.every(Number.isInteger))
+    return { choices: g.choices as number[] };
+  if (typeof g.text === "string" && g.text.length > 0 && g.text.length <= 500)
+    return { text: g.text };
+  if (typeof g.number === "number" && Number.isFinite(g.number)) return { number: g.number };
+  if (typeof g.date === "string" && g.date.length === 10) return { date: g.date };
+  // «Un archivo» (AU-222): the row of the file he uploaded from the card.
+  if (typeof g.file === "string" && g.file.length > 0 && g.file.length <= 200)
+    return { file: g.file };
+  return null;
+}
+
+/** The answer's value for its question, or null when it does not fit (a number out of the options, say). */
+function answerValue(
+  store: UserStore,
+  place: AskPlace,
+  ask: AskRecord,
+  given: unknown,
+): Cell | null {
+  const g = (given ?? {}) as Record<string, unknown>;
+  const q = ask.questions[place.i];
+  if (!q) return null;
+  const option = (i: unknown) =>
+    Number.isInteger(i) && (i as number) >= 0 ? q.options?.[i as number]?.value : undefined;
+  let value: Cell | undefined;
+  if (place.answer === "yesNo" && typeof g.yes === "boolean") value = g.yes;
+  else if (place.answer === "one") value = option(g.choice);
+  else if (place.answer === "several" && Array.isArray(g.choices)) {
+    const values = g.choices.map(option);
+    value = values.every((x) => x !== undefined) ? (values as string[]) : undefined;
+  } else if (place.answer === "text" && typeof g.text === "string") value = g.text;
+  else if (place.answer === "number" && typeof g.number === "number") value = g.number;
+  else if (place.answer === "date" && typeof g.date === "string") value = g.date;
+  // «Una fila de…» (AU-222): the row chosen among the offered, by its id.
+  else if (place.answer === "row") value = option(g.choice);
+  // «Un archivo»: a file of his «Archivos», by its row, never any other row.
+  else if (place.answer === "file" && typeof g.file === "string" && isFileRow(store, g.file))
+    value = g.file;
+  return value !== undefined && answerFits(q, ask.answer, value) ? value : null;
+}
+
+/**
+ * The label of an answer given on a device of the account (decision 26 of §10). On a personal device it is the owner's own
+ * hand (`handLabel`). On a shared one anyone at it may have typed it, so it is not his hand: `ambient`, as the agent
+ * labels a background question answered there, with the device as its source.
+ */
+export const answerLabel = (hand: RunHand) =>
+  hand.trust === "personal"
+    ? handLabel(hand.device)
+    : label("ambient", "personal", [{ kind: "user-edit", id: `device:${hand.device}` }]);
+
+/**
+ * The owner answers a card of a «Preguntar» (AU-125, AU-203) from any device signed in to the account, unless its step
+ * asks for a personal one (`mayAnswer`, decision 26 of §10); the rest of what a run's hand does stays personal-only
+ * (decisions 13 and 15). The answer is kept with the wait, labelled by that device (`answerLabel`), and when every
+ * question of its step has one the run goes on in its turn. `dismissed`: put away, it counts as no answer, by the same
+ * rule. A card no longer pending, past its limit, or of a run that no longer waits is `gone`; `cancelled` when the owner
+ * cancelled its run (decision 27 of §10).
+ */
+export function answerAsk(
+  store: UserStore,
+  card: string,
+  given: AskGiven | null,
+  hand: RunHand,
+  box?: Box,
+): { run: string } | { gone: true; cancelled?: true } | RunRefusal | ServiceError {
+  const r = store.journal.request(card);
+  const place = r ? askPlace(r.view) : null;
+  if (!r || !place) return NOT_FOUND;
+  if (r.status === "cancelled") return { gone: true, cancelled: true };
+  if (r.status !== "pending" || r.expires <= hand.now) return { gone: true };
+  return bare(answerPlace(store, place, given, hand, box));
+}
+
+/** An answer's outcome without the run going on: what a card, «Ejecuciones» and a tool say (it goes on alone). */
+function bare<T>(r: T | Answered): T | { run: string } {
+  return r && typeof r === "object" && "going" in r ? { run: (r as Answered).run } : r;
+}
+
+/**
+ * The owner answers one question of a waiting run from the run itself (AU-247, decision 29 of §10: the question lives in
+ * the run, wherever it was told): in «Ejecuciones», or from the notification that opens it. The same rules as its
+ * card (`answerAsk`): who may (`mayAnswer`), the answer that fits, the label of the device; its card, if it has one,
+ * ends answered too. A run that no longer waits for it is `gone`, `cancelled` when the owner cancelled it.
+ */
+export function answerRun(
+  ...a: Parameters<typeof answerRunGoing>
+): { run: string } | { gone: true; cancelled?: true } | RunRefusal | ServiceError {
+  return bare(answerRunGoing(...a));
+}
+
+/** `answerRun`, with the run going on when the answer was its step's last: a chat waits for it (AU-222). */
+export function answerRunGoing(
+  store: UserStore,
+  id: string,
+  run: string,
+  step: string,
+  i: number,
+  given: AskGiven | null,
+  hand: RunHand,
+  box?: Box,
+): Answered | { gone: true; cancelled?: true } | RunRefusal | ServiceError {
+  const r = runOf(store, id, run);
+  if (!r || r.test) return NOT_FOUND;
+  if (r.state === "cancelled") return { gone: true, cancelled: true };
+  const w = store.journal.automationWait(run);
+  if (r.state !== "waiting" || !w) return { gone: true };
+  const ask = (JSON.parse(w.execution) as Execution).steps[step]?.ask;
+  if (!ask || !Number.isInteger(i) || i < 0 || i >= ask.questions.length) return NOT_FOUND;
+  return answerPlace(
+    store,
+    {
+      automation: id,
+      run,
+      step,
+      i,
+      answer: ask.answer,
+      ...(ask.personal ? { personal: true as const } : {}),
+    },
+    given,
+    hand,
+    box,
+  );
+}
+
+/**
+ * One answer, or none (`given` null: put away), to one question of a waiting run, from its card or from the run: kept
+ * with the wait, labelled by the device (`answerLabel`); once every question of its step has one, the run goes on in
+ * its turn. A question answered already, or past its step's limit, is `gone`.
+ */
+function answerPlace(
+  store: UserStore,
+  place: AskPlace,
+  given: AskGiven | null,
+  hand: RunHand,
+  box?: Box,
+): Answered | { gone: true } | RunRefusal | ServiceError {
+  const w = store.journal.automationWait(place.run);
+  if (!w) return { gone: true };
+  if (!mayAnswer(place, hand.trust)) return { refused: "not-personal" };
+  const ask = (JSON.parse(w.execution) as Execution).steps[place.step]?.ask;
+  if (!ask || ask.ended || ask.until <= hand.now) return { gone: true };
+  const answers = keptAnswers(w.answers);
+  const step = answers[place.step] ?? {};
+  if (String(place.i) in step) return { gone: true };
+  const value = given === null ? null : answerValue(store, place, ask, given);
+  if (given !== null && value === null) return BAD;
+  // Its card, from wherever it was answered: it leaves the Bandeja as answered or put away.
+  const card = store.journal.request(askCardId(place.run, place.step, place.i));
+  if (card?.status === "pending")
+    store.journal.setRequest(
+      card.id,
+      given === null ? "dismissed" : "answered",
+      hand.now,
+      given ?? undefined,
+    );
+  step[String(place.i)] = value === null ? null : { value, by: answerLabel(hand) };
+  answers[place.step] = step;
+  store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers));
+  if (ask.questions.every((_, i) => String(i) in step)) {
+    const going = goOn(store, place.run, { zone: hand.zone, ...(box ? { box } : {}) });
+    return { run: place.run, going };
+  }
+  return { run: place.run };
+}
+
+/**
+ * An answer taken: its run, and, when it was the step's last, the run going on in its turn (a chat waits for it to
+ * say how the run stands, AU-222; anything else lets it go).
+ */
+export interface Answered {
+  run: string;
+  /** The run as it then stands: waiting again, ended, or null when it could not go on. */
+  going?: Promise<Execution | null>;
+}
+
+/** A question of a waiting run as its view shows it (AU-247): what it asks, whether it has its answer already. */
+export interface RunQuestion {
+  text: string;
+  label: AskRecord["questions"][number]["label"];
+  options?: AskRecord["questions"][number]["options"];
+  /** It has its answer (or was put away) and waits for the step's other questions. */
+  answered: boolean;
+}
+/** A waiting «Preguntar» of a run, as «Ejecuciones» paints it, with whether this device answers it (decision 26). */
+export interface RunAsk {
+  step: string;
+  answer: AskRecord["answer"];
+  until: number;
+  questions: RunQuestion[];
+  mayAnswer: boolean;
+}
+
+/** The questions a run waits for (AU-247), step by step, in the order of its steps; empty for one that waits not. */
+export function runAsks(store: UserStore, run: string, trust: Trust): RunAsk[] {
+  const w = store.journal.automationWait(run);
+  if (!w) return [];
+  const answers = keptAnswers(w.answers);
+  // Branches reach their «Preguntar» in either order; the view keeps the document's, so it does not reshuffle.
+  const r = store.journal.automationRun(run);
+  const doc = r ? docOf(store, r) : null;
+  const at = new Map((doc?.steps ?? []).map((s, i) => [s.id, i]));
+  const place = (step: string) => at.get(step) ?? Number.MAX_SAFE_INTEGER;
+  const waiting = waitingAsks(JSON.parse(w.execution) as Execution).sort(
+    ([a], [b]) => place(a) - place(b),
+  );
+  return waiting.map(([step, ask]) => ({
+    step,
+    answer: ask.answer,
+    until: ask.until,
+    questions: ask.questions.map((q, i) => ({
+      text: q.text,
+      label: q.label,
+      ...(q.options ? { options: q.options } : {}),
+      answered: String(i) in (answers[step] ?? {}),
+    })),
+    mayAnswer: mayAnswer(ask, trust),
+  }));
+}
+
+/** The waits past their limit go on, by «sin respuesta» (AU-203): the scheduler's, each tick, 50 at most. */
+export function expireWaits(
+  store: UserStore,
+  o: { now: number; zone: string; box?: Box },
+): Promise<void>[] {
+  return store.journal
+    .automationWaitsDue(o.now, 50)
+    .map((run) =>
+      goOn(store, run, { zone: o.zone, ...(o.box ? { box: o.box } : {}) }).then(() => {}),
+    );
+}
+
+/**
+ * A waiting run is cancelled (AU-203: «Cancelada»): nothing more of it runs, and its pending cards end `cancelled`, a
+ * state apart from `expired`, which a card gets when its limit passes (decision 27 of §10; the screen's words are its
+ * own).
+ */
+function cancelWait(store: UserStore, r: AutomationRunRow, now: number): void {
+  store.journal.dropAutomationWait(r.id);
+  endAskCards(store, r.id, "cancelled", now);
+  store.journal.endAutomationRun(r.id, {
+    state: "cancelled",
+    ended: now,
+    ms: r.ms ?? 0,
+    step: null,
+    error: null,
+    line: r.line ?? JSON.stringify(lineOf(store, r.id, [])),
+  });
+  told(store, { automation: r.automation, run: r.id, state: "cancelled" });
+  chatEnded(store, r.id, null);
+}
+
+/** A run of a chat that ended after waiting: its turn in the chat is kept as it ended (AU-222, `chatRunEnded`). */
+function chatEnded(store: UserStore, run: string, e: Execution | null): void {
+  const r = store.journal.automationRun(run);
+  if (r && r.state !== "waiting" && startedInChat(store, run, r))
+    chatRunEnded(store, run, e, r.ended ?? Date.now());
+}
+
+/** Every waiting run of an automation is cancelled: it was turned off or deleted (AU-203). */
+export function cancelWaits(store: UserStore, id: string, now = Date.now()): void {
+  for (const r of store.journal.waitingAutomationRuns(id)) cancelWait(store, r, now);
+}
+
+/**
+ * At start-up (AU-190, decision 12): every run still queued or running is closed as interrupted, saying the step
+ * it was in; nothing is run again. What its finished steps saved stays, and is undone from it (AU-18). One that
+ * waits for an answer is not cut (AU-203): it goes on waiting, and its cards stay.
+ */
+export function interruptRuns(store: UserStore, now = Date.now()): string[] {
+  const ids = store.journal.interruptAutomationRuns(now);
+  // One that started alone counts as a failure of its streak (AU-102): it tells as one.
+  for (const run of ids) {
+    // Cut while it went on after a wait: its questions left go with it.
+    endAskCards(store, run, "expired", now);
+    const notice = keepNotice(store, run);
+    if (notice) told(store, { automation: notice.automation, run, state: "interrupted", notice });
+  }
+  return ids;
+}
+
+/** A run of this automation, or not found. */
+function runOf(store: UserStore, id: string, run: string): AutomationRunRow | null {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return null;
+  const r = store.journal.automationRun(run);
+  return r && r.automation === id ? r : null;
+}
+
+/** The title of a record, as the app names it: its type's title field. */
+function titleOf(store: UserStore, entity: string): string {
+  const e = store.get(entity);
+  if (!e) return "";
+  const def = store.schema().types[e.entity.type];
+  const v = def ? e.entity.values[def.titleField] : undefined;
+  return typeof v === "string" ? v : "";
+}
+
+/** Undoes all a run saved, or nothing: the refusal says why (AU-18). */
+function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal | null {
+  if (r.test) return { refused: "nothing" };
+  if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
+  // Undoing one that waits cancels its wait (AU-203), whether or not it saved anything yet.
+  const waiting = r.state === "waiting";
+  if (r.undone !== null || !store.runUndoable(r.id)) {
+    if (!waiting) return { refused: "nothing" };
+    cancelWait(store, r, hand.now);
+    return null;
+  }
+  try {
+    store.undoRun(r.id, { actor: "user", device: hand.device });
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "conflict" && e.target)
+      return { refused: "changed", row: e.target, title: titleOf(store, e.target) };
+    if (e instanceof StoreError && e.code === "undo") return { refused: "nothing" };
+    throw e;
+  }
+  store.journal.setAutomationRunUndone(r.id, hand.now);
+  // His hand undid it (a personal device: `undoAutomationRun`, `retryRun`): what it saved was wrong (AU-207).
+  tellLearned(store, learnUndo(store, r.id, hand.now));
+  if (waiting) cancelWait(store, r, hand.now);
+  // What it still proposed goes with it: accepting it would save into a run undone (AU-193); each row's card of it
+  // (AU-251) too, not only the one the run names.
+  const named = r.proposal ? store.journal.proposal(r.proposal) : null;
+  const cards = named && runRowOf(named) !== null ? store.journal.proposalsOf(named.run) : [named];
+  for (const p of cards)
+    if (p && store.journal.proposal(p.id)?.status === "pending")
+      store.journal.setProposal(p.id, "stale", hand.now);
+  return null;
+}
+
+/** «Deshacer lo que hizo» (AU-18, AU-100): all it saved, in one transaction, or nothing and why. */
+export function undoAutomationRun(
+  store: UserStore,
+  id: string,
+  run: string,
+  hand: RunHand,
+): { run: RunSummary } | RunRefusal | ServiceError {
+  if (hand.trust !== "personal") return { refused: "not-personal" };
+  const r = runOf(store, id, run);
+  if (!r) return NOT_FOUND;
+  const refused = undoAll(store, r, hand);
+  if (refused) return refused;
+  return { run: summaryOf(store.journal.automationRun(run) as AutomationRunRow) };
+}
+
+/**
+ * «Reintentar» and «Deshacer y reintentar» (AU-100): a new run by hand with that run's trigger and fields and the
+ * version published now (`version`; `was`, the one it ran). A test is not retried. With `undo`, the run is undone
+ * first, all or nothing. What refuses a start before anything (off, unpublished, a run in progress, a shared device)
+ * is checked before the undo, so it undoes nothing; a refusal found only when the new run starts (its trigger's fields
+ * no longer valid, say) comes after the undo, which stays.
+ */
+export async function retryRun(
+  store: UserStore,
+  id: string,
+  run: string,
+  o: { undo?: boolean },
+  hand: RunHand,
+  box?: Box,
+): Promise<{ run: RunSummary; version: number; was: number | null } | RunRefusal | ServiceError> {
+  const r = runOf(store, id, run);
+  if (!r) return NOT_FOUND;
+  if (r.test) return { refused: "test" };
+  if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
+  const no = cannotStart(store, id, hand);
+  if (no) return no;
+  if (o.undo && r.undone === null && store.runUndoable(r.id)) {
+    const refused = undoAll(store, r, hand);
+    if (refused) return refused;
+  }
+  const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
+  const started = await startRun(store, id, request, hand, {
+    retryOf: r.id,
+    // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
+    startedBy: r.startedBy === "schedule" ? "schedule" : "user",
+    ...(box ? { box } : {}),
+  });
+  if ("refused" in started || isError(started)) return started;
+  return {
+    run: started.run,
+    version: started.run.version ?? 0,
+    was: r.version,
+  };
+}
+
+/** A page of an automation's runs (AU-99): 50, the newest first, by the index; no step and no row is read. */
+export function runsOf(
+  store: UserStore,
+  id: string,
+  q: { filter?: string; before?: string },
+): { runs: RunSummary[]; next: string | null } | ServiceError {
+  const row = store.journal.automation(id);
+  if (!row || row.deleted) return NOT_FOUND;
+  const filter = (q.filter ?? "all") as AutomationRunFilter;
+  if (!["all", "failed", "tests"].includes(filter)) return BAD;
+  const page = store.journal.automationRuns(id, {
+    filter,
+    ...(q.before ? { before: q.before } : {}),
+    limit: ROWS_PAGE + 1,
+  });
+  const runs = page.slice(0, ROWS_PAGE).map(summaryOf);
+  return { runs, next: page.length > ROWS_PAGE ? (runs.at(-1)?.id ?? null) : null };
+}
+
+/** The document a run ran: its version's, or a test's draft as it was. */
+function docOf(store: UserStore, r: AutomationRunRow): Automation | null {
+  if (r.doc) return parseAutomation(JSON.parse(r.doc));
+  if (r.version === null) return null;
+  const v = store.journal.automationVersion(r.automation, r.version);
+  return v ? parseAutomation(JSON.parse(v.doc)) : null;
+}
+
+/** The records of a run's steps, by step id, without the one that holds what it asked. */
+function stepsOf(store: UserStore, run: string): Map<string, RunRecord> {
+  return new Map(
+    store.journal
+      .automationRunSteps(run)
+      .filter((s) => s.step !== ASKED_STEP)
+      .map((s) => [s.step, JSON.parse(s.record) as RunRecord]),
+  );
+}
+
+/** One run (AU-99, AU-100): its summary, the version it ran, what it started with and each step's record. */
+export function runView(
+  store: UserStore,
+  id: string,
+  run: string,
+):
+  | {
+      run: RunSummary;
+      automation: Automation | null;
+      trigger: string;
+      fields: Record<string, Cell>;
+      steps: Record<string, RunStepView>;
+      undoable: boolean;
+      wrote: boolean;
+      published: number | null;
+      /** Its proposal's state in the inbox (AU-193): waiting, accepted, rejected or no longer valid. */
+      proposal: { id: string; status: string } | null;
+    }
+  | ServiceError {
+  const r = runOf(store, id, run);
+  if (!r) return NOT_FOUND;
+  const ended = r.state !== "queued" && r.state !== "running";
+  const undoable = !r.test && ended && r.undone === null && store.runUndoable(r.id);
+  return {
+    run: summaryOf(r),
+    automation: docOf(store, r),
+    trigger: r.trigger,
+    fields: JSON.parse(r.fields) as Record<string, Cell>,
+    steps: Object.fromEntries(stepsOf(store, run)),
+    undoable,
+    wrote: !r.test && store.runOps(r.id).length > 0,
+    published: store.journal.automation(id)?.published ?? null,
+    proposal: r.proposal
+      ? { id: r.proposal, status: store.journal.proposal(r.proposal)?.status ?? "stale" }
+      : null,
+  };
+}
+
+type StoredRow = {
+  json: Record<string, Cell>;
+  label: RowView["label"];
+  fields?: Record<string, { label: RowView["label"] }>;
+};
+const viewOfRow = (k: StoredRow): RowView => ({
+  json: k.json,
+  label: k.label,
+  ...(k.fields && Object.keys(k.fields).length
+    ? { fields: Object.fromEntries(Object.entries(k.fields).map(([f, l]) => [f, l.label])) }
+    : {}),
+});
+
+/**
+ * «Ver todo» of what a run asked (AU-193): its rows as its card in the inbox paints them, 50 at a time from `offset`,
+ * with how many it asked; of a run of this automation only.
+ */
+export function runAsked(
+  store: UserStore,
+  id: string,
+  run: string,
+  offset: number,
+): { asked: AskedView[]; total: number } | ServiceError {
+  if (!runOf(store, id, run)) return NOT_FOUND;
+  if (!Number.isInteger(offset) || offset < 0) return BAD;
+  return askedOf(store, run, offset) ?? NOT_FOUND;
+}
+
+/** Some rows of one step of a run (AU-99): of one of its outputs, or of what came in by one input, a page at a time. */
+export function runRows(
+  store: UserStore,
+  id: string,
+  run: string,
+  at: { step: string; side: string; name: string; offset: number },
+): { rows: RowView[]; total: number } | ServiceError {
+  const r = runOf(store, id, run);
+  if (!r) return NOT_FOUND;
+  if ((at.side !== "in" && at.side !== "out") || !Number.isInteger(at.offset) || at.offset < 0)
+    return BAD;
+  const steps = stepsOf(store, run);
+  const mine = steps.get(at.step);
+  if (!mine) return NOT_FOUND;
+  if (at.side === "out") {
+    if (!(at.name in mine.out)) return BAD;
+    const rows = store.journal.automationRunRows(run, at.step, at.name, at.offset, ROWS_PAGE);
+    return { rows: (rows as StoredRow[]).map(viewOfRow), total: mine.out[at.name] ?? 0 };
+  }
+  if (!(at.name in mine.in)) return BAD;
+  const a = docOf(store, r);
+  if (!a) return NOT_FOUND;
+  let order: string[];
+  try {
+    order = executionOrder(a, r.trigger);
+  } catch {
+    return BAD;
+  }
+  const parts = arrowsInto(a, order, at.step, at.name).map((arrow) => ({
+    step: arrow.from.step,
+    output: arrow.from.output,
+    count: steps.get(arrow.from.step)?.out[arrow.from.output] ?? 0,
+  }));
+  const out: StoredRow[] = [];
+  let seen = 0;
+  for (const p of parts) {
+    if (out.length >= ROWS_PAGE) break;
+    const from = Math.max(0, at.offset + out.length - seen);
+    if (from < p.count)
+      out.push(
+        ...(store.journal.automationRunRows(
+          run,
+          p.step,
+          p.output,
+          from,
+          ROWS_PAGE - out.length,
+        ) as StoredRow[]),
+      );
+    seen += p.count;
+  }
+  return { rows: out.map(viewOfRow), total: parts.reduce((n, p) => n + p.count, 0) };
+}
+
+/** The pins of the draft as the editor shows them, with the draft's prints of now. */
+function pinsNow(store: UserStore, id: string): Record<string, PinView> | ServiceError {
+  const o = open(store, id);
+  if (!o) return NOT_FOUND;
+  const kept = keptTests(store, id);
+  const tested = testedFields(store, o.automation, kept);
+  return pinsView(store, id, o.automation, stepPrints(o.automation, tested, sha256), tested);
+}
+
+/**
+ * «Fijar» (AU-93): pins the last tested output of a step on the draft, each row with its label; without a test of
+ * it that ended done, `untested`. Pins live beside the draft, never in a version: a real run has none.
+ */
+export function pinStep(
+  store: UserStore,
+  id: string,
+  step: string,
+  hand: RunHand,
+): { pins: Record<string, PinView> } | RunRefusal | ServiceError {
+  if (hand.trust !== "personal") return { refused: "not-personal" };
+  const o = open(store, id);
+  if (!o) return NOT_FOUND;
+  if (!o.automation.steps.some((s) => s.id === step)) return NOT_FOUND;
+  const t = keptTests(store, id).get(step);
+  if (t?.kept.state !== "done") return { refused: "untested" };
+  const rows: Record<string, string[]> = {};
+  for (const [output, n] of Object.entries(t.kept.out))
+    rows[output] = store.journal
+      .automationTestRows(id, step, output, 0, n)
+      .map((r) => JSON.stringify(r));
+  store.journal.pinAutomationStep({
+    id,
+    step,
+    print: t.print,
+    at: t.at,
+    record: t.record,
+    rows,
+  });
+  const pins = pinsNow(store, id);
+  return isError(pins) ? pins : { pins };
+}
+
+/** Releases a pin (AU-93): the next test runs the step again. */
+export function unpinStep(
+  store: UserStore,
+  id: string,
+  step: string,
+  hand: RunHand,
+): { pins: Record<string, PinView> } | RunRefusal | ServiceError {
+  if (hand.trust !== "personal") return { refused: "not-personal" };
+  if (!open(store, id)) return NOT_FOUND;
+  store.journal.unpinAutomationStep(id, step);
+  const pins = pinsNow(store, id);
+  return isError(pins) ? pins : { pins };
+}
+
+/**
+ * «Abrir en el editor con estos datos» (AU-100): pins on the draft the output the trigger gave in that run, so the
+ * next «Probar» starts from it (AU-93). A test has it too. The draft must still have that trigger.
+ */
+export function pinFromRun(
+  store: UserStore,
+  id: string,
+  run: string,
+  hand: RunHand,
+): { pins: Record<string, PinView>; trigger: string } | RunRefusal | ServiceError {
+  if (hand.trust !== "personal") return { refused: "not-personal" };
+  const r = runOf(store, id, run);
+  if (!r) return NOT_FOUND;
+  if (r.pruned !== null) return { refused: "pruned" };
+  const o = open(store, id);
+  if (!o) return NOT_FOUND;
+  const output = triggerOutput(o.automation, r.trigger);
+  const record = stepsOf(store, run).get(r.trigger);
+  if (!output || !record) return NOT_FOUND;
+  const rows: Record<string, string[]> = {};
+  for (const [name, n] of Object.entries(record.out))
+    rows[name] = store.journal
+      .automationRunRows(run, r.trigger, name, 0, n)
+      .map((x) => JSON.stringify(x));
+  const [first] = store.journal.automationRunRows(run, r.trigger, output, 0, 1) as StoredRow[];
+  const tested = testedFields(store, o.automation, keptTests(store, id));
+  const { writes: _w, ...rest } = record;
+  store.journal.pinAutomationStep({
+    id,
+    step: r.trigger,
+    print: triggerPrint(o.automation, tested, r.trigger, first?.json ?? {}, sha256),
+    at: r.started ?? r.at,
+    record: JSON.stringify({ ...rest, wouldWrite: 0, trigger: r.trigger }),
+    rows,
+  });
+  const pins = pinsNow(store, id);
+  return isError(pins) ? pins : { pins, trigger: r.trigger };
+}

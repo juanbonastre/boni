@@ -1,0 +1,14 @@
+{
+  "why": "Folders and files that do not yet say what they are for. They get it the next time they change for real (a change in an app's folder ships new app versions, so it is not made for a comment alone); this list may only shrink (docs/principios.md, T-02).",
+  "workspaces": ["apps/boni-android", "apps/calendar-android"],
+  "files": [
+    "apps/boni-web/src/Widget.tsx",
+    "apps/boni-web/src/components/Audit.tsx",
+    "apps/boni-web/src/components/CardControls.tsx",
+    "apps/boni-web/src/components/FormView.tsx",
+    "apps/boni-web/src/components/Models.tsx",
+    "apps/boni-web/src/components/PageView.tsx",
+    "apps/boni-web/src/components/QuickFind.tsx",
+    "apps/boni-web/src/components/useChartAnim.ts"
+  ]
+}

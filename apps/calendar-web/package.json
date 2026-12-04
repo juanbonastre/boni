@@ -1,0 +1,31 @@
+{
+  "name": "@boni/calendar-web",
+  "description": "Boni Calendar's web app (React + Vite): day, week, month and N-day views over collections with dates; the same build runs in a browser, in its desktop shell and in its Android WebView",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@boni/calendar": "workspace:*",
+    "lucide-react": "1.57.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zustand": "5.0.15"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "happy-dom": "21.0.1",
+    "postcss": "8.5.30",
+    "vite": "8.3.4",
+    "vitest": "5.0.4"
+  }
+}

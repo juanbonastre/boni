@@ -1,0 +1,9 @@
+#!/bin/sh
+# Git runs this before a commit: no commit on main (T-14), and only a tree make check passed (T-15).
+# core.hooksPath points here (make setup). If run.sh is missing, git goes on: a hook never makes committing impossible.
+run="$(dirname "$0")/run.sh"
+if [ ! -f "$run" ]; then
+  echo "boni: WARNING: $run is missing; letting git go on UNCHECKED (T-14, T-15)" >&2
+  exit 0
+fi
+exec sh "$run" pre-commit "$@"

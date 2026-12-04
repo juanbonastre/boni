@@ -1,0 +1,41 @@
+{
+  "e2e-boni": {
+    "e2e-boni/agent.spec.ts": 119,
+    "e2e-boni/android.spec.ts": 14,
+    "e2e-boni/app.spec.ts": 55,
+    "e2e-boni/audit.spec.ts": 4,
+    "e2e-boni/automations-ai.spec.ts": 62,
+    "e2e-boni/automations-before.spec.ts": 25,
+    "e2e-boni/automations-code.spec.ts": 78,
+    "e2e-boni/automations-mail-panels.spec.ts": 20,
+    "e2e-boni/automations-publish.spec.ts": 116,
+    "e2e-boni/automations.spec.ts": 202,
+    "e2e-boni/buttons.spec.ts": 5,
+    "e2e-boni/collection-roles.spec.ts": 7,
+    "e2e-boni/editor.spec.ts": 26,
+    "e2e-boni/images.spec.ts": 22,
+    "e2e-boni/mobile.spec.ts": 48,
+    "e2e-boni/models.spec.ts": 107,
+    "e2e-boni/motion.spec.ts": 4,
+    "e2e-boni/overflow.spec.ts": 87,
+    "e2e-boni/page-buttons.spec.ts": 7,
+    "e2e-boni/page-chat.spec.ts": 6,
+    "e2e-boni/screens.spec.ts": 33,
+    "e2e-boni/slow.spec.ts": 2,
+    "e2e-boni/table.spec.ts": 31,
+    "e2e-boni/tree.spec.ts": 30,
+    "e2e-boni/values.spec.ts": 11,
+    "e2e-boni/worst-case.spec.ts": 14
+  },
+  "e2e-boni-desktop": {
+    "e2e-boni-desktop/automations-ai.spec.ts": 0,
+    "e2e-boni-desktop/automations-before.spec.ts": 0,
+    "e2e-boni-desktop/automations-code.spec.ts": 25,
+    "e2e-boni-desktop/automations-publish.spec.ts": 236,
+    "e2e-boni-desktop/automations.spec.ts": 17,
+    "e2e-boni-desktop/closing.spec.ts": 155,
+    "e2e-boni-desktop/desktop.spec.ts": 50,
+    "e2e-boni-desktop/notices.spec.ts": 3,
+    "e2e-boni-desktop/slow.spec.ts": 42
+  }
+}
