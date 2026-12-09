@@ -123,10 +123,27 @@ setup script):
 - Its commit carried a `Claude-Session` line with the session's address. `attribution.sessionUrl` is now `false` in
   `.claude/settings.json` (T-17). UNVERIFIED: that a cloud thread of a project reads that setting.
 
+First batch, local thread (2026-12-09, task 203, a change of tests; it was started in the folder that holds the clone,
+not in the clone, and made its own worktree beside it):
+
+- It reached the owner's notes through his MCP server: it read the task's note before anything else, and wrote there
+  and in this task's note what was done, verified and not.
+- The session hook of `.claude/settings.json` did not load: a bare `playwright --version` in its worktree reached the
+  shell instead of T-18's refusal. What that hook refuses is still forbidden in such a thread, as in a cloud one.
+- The git hooks ran in its worktree after its own `make setup`: git's trace shows `pre-commit` at the commit and
+  `pre-push` at the push, and the commit went in on the stamp of `make check` (T-15). Its author and committer were
+  noreply ones with nothing set by the thread.
+- `make check` and `make e2e-boni` went through the one test queue (T-08), which said the machine's load. Neither
+  waited: no other worktree was running tests.
+- It turned on auto-merge (squash) by itself. The app's Auto-fix could not be turned on: the app did not match the pull
+  request's repository to the thread's folders. So nothing woke the thread when the pull request merged, and the
+  coordinator, with no access to the repository on GitHub, asked it to read the pull request once. CI was not polled.
+
 Still open:
 
-- UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do. The
-  first local thread says.
+- UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do: only one
+  local thread has run.
+- UNVERIFIED: that a local thread started in the clone itself loads the session hook and can turn on Auto-fix.
 - A cloud thread still changes documents only: it has no session hook, and its check does not look for the private
   kinds. Whether it may build is the owner's decision, with the project's usage in front.
 - Not tried on purpose: the desktop suites in the cloud (xvfb, Electron), and the owner's MCP server as a
