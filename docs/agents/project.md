@@ -1,0 +1,121 @@
+# Working from a Claude project (read before starting or briefing a thread)
+
+Decided 2026-12-09 (task 205): the work is coordinated from a Claude project, one coordinator and one thread per
+task, instead of a hand-kept coordinating session with its briefs and its written handoffs (the cost measured on
+2026-11-11 was re-reading, `AGENTS.md`, «Sessions and models»). It extends what exists and replaces none of it: a
+thread is a session of `AGENTS.md`, the cycle is the `change-cycle` skill, a brief is the `brief-session` skill.
+This page is the versioned source of everything that is typed into the project's settings: change it here first,
+then paste it there.
+
+## Where each kind of thread runs
+
+A thread of a project runs in the cloud unless it is told to run on the owner's computer. The two do not load the
+same things, and this repository is public: what CI catches after a push is already published.
+
+| | Local thread (the owner's computer, a worktree each) | Cloud thread |
+|---|---|---|
+| Loads | `CLAUDE.md`, the skills and agents, the hook of `.claude/settings.json`, the owner's MCP servers | `CLAUDE.md`, the skills and agents; no hook, no permission rules, no `.mcp.json`, no owner's MCP server |
+| Git hooks (T-14, T-15, T-17) | after `make setup` | after `make setup` |
+| Private kinds of `scripts/counts.mjs` (T-17) | looked for (their hashes are in the clone's git folder, shared by its worktrees) | not looked for: the check says so in one line |
+| Test queue (T-08) | the one queue of the computer | its own machine, no queue to wait in |
+| The task's note and the owner's instructions | read and written through the owner's MCP server | not reachable: the brief carries what it needs |
+| Does | anything that builds, runs the whole suites or pushes code | reading, research, a design proposal, a change of documents only, the conformance review |
+
+A cloud thread builds code only once «State» below says the whole check runs there and with which author it commits.
+
+## The project's instructions
+
+Pasted into the project's settings (its instructions, at most 16,000 characters). A change reaches new threads only.
+
+```markdown
+# Boni
+
+Boni is a self-hosted personal system in one public monorepo, the repository attached to this project. Its rules
+live in the repository: CLAUDE.md (which loads AGENTS.md), docs/principios.md and docs/agents/project.md. Follow
+them; this text only adds what a thread cannot read there.
+
+## Where work happens
+- One repository, the attached one, base branch main. Never clone, read or push any other repository of the
+  owner's account.
+- One thread per task of the owner's queue. Branch tNNN-short-words from main. One pull request per task, titled
+  "Task NNN: <what changed, in one sentence>", opened when the local check passes, with auto-merge (squash).
+  Nothing is pushed to main.
+- The repository is public. Nothing personal goes into code, commits, branch names or pull request text: no names,
+  addresses, hostnames or paths of anyone's machines, no quoted words of the owner. Before the first push run
+  `git log -1 --format='%ae %ce'`: both must be GitHub noreply addresses. If not, stop and say so.
+
+## Which thread runs where
+- Local threads (the owner's computer, one worktree each): anything that builds, runs the whole suites or pushes
+  code. They reach the owner's notes through his MCP server: read the task's note there first, and write there
+  what was done.
+- Cloud threads: reading, research, design proposals, changes of documents only, and the conformance review of a
+  change another thread built.
+- Propose threads before starting them. At most two at a time. A thread stops watching its pull request once it is
+  merged or closed.
+
+## How a thread checks its own work
+- `make setup` once in a fresh clone or worktree, then `make check` before every commit; read its exit code. A
+  change to apps/boni-web also runs `make e2e-boni` and `make e2e-boni-desktop` whole. Heavy tools only through make.
+- Never go round a hook (`--no-verify`, a changed hooksPath). Never rerun a failed check without reading why.
+- A report starts with "Question for the coordinator: ..." or "No questions", then says what was verified and what
+  was not.
+
+## When something is missing
+Stop and say exactly what is missing: an access, a tool, a file, a network host. Do not simulate it, do not invent
+a result, do not work around it. A cloud thread cannot reach the owner's notes, server or machines: if a task needs
+them, say it must run as a local thread.
+
+## What needs the owner's go-ahead
+Merging by hand or around the required checks; a force-push; deleting branches, releases or data; any change to CI,
+repository settings, hooks or this way of working; a release; anything on the owner's machines; installing
+software; an evaluation with a real model; calling a task done (merged is "in main"; "done" is the owner's word).
+
+## Memory
+Save only working preferences and traps met in this project. Decisions and rules belong in the repository
+(docs/principios.md, with their test). Nothing personal and nothing about the owner's machines.
+```
+
+## The project's settings
+
+- **Repositories:** this one only. No other repository of the account is attached or added by a thread.
+- **Models:** the coordinator on Opus (it is always on; its setting has no effort). Threads on Opus, medium effort,
+  as `AGENTS.md` says for routine changes; a thread is raised to high, or to the largest model for a design or a
+  hard bug, one by one. The repository's agents keep their own (`explorer` on Haiku, `conformance-reviewer` on
+  Sonnet). At most two threads at a time: the project has no hard cap, the limit is the instruction above.
+- **Connectors, plugins and skills of the account:** none is needed; the skills and agents of `.claude/` load from
+  the repository.
+
+## The cloud environment
+
+- **Network access:** «Limited», with package managers allowed. No allowed domain is added: the tests use
+  `127.0.0.1`, `localhost` and names reserved for tests.
+- **Environment variables and network secrets:** none. Variables are readable by whoever uses the environment, and
+  nothing a thread does here needs a secret (the Android signing secrets are CI's, a model key is the owner's).
+- **Setup script** (the image brings Node 22; the repository asks for this pnpm in `package.json`):
+
+```bash
+#!/bin/bash
+set -euo pipefail
+npm install -g pnpm@12.8.1
+```
+
+## The owner's computer
+
+Local threads need Claude Code 2.1.302 or later and one of: the desktop app's setting that lets claude.ai start
+sessions on the computer, with this folder in its list and «Worktree» on; or `claude remote-control --spawn worktree`
+left running in this folder. A thread's worktree shares the clone's git folder, so the stamps of
+`scripts/commit-rules.mjs` and the private hashes of `scripts/counts.mjs` are its too; it needs its own `make setup`.
+It runs only while the computer is awake.
+
+## State
+
+Nothing of this is tried yet (2026-12-09). The first batch settles it: a cloud thread with a change of documents
+only, then a local thread with a task that builds.
+
+- UNVERIFIED: the author and committer a cloud thread commits with (T-17 refuses the commit unless both are noreply).
+- UNVERIFIED: that `make setup` and `make check` run in the cloud image (Node 22 there, 24 in CI), and how long they
+  take against its limits for a command.
+- UNVERIFIED: how a cloud thread turns on auto-merge, where `gh pr` may be refused.
+- UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do.
+- Not tried on purpose: the desktop suites in the cloud (xvfb, Electron), and the owner's MCP server as a
+  connector of his account (it reaches all his data; `apps/server/src/routes.ts` keeps it tailnet-only, A-03).

@@ -32,6 +32,19 @@ it whole).
    `gh pr merge --auto --squash` and the app's Auto-fix, without asking. Never poll CI; never rerun a failed run.
 8. Before calling the task finished: the conformance review (the `conformance-review` skill).
 
+## In a thread of the Claude project
+
+The same order (`docs/agents/project.md` says where each kind of thread runs and what it loads).
+
+- A fresh clone or worktree runs `make setup` before anything else: without the git hooks nothing is committed.
+- Before the first push, `git log -1 --format='%ae %ce'`: both noreply (T-17), or stop and say so.
+- Step 7: a thread watches its own PR with auto-fix already on. It still turns on auto-merge. Where
+  `gh pr merge --auto --squash` is refused (a cloud thread), it says so in its report and merges nothing by hand.
+  Once the PR is merged or closed it stops watching it.
+- A cloud thread has no session hook: the commands it refuses (T-14, T-15, T-18) are not run there either. It changes
+  documents only, and its `make check` does not look for the private kinds of `scripts/counts.mjs`: it reads its
+  own diff for anything personal before the push.
+
 ## Mistakes already made
 
 - A failed `make check` reported as passing (2026-11-05): read the exit code of the command itself; in the
@@ -40,5 +53,9 @@ it whole).
   touched.
 - Two queue turns of `make check` lost to formatting (2026-11-17): format and typecheck before asking for the queue.
 - Ten PRs and five desktop versions in a day (2026-11-03): bump a desktop version once per batch, never per PR.
+- A commit landed on `main` because a semicolon let the chain go on after a failed step (2026-11-04): one `&&`
+  chain, the branch first.
+- `biome check --write` on a file that did not parse mangled its template literals: make the file parse, then format.
+- A branch deleted before its PR merged closed the PR: delete a branch only once GitHub says it is merged.
 - 14 merges of `main` inside 11 PRs, each a whole `make check` again, most for a conflict on `CHANGELOG.md` (task
   197, 2026-12-04): changelog fragments, and `main` merged only on a real conflict.

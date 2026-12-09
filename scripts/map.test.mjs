@@ -64,6 +64,13 @@ test("AGENTS.md stays short", () => {
     /^## Layout/m,
     "no inventory in AGENTS.md: `make map` computes it (T-02)",
   );
+  // One instruction file: CLAUDE.md only loads AGENTS.md and adds what a thread of a Claude project needs.
+  const claude = readFileSync(join(ROOT, "CLAUDE.md"), "utf8").split("\n");
+  assert.equal(claude[0], "@AGENTS.md", "CLAUDE.md starts by loading AGENTS.md (T-01)");
+  assert.ok(
+    claude.length <= 20,
+    `CLAUDE.md has ${claude.length} lines: at most 20 (T-01); a rule goes in AGENTS.md`,
+  );
 });
 
 test("principles name files that exist", () => {

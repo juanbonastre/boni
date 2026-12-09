@@ -22,7 +22,7 @@ None.
 
 A branch that changes one of these adds a line under «Changes»; `make check` refuses it otherwise (M-38).
 
-- `AGENTS.md`
+- `AGENTS.md`, `CLAUDE.md`
 - `.claude/**`
 - `docs/agents/**`
 - `Makefile`
@@ -54,6 +54,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-04 · project · packages/pace/package.json · every package of the repository carries the license's SPDX id, `AGPL-3.0-or-later`, the one in `LICENSE`, so a package read alone says under which terms it may be used
 - 2026-12-04 · project · CHANGELOG.md, docs/method.md · the pull-request numbers (`#NNN`) cited in this repository's documents, up to and including the fifty-fourth release (2026-12-04), belong to the repository's earlier history, kept as a private archive, and do not resolve in the public repository, which starts from this release's tree in one commit
 - 2026-12-04 · method · .github/workflows/, .github/actions/, scripts/ci.test.mjs · every action a workflow uses is pinned to a full commit SHA with its version in a comment, every workflow's token reads only the code by default, a job adds only the scopes it uses, and the one that publishes a release is its own job, the only one that may write, with no build and no secret; a tag can be moved to other code without the repository changing, and a token that can write, in a job that runs a build's third-party code, can be taken by it
+- 2026-12-09 · method · CLAUDE.md, docs/agents/project.md, .claude/skills/change-cycle/SKILL.md, .claude/skills/brief-session/SKILL.md, docs/method.md · the work is coordinated from a Claude project whose threads are the sessions of the instruction file: threads on the owner's computer build and push, cloud threads read and change documents only until a first batch shows the whole check runs there, and the project's instructions, settings and environment are versioned in the repository and pasted from it; a cloud thread loads neither the session hook nor the owner's notes and the repository is public, and a hand-kept coordinating session paid for re-reading its own handoffs
 
 ## Last audit
 

@@ -1,6 +1,6 @@
 ---
 name: brief-session
-description: Write the brief for a new session that builds one task of Boni's queue in its own worktree (what it reads, what it builds, what it must not touch, what done looks like). Use when a coordinating session starts or proposes a builder session.
+description: Write the brief for a new session, or a thread of the Claude project, that builds one task of Boni's queue in its own worktree (what it reads, what it builds, what it must not touch, what done looks like). Use when a coordinating session or the project's coordinator starts or proposes a builder session or a thread.
 ---
 
 # Briefing a builder session
@@ -28,6 +28,16 @@ A coordinating session never reads code: it briefs and checks results.
 7. The report: the task's note in Boni gets what was done, verified and not; the final message starts with
    «Pregunta para el coordinador: …» or «Sin preguntas», with the PR's link.
 
+## A thread of the Claude project
+
+The brief is the thread's first message, and says one thing more: where it runs (`docs/agents/project.md`).
+
+- **Local** (the owner's computer, its own worktree) for anything that builds, runs the whole suites or pushes code.
+  It reads the task's note through the owner's MCP server, so the brief names the task and does not copy it.
+- **Cloud** for reading, research, a design proposal, a change of documents only, the conformance review. It cannot
+  reach the task's note: the brief carries the criterion of done and what the thread needs, with nothing personal
+  (the brief is kept outside the owner's notes). It is told to stop and say what is missing, never to guess it.
+
 ## Mistakes already made
 
 - One session building a task on the largest model spent 40 % of the week's quota (2026-11-11): one session per
@@ -35,4 +45,6 @@ A coordinating session never reads code: it briefs and checks results.
 - Five sessions at once took most of a five-hour window in half an hour (2026-11-17): read the plan's usage before
   starting one.
 - Two green PRs left `main` red (2026-11-15): each session was not told of the other's new check.
+- A session that loaded the CPU on purpose made another's timed tests fail (2026-11-13): a brief with a load test
+  says to hold the test queue for it (T-08).
 - Questions about order or timing go to the coordinator by message, never to the owner on a card.
