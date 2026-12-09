@@ -15,7 +15,7 @@ same things, and this repository is public: what CI catches after a push is alre
 | | Local thread (the owner's computer, a worktree each) | Cloud thread |
 |---|---|---|
 | Loads | `CLAUDE.md`, the skills and agents, the hook of `.claude/settings.json`, the owner's MCP servers | `CLAUDE.md`, the skills and agents; no hook, no permission rules, no `.mcp.json`, no owner's MCP server |
-| Git hooks (T-14, T-15, T-17) | after `make setup` | after `make setup` |
+| Git hooks (T-14, T-15, T-17) | after `make setup` | after `make setup`; the image's own git identity is not a noreply one, and the hook refuses the commit until the clone's is set as the refusal says |
 | Private kinds of `scripts/counts.mjs` (T-17) | looked for (their hashes are in the clone's git folder, shared by its worktrees) | not looked for: the check says so in one line |
 | Test queue (T-08) | the one queue of the computer | its own machine, no queue to wait in |
 | The task's note and the owner's instructions | read and written through the owner's MCP server | not reachable: the brief carries what it needs |
@@ -91,7 +91,10 @@ Save only working preferences and traps met in this project. Decisions and rules
   `127.0.0.1`, `localhost` and names reserved for tests.
 - **Environment variables and network secrets:** none. Variables are readable by whoever uses the environment, and
   nothing a thread does here needs a secret (the Android signing secrets are CI's, a model key is the owner's).
-- **Setup script** (the image brings Node 22; the repository asks for this pnpm in `package.json`):
+- **Node:** the whole check passes there with Node 24, CI's. With the image's default, 22, the tests of
+  `packages/store` fail (`db.enableDefensive is not a function`). A thread selects 24 before `make setup`.
+- **Setup script** (the repository asks for this pnpm in `package.json`. Without the script a thread installs it
+  itself and says so):
 
 ```bash
 #!/bin/bash
@@ -109,13 +112,22 @@ It runs only while the computer is awake.
 
 ## State
 
-Nothing of this is tried yet (2026-12-09). The first batch settles it: a cloud thread with a change of documents
-only, then a local thread with a task that builds.
+First batch, cloud thread (2026-12-09, a change of documents only, on the account's default environment with no
+setup script):
 
-- UNVERIFIED: the author and committer a cloud thread commits with (T-17 refuses the commit unless both are noreply).
-- UNVERIFIED: that `make setup` and `make check` run in the cloud image (Node 22 there, 24 in CI), and how long they
-  take against its limits for a command.
-- UNVERIFIED: how a cloud thread turns on auto-merge, where `gh pr` may be refused.
-- UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do.
+- Its commit reached GitHub with a noreply author and committer, because the git hook refused the image's identity
+  first (T-17): in a clone without `make setup` it would not have been refused.
+- `make setup` and `make check` ran there: the check passed with Node 24 in 290 seconds and failed with the image's
+  default Node 22. `package.json` still says `>=22`.
+- It turned on auto-merge (squash) by itself.
+- Its commit carried a `Claude-Session` line with the session's address. `attribution.sessionUrl` is now `false` in
+  `.claude/settings.json` (T-17). UNVERIFIED: that a cloud thread of a project reads that setting.
+
+Still open:
+
+- UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do. The
+  first local thread says.
+- A cloud thread still changes documents only: it has no session hook, and its check does not look for the private
+  kinds. Whether it may build is the owner's decision, with the project's usage in front.
 - Not tried on purpose: the desktop suites in the cloud (xvfb, Electron), and the owner's MCP server as a
-  connector of his account (it reaches all his data; `apps/server/src/routes.ts` keeps it tailnet-only, A-03).
+  connector of his account (it reaches all his data, and `apps/server/src/routes.ts` keeps it tailnet-only, A-03).

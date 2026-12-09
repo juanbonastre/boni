@@ -483,4 +483,13 @@ describe("T-18 · Playwright only through make, and no way round the git hooks (
     assert.match(command, /\$CLAUDE_PROJECT_DIR\/scripts\/claude-hook\.mjs/);
     assert.ok(existsSync(join(ROOT, "scripts/claude-hook.mjs")));
   });
+
+  test("T-17 · a commit made by a session carries no link to that session", () => {
+    const settings = JSON.parse(readFileSync(join(ROOT, ".claude/settings.json"), "utf8"));
+    assert.equal(
+      settings.attribution?.sessionUrl,
+      false,
+      "attribution.sessionUrl is false: the history is public, and the link opens only for the owner",
+    );
+  });
 });
