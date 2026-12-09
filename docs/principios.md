@@ -1,5 +1,19 @@
 # Principios de Boni (lo que no se puede romper)
 
+## Índice
+
+Una línea por apartado, para abrir solo lo que hace falta y no el documento entero. Cada regla es una fila de la
+tabla de su apartado, en una sola línea, y su letra dice el apartado: una regla se abre por su id
+(`grep -n '^| T-15 |' docs/principios.md`) y un apartado, por su título (`grep -n '^## D\. ' docs/principios.md`).
+Quien añade, quita o renombra un apartado cambia su línea aquí.
+
+- **Antes de A** (lo que sigue a este índice): qué es este documento y cómo se usa: una decisión entra con su prueba, una regla que cambia no se borra, y qué quieren decir «Pendiente» y «Sin prueba».
+- **A. Arquitectura y seguridad**: las reglas A-nn: el modelo no es de fiar y el código decide, lo que ve la IA, la caja, lo que Boni aprende, lo que llega de la pantalla, y lo que una automatización guarda, pregunta y deshace.
+- **D. Datos**: las reglas D-nn: todo dato es una colección, las colecciones como clases, los registros por su id, el correo y sus propuestas, los flujos como datos, las páginas y sus valores, y que lo escrito no se pierde.
+- **I. Interfaz**: las reglas I-nn: un solo catálogo de bloques, los textos en `i18n.ts`, los menús y el clic derecho, la espera a la vista, el mapa y los lienzos, Boni sobre la pantalla y la conversación.
+- **T. Forma de trabajar**: las reglas T-nn: las instrucciones en el repo, el mapa calculado, las pruebas y su cola, el CI, los hooks de git, los contadores que solo bajan, nada personal en un repo público y los fragmentos del changelog.
+- **Sustituidas**: las reglas que otra sustituyó, con la que las sustituye y su fecha; ya no están en vigor.
+
 Las reglas vigentes de Boni, cortas, cada una con su fecha y **la prueba que la vigila**. Se leen antes de cada paso
 (decidido el 2026-10-25: que la aplicación no se rompa a medida que avanza). El porqué y el detalle están en
 `docs/nucleo.md`, `docs/clases.md`, `docs/contexto.md`, `docs/extensiones.md`, `docs/design-guide.md` y, en Boni, la

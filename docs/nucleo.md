@@ -1,5 +1,57 @@
 # Núcleo de Boni: diseño técnico
 
+## Índice
+
+Una línea por apartado, para abrir solo el que hace falta y no el documento entero. Cada línea empieza por el título
+del apartado tal como está escrito: se busca (`grep -n '^### 7\.5 ' docs/nucleo.md`) y se lee desde ahí hasta el
+título siguiente. Quien añade, quita o renombra un apartado cambia su línea aquí.
+
+- **Antes del 0** (lo que sigue a este índice): el estado del diseño (aprobado el 2026-10-19) y cómo se marca cada punto: Decidido, Propuesto, Abierto o `UNVERIFIED`.
+- **0. Resumen**: el diseño en ocho puntos: un servidor y una cuenta, entidades con procedencia, planes que interpreta el código, lectores en cuarentena, la bandeja de propuestas, la revisión adversarial, las pruebas y la transición.
+- **1. Decisiones de partida**: tabla de los temas de partida, cada uno con su estado y su fecha.
+- **2. Modelo de amenazas**: qué se protege, quién ataca, a qué ataca y qué no cubre; una regla es de seguridad solo si la impone el código.
+- **3. Vista general**: el dibujo de apps, servidor y paquetes, y las carpetas del monorepo con lo que hace cada una.
+- **4. Modelo de entidades**: solo sus tres apartados.
+  - **4.1 Tipos, campos y entidades**: los tipos de campo y la forma de un tipo y de una entidad; lo amplía el árbol de clases de `docs/clases.md`.
+  - **4.2 Procedencia: etiquetas por entidad y por campo**: la integridad y la sensibilidad de cada valor, quién pone las etiquetas y cómo se heredan al mezclar.
+  - **4.3 Evolución del esquema**: los cambios de esquema como operaciones del registro, que se deshacen y pasan por las políticas.
+- **5. Almacén**: solo sus dos apartados.
+  - **5.1 Dos niveles**: `system.db` (cuentas, dispositivos, sesiones) y una base por usuario con todo lo suyo, sus tablas y dónde van los ficheros.
+  - **5.2 Cifrado por usuario (pensando en el producto alojado)**: la interfaz `KeyProvider` y la clave de datos de cada usuario, en el NAS y en el producto alojado.
+- **6. Cuenta única y sesiones por dispositivo**: las tablas de cuentas, dispositivos y sesiones, el inicio de sesión, la confianza de cada dispositivo (personal, compartido, ambiental) y la migración de las dos bases de antes.
+- **7. Motor del agente**: solo sus apartados, 7.1 a 7.14.
+  - **7.1 Flujo de una petición**: el dibujo de un turno, de la petición a la respuesta.
+  - **7.2 Lenguaje de planes**: el JSON plano que escribe el modelo: sus pasos, sus expresiones y sus límites; un plan vale para un turno.
+  - **7.3 Planificador**: qué recibe el modelo que planifica y qué no ve nunca.
+  - **7.4 Lectores en cuarentena**: modelos sin herramientas y con salida de esquema fijo que leen lo de fuera, y el reintento con la entrada acortada.
+  - **7.4b Lectura de correos por módulos y guía que aprende (decidido el 2026-10-21)**: una lectura por correo con módulos, la guía de lectura de la cuenta y la revisora que solo propone.
+  - **7.5 Motor de políticas**: `decide` como función pura, el registro de herramientas en lista blanca, las reglas base P1 a P29 y cómo se pintan y cuánto valen las confirmaciones.
+  - **7.6 Bandeja de propuestas**: qué es una propuesta, cómo se agrupan y qué pasa al aceptar una.
+  - **7.7 Registro y deshacer**: toda mutación es una operación en `ops`; se deshace una operación o una ejecución entera.
+  - **7.8 Monitor**: reglas en código sobre el registro, no un modelo.
+  - **7.9 Primeras herramientas**: el catálogo inicial: leer, escribir, esquema y vistas, y otras.
+  - **7.10 Capa de modelos intercambiable**: la interfaz `ModelProvider`, un modelo por papel, los proveedores configurables, cómo falla y se reintenta una llamada, la evaluación del planificador y los proveedores de prueba.
+  - **7.10b Conectores y cadena de suministro**: las herramientas de terceros, las dependencias, los prompts de sistema y la API del modelo.
+  - **7.11 Herramientas diferidas**: el planificador recibe un índice corto y pide los esquemas que necesita; solo ahorra contexto.
+  - **7.12 Programador**: trabajos declarativos con horario, que corren como segundo plano.
+  - **7.13 Mini-apps, atajos y memoria**: especificaciones declarativas, nunca código, y la memoria del agente con su procedencia.
+  - **7.14 Interfaz generada**: componentes de un catálogo cerrado, sin HTML ni recursos remotos; la interfaz como el blanco más valioso.
+- **8. Motor de vistas declarativas**: `ViewSpec`, las gráficas, la compilación a SQL, las páginas y los formularios.
+- **9. Importación, espejo y exportación**: superado el 2026-10-27: ya no hay vault; se queda la exportación (9.3) y lo demás es historia.
+  - **9.1 Importación del vault (primera migración)**: historia: cómo se leía el vault y de qué se creaban los tipos.
+  - **9.2 Espejo Markdown (solo lectura) y Obsidian**: historia: una nota por entidad escrita en el vault, con sus perfiles.
+  - **9.5 Sin vault (decidido el 2026-10-22)**: todo pasa a Boni y el vault se congela; lo que Boni tiene que dar antes de retirarlo.
+  - **9.4 Obsidian, por fuera (decidido el 2026-10-20)**: Obsidian como puerta de entrada a Boni, no como pieza del núcleo.
+  - **9.3 Exportación en un clic**: el `.zip` con el esquema, los datos en Markdown, CSV y JSON, y los adjuntos.
+- **10. El calendario como módulo**: cómo `packages/calendar` lee del núcleo; ampliado: un calendario es una vista de cualquier colección con fecha.
+- **11. Transición desde los dos servidores, sin romper nada**: los pasos T0 a T6, con lo que cambia y lo que se ve en cada uno, y la topología de exposición.
+- **12. Plan de PRs (en orden; cada uno con sus pruebas y el CI en verde)**: la tabla de PR con sus pruebas; los PR 16 a 21 los reordena `docs/extensiones.md`.
+  - **12.1 Corpus de inyecciones en el CI**: los casos de `packages/agent/test/injections/` y el peor caso que suponen.
+- **13. Hermes: qué aprovechamos y qué no**: tabla de las piezas de Hermes leídas y lo que Boni hace con cada una.
+- **14. Riesgos y abiertos**: lo abierto, lo `UNVERIFIED` y los riesgos con su mitigación.
+- **15. Hallazgos de paso (fuera de este diseño)**: lo que se encontró de paso y se arregla en otro sitio.
+- **16. Revisión adversarial (2026-10-19)**: los 21 ataques: qué permitía la primera versión, qué cambió y su gravedad.
+
 **Estado: APROBADO el 2026-10-19**, después de la revisión adversarial de la sección 16.
 Lo marcado como Propuesto dentro del documento se aplica con el diseño; lo Abierto se decide en el PR que lo necesite.
 El plan de producto y su motivación están en el vault (`proyectos/boni-plan.md`, secciones 0, 3 y 9); este documento es
