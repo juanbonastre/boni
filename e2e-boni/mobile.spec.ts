@@ -448,12 +448,14 @@ test("a shortcut that saves at once is counted at once and its Undo takes it out
 test("without a connection a shortcut that saves at once waits for its Undo; one that opens fills the form", async ({
   page,
 }) => {
+  // The page's clock is Playwright's, moved by hand over the 6 s Undo has: no test waits them for real (task 206).
+  await page.clock.install();
   await openApp(page, "/?still", { action: "offline" });
   await create(page);
   await page.locator(".m-shortcut-main", { hasText: "Café" }).tap();
   await expect(page.locator(".toast")).toContainText("Apuntando «Café»…");
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).tap();
-  await page.waitForTimeout(6500);
+  await page.clock.fastForward(6500);
   // Only the first attempt reached the network; undone, nothing waits to be sent.
   expect(await sent(page, "POST api/v1/actions")).toHaveLength(1);
   await expect(page.locator(".m-status")).toHaveCount(0);
@@ -491,6 +493,8 @@ test("a shortcut that cannot be saved as it is opens the form instead", async ({
 test("shortcuts: edit from their menu (or a long press); deleting waits for Undo", async ({
   page,
 }) => {
+  // The page's clock is Playwright's, moved by hand over the 6 s Undo has: no test waits them for real (task 206).
+  await page.clock.install();
   await openApp(page, "/?still");
   await create(page);
   const coffee = page.locator(".m-shortcut", { hasText: "Café" });
@@ -523,7 +527,7 @@ test("shortcuts: edit from their menu (or a long press); deleting waits for Undo
   await create(page);
   await expect(page.locator(".m-shortcut")).toHaveCount(2);
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(6500);
+  await page.clock.fastForward(6500);
   expect(await sent(page, "DELETE api/v1/shortcuts")).toHaveLength(0);
 });
 

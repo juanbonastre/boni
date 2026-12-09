@@ -257,12 +257,12 @@ describe("the zone's table and the names the server sends", () => {
     ]) {
       const t = zoneTable(zone);
       expect(t.zone).toBe(zone);
+      // Once a day is every day: a change the table lacked, or one it had of more, would show at the next noon, and
+      // each change's own minute is checked below. Four hours a day made this the file's second longest test, and
+      // the one that passed its limit on a loaded machine (task 206).
       let wrong = 0;
-      for (let ms = start; ms <= end; ms += 86_400_000)
-        for (const hour of [0, 6, 12, 18]) {
-          const at = ms + hour * 3_600_000;
-          if (fromTable(t, at) !== Math.round(tzOffsetMs(at, zone) / 60_000)) wrong++;
-        }
+      for (let at = start + 12 * 3_600_000; at <= end; at += 86_400_000)
+        if (fromTable(t, at) !== Math.round(tzOffsetMs(at, zone) / 60_000)) wrong++;
       expect(wrong, zone).toBe(0);
       // Each change is at its minute: a minute before it, the offset before it.
       for (const [from, minutes] of t.offsets.slice(1)) {
@@ -891,24 +891,29 @@ describe("what «Código» did, kept with the test", () => {
     expect(gave).toHaveLength(30);
     // Each day's first and last row, and every row of the two days that change their hour: 02:30 on 29 March does not
     // exist in Madrid (row 7) and 02:30 on 25 October is there twice (row 22).
-    for (const n of [0, 4, 5, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 29])
-      for (const [i, field] of ["cuando", "texto", "hora", "azar"].entries()) {
-        const p = ok(
-          await previewExpression(
+    // A row's four lines are asked at once, as the editor asks for the lines it shows: one after another, the 72
+    // calls to the box made this the file's longest test (task 206).
+    for (const n of [0, 4, 5, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 29]) {
+      const fields = ["cuando", "texto", "hora", "azar"];
+      const lines = await Promise.all(
+        fields.map((_, i) =>
+          previewExpression(
             store,
             a.id,
             { step: a.step("Tabla"), param: `fields.${i}.value`, row: n },
             OWNER,
             box(),
           ),
-        );
-        expect(p, `${field} ${n}`).toEqual({
+        ),
+      );
+      for (const [i, field] of fields.entries())
+        expect(ok(lines[i]), `${field} ${n}`).toEqual({
           state: "value",
           value: gave[n]?.[field],
           row: n,
           of: 30,
         });
-      }
+    }
     // AU-23 · a stale test is never read: with the «Código» before it changed, the value is to test again, not the old one.
     const draft = JSON.parse(store.journal.automationDraft(a.id)?.doc as string) as Automation;
     const changed = {

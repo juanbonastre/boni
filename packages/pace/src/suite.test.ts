@@ -1,7 +1,8 @@
 // T-12 and T-23: the tests that bound a time (or need the machine to itself) run alone, after the rest; every other
 // test, in parallel. Each is marked one by one, from `@boni/pace`; the packages split their tests with `suite()`, and
-// the workspace's `pnpm test` (which `make check` and CI's `check` run) runs the parallel pass first and then the
-// serial one, one package at a time. The marks are spelt in pieces here, so this file has no test in the serial pass.
+// the workspace's `pnpm test` is the parallel pass, then the serial one, one package at a time. `make check` and CI's
+// `check` run the parallel pass; the serial one runs in CI's job `timed`, required to merge, and by hand with
+// `make timed` (T-25). The marks are spelt in pieces here, so this file has no test in the serial pass.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,7 +90,7 @@ describe("the serial pass holds the marked tests, not their files (T-12, tasks 1
     expect(SERIAL_MARK.test(`${ALONE}("x")`)).toBe(true);
   });
 
-  it("T-12 · every package with a marked test splits its tests with suite() and has the serial pass's script, and `pnpm test` runs the parallel pass and then the serial one, one package at a time", () => {
+  it("T-12, T-25 · every package with a marked test splits its tests with suite() and has the serial pass's script; `pnpm test` is the parallel pass and then the serial one, one package at a time; `make check` and CI's `check` run the first, CI's `timed` every package's second", () => {
     const packages = ["apps", "packages"].flatMap((top) =>
       readdirSync(join(ROOT, top)).map((d) => `${top}/${d}`),
     );
@@ -117,13 +118,30 @@ describe("the serial pass holds the marked tests, not their files (T-12, tasks 1
       const scripts = JSON.parse(read(`${p}/package.json`)).scripts as Record<string, string>;
       expect(scripts["test:timed"], `${p}'s test:timed`).toBe("BONI_TESTS=timed vitest run");
     }
-    const root = JSON.parse(read("package.json")).scripts.test as string;
-    expect(root).toMatch(
-      /^BONI_TESTS=parallel pnpm -r --if-present test && pnpm -r --if-present --workspace-concurrency=1 test:timed && /,
+    const root = JSON.parse(read("package.json")).scripts as Record<string, string>;
+    expect(root.test).toBe("pnpm test:parallel && pnpm test:serial && pnpm test:scripts");
+    // Without `--no-sort` pnpm runs a package's tests only after those of the packages it depends on: the server,
+    // the longest, waited for all the others and then ran alone (task 206: 117 s, and 85 s in no order). No test
+    // reads what another package's tests leave.
+    expect(root["test:parallel"]).toBe("BONI_TESTS=parallel pnpm -r --no-sort --if-present test");
+    expect(root["test:serial"]).toBe("pnpm -r --if-present --workspace-concurrency=1 test:timed");
+    expect(root["test:fast"]).toBe("pnpm test:parallel && pnpm test:scripts");
+    // The local check and CI's `check` run the pass that answers in a couple of minutes (T-25)...
+    const ci = read(".github/workflows/ci.yml");
+    const make = read("Makefile");
+    expect(ci).toMatch(/\n {8}run: pnpm test:fast\n/);
+    expect(make).toMatch(/\$\(QUEUE\) pnpm test:fast;/);
+    expect(make).toMatch(/\ntimed:.*\n\t\$\(QUEUE\) pnpm test:serial\n/);
+    // ...and CI's `timed` the serial pass of every package, in two parts that leave none out: one package, and
+    // every package but it.
+    expect(ci).toMatch(
+      /- run: pnpm -r \$\{\{ matrix\.packages \}\} --if-present --workspace-concurrency=1 test:timed\n/,
     );
-    // CI's check and make check run that same script.
-    expect(read(".github/workflows/ci.yml")).toMatch(/- run: pnpm test\n/);
-    expect(read("Makefile")).toMatch(/\$\(QUEUE\) pnpm test\n/);
+    const parts = [...ci.matchAll(/\n {12}packages: "--filter=([^"]+)"\n/g)].map((m) => m[1]);
+    expect(parts).toHaveLength(2);
+    const name = parts[0] ?? "";
+    expect(parts[1]).toBe(`!${name}`);
+    expect(serialPackages.map((d) => JSON.parse(read(`${d}/package.json`)).name)).toContain(name);
   });
 });
 

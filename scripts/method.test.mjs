@@ -132,7 +132,10 @@ describe("T-19 · M-37 · this repository's docs/method.md", () => {
   test("T-19 · pnpm lint runs the check, so make check and CI's check do", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     assert.match(pkg.scripts.lint, /node scripts\/method\.mjs/);
-    assert.match(pkg.scripts.test, /scripts\/method\.test\.mjs/);
+    assert.match(pkg.scripts["test:scripts"], /scripts\/method\.test\.mjs/);
+    // Both checks run that list: the quick pass and the short one of a change of documents only (T-25).
+    for (const pass of ["test", "test:fast", "test:docs"])
+      assert.match(pkg.scripts[pass], /pnpm test:scripts$/, pass);
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     const job = /\n {2}check:\n([\s\S]*?)\n {2}\w/.exec(ci)?.[1] ?? "";
     assert.match(

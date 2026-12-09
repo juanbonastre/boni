@@ -1,19 +1,25 @@
 /**
  * What `main`'s CI run runs after a merge (docs/principios.md, T-13): every suite, except the ones the merged pull
  * request already passed on this very tree (its run left the tree it tested as the artifact `ci-tested`) and, for a
- * merge that touches only documents, the browser suites, which read none. Any doubt runs everything.
+ * merge that touches only documents, the browser suites and the timed tests, which read none. Any doubt runs
+ * everything.
  * Run by the `changes` job of `.github/workflows/ci.yml` on a push to main; `scripts/ci.test.mjs` tests it. With
- * `gate`, it is the step of the job `e2e`, the check main requires: every suite the plan asked for passed in every
- * shard (T-21).
+ * `gate`, it is the step of the job `e2e`, the check main requires: every suite the plan asked for, and the timed
+ * tests, passed in every shard (T-21, T-25). With `documents`, it says whether the paths on its input, one a line,
+ * are documents only (T-25): `true` or `false`.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Each output of the `changes` job and the job of `ci.yml` it starts. `check` is not a browser suite. */
+/**
+ * Each output of the `changes` job and the job of `ci.yml` it starts. `check` is its own required check; the rest
+ * (the timed tests of T-12, then the browser suites) are read by the other one, `e2e`.
+ */
 export const JOBS = {
   check: "check",
+  timed: "timed",
   calendar: "e2e-calendar",
   boni: "e2e-boni",
   desktop: "e2e-boni-desktop",
@@ -30,6 +36,9 @@ export const CI_FILES = /^(\.github\/|scripts\/(ci-plan|e2e-shards)\.mjs$)/;
 /** Files no browser suite reads: the documents and the changelog fragments (`scripts/ci.test.mjs` checks that no
  * suite or app code reads them). */
 export const DOCS = /^(docs\/|changelog\/|[^/]+\.md$)/;
+
+/** Whether a change is of documents only: it changed something, and every path is a document (T-13, T-25). */
+export const onlyDocuments = (files) => files.length > 0 && files.every((f) => DOCS.test(f));
 
 const WORKFLOW = ".github/workflows/ci.yml";
 
@@ -126,7 +135,7 @@ export async function reusable({ repo, sha, tree, api, download }) {
  */
 export async function planPush({ files, ...where }) {
   const run = Object.fromEntries(Object.keys(JOBS).map((k) => [k, true]));
-  const docsOnly = files.length > 0 && files.every((f) => DOCS.test(f));
+  const docsOnly = onlyDocuments(files);
   if (docsOnly) for (const k of Object.keys(JOBS)) if (k !== "check") run[k] = false;
   let reuse;
   try {
@@ -150,7 +159,10 @@ export function summary(plan) {
       `Passed on this same tree in the run of #${plan.pr} (${plan.url}), not run again: ${plan.reused.map(name).join(", ")}.`,
     );
   else lines.push(`Nothing reused: ${plan.why}.`);
-  if (plan.docsOnly) lines.push("Only documents changed: no browser suite reads them.");
+  if (plan.docsOnly)
+    lines.push(
+      "Only documents changed: no browser suite or timed test reads them, and `check` runs the tests that do (T-25).",
+    );
   const here = Object.keys(JOBS).filter((k) => plan.run[k]);
   lines.push(
     `Runs here: ${here.length > 0 ? here.map(name).join(", ") : "nothing but this plan and `e2e`"}.`,
@@ -315,6 +327,8 @@ async function main() {
     };
   }
   const out = Object.entries(plan.run).map(([k, v]) => `${k}=${v}`);
+  // `check`'s short path (T-25).
+  out.push(`docs=${plan.docsOnly === true}`);
   out.push(`reused=${plan.reused.join(",")}`);
   appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
   if (process.env.GITHUB_STEP_SUMMARY)
@@ -324,5 +338,7 @@ async function main() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv[2] === "gate") await gateMain();
+  else if (process.argv[2] === "documents")
+    process.stdout.write(`${onlyDocuments(readFileSync(0, "utf8").split("\n").filter(Boolean))}\n`);
   else await main();
 }

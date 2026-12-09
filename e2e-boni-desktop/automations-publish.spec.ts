@@ -26,7 +26,13 @@ import { type Server, startServer } from "./server.ts";
  * kept in its name (`make check` reads them).
  */
 
+// The three groups of this file run at the same time where there are workers for them (outside CI), each with its
+// own server, folder and profile and its tests in order: two of them wait for the next minute of the real clock, and
+// in a row they made this file the whole suite's length (4.3 of its 4.5 minutes on the laptop).
+test.describe.configure({ mode: "parallel" });
+
 test.describe("the criterion of F14d in the desktop app", () => {
+  test.describe.configure({ mode: "default" });
   const ZONE = "Europe/Madrid";
   const ROWS = 40;
   const NAME = "Repaso de cada mañana";
@@ -252,6 +258,7 @@ async function publish(w: Page) {
  * times it takes are printed for the PR and bounded here (`@boni/pace`).
  */
 test.describe("«Ejecuciones» in the desktop app (F14d P2)", () => {
+  test.describe.configure({ mode: "default" });
   const ROWS = 3000;
   const NAME = "Repasar las tareas";
   const HOURLY = 8_760;

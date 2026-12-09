@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type BoxAnswer, CODE_FAILURES, STEP_FAILURES } from "@boni/automations";
 import { measure, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "../agent.ts";
 import { lastSlot } from "../flowScheduler.ts";
 import { NOTICE_REASONS } from "./notices.ts";
@@ -51,6 +51,7 @@ import {
   startScheduledRun,
   undoAutomationRun,
 } from "./runs.ts";
+import { AutomationScheduler, untilNextTick } from "./scheduler.ts";
 import { setDeleted, testAutomation } from "./service.ts";
 
 const files = folder("programada");
@@ -125,6 +126,36 @@ describe("«Programada» (F14d)", () => {
     expect(notes(s).filter((n) => n === "a su hora")).toHaveLength(1);
     await t.at(at(11, 1));
     expect(slots(s, a.id)).toEqual([at(10), at(11)]);
+  });
+
+  it("AU-114 · the server ticks on each minute of the clock, so an hour starts in its own first second however late in a minute the server started, and once a little after it starts", () => {
+    // 37 s into a minute, the tick a minute counted from the start fell at :37 of every minute.
+    vi.useFakeTimers({ now: at(9, 59) + 37_000 });
+    const ticks: number[] = [];
+    const sched = new AutomationScheduler({
+      accounts: () => {
+        ticks.push(Date.now());
+        return [];
+      },
+      hasStore: () => false,
+      store: () => {
+        throw new Error("no store is opened");
+      },
+      zone: () => ZONE,
+    });
+    try {
+      sched.start();
+      vi.advanceTimersByTime(3 * MINUTE);
+      // A little after the start, then 10:00:00, 10:01:00 and 10:02:00 to the millisecond.
+      expect(ticks).toEqual([at(9, 59) + 52_000, at(10), at(10, 1), at(10, 2)]);
+    } finally {
+      void sched.close();
+      vi.useRealTimers();
+    }
+    // A timer that fires a millisecond early is followed by the tick on the minute; on the minute, by the next one.
+    expect(untilNextTick(at(10) - 1, MINUTE)).toBe(1);
+    expect(untilNextTick(at(10), MINUTE)).toBe(MINUTE);
+    expect(untilNextTick(at(10) + 1, MINUTE)).toBe(MINUTE - 1);
   });
 
   it("AU-191 · a deleted «Programada» does not run at its hour, even with its switch forced on, and recovered it runs again only once turned on", async () => {
