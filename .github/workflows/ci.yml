@@ -188,14 +188,18 @@ jobs:
           path: ${{ runner.temp }}/ci-tested.json
           retention-days: 14
 
-  # The calendar's suite on one machine: about 4 minutes, which is what the longest part of Boni's suite takes, so
-  # parts would add setups and gain nothing (tasks 200 and 206). Boni's suites are in parts (T-21). All start without
-  # waiting for `check`.
+  # The calendar's suite in two parts, as Boni's below (T-21): whole it took 4.1 minutes, the longest job of a run once
+  # Boni's longest spec file was two (task 206). All the suites start without waiting for `check`.
   e2e-calendar:
+    name: e2e-calendar (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.calendar == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10 # slowest green run: 4.5 min
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    timeout-minutes: 10 # one part, expected about 2.5 min. The whole suite on one machine: 4.5 at most
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -208,19 +212,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The runner's own Google Chrome (playwright configs: channel "chrome"); nothing to install.
       - run: google-chrome --version
-      - run: pnpm exec playwright test
+      # An empty part would run the whole suite: it stops instead.
+      - run: |
+          files=$(node scripts/e2e-shards.mjs calendar "${{ matrix.shard }}/${{ strategy.job-total }}")
+          test -n "$files"
+          pnpm exec playwright test $files
         env:
           CI: "1"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
-          name: screenshots-calendar
+          name: screenshots-calendar-${{ matrix.shard }}
           path: e2e/screenshots
           retention-days: 7
 
   # Boni's suite in eight parts, each on its own machine with one worker (T-11), its spec files chosen by their
   # minutes in CI (scripts/e2e-shards.mjs, T-21). A part is never shorter than the suite's longest file
-  # (e2e-boni/automations.spec.ts, about 3.4 minutes), so more parts than this gain nothing until that file is two.
+  # (about 2 minutes since e2e-boni/automations.spec.ts is two files, task 206).
   # Every part runs to its end even when another fails (fail-fast off): one run names every failure.
   e2e-boni:
     name: e2e-boni (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -231,7 +239,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    timeout-minutes: 15 # one part, expected about 4 min (task 206); the whole suite on one machine: 20.3 at most
+    timeout-minutes: 15 # one part, expected about 3.2 min (task 206); the whole suite on one machine: 20.3 at most
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -274,7 +282,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    timeout-minutes: 15 # one part, expected about 4 min (task 206); the whole suite on one machine: 11.0 at most
+    timeout-minutes: 15 # one part, expected about 3.3 min (task 206); the whole suite on one machine: 11.0 at most
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

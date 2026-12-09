@@ -6,7 +6,7 @@
   «Publicar» file run at the same time outside CI, and three tests no longer wait out the six seconds of «Deshacer».
 - The way of working: `make check` runs the lint, the types and the unit tests that run at once; the tests that
   bound a time and the whole e2e suites run in CI on every pull request, each on machines of its own (Boni's suite in
-  eight parts, the desktop's in three, the timed tests in two), and both are required to merge. A change of documents
+  eight parts, the desktop's in three, the calendar's and the timed tests in two), and both are required to merge. A change of documents
   only runs the lint and the tests that read documents, here and in CI (T-25). Nothing in the apps changes.
 Needs:
 - The server, for the scheduled automations' first second. Nothing to install in the apps.
