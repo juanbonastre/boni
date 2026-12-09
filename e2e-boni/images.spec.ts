@@ -1,4 +1,4 @@
-import { under } from "@boni/pace";
+import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Options, openApp, recorded } from "./fixtures.ts";
 
@@ -6,10 +6,19 @@ import { type Options, openApp, recorded } from "./fixtures.ts";
  * The images of a note's text (task 2h): grown or shrunk by a corner, shown large with a click and passed with the
  * arrows, dragged on their own (beside another they make a row, out of it they are alone again), cropped without
  * touching their file; each gesture one step of Undo and written at once; with a finger on a phone too. A note that is
- * only looked at is not written (D-66), and one with many large images is typed in without lag (A-15).
+ * only looked at is not written (D-66), and one with many large images opens and is typed in without lag (A-15).
  */
 
-async function openNote(page: Page, body: string, images: Options["images"] = { count: 3 }) {
+/**
+ * «Rayuela» opened from its collection's table, with its text on the screen: when it was clicked. `wait` is how long
+ * its text may take to show, for a note whose opening is then bound with `under`; otherwise Playwright's own limit.
+ */
+async function openNote(
+  page: Page,
+  body: string,
+  images: Options["images"] = { count: 3 },
+  wait?: number,
+): Promise<number> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { rayuelaBody: body, images });
   await page
@@ -19,8 +28,10 @@ async function openNote(page: Page, body: string, images: Options["images"] = { 
     .click();
   const row = page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true });
   await expect(row).toBeVisible();
+  const clicked = clock();
   await row.click();
-  await expect(page.locator(".row-doc .doc-blocks")).toBeVisible();
+  await expect(page.locator(".row-doc .doc-blocks")).toBeVisible({ timeout: wait });
+  return clicked;
 }
 
 const frames = (page: Page) => page.locator(".row-doc .doc-file-image");
@@ -281,7 +292,19 @@ test("a note with images of every kind, opened, its images looked at and hovered
   expect(await writes(page)).toEqual([]);
 });
 
-test("a note of three thousand paragraphs and sixty large images is typed in without lag, and typing asks for no image (A-15)", async ({
+/**
+ * The most the note below may take to open, from the click on its row to its last paragraph drawn: the bound of the
+ * same note without images (`editor.spec.ts`), as its images are drawn after its text.
+ */
+const OPENING = 6000;
+/**
+ * How long the test waits for it: the bound at its widest (T-11), so a loaded machine is told by `under` and not by
+ * the wait. Under Playwright's own 5 s the note failed to open on a machine at a load of 10 on 8 cores, with no bound
+ * checked (task 203). Past this limit the opening is over its bound at any load, and the wait fails everywhere.
+ */
+const OPENING_WAIT = OPENING * CLOCK_CAP;
+
+test("a note of three thousand paragraphs and sixty large images opens and is typed in without lag, and typing asks for no image (A-15)", async ({
   page,
 }) => {
   const paragraphs = Array.from({ length: 3000 }, (_, i) =>
@@ -291,8 +314,14 @@ test("a note of three thousand paragraphs and sixty large images is typed in wit
         ? `![foto-${String(((i / 50) % 60) + 1).padStart(2, "0")}.png|480](boni:i${((i / 50) % 60) + 1})`
         : `Párrafo ${i}: lo que se **escribió** aquel día, con [sus](https://example.com) *detalles*.`,
   );
-  await openNote(page, `${paragraphs.join("\n\n")}\n`, { count: 60, width: 3000, height: 2000 });
-  await expect(text(page)).toHaveCount(2880, { timeout: 15000 });
+  const clicked = await openNote(
+    page,
+    `${paragraphs.join("\n\n")}\n`,
+    { count: 60, width: 3000, height: 2000 },
+    OPENING_WAIT,
+  );
+  await expect(text(page)).toHaveCount(2880, { timeout: OPENING_WAIT });
+  const opened = clock() - clicked;
   const asked = async () =>
     (await recorded(page)).requests.filter((r) => /api\/data\/files\/[^ ]+\/inline/.test(r)).length;
   const at = text(page).nth(1501);
@@ -325,8 +354,9 @@ test("a note of three thousand paragraphs and sixty large images is typed in wit
   const usual = all[Math.floor(all.length / 2)] ?? 0;
   const worst = all.at(-1) ?? 0;
   console.info(
-    `3000 paragraphs, 120 images: a letter shown ${usual} ms after its key (at worst ${worst})`,
+    `3000 paragraphs, 120 images: opened in ${Math.round(opened)} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,
   );
+  under(opened, OPENING, "clock", "opening 3000 paragraphs and 120 images");
   under(usual, 100, "clock", "the usual letter");
   under(worst, 250, "clock", "the worst letter");
   // Typing asked for no image again, nor drew them again.

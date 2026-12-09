@@ -1,4 +1,4 @@
-import { clock, under } from "@boni/pace";
+import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
 import {
   DONE,
@@ -1775,7 +1775,11 @@ test.describe("«Fijar» and «Programada»", () => {
     const pressed = clock();
     await page.getByRole("tab", { name: "Mapa" }).click();
     const node = page.locator(".mp-card.automation", { hasText: PUBLISHED.name });
-    await expect(node.locator(".mp-line").nth(1)).toHaveText(/^8\.?760 ejecuciones$/);
+    // Waited for as long as its bound at its widest (T-11): under Playwright's own 5 s a loaded machine failed the
+    // wait at half of what `under` allows it (task 203).
+    await expect(node.locator(".mp-line").nth(1)).toHaveText(/^8\.?760 ejecuciones$/, {
+      timeout: 4000 * CLOCK_CAP,
+    });
     const drawn = Math.round(clock() - pressed);
     console.log(`AU-47 at volume: the map of 200 automations drawn in ${drawn} ms`);
     // Measured here (2026-11-17, headless Chrome, load 1 to 2 per core on 8 cores): 1,7 s. The margin is for CI.
