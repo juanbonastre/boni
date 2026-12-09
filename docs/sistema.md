@@ -1,5 +1,35 @@
 # Boni como un sistema de flujos: todo lo que hace, a la vista; las mismas acciones para todos; Boni sobre la pantalla
 
+## Índice
+
+Una línea por apartado, para abrir solo el que hace falta y no el documento entero. Cada línea empieza por el título
+del apartado tal como está escrito: se busca (`grep -n '^### 4\.7 ' docs/sistema.md`) y se lee desde ahí hasta el
+título siguiente. Quien añade, quita o renombra un apartado cambia su línea aquí.
+
+- **Antes del 0** (lo que sigue a este índice): el estado del diseño y de sus fases (F7 a F13), la parte de flujos que rehace `docs/automatizaciones.md`, el contexto de la propuesta y los documentos que amplía.
+- **0. Resumen**: el diseño en siete puntos: una lista de acciones, todo lo que Boni hace solo como flujo, el mapa, las extensiones como paquetes, las páginas conectadas, Boni sobre la pantalla y el orden.
+- **1. Lo que se pidió (2026-11-05)**: los ocho puntos pedidos, numerados.
+- **2. Lo que hay hoy (T-05)**: solo sus dos apartados.
+  - **2.1 Lo que ya va en esta dirección**: tabla de las piezas que ya existen (planes y políticas, flujos como datos y las demás), dónde están y lo que ya dan.
+  - **2.2 Lo que no cuadra (leído en el código y probado en la app)**: los siete desajustes encontrados al leer el código y probar la app.
+- **3. Las palabras**: ocho palabras, cada una para una cosa (conector, disparador y las demás), con ejemplos y lo que es hoy.
+- **4. La estructura**: solo sus ocho apartados, 4.1 a 4.8.
+  - **4.1 Una lista de acciones para todos**: qué declara una acción, lo que se decide solo con su toque o solo en su sitio, la prueba, y cómo quedó (tareas 86 y 95): las acciones por área, las rutas, la app y el MCP.
+  - **4.2 Todo lo que Boni hace solo es un flujo**: los flujos de Boni con su disparador, la pieza de Boni, cambiar un flujo de Boni, el ejemplo de «Leer correo» y cómo quedó (tarea 83): «Traer correo», «Revisar la guía», «Aviso del presupuesto».
+  - **4.3 Los disparadores**: la tabla de disparadores con su origen, y los topes de una cadena y de un disparador.
+  - **4.4 El mapa**: el grafo que se calcula: qué es, qué se ve, cómo se abre, dónde vive, «Ver en el mapa» y cómo quedó en la F8 (el Recorrido, una ejecución encima, las llamadas y el coste).
+  - **4.5 Las extensiones pasan a paquetes**: dónde vive cada parte de una extensión, cómo quedó el paso «Función» y los ejemplos (Correo, Conciliación, Bancos).
+  - **4.6 Páginas conectadas**: los valores de una página, los enlaces y botones con acción o con flujo, el chat de la página, el ejemplo de Gastos y lo hecho por puntos (tarea 87).
+  - **4.7 Boni sobre la pantalla**: el círculo y `Ctrl+E`, lo que Boni ve y lo que hace, «Señalar», cómo quedó cada parte (de la primera a la novena) y lo que falta.
+  - **4.8 Agentes que se hablan**: un flujo le pasa algo a otro solo por datos, con su procedencia: la defensa contra la propagación.
+- **5. ¿Se puede hacer bien, y que aguante?**: lo que sigue siendo código a propósito y la tabla de riesgos con cómo se cubre cada uno.
+- **6. Cómo lo hacen otros (revisado el 2026-11-05)**: lo que se tomó de n8n, Home Assistant, dbt y Dagster, Grafana y Metabase, Notion, Apple App Intents y VS Code.
+- **7. Qué cambia en el código (cuando toque)**: tabla de lo que hay hoy y lo que habrá después, por pieza.
+- **8. Fases**: la tabla de F7 a F13: qué es cada una, su criterio de hecho y lo que ya está en main.
+- **9. La cola, adaptada (aplicada en Boni el 2026-11-05)**: qué le pasó a cada tarea de la cola.
+- **10. Decisiones (2026-11-05: las recomendadas)**: las nueve decisiones, cada una con la recomendada primero.
+- **11. Principios que entrarían (cada uno con su prueba, en el PR de su fase)**: los principios que el diseño añade, amplía o sustituye, con su fase.
+
 **Decidido el 2026-11-05: las opciones recomendadas** (las nueve de §10), con un cambio: el atajo de Boni sobre la
 pantalla es `Ctrl+E`, no `Ctrl+J` (§4.7). Las fases F7 a F13 son las tareas 83 a 89 (§8): la primera parte de F7 está
 en main desde el 2026-11-05 y F8 (el mapa) en main y hecha desde el 2026-11-06, con lo que se vio al probarla (la

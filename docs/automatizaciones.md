@@ -1,5 +1,47 @@
 # Automatizaciones: los flujos, rehechos como en n8n
 
+## Índice
+
+Una línea por apartado, para abrir solo el que hace falta y no el documento entero. Cada línea empieza por el título
+del apartado tal como está escrito: se busca (`grep -n '^### 5\.8 ' docs/automatizaciones.md`) y se lee desde ahí
+hasta el título siguiente. Tras el título van los puntos AU que el apartado define; un punto se busca por su número
+(`grep -n '^- \*\*AU-93\*\*' docs/automatizaciones.md`). Quien añade, quita o renombra un apartado cambia su línea aquí.
+
+- **Antes del 0** (lo que sigue a este índice): el estado del diseño y de sus tareas, qué sustituye de `docs/flujos.md` y `docs/sistema.md`, el boceto de las pantallas y cómo se numeran los puntos AU.
+- **0. Resumen**: el diseño en diez puntos: el grafo de pasos y flechas, la vista del paso, el JavaScript, el «Agente», el nombre, lo que se toma de n8n, el motor, las fases, «Modelos» y lo que queda fuera.
+- **1. Lo que se pidió (2026-11-15)**: las once condiciones, C1 a C11, contra las que se comprueba el diseño.
+- **2. Lo que hay hoy (T-05)**: lo que se queda (la política, las etiquetas, la caja, el diario, borrador y versiones, el mapa), lo que se rehace (el formato, los valores, el editor) y lo que se va.
+- **3. n8n: lo que se toma, lo que se mejora y lo que no**: qué se leyó de n8n y por qué de ahí salen ideas y no código.
+  - **3.1 Se toma**: tabla de lo que se hace como en n8n, con el apartado de este diseño que lo recoge.
+  - **3.2 Se mejora**: tabla de los tropiezos de n8n y lo que Boni hace en su lugar.
+  - **3.3 No se toma**: lo que no entra: datos fuera de las colecciones, nodos de servicios, salir a la red, el bucle clásico del agente, que probar escriba.
+- **4. Las palabras**: el vocabulario, una palabra por cosa (automatización, paso, disparador, flecha, fila, conexión, expresión, probar, publicar, ejecución, bloque), con la de antes.
+- **5. La estructura**: el ejemplo que acompaña al capítulo, «Resumen semanal de gastos»; el diseño está en sus apartados, 5.1 a 5.18.
+  - **5.1 Una automatización es un grafo** (AU-01 a AU-08): el formato guardado: pasos con identificador y nombre, flechas, filas, varios disparadores, sin ciclos, y el sitio de las cajas aparte.
+  - **5.2 Cómo se ejecuta** (AU-10 a AU-19): el motor: cuándo se decide un paso, cómo se juntan las filas, el orden, «por fila» o «con todas», lo que se guarda de cada ejecución, los fallos, los límites y deshacer.
+  - **5.3 Los valores: fijo o expresión** (AU-20 a AU-28): «Fijo» o «Expresión», citar un campo arrastrándolo, JavaScript entre `{{ }}`, lo que se puede citar, la vista previa y las fechas.
+  - **5.4 El paso «Código»** (AU-30 a AU-39, AU-172 a AU-175): JavaScript en la caja: sus dos modos, leer con `$col`, la «Consola», los topes, y el código que pide guardar (lo pide él y lo guarda el motor).
+  - **5.5 Conexiones con colecciones y sus límites** (AU-40 a AU-48, AU-176 a AU-179, AU-196): lo que un paso puede hacer en cada colección: la tabla de permisos («No», «Preguntar», «Sí»), sus filtros y topes, y los permisos de guardar de un «Código».
+  - **5.6 El paso «Agente»** (AU-50 a AU-59, AU-197 a AU-200): la IA conectada a colecciones: sus parámetros, las lecturas, la respuesta, las rondas, los otros pasos de IA y lo que recibe el modelo.
+  - **5.7 La pantalla** (AU-60 a AU-87, AU-180): la lista, el editor y su lienzo, añadir un paso, la vista del paso en tres columnas y las reglas contra el mar de opciones.
+  - **5.8 Probar, publicar y ejecuciones** (AU-90 a AU-103, AU-181, AU-182, AU-188 a AU-192, AU-194): «Probar» y «Probar paso», «Fijar», «Publicar» y «Versiones», «Ejecutar», la pestaña «Ejecuciones», el registro, el aviso de un fallo y lo que se guarda de cada ejecución.
+  - **5.9 Cómo empieza: los disparadores** (AU-110 a AU-119, AU-220): la tabla de disparadores con su fase, quién puede iniciar una automatización, «Programada», «Cuando cambia una colección» y «Esperar».
+  - **5.10 El catálogo de pasos** (AU-120 a AU-128, AU-187, AU-201 a AU-203, AU-221, AU-246 a AU-248): los pasos por categoría: «Colección», «Si», «Elegir rama», «Combinar», «Preguntar», «Avisar», «Responder», las piezas y las automatizaciones de Boni.
+  - **5.11 Páginas y toda la app** (AU-130 a AU-139, AU-222): los bloques con nombre y sus eventos, los pasos de «Página», los bloques con datos de una automatización, el chat de una página y el menú de una fila.
+  - **5.12 La conversación, la IA que propone, el MCP y los paquetes** (AU-140 a AU-147, AU-231): un modelo solo propone un borrador, «Pedir a Boni», el turno de la conversación, las herramientas del MCP, paquetes, plantillas y funciones guardadas.
+  - **5.13 Migración** (AU-150 a AU-152, AU-223 a AU-229): la conversión de los flujos a automatizaciones: la tabla de traducción, cuándo pasa y cómo se vuelve, la convivencia de los dos motores y lo que se quita al terminar.
+  - **5.14 Dónde se cumple cada condición**: tabla de las condiciones del §1 con los puntos que cumplen cada una.
+  - **5.15 Lo que Boni aprende de sus respuestas** (AU-207 a AU-212): las señales y la cuenta de cada celda, la sugerencia de pasar a «Sí», volver a preguntar cuando falla y los límites de aprender.
+  - **5.16 Modelos sin usos** (AU-232 a AU-245): «Modelos» como una lista de modelos cargados, «De la cuenta», las etiquetas, una evaluación por modelo, el «Modelo» de un paso y el cambio desde los cuatro usos.
+  - **5.17 El correo, rehecho como una automatización** (AU-249 a AU-255): «Leer correo» en diez pasos que su panel explica, qué decide lo que guarda, la duda de la «Decisora» y la conversión del correo.
+  - **5.18 El turno, entero en el motor nuevo** (AU-256 a AU-266): lo que aún corre en el motor de antes, las reglas para moverlo, la prueba diferencial, lo que no se hace y el plan de sus PR.
+- **6. Seguridad: qué aguanta y qué cambia** (AU-160 a AU-171, AU-183 a AU-186, AU-193, AU-195, AU-204 a AU-206, AU-230): dónde corre el código, qué puede tocar y quién decide las escrituras: la caja, las etiquetas, la política como suelo, lo que no pregunta y, en «¿Aguanta?», lo que puede salir mal.
+- **7. Qué cambia en el código (cuando toque)**: por paquete y por app: `packages/automations`, la caja, el servidor, el agente, las vistas, la web y lo que sale en la F16.
+- **8. Fases**: la tabla de fases (Antes, F14a a F19 y FM) con su criterio de hecho y su «Estado», que `make check` compara con las pruebas, y su orden.
+- **9. La cola, adaptada**: qué le pasó a cada tarea de la cola al decidirse este diseño.
+- **10. Decisiones**: las decisiones numeradas, de la 1 a la 33: en cada una, la recomendada, la que se descartó y lo que se vería al final.
+- **11. Principios que entran o cambian (cada uno con su prueba, en el PR de su fase)**: tabla de principios con su prueba y su fase.
+
 **Decidido el 2026-11-15: las opciones recomendadas** (las nueve del §10). Nada construido todavía. El arreglo
 de «Antes» es la tarea 124 y las fases son las tareas 125 a 130 (F14a a F16), la 87 (F17), la 88 (F18) y la 89
 (F19) (§8); la cola quedó adaptada ese día como dice el §9.

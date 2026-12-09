@@ -1,5 +1,33 @@
 # Boni design and interaction guide
 
+## Index
+
+One line per section, so a reader opens one section and not the whole file. Each line starts with the section's title
+as written: find it (`grep -n '^## 4b\. ' docs/design-guide.md`) and read from there to the next title. Section 6 is
+most of the file: a list of entries, each a bullet that starts with its label, almost always in bold. An entry is found
+by its label (`grep -n '^- \*\*Peek' docs/design-guide.md`) and read to the next line that starts with `- `. Whoever
+adds, removes or renames a section or an entry of section 6 changes its line here.
+
+- **Before 1** (what follows this index): Boni Calendar on the desktop is the reference for every Boni app, and which sources are authoritative.
+- **1. Principles**: calm and dense, direct manipulation, Undo instead of confirmation dialogs, keyboard first but never keyboard only, easy to use before complete, smooth, text that never jumps.
+- **2. Visual tokens**: the colour tokens (dark and light), the calendar palette, the app icon, type, radii, sizes, icons, the event card, today and hidden calendars.
+- **3. Patterns**: the top bar, the sidebar, the event detail, context menus, the calendar properties dialog, day headers, the command palette, toasts, and text that never wraps inside a control.
+- **4. Interaction rules**: how Boni Calendar behaves: wheel and zoom, views, shortcuts, dragging, reminders, drafts, selection, series and recurrence, tasks, read-only and external calendars, data from a server, optimistic edits.
+- **4b. Quality (learned 2026-10-21)**: cognitive load, the states of a control, counts, motion, waiting, copy, worst realistic data and the review before a pull request that changes a screen.
+- **5. Language and copy**: Spanish first and English second through `src/i18n.ts`, names in one or two words, no explanations in the app, and the established software term for a state, a label or a button.
+- **6. Adapting it to other platforms**: Boni's own screens, one entry each; the lines below name the entries in the order they are written.
+  - The platforms and the window: Boni desktop (and later its Android app) · Boni on a phone («El móvil») · Desktop widgets · Boni's notices outside the app · Boni's main window
+  - Pages: A page is a Notion page · The page's grid and the block catalogue · Buttons · A page's values · A page's chat · Boni's template pages · Boni's own collections
+  - Databases and notes: Databases as Notion's · Notes as pages · Editing as a document · Inline format · Relacionado · Files in a note's text · Images in a note · Peek · Speed · More of Notion
+  - Widgets and charts: This computer's desktop widgets (its label is not at the start of the line) · Charts look as Notion's · Chart controls
+  - Boni on the screen and the conversation: Boni over the screen · What Boni acts on, lit · Pointing · The conversation with Boni's agent
+  - Settings and dashboards: Settings · Dashboards
+  - Automations, the list and what runs: «Automatizaciones» · An automation's editor · Publishing, in the editor's header · «Versiones» · «Eliminadas» · The conversion · «Ejecuciones» · The proposal of a run · An automation the assistant proposed
+  - Automations, the canvas and the steps: The canvas · The step's view · «Probar» · «Preguntar», «Avisar» and «Responder» · «Avisar» and «Preguntar» as one step · What Boni learns of a cell, on screen · What «Revisar instrucciones» suggests · «Fijo» or «Expresión» · «Código» · A «Código»'s connections · «Agente» · «Leer correo»'s steps
+  - The map and the earlier flows: The map · A run drawn in the conversation · A flow's page · The flow editor · A proposed flow in the inbox · A run in the Registro
+  - Models, logs and data: Ajustes → Modelos · Registro · Auditoría · «Mis datos» · «Mis datos» as a diagram · Historial · System columns · «Mis datos» (a second entry, the tiles under its block)
+- **7. Keeping it consistent**: when this file is updated, where a new component is designed first, and the screenshots that are the visual reference.
+
 **Boni Calendar (desktop) is the reference.** Every Boni app (Boni desktop and its widgets, the Android clients, the
 Boni Calendar mobile app, the Obsidian plugin) must look and behave like it. When something is not specified here, copy
 what Boni Calendar does. Changes to the look or the behaviour start in Boni Calendar, are recorded here in the same pull
