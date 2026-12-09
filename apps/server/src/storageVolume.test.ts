@@ -504,6 +504,11 @@ describe("what the app asks on opening, on a page and in «Mis datos» with the 
     // edge. With `Date.now()` the edge crossed the seed and moved with the day: a run could leave between the two
     // reads below, and the window held fewer runs every day.
     const o = { now: NOW + DAY, usdToEur: 0.9, tz: "Europe/Madrid" };
+    // As on his server: the kept activity is up to date (every one of Boni's own records asks for it, and the volume
+    // was written in SQL, past the store). Without this the first read below also counted the year's activity into
+    // its sums, 120 MB that are not the runs', and the test passed only after another of this file had asked for
+    // them (task 203).
+    store.audit.activitySince(0, 0, 0);
     // «Ejecuciones» made whole, as on the first open after the server starts: every run of the window read.
     const made = (s: UserStore, now: number) => {
       settle();
