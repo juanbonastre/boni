@@ -232,6 +232,8 @@ test("the editor in the side panel: the card shows the preview; a new chart gets
 });
 
 test("deleting a chart waits for Undo before it reaches the server", async ({ page }) => {
+  // The page's clock is Playwright's, moved by hand over the 6 s Undo has: no test waits them for real (task 206).
+  await page.clock.install();
   await openApp(page, "/?still");
   const eating = card(page, "Comida fuera");
   await eating.hover();
@@ -240,7 +242,7 @@ test("deleting a chart waits for Undo before it reaches the server", async ({ pa
   await expect(page.locator(".doc-charts .chart-card")).toHaveCount(2);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(page.locator(".doc-charts .chart-card")).toHaveCount(3);
-  await page.waitForTimeout(6500);
+  await page.clock.fastForward(6500);
   expect((await recorded(page)).requests.some((r) => r.startsWith("DELETE api/v1/charts/"))).toBe(
     false,
   );

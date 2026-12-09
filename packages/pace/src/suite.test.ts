@@ -119,8 +119,11 @@ describe("the serial pass holds the marked tests, not their files (T-12, tasks 1
     }
     const root = JSON.parse(read("package.json")).scripts.test as string;
     expect(root).toMatch(
-      /^BONI_TESTS=parallel pnpm -r --if-present test && pnpm -r --if-present --workspace-concurrency=1 test:timed && /,
+      /^BONI_TESTS=parallel pnpm -r --no-sort --if-present test && pnpm -r --if-present --workspace-concurrency=1 test:timed && /,
     );
+    // Without `--no-sort` pnpm runs a package's tests only after those of the packages it depends on: the server,
+    // the longest, waited for all the others and then ran alone (task 206: 117 s, and 85 s in no order). No test
+    // reads what another package's tests leave.
     // CI's check and make check run that same script.
     expect(read(".github/workflows/ci.yml")).toMatch(/- run: pnpm test\n/);
     expect(read("Makefile")).toMatch(/\$\(QUEUE\) pnpm test\n/);

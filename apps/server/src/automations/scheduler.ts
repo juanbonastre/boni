@@ -1,8 +1,8 @@
 /**
  * «Programada» on the server (docs/automatizaciones.md §5.9, AU-114; phase F14d S3): the hours of each published,
- * enabled automation with a schedule trigger, run once each by a tick a minute, with the functions the flows of
- * before already use (`flowScheduler.ts`: `lastSlot`, `graceOf`, the same rules). A version's hours are written to a
- * column when it is published (`scheduleColumn`), so a tick reads one query per account and no document.
+ * enabled automation with a schedule trigger, run once each by a tick on each minute of the clock, with the functions
+ * the flows of before already use (`flowScheduler.ts`: `lastSlot`, `graceOf`, the same rules). A version's hours are
+ * written to a column when it is published (`scheduleColumn`), so a tick reads one query per account and no document.
  *
  * Each tick, for each automation: the latest hour any of its rules has reached (once, however many rules fall on it),
  * if it is after the version was published, after the switch was turned on and after the last hour that ran. Within
@@ -116,9 +116,12 @@ const parse = (text: string): ScheduleEntry[] => {
   }
 };
 
+/** How long from `now` to the next whole `everyMs` of the clock (a minute): never zero. */
+export const untilNextTick = (now: number, everyMs: number): number => everyMs - (now % everyMs);
+
 export class AutomationScheduler {
   private o: AutomationSchedulerOptions;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private started = new Set<Promise<unknown>>();
 
   constructor(o: AutomationSchedulerOptions) {
@@ -191,16 +194,30 @@ export class AutomationScheduler {
     return out;
   }
 
-  /** Every minute, the first a little after the server starts (as the flows' scheduler). */
+  /**
+   * A tick on each minute of the clock, and one a little after the server starts (for what came due while it was
+   * off). On the minute, an hour starts within its own first second; a tick every 60 s counted from the server's
+   * start began «at 8:00» at any second of 8:00 (task 206). Each tick sets the next from the clock, so a timer that
+   * fires a moment early is followed by the one on the minute, and the ticks never drift.
+   */
   start(everyMs = 60_000): void {
     const tick = () => void this.tick();
-    this.timer = setInterval(tick, everyMs);
-    this.timer.unref();
+    const next = () => {
+      this.timer = setTimeout(
+        () => {
+          tick();
+          next();
+        },
+        untilNextTick(Date.now(), everyMs),
+      );
+      this.timer.unref();
+    };
+    next();
     setTimeout(tick, 15_000).unref();
   }
 
   async close(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     await Promise.allSettled([...this.started]);
   }
 }

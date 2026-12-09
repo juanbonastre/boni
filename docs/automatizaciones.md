@@ -2334,8 +2334,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   cambio de hora; y una vuelta con 200 automatizaciones programadas dentro de su tiempo (A-15).
   Hecho en S3: «Programada» en el catálogo, con sus reglas comprobadas al publicar (una al menos, cada una con
   hora y día que existen); `scheduleColumn` escribe sus horas al publicar y `AutomationScheduler`
-  (`apps/server/src/automations/scheduler.ts`, una vuelta por minuto, con `lastSlot` y `graceOf` de
-  `flowScheduler.ts`) empieza la ejecución en la cola de la cuenta con `startedBy` `"schedule"`. La hora es única
+  (`apps/server/src/automations/scheduler.ts`, una vuelta en cada minuto del reloj, así que una hora empieza en su
+  primer segundo y no hasta un minuto tarde, según cuándo arrancó el servidor (tarea 206), con `lastSlot` y
+  `graceOf` de `flowScheduler.ts`) empieza la ejecución en la cola de la cuenta con `startedBy` `"schedule"`. La hora es única
   por automatización en el almacén (migración 29), así que dos vueltas o un reinicio no la repiten; fuera de margen
   queda «No corrió» (`missed`), sin «Reintentar» ni «Deshacer». A la escala del dueño: una vuelta sin nada que correr
   sobre 200 automatizaciones, menos de 50 ms; una página de «Ejecuciones» sobre un año de ejecuciones por hora,
