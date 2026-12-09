@@ -19,7 +19,7 @@ const ROOT = join(fileURLToPath(import.meta.url), "..", "..");
 const TIMINGS = join(ROOT, "scripts", "e2e-timings.json");
 
 /** Each sharded suite: its folder, the one its Playwright config names as `testDir`. */
-export const SUITES = { boni: "e2e-boni", desktop: "e2e-boni-desktop" };
+export const SUITES = { boni: "e2e-boni", desktop: "e2e-boni-desktop", calendar: "e2e" };
 
 /** Playwright's default `testMatch`, which the configs keep. */
 const SPEC = /\.(spec|test)\.[cm]?[jt]sx?$/;

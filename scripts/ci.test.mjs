@@ -920,8 +920,9 @@ test("T-21 · a file's seconds come from the times GitHub puts on a CI log's lin
 });
 
 test("T-21 · ci.yml runs each sharded suite in parts named i/n, every part to its end, and `e2e` checks them", () => {
-  for (const [suite, dir] of Object.entries(SHARDED)) {
-    const job = dir; // The suite's job is named as its folder: e2e-boni, e2e-boni-desktop.
+  for (const suite of Object.keys(SHARDED)) {
+    const job = JOBS[suite]; // The plan's name of the suite's job: e2e-boni, e2e-boni-desktop, e2e-calendar.
+    assert.ok(job, suite);
     const start = ci.indexOf(`\n  ${job}:\n`);
     assert.ok(start > 0, job);
     const body = ci.slice(start, ci.indexOf("\n\n", start));
