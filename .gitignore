@@ -26,3 +26,5 @@ e2e-boni/screenshots/
 # The web UI the desktop apps copy in at package time
 apps/boni-desktop/web/
 apps/calendar-desktop/web/
+# Worktrees of sessions and of a Claude project's local threads (docs/agents/project.md)
+.claude/worktrees/

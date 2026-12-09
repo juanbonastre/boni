@@ -196,7 +196,7 @@ Cómo se usa:
 
 | Id | Regla | Desde | Prueba |
 |---|---|---|---|
-| T-01 | Las instrucciones para desarrollar Boni viven en el repo: `AGENTS.md` corto y sin inventarios, y estos principios; lo personal (NAS, despliegue) y cómo trabajar con el dueño, en Boni (`docs/contexto.md`) | 2026-10-27 | `scripts/map.test.mjs` («AGENTS.md stays short») |
+| T-01 | Las instrucciones para desarrollar Boni viven en el repo: `AGENTS.md` corto y sin inventarios (`CLAUDE.md` solo lo carga y añade lo de los hilos de un proyecto de Claude, `docs/agents/project.md`), y estos principios; lo personal (NAS, despliegue) y cómo trabajar con el dueño, en Boni (`docs/contexto.md`) | 2026-10-27 | `scripts/map.test.mjs` («AGENTS.md stays short») |
 | T-02 | Lo que se puede calcular no se escribe a mano: el mapa del código sale de `make map` (la descripción de cada paquete y la primera frase de cada fichero) y la estructura de los datos, del `guide` del MCP | 2026-10-27 | `scripts/map.test.mjs` («every package and file says what it is»), `apps/server/src/mcp.test.ts` («the guide is computed») |
 | T-03 | Cada principio apunta a pruebas que existen | 2026-10-27 | `scripts/map.test.mjs` («principles name files that exist») |
 | T-04 | El estado y la Cola del desarrollo son registros de Boni, no notas largas ni ficheros del repo | 2026-10-27 | Sin prueba (forma de trabajar) |
