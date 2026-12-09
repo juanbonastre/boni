@@ -102,8 +102,17 @@ const send = (req: object | string, path = socket): Promise<Answer> =>
     s.write(`${typeof req === "string" ? req : JSON.stringify(req)}\n`);
   });
 const throughBox = async (req: EvalRequest) => (await send(req)) as unknown as EvalResponse;
-const servesNext = async () =>
-  expect(await send(evalRequest("expressions", ["$json.a * 2"], [{ a: 21 }]))).toMatchObject({
+/**
+ * The most time a call may ask for, for a call of which a test claims its answer and not how soon it comes: with the
+ * default second a loaded machine ends it as `timeout` while its worker is still starting its interpreter (task 207:
+ * the call after one the door ended, in a box with no grace), as memoria.js once ended by time (task 146).
+ */
+const ROOM = { limits: { ms: EVAL_MAX_LIMITS.ms } };
+/** The door serves the next call, whatever the one before did to its worker. */
+const servesNext = async (path = socket) =>
+  expect(
+    await send(evalRequest("expressions", ["$json.a * 2"], [{ a: 21 }], ROOM), path),
+  ).toMatchObject({
     ok: true,
     evaluations: [{ state: "done", values: [42] }],
   });
@@ -147,9 +156,7 @@ describe("nothing of outside", () => {
       );
       expect(ended).toMatchObject({ ok: false, error: "timeout" });
       expect(ended.steps).toBeUndefined();
-      expect(
-        await send(evalRequest("expressions", ["$json.a * 2"], [{ a: 21 }]), quick),
-      ).toMatchObject({ ok: true, evaluations: [{ state: "done", values: [42] }] });
+      await servesNext(quick);
     } finally {
       await strict.close();
     }
@@ -209,6 +216,7 @@ describe("nothing of outside", () => {
           "function f() { return [typeof $input, typeof $col, typeof $json, typeof console] }",
           "f",
           {},
+          ROOM,
         ),
         small,
       );
@@ -217,7 +225,7 @@ describe("nothing of outside", () => {
         output: ["undefined", "undefined", "undefined", "undefined"],
       });
       const ev = await send(
-        evalRequest("code", ["return [typeof __boniContext, typeof f]"], []),
+        evalRequest("code", ["return [typeof __boniContext, typeof f]"], [], ROOM),
         small,
       );
       expect(ev).toMatchObject({
