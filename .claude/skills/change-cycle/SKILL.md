@@ -22,8 +22,9 @@ it whole).
 4. `pnpm format` and the touched package's `typecheck` first, then
    `make check && git commit && git push`, one `&&` chain (`Makefile`, target `check`; T-15 refuses a commit of a
    tree it did not pass). With `ANTHROPIC_BASE_URL` set: `env -u ANTHROPIC_BASE_URL make check`.
-5. Touching `apps/boni-web`: the whole `make e2e-boni` and `make e2e-boni-desktop` before the PR (item 10). Playwright
-   only through `make` (T-18).
+5. Touching `apps/boni-web`: the specs of `make e2e-boni` and `make e2e-boni-desktop` the change touches, with
+   `ARGS`, before the PR (item 10); CI runs both suites whole, and the timed tests, on every PR (T-25). A change to a
+   test marked `TIMED` or `alone`, or to the code one bounds: `make timed` too. Playwright only through `make` (T-18).
 6. Merge `origin/main` into the branch only when GitHub reports the PR as conflicting (`gh pr view --json mergeable`
    says `CONFLICTING`), or when the coordinating session says a new repo-wide check has landed that the branch must
    pass. Never only to be up to date: `main`'s protection does not ask for it, and every merge costs a whole
@@ -49,8 +50,8 @@ The same order (`docs/agents/project.md` says where each kind of thread runs and
 
 - A failed `make check` reported as passing (2026-11-05): read the exit code of the command itself; in the
   background, a line's exit code is its last command's.
-- Four CI rounds lost to e2e specs not updated after a rename (2026-11-04): run the whole suites, not only the specs
-  touched.
+- Four CI rounds lost to e2e specs not updated after a rename (2026-11-04): after a rename or a move, search both
+  suites for the old name and run every spec that names it, not only the ones edited.
 - Two queue turns of `make check` lost to formatting (2026-11-17): format and typecheck before asking for the queue.
 - Ten PRs and five desktop versions in a day (2026-11-03): bump a desktop version once per batch, never per PR.
 - A commit landed on `main` because a semicolon let the chain go on after a failed step (2026-11-04): one `&&`

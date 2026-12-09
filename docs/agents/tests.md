@@ -21,7 +21,8 @@ checks it: a test in `make check`, or the review (`docs/agents/conformance.md`).
    `alone("why")` when it bounds none but needs the machine to itself (a limit of the code under test that is a time,
    whose outcome a loaded machine changes). The mark is on the test (`it("…", TIMED, fn)`) or its `describe`, never
    the whole file: the rest of the file runs in parallel. Slow is not a reason. *Why:* each test in the serial pass
-   costs its whole time in every `make check` of every session. *Checks:* T-23 (`under` throws in the parallel pass; a
+   costs its whole time in every run of CI, where that pass has machines of its own (the job `timed`, T-25), and it
+   is not in `make check`: who writes or changes one runs `make timed` before the PR. *Checks:* T-23 (`under` throws in the parallel pass; a
    `TIMED` test that checks no bound fails in the serial one; the `alone` tests are a count that only goes down).
 3. **Any test file runs alone, in any order, in parallel with any other, and in a shard.** Its own temp folder
    (`mkdtemp`), its own store or database, port 0 or a port of its suite, no fixed path under `/tmp`, nothing left in

@@ -30,7 +30,7 @@ keeps its data; D1–D7), `docs/design-guide.md` (every UI). Code, comments, com
 ## Commands (Makefile)
 
 - `make setup` installs (git hooks too) · `make check` lints, holds counts that only go down (T-16, T-17), type-checks
-  and runs unit tests (git refuses a commit on `main` or of a tree it did not pass, T-14, T-15; with `ANTHROPIC_BASE_URL` set: `env -u … make check`) · `make map`
+  and runs the unit tests that run at once (T-25: the timed ones, `make timed`, and the whole e2e suites are CI's, and a branch of documents only gets a short check. Git refuses a commit on `main` or of a tree it did not pass, T-14, T-15; with `ANTHROPIC_BASE_URL` set: `env -u … make check`) · `make map`
 - `make e2e` (Playwright on the system Chrome) · `make e2e-boni` (Boni's only) · `make e2e-boni-desktop` and
   `make e2e-calendar-desktop` (the real desktop apps, on a virtual screen; `E2E_SCREEN=real` on this one). The e2e
   targets and `make check`'s tests wait in one queue shared by every worktree, in arrival order, saying who holds it
@@ -107,9 +107,9 @@ deploys in which the same click was fixed twice):
    all 2,805 of his every second). On his screen, capture only the app window and delete the captures afterwards. Say what you verified and
    what you could not. Nothing that does not run in CI counts as tested: a test outside CI rots (the calendar
    desktop's peek test did, 2026-10-23 to 2026-11-03); an unstable test is quarantined with its task, never rerun
-   and forgotten. **Before a PR that touches `apps/boni-web`, run the whole `make e2e-boni` and
-   `make e2e-boni-desktop` here, not only the specs you touched**: on 2026-11-04 four CI rounds were lost to tests not updated after a rename and a
-   move, and the desktop suite runs in series, so one failure drags the twelve after it.
+   and forgotten. **Before a PR that touches `apps/boni-web`, run here the specs of `e2e-boni` and `e2e-boni-desktop`
+   it touches** (`ARGS`; after a rename or a move, every spec that names the old name: four CI rounds were lost to that
+   on 2026-11-04). CI runs both suites whole, in parts, and the timed tests, all required (T-21, T-25; 2026-12-09, task 206).
 
 ## Sessions and models
 

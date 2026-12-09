@@ -55,7 +55,9 @@ them; this text only adds what a thread cannot read there.
 
 ## How a thread checks its own work
 - `make setup` once in a fresh clone or worktree, then `make check` before every commit; read its exit code. A
-  change to apps/boni-web also runs `make e2e-boni` and `make e2e-boni-desktop` whole. Heavy tools only through make.
+  change to apps/boni-web also runs the specs it touches (`make e2e-boni ARGS="..."`, `make e2e-boni-desktop
+  ARGS="..."`); CI runs the whole suites and the timed tests, and both are required to merge (T-25). Heavy tools
+  only through make.
 - Never go round a hook (`--no-verify`, a changed hooksPath). Never rerun a failed check without reading why.
 - A report starts with "Question for the coordinator: ..." or "No questions", then says what was verified and what
   was not.

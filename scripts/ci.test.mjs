@@ -5,10 +5,32 @@
  * workflow main already runs, and runs everything at any doubt.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { test } from "node:test";
-import { DOCS, failedTests, gate, JOBS, passed, planPush, reusable, summary } from "./ci-plan.mjs";
+import { after, test } from "node:test";
+import {
+  DOCS,
+  failedTests,
+  gate,
+  JOBS,
+  onlyDocuments,
+  passed,
+  planPush,
+  reusable,
+  summary,
+} from "./ci-plan.mjs";
+import { branchKind, docsTests, namesDocument } from "./docs-tests.mjs";
 import {
   readTimings,
   SUITES as SHARDED,
@@ -250,6 +272,8 @@ function github({ pulls, runs, jobs, tested = { tree: TREE }, fail } = {}) {
         jobs: jobs ?? [
           { name: "changes", conclusion: "success" },
           { name: "check", conclusion: "success" },
+          { name: "timed (1/2)", conclusion: "success" },
+          { name: "timed (2/2)", conclusion: "success" },
           { name: "e2e-calendar", conclusion: "success" },
           { name: "e2e-boni", conclusion: "success" },
           { name: "e2e-boni-desktop", conclusion: "success" },
@@ -285,6 +309,8 @@ test("T-13 · the 2026-11-12 case: a suite the pull request skipped runs on main
     jobs: [
       { name: "changes", conclusion: "success" },
       { name: "check", conclusion: "success" },
+      { name: "timed (1/2)", conclusion: "success" },
+      { name: "timed (2/2)", conclusion: "success" },
       { name: "e2e-calendar", conclusion: "skipped" },
       { name: "e2e-boni", conclusion: "success" },
       { name: "e2e-boni-desktop", conclusion: "skipped" },
@@ -294,13 +320,15 @@ test("T-13 · the 2026-11-12 case: a suite the pull request skipped runs on main
   });
   const p = await plan(SERVER, gh);
   assert.deepEqual(runs(p), ["calendar", "desktop", "calendar_desktop"]);
-  assert.deepEqual(p.reused, ["check", "boni"]);
+  assert.deepEqual(p.reused, ["check", "timed", "boni"]);
 });
 
 test("T-13 · a job that failed, was cancelled, or has a shard that did not pass is run again", async () => {
   const gh = github({
     jobs: [
       { name: "check", conclusion: "failure" },
+      { name: "timed (1/2)", conclusion: "success" },
+      { name: "timed (2/2)", conclusion: "failure" },
       { name: "e2e-calendar (1)", conclusion: "success" },
       { name: "e2e-calendar (2)", conclusion: "cancelled" },
       { name: "e2e-boni (1/4)", conclusion: "success" },
@@ -314,7 +342,7 @@ test("T-13 · a job that failed, was cancelled, or has a shard that did not pass
     ],
   });
   const p = await plan(SERVER, gh);
-  assert.deepEqual(runs(p), ["check", "calendar", "desktop"]);
+  assert.deepEqual(runs(p), ["check", "timed", "calendar", "desktop"]);
   assert.deepEqual(p.reused, ["boni", "calendar_desktop"]);
 });
 
@@ -491,7 +519,7 @@ test("T-13 · both required checks report on every pull request, whatever it cha
   // `e2e` runs whatever its needs did (failed, skipped or cancelled); it fails unless each passed or was skipped.
   assert.match(
     ci,
-    /\n {2}e2e:\n {4}needs: \[changes, e2e-calendar, e2e-boni, e2e-boni-desktop, e2e-calendar-desktop\]\n {4}if: always\(\)\n/,
+    /\n {2}e2e:\n {4}needs: \[changes, timed, e2e-calendar, e2e-boni, e2e-boni-desktop, e2e-calendar-desktop\]\n {4}if: always\(\)\n/,
   );
   // `check` runs on a pull request even when `changes` failed (a version not bumped, I-05): only `!cancelled()`
   // and the event gate it, never an output of `changes`.
@@ -934,4 +962,197 @@ test("T-21 · ci.yml runs each sharded suite in parts named i/n, every part to i
       /reporter: process\.env\.CI \? \[\["list"\], \["github"\]\]/,
       config,
     );
+});
+
+// T-25: what a pull request waits for. The local check and CI's `check` run what answers in a couple of minutes; the
+// timed tests and the whole e2e suites run in CI on machines of their own and are required; documents only, the short
+// path.
+
+const jobOf = (name) => {
+  const start = ci.indexOf(`\n  ${name}:\n`);
+  assert.ok(start > 0, `ci.yml has no job ${name}`);
+  const next = /\n {2}[a-z0-9-]+:\n/.exec(ci.slice(start + 1));
+  return ci.slice(start, next ? start + 1 + next.index : undefined);
+};
+
+test("T-25 · the local check and CI's `check` run the same quick passes, and neither the timed tests", () => {
+  const make = readFileSync(join(ROOT, "Makefile"), "utf8");
+  const steps = /^check:.*\n((?:\t.*\n)+)/m.exec(make)?.[1] ?? "";
+  assert.match(steps, /\tpnpm lint\n/);
+  assert.match(steps, /pnpm typecheck && \$\(QUEUE\) pnpm test:fast;/);
+  const check = jobOf("check");
+  assert.match(check, /- run: pnpm lint\n/);
+  assert.match(check, /run: pnpm typecheck\n/);
+  assert.match(check, /run: pnpm test:fast\n/);
+  // Neither runs the whole `pnpm test`, nor the serial pass: that is the job `timed`.
+  for (const [where, text] of Object.entries({ "make check": steps, "CI's check": check })) {
+    assert.doesNotMatch(text, /pnpm test(\s|;|$)/m, where);
+    assert.doesNotMatch(text, /test:(serial|timed)/, where);
+  }
+  // By hand, the serial pass has its target, in the queue like every heavy run (T-08).
+  assert.match(make, /\ntimed:.*\n\t\$\(QUEUE\) pnpm test:serial\n/);
+});
+
+test("T-25 · the timed tests run on every pull request that changes code, and the required check reads them", () => {
+  assert.equal(JOBS.timed, "timed");
+  const timed = jobOf("timed");
+  assert.match(timed, /\n {4}needs: changes\n {4}if: needs\.changes\.outputs\.timed == 'true'\n/);
+  assert.match(timed, /name: timed \(\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\)/);
+  assert.match(timed, /fail-fast: false/);
+  assert.match(timed, /timeout-minutes: \d+/);
+  // The gate: asked for and red in one part, or skipped, the required check is red.
+  const parts = [
+    { name: "timed (1/2)", conclusion: "success" },
+    { name: "timed (2/2)", conclusion: "success" },
+  ];
+  assert.equal(gate({ needs: needsOf(["timed"]), jobs: parts }).ok, true);
+  const red = [parts[0], { ...parts[1], conclusion: "failure" }];
+  const v = gate({ needs: needsOf(["timed"]), jobs: red });
+  assert.equal(v.ok, false);
+  assert.match(v.lines.join("\n"), /RED {2}timed: asked for/);
+  assert.equal(gate({ needs: needsOf(["timed"], { timed: "skipped" }), jobs: [] }).ok, false);
+  assert.equal(gate({ needs: needsOf(["timed"]), jobs: parts.slice(1) }).ok, false);
+  // A pull request asks for them unless it changes documents only; by hand, always.
+  const changes = jobOf("changes");
+  assert.match(changes, /for k in check timed calendar boni desktop calendar_desktop; do/);
+  assert.match(
+    changes,
+    /docs=\$\(printf '%s\\n' "\$files" \| node scripts\/ci-plan\.mjs documents\)\n\s+echo "docs=\$docs" >> "\$GITHUB_OUTPUT"\n\s+if \[ "\$docs" = true \]; then echo "timed=false"; else echo "timed=true"; fi >> "\$GITHUB_OUTPUT"\n/,
+  );
+  for (const k of ["docs", "timed"])
+    assert.match(
+      changes,
+      new RegExp(
+        `\\n {6}${k}: \\$\\{\\{ steps\\.diff\\.outputs\\.${k} \\|\\| steps\\.main\\.outputs\\.${k} \\}\\}\\n`,
+      ),
+    );
+});
+
+test("T-25 · a change is of documents only when it changed something and every file is a document", () => {
+  assert.equal(onlyDocuments(["docs/nucleo.md", "AGENTS.md", "changelog/206-x.md"]), true);
+  assert.equal(onlyDocuments(["docs/nucleo.md", "scripts/ci-plan.mjs"]), false);
+  assert.equal(onlyDocuments(["apps/server/README.md"]), false);
+  assert.equal(onlyDocuments([".claude/skills/change-cycle/SKILL.md"]), false);
+  assert.equal(onlyDocuments([]), false);
+  // The command the `changes` job runs, on the runner's own Node.
+  const ask = (input) =>
+    spawnSync("node", [join(ROOT, "scripts/ci-plan.mjs"), "documents"], { input, encoding: "utf8" })
+      .stdout;
+  assert.equal(ask("docs/nucleo.md\nCHANGELOG.md\n"), "true\n");
+  assert.equal(ask("docs/nucleo.md\npackage.json\n"), "false\n");
+  assert.equal(ask(""), "false\n");
+});
+
+test("T-25 · documents only: `check` runs the lint, the tests of scripts/ and the tests that read a document, in CI and here", async () => {
+  const check = jobOf("check");
+  // The lint always; then one path or the other, never both and never neither.
+  assert.match(check, /- run: pnpm lint\n/);
+  assert.match(check, /- if: needs\.changes\.outputs\.docs == 'true'\n {8}run: pnpm test:docs\n/);
+  const long = [
+    ...check.matchAll(/- if: needs\.changes\.outputs\.docs != 'true'\n {8}run: (.+)\n/g),
+  ];
+  assert.deepEqual(
+    long.map((m) => m[1]),
+    ["pnpm typecheck", "pnpm test:fast", "pnpm build"],
+  );
+  const scripts = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts;
+  assert.equal(scripts["test:docs"], "node scripts/docs-tests.mjs && pnpm test:scripts");
+  assert.match(scripts["test:fast"], /&& pnpm test:scripts$/);
+  // Every test of scripts/ is in that list: they read the documents, the workflows and the Makefile.
+  const listed = scripts["test:scripts"].split(" ").filter((a) => a.endsWith(".test.mjs"));
+  assert.deepEqual(
+    [...listed].sort(),
+    trackedFiles("scripts").filter((f) => f.endsWith(".test.mjs")),
+  );
+  // On main, the plan of a merge of documents only says so to `check`.
+  const p = await plan(["docs/nucleo.md"], github({ pulls: [] }));
+  assert.equal(p.docsOnly, true);
+  assert.equal(p.run.timed, false);
+  // Here: `make check` asks the branch, and takes the short path only for `documents`.
+  const make = readFileSync(join(ROOT, "Makefile"), "utf8");
+  assert.match(
+    make,
+    /if \[ "\$\$\(node scripts\/docs-tests\.mjs branch\)" = documents \]; then \\\n.*\n\t\t\$\(QUEUE\) pnpm test:docs; \\\n\telse \\\n/,
+  );
+});
+
+test("T-25 · the tests that read a document are computed: a path of a document in a string, or the tracked files", () => {
+  const docs = ["AGENTS.md", "CHANGELOG.md", "README.md"];
+  for (const src of [
+    'readFileSync(new URL("../../../docs/preferencias.md", import.meta.url), "utf8")',
+    'join(ROOT, "docs", "principios.md")',
+    "read(`$" + "{ROOT}/docs/nucleo.md`)",
+    'readdirSync(join(root, "changelog"))',
+    'read("AGENTS.md")',
+    "read(join(ROOT, 'CHANGELOG.md'))",
+    'execFileSync("git", ["ls-files", "-z"])',
+    "for (const f of trackedFiles()) read(f)",
+  ])
+    assert.equal(namesDocument(src, docs), true, src);
+  for (const src of [
+    "// A-18 (docs/principios.md; decided 2026-11-05): every tool has its scenario",
+    'describe("principles (docs/principios.md)", () => {});',
+    'readFileSync(join(dir, "src/index.ts"), "utf8")',
+    'expect(name).toBe("notas.md")',
+  ])
+    assert.equal(namesDocument(src, docs), false, src);
+  // The two known ones (2026-12-09): the agent's context test reads docs/preferencias.md; this rule's own test
+  // reads the files git tracks.
+  const found = docsTests().flatMap(({ dir, files }) => files.map((f) => `${dir}/${f}`));
+  for (const f of ["packages/agent/test/context.test.ts", "packages/pace/src/suite.test.ts"])
+    assert.ok(found.includes(f), f);
+  // Every one is a unit test of a package, and they are far fewer than all of them.
+  const all = workspaces().flatMap(({ dir }) =>
+    trackedFiles(dir).filter((f) => /\.test\.tsx?$/.test(f)),
+  );
+  for (const f of found) assert.ok(all.includes(f), f);
+  assert.ok(found.length < all.length / 4, `${found.length} of ${all.length}`);
+});
+
+const TMP = mkdtempSync(join(tmpdir(), "boni-ci-"));
+after(() => rmSync(TMP, { recursive: true, force: true }));
+
+test("T-25 · a branch is of documents only by everything it changed since main, the working tree included", () => {
+  // git as on a clean machine, with nothing of a calling git's settings.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) => !k.startsWith("GIT_") && k !== "GITHUB_BASE_REF" && k !== "METHOD_BASE",
+    ),
+  );
+  Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+  const git = (...args) => {
+    const r = spawnSync("git", args, { cwd: TMP, env, encoding: "utf8" });
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  };
+  const write = (path, text) => {
+    mkdirSync(dirname(join(TMP, path)), { recursive: true });
+    writeFileSync(join(TMP, path), text);
+  };
+  const kind = () => branchKind(TMP, env);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Ejemplo");
+  git("config", "user.email", "ejemplo@example.com");
+  write("docs/nucleo.md", "# Uno\n");
+  write("src/a.ts", "export const a = 1;\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "first");
+  git("checkout", "-q", "-b", "t1-words");
+  // Nothing changed: the whole check, never the short path.
+  assert.equal(kind(), "code");
+  write("docs/nucleo.md", "# Dos\n");
+  assert.equal(kind(), "documents");
+  git("commit", "-q", "-am", "a document");
+  write("changelog/1-words.md", "- Una línea.\n");
+  assert.equal(kind(), "documents");
+  // A file of code not yet committed, even untracked: the whole check.
+  write("src/b.ts", "export const b = 2;\n");
+  assert.equal(kind(), "code");
+  rmSync(join(TMP, "src/b.ts"));
+  assert.equal(kind(), "documents");
+  // And code committed earlier in the branch keeps it whole, whatever the last commit touched.
+  write("src/a.ts", "export const a = 2;\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "code");
+  write("docs/nucleo.md", "# Tres\n");
+  assert.equal(kind(), "code");
 });

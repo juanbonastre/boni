@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev build check test map e2e bench-chrome bench-observations desktop package bench-electron \
+.PHONY: help setup dev build check timed test map e2e bench-chrome bench-observations desktop package bench-electron \
 	server e2e-boni boni-desktop package-boni e2e-boni-desktop e2e-calendar-desktop conciliacion
 
 help: ## List available commands
@@ -23,13 +23,24 @@ QUEUE := node scripts/queue.mjs --
 SCREEN := node scripts/queue.mjs --screen --
 
 # check's first and last lines record the tree it checked; a commit or push is let through only for a tree that passed
-# (scripts/commit-rules.mjs, T-15). $$PPID is this make's pid, the same in both lines.
-check: ## Lint, type-check and run unit tests (the tests wait for another worktree's e2e)
+# (scripts/commit-rules.mjs, T-15). $$PPID is this make's pid, the same in both lines. It runs what answers in a
+# couple of minutes (T-25): the lint, the type-check and every package's tests that run at once, with the tests of
+# scripts/. The tests that bound a time (`make timed`) and the whole e2e suites run in CI on every pull request, each
+# on machines of its own, and both are required to merge. A branch that changes documents only runs the lint and the
+# tests that read documents (scripts/docs-tests.mjs).
+check: ## Lint, type-check and the unit tests that run at once (documents only: lint and the tests that read them)
 	@node scripts/commit-rules.mjs begin $$PPID
 	pnpm lint
-	pnpm typecheck
-	$(QUEUE) pnpm test
+	@if [ "$$(node scripts/docs-tests.mjs branch)" = documents ]; then \
+		echo "check: this branch changes documents only: the lint and the tests that read documents (T-25)"; \
+		$(QUEUE) pnpm test:docs; \
+	else \
+		pnpm typecheck && $(QUEUE) pnpm test:fast; \
+	fi
 	@node scripts/commit-rules.mjs passed $$PPID
+
+timed: ## The tests that bound a time, one at a time (T-12); CI runs them on every pull request (job `timed`)
+	$(QUEUE) pnpm test:serial
 
 map: ## Every package and app with what it is for; P=<path> lists its files (docs/principios.md T-02)
 	@node scripts/map.mjs $(P)
