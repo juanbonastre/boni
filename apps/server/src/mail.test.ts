@@ -2105,6 +2105,9 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       key,
       host: h,
       now: () => clock.now,
+      // The zone the tests below read the day of a spend in: without it the reader takes the system's, and where that
+      // is another day (a machine on UTC, in the last hour of its day) the spend was looked for on the wrong day.
+      tz: "Europe/Madrid",
       connect: () => new Socket().connect(imapPort, "127.0.0.1"),
     });
     const close = () => {
