@@ -67,10 +67,10 @@ export class LoginGuard {
 }
 
 /**
- * The client's address. Behind Tailscale serve (and Funnel) every request comes from loopback, and the
- * proxy says who it was for in X-Forwarded-For; a header from anyone else is not trusted, unless it comes
- * from one of `proxies` (BONI_TRUSTED_PROXIES: the public node's sidecar reaching the public entry over an
- * internal Docker network, docs/nucleo.md 11).
+ * The client's address. With Tailscale serve (and Funnel) in the server's own network namespace every
+ * request comes from loopback, and the proxy says who it was for in X-Forwarded-For; a header from anyone
+ * else is not trusted, unless it comes from one of `proxies` (BONI_TRUSTED_PROXIES: a node's sidecar
+ * reaching its entry over an internal Docker network, docs/nucleo.md 11).
  */
 export function clientAddress(
   socketAddress: string | undefined,

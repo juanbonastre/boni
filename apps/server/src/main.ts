@@ -39,7 +39,7 @@ import { databasePaths, openServerDb } from "./startup.ts";
  *   BONI_BACKUPS     daily copies to keep in backups/ next to the databases (system.db, and each account's
  *                    store, encrypted with the account's key)   default 14 (0: none)
  *   BONI_TRUSTED_PROXIES  addresses whose X-Forwarded-For is trusted besides loopback, comma separated (the
- *                    public node's sidecar on an internal network)   optional
+ *                    sidecar of each node that reaches its entry over an internal network)   optional
  *   BONI_TZ     the time zone of the Boni API v1 and of the agent ("today")   default Europe/Madrid
  *   ANTHROPIC_API_KEY  turns the agent on (tailnet only) with Anthropic's models; off without it
  *   BONI_PLANNER_MODEL / BONI_READER_MODEL   default claude-opus-5-5 / claude-haiku-4-5

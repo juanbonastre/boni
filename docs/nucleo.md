@@ -1126,10 +1126,14 @@ Cada paso conserva la imagen y una copia de las bases del paso anterior para vol
 
 **Topología de exposición (decidida en principio; detalles UNVERIFIED hasta el PR de despliegue).** Dos entradas,
 distinguidas por **dónde llegan** y nunca por cabeceras que se puedan falsificar:
-- El proceso escucha en dos puertos: `127.0.0.1:8787`, con todo, detrás del sidecar del nodo tailnet; y `:8788`, con la
-  lista blanca, solo en una red Docker interna.
-- El nodo público (`calendar`, con Funnel) hace de proxy hacia `:8788` por esa red interna, con el mismo patrón que
-  `vault-internal`.
+- El proceso escucha en dos puertos: `:8787`, con todo, y `:8788`, con la lista blanca. Cada uno solo en su propia red
+  Docker interna, donde no hay nadie más que el sidecar de su nodo.
+- Cada nodo hace de proxy hacia su puerto por su red: el de la tailnet hacia `:8787` y el público (`calendar`, con
+  Funnel) hacia `:8788`. El servidor se fía del `X-Forwarded-For` de esos dos sidecars y de nadie más
+  (`BONI_TRUSTED_PROXIES`).
+- El servidor tiene su propio espacio de red y sale a internet por una tercera red, en la que está solo (2026-12-21).
+  Antes compartía el del sidecar del nodo tailnet y escuchaba la entrada completa en `127.0.0.1:8787`: un contenedor
+  así no arranca si el contenedor del sidecar ya no es el mismo, y eso ocurrió tras un corte de luz.
 - **La lista blanca está en el código** y falla en cerrado: una ruta nueva no está en el listener público hasta que se
   añade a propósito, y una prueba lo comprueba.
 - En T2, antes de que exista el segundo nodo, todo llega por el nodo público y solo hay rutas de la lista blanca (las de
