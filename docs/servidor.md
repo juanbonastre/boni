@@ -167,6 +167,10 @@ Hoy todas las rutas son las del calendario y estan marcadas como publicas, asi q
 lo mismo que antes. Las rutas del agente seran solo de la tailnet; antes de que existan, el NAS tendra que llevar Funnel a la
 entrada publica (se prepara en el PR de despliegue).
 
+Desplegado en un contenedor con su propio espacio de red (2026-12-21), `BONI_HOST` y `BONI_PUBLIC_HOST` son las
+direcciones del servidor en dos redes Docker internas, una por entrada; en cada una solo está además el sidecar del nodo
+que le hace de proxy (`docs/nucleo.md`, 11, y `BONI_TRUSTED_PROXIES` más abajo).
+
 ## Cuenta unica (2026-10-20)
 Las cuentas, dispositivos y sesiones viven en `system.db` (`@boni/identity`, la cuenta unica de todas las apps de Boni),
 junto a la base antigua (`BONI_DB`; o donde diga `BONI_SYSTEM_DB`), asi que `secret.key` se sigue encontrando donde
@@ -251,9 +255,10 @@ espejo genérico, se abre en Obsidian), `csv/<tipo>.csv`, `views.json` (gráfica
   con la clave de datos de la cuenta, que se guarda envuelta en `system.db` y se abre con `secret.key`. Sin `secret.key` no
   se pueden abrir: guárdala aparte (Vaultwarden). Se conservan `BONI_BACKUPS` (14). Abrir una:
   `node src/cli.ts restore <cuenta> backups/user-<id>-<día>.db.sealed <nuevo.db>` (nunca sobre un archivo que exista).
-- **`BONI_TRUSTED_PROXIES`:** con la entrada pública detrás del sidecar del nodo público por una red interna de Docker, la
-  conexión llega desde la IP de ese sidecar y no desde 127.0.0.1. Esa IP se pone aquí para que el servidor se fíe de su
-  `X-Forwarded-For` y los límites de inicio de sesión vean la IP real de cada cliente.
+- **`BONI_TRUSTED_PROXIES`:** con una entrada detrás del sidecar de su nodo por una red interna de Docker, la conexión
+  llega desde la IP de ese sidecar y no desde 127.0.0.1. Esa IP se pone aquí para que el servidor se fíe de su
+  `X-Forwarded-For` y los límites de inicio de sesión vean la IP real de cada cliente. Desde 2026-12-21 las dos
+  entradas van así, cada una por su red, y aquí van las IP de los dos sidecars.
 
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
