@@ -501,6 +501,8 @@ for (const language of ["es", "en"] as const) {
       }
       for (const width of [1024, 900, 800, 768]) {
         await page.setViewportSize({ width, height: 800 });
+        // The list of conversations beside the chat goes a moment after the window narrows.
+        await expect(page.locator(".chat-list")).toHaveCount(width > 900 ? 1 : 0);
         // Where it is, a click reaches it: nothing over it, side to side. Not Playwright's click, even a trial one: it
         // first scrolls the button out from under the panel, which a person cannot do.
         await expect

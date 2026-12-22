@@ -843,7 +843,7 @@ function ModelChip() {
         title={t("chat.model")}
         onClick={() => setOpen(!open)}
       >
-        {current ? current.name : (own ?? t("chat.model"))}
+        <span>{current ? current.name : (own ?? t("chat.model"))}</span>
         <ChevronDown size={12} strokeWidth={1.8} />
       </button>
       {open && (

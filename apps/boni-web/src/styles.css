@@ -2852,9 +2852,11 @@ html.widget-page body {
 }
 .chat-model {
   position: relative;
+  min-width: 0;
 }
 .chat-model-btn {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
@@ -2864,6 +2866,15 @@ html.widget-page body {
   color: var(--muted);
   font-size: 12.5px;
   cursor: pointer;
+}
+/* A name that does not fit is cut on its line, never broken in two at its hyphens. */
+.chat-model-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-model-btn > svg {
+  flex: none;
 }
 .chat-model-btn:hover:not(:disabled) {
   background: var(--surface-2);
@@ -12218,31 +12229,15 @@ tr[data-boni-pointed] > td {
 .auto-page .doc {
   max-width: none;
 }
-/* The page is the window's height and what is under the header takes what it leaves, one line or two. */
-.auto-page > .doc {
-  height: 100%;
-  padding-bottom: 20px;
-}
-/* What does not fit beside the name goes to a second line, at the right: nothing leaves the window. */
 .auto-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px;
   margin: 2px 0 10px;
   min-width: 0;
 }
-.auto-head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 8px;
-  margin-left: auto;
-}
 .auto-name {
-  flex: 1 1 160px;
-  max-width: 420px;
+  flex: 0 1 420px;
   min-width: 0;
   font: inherit;
   font-size: 16px;
@@ -12271,7 +12266,7 @@ tr[data-boni-pointed] > td {
   color: var(--text);
 }
 .auto-canvas {
-  flex: 1 1 0;
+  height: calc(100vh - 170px);
   min-height: 360px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -14105,9 +14100,9 @@ button.auto-log-line {
 /* At 900 px «Publicar» was cut to «Publica»: what follows the name keeps its width and only the name gives way. */
 .auto-head > .auto-saved,
 .auto-head > .auto-published,
-.auto-head .auto-switch,
-.auto-head .auto-publish,
-.auto-head .auto-run-phone,
+.auto-head > .auto-switch,
+.auto-head > .auto-publish,
+.auto-head > .auto-run-phone,
 .auto-head > .icon-btn {
   flex-shrink: 0;
 }
@@ -14210,31 +14205,34 @@ button.auto-log-line {
    run with its way back. */
 /* In the header the tabs keep the header's height: «.auto-tabs»'s margin is for a step's tabs, and here it made a
    published automation's page 12 px taller than the window, so it scrolled. */
-.auto-head .auto-tabs {
+.auto-head > .auto-tabs {
   flex-shrink: 0;
   margin-bottom: 0;
 }
 /* On the phone (decision 15) the name has its own line; under it the tabs, the switch and «Ejecutar». */
+.auto-head.phone {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
 .auto-head.phone > .auto-name {
   flex: 1 1 100%;
-  max-width: none;
 }
-.auto-head.phone > .auto-head-actions {
-  display: contents;
+.auto-head.phone > .spacer {
+  display: none;
 }
-.auto-head.phone .auto-switch {
+.auto-head.phone > .auto-switch {
   margin-left: auto;
 }
 .auto-runs {
   display: grid;
   grid-template-columns: 330px minmax(0, 1fr);
   gap: 12px;
-  flex: 1 1 0;
+  height: calc(100vh - 170px);
   min-height: 360px;
 }
 .auto-runs.phone {
   display: block;
-  flex: none;
+  height: auto;
   min-height: 0;
 }
 .auto-runs-list {
@@ -14738,7 +14736,7 @@ button.auto-log-line {
   background: var(--surface-2, var(--surface));
   color: var(--muted);
 }
-.auto-head .auto-conv-state {
+.auto-head > .auto-conv-state {
   align-self: center;
   flex-shrink: 0;
 }

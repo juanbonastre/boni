@@ -329,50 +329,6 @@ test.describe("the header and «Publicar»", () => {
     await nameBox(page).press("Enter");
     await expect(published(page)).toHaveText("· publicada la versión 1");
   });
-  for (const language of ["es", "en"] as const)
-    test(`AU-62 AU-95 · in a narrow window the header takes a second line: the name keeps room to be read, the tabs, the switch, «Publicar» and «⋯» are whole in the window, and the page does not scroll (${language})`, async ({
-      page,
-    }) => {
-      const name = "Revisar los libros pendientes de la biblioteca cada semana";
-      await openApp(page, "/?still", {
-        automations: [{ ...PUBLISHED, name }],
-        agent: BEFORE(),
-        language,
-      });
-      await page
-        .locator(".sidebar")
-        .getByRole("button", {
-          name: language === "es" ? "Automatizaciones" : "Automations",
-          exact: true,
-        })
-        .click();
-      await page.locator(".db-table tbody tr").getByText(name, { exact: true }).click();
-      await expect(page.locator(".auto-card")).toHaveCount(TESTED.steps.length);
-      const box = head(page).locator("input.auto-name");
-      const width = () => box.evaluate((el) => el.getBoundingClientRect().width);
-      const height = () => head(page).evaluate((el) => el.getBoundingClientRect().height);
-      const oneLine = await height();
-      const seen = [
-        head(page).getByRole("tablist"),
-        toggle(page),
-        head(page).locator(".auto-publish"),
-        head(page).locator("[aria-haspopup]"),
-      ];
-      for (const w of [1280, 1030, 900, 800]) {
-        await page.setViewportSize({ width: w, height: 900 });
-        for (const part of seen) await expect(part).toBeInViewport({ ratio: 1 });
-        expect(await width(), `the name at ${w}`).toBeGreaterThanOrEqual(150);
-        expect(
-          await page
-            .locator(".auto-page")
-            .evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]),
-          `what scrolls at ${w}`,
-        ).toEqual([0, 0]);
-      }
-      expect(await height()).toBeGreaterThan(oneLine);
-      expect(await box.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
-      await expect(page.locator(".auto-canvas")).toBeInViewport({ ratio: 1 });
-    });
   test("AU-96 · «Publicar» opens the screen with its three things: what changes against the version that runs, what is missing or worth a look with a link to each step, and «Lo que podrá hacer»; the first time it says that publishing turns it on", async ({
     page,
   }) => {

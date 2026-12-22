@@ -105,7 +105,13 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
   // A card answered goes with the focus it had: the panel keeps it, and its Esc.
   const held = useRef(false);
   useEffect(() => {
-    if (held.current && document.activeElement === document.body) panel.current?.focus();
+    const lost = () => held.current && document.activeElement === document.body;
+    if (!lost()) return;
+    // A frame later: a card's value left with a key takes the focus back itself (DatabaseBlock `backToValue`).
+    const frame = requestAnimationFrame(() => {
+      if (lost()) panel.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   });
   // Closed from inside, the focus goes back to its button; from elsewhere it stays there.
   const close = () => {

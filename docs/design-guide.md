@@ -1461,9 +1461,7 @@ AU-222). Who answers it or puts it away is what the server
   one makes the automation. «Duplicar» makes «<nombre> (copia)», with the same steps and places, and opens it (a trigger only Boni's own can have, such as «Llega correo al buzón», is «Disparado por el usuario» in the copy, AU-220); «Eliminar» does not
   ask: it goes back to the list without the row, and its notice says «Nombre» eliminada with «Deshacer». «Probar» is
   at the bottom of the canvas (E, below). Once it exists, the header has the tabs «Editor | Ejecuciones» (the
-  app's `.segmented`, first of what goes at the right, on the phone too); «Ejecuciones» is below. In a narrow window
-  what goes at the right takes a second line, whole; the name, cut with an ellipsis, keeps at least 150 px, and the
-  canvas is as much shorter: nothing leaves the window (task 213).
+  app's `.segmented`, after the spacer, on the phone too); «Ejecuciones» is below.
 - **Publishing, in the editor's header** (F14d P1, `AutomationEditor.tsx`, `AutomationPublish.tsx`; AU-17, AU-95 to
   AU-97, AU-182, AU-194; the sketch's screen 10). After «Guardado», in `--muted`, what runs: «· sin publicar»,
   «· publicada la versión 4» (the draft is the document that runs) or «· cambios sin publicar» (in `--text`). Then,
