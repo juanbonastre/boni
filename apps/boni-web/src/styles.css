@@ -4664,6 +4664,10 @@ button.crumb:hover {
   box-shadow: var(--shadow);
   overflow: hidden;
 }
+/* The dialog itself holds the focus until a key moves it (dialogFocus.ts): no ring around the whole box. */
+.find-box:focus {
+  outline: none;
+}
 .find-input {
   display: flex;
   align-items: center;
@@ -5327,6 +5331,14 @@ body:has(.toast) .db-selinfo {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+/* A text with lines: its box is as tall as what it holds, up to a part of the screen. */
+textarea.db-input {
+  display: block;
+  max-height: 40vh;
+  resize: none;
+  line-height: 1.4;
+  field-sizing: content;
 }
 /* A cell being written: its field and, when what it holds cannot be saved, why under it. */
 .db-edit {

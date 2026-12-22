@@ -223,7 +223,9 @@ slate `#94a3b8`.
   keeps failing (5xx to five resends in a row, at the start and each minute; the saves made while typing do not count)
   gets a second toast, once, naming it: «El servidor no guarda «Reunión»: queda en este equipo» (no name at hand: «El
   servidor no guarda lo escrito: queda en este equipo»); from then on it is tried once an hour and at every start,
-  never every minute, and stays on the screen and on the device (task 106, D-68). Writing the same note from somewhere else (the peek, ticking it in «Hoy») never drops what was typed there.
+  never every minute, and stays on the screen and on the device (task 106, D-68). With the session over nothing typed
+  is lost either: it stays and goes once signed in again, never as another account's. A value the server refuses is
+  the only one lost of what was kept with it, and one toast says so (task 211). Writing the same note from somewhere else (the peek, ticking it in «Hoy») never drops what was typed there.
   On the phone the same holds with the app hidden or ended by the system: what was left unsent reaches the server once
   there is a network, even if Boni is not opened again (a new page first, then what was typed in it), and coming back
   to the app never sends again what went meanwhile (task 109, D-70).
@@ -293,6 +295,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     from the trash with what was typed in it), and «Cambiado en otro sitio · Páginas: 612» with «Sobrescribir»; the cell
     shows its new value and its editor opens with what was typed. «Descartar» («×») lets go of it. An open table shows
     what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in.
+    The cells of the notice are kept on the device until decided, also when «Sobrescribir» is refused. In a browser,
+    closing or loading the page again asks first while something typed is kept nowhere (`core/leaving.ts`): a form's
+    panel, a cell that does not read, an automation changed elsewhere, a proposal being corrected.
   - **A slow server** (task 175, I-44; decided 2026-11-30, after the app took 30 seconds processing to open). A request that
     answers in under a second (a read, a save, a page) and has not answered after **5 s** shows one notice, centred
     under the top bar (on the phone, under its bar), over the content so nothing moves: «Servidor lento · 12 s» and
@@ -378,7 +383,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     done or all; ticking one says so in a notice with Undo, as on Inicio. Dragged left a row shows its actions (done
     in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below.
   - **Sheets from below** for menus and choices: a grabber, a 22 px title and a close button; a tap outside or Back
-    closes them. Forms and editors stay full-screen sheets with their buttons fixed at the bottom; optional fields fold
+    closes them, and saves first what is being written in one («Propiedades»); Back does the same with a title or a cell. Forms and editors stay full-screen sheets with their buttons fixed at the bottom; optional fields fold
     under «Más detalles».
   - **A record or a page reads first:** its properties as chips under its title (a day, an option's name, a related
     title), and «Propiedades» opens them all in a sheet to edit; «…» has its History and the trash (a page: duplicate
@@ -435,7 +440,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
   was; fifty at a time, with «Cargar más». Deleting never asks (the notice has «Deshacer»), except a file that pages
-  show: «Fichero en uso», «En 2 páginas», «Cancelar» and «Borrar». **Nothing on screen is fixed by the app** (decided 2026-10-21): no home of charts, no "Apuntar
+  show: «Fichero en uso», «En 2 páginas», «Cancelar» and «Borrar». Both dialogs take the focus as they open («Fichero
+  en uso» on «Cancelar»), Tab stays inside, and the focus goes back where it was (`dialogFocus.ts`). **Nothing on screen is fixed by the app** (decided 2026-10-21): no home of charts, no "Apuntar
   gasto" button, no list of charts. The window opens on the last page seen on this device (else the first); with no
   pages, a welcome with "Nueva página" and "Hablar con Boni". Every account gets Boni's template pages once («Uso de
   la IA», «Actividad», «Registro»); an account that used the first Boni got, once, a page "Gastos" with what its home
@@ -656,9 +662,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   cell writes it or as people do («1h30», «1:30», «2h», «1,5h»; a bare number is minutes), a year of two digits is this
   century's, and «ejemplo.com» becomes a link with its https://. What does not read is not sent: a number, a day, an
   hour or a duration goes back to the value before with a toast («Número no válido», «Fecha no válida», «Hora no
-  válida», «Duración no válida»); a link, an e-mail, a phone or a text over the limit stays in its open field, outlined
-  in `--bad` with why under it («Enlace no válido», «Correo no válido», «Teléfono no válido», «Máximo 10.000
-  caracteres»), and so does the title of a row's page. Only an emptied field clears the value; Esc always goes back.
+  válida», «Duración no válida: escribe «1h 30min»»); a link, an e-mail, a phone or a text over the limit stays in its open
+  field, outlined in `--bad` with why under it and the form it needs («Correo no válido: escribe «nombre@ejemplo.com»»,
+  «Máximo 10.000 caracteres»), and so does the title of a row's page. A day with its hour is written in the device's
+  hour, the one its cell shows. Left open and taken off the screen (another place opened, its
+  row gone from the view) it says the same in a toast, and its field opens again with what was typed. Only an emptied
+  field clears the value; Esc always goes back. A long text, or one with lines, is written in a box of lines: Enter
+  saves, Shift+Enter adds a line. Enter and Esc leave the focus on the cell's value; Tab saves and goes on to the next
+  control. A cell or a title that opens with what was typed over a value changed elsewhere writes it with Enter, never
+  by being left untouched.
   Board: a column per option (and "Sin X" when used), cards dragged between columns change the select. Calendar: a
   month from Monday, today marked, "+" on a day adds a row on it; "Semana" shows seven tall days with every item
   (its start time over its title); "También en el calendario" (the view's settings) adds other collections, each with
@@ -805,7 +817,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   each, up to 4), Shift+Tab takes it out; an empty nested list item comes out with Enter before it ends the list; a
   block moves, is dragged and deleted with what is nested under it. Markdown also "1. ", "> " (toggle), `" ` (quote)
   and "```" (code). **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's changes (typing in one block for a moment is
-  one step), wherever the focus is but in a field with its own undo (the title, a field, the chat's box) or a dialog;
+  one step), wherever the focus is but in a field with its own undo (the title, a field, the chat's box), a table, a
+  row's properties or a dialog;
   the browser's never reaches the title from outside it. After a block's menu changes the page the keys stay in it: the
   block moved or duplicated, the text next to the one deleted. **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
   link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. It finds
@@ -1126,7 +1139,10 @@ AU-222). Who answers it or puts it away is what the server
   sends only what he changed, by the field's key. The day, the hours and the end day (or the two ends) are always in
   view: a start that moves takes its end with it, seen at once, as in Boni Calendar, and an end before the start is
   not taken: the cell keeps what it had, with «Fin anterior al inicio» under it (`.field-error`); a proposal that came
-  that way says it there and is not accepted until corrected (problem 26). **«Ver correo»** opens the mail as a mail client shows it
+  that way says it there and is not accepted until corrected (problem 26). In a card every correction not taken says why
+  under its cell, never in a toast, and while one is there «Aceptar», «Es el mismo» and «Hecha» accept nothing: the
+  focus goes to that cell. The end is moved from the last start and end he set or the proposal gave, so one cut at 23:59
+  or a start emptied for a moment changes nothing of how long it lasts. **«Ver correo»** opens the mail as a mail client shows it
   (`MailView.tsx`; D-22): the subject as its title, under it «En Gmail» with Gmail's mark when the mailbox is Google's
   (tasks 55 and 68: that very mail in its account), a
   header of labelled lines (De: name <address>; Para; Cc;

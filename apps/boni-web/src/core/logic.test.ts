@@ -109,6 +109,14 @@ describe("form logic", () => {
     expect(F.parseAmount("12,", "es")).toBe(12);
     expect(F.parseAmount("1.23.4", "es")).toBeNull();
   });
+  it("task 211 · an amount pasted with its sign or with spaces between its thousands is read", () => {
+    expect(F.parseAmount("45,90 €", "es")).toBe(45.9);
+    expect(F.parseAmount("€1,250.50", "en")).toBe(1250.5);
+    for (const space of [" ", "\u00a0", "\u202f"])
+      expect(F.parseAmount(`1${space}250,50`, "es")).toBe(1250.5);
+    expect(F.parseAmount("45,90 $", "es")).toBeNull();
+    expect(F.parseAmount("45.90 US$", "es", "USD")).toBe(45.9);
+  });
   it("options are matched without accents or case", () => {
     const people = [
       { value: "pablo-soler-gil", label: "José Peña Ruíz", hint: "Colleague" },

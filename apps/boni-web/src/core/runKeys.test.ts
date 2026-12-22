@@ -24,6 +24,13 @@ describe("the keys of a page's runs of text (problem 24)", () => {
     expect(keys(keyRuns(split, [["a", "b", "c"]]))).toEqual(["run-a"]);
   });
 
+  it("task 211 · split in two, the part with the caret keeps the key, however few blocks it has", () => {
+    expect(keys(keyRuns(one, [["a"], ["b", "c"]], "a"))).toEqual(["run-a", "run-b"]);
+    expect(keys(keyRuns(one, [["a"], ["b", "c"]], "c"))).toEqual(["run-a+", "run-a"]);
+    // The caret's block deleted: as with no caret.
+    expect(keys(keyRuns(one, [["a"], ["c"]], "b"))).toEqual(["run-a", "run-c"]);
+  });
+
   it("two runs never share a key", () => {
     // The run named after «b» lost it; «b» then starts another run.
     const two = keyRuns([], [["a"], ["b", "c"]]);

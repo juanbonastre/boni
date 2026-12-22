@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUnsent, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
+const { createUnsent, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -211,4 +211,52 @@ test("problem 10: what was typed in something in the trash stays kept until it g
   );
   u.keep(JSON.stringify([{ path: "api/pages/p1", id: "p1", kind: "page", at: 30, dropped: true }]));
   assert.deepEqual(listIn(dir), [row("r1", 10, { nota: "A" })]);
+});
+
+test("only an answer that took a write takes it out: not a session over nor a refusal (task 211)", () => {
+  assert.ok([200, 201, 204].every(taken));
+  assert.ok(![400, 401, 403, 404, 408, 409, 410, 429, 500, 503].some(taken));
+});
+
+test("what the page settles itself leaves the list, field by field, and an older list does not bring it back (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 20);
+  const before = JSON.stringify([row("r1", 10, { a: "1", b: "2" }, "Texto")]);
+  u.keep(before);
+  // Refused, or held in the page's notice: that field alone.
+  u.keep(JSON.stringify([{ ...row("r1", 20, { a: null }), dropped: true }]));
+  assert.deepEqual(listIn(dir), [row("r1", 10, { b: "2" }, "Texto")]);
+  u.keep(before);
+  assert.deepEqual(listIn(dir), [row("r1", 10, { b: "2" }, "Texto")]);
+  // Typed again since: kept.
+  u.keep(JSON.stringify([row("r1", 30, { a: "3" })]));
+  assert.deepEqual(listIn(dir), [row("r1", 30, { b: "2", a: "3" }, "Texto")]);
+});
+
+test("problem 22: two windows' writes of a row keep what each field had first (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 50);
+  const cell = (at, values, was) => ({ ...row("r1", at, values), was });
+  u.keep(JSON.stringify([cell(10, { a: "B", b: "1" }, { a: ["A"], b: ["0"] })]));
+  u.keep(JSON.stringify([cell(20, { a: "C" }, { a: ["B"] })]));
+  assert.deepEqual(listIn(dir), [cell(20, { a: "C", b: "1" }, { a: ["A", "B"], b: ["0"] })]);
+  // An older list, kept later, is still the earlier one.
+  u.keep(JSON.stringify([cell(5, { c: "2" }, { c: ["1"] })]));
+  assert.deepEqual(listIn(dir), [
+    cell(20, { a: "C", b: "1", c: "2" }, { a: ["A", "B"], b: ["0"], c: ["1"] }),
+  ]);
+  // One written over anything stays so.
+  u.keep(JSON.stringify([row("r1", 30, { a: "D" })]));
+  assert.deepEqual(listIn(dir)[0].was, { b: ["0"], c: ["1"] });
+});
+
+test("problem 10: restored since, a write in the list is no longer in the trash (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 50);
+  u.keep(JSON.stringify([{ ...page("p1", 10, "Uno"), gone: true }]));
+  // An older list does not take the mark out; the page's later one does.
+  u.keep(JSON.stringify([page("p1", 5, "Un")]));
+  assert.equal(listIn(dir)[0].gone, true);
+  u.keep(JSON.stringify([page("p1", 10, "Uno")]));
+  assert.deepEqual(listIn(dir), [page("p1", 10, "Uno")]);
 });

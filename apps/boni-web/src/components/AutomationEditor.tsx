@@ -52,6 +52,7 @@ import {
 import { DO, localeOf, said } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { phoneLayout } from "../host.ts";
 import {
   agentApi,
@@ -197,6 +198,8 @@ export function AutomationPage({
   leaving.current = leave;
   /** The editor is off the screen: a save it still had on its way may be refused then. */
   const away = useRef(false);
+  // Changed elsewhere too, and not decided: what is here is on no server. A browser asks before a reload takes it.
+  useAskBeforeLeaving(state?.save === "clash");
   const keep = useCallback((): Promise<void> => {
     if (pause.current) clearTimeout(pause.current);
     pause.current = null;

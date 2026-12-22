@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endsBeforeStart, moveEnd } from "./when.ts";
+import { endsBeforeStart, hasLength, moveEnd } from "./when.ts";
 
 const TZ = "Europe/Madrid";
 const with_ = { tz: TZ, endDay: true };
@@ -51,6 +51,15 @@ describe("problem 26 · a start that moves takes its end with it", () => {
     expect(
       moveEnd({ date: "2026-10-29", time: "10:00" }, { ...talk, time: "12:00" }, with_),
     ).toEqual({});
+  });
+  it("lasts something only with a start and an end, in order", () => {
+    expect(hasLength(talk, TZ)).toBe(true);
+    for (const v of [{ time: null }, { endTime: null }, { time: "12:00" }, { date: null }])
+      expect(hasLength({ ...talk, ...v }, TZ), JSON.stringify(v)).toBe(false);
+    expect(hasLength({ date: "2026-10-29", endDate: "2026-10-31" }, TZ)).toBe(true);
+    expect(hasLength({ start: "2026-10-29", end: "2026-10-30" }, TZ)).toBe(true);
+    expect(hasLength({ start: "2026-10-29T10:00", end: "2026-10-29T11:00" }, TZ)).toBe(true);
+    expect(hasLength({ end: "2026-10-29T11:00" }, TZ)).toBe(false);
   });
   it("tells an end before its start, and an end day that makes it right", () => {
     expect(endsBeforeStart({ ...talk, time: "12:00" }, TZ)).toBe(true);

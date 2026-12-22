@@ -164,7 +164,13 @@ test("problem 15 · a deleted conversation's notice has «Deshacer», which open
   page,
 }) => {
   const { item, box } = await deleteChat(page);
-  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  // By the keyboard: Tab, from where the conversation was, comes to the notice while it is up.
+  const undo = page.locator(".toast").getByRole("button", { name: "Deshacer" });
+  const reached = () => undo.evaluate((b) => b === document.activeElement);
+  let tabs = 0;
+  while (!(await reached()) && tabs++ < 40) await page.keyboard.press("Tab");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(item).toHaveCount(1);
   await expect(page.locator(".turn-request")).toContainText("¿qué llevo?");
   await expect(box).toHaveValue("y si llueve");

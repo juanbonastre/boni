@@ -20,6 +20,7 @@ import {
   useStore,
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -272,6 +273,7 @@ export function TrashDialog() {
   const t = useStore((s) => s.t);
   const trash = useStore((s) => s.trash) ?? [];
   const more = useStore((s) => s.trashNext != null);
+  const focus = useDialogFocus<HTMLDivElement>();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -290,7 +292,7 @@ export function TrashDialog() {
         if (e.target === e.currentTarget) closeTrash();
       }}
     >
-      <div className="find-box" role="dialog" aria-label={t("page.trash")}>
+      <div className="find-box" role="dialog" aria-label={t("page.trash")} ref={focus}>
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
           <button

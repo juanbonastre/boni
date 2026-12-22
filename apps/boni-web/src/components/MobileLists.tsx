@@ -26,7 +26,10 @@ export function MobileLibrary() {
   useEffect(() => {
     void loadDataTypes();
   }, []);
-  const own = (pages ?? []).filter((p) => !p.template && !p.parent);
+  // A page whose parent is gone shows here too (never lost), as in the sidebar.
+  const own = (pages ?? []).filter(
+    (p) => !p.template && (!p.parent || !pages?.some((q) => q.id === p.parent)),
+  );
   const cols = (types ?? []).filter((d) => !d.system);
   const nameOf = (id?: string) => cols.find((d) => d.id === id)?.name;
   return (

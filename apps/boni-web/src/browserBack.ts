@@ -11,7 +11,7 @@ import { androidBack, useStore } from "./store.ts";
  *
  * The entries are added as things open, not again after each Back: Chrome's own Back skips entries added with no
  * touch since the last one. Only the discard question is added after a Back, so while something is typed the browser
- * is also told to ask before the page goes (`beforeunload`).
+ * is also told to ask before the page goes (`beforeunload`), at any width: a reload would lose it on a computer too.
  */
 const KEY = "boniBack";
 
@@ -30,7 +30,7 @@ export function installBrowserBack() {
     due = false;
     const s = useStore.getState();
     const phone = phoneLayout();
-    const typed = phone && s.panel != null && s.panelEdited;
+    const typed = s.panel != null && s.panelEdited;
     if (typed !== guarded) {
       guarded = typed;
       if (typed) window.addEventListener("beforeunload", ask);

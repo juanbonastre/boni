@@ -75,7 +75,8 @@ export function summary(
     if (F.isEmpty(v)) continue;
     switch (f.type) {
       case "amount": {
-        const n = typeof v === "number" ? v : F.parseAmount(String(v), lang);
+        const n =
+          typeof v === "number" ? v : F.parseAmount(String(v), lang, f.currency ?? undefined);
         if (n == null) break;
         parts.push((f.currency ?? "EUR") === "EUR" ? euros(n) : `${number(n)} ${f.currency}`);
         break;

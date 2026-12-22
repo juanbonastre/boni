@@ -99,7 +99,7 @@ import { PageChatBlock } from "./PageChatBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { usePageUndo } from "./pageUndo.ts";
 import { TemplatePill } from "./TemplatePill.tsx";
-import { type Drag, type RunContext, type RunMenus, TextRun } from "./TextRun.tsx";
+import { caretInText, type Drag, type RunContext, type RunMenus, TextRun } from "./TextRun.tsx";
 
 type Block = Page["spec"]["blocks"][number];
 
@@ -720,6 +720,7 @@ export function Blocks({ page }: { page: Page }) {
       .flatMap(groupsOf)
       .filter((g) => inRun(g[0] as Block))
       .map((g) => g.map((b) => b.id)),
+    caretInText()?.id,
   );
   useLayoutEffect(() => {
     drawnRuns.current = runs;

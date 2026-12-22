@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { DataRow, Page } from "./agent.ts";
 import {
   answered,
+  carries,
   creating,
   FAILING_AFTER,
   FAILING_RETRY_MS,
@@ -12,10 +13,13 @@ import {
   made,
   merged,
   newPageWrite,
+  ofAccount,
   overPage,
   overRow,
   pageWrite,
   parseUnsent,
+  partsOf,
+  refused,
   renamed,
   rowWrite,
   stillKept,
@@ -238,5 +242,34 @@ describe("a write that says what each field had (task 211, problem 22)", () => {
     expect(withoutFields({ ...w, body: "Uno" } as UnsentWrite, ["titulo", "lugar"])).toEqual(
       rowWrite("r_01", {}, "Uno", 10),
     );
+  });
+});
+
+describe("a write the server refuses (task 211)", () => {
+  it("only an answer about the write itself refuses it", () => {
+    expect([400, 404, 409, 410, 413, 422].every(refused)).toBe(true);
+    expect([200, 401, 403, 408, 429, 500, 503].some(refused)).toBe(false);
+  });
+
+  it("its parts go alone, each with what its field had", () => {
+    const w = rowWrite("r_01", { a: "1", b: "2" }, "Texto", 10, { a: ["0"] });
+    const [a, b, body] = partsOf(w) as [UnsentWrite, UnsentWrite, UnsentWrite];
+    expect([a, b, body]).toEqual([
+      rowWrite("r_01", { a: "1" }, undefined, 10, { a: ["0"] }),
+      rowWrite("r_01", { b: "2" }, undefined, 10),
+      rowWrite("r_01", {}, "Texto", 10),
+    ]);
+    expect(partsOf(pageWrite("p_01", { title: "Plan", icon: "📄" }, 10))).toHaveLength(2);
+    const typed = rowWrite("r_01", { b: "2" }, undefined, 10);
+    expect([a, b, body].map((x) => carries(typed, x))).toEqual([false, true, false]);
+  });
+
+  it("what another account typed on the device is put apart", () => {
+    const mine = pageWrite("p_01", { title: "Plan" }, 10);
+    const theirs = { ...pageWrite("p_02", { title: "Otra" }, 10), by: "ejemplo.dos" };
+    const list = [{ ...mine, by: "ejemplo.uno" }, theirs, newPageWrite("e_01", null, 5)];
+    const got = ofAccount(list, "ejemplo.uno");
+    expect(got.mine).toEqual([mine, newPageWrite("e_01", null, 5)]);
+    expect(got.others).toEqual([theirs]);
   });
 });

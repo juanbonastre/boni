@@ -122,7 +122,7 @@ test("problem 11 · an invalid number, date or duration keeps the value before a
   await expect(toast(page)).toContainText("Fecha no válida");
   await expect(c).toContainText("5 nov 2026");
   c = await write(page, "Estimacion", "doce");
-  await expect(toast(page)).toContainText("Duración no válida");
+  await expect(toast(page)).toContainText("Duración no válida: escribe «1h 30min»");
   await expect(c).toHaveText("0 h 30 min");
   for (const f of ["f_paginas", "f_fin", "f_aviso", "f_estimacion"])
     expect(await sent(page, f), f).toEqual([]);
@@ -143,7 +143,7 @@ test("problem 12 · a web without https:// is completed; an e-mail or a phone th
   await expect(c).toHaveText("https://ejemplo.com");
   c = await write(page, "Correo", "ana@ejemplo");
   const input = c.locator("input");
-  await expect(c.getByRole("alert")).toHaveText("Correo no válido");
+  await expect(c.getByRole("alert")).toHaveText("Correo no válido: escribe «nombre@ejemplo.com»");
   await expect(input).toHaveValue("ana@ejemplo");
   await expect(input).toHaveAttribute("aria-invalid", "true");
   await expect(input).toBeFocused();
@@ -158,7 +158,9 @@ test("problem 12 · a web without https:// is completed; an e-mail or a phone th
   await expect.poll(() => sent(page, "f_correo")).toEqual(["ana@ejemplo.com"]);
   // Esc goes back to the value before.
   c = await write(page, "Movil", "600 123 456 ext 2");
-  await expect(c.getByRole("alert")).toHaveText("Teléfono no válido");
+  await expect(c.getByRole("alert")).toHaveText(
+    "Teléfono no válido: solo números, espacios, + ( ) . -",
+  );
   await page.keyboard.press("Escape");
   await expect(c.locator("input")).toHaveCount(0);
   await expect(c).toHaveText("");
@@ -174,7 +176,7 @@ test("problem 18 · a duration is read as its cell writes it and as people do; o
   c = await write(page, "Estimacion", "2 h 15 min");
   await expect(c).toHaveText("2 h 15 min");
   c = await write(page, "Estimacion", "1,5");
-  await expect(toast(page)).toContainText("Duración no válida");
+  await expect(toast(page)).toContainText("Duración no válida: escribe «1h 30min»");
   await expect(c).toHaveText("2 h 15 min");
   await expect.poll(() => sent(page, "f_estimacion")).toEqual([90, 135]);
 });
@@ -214,7 +216,8 @@ test("problem 29 · a year typed with two digits is this century's in a date cel
   await expect.poll(() => sent(page, "f_fin")).toEqual(["2026-12-24"]);
   await expect(c).toHaveText("24 dic 2026");
   c = await write(page, "Aviso", "24/12/26");
-  await expect.poll(async () => String((await sent(page, "f_aviso"))[0])).toMatch(/^2026-12-24T/);
+  // Its hour is the one the cell shows (10:00 here, 09:00 UTC): correcting the day leaves it as it was.
+  await expect.poll(() => sent(page, "f_aviso")).toEqual(["2026-12-24T09:00:00.000Z"]);
 });
 
 test("problem 29 · in «Apuntar gasto» a year of two digits is this century's, and a date that does not exist is said", async ({

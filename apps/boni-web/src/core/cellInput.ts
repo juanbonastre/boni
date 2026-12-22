@@ -1,7 +1,9 @@
+import { civilFromDays, pad2, toLocal } from "@boni/calendar";
 import { checkValue, FIELD_TYPES, type FieldType, MAX_LONGTEXT, MAX_TEXT } from "@boni/entities";
 import type { T } from "../i18n.ts";
 import type { DataField, DataValue } from "./agent.ts";
 import { durationText, numberText, parseDuration, parseNumber } from "./answers.ts";
+import { deviceZone } from "./clock.ts";
 
 /**
  * What a person types in a collection's cell, read as its value before it is sent: by the language's rules, and
@@ -46,8 +48,18 @@ export const completeUrl = (text: string) =>
 /** The instant of a day and time typed on this device. */
 const instantOf = (local: string) => new Date(local).toISOString();
 
+/** An instant as the day and time this device shows, which `instantOf` reads back. */
+function localText(instant: string): string {
+  const ms = Date.parse(instant);
+  if (Number.isNaN(ms)) return "";
+  const { day, minute } = toLocal(ms, deviceZone());
+  const { y, m, d } = civilFromDays(day);
+  const at = Math.floor(minute);
+  return `${y}-${pad2(m)}-${pad2(d)}T${pad2(Math.floor(at / 60))}:${pad2(at % 60)}`;
+}
+
 /** An amount without its own currency's sign, so what a money cell shows reads back («1.234,50 €», «€1,234.50»). */
-function bareAmount(text: string, currency: string): string {
+export function bareAmount(text: string, currency: string): string {
   let out = text.replace(currency, "");
   try {
     for (const locale of ["es-ES", "en-GB"]) {
@@ -71,7 +83,7 @@ export function cellText(field: DataField, value: DataValue, lang: string): stri
   if (isAmount(value)) return numberText(value.amount, lang);
   if (typeof value === "number")
     return field.type === "duration" ? durationText(value) : numberText(value, lang);
-  if (field.type === "datetime" && typeof value === "string") return value.slice(0, 16);
+  if (field.type === "datetime" && typeof value === "string") return localText(value);
   return String(value);
 }
 

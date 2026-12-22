@@ -105,6 +105,47 @@ export const rowWrite = (
   ...(was && Object.keys(was).length ? { was } : {}),
 });
 
+/**
+ * An answer that says no to the write itself: sent again it would be refused again. The session gone, a forbidden or
+ * timed-out request, too many requests, a server failing: not taken, so what was typed stays kept and goes later.
+ */
+export const refused = (status: number) =>
+  status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+
+/**
+ * The device's list as `user` sees it: `mine`, and `others`, which another account of this device typed (`by`) and
+ * waits, never shown nor sent, until that account is back. One with no `by` is of whoever is here.
+ */
+export function ofAccount(
+  list: readonly KeptWrite[],
+  user: string,
+): { mine: UnsentWrite[]; others: KeptWrite[] } {
+  const foreign = (w: KeptWrite) => w.by !== undefined && w.by !== user;
+  return {
+    mine: list.filter((w) => !foreign(w)).map(({ by: _, ...w }) => w as UnsentWrite),
+    others: list.filter(foreign),
+  };
+}
+/** A write as the device keeps it: `by`, the account it was typed in. */
+export type KeptWrite = UnsentWrite & { by?: string };
+
+/** Each field of a write as a write of its own: what is sent when the server refuses it whole. */
+export function partsOf(w: UnsentWrite): UnsentWrite[] {
+  if (w.kind === "page")
+    return Object.entries(w.patch).map(([k, v]) => pageWrite(w.id, { [k]: v }, w.at));
+  if (w.kind !== "row") return [w];
+  return [
+    ...Object.entries(w.values).map(([f, v]) =>
+      rowWrite(w.id, { [f]: v }, undefined, w.at, wasFor(w.was, { [f]: v })),
+    ),
+    ...(w.body !== undefined ? [rowWrite(w.id, {}, w.body, w.at)] : []),
+  ];
+}
+
+/** Whether `w` writes something of what `part` does. */
+export const carries = (w: UnsentWrite, part: UnsentWrite) =>
+  JSON.stringify(without(part, w)) !== JSON.stringify(part);
+
 type RowWrite = Extract<UnsentWrite, { kind: "row" }>;
 
 /**
@@ -251,13 +292,13 @@ export function failedAgain(
   };
 }
 
-export function parseUnsent(text: string | null): UnsentWrite[] {
+export function parseUnsent(text: string | null): KeptWrite[] {
   if (!text) return [];
   try {
     const list: unknown = JSON.parse(text);
     if (!Array.isArray(list)) return [];
     return list.filter(
-      (w): w is UnsentWrite =>
+      (w): w is KeptWrite =>
         Boolean(w) &&
         typeof w === "object" &&
         typeof w.path === "string" &&

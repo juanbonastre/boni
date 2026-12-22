@@ -2426,6 +2426,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const at = want.beside?.side === "left" ? j : near ? j + 1 : j;
             cols.splice(at, 0, {
               id,
+              key: id.slice(2),
               name,
               type: kind,
               ...(from?.options
@@ -2738,7 +2739,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const at = gone.findIndex((x) => x.id === m[1]);
           const [back] = at >= 0 ? gone.splice(at, 1) : [];
           if (back) rows = [back, ...rows];
-          if (back) rowLog.push(back.id);
+          // Already back (another tab's «Restaurar»), as the server says it.
+          if (!back) return [404, '{"error":"not-found"}'];
+          rowLog.push(back.id);
           return [200, "{}"];
         }
         const i = rows.findIndex((x) => x.id === m[1]);
@@ -2792,7 +2795,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (i >= 0) to.push(...from.splice(i, 1));
         return i >= 0;
       };
-      const trashAnswer = (method: string, p: string, body: unknown): [number, string] | null => {
+      const trashAnswer = (
+        method: string,
+        p: string,
+        body: unknown,
+        path: string,
+      ): [number, string] | null => {
         const target = /^api\/(data\/rows|pages|agent\/conversations)\/([^/]+)(\/restore)?$/.exec(
           p,
         );
@@ -2864,13 +2872,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ]
           .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
           .sort((a, b) => b.deleted - a.deleted);
-        return [200, JSON.stringify({ items, next: null })];
+        // Fifty at a time (`TRASH_PAGE`); here the cursor is only how many were given.
+        const from = Number(new URLSearchParams(path.split("?")[1] ?? "").get("before") ?? 0);
+        const next = items.length > from + 50 ? String(from + 50) : null;
+        return [200, JSON.stringify({ items: items.slice(from, from + 50), next })];
       };
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
         // What a request carried, for tests that check it (`window.__bodies`: "METHOD path {json}").
         if (body !== undefined) record("__bodies", `${method} ${p} ${JSON.stringify(body)}`);
-        const binned = trashAnswer(method, p, body);
+        const binned = trashAnswer(method, p, body, path);
         if (binned) return binned;
         const tree = /^api\/data\/tree(?:\?type=([^&]+))?$/.exec(path);
         if (tree && method === "GET")
@@ -3226,6 +3237,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
           if (!settings.serverUrl || !settings.hasToken)
             return { ok: false, offline: false, notConfigured: true };
+          // `fault`: a request that never reaches the server above.
+          const f = w.__fault as Fault | null | undefined;
+          if (f && `${method} ${path}`.startsWith(f.on)) {
+            if ("status" in f)
+              return { ok: true, status: f.status, body: JSON.stringify({ error: f.error ?? "" }) };
+            if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
+            return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
+          }
           const a = opts.offline
             ? null
             : ((await engine(method, path, body)) ?? answer(method, path, body));
@@ -3456,16 +3475,78 @@ export async function recorded(page: Page): Promise<Shell> {
   });
 }
 
+/** What happens to the requests whose «METHOD path» starts with `on`: answered with an error, or no connection. */
+export type Fault =
+  | { on: string; status: number; error?: string }
+  /** With `cutAfter`: the server never answers, and the shell cuts the request then (ms), as it does at its limit. */
+  | { on: string; cutAfter?: number };
+/** Breaks those requests from now on, and only the app's (`elsewhere` goes through); null mends them. */
+export const fault = (page: Page, f: Fault | null) =>
+  page.evaluate((x) => {
+    (window as unknown as { __fault: unknown }).__fault = x;
+  }, f);
+
+/**
+ * To call before `openApp`: Boni in a plain browser, whose store (`localStorage`) outlives a reload. `openApp`'s
+ * stand-in answers `fetch`, not a desktop shell; its server starts again as the page does.
+ */
+export async function inBrowser(page: Page, language: "es" | "en" = "es"): Promise<void> {
+  await page.addInitScript((language) => {
+    if (location.protocol === "about:") return;
+    type Shell = {
+      request(
+        method: string,
+        path: string,
+        body?: unknown,
+      ): Promise<{ ok: boolean; status: number; body: string }>;
+    };
+    let shell: Shell | undefined;
+    Object.defineProperty(window, "boniDesktop", {
+      get: () => undefined,
+      set: (v: Shell) => {
+        shell = v;
+        (window as unknown as { __shell: Shell }).__shell = v;
+      },
+    });
+    localStorage.setItem("boni:token", "invented");
+    localStorage.setItem(
+      "boni:settings",
+      JSON.stringify({
+        serverUrl: location.origin,
+        user: "ejemplo",
+        device: "navegador",
+        language,
+      }),
+    );
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const path = String(input);
+      if (!shell || !path.startsWith("/api/")) return real(input, init);
+      const a = await shell.request(
+        init?.method ?? "GET",
+        path.slice(1),
+        init?.body ? JSON.parse(String(init.body)) : undefined,
+      );
+      if (!a.ok) throw new TypeError("offline");
+      return new Response(a.status === 204 ? null : a.body, { status: a.status });
+    };
+  }, language);
+}
+
 /** What another tab, or Boni Calendar, asks of the same server behind the app's back: its status and its answer. */
 export async function elsewhere(page: Page, method: string, path: string, body?: unknown) {
   return page.evaluate(
     async ({ method, path, body }) => {
-      const w = window as unknown as {
-        boniDesktop: {
-          request(m: string, p: string, b?: unknown): Promise<{ status: number; body: string }>;
-        };
+      type Shell = {
+        request(m: string, p: string, b?: unknown): Promise<{ status: number; body: string }>;
       };
-      const r = await w.boniDesktop.request(method, path, body);
+      const w = window as unknown as { boniDesktop?: Shell; __shell?: Shell; __fault?: unknown };
+      // The fault is the app's connection's, not the server's: read as the request leaves.
+      const broken = w.__fault;
+      w.__fault = null;
+      const asking = (w.boniDesktop ?? (w.__shell as Shell)).request(method, path, body);
+      w.__fault = broken;
+      const r = await asking;
       return { status: r.status, body: JSON.parse(r.body) };
     },
     { method, path, body },

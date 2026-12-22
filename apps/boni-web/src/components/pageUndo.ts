@@ -1,6 +1,6 @@
 /**
  * Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y) with a page or a note open: the page's own undo wherever the focus is, but in a
- * field that has its own (the title, a field, the chat's box) or a dialog. Left to the browser they undo the last thing
+ * field that has its own (the title, a field, the chat's box), a table, a row's properties or a dialog. Left to the browser they undo the last thing
  * typed in ANY field of the window: with the focus on nothing, letters of the page's name (problems 13 and 24).
  */
 import { useEffect } from "react";
@@ -17,9 +17,23 @@ function fieldAt(el: Element | null): HTMLElement | null {
   return el instanceof HTMLElement && el.isContentEditable && !el.closest(".doc-run") ? el : null;
 }
 
-/** Undoes or redoes the page's last change, unless a dialog is over it. */
+/** A table's cells and a row's properties are no part of the page's text: its undo is not theirs. */
+const ASIDE = ".db, .row-props";
+/**
+ * The focus was last in one of those: a cell's editor or an option's list that closes may leave it on nothing, and
+ * Ctrl+Z there took back something of the text, perhaps off the screen (task 211).
+ */
+let aside = false;
+const follow = (e: Event) => {
+  const at = e.target instanceof Element ? e.target : null;
+  // A menu floats over the page wherever it was opened from.
+  if (at && !at.closest(".pop-box")) aside = !!at.closest(ASIDE);
+};
+
+/** Undoes or redoes the page's last change, unless a dialog is over it or the keys were in a table. */
 function run(at: Element | null, redo: boolean) {
   if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
+  if (!at || at === document.body ? aside : at.closest(ASIDE)) return;
   undoPage(redo);
 }
 
@@ -45,9 +59,14 @@ export function usePageUndo() {
       e.stopImmediatePropagation();
       if (!field) run(document.activeElement, e.inputType === "historyRedo");
     };
+    aside = false;
+    window.addEventListener("focusin", follow, true);
+    window.addEventListener("pointerdown", follow, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("beforeinput", onInput, true);
     return () => {
+      window.removeEventListener("focusin", follow, true);
+      window.removeEventListener("pointerdown", follow, true);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("beforeinput", onInput, true);
     };

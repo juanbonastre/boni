@@ -36,6 +36,22 @@ describe("what is typed in a cell", () => {
     expect(read("datetime", "0202-12-24T10:00")).toEqual(no("date"));
   });
 
+  it("problem 29 · a day with its hour opens as the hour its cell shows, so correcting the day keeps it", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/Madrid";
+    try {
+      const text = cellText(field("datetime"), "2026-11-05T09:00:00.000Z", "es");
+      expect(text).toBe("2026-11-05T10:00");
+      expect(read("datetime", text)).toEqual(ok("2026-11-05T09:00:00.000Z"));
+      expect(cellText(field("datetime"), "2026-07-05T22:30:00.000Z", "es")).toBe(
+        "2026-07-06T00:30",
+      );
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("problem 29 · a form's date is sent with its century, and a date that is none is said", () => {
     const form = {
       type: "form",

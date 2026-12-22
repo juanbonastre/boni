@@ -1,7 +1,7 @@
 import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { numberText } from "../core/answers.ts";
-import { readDay } from "../core/cellInput.ts";
+import { bareAmount, readDay } from "../core/cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
 import { markPanelEdited, useStore } from "../store.ts";
@@ -94,7 +94,12 @@ export function FormView({
           formRef.current?.querySelector<HTMLInputElement>(`#f-${CSS.escape(id)}`)?.validity
             .badInput,
       );
-    const local = mode === "values" ? {} : F.clientErrors(form, values, lang, unreadable);
+    const wrong = F.clientErrors(form, values, lang, unreadable);
+    const local =
+      mode === "values"
+        ? // Nothing is required there, but an amount that does not read would be kept as it is.
+          Object.fromEntries(Object.entries(wrong).filter(([, code]) => code === "not-a-number"))
+        : wrong;
     if (Object.keys(local).length) {
       setErrors(
         Object.fromEntries(Object.entries(local).map(([k, code]) => [k, t(`form.${code}`)])),
@@ -219,8 +224,10 @@ function FieldView({
             autoComplete="off"
             value={text}
             onChange={(e) => {
+              // Its sign is beside the field: pasted with the amount, it goes. What does not read is said on sending.
               const v = e.target.value;
-              if (/^[\d.,]*$/.test(v)) set(v === "" ? null : v);
+              const bare = bareAmount(v, f.currency ?? "EUR");
+              set((bare === v ? v : bare.trim()) || null);
             }}
           />
           <span className="suffix">{(f.currency ?? "EUR") === "EUR" ? "€" : f.currency}</span>

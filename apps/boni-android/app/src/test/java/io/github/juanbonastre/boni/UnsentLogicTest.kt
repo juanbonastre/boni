@@ -170,7 +170,7 @@ class UnsentLogicTest {
 
     @Test
     fun aFailingServerATimeoutOrTooManyRequestsKeepThatOneAndTheOthersGo() {
-        for (status in listOf(500, 503, 408, 429)) {
+        for (status in listOf(500, 503, 403, 408, 429)) {
             val book = UnsentLogic.Book { 100 }
             val list = listOf(page("p1", 1, "Uno"), page("p2", 2, "Dos"))
             val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, "") else ok(r) }
@@ -180,13 +180,47 @@ class UnsentLogicTest {
     }
 
     @Test
-    fun aRefusedWriteGoesAsThePageLetsIt() {
-        // Sent again it would be refused again (a note deleted elsewhere): the page takes it out too.
-        val book = UnsentLogic.Book { 100 }
-        val list = listOf(page("p1", 1, "Uno"))
-        val out = UnsentLogic.flush(list, book, { false }, Server { HttpAnswer(404, """{"error":"not_found"}""") }::send)
-        assertEquals(UnsentLogic.Flushed(1, false), out)
-        assertEquals(0, book.left(list).size)
+    fun aRefusedWriteWaitsForThePageWhichSaysIt() {
+        // Task 211: nothing typed goes without a word (a note deleted elsewhere, one bad value among several); the
+        // others go, and no later run is asked for it.
+        for (status in listOf(400, 404, 409, 410)) {
+            val book = UnsentLogic.Book { 100 }
+            val list = listOf(page("p1", 1, "Uno"), page("p2", 2, "Dos"))
+            val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, "{}") else ok(r) }
+            assertEquals(UnsentLogic.Flushed(1, false), UnsentLogic.flush(list, book, { false }, server::send))
+            assertSameList(list.take(1), book.left(list))
+        }
+    }
+
+    @Test
+    fun onlyAnAnswerThatTookAWriteTakesItOut() {
+        assertTrue(listOf(200, 201, 204).all { UnsentLogic.taken(it) })
+        assertFalse(listOf(400, 401, 403, 404, 408, 409, 410, 429, 500, 503).any { UnsentLogic.taken(it) })
+        assertEquals(listOf(401, 403, 408, 429, 500), listOf(400, 401, 403, 404, 408, 409, 410, 429, 500).filter { UnsentLogic.later(it) })
+    }
+
+    @Test
+    fun problem22TwoWritesOfARowKeepWhatEachFieldHadFirst() {
+        val first = row("r1", 10, JSONObject().put("a", "B").put("b", "1")).put("was", JSONObject("""{"a":["A"],"b":["0"]}"""))
+        val second = row("r1", 20, JSONObject().put("a", "C")).put("was", JSONObject("""{"a":["B"]}"""))
+        val both = UnsentLogic.joined(first, second)
+        assertBody("""{"a":["A","B"],"b":["0"]}""", both.getJSONObject("was"))
+        // One written over anything stays so.
+        val third = UnsentLogic.joined(both, row("r1", 30, JSONObject().put("a", "D")))
+        assertBody("""{"b":["0"]}""", third.getJSONObject("was"))
+    }
+
+    @Test
+    fun problem10TheLaterWriteSaysWhetherItIsInTheTrash() {
+        val gone = page("p1", 10, "Uno").put("gone", true)
+        assertFalse(UnsentLogic.joined(gone, page("p1", 20, "Dos")).has("gone"))
+        assertTrue(UnsentLogic.joined(page("p1", 5, "Un"), gone).getBoolean("gone"))
+    }
+
+    @Test
+    fun whatAnotherAccountTypedIsNotSentAsThisOnes() {
+        val list = listOf(page("p1", 1, "Uno").put("by", "ejemplo.uno"), page("p2", 2, "Dos").put("by", "ejemplo.dos"), page("p3", 3, "Tres"))
+        assertSameList(listOf(list[0], list[2]), UnsentLogic.ofAccount(list, "ejemplo.uno"))
     }
 
     @Test

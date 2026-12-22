@@ -125,16 +125,21 @@ import { watchTransport } from "./core/slow.ts";
 import { readJson, type TextStore } from "./core/storage.ts";
 import {
   answered,
+  carries,
   creating,
   type Failing,
   failedAgain,
+  type KeptWrite,
   made,
   merged,
   newPageWrite,
+  ofAccount,
   overPage,
   overRow,
   pageWrite,
   parseUnsent,
+  partsOf,
+  refused,
   renamed,
   rowWrite,
   stillKept,
@@ -696,7 +701,8 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
   hostRef = h;
   applySettings(await h.getSettings());
   if (kind !== "widget") window.addEventListener("keydown", zoomKeys);
-  const [widgets, specs, catalog, home, screens, shortcuts, pages, last, kept, launch] =
+  account = get().settings.user;
+  const [widgets, specs, catalog, home, screens, shortcuts, pages, last, kept, launch, cells] =
     await Promise.all([
       readJson<{ widgets: Widget[] }>(h.store, FILES.widgets),
       readJson<{ charts: unknown[] }>(h.store, FILES.charts),
@@ -709,10 +715,13 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
       h.store.read(UNSENT_FILE).catch(() => null),
       // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
       role === "main" ? (h.desktop?.takeLaunch?.() ?? null) : null,
+      role === "main" ? heldKept() : [],
     ]);
-  unsent = parseUnsent(kept);
+  unsent = fromDevice(kept);
   unsentKept = unsent.length > 0;
   showGone();
+  // Before anything kept is sent: what arrives takes its cell out of the notice (`notHeld`).
+  if (kind !== "widget") keepHeld(role === "main", cells);
   void readJson<{ items?: unknown }>(h.store, FILES.recent).then((r) => {
     const ok = (x: unknown): x is Recent => {
       const o = x as Partial<Record<string, unknown>> | null;
@@ -879,6 +888,7 @@ function openChatFromOutside() {
 function onSettingsChanged(s: ClientSettings) {
   const before = get().settings;
   applySettings(s);
+  accountIs(s.user);
   if (
     before.serverUrl !== s.serverUrl ||
     before.user !== s.user ||
@@ -1133,9 +1143,12 @@ export function goBack(): boolean {
 }
 /**
  * Android's Back button: the same as Esc, so whatever a component opened (a menu, a list of options) closes first,
- * then `goBack`. False when nothing took it (the app then goes to the background).
+ * then `goBack`. False when nothing took it (the app then goes to the background). A title or a cell being written is
+ * left first, which saves it: its own Esc would let go of what was typed (task 211).
  */
 export function androidBack(): boolean {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el.matches(".doc-title, .db-input")) el.blur();
   const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   (document.activeElement ?? document.body).dispatchEvent(e);
   return e.defaultPrevented;
@@ -1604,7 +1617,12 @@ export async function saveSettings(patch: SettingsPatch) {
 
 export async function login(form: LoginForm): Promise<LoginAnswer> {
   const r = await hostRef.login(form);
-  if (r.ok) onSettingsChanged(r.settings);
+  if (r.ok) {
+    onSettingsChanged(r.settings);
+    // What was kept because the session had ended goes now.
+    failing.clear();
+    void sendUnsent();
+  }
   return r;
 }
 
@@ -2556,8 +2574,7 @@ export async function removeConversation(id: string) {
     toast(t("chats.deleted"), {
       label: t("toast.undo"),
       run: () =>
-        void agent
-          .restoreConversation(id)
+        void broughtBack(agent.restoreConversation(id))
           .then(async () => {
             await loadConversations();
             // Open again, if it was and nothing else was opened since.
@@ -3381,10 +3398,7 @@ async function sendNewPage(w: UnsentWrite, fresh = true): Promise<void> {
     page = await agent.createPage({ id: w.id, title: "", parent: w.parent });
   } catch (e) {
     if (refusesPage(e)) return refusedNewPage(w);
-    const first = !unsentKept;
-    keepUnsent();
-    if (first) toast(get().t("save.offline"));
-    if (e instanceof ApiError && !fresh) serverFailed(w);
+    keptLater(w, e, fresh);
     throw e;
   }
   if (!page) return refusedNewPage(w);
@@ -3406,13 +3420,17 @@ async function sendNewPage(w: UnsentWrite, fresh = true): Promise<void> {
   });
   if (unsentKept) keepUnsent();
   const kept = unsent.find((x) => x.kind === "page" && x.id === id);
-  if (kept && (fresh || id !== w.id)) await sendWrite(kept).catch(() => undefined);
+  if (kept && (fresh || id !== w.id)) await sendWrite(kept).catch((e) => sayRefused(kept, e));
   if (open) await keep(FILES.lastPage, { page: shown });
   await keep(FILES.pages, { pages: get().pages });
 }
 
 /** The server refused a page made here (not a connection's fault): it is not made, nor what was typed in it. */
 async function refusedNewPage(w: UnsentWrite) {
+  letGo(
+    unsent.filter((x) => x.id === w.id && x.kind !== "row"),
+    Date.now(),
+  );
   unsent = unsent.filter((x) => !(x.id === w.id && x.kind !== "row"));
   failing.delete(w.path);
   if (unsentKept) keepUnsent();
@@ -3721,28 +3739,34 @@ export async function moreTrash() {
 }
 export const closeTrash = () => set({ trash: null, trashNext: null });
 
+/** Something brought back that another tab or device brought back already: it is where it was asked to be. */
+const broughtBack = (restoring: Promise<void>) =>
+  restoring.catch((e) => {
+    if (!isGone(e)) throw e;
+  });
+
 /** «Restaurar»: each kind back where it was, by the route of its own Undo, and out of the list. */
 export async function restoreFromTrash(item: TrashItem) {
   const t = get().t;
   try {
     if (item.kind === "page") {
-      await agent.restorePage(item.id);
+      await broughtBack(agent.restorePage(item.id));
       // Asked again: other pages may come back with it.
       await Promise.all([loadPages(), loadTrash()]);
       toast(t("page.restored"));
       return;
     }
     if (item.kind === "row") {
-      await agent.restoreRow(item.id);
+      await broughtBack(agent.restoreRow(item.id));
       await Promise.all([reloadShown(item.type), loadTree()]);
     } else {
-      await agent.restoreConversation(item.id);
+      await broughtBack(agent.restoreConversation(item.id));
       await loadConversations();
     }
     set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
     toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
   } catch {
-    toast(t("page.error"));
+    toast(t(item.kind === "page" ? "page.error" : "db.saveError"));
   }
 }
 
@@ -4935,6 +4959,7 @@ export async function editCell(
   } catch (e) {
     if (unreached(e) || (isGone(e) && !OWN(type))) return;
     putRow(type, before);
+    openRowBack(id, field, value, from !== undefined ? from : (before.values[field] ?? null));
     toast(OWN(type) ? myDataError(e) : get().t("db.saveError"));
   }
 }
@@ -5052,7 +5077,7 @@ export async function deleteRows(type: string, ids: string[]): Promise<boolean> 
   toast(gone.length === 1 ? t("db.deleted") : t("db.deletedN", { n: gone.length }), {
     label: t("toast.undo"),
     run: () =>
-      void Promise.all(gone.map((id) => agent.restoreRow(id)))
+      void Promise.all(gone.map((id) => broughtBack(agent.restoreRow(id))))
         .then(async () => {
           if (type === MY_DATA) await afterMyData();
           else await Promise.all([loadRows(type), loadTree()]);
@@ -5296,9 +5321,18 @@ export async function editRowValue(
       const was = from !== undefined ? { [field]: [from] } : undefined;
       await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was));
     } catch (e) {
-      if (!unreached(e) && !isGone(e)) toast(get().t("db.saveError"));
+      if (unreached(e) || isGone(e)) return;
+      openRowBack(id, field, value, from ?? null);
+      toast(get().t("db.saveError"));
     }
   }
+}
+
+/** The server refused `value`: the open row shows again what it has, unless it was changed again meanwhile. */
+function openRowBack(id: string, field: string, value: DataValue, was: DataValue) {
+  const row = get().row;
+  if (row?.id !== id || JSON.stringify(row.values[field] ?? null) !== JSON.stringify(value)) return;
+  set({ row: { ...row, values: { ...row.values, [field]: was } } });
 }
 
 /**
@@ -5387,13 +5421,48 @@ let unsent: UnsentWrite[] = [];
 let unsentKept = false;
 /** When the page last kept the list on the device (epoch ms). */
 let keptAt = 0;
+/** The account `unsent` was typed in (the last one signed in here), and what other accounts left on this device. */
+let account = "";
+let others: KeptWrite[] = [];
+
+/** The device's list: this account's, the others' put apart. */
+function fromDevice(text: string | null): UnsentWrite[] {
+  const list = ofAccount(parseUnsent(text), account);
+  others = list.others;
+  return list.mine;
+}
+/** The whole list, each write with its account. */
+const forDevice = (): KeptWrite[] => [
+  ...unsent.map((w) => (account ? { ...w, by: account } : w)),
+  ...others,
+];
+
+/**
+ * `user` signed in (nobody, on signing out, changes nothing: what is kept waits for its account). Another account's
+ * writes and cells are put apart, never shown nor sent as this one's, and this one's are back.
+ */
+function accountIs(user: string) {
+  if (!user || user === account) return;
+  const all = forDevice();
+  account = user;
+  const list = ofAccount(all, account);
+  unsent = list.mine;
+  others = list.others;
+  failing.clear();
+  readVersions.clear();
+  set({ held: [] });
+  keepUnsent();
+  showGone();
+  if (holdsCells) void heldKept().then((cells) => account === user && addHeld(cells));
+}
 
 /** The list on the device: at once where the host can (the desktop's main process, a browser's localStorage). */
 function keepUnsent() {
-  if (!unsent.length && !unsentKept) return;
-  const text = JSON.stringify(unsent);
+  if (!unsent.length && !others.length && !unsentKept) return;
+  const list = forDevice();
+  const text = JSON.stringify(list);
   if (hostRef.keepUnsent) hostRef.keepUnsent(text);
-  else if (unsent.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
+  else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
   unsentKept = unsent.length > 0;
   keptAt = Date.now();
@@ -5407,7 +5476,7 @@ async function forgetSent() {
   if (resending || !unsentKept) return;
   resending = true;
   try {
-    const kept = parseUnsent(await store.read(UNSENT_FILE).catch(() => null));
+    const kept = fromDevice(await store.read(UNSENT_FILE).catch(() => null));
     const before = unsent;
     unsent = stillKept(unsent, kept, keptAt);
     for (const w of before) if (!unsent.some((x) => x.path === w.path)) failing.delete(w.path);
@@ -5436,18 +5505,62 @@ export const onEditorLeaving = (f: (() => void) | null) => {
   editorLeaving = f;
 };
 
-/** The write did not reach the server or the server failed (5xx): it stays kept, and what is on the screen too. */
-const unreached = (e: unknown) =>
-  e instanceof OfflineError || (e instanceof ApiError && e.status >= 500);
+/** The server refused the write itself (`refused`): a page with a bad id is not made, a bad value is not saved. */
+const refusesPage = (e: unknown) => e instanceof ApiError && refused(e.status);
 /**
- * The server refused the page itself (a bad id, or one a note has): a new page it answers so is not made, and
- * goes. The session gone, a forbidden or timed-out request, too many requests: not about the page, so it stays kept.
+ * The write did not reach the server or was not taken (it failed, the session is over): it stays kept, and what is on
+ * the screen too.
  */
-const refusesPage = (e: unknown) =>
-  e instanceof ApiError &&
-  e.status >= 400 &&
-  e.status < 500 &&
-  ![401, 403, 408, 429].includes(e.status);
+const unreached = (e: unknown) =>
+  e instanceof OfflineError ||
+  e instanceof NotConfiguredError ||
+  (e instanceof ApiError && !refused(e.status));
+const noSession = (e: unknown) =>
+  e instanceof NotConfiguredError || (e instanceof ApiError && e.status === 401);
+
+/** A write that was not taken is kept on the device; the first time, a notice says so (the session's end has its own). */
+function keptLater(w: UnsentWrite, e: unknown, fresh: boolean) {
+  const first = !unsentKept;
+  keepUnsent();
+  if (noSession(e)) return;
+  if (first) toast(get().t("save.offline"));
+  if (e instanceof ApiError && !fresh) serverFailed(w);
+}
+
+/** A refusal nobody else says: what was typed was not saved. Something in the trash has its own notice. */
+function sayRefused(w: UnsentWrite, e: unknown) {
+  if (refusesPage(e) && !unsent.some((x) => x.path === w.path && x.gone))
+    toast(get().t(w.kind === "row" ? "db.saveError" : "page.error"));
+}
+
+/**
+ * What the page settled itself (refused, held in the notice, let go of), out of the desktop's list, which joins the
+ * ones its windows keep and only takes out by itself what the server took (unsent.cjs). `at`: when it was sent.
+ */
+function letGo(list: readonly UnsentWrite[], at: number) {
+  if (hostRef.desktop && list.length)
+    hostRef.keepUnsent?.(JSON.stringify(list.map((w) => ({ ...w, at, dropped: true }))));
+}
+
+/**
+ * The last write sent of each field (`<path> <field>`), by its turn: a refusal of an older one, whose answer came
+ * late, says nothing of the value it has now.
+ */
+const lastSent = new Map<string, number>();
+let turns = 0;
+function leaving(w: UnsentWrite): number {
+  turns++;
+  if (w.kind === "row")
+    for (const f of Object.keys(w.values)) lastSent.set(`${w.path} ${f}`, turns);
+  return turns;
+}
+
+const put = (w: UnsentWrite): Promise<unknown> =>
+  w.kind === "page"
+    ? agent.updatePage(w.id, w.patch)
+    : w.kind === "row"
+      ? agent.updateRow(w.id, w.values, w.body, w.was)
+      : Promise.resolve(null);
 
 /**
  * Sends a write of what was typed, kept in `unsent` until the server answers it. What goes is the page's or row's
@@ -5465,26 +5578,75 @@ async function sendWrite(w: UnsentWrite, fresh = true): Promise<unknown> {
     return null;
   }
   const sent = Date.now();
+  const turn = leaving(all);
   try {
-    const r =
-      all.kind === "page"
-        ? await agent.updatePage(all.id, all.patch)
-        : await agent.updateRow(all.id, all.values, all.body, all.was);
+    const r = await put(all);
     settleUnsent(w.path, sent);
     notHeld(all);
     return r;
   } catch (e) {
     if (isGone(e) && holdGone(all)) throw e;
     const changed = all.kind === "row" ? changedIn(e) : null;
-    if (changed) return holdChanged(all, changed, sent);
-    if (unreached(e)) {
-      const first = !unsentKept;
-      keepUnsent();
-      if (first) toast(get().t("save.offline"));
-      if (e instanceof ApiError && !fresh) serverFailed(all);
-    } else settleUnsent(w.path, sent);
+    if (changed) return holdChanged(all, changed, sent, turn);
+    if (unreached(e)) keptLater(all, e, fresh);
+    else {
+      const parts = partsOf(all);
+      if (parts.length > 1) return sendParts(parts, w, sent, fresh);
+      letGo([all], sent);
+      settleUnsent(w.path, sent);
+    }
     throw e;
   }
+}
+
+/**
+ * The server refused a write that held more than one thing (a cell of a column deleted elsewhere, kept with the
+ * note's text): each part goes alone, once, so only what it refuses is lost, and that is said. `w`: what the caller
+ * sent; a refusal of it is thrown, as of any write, for the caller to say; of something kept from before, said here.
+ */
+async function sendParts(
+  parts: readonly UnsentWrite[],
+  w: UnsentWrite,
+  sent: number,
+  fresh: boolean,
+): Promise<unknown> {
+  let last: unknown = null;
+  let own: unknown = null;
+  let older: { part: UnsentWrite; e: unknown } | null = null;
+  let stopped: unknown = null;
+  for (const part of parts) {
+    // Changed here again meanwhile: that write holds what is left of this one.
+    if (unsent.some((x) => x.path === part.path && x.at > sent)) break;
+    const turn = leaving(part);
+    try {
+      last = await put(part);
+      settleUnsent(part.path, sent, part);
+      notHeld(part);
+    } catch (e) {
+      const changed = part.kind === "row" ? changedIn(e) : null;
+      if (changed) {
+        showChanged(part, changed, sent, turn);
+        last = changed.row;
+      } else if (isGone(e) && holdGone(part)) {
+        stopped = e;
+        break;
+      } else if (unreached(e)) {
+        keptLater(part, e, fresh);
+        stopped = e;
+        break;
+      } else {
+        letGo([part], sent);
+        settleUnsent(part.path, sent, part);
+        if (carries(w, part)) own ??= e;
+        else older ??= { part, e };
+      }
+    }
+  }
+  if (!stopped) failing.delete(w.path);
+  if (own) throw own;
+  if (older) sayRefused(older.part, older.e);
+  if (stopped) throw stopped;
+  return last;
 }
 
 /**
@@ -5537,7 +5699,7 @@ function showGone() {
 function holdGone(w: UnsentWrite): boolean {
   if (w.kind === "row" && (dataRowTarget(w.id) ?? flowRowTarget(w.id) ?? automationRowTarget(w.id)))
     return false;
-  // Later than the request the server just answered, or the desktop's list would take it as arrived (unsent.cjs).
+  // Later than the request the server just answered: a list the desktop has from before does not take the mark out.
   unsent = unsent.map((x) =>
     x.path === w.path ? { ...x, gone: true, at: Math.max(x.at, Date.now()) } : x,
   );
@@ -5560,26 +5722,48 @@ function notGone(id: string): UnsentWrite | undefined {
 async function backAgain(id: string) {
   if (!unsent.some((w) => w.gone && w.id === id)) return;
   const w = notGone(id);
-  if (w) await sendWrite(w, false).catch(() => undefined);
+  if (w) await sendWrite(w, false).catch((e) => sayRefused(w, e));
 }
 
 /**
- * The server refused a row's write because some of its fields changed since they were read (problem 22): their new
- * values show, what was typed in them waits in the notice (and in the cell's editor), and the rest of the write goes.
+ * The server refused a row's write because some of its fields changed since they were read (problem 22): they are
+ * held (`showChanged`), and the rest of the write goes.
  */
 async function holdChanged(
   w: UnsentWrite,
   changed: { fields: string[]; row: DataRow },
   sent: number,
+  turn: number,
 ): Promise<unknown> {
-  // Changed here again since the request left: that write says it, with what it knows.
+  if (!showChanged(w, changed, sent, turn)) return changed.row;
+  const rest = unsent.find((x) => x.path === w.path);
+  if (!rest) return changed.row;
+  try {
+    return await sendWrite(rest, false);
+  } catch (e) {
+    if (unreached(e) || isGone(e)) throw e;
+    sayRefused(rest, e);
+    return changed.row;
+  }
+}
+
+/**
+ * The fields that changed elsewhere show their new values, and what was typed in them waits in the notice (and in the
+ * cell's editor). False, and nothing done, when what was refused is older than what was sent of them since.
+ */
+function showChanged(
+  w: UnsentWrite,
+  changed: { fields: string[]; row: DataRow },
+  sent: number,
+  turn: number,
+): boolean {
+  // Changed here again since the request left: that write says it, with what it knows. The same if that one went and
+  // was answered before this one.
   const later = unsent.some((x) => x.path === w.path && x.at > sent);
-  if (later || w.kind !== "row") return changed.row;
-  unsent = unsent.flatMap((x) =>
-    x.path === w.path ? (withoutFields(x, changed.fields) ?? []) : x,
-  );
-  if (unsentKept) keepUnsent();
-  const cells = changed.fields.map(
+  const fields = changed.fields.filter((f) => lastSent.get(`${w.path} ${f}`) === turn);
+  if (later || !fields.length || w.kind !== "row") return false;
+  unsent = unsent.flatMap((x) => (x.path === w.path ? (withoutFields(x, fields) ?? []) : x));
+  const cells = fields.map(
     (field): Held => ({
       kind: "cell",
       path: w.path,
@@ -5591,6 +5775,12 @@ async function holdChanged(
   );
   notHeld(w);
   set({ held: [...get().held, ...cells] });
+  // Out of the device's list once the notice's cells are on it: a window gone in between has one of the two.
+  const typed = Object.fromEntries(cells.map((c) => [c.kind === "cell" ? c.field : "", null]));
+  void heldSaved.then(() => {
+    letGo([rowWrite(w.id, typed, undefined, sent)], sent);
+    if (unsentKept) keepUnsent();
+  });
   const row = overRow(changed.row, unsent);
   for (const type of new Set([
     ...Object.keys(get().rows),
@@ -5606,12 +5796,11 @@ async function holdChanged(
         ...open,
         values: {
           ...open.values,
-          ...Object.fromEntries(changed.fields.map((f) => [f, changed.row.values[f] ?? null])),
+          ...Object.fromEntries(fields.map((f) => [f, changed.row.values[f] ?? null])),
         },
       },
     });
-  const rest = unsent.find((x) => x.path === w.path);
-  return rest ? sendWrite(rest, false) : changed.row;
+  return true;
 }
 
 /** What a write that arrived (or a newer refusal) says of leaves the notice. */
@@ -5651,24 +5840,81 @@ export async function restoreHeld(h: Held) {
 /** The notice's «Sobrescribir»: what was typed in a cell written over the value it was shown to have now. */
 export async function replaceHeld(h: Held) {
   if (h.kind !== "cell") return;
-  set({ held: get().held.filter((x) => x !== h) });
   const type =
     Object.entries(get().rows).find(([, r]) => r.rows.some((x) => x.id === h.id))?.[0] ??
     Object.values(get().tables).find((t) => t.rows.some((x) => x.id === h.id))?.type ??
     "";
   await editRowValue(type, h.id, h.field, h.typed, h.now);
+  // Arrived, it left the notice (`notHeld`); with no connection the write is kept and goes later. Refused, it stays
+  // in the notice: nowhere else has what was typed.
+  if (unsent.some((w) => w.path === h.path && w.kind === "row" && h.field in w.values))
+    set({ held: get().held.filter((x) => x !== h) });
+}
+
+/** The cells of the notice on the device, so a window closed or loaded again before the person decides has them. */
+const HELD_FILE = "held-cells.json";
+type HeldCell = Extract<Held, { kind: "cell" }>;
+const cellsOf = (held: readonly Held[]) => held.filter((h): h is HeldCell => h.kind === "cell");
+/** A cell as the device keeps it: `by`, the account it was typed in, the only one it is shown to. */
+type KeptCell = HeldCell & { by?: string };
+const cellOf = (k: KeptCell, user: string) => !k.by || k.by === user;
+const sameCell = (a: HeldCell, b: HeldCell) => a.path === b.path && a.field === b.field;
+/** This window shows what others left undecided (the main one; the peek shows only its own). */
+let holdsCells = false;
+/** The device has every cell the notice has had. */
+let heldSaved: Promise<void> = Promise.resolve();
+async function heldKept(): Promise<KeptCell[]> {
+  const list = await readJson<unknown>(store, HELD_FILE).catch(() => null);
+  const ok = (x: unknown): x is KeptCell => {
+    const h = x as Partial<Record<string, unknown>> | null;
+    return (
+      h?.kind === "cell" &&
+      [h.path, h.id, h.field].every((v) => typeof v === "string") &&
+      h.typed !== undefined &&
+      h.now !== undefined
+    );
+  };
+  return Array.isArray(list) ? list.filter(ok) : [];
+}
+
+/** This account's cells of the device's in the notice, but for those it has already. */
+function addHeld(cells: readonly KeptCell[]) {
+  const news = cells
+    .filter((k) => cellOf(k, account) && !cellsOf(get().held).some((h) => sameCell(h, k)))
+    .map(({ by: _, ...k }) => k);
+  if (news.length) set((s) => ({ held: [...s.held, ...news] }));
+}
+
+/**
+ * Each change of the notice's cells is written, beside what another window, tab or account left there. `show`: what
+ * the last window left undecided (`cells`) is back in the notice.
+ */
+function keepHeld(show: boolean, cells: readonly KeptCell[]) {
+  holdsCells = show;
+  addHeld(cells);
+  useStore.subscribe((s, before) => {
+    if (s.held === before.held) return;
+    const [now, was] = [cellsOf(s.held), cellsOf(before.held)];
+    if (JSON.stringify(now) === JSON.stringify(was)) return;
+    const by = account;
+    heldSaved = heldSaved.then(async () => {
+      const left = (await heldKept()).filter(
+        (k) => !cellOf(k, by) || ![...now, ...was].some((h) => sameCell(h, k)),
+      );
+      await keep(HELD_FILE, [...left, ...now.map((h) => (by ? { ...h, by } : h))]);
+    });
+  });
 }
 
 /** The notice's «×»: what was typed is let go; a page or a row in the trash leaves the screen. */
 export function dropHeld(h: Held) {
   set({ held: get().held.filter((x) => x !== h) });
   if (h.kind === "cell") return;
+  letGo(
+    unsent.filter((w) => w.path === h.path),
+    Date.now(),
+  );
   unsent = unsent.filter((w) => w.path !== h.path);
-  // The desktop joins the lists its windows keep: what is let go is told to it (unsent.cjs).
-  if (hostRef.desktop)
-    hostRef.keepUnsent?.(
-      JSON.stringify([{ path: h.path, id: h.id, kind: h.kind, at: Date.now(), dropped: true }]),
-    );
   keepUnsent();
   const v = get().view;
   if (h.kind === "page") {
@@ -5706,8 +5952,10 @@ const askNow = () => void askChanges();
  * few seconds, and at once as the window comes back. The answer is how to stop (an effect's cleanup).
  */
 export function watchRows(type: string): () => void {
-  if (!watched.has(type)) readVersions.delete(type);
+  // Shown again: what changed since it was last asked comes at once (a page's table does not read its rows again).
+  const again = !watched.has(type) && readVersions.has(type);
   watched.set(type, (watched.get(type) ?? 0) + 1);
+  if (again) askNow();
   if (!changesTimer) {
     changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
     document.addEventListener("visibilitychange", askNow);
@@ -5823,9 +6071,10 @@ let resending = false;
 async function sendUnsent() {
   if (resending || !configured(get().settings)) return;
   resending = true;
+  let no: { w: UnsentWrite; e: unknown } | null = null;
   try {
     // Another window of the app (the peek) may have kept some too.
-    for (const w of parseUnsent(await store.read(UNSENT_FILE).catch(() => null)))
+    for (const w of fromDevice(await store.read(UNSENT_FILE).catch(() => null)))
       if (!unsent.some((x) => x.path === w.path && x.at >= w.at)) unsent = merged(unsent, w);
     showGone();
     // The pages made here first: what was typed in them goes once they are.
@@ -5840,10 +6089,13 @@ async function sendUnsent() {
         if (w.kind === "new-page") await sendNewPage(w, false);
         else await sendWrite(w, false);
       } catch (e) {
-        // No connection: the rest wait too. A server that fails one write still gets the others.
-        if (e instanceof OfflineError) break;
+        // No connection or no session: the rest wait too. A server that fails one write still gets the others.
+        if (e instanceof OfflineError || noSession(e)) break;
+        if (refusesPage(e) && !unsent.some((x) => x.path === path && x.gone)) no ??= { w, e };
       }
     }
+    // Said once, however many were refused.
+    if (no) sayRefused(no.w, no.e);
   } finally {
     resending = false;
   }

@@ -1,5 +1,5 @@
 import { parseNumber } from "./answers.ts";
-import { readDay } from "./cellInput.ts";
+import { bareAmount, readDay } from "./cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "./contract.ts";
 
 /** Pure form logic: initial values, visibility, client-side checks, values sent to the server. */
@@ -54,9 +54,17 @@ export function isEmpty(v: Json | undefined): boolean {
   return typeof v === "string" && v.trim() === "";
 }
 
-/** An amount as typed, by the language's rules as a cell's («2.500» is 2500 in Spanish); null if it is not a number. */
-export const parseAmount = (text: string, lang: string): number | null =>
-  parseNumber(text.trim().replace(/(\d)[.,]$/, "$1"), lang);
+/**
+ * An amount as typed or pasted, by the language's rules as a cell's («2.500» is 2500 in Spanish, «45,90 €» is 45.9);
+ * null if it is not a number.
+ */
+export const parseAmount = (text: string, lang: string, currency = "EUR"): number | null =>
+  parseNumber(
+    bareAmount(text, currency)
+      .trim()
+      .replace(/(\d)[.,]$/, "$1"),
+    lang,
+  );
 
 export type ErrorCode = "required" | "not-a-number" | "bad-date" | "too-low" | "too-high";
 
@@ -76,7 +84,7 @@ export function clientErrors(
     const v = values[f.id];
     if (f.required && isEmpty(v)) errors[f.id] = "required";
     if (f.type === "amount" && !isEmpty(v)) {
-      const n = typeof v === "number" ? v : parseAmount(String(v), lang);
+      const n = typeof v === "number" ? v : parseAmount(String(v), lang, f.currency ?? undefined);
       if (n === null) errors[f.id] = "not-a-number";
       else if (f.min != null && n < f.min) errors[f.id] = "too-low";
       else if (f.max != null && n > f.max) errors[f.id] = "too-high";
@@ -98,7 +106,7 @@ export function payload(form: FormComponent, values: Values, lang: string): Valu
     const v = values[f.id] ?? null;
     out[f.id] = v;
     if (typeof v !== "string" || isEmpty(v)) continue;
-    if (f.type === "amount") out[f.id] = parseAmount(v, lang) ?? v;
+    if (f.type === "amount") out[f.id] = parseAmount(v, lang, f.currency ?? undefined) ?? v;
     else if (f.type === "date") out[f.id] = readDay(v) ?? v;
   }
   return out;

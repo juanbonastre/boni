@@ -58,6 +58,17 @@ export function endsBeforeStart(v: WhenParts, tz: string): boolean {
   return start !== null && end !== null && end < start;
 }
 
+/** Whether it has a start and an end, in order: how long it lasts, which a start that moves keeps. */
+export function hasLength(v: WhenParts, tz: string): boolean {
+  if (endsBeforeStart(v, tz)) return false;
+  if (isoToDay(v.date) !== null)
+    return hhmmToMinute(v.endTime) !== null
+      ? hhmmToMinute(v.time) !== null
+      : isoToDay(v.endDate) !== null;
+  if (wholeDay(v.start) !== null) return isoToDay(v.end) !== null;
+  return parseInstant(v.start, tz) !== null && parseInstant(v.end, tz) !== null;
+}
+
 /**
  * The end's parts after its start moved from `before` to `after`, so it lasts the same: only the ones that change
  * (null empties one). Nothing when it had no end, had it before its start, or no longer has a start. Hours that pass

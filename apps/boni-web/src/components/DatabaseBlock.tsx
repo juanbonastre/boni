@@ -45,6 +45,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -61,8 +62,10 @@ import {
 import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
 import { cellText, keepsTyped, problemText, readCell, withCentury } from "../core/cellInput.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
+import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -2334,6 +2337,7 @@ function TitleCell({
   if (renaming)
     return (
       <TextCell
+        row={row.id}
         field={field}
         value={row.values[field.id] ?? null}
         startEditing
@@ -2449,6 +2453,7 @@ export function Cell({
   row,
   titles,
   onSave,
+  onProblem,
 }: {
   type: DataType;
   field: DataField;
@@ -2456,19 +2461,15 @@ export function Cell({
   titles: Record<string, string>;
   /** `from`: the value its editor started from. */
   onSave?: (v: DataValue, from?: DataValue) => void;
+  /** What was typed and not taken, told instead of said in a toast (`TextCell`). */
+  onProblem?: (why: string | null, open: boolean) => void;
 }) {
   const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const value = row.values[field.id] ?? null;
   const save =
     onSave ??
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
-  // What was typed over a value changed elsewhere (task 211): its editor opens with it.
-  const typed = useStore((s) => {
-    const h = s.held.find((x) => x.kind === "cell" && x.id === row.id && x.field === field.id);
-    return h?.kind === "cell" ? h.typed : undefined;
-  });
   // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
   if (!fieldEditable(type, field.id, row))
     return <span className="db-ro">{ghostText(field, value, locale)}</span>;
@@ -2536,7 +2537,7 @@ export function Cell({
       return <span className="db-ro">{Array.isArray(value) ? value.join(", ") : ""}</span>;
     default:
       return (
-        <TextCell field={field} value={value} onSave={save} draft={draftText(field, typed, lang)} />
+        <TextCell row={row.id} field={field} value={value} onSave={save} onProblem={onProblem} />
       );
   }
 }
@@ -2569,104 +2570,188 @@ function useStarted(now: DataValue, editing: boolean): DataValue {
   return held.current;
 }
 
+/** What was typed over a value changed elsewhere (task 211), waiting in the notice: its field opens with it. */
+export function useDraft(row: string, field: DataField): string | undefined {
+  const lang = useStore((s) => s.settings.language);
+  const typed = useStore((s) => {
+    const h = s.held.find((x) => x.kind === "cell" && x.id === row && x.field === field.id);
+    return h?.kind === "cell" ? h.typed : undefined;
+  });
+  return draftText(field, typed, lang);
+}
+
+/** A cell's value where its editor is opened from, by where the cell is. */
+const VALUE_BOX = "td, .row-prop-value, .inbox-prop-value, .db-card-prop, .db-card-title";
+
 /**
  * A text-like value: shown as text, a click makes it a field; Enter or leaving saves, Esc does not. What does not
  * read (core/cellInput.ts) is never saved: a number, a day or a duration goes back to the value before, said in a
- * toast; a link, an e-mail, a phone or a text too long stays in its field with why under it.
+ * toast; a link, an e-mail, a phone or a text too long stays in its field with why under it. A long text, or one with
+ * lines, is written in a box of lines (Shift+Enter adds one). Taken off the screen while it is written in, it is left
+ * as by a click elsewhere, and what does not read is kept for its next editor (core/unreadTyping.ts).
  */
 function TextCell({
+  row,
   field,
   value: now,
   onSave: save,
   startEditing,
   onDone,
-  draft,
+  onProblem,
 }: {
+  /** The id of its row. */
+  row: string;
   field: DataField;
   value: DataValue;
   onSave: (v: DataValue, from?: DataValue) => void;
-  /** What its editor opens with instead of its value: typed before, and not saved. */
-  draft?: string;
   /** Written at once (a title renamed by a double click), and told when it is left. */
   startEditing?: boolean;
   onDone?: () => void;
+  /**
+   * Told why what was typed was not taken, instead of a toast (`open`: it is still in its field, which says it); null
+   * when its field is left with nothing to take. Folded and unfolded, a field that was open so is open again.
+   */
+  onProblem?: (why: string | null, open: boolean) => void;
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
-  const [editing, setEditing] = useState(startEditing ?? false);
+  const [editing, setEditing] = useState(
+    () => startEditing || (!!onProblem && unreadOf(row, field.id) !== undefined),
+  );
   const value = useStarted(now, editing);
   const onSave = (v: DataValue) => save(v, value);
-  const [problem, setProblem] = useState<string | null>(null);
   const shown = showValue(field, value, localeOf(lang));
   const raw = cellText(field, value, lang);
-  const [text, setText] = useState(raw);
-  const ref = useRef<HTMLInputElement>(null);
+  const draft = useDraft(row, field);
+  const whyOf = (typed: string | undefined): string | null => {
+    const r = typed === undefined ? null : readCell(field, typed, { lang, was: value });
+    return r && !r.ok ? problemText(t, r.problem, field, lang) : null;
+  };
+  /** What its editor opens with: what did not read the last time, what waits in the notice, or its value. */
+  const first = () => unreadOf(row, field.id) ?? draft ?? raw;
+  const lined = (opens: string) =>
+    field.type === "longtext" || (field.type === "text" && /\n/.test(raw + opens));
+  const [text, setText] = useState(first);
+  const [lines, setLines] = useState(() => lined(first()));
+  const [problem, setProblem] = useState(() => whyOf(unreadOf(row, field.id)));
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const errorId = useId();
   /** Something was typed, though it may read as before (a year «26» over the year 26). */
   const typed = useRef(false);
   const left = useRef(false);
-  useEffect(() => {
-    if (editing) {
-      setText(draft ?? raw);
-      setProblem(null);
-      typed.current = false;
-      left.current = false;
-      // A rename starts with the whole name chosen, as a file's (typing replaces it).
-      requestAnimationFrame(() => (startEditing ? ref.current?.select() : ref.current?.focus()));
-    }
+  const open = () => {
+    const opens = first();
+    setText(opens);
+    setLines(lined(opens));
+    setProblem(whyOf(unreadOf(row, field.id)));
+    typed.current = false;
+    left.current = false;
+    setEditing(true);
+  };
+  // At once: a key pressed right after the click is the field's, never the screen's (an Esc would leave the place).
+  useLayoutEffect(() => {
+    if (!editing) return;
+    if (!startEditing) return ref.current?.focus();
+    // A rename starts with the whole name chosen, as a file's (typing replaces it), once the menu that asked is gone.
+    const frame = requestAnimationFrame(() => ref.current?.select());
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
+  // What does not read yet is kept nowhere: a browser asks before a reload takes it.
+  useAskBeforeLeaving(editing && text !== raw && !readCell(field, text, { lang, was: value }).ok);
+  const gone = useRef(() => {});
+  gone.current = () => {
+    if (!editing || left.current || !typed.current) return;
+    const unreadable = !!ref.current?.validity.badInput;
+    const read = readCell(field, text, { lang, unreadable, was: value });
+    if (read.ok) {
+      forgetUnread(row, field.id);
+      if (text !== raw) onSave(read.value);
+      return;
+    }
+    if (keepsTyped(read.problem)) keepUnread(row, field.id, text);
+    if (!onProblem) toast(problemText(t, read.problem, field, lang));
+  };
+  // Before its field is out of the page, whose own blur says nothing then.
+  useLayoutEffect(() => () => gone.current(), []);
   if (!editing)
     return (
-      <button type="button" className="db-cell" onClick={() => setEditing(true)}>
-        {shown || <span className="db-empty">{" "}</span>}
+      <button type="button" className="db-cell" onClick={open}>
+        {shown || <span className="db-empty"> </span>}
       </button>
     );
   const leave = () => {
     left.current = true;
+    forgetUnread(row, field.id);
     setEditing(false);
     onDone?.();
   };
-  const commit = () => {
+  /** Left with a key: the focus goes to the value it was opened from, not to nothing. */
+  const backToValue = (from: HTMLElement) => {
+    const box = from.closest(VALUE_BOX);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        box?.querySelector<HTMLElement>(".db-cell")?.focus({ preventScroll: true });
+    });
+  };
+  /** `entered`: with Enter, which also saves what it opened with, untouched, when that is not its value. */
+  const commit = (entered: boolean) => {
     if (left.current) return;
     const unreadable = !!ref.current?.validity.badInput;
     const same = text === raw && !(typed.current && withCentury(text) !== text);
-    if (same && !unreadable) return leave();
+    const untouched = !entered && !typed.current && !problem;
+    if ((same || untouched) && !unreadable) {
+      leave();
+      return onProblem?.(null, false);
+    }
     const read = readCell(field, text, { lang, unreadable, was: value });
     if (read.ok) {
       leave();
       if (read.value !== value) onSave(read.value);
+      else onProblem?.(null, false);
       return;
     }
     const why = problemText(t, read.problem, field, lang);
-    if (keepsTyped(read.problem)) return setProblem(why);
-    leave();
-    toast(why);
+    const stays = keepsTyped(read.problem);
+    if (stays) setProblem(why);
+    else leave();
+    if (onProblem) onProblem(why, stays);
+    else if (!stays) toast(why);
+  };
+  const editor = {
+    ref,
+    className: "db-input",
+    inputMode: INPUT_MODES[field.type],
+    "aria-label": field.name,
+    "aria-invalid": problem ? true : undefined,
+    "aria-describedby": problem ? errorId : undefined,
+    value: text,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      typed.current = true;
+      setProblem(null);
+      setText(e.target.value);
+    },
+    onBlur: () => commit(false),
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key === "Enter") {
+        if (lines && (e.shiftKey || e.nativeEvent.isComposing)) return;
+        // The key ends here: the value that takes the focus back is a button, which it would press.
+        e.preventDefault();
+        commit(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        leave();
+        onProblem?.(null, false);
+      } else return;
+      backToValue(e.currentTarget);
+    },
   };
   return (
     <div className="db-edit">
-      <input
-        ref={ref}
-        className="db-input"
-        type={INPUT_TYPES[field.type] ?? "text"}
-        inputMode={INPUT_MODES[field.type]}
-        aria-label={field.name}
-        aria-invalid={problem ? true : undefined}
-        aria-describedby={problem ? errorId : undefined}
-        value={text}
-        onChange={(e) => {
-          typed.current = true;
-          setProblem(null);
-          setText(e.target.value);
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          else if (e.key === "Escape") {
-            e.preventDefault();
-            leave();
-          }
-        }}
-      />
+      {lines ? (
+        <textarea {...editor} rows={1} />
+      ) : (
+        <input {...editor} type={INPUT_TYPES[field.type] ?? "text"} />
+      )}
       {problem && (
         <span id={errorId} className="field-error" role="alert">
           {problem}
@@ -3042,6 +3127,7 @@ function CardBody({
         <div className="db-card-title">
           {renaming ? (
             <TextCell
+              row={row.id}
               field={title}
               value={row.values[title.id] ?? null}
               startEditing

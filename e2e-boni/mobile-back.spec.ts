@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openApp } from "./fixtures.ts";
+import { inBrowser, openApp } from "./fixtures.ts";
 
 /**
  * The browser's own Back on a phone (problem 28, docs/design-guide.md «El móvil»): Boni in a tab, with no app around
@@ -10,42 +10,9 @@ test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true
 
 const BEFORE = "about:blank";
 
-/** Boni in a plain browser, reached from another page: `openApp`'s stand-in answers `fetch`, not a desktop shell. */
+/** Boni in a plain browser, reached from another page. */
 async function openInBrowser(page: Page, url = "/?still") {
-  await page.addInitScript(() => {
-    if (location.protocol === "about:") return;
-    type Shell = {
-      request(
-        method: string,
-        path: string,
-        body?: unknown,
-      ): Promise<{ ok: boolean; status: number; body: string }>;
-    };
-    let shell: Shell | undefined;
-    Object.defineProperty(window, "boniDesktop", {
-      get: () => undefined,
-      set: (v: Shell) => {
-        shell = v;
-      },
-    });
-    localStorage.setItem("boni:token", "invented");
-    localStorage.setItem(
-      "boni:settings",
-      JSON.stringify({ serverUrl: location.origin, user: "ejemplo", device: "navegador" }),
-    );
-    const real = window.fetch.bind(window);
-    window.fetch = async (input, init) => {
-      const path = String(input);
-      if (!shell || !path.startsWith("/api/")) return real(input, init);
-      const a = await shell.request(
-        init?.method ?? "GET",
-        path.slice(1),
-        init?.body ? JSON.parse(String(init.body)) : undefined,
-      );
-      if (!a.ok) throw new TypeError("offline");
-      return new Response(a.status === 204 ? null : a.body, { status: a.status });
-    };
-  });
+  await inBrowser(page);
   await page.goto(BEFORE);
   await openApp(page, url);
   await expect(title(page)).toHaveText("Inicio");

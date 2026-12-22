@@ -3,9 +3,18 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DataField, DataValue } from "../core/agent.ts";
 import type { HistoryMark } from "../core/blame.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { editRowValue, setPropHidden, setRowHistory, toggleRowProps, useStore } from "../store.ts";
-import { Cell } from "./DatabaseBlock.tsx";
+import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
+import {
+  editRowValue,
+  setPropHidden,
+  setRowHistory,
+  toast,
+  toggleRowProps,
+  useStore,
+} from "../store.ts";
+import { Cell, useDraft } from "./DatabaseBlock.tsx";
 import { HistoryPanel, historyColor, whoLabel } from "./History.tsx";
 import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
@@ -169,6 +178,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                   )}
                   <RowTitle
                     key={row.id}
+                    row={row.id}
                     field={titleField}
                     value={title}
                     placeholder={t("page.untitled")}
@@ -247,14 +257,19 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
-/** The row's title, written in place: Enter or leaving saves, Esc goes back to the one before; one that cannot be saved
- * (too long) stays as it was typed, with why under it. */
+/**
+ * The row's title, written in place: Enter or leaving saves, Esc goes back to the one before; one that cannot be saved
+ * (too long) stays as it was typed, with why under it, also after the page was left (core/unreadTyping.ts). One typed
+ * over a title changed elsewhere is there again as it takes the focus, as in a cell; only Enter saves it untouched.
+ */
 function RowTitle({
+  row,
   field,
   value,
   placeholder,
   onSave,
 }: {
+  row: string;
   field: DataField;
   value: string;
   placeholder: string;
@@ -263,32 +278,64 @@ function RowTitle({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
-  const [text, setText] = useState(value);
-  const [problem, setProblem] = useState<string | null>(null);
+  const whyOf = (typed: string) => {
+    const read = readCell(field, typed, { lang });
+    return read.ok ? null : problemText(t, read.problem, field, lang);
+  };
+  const [text, setText] = useState(() => unreadOf(row, field.id) ?? value);
+  const [problem, setProblem] = useState(() => whyOf(text));
+  const draft = useDraft(row, field);
   const undone = useRef(false);
+  /** Something was typed and not saved yet; what it shows is the notice's, untouched; Enter was pressed on it. */
+  const typed = useRef(false);
+  const drafted = useRef(false);
+  const entered = useRef(false);
   const errorId = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
-  // Changed elsewhere (task 211): the name it has now; one being written stays, and says what it started from.
+  // Changed elsewhere (task 211): the name it has now; one being written, or that cannot be saved, stays and says what
+  // it started from.
   const from = useRef(value);
   useEffect(() => {
-    if (document.activeElement === ref.current && ref.current?.value !== from.current) return;
+    if (problem || (document.activeElement === ref.current && ref.current?.value !== from.current))
+      return;
     from.current = value;
     setText(value);
   }, [value]);
   useGrow(ref, text);
+  useAskBeforeLeaving(text !== value && !readCell(field, text, { lang }).ok);
+  const back = () => {
+    from.current = value;
+    typed.current = false;
+    setText(value);
+    setProblem(null);
+    forgetUnread(row, field.id);
+  };
   const commit = () => {
+    const untouched = drafted.current && !typed.current && !entered.current;
+    drafted.current = false;
+    entered.current = false;
     if (undone.current) {
       undone.current = false;
       return;
     }
-    if (text === from.current) {
-      from.current = value;
-      return setText(value);
-    }
+    if (text === from.current || untouched) return back();
     const read = readCell(field, text, { lang });
-    if (read.ok) onSave(read.value, from.current || null);
-    else setProblem(problemText(t, read.problem, field, lang));
+    if (read.ok) {
+      forgetUnread(row, field.id);
+      typed.current = false;
+      onSave(read.value, from.current || null);
+    } else setProblem(problemText(t, read.problem, field, lang));
   };
+  const gone = useRef(() => {});
+  gone.current = () => {
+    if (!typed.current || text === from.current) return;
+    const read = readCell(field, text, { lang });
+    if (read.ok) return onSave(read.value, from.current || null);
+    keepUnread(row, field.id, text);
+    toast(problemText(t, read.problem, field, lang));
+  };
+  // Before it is out of the page, when leaving it says nothing (as a cell's editor does).
+  useLayoutEffect(() => () => gone.current(), []);
   return (
     <>
       <textarea
@@ -300,7 +347,13 @@ function RowTitle({
         aria-label={placeholder}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? errorId : undefined}
+        onFocus={() => {
+          if (text !== value || draft === undefined) return;
+          drafted.current = true;
+          setText(draft);
+        }}
         onChange={(e) => {
+          typed.current = true;
           setProblem(null);
           setText(e.target.value.replace(/\n/g, " "));
         }}
@@ -308,12 +361,11 @@ function RowTitle({
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
+            entered.current = true;
             e.currentTarget.blur();
           } else if (e.key === "Escape" && text !== value) {
             e.preventDefault();
-            from.current = value;
-            setText(value);
-            setProblem(null);
+            back();
             undone.current = true;
             e.currentTarget.blur();
           }

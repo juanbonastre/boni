@@ -10,9 +10,15 @@ export interface KeyedRun {
 /**
  * The runs of `next` (the ids of their blocks, in the page's order) with their keys: the one of the run drawn before
  * (`before`) that shares most blocks with it, each key given once. A run whose blocks are all new (its whole text
- * written over) keeps the key of the run that was in its place, when none of that one's blocks is left.
+ * written over) keeps the key of the run that was in its place, when none of that one's blocks is left. `caret`: the
+ * block being written in; its run takes the key first, however few blocks it has, so the next letter goes where the
+ * last one did.
  */
-export function keyRuns(before: readonly KeyedRun[], next: readonly (readonly string[])[]) {
+export function keyRuns(
+  before: readonly KeyedRun[],
+  next: readonly (readonly string[])[],
+  caret?: string,
+) {
   const was = new Map<string, number>();
   before.forEach((r, i) => {
     for (const id of r.ids) was.set(id, i);
@@ -31,6 +37,8 @@ export function keyRuns(before: readonly KeyedRun[], next: readonly (readonly st
     }
   });
   shares.sort((a, b) => b.n - a.n || a.run - b.run || a.old - b.old);
+  const writing = caret === undefined ? undefined : was.get(caret);
+  const holds = next.findIndex((ids) => caret !== undefined && ids.includes(caret));
   const keys: (string | undefined)[] = next.map(() => undefined);
   const taken = new Set<string>();
   const give = (run: number, old: number) => {
@@ -39,6 +47,7 @@ export function keyRuns(before: readonly KeyedRun[], next: readonly (readonly st
     keys[run] = key;
     taken.add(key);
   };
+  if (writing !== undefined && holds >= 0) give(holds, writing);
   for (const s of shares) give(s.run, s.old);
   if (before.length === next.length)
     next.forEach((_, i) => {

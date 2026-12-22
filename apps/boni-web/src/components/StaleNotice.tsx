@@ -46,6 +46,8 @@ function Line({ held: h }: { held: Held }) {
     string,
     string
   >;
+  // Kept from before the window opened: its column's name comes with the collections.
+  if (h.kind === "cell" && !field) return null;
   const what =
     h.kind === "cell"
       ? `${field?.name ?? ""}: ${(field && typedText(field, h.typed, titles, locale)) || t("auto.value.empty")}`

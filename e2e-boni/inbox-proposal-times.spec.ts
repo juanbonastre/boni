@@ -92,3 +92,56 @@ test("problem 26 · one proposed with its end before its start says so and is no
   await expect(cell("Hora de fin").getByRole("alert")).toHaveCount(0);
   await expect(cell("Hora de fin")).toContainText("16:00");
 });
+
+test("task 211 · an end cut at midnight and a start emptied for a moment do not change how long it lasts", async ({
+  page,
+}) => {
+  const { card, cell, type } = await correct(page);
+  await type("Hora de inicio", "23:30");
+  await expect(cell("Hora de fin")).toContainText("23:59");
+  await type("Hora de inicio", "10:00");
+  await expect(cell("Hora de fin")).toContainText("11:00");
+  await type("Hora de inicio", "");
+  await type("Hora de inicio", "19:30");
+  await expect(cell("Hora de fin")).toContainText("20:30");
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  // An end he sets is what counts from then on.
+  await type("Hora de fin", "20:00");
+  await type("Hora de inicio", "10:00");
+  await expect(cell("Hora de fin")).toContainText("10:30");
+  await card.getByRole("button", { name: "Aceptar" }).click();
+  await expect
+    .poll(() => accepted(page))
+    .toEqual([`${ACCEPT} {"edits":{"values":{"hora":"10:00","hora_fin":"10:30"}}}`]);
+});
+
+test("task 211 · «Aceptar» right after a correction that was not taken accepts nothing: why is in view and its field has the focus", async ({
+  page,
+}) => {
+  const { card, cell } = await correct(page);
+  const accept = card.getByRole("button", { name: "Aceptar" });
+  const end = cell("Hora de fin");
+  // Written and not left: the press itself leaves it.
+  await end.getByRole("button").click();
+  await end.locator("input").fill("16:00");
+  await accept.click();
+  await expect(end.getByRole("alert")).toHaveText("Fin anterior al inicio");
+  await expect(end.locator(".db-cell")).toBeFocused();
+  await accept.click();
+  await expect(end.locator(".db-cell")).toBeFocused();
+  // An hour half written.
+  await end.getByRole("button").click();
+  await expect(end.locator("input")).toBeFocused();
+  await page.keyboard.press("Backspace");
+  await accept.click();
+  await expect(end.getByRole("alert")).toHaveText("Hora no válida");
+  await expect(end.locator(".db-cell")).toBeFocused();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  expect(await accepted(page)).toEqual([]);
+  // Left as it was, on purpose, it is accepted so.
+  await end.getByRole("button").click();
+  await end.locator("input").press("Escape");
+  await expect(end.getByRole("alert")).toHaveCount(0);
+  await accept.click();
+  await expect.poll(async () => (await accepted(page)).length).toBe(1);
+});
