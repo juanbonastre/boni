@@ -1261,7 +1261,7 @@ test("«Deshacer» of a change of kind that the server fails or does not hear sa
   await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
 });
 
-test("changed from another device: «Deshacer» of a change of kind keeps the value written there and shows it; a date saved here is the last one (task 209)", async ({
+test("changed from another device: «Deshacer» of a change of kind keeps the value written there and shows it; a date saved here asks before it writes over it (task 209)", async ({
   page,
 }) => {
   await libros(page);
@@ -1276,13 +1276,17 @@ test("changed from another device: «Deshacer» of a change of kind keeps the va
   await toast.getByRole("button", { name: "Deshacer" }).click();
   await expect(toast).toContainText("No se puede deshacer: la columna ya cambió");
   await expect(await cellOf(page, 1, "Contacto")).toHaveText("ejemplo.luis@example.org");
-  // A date open here while another device writes it: the one saved last stays, on the server and here.
+  // A date open here while another device writes it: the other's is shown and this one offered (task 211), at its hour.
   await newColumn(page, "Aviso", "Fecha y hora");
   const cell = await cellOf(page, 0, "Aviso");
   await cell.locator(".db-cell").click();
   await elsewhere(page, "r1", { f_aviso: "2026-12-25T10:00:00.000Z" });
   await cell.getByLabel("Aviso").fill("2026-12-24T09:30");
   await page.keyboard.press("Enter");
+  const notice = page.getByTestId("stale-notice");
+  await expect(notice.getByRole("button", { name: "Sobrescribir" })).toBeVisible();
+  expect(await fromServer(page, "r1", "f_aviso")).toBe("2026-12-25T10:00:00.000Z");
+  await notice.getByRole("button", { name: "Sobrescribir" }).click();
   await expect(cell).toContainText("24 dic 2026");
   await expect.poll(() => fromServer(page, "r1", "f_aviso")).toBe("2026-12-24T08:30:00.000Z");
 });
