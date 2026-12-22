@@ -14,8 +14,11 @@ Read the first before briefing the second. This skill only says how to start it 
 1. Find the design's section the change builds (in `docs/automatizaciones.md`, `docs/sistema.md`, …: grep its
    heading, read only that range) and its «Decisiones» that apply. A design with numbered rules: `make rules` lists
    what is left.
-2. Start the `conformance-reviewer` agent with only: the section quoted whole with its file and heading, how to get
-   the diff (`git diff origin/main...HEAD`), and the task's criterion of done. Nothing of what was built. It also
+2. Start the `conformance-reviewer` agent with only: the section quoted whole with its file and heading, with its
+   «Cuando falla» (or a note that it has none: each missing entry is a row `missing`), how to get the diff
+   (`git diff origin/main...HEAD`), the task's criterion of done, and, when the change touches a screen, the PR's
+   table «What can go wrong» as the builder wrote it (or a note that it has none: its eight rows are `missing`;
+   T-27). Nothing of what was built. It also
    holds the change's tests to `docs/agents/tests.md`: the rules it gives to review are its to check (T-23).
 3. One round. Fix and test what the table finds; a second round only for the rows changed, with those rows and
    their diff.

@@ -22,7 +22,9 @@ A coordinating session never reads code: it briefs and checks results.
    (`changelog/`, T-20), never in `CHANGELOG.md`; `main` is merged into the branch only when GitHub reports the PR as
    conflicting, or when the coordinator says a new repo-wide check has landed that it must pass.
 5. The cycle: the `change-cycle` skill; one PR with auto-merge and Auto-fix; the test queue is one (T-08); whether
-   this batch already bumped the desktop versions.
+   this batch already bumped the desktop versions. A task that changes a screen: its PR carries the table «What can
+   go wrong», eight rows (T-27). A design, or a phase of one: its section carries «Cuando falla» with its five
+   entries, before the phase's first PR (T-27, `docs/agents/conformance.md`).
 6. The hard rules that bite here: no personal data or secrets, nothing on the owner's machines, no release or
    deploy, no evaluation with a real model.
 7. The report: the task's note in Boni gets what was done, verified and not; the final message starts with
@@ -32,11 +34,11 @@ A coordinating session never reads code: it briefs and checks results.
 
 The brief is the thread's first message, and says one thing more: where it runs (`docs/agents/project.md`).
 
-- **Local** (the owner's computer, its own worktree) for anything that builds, runs the whole suites or pushes code.
-  It reads the task's note through the owner's MCP server, so the brief names the task and does not copy it.
-- **Cloud** for reading, research, a design proposal, a change of documents only, the conformance review. It cannot
-  reach the task's note: the brief carries the criterion of done and what the thread needs, with nothing personal
-  (the brief is kept outside the owner's notes). It is told to stop and say what is missing, never to guess it.
+- **Cloud**, the default, for any task, code included (decided 2026-12-22).
+- **Local** (the owner's computer, its own worktree) only for work that needs the owner's machines.
+- A thread reads the task's note if Boni's tools are in its tool list. For one that may not have them, the brief
+  carries the criterion of done and what the thread needs, with nothing personal (the brief is kept outside the
+  owner's notes). It is told to stop and say what is missing, never to guess it.
 
 ## Mistakes already made
 

@@ -29,8 +29,8 @@ keeps its data; D1–D7), `docs/design-guide.md` (every UI). Code, comments, com
 
 ## Commands (Makefile)
 
-- `make setup` installs (git hooks too) · `make check` lints, holds counts that only go down (T-16, T-17), type-checks
-  and runs the unit tests that run at once (T-25: the timed ones, `make timed`, and the whole e2e suites are CI's, and a branch of documents only gets a short check. Git refuses a commit on `main` or of a tree it did not pass, T-14, T-15; with `ANTHROPIC_BASE_URL` set: `env -u … make check`) · `make map`
+- `make setup` installs (git hooks too) · `make check` lints, holds counts that only go down (T-16, T-17, T-26),
+  type-checks and runs the unit tests that run at once (T-25: the timed ones, `make timed`, and the whole e2e suites are CI's, and a branch of documents only gets a short check. Git refuses a commit on `main` or of a tree it did not pass, T-14, T-15; with `ANTHROPIC_BASE_URL` set: `env -u … make check`) · `make map`
 - `make e2e` (Playwright on the system Chrome) · `make e2e-boni` (Boni's only) · `make e2e-boni-desktop` and
   `make e2e-calendar-desktop` (the real desktop apps, on a virtual screen; `E2E_SCREEN=real` on this one). The e2e
   targets and `make check`'s tests wait in one queue shared by every worktree, in arrival order, saying who holds it
@@ -46,11 +46,10 @@ deploys in which the same click was fixed twice):
 1. **A task first.** Every piece of work is a task of the queue (in Boni, the project's tasks: its first line says the
    state and the criterion of done, what the owner will see). At most one task «Ahora». What the owner asks while trying things
    goes into the queue and is prioritised, never answered with one PR per sentence.
-2. A branch from `main`; nothing is pushed to `main` directly. One PR per task, with its tests, docs and principle.
-   A phase's plan splits it into as few PRs as can each be reviewed whole, never more only to keep one small: every PR
-   pays the whole cycle (check, suites, CI, review, the coordinator's check); the conformance review (item 4) stays
-   once per phase or task (decided 2026-11-17: development had become slow, error-prone and costly; F14d went out in
-   13 PRs).
+2. A branch from `main`; nothing is pushed to `main` directly. One PR per task, with its tests, docs and principle. A
+   phase's plan splits it into as few PRs as can each be reviewed whole, never more only to keep one small: every PR
+   pays the whole cycle (check, suites, CI, review, the coordinator's check); the conformance review (item 4) stays once
+   per phase or task (decided 2026-11-17: development had become slow, error-prone and costly; F14d went out in 13 PRs).
 3. `make check && git commit && git push` (a failure stops the chain), then a PR. The moment it is opened, turn on
    auto-merge (`gh pr merge --auto --squash`) and the app's Auto-fix, without asking (decided 2026-11-11: nobody
    waits on this): it merges when CI is green (with Android changes, also the APK build), and a failing CI
@@ -58,19 +57,20 @@ deploys in which the same click was fixed twice):
    check passed, read the exit code of the command that ran it (a line in the background ends with its last
    command's: on 2026-11-05 a failed `make check` was reported as passing). Its lint (format included) and typecheck
    run before its tests wait in the queue (T-08); still, run `pnpm format` and the package's `typecheck` first, so no
-   queue turn goes to them (2026-11-17: one session lost two turns of `make check` to formatting).
-   A PR never edits `CHANGELOG.md`: its line for the next release goes in a fragment of its own,
-   `changelog/<task>-<words>.md` (its shape: `changelog/README.md`; a PR with nothing to say leaves none), and
-   `make check` refuses the branch otherwise (T-20). **`main` is merged into a branch only when GitHub reports the PR
-   as conflicting**, or when the coordinating session says a new repo-wide check has landed that the branch must pass
-   (2026-11-15: two green PRs left `main` red that way): `main`'s protection does not ask for an up-to-date branch,
-   and each merge costs a whole `make check` (T-15; task 197: 14 merges of `main` in 11 PRs, the usual conflict
-   `CHANGELOG.md`).
+   queue turn goes to them (2026-11-17: one session lost two turns of `make check` to formatting). A PR never edits
+   `CHANGELOG.md`: its line for the next release goes in a fragment of its own, `changelog/<task>-<words>.md` (its
+   shape: `changelog/README.md`; a PR with nothing to say leaves none), and `make check` refuses the branch otherwise
+   (T-20). **`main` is merged into a branch only when GitHub reports the PR as conflicting**, or when the coordinating
+   session says a new repo-wide check has landed that the branch must pass (2026-11-15: two green PRs left `main` red
+   that way): `main`'s protection does not ask for an up-to-date branch, and each merge costs a whole `make check`
+   (T-15; task 197: 14 merges of `main` in 11 PRs, the usual conflict `CHANGELOG.md`).
 4. **«En main» is not «hecha»** (decided 2026-11-05, task 64, measures C and D, after phases F1–F6 were called done
    with points of their design missing):
    - Before a phase or task is called finished (its PR, the design's phase table, the CHANGELOG), an agent that did
      not build it compares the design's section with the change, point by point: done, partly, missing. Its table
      goes in the PR; what is missing goes in the PR's changelog fragment and into the queue. How: `docs/agents/conformance.md`.
+   - A PR that changes a screen carries the table «What can go wrong» (T-27): eight rows, each a test that runs or why
+     not (decided 2026-12-22, task 212, after a testing campaign found 553 problems, 345 against a written rule).
    - A design with numbered rules (`docs/automatizaciones.md`) says each rule's phase and state and each phase's
      «Estado», and `make check` holds them to the tests (T-10; `make rules` lists what is left): a phase's first PR
      brings one pending test per rule, the rule's id in its name, and a rule is «hecho» only with a test that runs.
@@ -98,7 +98,7 @@ deploys in which the same click was fixed twice):
    thing searches before a third try and says in its PR what it took from it. Ideas only: nobody else's code or texts
    are copied (decided 2026-11-17: many of these problems are already solved elsewhere, and better planning and
    research avoids fighting the code over avoidable errors; two whole tasks, 134 and 143, went to tests tied to
-   the clock).
+   the clock). Every design, and each phase's section, says «Cuando falla» (`docs/agents/conformance.md`, T-27).
 10. Test it the way the owner uses it before asking him: the real desktop app (`make e2e-boni-desktop`), the server locally with
    the built web app, phone-sized viewports, typing at a person's pace where timing matters, and **data shaped like
    his** (generated ids, his collections' keys and names: `e2e/server-data.ts`, `seed.test-util.ts`), never only the
@@ -147,7 +147,7 @@ and `procedures/sync.md`): the release's PR does not pass `make check` until «L
   (D-14). Boni's money code still names its collections; that is the transition, not a pattern to copy.
 - UI strings only through each app's `i18n.ts`, Spanish first and English second, with real accents (I-02).
 - Time: instants (epoch ms) plus an IANA timezone; all-day items are civil days; wall-clock math only through
-  `packages/calendar/src/time.ts`; no `Date` local getters in UI code.
+  `packages/calendar/src/time.ts` (elsewhere a count that only goes down, T-26); no `Date` local getters in UI code.
 - The model is untrusted: it writes plans that code interprets, and every call goes through the policy engine (A-01).
   Text from a model or from outside is painted as plain text, never as HTML, Markdown or links.
 - The core (`packages/entities`, `store`, `agent`, `views`, `automations`) depends on no app (A-02).

@@ -1,8 +1,115 @@
-# Counts that may only go down (docs/principios.md, T-16, T-17 and T-23). `node scripts/counts.mjs` checks them inside
-# `pnpm lint` (so `make check` and CI); `node scripts/counts.mjs --write` lowers them when they fell. Nothing raises
-# them: a rule added is named in a test, the owner's data and secrets only leave the repo, a test alone is made to hold
-# under load or bounds its time with TIMED. One line per count, with
+# Counts that may only go down (docs/principios.md, T-16, T-17, T-23 and T-26). `node scripts/counts.mjs` checks them
+# inside `pnpm lint` (so `make check` and CI); `node scripts/counts.mjs --write` lowers them when they fell. Nothing
+# raises them: a rule added is named in a test, the owner's data and secrets only leave the repo, a test alone is made
+# to hold under load or bounds its time with TIMED, an a11y finding (three Biome rules biome.json keeps off, a
+# suppression comment naming them included) becomes the real element, and date math
+# outside packages/calendar/src/time.ts moves into a helper there. One line per count, with
 # a stamp, so that two PRs that change the same count conflict in git instead of merging into a wrong number.
 rules 100 A-04 A-05 A-10 A-19 A-20 A-21 A-23 A-27 A-31 A-32 A-33 A-35 A-37 A-38 A-39 A-40 A-41 A-42 A-43 A-44 D-01 D-03 D-07 D-09 D-15 D-19 D-21 D-26 D-27 D-28 D-29 D-30 D-31 D-32 D-33 D-34 D-35 D-36 D-37 D-38 D-39 D-40 D-42 D-43 D-44 D-45 D-46 D-47 D-49 D-54 D-56 D-57 D-63 D-65 D-67 D-68 D-69 D-72 I-01 I-03 I-04 I-05 I-06 I-07 I-08 I-09 I-10 I-11 I-12 I-13 I-14 I-16 I-18 I-19 I-20 I-22 I-23 I-24 I-26 I-28 I-30 I-31 I-34 I-37 I-38 I-39 I-40 I-41 I-42 I-43 T-01 T-02 T-03 T-04 T-05 T-06 T-07 T-08 T-09 T-10
+a11y apps/boni-web/src/MobileApp.tsx 1 b535bc25
+a11y apps/boni-web/src/Widget.tsx 2 1b7fa884
+a11y apps/boni-web/src/components/Audit.tsx 1 2964073a
+a11y apps/boni-web/src/components/AutomationExpr.tsx 3 61d01cbe
+a11y apps/boni-web/src/components/AutomationMail.tsx 3 43d8d040
+a11y apps/boni-web/src/components/AutomationPeople.tsx 2 245cdea3
+a11y apps/boni-web/src/components/AutomationPublish.tsx 1 ea8fec9d
+a11y apps/boni-web/src/components/AutomationRuns.tsx 1 95286793
+a11y apps/boni-web/src/components/AutomationStepView.tsx 5 8260fd28
+a11y apps/boni-web/src/components/AutomationTest.tsx 1 e2baab79
+a11y apps/boni-web/src/components/BlockPanel.tsx 2 4e9933de
+a11y apps/boni-web/src/components/CardControls.tsx 1 8a894e3d
+a11y apps/boni-web/src/components/Chart.tsx 2 61ecde90
+a11y apps/boni-web/src/components/Chat.tsx 2 0e423762
+a11y apps/boni-web/src/components/CollectionTree.tsx 2 673c1e81
+a11y apps/boni-web/src/components/DatabaseBlock.tsx 5 da4d9907
+a11y apps/boni-web/src/components/DatabaseHead.tsx 1 8363bf08
+a11y apps/boni-web/src/components/FlowMap.tsx 2 5276cd79
+a11y apps/boni-web/src/components/FlowsView.tsx 1 7bb4db82
+a11y apps/boni-web/src/components/FormView.tsx 1 f7a635f6
+a11y apps/boni-web/src/components/Images.tsx 3 3a2c9cda
+a11y apps/boni-web/src/components/InboxCards.tsx 1 95f7bd5c
+a11y apps/boni-web/src/components/Menu.tsx 1 59690db7
+a11y apps/boni-web/src/components/MobileParts.tsx 1 8bc39179
+a11y apps/boni-web/src/components/PageView.tsx 5 64c5746b
+a11y apps/boni-web/src/components/Popover.tsx 1 4ba56bff
+a11y apps/boni-web/src/components/RunPath.tsx 1 a107d5bd
+a11y apps/boni-web/src/components/SettingsModal.tsx 2 8b9011e8
+a11y apps/boni-web/src/components/Sidebar.tsx 1 1e8c8bf5
+a11y apps/boni-web/src/components/editorFields.tsx 3 9f572fb8
+a11y apps/calendar-web/src/App.tsx 2 c87375dd
+a11y apps/calendar-web/src/components/ContextMenu.tsx 2 ede76614
+a11y apps/calendar-web/src/components/DesktopSettings.tsx 1 a15ba07c
+a11y apps/calendar-web/src/components/EventDetail.tsx 3 376df362
+a11y apps/calendar-web/src/components/Modals.tsx 3 d48c22b5
+a11y apps/calendar-web/src/components/MonthView.tsx 2 c4351970
+a11y apps/calendar-web/src/components/RecurrenceModals.tsx 2 017d5970
+a11y apps/calendar-web/src/components/TimeGrid.tsx 1 087bc4fd
 alone apps/sandbox/test/box.test.ts 1 31a38a24
 alone apps/server/src/perf.test.ts 1 a188da67
+date-math apps/boni-desktop/backup.cjs 3 54b57b16
+date-math apps/boni-desktop/main.cjs 1 947e26e5
+date-math apps/boni-web/src/automations/runWords.ts 1 ad574ae6
+date-math apps/boni-web/src/components/Chat.tsx 3 0e423762
+date-math apps/boni-web/src/components/Collections.tsx 1 5ec5464d
+date-math apps/boni-web/src/components/Dash.tsx 2 e2ce73d9
+date-math apps/boni-web/src/components/DatabaseBlock.tsx 20 da4d9907
+date-math apps/boni-web/src/components/InboxCards.tsx 1 95f7bd5c
+date-math apps/boni-web/src/core/clock.ts 1 de2420f2
+date-math apps/boni-web/src/core/formLogic.ts 2 a8b35059
+date-math apps/boni-web/src/core/runText.ts 1 d8137539
+date-math apps/boni-web/src/core/tableCalc.ts 1 e0cdc20a
+date-math apps/calendar-desktop/main.cjs 1 837dbec2
+date-math apps/calendar-web/src/components/EventDetail.tsx 2 376df362
+date-math apps/calendar-web/src/components/Modals.tsx 2 d48c22b5
+date-math apps/calendar-web/src/components/RecurrenceModals.tsx 2 017d5970
+date-math apps/calendar-web/src/embed.tsx 2 01e77306
+date-math apps/calendar-web/src/main.tsx 2 df70c6b8
+date-math apps/sandbox/src/world.js 1 6977d013
+date-math apps/server/src/audit.ts 2 8fb7148c
+date-math apps/server/src/autoAccept.ts 1 18a85a2f
+date-math apps/server/src/automations/box.ts 3 b469384e
+date-math apps/server/src/automations/keep.ts 1 27360dd8
+date-math apps/server/src/automations/mailPieces.ts 1 13a1210a
+date-math apps/server/src/backups.ts 2 1acc1870
+date-math apps/server/src/cli.ts 2 9adeb7b5
+date-math apps/server/src/diagnose.ts 2 c27758d5
+date-math apps/server/src/externalItems.ts 1 a0bbbcda
+date-math apps/server/src/fileMoves.ts 2 c17d1a3f
+date-math apps/server/src/flowMap.ts 1 267ac14f
+date-math apps/server/src/flows.ts 1 c5061846
+date-math apps/server/src/functionSteps.ts 1 5c06177e
+date-math apps/server/src/functions.ts 1 52d71192
+date-math apps/server/src/http.ts 3 f2ac70d3
+date-math apps/server/src/inboxCard.ts 3 d5e7686c
+date-math apps/server/src/invitation.ts 4 75314f0c
+date-math apps/server/src/learning.ts 1 c3228d3e
+date-math apps/server/src/mail.ts 9 69b81496
+date-math apps/server/src/mailTargets.ts 1 778e830f
+date-math apps/server/src/mcp.ts 2 c248102b
+date-math apps/server/src/models.ts 8 f0948a42
+date-math apps/server/src/money/reconcile.ts 1 0fb59893
+date-math apps/server/src/money/sheets.ts 12 6a2c3bb2
+date-math apps/server/src/screen.ts 1 1878f1b0
+date-math apps/server/src/systemCollections.ts 1 635a3c39
+date-math apps/server/src/v1/capture.ts 2 45fe3a95
+date-math apps/server/src/v1/finanzas.ts 2 592e7304
+date-math apps/server/src/v1/http.ts 4 f5f9fd90
+date-math apps/server/src/v1/service.ts 2 a692e2fd
+date-math packages/agent/eval/lib/planner.ts 2 456fde30
+date-math packages/agent/src/agent.ts 6 77e002ea
+date-math packages/agent/src/fns.ts 3 d07cdfc5
+date-math packages/agent/src/models.ts 1 3e330a62
+date-math packages/agent/src/reading.ts 1 04a0952f
+date-math packages/agent/src/tools.ts 2 eda9aa1a
+date-math packages/automations/src/people.ts 1 92fd9f78
+date-math packages/calendar/src/codec.ts 1 c5518c66
+date-math packages/calendar/src/ical.ts 1 02b96e54
+date-math packages/calendar/src/quick.ts 2 eebb859e
+date-math packages/calendar/src/reminders.ts 1 8753961e
+date-math packages/export/src/export.ts 1 53b23c9b
+date-math packages/export/src/zip.ts 7 a1901a41
+date-math packages/identity/src/identity.ts 1 63d55c82
+date-math packages/identity/src/import.ts 1 1ec15127
+date-math packages/store/src/audit.ts 1 cc6a5068
+date-math packages/store/src/files.ts 2 225b5ba7
+date-math packages/views/src/dates.ts 9 0fa8d0a0

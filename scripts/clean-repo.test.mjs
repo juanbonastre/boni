@@ -13,6 +13,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,10 +28,18 @@ import {
   KNOWN_FINDINGS,
   knownFindings,
   markers,
+  runCounts,
   structureProblems,
   unexplained,
 } from "./clean-repo.mjs";
-import { commitProblems, fold, hashOf, pullRequestProblems } from "./counts.mjs";
+import {
+  biomePath,
+  commitProblems,
+  fold,
+  hashOf,
+  privatePath,
+  pullRequestProblems,
+} from "./counts.mjs";
 
 const TMP = mkdtempSync(join(tmpdir(), "boni-clean-"));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -142,6 +151,23 @@ test("T-22 · a copy with another ref, a second commit or another author is said
   assert.match(problems, /the commit has a parent/);
   assert.match(problems, /its tree is not the source commit's tree/);
   assert.match(problems, /its author is not Boni/);
+});
+
+test("T-22 · the copy's counts run with the Biome and the private hashes of the clone it was made from", () => {
+  const copy = join(TMP, `out${n++}`);
+  mkdirSync(join(copy, "scripts"), { recursive: true });
+  // A stand-in for the copy's own script: it says what it was given.
+  writeFileSync(
+    join(copy, "scripts/counts.mjs"),
+    "console.log(JSON.stringify([process.env.BONI_COUNTS_BIOME, process.env.BONI_COUNTS_PRIVATE, process.cwd(), process.argv[2]]));",
+  );
+  const r = runCounts(copy, { args: ["--report"] });
+  const [biome, hidden, cwd, arg] = JSON.parse(r.stdout);
+  assert.ok(existsSync(biome), `${biome} is there`);
+  assert.equal(biome, biomePath({ BONI_COUNTS_BIOME: biome }), "and the script takes it");
+  assert.equal(hidden, privatePath(), "the private hashes' place is this clone's, not the copy's");
+  assert.equal(cwd, realpathSync(copy));
+  assert.equal(arg, "--report");
 });
 
 test("T-22 · the markers: a #NNN reference in Markdown, not a CSS colour", () => {

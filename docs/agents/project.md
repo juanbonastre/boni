@@ -9,8 +9,8 @@ then paste it there.
 
 ## Where each kind of thread runs
 
-A thread of a project runs in the cloud unless it is told to run on the owner's computer. The two do not load the
-same things, and this repository is public: what CI catches after a push is already published.
+The cloud is the default for any task, code included (decided 2026-12-22, task 212; until then a cloud thread changed
+documents only). A local thread is only for work that needs the owner's machines. The two do not load the same things, and this repository is public: what CI catches after a push is already published.
 
 | | Local thread (the owner's computer, a worktree each) | Cloud thread |
 |---|---|---|
@@ -18,10 +18,11 @@ same things, and this repository is public: what CI catches after a push is alre
 | Git hooks (T-14, T-15, T-17) | after `make setup` | after `make setup`; the image's own git identity is not a noreply one, and the hook refuses the commit until the clone's is set as the refusal says |
 | Private kinds of `scripts/counts.mjs` (T-17) | looked for (their hashes are in the clone's git folder, shared by its worktrees) | not looked for: the check says so in one line |
 | Test queue (T-08) | the one queue of the computer | its own machine, no queue to wait in |
-| The task's note and the owner's instructions | read and written through the owner's MCP server | not reachable: the brief carries what it needs |
-| Does | anything that builds, runs the whole suites or pushes code | reading, research, a design proposal, a change of documents only, the conformance review |
+| The task's note and the owner's instructions | read and written through Boni's MCP tools | the same, if Boni's tools are in the thread's tool list; if not, the brief carries what it needs and the report says so |
+| Does | only work that needs the owner's machines, his local tools or his signed-in accounts | any other task: building, running the suites, pushing code, research, design, the conformance review |
 
-A cloud thread builds code only once «State» below says the whole check runs there and with which author it commits.
+In the cloud a thread sets the clone's commit address to a GitHub noreply one and puts Node 24 first on PATH before
+`make setup` («State» below).
 
 ## The project's instructions
 
@@ -45,12 +46,14 @@ them; this text only adds what a thread cannot read there.
   `git log -1 --format='%ae %ce'`: both must be GitHub noreply addresses. If not, stop and say so.
 
 ## Which thread runs where
-- Local threads (the owner's computer, one worktree each): anything that builds, runs the whole suites or pushes
-  code. They reach the owner's notes through his MCP server: read the task's note there first, and write there
-  what was done.
-- Cloud threads: reading, research, design proposals, changes of documents only, and the conformance review of a
-  change another thread built.
-- Propose threads before starting them. At most two at a time. A thread stops watching its pull request once it is
+- Cloud threads (the default): any task, including building, running the suites and pushing code. In the cloud
+  container, set the clone's commit address to the GitHub noreply one and put Node 24 first on PATH before
+  `make setup`.
+- Local threads (the owner's computer, one worktree each): only work that needs his machines, local tools or
+  signed-in accounts.
+- A thread with Boni's tools in its tool list reads the task's note there first, and writes there what was done. If
+  they are not in the list, it says so in its report; it does not work around it.
+- Propose threads before starting them. At most four at a time. A thread stops watching its pull request once it is
   merged or closed.
 
 ## How a thread checks its own work
@@ -64,8 +67,8 @@ them; this text only adds what a thread cannot read there.
 
 ## When something is missing
 Stop and say exactly what is missing: an access, a tool, a file, a network host. Do not simulate it, do not invent
-a result, do not work around it. A cloud thread cannot reach the owner's notes, server or machines: if a task needs
-them, say it must run as a local thread.
+a result, do not work around it. A cloud thread cannot reach the owner's server or machines, except his notes as said
+above: if a task needs more, say it must run as a local thread.
 
 ## What needs the owner's go-ahead
 Merging by hand or around the required checks; a force-push; deleting branches, releases or data; any change to CI,
@@ -83,7 +86,7 @@ Save only working preferences and traps met in this project. Decisions and rules
 - **Models:** the coordinator on Opus (it is always on; its setting has no effort). Threads on Opus, medium effort,
   as `AGENTS.md` says for routine changes; a thread is raised to high, or to the largest model for a design or a
   hard bug, one by one. The repository's agents keep their own (`explorer` on Haiku, `conformance-reviewer` on
-  Sonnet). At most two threads at a time: the project has no hard cap, the limit is the instruction above.
+  Sonnet). At most four threads at a time: the project has no hard cap, the limit is the instruction above.
 - **Connectors, plugins and skills of the account:** none is needed; the skills and agents of `.claude/` load from
   the repository.
 
@@ -141,12 +144,16 @@ not in the clone, and made its own worktree beside it):
   request's repository to the thread's folders. So nothing woke the thread when the pull request merged, and the
   coordinator, with no access to the repository on GitHub, asked it to read the pull request once. CI was not polled.
 
+Cloud thread that builds code (2026-12-22, task 212, on the image's default setup): `make setup` and `make check` passed
+there with Node 24 first on PATH, on a change of `scripts/`, and it committed with a noreply address set in its clone.
+UNVERIFIED there: the e2e suites, which that change did not touch.
+
 Still open:
 
 - UNVERIFIED: that the worktrees of two local threads wait in the one test queue (T-08) as two sessions do: only one
   local thread has run.
 - UNVERIFIED: that a local thread started in the clone itself loads the session hook and can turn on Auto-fix.
-- A cloud thread still changes documents only: it has no session hook, and its check does not look for the private
-  kinds. Whether it may build is the owner's decision, with the project's usage in front.
+- A cloud thread has no session hook, and its check does not look for the private kinds: it reads its own diff for
+  anything personal before the push.
 - Not tried on purpose: the desktop suites in the cloud (xvfb, Electron), and the owner's MCP server as a
   connector of his account (it reaches all his data, and `apps/server/src/routes.ts` keeps it tailnet-only, A-03).
