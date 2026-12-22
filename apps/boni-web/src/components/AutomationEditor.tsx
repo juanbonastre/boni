@@ -1004,144 +1004,146 @@ function Header({
           {`· ${t(PUBLISH_WORDS[pub], { n: published?.running ?? 0 })}`}
         </span>
       )}
-      <span className="spacer" />
-      {tab && state?.id && (
-        <div className="segmented auto-tabs" role="tablist" aria-label={t("auto.tab.label")}>
-          {(["editor", "runs"] as const).map((x) => (
-            <button
-              key={x}
-              type="button"
-              role="tab"
-              aria-selected={tab === x}
-              className={tab === x ? "on" : undefined}
-              onClick={() => {
-                if (tab !== x && state.id) showAutomation(state.id, x === "runs" ? {} : undefined);
-              }}
-            >
-              {t(`auto.tab.${x}`)}
-            </button>
-          ))}
-        </div>
-      )}
-      {/* Seen everywhere, the phone too; changed only from «⋯» on a personal device. */}
-      {exists && reverted && (
-        <span className="auto-conv-state auto-head-state" role="status">
-          {t("auto.conv.state.reverted")}
-        </span>
-      )}
-      {/* The switch is on the phone too (decision 15): turning it off or on changes no document. */}
-      {exists && isPublished && !reverted && (
-        <label className="toggle-row auto-switch">
-          <input
-            type="checkbox"
-            className="switch"
-            data-boni-action="automations.enable"
-            checked={published.enabled}
-            aria-label={published.enabled ? t("flows.enabled") : t("flows.disabled")}
-            onChange={(e) => onToggle(e.target.checked)}
-          />
-          <span>{published.enabled ? t("flows.enabled") : t("flows.disabled")}</span>
-        </label>
-      )}
-      {/* AU-74: the phone looks, tests and, once published, runs and turns it off or on; it neither edits nor publishes. */}
-      {exists && phone && isPublished && (
-        <button
-          type="button"
-          className="btn small auto-run-phone"
-          data-boni-action="automations.run"
-          onClick={onRun}
-        >
-          {t(DO.run)}
-        </button>
-      )}
-      {exists && !phone && (
-        <button
-          type="button"
-          className="btn primary small auto-publish"
-          data-boni-action="automations.publish"
-          onClick={onPublish}
-        >
-          {t(DO.publish)}
-        </button>
-      )}
-      {exists && !phone && (
-        <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
-          {(close) => (
-            <>
-              {isPublished && (
-                <MenuRow
-                  label={t(DO.run)}
-                  boniAction="automations.run"
-                  onClick={() => {
-                    close();
-                    onRun();
-                  }}
-                />
-              )}
-              <MenuRow
-                label={t("auto.view.settings")}
-                boniAction="automations.edit"
+      <div className="auto-head-actions">
+        {tab && state?.id && (
+          <div className="segmented auto-tabs" role="tablist" aria-label={t("auto.tab.label")}>
+            {(["editor", "runs"] as const).map((x) => (
+              <button
+                key={x}
+                type="button"
+                role="tab"
+                aria-selected={tab === x}
+                className={tab === x ? "on" : undefined}
                 onClick={() => {
-                  close();
-                  onSettings();
+                  if (tab !== x && state.id)
+                    showAutomation(state.id, x === "runs" ? {} : undefined);
                 }}
-              />
-              {isPublished && (
+              >
+                {t(`auto.tab.${x}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* Seen everywhere, the phone too; changed only from «⋯» on a personal device. */}
+        {exists && reverted && (
+          <span className="auto-conv-state auto-head-state" role="status">
+            {t("auto.conv.state.reverted")}
+          </span>
+        )}
+        {/* The switch is on the phone too (decision 15): turning it off or on changes no document. */}
+        {exists && isPublished && !reverted && (
+          <label className="toggle-row auto-switch">
+            <input
+              type="checkbox"
+              className="switch"
+              data-boni-action="automations.enable"
+              checked={published.enabled}
+              aria-label={published.enabled ? t("flows.enabled") : t("flows.disabled")}
+              onChange={(e) => onToggle(e.target.checked)}
+            />
+            <span>{published.enabled ? t("flows.enabled") : t("flows.disabled")}</span>
+          </label>
+        )}
+        {/* AU-74: the phone looks, tests and, once published, runs and turns it off or on; it neither edits nor publishes. */}
+        {exists && phone && isPublished && (
+          <button
+            type="button"
+            className="btn small auto-run-phone"
+            data-boni-action="automations.run"
+            onClick={onRun}
+          >
+            {t(DO.run)}
+          </button>
+        )}
+        {exists && !phone && (
+          <button
+            type="button"
+            className="btn primary small auto-publish"
+            data-boni-action="automations.publish"
+            onClick={onPublish}
+          >
+            {t(DO.publish)}
+          </button>
+        )}
+        {exists && !phone && (
+          <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
+            {(close) => (
+              <>
+                {isPublished && (
+                  <MenuRow
+                    label={t(DO.run)}
+                    boniAction="automations.run"
+                    onClick={() => {
+                      close();
+                      onRun();
+                    }}
+                  />
+                )}
                 <MenuRow
-                  label={t(DO.versions)}
-                  boniAction="automations.read"
+                  label={t("auto.view.settings")}
+                  boniAction="automations.edit"
                   onClick={() => {
                     close();
-                    onVersions();
+                    onSettings();
                   }}
                 />
-              )}
-              {/* F16 P1 (decision 21, AU-221): back to the flow of before and again; back to Boni's version. */}
-              {conversion && conversion.state !== "kept" && (
+                {isPublished && (
+                  <MenuRow
+                    label={t(DO.versions)}
+                    boniAction="automations.read"
+                    onClick={() => {
+                      close();
+                      onVersions();
+                    }}
+                  />
+                )}
+                {/* F16 P1 (decision 21, AU-221): back to the flow of before and again; back to Boni's version. */}
+                {conversion && conversion.state !== "kept" && (
+                  <MenuRow
+                    label={t(reverted ? "auto.conv.again" : "auto.conv.back")}
+                    boniAction="automations.convert"
+                    onClick={() => {
+                      close();
+                      onConvert(reverted ? "again" : "back");
+                    }}
+                  />
+                )}
+                {onToBoni && !reverted && (
+                  <MenuRow
+                    label={t("auto.conv.toBoni")}
+                    boniAction="automations.publish"
+                    onClick={() => {
+                      close();
+                      onToBoni();
+                    }}
+                  />
+                )}
+                <MenuSep />
                 <MenuRow
-                  label={t(reverted ? "auto.conv.again" : "auto.conv.back")}
-                  boniAction="automations.convert"
+                  label={t(DO.duplicate)}
+                  boniAction="automations.duplicate"
                   onClick={() => {
                     close();
-                    onConvert(reverted ? "again" : "back");
+                    onDuplicate();
                   }}
                 />
-              )}
-              {onToBoni && !reverted && (
-                <MenuRow
-                  label={t("auto.conv.toBoni")}
-                  boniAction="automations.publish"
-                  onClick={() => {
-                    close();
-                    onToBoni();
-                  }}
-                />
-              )}
-              <MenuSep />
-              <MenuRow
-                label={t(DO.duplicate)}
-                boniAction="automations.duplicate"
-                onClick={() => {
-                  close();
-                  onDuplicate();
-                }}
-              />
-              {/* Boni's own are never deleted (AU-221): the server refuses it, so it is not offered. */}
-              {!boni && (
-                <MenuRow
-                  label={t(DO.remove)}
-                  danger
-                  boniAction="automations.delete"
-                  onClick={() => {
-                    close();
-                    onRemove();
-                  }}
-                />
-              )}
-            </>
-          )}
-        </PopButton>
-      )}
+                {/* Boni's own are never deleted (AU-221): the server refuses it, so it is not offered. */}
+                {!boni && (
+                  <MenuRow
+                    label={t(DO.remove)}
+                    danger
+                    boniAction="automations.delete"
+                    onClick={() => {
+                      close();
+                      onRemove();
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </PopButton>
+        )}
+      </div>
     </header>
   );
 }
