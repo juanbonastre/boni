@@ -26,16 +26,20 @@ export function installBrowserBack() {
   let due = false;
 
   const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-  const follow = () => {
-    due = false;
+  /** As the letter is typed, not once it is drawn: a reload right behind it would lose it unasked. */
+  const guard = () => {
     const s = useStore.getState();
-    const phone = phoneLayout();
     const typed = s.panel != null && s.panelEdited;
     if (typed !== guarded) {
       guarded = typed;
       if (typed) window.addEventListener("beforeunload", ask);
       else window.removeEventListener("beforeunload", ask);
     }
+  };
+  const follow = () => {
+    due = false;
+    const s = useStore.getState();
+    const phone = phoneLayout();
     if (taking) return;
     // The discard question is a sheet of its own (`useBackLayer`), counted there.
     const want = phone ? stepsBack({ ...s, discardAsk: false }) + openLayers() : 0;
@@ -65,7 +69,10 @@ export function installBrowserBack() {
     // Forward has nothing to open again: its entry is taken back.
     changed();
   });
-  useStore.subscribe(changed);
+  useStore.subscribe(() => {
+    guard();
+    changed();
+  });
   watchLayers(changed);
   window.addEventListener("resize", changed);
   changed();

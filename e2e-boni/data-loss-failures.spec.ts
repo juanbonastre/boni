@@ -558,6 +558,28 @@ test("task 211 · «Apuntar gasto» on a computer's browser: a reload with somet
   expect(await asked(page, "POST api/v1/actions")).toEqual([]);
 });
 
+test("task 211 · «Apuntar gasto» on a computer's browser: a reload in the very moment of the first letter is asked about too", async ({
+  page,
+}) => {
+  await inBrowser(page);
+  await openApp(page, "/?still");
+  await page.locator(".doc-actions").getByRole("button", { name: "Apuntar gasto" }).click();
+  const amount = page.locator(".side-panel").getByLabel("Importe");
+  const question = page.waitForEvent("dialog", { timeout: 5000 });
+  // Typed and loaded again with nothing in between, as a slow machine may do.
+  void amount
+    .evaluate((el: HTMLInputElement) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, "12,50");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      location.reload();
+    })
+    .catch(() => undefined);
+  const dialog = await question;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await expect(amount).toHaveValue("12,50");
+});
+
 // ---------- the notice of a tab that is behind ----------
 test("task 211 · the notice of a tab behind: «Sobrescribir» and «Restaurar» refused, cut or never answered keep what was typed", async ({
   page,
