@@ -180,6 +180,15 @@ describe("editSeries: changes", () => {
     expect(e.when.kind === "timed" && (e.when.end - e.when.start) / 60000).toBe(90);
   });
 
+  it("made all-day from a later note, each keeps its own day", () => {
+    const events = all();
+    const day = dayOf(third(events));
+    const when = { kind: "allday" as const, startDay: day, endDay: day };
+    const out = editSeries(events, third(events).id, "all", { patch: { when } }, ctx());
+    expect(out.every((e) => e.when.kind === "allday")).toBe(true);
+    expect(days(out)).toEqual(days(events));
+  });
+
   it("a day move shifts every note in scope by the same number of days", () => {
     const events = all();
     const t = third(events);

@@ -115,6 +115,12 @@ export interface CalendarCandidate {
   count: number;
 }
 
+export interface CalendarCandidates {
+  candidates: CalendarCandidate[];
+  /** Those with a field for a date and none chosen as their day (a server before task 218 does not say). */
+  undated?: Omit<CalendarCandidate, "count">[];
+}
+
 export class Remote {
   readonly url: string;
   constructor(
@@ -180,7 +186,7 @@ export class Remote {
   }
 
   /** The collections with a day and no calendar yet, and adding one as a calendar or taking a calendar away. */
-  candidates(): Promise<{ candidates: CalendarCandidate[] }> {
+  candidates(): Promise<CalendarCandidates> {
     return request(`${this.url}/api/collections/candidates`, { headers: this.auth() });
   }
 
@@ -188,7 +194,8 @@ export class Remote {
     return this.post("/api/collections/add", { type });
   }
 
-  removeCalendar(id: string): Promise<unknown> {
+  /** Says the collection it was of: adding it again brings the calendar back as it was. */
+  removeCalendar(id: string): Promise<{ type?: string }> {
     return this.post("/api/collections/remove", { id });
   }
 

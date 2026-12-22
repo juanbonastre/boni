@@ -1,10 +1,11 @@
 import type { CalendarDef } from "@boni/calendar";
-import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { EXTERNAL_ACCOUNT, isExternalCalendar } from "../external.ts";
+import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../external.ts";
 import { t } from "../i18n.ts";
-import type { CalendarCandidate } from "../remote.ts";
+import type { CalendarCandidates } from "../remote.ts";
 import { type AppState, useApp } from "../store.ts";
+import { statusText } from "./ExternalSettings.tsx";
 import { Menu } from "./Menu.tsx";
 
 /** What "properties" opens for a calendar: its schema, or for an external one its Settings section. */
@@ -85,7 +86,7 @@ export function CalendarList() {
  */
 function AddCalendar() {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<CalendarCandidate[] | null>(null);
+  const [list, setList] = useState<CalendarCandidates | null>(null);
   const show = async () => {
     setOpen(true);
     setList(null);
@@ -100,10 +101,10 @@ function AddCalendar() {
       <Menu open={open} onClose={() => setOpen(false)} className="add-calendar-menu">
         {list === null ? (
           <div className="menu-note">…</div>
-        ) : list.length === 0 ? (
+        ) : list.candidates.length === 0 && !list.undated?.length ? (
           <div className="menu-note">{t("sidebar.noCandidates")}</div>
         ) : (
-          list.map((c) => (
+          list.candidates.map((c) => (
             <button
               key={c.type}
               type="button"
@@ -122,6 +123,20 @@ function AddCalendar() {
               <span className="add-calendar-count">{c.count}</span>
             </button>
           ))
+        )}
+        {!!list?.undated?.length && (
+          <>
+            {list.candidates.length > 0 && <div className="menu-sep" />}
+            {list.undated.map((c) => (
+              <button key={c.type} type="button" role="menuitem" className="menu-item" disabled>
+                <span className="add-calendar-name">
+                  {c.icon ? `${c.icon} ` : ""}
+                  {c.name}
+                </span>
+              </button>
+            ))}
+            <div className="menu-note">{t("sidebar.undated")}</div>
+          </>
         )}
       </Menu>
     </div>
@@ -219,7 +234,25 @@ function Level({
   return <>{out}</>;
 }
 
+/** An external calendar whose last download failed: why, and the way to its address. */
+function FailingCalendar({ c, status }: { c: CalendarDef; status: ExternalStatus }) {
+  const { locale, tz } = useApp((s) => s.settings);
+  const why = t("sidebar.failing", { name: c.name, status: statusText(status, locale, tz) });
+  return (
+    <button
+      type="button"
+      className="icon-btn row-btn keep failing"
+      title={why}
+      aria-label={why}
+      onClick={() => useApp.getState().set({ settingsOpen: true, settingsFocus: "feeds" })}
+    >
+      <TriangleAlert size={14} />
+    </button>
+  );
+}
+
 function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
+  const failing = useApp((s) => s.external.status[c.id]);
   const toggle = useApp((s) => s.toggleCalendar);
   return (
     <div
@@ -236,6 +269,7 @@ function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
         <span className="swatch" style={{ "--c": c.color } as React.CSSProperties} />
         <span className="cal-name">{c.name}</span>
       </button>
+      {failing?.state === "error" && <FailingCalendar c={c} status={failing} />}
       <button
         type="button"
         className="icon-btn row-btn gear"

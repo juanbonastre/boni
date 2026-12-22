@@ -4,7 +4,6 @@
 import {
   allDaySpan,
   type CivilDay,
-  daySegments,
   fromLocal,
   MS_MIN,
   resizeAllDay,
@@ -22,6 +21,18 @@ import { useViewport } from "../ViewportContext.tsx";
 
 const THRESHOLD = 4;
 export const NEW_ID = "__new__";
+
+/** Where an event's edge was pressed: until the pointer moves from there it is a click on the event. */
+interface Press {
+  x: number;
+  y: number;
+  held: boolean;
+}
+
+/** Against the left or right edge (px): how near, how long until the next day comes, and each one after it (ms). */
+const SIDE = 24;
+const SIDE_FIRST_MS = 500;
+const SIDE_EACH_MS = 350;
 
 type Gesture =
   | { type: "press"; id: string; x: number; y: number; pointerId: number }
@@ -49,6 +60,7 @@ type Gesture =
       tz: string;
       startMs: number;
       endMs: number;
+      press: Press;
     }
   | {
       type: "allday-move";
@@ -62,6 +74,7 @@ type Gesture =
       id: string;
       edge: "start" | "end";
       orig: Extract<When, { kind: "allday" }>;
+      press: Press;
     }
   | { type: "allday-create-press"; x: number; y: number; day: CivilDay; pointerId: number }
   | { type: "allday-create"; anchorDay: CivilDay };
@@ -77,7 +90,10 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
   const vp = useViewport();
   const gesture = useRef<Gesture | null>(null);
   const last = useRef({ x: 0, y: 0 });
+  const pressX = useRef(0);
   const edgeTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** `from`: the edge it was pressed by, which moves no day until the pointer leaves it or goes past the grid. */
+  const side = useRef({ to: 0, at: 0, from: 0 });
   const indexRef = useRef(index);
   indexRef.current = index;
 
@@ -102,11 +118,32 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
 
   const startEdge = () => {
     if (edgeTimer.current) return;
+    const by = (x: number, cols: DOMRect, within: number) =>
+      x > cols.right - within ? 1 : x < cols.left + within ? -1 : 0;
+    const at = colsRef.current?.getBoundingClientRect();
+    side.current = { to: 0, at: 0, from: at ? by(pressX.current, at, SIDE) : 0 };
     edgeTimer.current = setInterval(() => {
       const body = bodyRef.current?.getBoundingClientRect();
-      if (!body || !gesture.current) return;
+      const cols = colsRef.current?.getBoundingClientRect();
+      const g = gesture.current;
+      if (!body || !cols || !g) return;
+      const { x } = last.current;
+      const near = by(x, cols, SIDE);
+      if (near !== side.current.from || by(x, cols, 2)) side.current.from = 0;
+      const to = side.current.from ? 0 : near;
+      const now = performance.now();
+      if (to !== side.current.to)
+        side.current = { to, at: now + SIDE_FIRST_MS, from: side.current.from };
+      else if (to && now >= side.current.at) {
+        side.current.at = now + SIDE_EACH_MS;
+        vp.shiftDays(to);
+      }
+      // The day under a still pointer changes while the days go by.
+      if (to && vp.animating) applyMove(x, last.current.y);
       const y = last.current.y - body.top;
       const zone = 28;
+      // Over the all-day row nothing scrolls the hours: a bar is being moved or stretched there.
+      if (y < 0 && g.type !== "move" && g.type !== "create" && g.type !== "resize") return;
       if (y < zone) vp.scrollBy(-((zone - y) / zone) * 16 - 2);
       else if (y > body.height - zone) vp.scrollBy(((y - (body.height - zone)) / zone) * 16 + 2);
       else return;
@@ -280,6 +317,7 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
       return;
     }
     last.current = { x: e.clientX, y: e.clientY };
+    pressX.current = e.clientX;
     const edge = target.closest<HTMLElement>("[data-bar-edge]");
     if (edge?.dataset.barId) {
       const ev = app.getEvent(edge.dataset.barId);
@@ -289,9 +327,9 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
           id: ev.id,
           edge: edge.dataset.barEdge === "start" ? "start" : "end",
           orig: ev.when,
+          press: { x: e.clientX, y: e.clientY, held: false },
         };
         e.currentTarget.setPointerCapture(e.pointerId);
-        app.select(ev.id, false);
         e.preventDefault();
       }
       return;
@@ -308,9 +346,9 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
           tz: ev.when.tz,
           startMs: ev.when.start,
           endMs: ev.when.end,
+          press: { x: e.clientX, y: e.clientY, held: false },
         };
         e.currentTarget.setPointerCapture(e.pointerId);
-        app.select(ev.id, false);
         e.preventDefault();
       }
       return;
@@ -405,8 +443,8 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
           origStart: ev.when.start,
           group,
         };
-        startEdge();
       }
+      startEdge();
       // Dragging one of several selected events moves the whole selection; otherwise just this one.
       if (!inSelection) app.select(ev.id, false);
       else app.set({ popoverId: null });
@@ -419,7 +457,11 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
       if (!moved(g.x, g.y)) return;
       gesture.current = { type: "allday-create", anchorDay: g.day };
       app.select(null);
-    } else if (g.type === "resize") {
+      startEdge();
+    } else if ((g.type === "resize" || g.type === "bar-resize") && !g.press.held) {
+      if (!moved(g.press.x, g.press.y)) return;
+      g.press.held = true;
+      app.select(g.id, false);
       startEdge();
     }
     applyMove(e.clientX, e.clientY);
@@ -437,11 +479,11 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
     }
     const app = useApp.getState();
     const mods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
-    if (g.type === "press") {
+    if (g.type === "press" || ("press" in g && !g.press.held)) {
       app.clickSelect(g.id, mods);
     } else if (g.type === "create-press" || g.type === "allday-create-press") {
       // A click on empty space clears the selection, unless the user is building one with Ctrl/Shift.
-      if (!(mods.ctrl || mods.shift)) app.clearSelection();
+      if (!(mods.ctrl || mods.shift || app.picking)) app.clearSelection();
     } else if (g.type === "create" || g.type === "allday-create") {
       const d = app.drag;
       app.setDrag(null);

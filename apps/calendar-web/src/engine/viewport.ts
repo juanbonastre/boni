@@ -64,6 +64,8 @@ export class Viewport {
   bodyHeight = 600;
   colW = 200;
   nDays = 7;
+  /** Height at the bottom under something else (the phone's sheet): the day scrolls past its end by it. */
+  private covered = 0;
   /** True once the first position was set; later mounts keep zoom and scroll. */
   initialized = false;
   /** True while the hour height is still easing toward its target (zoom animation in flight). */
@@ -107,7 +109,25 @@ export class Viewport {
   }
 
   get maxScroll(): number {
-    return Math.max(0, 24 * this.hh - this.bodyHeight);
+    return this.maxAt(this.hh);
+  }
+
+  private maxAt(hh: number): number {
+    return Math.max(0, 24 * hh - this.bodyHeight + this.covered);
+  }
+
+  /** The height where the day is in sight. */
+  private get clear(): number {
+    return Math.max(0, this.bodyHeight - this.covered);
+  }
+
+  /** Something covers the last `px` of the body; 0 when it goes, and the day comes back to its end. */
+  setCovered(px: number): void {
+    const next = clamp(px, 0, this.bodyHeight);
+    if (next === this.covered) return;
+    this.covered = next;
+    this.tScrollY = clamp(this.tScrollY, 0, this.maxAt(this.tHh));
+    this.kick();
   }
 
   get animating(): boolean {
@@ -122,7 +142,7 @@ export class Viewport {
     this.rawHh = clamp(this.rawHh, this.minHh, MAX_HH);
     this.hh = clamp(this.hh, this.minHh, MAX_HH);
     this.scrollY = clamp(this.scrollY, 0, this.maxScroll);
-    this.tScrollY = clamp(this.tScrollY, 0, Math.max(0, 24 * this.tHh - bodyHeight));
+    this.tScrollY = clamp(this.tScrollY, 0, this.maxAt(this.tHh));
     this.emit();
   }
 
@@ -157,13 +177,13 @@ export class Viewport {
 
   /** Nudge the vertical target (used for auto-scroll while dragging near the edges). */
   scrollBy(dy: number): void {
-    this.tScrollY = clamp(this.tScrollY + dy, 0, Math.max(0, 24 * this.tHh - this.bodyHeight));
+    this.tScrollY = clamp(this.tScrollY + dy, 0, this.maxAt(this.tHh));
     this.anchor = null;
     this.kick();
   }
 
   scrollToMinute(minute: number, animate = true): void {
-    const y = clamp((minute / 60) * this.tHh, 0, Math.max(0, 24 * this.tHh - this.bodyHeight));
+    const y = clamp((minute / 60) * this.tHh, 0, this.maxAt(this.tHh));
     this.tScrollY = y;
     if (!animate) this.scrollY = y;
     this.kick();
@@ -173,13 +193,21 @@ export class Viewport {
   showsMinute(minute: number): boolean {
     const px = this.tHh / 60;
     const end = Math.min(minute + 30, 24 * 60);
-    return minute * px >= this.tScrollY - 1 && end * px <= this.tScrollY + this.bodyHeight + 1;
+    return minute * px >= this.tScrollY - 1 && end * px <= this.tScrollY + this.clear + 1;
+  }
+
+  /** True when half an hour of what goes from `start` to `end` (or all of it, if shorter) is in view. */
+  showsSpan(start: number, end: number): boolean {
+    const px = this.tHh / 60;
+    const from = Math.max(start * px, this.tScrollY);
+    const to = Math.min(end * px, this.tScrollY + this.clear);
+    return to - from >= Math.min(30, end - start) * px - 1;
   }
 
   /** Brings `minute` to a third of the height, unless it is already in view. */
   reveal(minute: number, animate = true): void {
     if (this.showsMinute(minute)) return;
-    this.scrollToMinute(minute - (this.bodyHeight / 3 / this.tHh) * 60, animate);
+    this.scrollToMinute(minute - (this.clear / 3 / this.tHh) * 60, animate);
   }
 
   /** Handles a wheel event inside the grid body. `py` = pointer y relative to the body top. */
@@ -210,7 +238,7 @@ export class Viewport {
       this.kick();
       return;
     }
-    const max = Math.max(0, 24 * this.tHh - this.bodyHeight);
+    const max = this.maxAt(this.tHh);
     this.tScrollY = clamp(this.tScrollY + dy, 0, max);
     this.anchor = null;
     this.kick();
@@ -243,11 +271,7 @@ export class Viewport {
    */
   fling(vx: number, vy: number): void {
     if (vy) {
-      this.tScrollY = clamp(
-        this.scrollY - vy * FLING_MS,
-        0,
-        Math.max(0, 24 * this.tHh - this.bodyHeight),
-      );
+      this.tScrollY = clamp(this.scrollY - vy * FLING_MS, 0, this.maxAt(this.tHh));
     }
     if (vx || !Number.isInteger(this.viewX)) {
       const ahead = this.viewX - (vx * FLING_MS) / this.colW;
@@ -269,11 +293,7 @@ export class Viewport {
     // Keep the instant under the pointer fixed, measured from what is on screen right now.
     this.anchor = { min: ((this.scrollY + py) / this.hh) * 60, py };
     this.tHh = nextHh;
-    this.tScrollY = clamp(
-      (this.anchor.min / 60) * nextHh - py,
-      0,
-      Math.max(0, 24 * nextHh - this.bodyHeight),
-    );
+    this.tScrollY = clamp((this.anchor.min / 60) * nextHh - py, 0, this.maxAt(nextHh));
     this.kick();
   }
 
@@ -287,7 +307,7 @@ export class Viewport {
     this.tScrollY = clamp(
       (this.anchor.min / 60) * this.tHh - this.bodyHeight / 2,
       0,
-      Math.max(0, 24 * this.tHh - this.bodyHeight),
+      this.maxAt(this.tHh),
     );
     if (!animate) {
       this.hh = this.tHh;

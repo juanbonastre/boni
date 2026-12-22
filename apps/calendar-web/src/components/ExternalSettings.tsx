@@ -4,30 +4,12 @@ import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ExternalCal, ExternalStatus } from "../external.ts";
 import { formatNumber, t } from "../i18n.ts";
+import { feedProblem } from "../problems.ts";
 import { useApp } from "../store.ts";
 import { NetworkHint } from "./NetworkHint.tsx";
+import { Setting, SettingInput } from "./Setting.tsx";
 
 const COLORS = Object.values(PALETTE);
-
-function Row({
-  label,
-  hint,
-  children,
-}: {
-  label: ReactNode;
-  hint?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="setting">
-      <div className="setting-label">
-        <span>{label}</span>
-        {hint && <small className="muted">{hint}</small>}
-      </div>
-      <div className="setting-control">{children}</div>
-    </div>
-  );
-}
 
 /** A field that says its limit under it once what is typed passes it. */
 function Limited({ over, max, children }: { over: boolean; max: number; children: ReactNode }) {
@@ -60,7 +42,7 @@ export function statusText(st: ExternalStatus | undefined, locale: string, tz: s
   if (st.state === "error")
     parts.push(
       t("external.error", {
-        message: st.message === "not-ical" ? t("external.notIcal") : (st.message ?? ""),
+        message: feedProblem(st.message),
       }),
     );
   if (st.unsupported) parts.push(t("external.unsupported", { n: st.unsupported }));
@@ -94,9 +76,9 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
   };
   return (
     <div className="ext-form">
-      <Row label={t("external.name")}>
+      <Setting label={t("external.name")}>
         <Limited over={longName} max={EXTERNAL_LIMITS.name}>
-          <input
+          <SettingInput
             ref={nameRef}
             className="field-input"
             value={name}
@@ -106,10 +88,10 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
             onKeyDown={(e) => e.key === "Enter" && save()}
           />
         </Limited>
-      </Row>
-      <Row label={t("external.url")} hint={t("external.urlHint")}>
+      </Setting>
+      <Setting label={t("external.url")} hint={t("external.urlHint")}>
         <Limited over={longUrl} max={EXTERNAL_LIMITS.url}>
-          <input
+          <SettingInput
             className="field-input"
             value={url}
             aria-invalid={longUrl || undefined}
@@ -120,8 +102,8 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
             onKeyDown={(e) => e.key === "Enter" && save()}
           />
         </Limited>
-      </Row>
-      <Row label={t("external.color")}>
+      </Setting>
+      <Setting label={t("external.color")}>
         <div className="swatches">
           {COLORS.map((c) => (
             <button
@@ -134,7 +116,7 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
             />
           ))}
         </div>
-      </Row>
+      </Setting>
       {full && (
         <p className="field-limit" role="alert">
           {t("external.max", { n: EXTERNAL_LIMITS.calendars })}
@@ -166,14 +148,13 @@ export function ExternalSettings() {
   const [editing, setEditing] = useState<string | null>(focus === "external" ? "new" : null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focus !== "external") return;
+    if (focus !== "external" && focus !== "feeds") return;
     ref.current?.scrollIntoView({ block: "start" });
     useApp.getState().set({ settingsFocus: null });
   }, [focus]);
   const app = useApp.getState();
   return (
     <div ref={ref} className="ext-settings">
-      <h3>{t("settings.external")}</h3>
       <p className="muted small ext-hint">
         {t("external.hint")}{" "}
         {t(source === "server" ? "external.where.server" : "external.where.device")}
@@ -183,7 +164,7 @@ export function ExternalSettings() {
         editing === c.id ? (
           <ExternalForm key={c.id} initial={c} onDone={() => setEditing(null)} />
         ) : (
-          <Row
+          <Setting
             key={c.id}
             label={
               <span className="ext-name">
@@ -217,7 +198,7 @@ export function ExternalSettings() {
             >
               <Trash2 size={14} />
             </button>
-          </Row>
+          </Setting>
         ),
       )}
       {editing === "new" ? (

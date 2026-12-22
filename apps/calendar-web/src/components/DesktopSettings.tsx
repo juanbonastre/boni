@@ -1,38 +1,18 @@
 /** Settings → Desktop (the desktop app only): keep running in the tray, open at login and Boni's address. */
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { type DesktopPrefs, getHost } from "../host.ts";
 import { t } from "../i18n.ts";
 import { useApp } from "../store.ts";
+import { Segmented, Setting, SettingInput } from "./Setting.tsx";
 
-function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
-  return (
-    <div className="setting">
-      <div className="setting-label">
-        <span>{label}</span>
-        <small className="muted">{hint}</small>
-      </div>
-      <div className="setting-control">{children}</div>
-    </div>
-  );
-}
-
+/** «No» and «Sí», the setting on or off. */
 function YesNo({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="segmented" role="radiogroup">
-      {[false, true].map((v) => (
-        <button
-          type="button"
-          key={String(v)}
-          role="radio"
-          aria-checked={value === v}
-          className={value === v ? "on" : ""}
-          onClick={() => onChange(v)}
-        >
-          {v ? (useApp.getState().settings.locale === "es" ? "Sí" : "Yes") : "No"}
-        </button>
-      ))}
-    </div>
-  );
+  const yes = useApp((s) => s.settings.locale) === "es" ? "Sí" : "Yes";
+  const options = [
+    { v: false, label: "No" },
+    { v: true, label: yes },
+  ];
+  return <Segmented value={value} options={options} onChange={onChange} />;
 }
 
 /** Boni's address, where the notes a double click opens come from (empty: Boni's desktop app shows them). */
@@ -50,11 +30,11 @@ function BoniUrl({
     setBad(!(await onSave({ boniUrl: text.trim() })));
   };
   return (
-    <Row
+    <Setting
       label={t("desktop.boniUrl")}
       hint={bad ? t("desktop.boniUrlBad") : t("desktop.boniUrlHint")}
     >
-      <input
+      <SettingInput
         className="field-input"
         aria-invalid={bad}
         value={text}
@@ -64,7 +44,7 @@ function BoniUrl({
         onBlur={() => void save()}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
       />
-    </Row>
+    </Setting>
   );
 }
 
@@ -83,13 +63,12 @@ export function DesktopSettings() {
   };
   return (
     <div className="desktop-settings">
-      <h3>{t("settings.desktop")}</h3>
-      <Row label={t("desktop.background")} hint={t("desktop.backgroundHint")}>
+      <Setting label={t("desktop.background")} hint={t("desktop.backgroundHint")}>
         <YesNo value={prefs.background} onChange={(v) => void change({ background: v })} />
-      </Row>
-      <Row label={t("desktop.autostart")} hint={t("desktop.autostartHint")}>
+      </Setting>
+      <Setting label={t("desktop.autostart")} hint={t("desktop.autostartHint")}>
         <YesNo value={prefs.autostart} onChange={(v) => void change({ autostart: v })} />
-      </Row>
+      </Setting>
       <BoniUrl value={prefs.boniUrl ?? ""} onSave={change} />
     </div>
   );

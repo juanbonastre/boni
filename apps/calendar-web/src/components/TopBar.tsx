@@ -3,7 +3,7 @@ import { civilFromDays, monthNames } from "@boni/calendar";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n.ts";
-import { useApp, useVisible, type ViewKind, visibleDays } from "../store.ts";
+import { useApp, useVisible, type ViewKind, visibleDays, wholeDays } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 import { WaitLine } from "./WaitLine.tsx";
 
@@ -18,13 +18,18 @@ export function TopBar() {
   const start = useVisible((s) => s.start);
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(String(nDays));
-  const n = visibleDays(view, nDays);
+  const n = useApp(visibleDays);
   const focus = view === "month" ? start : start + Math.floor(n / 2);
   const { y, m } = civilFromDays(focus);
 
   const choose = (v: ViewKind, days?: number) => {
     useApp.getState().setView(v, days);
     setOpen(false);
+  };
+  const chooseCustom = () => {
+    const days = wholeDays(Number(custom));
+    setCustom(String(days));
+    choose("days", days);
   };
   const label =
     view === "day"
@@ -51,8 +56,11 @@ export function TopBar() {
         </button>
       )}
       <div className="title-box">
-        <h1 className="title">
-          {monthNames(settings.locale, "long")[m - 1]} <span className="title-year">{y}</span>
+        <h1 className="title" aria-label={`${monthNames(settings.locale, "long")[m - 1]} ${y}`}>
+          <span className="title-month" data-short={monthNames(settings.locale, "short")[m - 1]}>
+            {monthNames(settings.locale, compact ? "short" : "long")[m - 1]}
+          </span>{" "}
+          <span className="title-year">{y}</span>
         </h1>
         {/* Without a server the calendar is the invented sample, made anew at every start. */}
         {sample && <span className="title-note">{t("sample.notSaved")}</span>}
@@ -77,7 +85,14 @@ export function TopBar() {
               ["month", t("view.month"), "M"],
             ] as const
           ).map(([k, name, key]) => (
-            <button type="button" key={k} className="menu-item" onClick={() => choose(k)}>
+            <button
+              type="button"
+              key={k}
+              role="menuitemradio"
+              aria-checked={view === k}
+              className="menu-item"
+              onClick={() => choose(k)}
+            >
               <span className="menu-check">{view === k && <Check size={14} />}</span>
               {name}
               <kbd>{key}</kbd>
@@ -95,15 +110,10 @@ export function TopBar() {
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter")
-                  choose("days", Math.min(14, Math.max(2, Number(custom) || 3)));
+                if (e.key === "Enter") chooseCustom();
               }}
             />
-            <button
-              type="button"
-              className="mini-btn"
-              onClick={() => choose("days", Math.min(14, Math.max(2, Number(custom) || 3)))}
-            >
+            <button type="button" className="mini-btn" onClick={chooseCustom}>
               OK
             </button>
           </div>

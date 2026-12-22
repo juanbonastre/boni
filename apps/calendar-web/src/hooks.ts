@@ -1,4 +1,4 @@
-import type { CalEvent, DaySegment } from "@boni/calendar";
+import { type CalEvent, type CivilDay, type DaySegment, todayIn } from "@boni/calendar";
 import { useEffect, useMemo, useState } from "react";
 import { nowMs } from "./clock.ts";
 import { buildDayIndex, type DayIndex } from "./engine/dayIndex.ts";
@@ -60,6 +60,17 @@ export function useNow(everyMs = 20_000): number {
     return () => clearInterval(id);
   }, [everyMs]);
   return now;
+}
+
+/** Today, from the clock: whoever paints it changes at midnight (or when the computer wakes up the day after). */
+export function useToday(): CivilDay {
+  const tz = useApp((s) => s.settings.tz);
+  const [, setDay] = useState(() => todayIn(tz, nowMs()));
+  useEffect(() => {
+    const id = setInterval(() => setDay(todayIn(tz, nowMs())), 20_000);
+    return () => clearInterval(id);
+  }, [tz]);
+  return todayIn(tz, nowMs());
 }
 
 export type { DaySegment };

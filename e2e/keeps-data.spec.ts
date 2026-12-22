@@ -67,9 +67,9 @@ for (const mode of ["popover", "panel"] as const) {
     await expect(ev(page, "Cita")).toHaveCount(1);
     await title(page).fill("Cita nueva");
     await page.keyboard.press("Enter");
-    await expect(title(page)).not.toBeFocused();
-    for (const key of ["Backspace", "Delete", "Enter", "End", "Delete"])
-      await page.keyboard.press(key);
+    // Saved, and still the field: a key one too many is for its text.
+    await expect(title(page)).toBeFocused();
+    for (const key of ["Delete", "Enter", "End", "Delete"]) await page.keyboard.press(key);
     // A press on the detail's own background takes the focus off the field too.
     await title(page).click();
     await detail(page).locator(".detail-kind").click();
@@ -134,10 +134,10 @@ test("undo and redo over an event, its copy and a deletion go one step at a time
   await open(page);
   await create(page, "Cita 16:00-17:00");
   await detail(page).getByTitle("Más acciones").click();
-  await detail(page).getByRole("button", { name: "Duplicar" }).click();
+  await detail(page).getByRole("menuitem", { name: "Duplicar" }).click();
   await expect.poll(async () => (await events(page, "Cita")).length).toBe(2);
   await detail(page).getByTitle("Más acciones").click();
-  await detail(page).getByRole("button", { name: "Eliminar evento" }).click();
+  await detail(page).getByRole("menuitem", { name: "Eliminar evento" }).click();
   const count = async () => (await events(page, "Cita")).length;
   expect(await count()).toBe(1);
   const seen: number[] = [];
@@ -181,7 +181,7 @@ test("«Todo el día» ticked and unticked gives the event its hours back, also 
   // Two days, over midnight; and moved a day while it was all day.
   await detail(page).locator(".time-input").nth(1).fill("2:00");
   await page.keyboard.press("Enter");
-  await expect(detail(page)).toContainText("→");
+  await expect(detail(page).locator(".date-field.end:not(.same)")).toHaveCount(1);
   const before = await events(page, "Cita");
   await allDay(page).click();
   await allDay(page).click();
@@ -341,6 +341,7 @@ test.describe("on a phone, in English", () => {
   }) => {
     await open(page, { locale: "en" });
     await page.keyboard.press("Control+,");
+    await page.getByRole("tab", { name: "External calendars" }).tap();
     await page.locator(".modal").getByRole("button", { name: "Add external calendar" }).tap();
     const form = page.locator(".ext-form");
     await form.locator("input").nth(0).fill("n".repeat(201));
