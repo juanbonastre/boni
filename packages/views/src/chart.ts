@@ -429,14 +429,14 @@ export function matches<R>(p: Profile<R>, r: R, rule: FilterRule): boolean {
 export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
   const errors: string[] = [];
   const compare = spec.compare ?? "none";
-  if (!spec.title.trim()) errors.push("Ponle un titulo");
+  if (!spec.title.trim()) errors.push("Falta el título");
   if (spec.kind !== "number") {
-    if (!spec.x) errors.push("Elige que va en el eje (agrupar por)");
+    if (!spec.x) errors.push("Elige qué va en el eje (agrupar por)");
     else if (p.isNumber(spec.x.field)) errors.push("No se puede agrupar por importe");
   }
   if (spec.split) {
     if (!SPLIT_KINDS.has(spec.kind))
-      errors.push("Este tipo de grafica no admite separar en series");
+      errors.push("Este tipo de gráfica no admite separar en series");
     if (p.isNumber(spec.split.field)) errors.push("No se puede separar por importe");
     if (
       spec.x &&
@@ -454,12 +454,12 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
     errors.push("Mostrar los N primeros: entre 1 y 50");
   const per = spec.period;
   if (per.kind === "last_months" && !((per.months || 0) >= 1 && (per.months || 0) <= 60))
-    errors.push("Ultimos meses: entre 1 y 60");
+    errors.push("Últimos meses: entre 1 y 60");
   if (per.kind === "last_days" && !((per.days || 0) >= 1 && (per.days || 0) <= 731))
-    errors.push("Ultimos dias: entre 1 y 731");
+    errors.push("Últimos días: entre 1 y 731");
   if (per.kind === "range") {
     const ok = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
-    if (!ok(per.start) || !ok(per.end)) errors.push("Fechas del periodo no validas");
+    if (!ok(per.start) || !ok(per.end)) errors.push("Fechas del periodo no válidas");
     else if (String(per.start) > String(per.end))
       errors.push("La fecha de inicio es posterior a la de fin");
   }
@@ -468,7 +468,7 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
     if (bounded && f.op !== "gte" && f.op !== "lte")
       errors.push(`Filtro de ${f.field}: solo mayor o igual / menor o igual`);
     if (!bounded && (f.op === "gte" || f.op === "lte"))
-      errors.push(`Filtro de ${f.field}: operacion no valida`);
+      errors.push(`Filtro de ${f.field}: operación no válida`);
     if (f.op !== "empty" && f.op !== "not_empty" && !(f.values ?? []).length)
       errors.push(`Filtro de ${f.field}: falta el valor`);
   }

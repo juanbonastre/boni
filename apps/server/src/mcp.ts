@@ -552,7 +552,7 @@ const ACTION_TOOLS: readonly {
     name: "change_property",
     action: "schema.update_field",
     description:
-      "Changes a property of a collection (field: its key): its name, its kind (with values, only among kinds of text) or a list's options (comma-separated; one still in use stays). A kind that would empty values is refused with how many (would-empty-3): ask the owner, then call it again with that number in empty; undo of its run brings them back.",
+      "Changes a property of a collection (field: its key): its name, its kind (its values are converted) or a list's options (comma-separated, all of them). A kind its values do not fit, or an option left out that is in use, is refused with how many values it would empty (would-empty-3): ask the owner, then call it again with that number in empty; undo of its run brings them back.",
     required: ["type", "field"],
   },
   {
@@ -566,7 +566,7 @@ const ACTION_TOOLS: readonly {
     name: "collection_view",
     action: "schema.set_view",
     description:
-      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
+      'Saves a view of a collection as one of its tabs, by its name (the same name changes that tab): view {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [properties], "order": [properties], "filter": [{"field", "op", "value"}], "calc": {property: "count" | "sum" | "average" | "min" | "max" | "earliest" | "latest" | "checked" | ...}, "pin": property, "wrap": [properties]}; view null takes the tab out.',
     required: ["type", "name"],
     nullable: ["view"],
   },

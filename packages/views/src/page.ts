@@ -180,6 +180,30 @@ export type PageBlock = (
 };
 
 /** How a database block shows its collection: Notion's layouts and their settings, all closed. */
+export interface DatabaseSort {
+  field: string;
+  desc?: boolean;
+  /** The fields that break its ties, in turn (task 219): by «Estado» and then by «Fecha». */
+  more?: { field: string; desc?: boolean }[];
+}
+/** At most this many fields a view sorts by. */
+export const MAX_SORTS = 5;
+/** What a view sorts by, first to last. */
+export const sortsOf = (view: Pick<DatabaseView, "sort">): { field: string; desc?: boolean }[] =>
+  view.sort
+    ? [
+        { field: view.sort.field, ...(view.sort.desc ? { desc: true } : {}) },
+        ...(view.sort.more ?? []),
+      ]
+    : [];
+/** A view's `sort` from its fields in order; none, no sort. */
+export const sortFrom = (
+  list: readonly { field: string; desc?: boolean }[],
+): DatabaseSort | undefined => {
+  const [first, ...more] = list.slice(0, MAX_SORTS);
+  return first && { ...first, ...(more.length ? { more } : {}) };
+};
+
 export interface DatabaseView {
   layout: "table" | "board" | "list" | "gallery" | "calendar" | "diagram";
   /** The select field whose options are a board's columns; in a table, the field its rows are grouped by (task 76). */
@@ -188,9 +212,11 @@ export interface DatabaseView {
   groupSpan?: DayGroup;
   /** The date field a calendar places rows by. */
   date?: string;
-  sort?: { field: string; desc?: boolean };
+  sort?: DatabaseSort;
   /** Properties not shown in this view. */
   hide?: string[];
+  /** Its properties in the order the owner gave them; the ones not here follow, in the collection's (task 219). */
+  order?: string[];
   /** Other collections the calendar also shows (as Boni Calendar showed every area at once). */
   also?: string[];
   /** A calendar's span: a month (the default) or a week. */
@@ -246,13 +272,20 @@ export const MAX_VIEWS = 20;
 export function databaseViewOk(view: unknown, refs = false): view is DatabaseView {
   const v = isObj(view) ? view : null;
   const okField = (f: unknown) => f === undefined || (typeof f === "string" && ID.test(f));
+  const byOk = (s: Record<string, unknown>, keys: string[]) =>
+    only(s, keys) &&
+    okField(s.field) &&
+    s.field !== undefined &&
+    (s.desc === undefined || typeof s.desc === "boolean");
+  const sort = isObj(v?.sort) ? v.sort : null;
   const sortOk =
     v?.sort === undefined ||
-    (isObj(v.sort) &&
-      only(v.sort, ["field", "desc"]) &&
-      okField(v.sort.field) &&
-      v.sort.field !== undefined &&
-      (v.sort.desc === undefined || typeof v.sort.desc === "boolean"));
+    (!!sort &&
+      byOk(sort, ["field", "desc", "more"]) &&
+      (sort.more === undefined ||
+        (Array.isArray(sort.more) &&
+          sort.more.length < MAX_SORTS &&
+          sort.more.every((m) => isObj(m) && byOk(m, ["field", "desc"])))));
   return !(
     !v ||
     !only(v, [
@@ -262,6 +295,7 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
       "date",
       "sort",
       "hide",
+      "order",
       "also",
       "span",
       "filter",
@@ -281,6 +315,8 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
     !sortOk ||
     (v.hide !== undefined &&
       (!Array.isArray(v.hide) || v.hide.length > 100 || !v.hide.every((f) => okField(f)))) ||
+    (v.order !== undefined &&
+      (!Array.isArray(v.order) || v.order.length > 200 || !v.order.every((f) => okField(f)))) ||
     (v.wrap !== undefined &&
       (!Array.isArray(v.wrap) || v.wrap.length > 100 || !v.wrap.every((f) => okField(f)))) ||
     !okField(v.pin) ||

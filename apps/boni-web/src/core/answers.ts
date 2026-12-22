@@ -53,17 +53,28 @@ const finite = (s: string) => {
   return Number.isFinite(n) && Math.abs(n) <= 1e15 ? n : null;
 };
 
-/** `n` as a cell shows it and opens it to edit: the language's decimal sign and no thousands, so it reads back the same. */
-export function numberText(n: number, lang: string): string {
+/**
+ * `n` as a cell shows it and opens it to edit: the language's decimal sign and no thousands, so it reads back the same.
+ * `decimals`: at least that many, with zeros («-118,80» in a column that has «-120,96»); none of its own is cut.
+ */
+export function numberText(n: number, lang: string, decimals = 0): string {
   const s = String(n);
   const plain = s.includes("e")
     ? new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: 20 }).format(n)
     : s;
-  return lang === "en" ? plain : plain.replace(".", ",");
+  const own = plain.split(".")[1]?.length ?? 0;
+  const even = own < decimals ? `${plain}${own ? "" : "."}${"0".repeat(decimals - own)}` : plain;
+  return lang === "en" ? even : even.replace(".", ",");
 }
 
 /** Minutes as a cell writes them. */
 export const durationText = (min: number) => `${Math.floor(min / 60)} h ${min % 60} min`;
+
+/** Minutes as they are said: «45 min», «2 h», «1 h 30 min». */
+export const durationWords = (min: number) =>
+  [min >= 60 ? `${Math.floor(min / 60)} h` : "", min % 60 || min < 60 ? `${min % 60} min` : ""]
+    .filter(Boolean)
+    .join(" ");
 
 const HOURS = "(?:h|hr|hrs|horas?|hours?)";
 const MINUTES = "(?:m|min|mins|minutos?|minutes?)";

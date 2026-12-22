@@ -279,8 +279,8 @@ test.describe("on a computer", () => {
     // Its menu offers what a file has.
     await blocks(page).nth(2).hover();
     await blocks(page).nth(2).locator(".blk-handle button").click();
-    await expect(page.getByRole("menuitemradio", { name: "Borrar" })).toBeVisible();
-    await expect(page.getByRole("menuitemradio", { name: "Recortar" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Borrar" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Recortar" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     // Shown large, the note's images are two.
     await frames(page).first().locator("img").click();
@@ -360,7 +360,7 @@ test.describe("on a computer", () => {
     const fromMenu = async () => {
       await blocks(page).first().hover();
       await blocks(page).first().locator(".blk-handle button").click();
-      await page.getByRole("menuitemradio", { name: "Recortar «foto-02.png»" }).click();
+      await page.getByRole("menuitem", { name: "Recortar «foto-02.png»" }).click();
     };
     const dialog = page.getByRole("dialog", { name: "Recortar «foto-02.png»" });
     const chosen = dialog.locator(".image-crop-box");
@@ -624,7 +624,7 @@ test.describe("on a phone, with a finger", () => {
       await lines(page).nth(2).tap();
       const nest = async (name: string) => {
         await blocks(page).nth(2).locator(".blk-handle button").tap();
-        await page.getByRole("menuitemradio", { name, exact: true }).tap();
+        await page.getByRole("menuitem", { name, exact: true }).tap();
       };
       await nest(into);
       await expect.poll(async () => (await saved(page))[2]?.indent).toBe(1);

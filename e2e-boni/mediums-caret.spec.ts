@@ -220,7 +220,10 @@ test("problem 153 · in English, a note's text (a row's) does the same", async (
     .getByRole("list", { name: "Pages" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect.poll(() => texts(page)).toEqual(["Uno", "Dos"]);
   await at(page, 0, "End");
   await page.keyboard.type(" más");

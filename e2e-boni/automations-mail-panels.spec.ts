@@ -264,7 +264,7 @@ test.describe("«Leer correo»'s panels on the phone (F16 E2)", () => {
     const list = page.getByRole("dialog", { name: "Probar con…" });
     await expect(list.getByRole("textbox", { name: "Buscar correo" })).toBeFocused();
     await page.keyboard.type("actas", { delay: 15 });
-    await list.getByRole("menuitemradio", { name: "Actas pendientes" }).click();
+    await list.getByRole("menuitem", { name: "Actas pendientes" }).click();
     await expect(list).toBeHidden();
     await expect
       .poll(() =>

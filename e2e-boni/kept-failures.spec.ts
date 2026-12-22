@@ -232,7 +232,7 @@ test("task 217 · loading the page again asks first with a budget or a chart hal
   const chart = page.locator(".doc-charts .chart-card", { hasText: "Gasto por mes" }).first();
   await chart.hover();
   await chart.getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: /^Editar…/ }).click();
+  await page.getByRole("menuitem", { name: /^Editar…/ }).click();
   const title = page.locator(".editor-form .title-input");
   await title.fill("Otro título");
   await reloadAsked(page);

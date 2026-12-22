@@ -46,7 +46,7 @@ async function filterBy(page: Page, field: string, words = ["Filtro", "Añadir f
     .click();
   await page
     .getByRole("dialog", { name: words[1] })
-    .getByRole("menuitemradio", { name: field, exact: true })
+    .getByRole("menuitem", { name: field, exact: true })
     .click();
 }
 /** A column's menu, open on one of its items. */
@@ -274,7 +274,7 @@ test("problem 316 · a table groups by a date's day, week or month, chosen in th
   await expect(groups).toHaveText(["30 nov 20261", "21 dic 20261", "22 dic 20261"]);
   await expect.poll(view).not.toContain("groupSpan");
   await columnMenu(page, "Terminado", "Agrupar");
-  await page.getByRole("menuitemradio", { name: "Sin agrupar" }).click();
+  await page.getByRole("menuitem", { name: "Sin agrupar" }).click();
   await expect(groups).toHaveCount(0);
 });
 
@@ -409,7 +409,7 @@ test("problem 324 · a list's value renamed and not taken says why and its box g
   await page.getByRole("menuitem", { name: /^Valores/ }).click();
   const box = page.getByRole("textbox", { name: "Valor «Leyendo»" });
   for (const [how, words] of [
-    [{ status: 400, error: "taken" }, "Ya hay un valor con ese nombre"],
+    [{ status: 400, error: "option-taken" }, "Ya hay un valor con ese nombre"],
     [{ status: 400, error: "too-many" }, "Máximo 200 valores en una lista"],
     [{}, "No se pudo cambiar la columna"],
   ] as const) {

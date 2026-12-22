@@ -257,7 +257,7 @@ test("problem 272 · what is pressed under a table being written in does not mov
   );
   expect((await box(handle)).y).toBe(before.y);
   await page.mouse.up();
-  await expect(page.getByRole("menuitemradio", { name: "Duplicar" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Duplicar" })).toBeVisible();
   await expect(table).toBeVisible();
 });
 
@@ -369,7 +369,7 @@ for (const language of ["es", "en"] as const)
 
     // «Modificar…» from its menu, and the block taken away in the panel: the page has the keys, and Undo its block.
     await blk(page, "a").click({ button: "right" });
-    await page.getByRole("menuitemradio", { name: /^(Modificar…|Modify…|Change…)$/ }).click();
+    await page.getByRole("menuitem", { name: /^(Modificar…|Modify…|Change…)$/ }).click();
     await expect(name).toBeFocused();
     await panel.getByRole("button", { name: l.remove }).press("Enter");
     await expect(blk(page, "a")).toHaveCount(0);
@@ -437,7 +437,7 @@ test.describe("on the phone", () => {
     await page.getByRole("button", { name: "Páginas" }).tap();
     await page.getByRole("button", { name: "Notas" }).first().tap();
     await blk(page, "k1").dispatchEvent("contextmenu", { clientX: 100, clientY: 200 });
-    await page.getByRole("menuitemradio", { name: "Modificar…" }).tap();
+    await page.getByRole("menuitem", { name: "Modificar…" }).tap();
     const sheet = page.locator(".m-sheet");
     await expect(sheet).toBeFocused();
     await sheet.getByRole("button", { name: "Cerrar" }).tap();

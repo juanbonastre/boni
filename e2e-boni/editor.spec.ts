@@ -159,7 +159,9 @@ async function openRayuela(
     .getByRole("list", { name: "Páginas" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  const row = page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true });
+  const row = page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true });
   await expect(row).toBeVisible();
   const clicked = clock();
   await row.click();
@@ -512,7 +514,10 @@ test("a mention [[Título]] opens what it names (task 110, D-71): Ctrl+click as 
     .getByRole("list", { name: "Páginas" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
   await mention("Ficciones").click({ modifiers: ["Control"] });
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Ficciones");

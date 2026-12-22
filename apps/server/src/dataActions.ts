@@ -184,7 +184,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     area: "data",
     service: "data",
     title: "Cambiar campo",
-    describe: `Rename a field of a collection, change its kind (${FIELD_KINDS.join(", ")}; with values, only among kinds of text) or a list's options (comma-separated; one still in use stays). A kind that would empty values is refused with how many (would-empty-3): only when the owner agrees to lose them, again with that number in empty`,
+    describe: `Rename a field of a collection, change its kind (${FIELD_KINDS.join(", ")}; its values are converted) or a list's options (comma-separated, all of them). A kind its values do not fit, or an option left out that is in use, is refused with how many values it would empty (would-empty-3): only when the owner agrees to lose them, again with that number in empty`,
     args: {
       type,
       field: { role: "field", required: true, describe: "the field's key" },
@@ -192,7 +192,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
       kind: { role: "option", describe: "its new kind" },
       empty: {
         role: "limit",
-        describe: "how many values its new kind may leave empty: the number its refusal said",
+        describe: "how many values the change may leave empty: the number its refusal said",
       },
       options: {
         role: "content",
@@ -209,11 +209,11 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
         const kind = plain(a.kind) as FieldType;
         if (!FIELD_KINDS.includes(kind)) throw new ToolError("bad-option");
         body.type = kind;
-        // Never emptied without the number, as in the app (task 209). A model, or the MCP, may write it as text.
-        if (a.empty) body.empty = Number(plain(a.empty));
       }
+      // Never emptied without the number, as in the app (task 209). A model, or the MCP, may write it as text.
+      if (a.empty) body.empty = Number(plain(a.empty));
       if (a.options) body.options = optionsOf(def, f.id, a.options);
-      if (!Object.keys(body).length) throw new ToolError("bad-argument");
+      if (!Object.keys(body).some((k) => k !== "empty")) throw new ToolError("bad-argument");
       const { emptied } = wrap(() =>
         changeColumn(s.store, def.id, f.id, body, who(s, [a.name, a.kind, a.options], extra)),
       );
@@ -279,7 +279,7 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     service: "data",
     title: "Guardar vista",
     describe:
-      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc"}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [...], "filter": [...], "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
+      'Save a view of one of the owner\'s collections as one of its tabs, by its name (the same name: that tab changed): view {"lit": {"layout": "table" | "board" | "list" | "gallery" | "calendar", "sort": {"field", "desc", "more": [{"field", "desc"}]}, "group", "groupSpan": "week" | "month" (by a date; else each day), "hide": [...], "order": [...], "filter": [...], "calc": {field: "count" | "sum" | "average" | ...}, "pin": field, "wrap": [...]}} by its fields\' keys; remove true (and no view): that tab taken out',
     args: {
       type,
       name: { role: "content", required: true, describe: "the tab's name" },

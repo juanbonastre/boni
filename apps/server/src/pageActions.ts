@@ -253,12 +253,20 @@ function viewFrom(
   }
   if (raw.span !== undefined) out.span = raw.span;
   if (raw.groupSpan !== undefined) out.groupSpan = raw.groupSpan;
+  const by = (s: Record<string, unknown>) => ({
+    field: field(d, s.field),
+    ...(s.desc !== undefined ? { desc: s.desc } : {}),
+  });
   if (isObj(raw.sort))
     out.sort = {
-      field: field(d, raw.sort.field),
-      ...(raw.sort.desc !== undefined ? { desc: raw.sort.desc } : {}),
+      ...by(raw.sort),
+      // What breaks its ties, each by its field's name too (task 219).
+      ...(Array.isArray(raw.sort.more)
+        ? { more: raw.sort.more.map((m) => (isObj(m) ? by(m) : m)) }
+        : {}),
     };
   if (Array.isArray(raw.hide)) out.hide = raw.hide.map((h) => field(d, h));
+  if (Array.isArray(raw.order)) out.order = raw.order.map((o) => field(d, o));
   // A table's calculations by column, the column it is pinned up to and the ones that wrap (task 76).
   if (isObj(raw.calc))
     out.calc = Object.fromEntries(Object.entries(raw.calc).map(([k, c]) => [field(d, k), c]));

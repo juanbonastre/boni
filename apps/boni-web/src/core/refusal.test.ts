@@ -20,13 +20,13 @@ describe("why a save was not taken", () => {
     expect(says("column", 400, "too-long")).toBe("Máximo 80 caracteres");
     expect(says("row", 400, "too-long")).toBe("No se pudo guardar el cambio");
     expect(says("page", 400, "bad-title")).toBe("Máximo 120 caracteres");
-    expect(says("option", 400, "too-many", { max: 200 })).toBe("Máximo 200 valores en una lista");
+    expect(says("column", 400, "too-many", { max: 200 })).toBe("Máximo 200 valores en una lista");
     expect(says("row", 400, "bad-values", { kind: "date" })).toBe("Fecha no válida");
     expect(says("row", 400, "bad-values", { kind: "select" })).toBe(
       "Ese valor ya no está en la lista",
     );
     expect(says("column", 409, "taken")).toBe("Ya hay una columna con ese nombre");
-    expect(says("option", 409, "taken")).toBe("Ya hay un valor con ese nombre");
+    expect(says("column", 409, "option-taken")).toBe("Ya hay un valor con ese nombre");
     expect(says("collection", 409, "taken")).toBe("Ya hay una colección con ese nombre.");
     expect(says("row", 404, "not-found")).toBe("Fila borrada");
     expect(says("page", 410, "deleted")).toBe("Esta página ya no existe.");

@@ -1,9 +1,18 @@
 // A column's menu in a collection's table, and its «+» (tasks 40 and 76; Notion's property menu): its name, editing it and its kind, what the view does with it (filter, sort, group, calculate, pin, hide, wrap) and what the collection does (insert beside, duplicate, delete); a new column with its name and kind.
 
 import { MAX_NAME, nameWith, sameName } from "@boni/entities";
-import { type Calc, DAY_GROUPS, type DatabaseView } from "@boni/views";
 import {
+  type Calc,
+  DAY_GROUPS,
+  type DatabaseView,
+  MAX_SORTS,
+  sortFrom,
+  sortsOf,
+} from "@boni/views";
+import {
+  ArrowLeft,
   ArrowLeftToLine,
+  ArrowRight,
   ArrowRightToLine,
   ArrowUpDown,
   Copy,
@@ -17,9 +26,8 @@ import {
   Sigma,
   Trash2,
   WrapText,
-  X,
 } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import type { DataField, DataType } from "../core/agent.ts";
 import { calcsFor, groupable } from "../core/tableCalc.ts";
 import {
@@ -30,6 +38,7 @@ import {
   removeColumn,
   useStore,
 } from "../store.ts";
+import { ListValues } from "./ListValues.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu } from "./Popover.tsx";
 
 /** The kinds of column made from a table (the server's COLUMN_TYPES), in Notion's order. */
@@ -103,6 +112,8 @@ export function ColumnMenu({
   onView,
   onFilter,
   onInserted,
+  onMove,
+  beside = {},
   start = "main",
   x,
   y,
@@ -116,6 +127,10 @@ export function ColumnMenu({
   onFilter: (field: DataField) => void;
   /** A column put beside this one: its menu opens, to name it (Notion's). */
   onInserted: (field: string) => void;
+  /** This column in the place of another, in this view. */
+  onMove: (to: string) => void;
+  /** The columns on each side of it that it can take the place of. */
+  beside?: { left?: string; right?: string };
   /** The panel it opens on: its calculations, from the table's foot. */
   start?: Panel;
   x: number;
@@ -149,7 +164,16 @@ export function ColumnMenu({
     const n = name.trim();
     if (mine && n && n !== field.name) await changeColumn(type.id, field.id, { name: n });
   };
-  const sortedBy = view.sort?.field === field.id ? view.sort : undefined;
+  const sorts = sortsOf(view);
+  const sortedBy = sorts.find((s) => s.field === field.id);
+  /** By this column, this way: its place among the ones it sorts by when it is one of them, else the only one. */
+  const sortBy = (desc: boolean) => {
+    const own = { field: field.id, ...(desc ? { desc } : {}) };
+    onView({
+      ...view,
+      sort: sortFrom(sortedBy ? sorts.map((s) => (s === sortedBy ? own : s)) : [own]),
+    });
+  };
   const grouped = view.group === field.id;
   const pinned = view.pin === field.id;
   const wraps = view.wrap?.includes(field.id) ?? false;
@@ -164,7 +188,16 @@ export function ColumnMenu({
       name: freeName(type, t("db.col.newName")),
       kind: "text",
       beside: { field: field.id, side },
-    }).then((id) => id && onInserted(id));
+    }).then((id) => {
+      if (!id) return;
+      // A view with an order of its own keeps the new one beside this one too.
+      const at = view.order?.indexOf(field.id) ?? -1;
+      if (view.order && (at >= 0 || title)) {
+        const i = side === "left" ? at : at + 1;
+        onView({ ...view, order: [...view.order.slice(0, i), id, ...view.order.slice(i)] });
+      }
+      onInserted(id);
+    });
   const back = (label: string) => (
     <BackRow label={label} back={t("db.opt.back")} onClick={() => setPanel("main")} />
   );
@@ -184,44 +217,57 @@ export function ColumnMenu({
             {COLUMN_KINDS.map((k) => {
               const asking = emptying?.kind === k ? emptying.count : 0;
               return (
-                <MenuRow
-                  key={k}
-                  label={
-                    sending === k
-                      ? t("db.col.changing")
-                      : asking
-                        ? t(asking === 1 ? "db.col.emptySure.one" : "db.col.emptySure", {
-                            n: asking,
-                          })
-                        : t(`db.col.kinds.${k}`)
-                  }
-                  on={field.type === k}
-                  danger={asking > 0}
-                  disabled={sending !== null && sending !== k}
-                  boniAction="schema.update_field"
-                  onClick={(e) => {
-                    if (sending) return;
-                    // A double click's second one lands on the question unseen: not an answer (`detail` 0: a key).
-                    if (asking && e.detail > 0 && performance.now() - (emptying?.at ?? 0) < UNSEEN)
-                      return;
-                    if (k === field.type) return close();
-                    setSending(k);
-                    void changeColumnKind(type.id, field.id, k, asking || undefined).then((r) => {
-                      if (!shown.current) return;
-                      setSending(null);
-                      if (typeof r === "number")
-                        setEmptying({ kind: k, count: r, at: performance.now() });
-                      else close();
-                    });
-                  }}
-                />
+                <Fragment key={k}>
+                  <MenuRow
+                    label={
+                      sending === k
+                        ? t("db.col.changing")
+                        : asking
+                          ? t(asking === 1 ? "db.col.emptySure.one" : "db.col.emptySure", {
+                              n: asking,
+                            })
+                          : t(`db.col.kinds.${k}`)
+                    }
+                    on={field.type === k}
+                    danger={asking > 0}
+                    disabled={sending !== null && sending !== k}
+                    boniAction="schema.update_field"
+                    onClick={(e) => {
+                      if (sending) return;
+                      // A double click's second one lands on the question unseen: not an answer (`detail` 0: a key).
+                      if (
+                        asking &&
+                        e.detail > 0 &&
+                        performance.now() - (emptying?.at ?? 0) < UNSEEN
+                      )
+                        return;
+                      if (k === field.type) return close();
+                      setSending(k);
+                      void changeColumnKind(type.id, field.id, k, asking || undefined).then((r) => {
+                        if (!shown.current) return;
+                        setSending(null);
+                        if (typeof r === "number")
+                          setEmptying({ kind: k, count: r, at: performance.now() });
+                        else close();
+                      });
+                    }}
+                  />
+                  {asking > 0 && (
+                    <p className="muted small menu-note" role="status">
+                      {t(asking === 1 ? "db.col.emptyWhy.one" : "db.col.emptyWhy", {
+                        n: asking,
+                        kind: t(`db.col.kinds.${k}`),
+                      })}
+                    </p>
+                  )}
+                </Fragment>
               );
             })}
           </div>
         ) : panel === "options" ? (
           <div className="menu-list scroll" role="menu">
             {back(t("db.col.options"))}
-            <OptionsPanel type={type} field={field} />
+            <ListValues type={type} field={field} />
           </div>
         ) : panel === "edit" ? (
           <div className="menu-list scroll" role="menu">
@@ -264,7 +310,7 @@ export function ColumnMenu({
               on={!!sortedBy && !sortedBy.desc}
               boniAction="schema.set_view"
               onClick={() => {
-                onView({ ...view, sort: { field: field.id } });
+                sortBy(false);
                 close();
               }}
             />
@@ -273,17 +319,27 @@ export function ColumnMenu({
               on={!!sortedBy?.desc}
               boniAction="schema.set_view"
               onClick={() => {
-                onView({ ...view, sort: { field: field.id, desc: true } });
+                sortBy(true);
                 close();
               }}
             />
+            {!sortedBy && sorts.length > 0 && sorts.length < MAX_SORTS && (
+              <MenuRow
+                label={t("db.sort.alsoThis")}
+                boniAction="schema.set_view"
+                onClick={() => {
+                  onView({ ...view, sort: sortFrom([...sorts, { field: field.id }]) });
+                  close();
+                }}
+              />
+            )}
             {sortedBy && (
               <>
                 <MenuSep />
                 <MenuRow
                   label={t("db.sortRemove")}
                   onClick={() => {
-                    onView({ ...view, sort: undefined });
+                    onView({ ...view, sort: sortFrom(sorts.filter((s) => s !== sortedBy)) });
                     close();
                   }}
                 />
@@ -391,6 +447,7 @@ export function ColumnMenu({
               icon={<ArrowUpDown {...I} />}
               label={t("db.col.sort")}
               on={!!sortedBy}
+              apart
               onClick={() => setPanel("sort")}
             />
             {!title && groupable(field) && (
@@ -398,6 +455,7 @@ export function ColumnMenu({
                 icon={<Rows3 {...I} />}
                 label={t("db.col.group")}
                 on={grouped}
+                apart
                 boniAction="schema.set_view"
                 onClick={() => {
                   // A date asks how: by day, by week or by month.
@@ -411,12 +469,14 @@ export function ColumnMenu({
               icon={<Sigma {...I} />}
               label={t("db.col.calc")}
               on={!!calc}
+              apart
               onClick={() => setPanel("calc")}
             />
             <MenuRow
               icon={<Pin {...I} />}
               label={t("db.col.pin")}
               on={pinned}
+              apart
               boniAction="schema.set_view"
               onClick={() => {
                 onView({ ...view, pin: pinned ? undefined : field.id });
@@ -439,6 +499,7 @@ export function ColumnMenu({
                 icon={<WrapText {...I} />}
                 label={t("db.col.wrap")}
                 on={wraps}
+                apart
                 boniAction="schema.set_view"
                 onClick={() => {
                   const rest = (view.wrap ?? []).filter((w) => w !== field.id);
@@ -448,6 +509,23 @@ export function ColumnMenu({
                 }}
               />
             )}
+            {(["left", "right"] as const).map((side) => {
+              const to = beside[side];
+              return (
+                to && (
+                  <MenuRow
+                    key={side}
+                    icon={side === "left" ? <ArrowLeft {...I} /> : <ArrowRight {...I} />}
+                    label={t(`db.view.${side}`)}
+                    boniAction="schema.set_view"
+                    onClick={() => {
+                      onMove(to);
+                      close();
+                    }}
+                  />
+                )
+              );
+            })}
             {editable && <MenuSep />}
             {editable && !title && (
               <MenuRow
@@ -501,72 +579,6 @@ export function ColumnMenu({
         )
       }
     </PointMenu>
-  );
-}
-
-/** A list's options: each renamed in place or taken out, a new one by its name (saved at once, as Notion's). */
-function OptionsPanel({ type, field }: { type: DataType; field: DataField }) {
-  const t = useStore((s) => s.t);
-  // The options as the server has them now (each save reloads the collections).
-  const options = useStore(
-    (s) =>
-      s.dataTypes?.find((x) => x.id === type.id)?.fields.find((f) => f.id === field.id)?.options ??
-      field.options ??
-      [],
-  );
-  const [fresh, setFresh] = useState("");
-  const save = (next: { id?: string; name: string; color?: string }[]) =>
-    changeColumn(type.id, field.id, { options: next });
-  const kept = () =>
-    options.map((o) => ({ id: o.id, name: o.name, ...(o.color ? { color: o.color } : {}) }));
-  return (
-    <>
-      {options.map((o) => (
-        <div key={o.id} className="menu-option">
-          <input
-            className="menu-input"
-            aria-label={t("db.col.optionName", { name: o.name })}
-            defaultValue={o.name}
-            maxLength={MAX_NAME}
-            onBlur={(e) => {
-              const box = e.target;
-              const n = box.value.trim();
-              if (!n) box.value = o.name;
-              else if (n !== o.name)
-                // Refused, the box says again the name it has (problem 324).
-                void save(kept().map((x) => (x.id === o.id ? { ...x, name: n } : x))).then((ok) => {
-                  if (!ok && box.value === n) box.value = o.name;
-                });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-          />
-          <button
-            type="button"
-            className="icon-btn tiny"
-            aria-label={t("db.col.removeOption", { name: o.name })}
-            title={t("db.col.removeOption", { name: o.name })}
-            onClick={() => void save(kept().filter((x) => x.id !== o.id))}
-          >
-            <X size={12} strokeWidth={2} />
-          </button>
-        </div>
-      ))}
-      <input
-        className="menu-input"
-        aria-label={t("db.col.addOption")}
-        placeholder={t("db.col.addOption")}
-        maxLength={MAX_NAME}
-        value={fresh}
-        onChange={(e) => setFresh(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || !fresh.trim()) return;
-          e.preventDefault();
-          void save([...kept(), { name: fresh.trim() }]).then((ok) => ok && setFresh(""));
-        }}
-      />
-    </>
   );
 }
 

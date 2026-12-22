@@ -1,6 +1,6 @@
 /** (test) The browser's side of the page: signing out ends the session on the server too (task 213, problem 41). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { browserHost } from "./host.ts";
+import { browserHost, contactLink } from "./host.ts";
 
 const asked: { path: string; init: RequestInit }[] = [];
 let answer: (path: string) => Promise<Response>;
@@ -78,4 +78,12 @@ describe("signing out in the browser", () => {
     });
     expect((await h.getSettings()).sessionEnded).toBe(true);
   });
+});
+
+it("problem 251 · a phone or an address is handed over only when it is one, with nothing else in it", () => {
+  expect(contactLink("phone", " +34 600 11 22 33 ")).toBe("tel:+34600112233");
+  expect(contactLink("email", "ejemplo.uno@example.com")).toBe("mailto:ejemplo.uno@example.com");
+  for (const x of ["*21*600#", "llamar luego", ""]) expect(contactLink("phone", x)).toBeNull();
+  for (const x of ["a@b?cc=c@d", "sin arroba", "a@b&body=x"])
+    expect(contactLink("email", x)).toBeNull();
 });

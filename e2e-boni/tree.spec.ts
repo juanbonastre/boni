@@ -92,7 +92,7 @@ test("the tree: a folder shows its notes, the eye another's; a collection made i
   await expect(pages.getByRole("button", { name: "Rayuela", exact: true })).toBeVisible();
   // A collection made inside Libros, named in place: it opens on its own page, under Libros.
   await pages.getByRole("button", { name: "Más opciones: Libros" }).click();
-  await page.getByRole("menuitemradio", { name: "Nueva colección dentro" }).click();
+  await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();
   await page
     .getByRole("textbox", { name: "Nombre de la colección" })
     .pressSequentially("Clásicos", { delay: 20 });
@@ -102,7 +102,7 @@ test("the tree: a folder shows its notes, the eye another's; a collection made i
   await expect(pages.getByRole("button", { name: "Clásicos", exact: true })).toBeVisible();
   // A name already taken is said, and the box stays to change it.
   await pages.getByRole("button", { name: "Más opciones: Libros" }).click();
-  await page.getByRole("menuitemradio", { name: "Nueva colección dentro" }).click();
+  await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();
   await page
     .getByRole("textbox", { name: "Nombre de la colección" })
     .pressSequentially("Documentos", { delay: 20 });
@@ -115,10 +115,10 @@ test("the tree: a folder shows its notes, the eye another's; a collection made i
   await expect(page.getByRole("textbox", { name: "Nombre de la colección" })).toHaveCount(0);
   // Only an empty collection is deleted: Libros has its books, Clásicos nothing.
   await pages.getByRole("button", { name: "Más opciones: Libros" }).click();
-  await page.getByRole("menuitemradio", { name: "Eliminar colección" }).click();
+  await page.getByRole("menuitem", { name: "Eliminar colección" }).click();
   await expect(page.locator(".toast")).toContainText("Solo se elimina una colección vacía");
   await pages.getByRole("button", { name: "Más opciones: Clásicos" }).click();
-  await page.getByRole("menuitemradio", { name: "Eliminar colección" }).click();
+  await page.getByRole("menuitem", { name: "Eliminar colección" }).click();
   await expect(pages.getByRole("button", { name: "Clásicos", exact: true })).toHaveCount(0);
   // A new note: a record of the collection, open as its page.
   await pages.locator(".tree-row", { hasText: "Documentos" }).first().hover();
@@ -145,7 +145,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
   const sent = async (start: string, part: string) =>
     (await recorded(page)).requests.some((r) => r.startsWith(start) && r.includes(part));
   const items = (name: string) =>
-    page.getByRole("dialog", { name: `Más opciones: ${name}` }).getByRole("menuitemradio");
+    page.getByRole("dialog", { name: `Más opciones: ${name}` }).getByRole("menuitem");
   // «Cambiar nombre» writes in place, its name chosen to be written over.
   const rename = async (name: string, to: string) => {
     await items(name).filter({ hasText: "Cambiar nombre" }).click();
@@ -258,7 +258,9 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
     "Ejecuciones",
   ]);
   const line = (name: string) =>
-    table.locator("tbody tr", { has: page.getByRole("button", { name, exact: true }) });
+    table.locator("tbody tr", {
+      has: page.getByRole("button", { name: `Nombre: ${name}`, exact: true }),
+    });
   await expect(line("Gastos")).toContainText("Página");
   await expect(line("Libros")).toContainText("Colección");
   await expect(line("Documentos")).toContainText("Privada");
@@ -292,7 +294,7 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
   await page.keyboard.press("Escape");
   await page.screenshot({ path: `${SHOTS}/all-pages.png` });
   // Its name, in place; the sidebar says it too.
-  await line("Libros").getByRole("button", { name: "Libros", exact: true }).dblclick();
+  await line("Libros").getByRole("button", { name: "Nombre: Libros", exact: true }).dblclick();
   // The name is written once its box has the focus (on a slow machine a key typed before is lost).
   const naming = table.locator("tbody td.is-title input");
   await expect(naming).toBeFocused();
@@ -336,10 +338,10 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
   await expect(page.locator(".toast")).toContainText("Solo se elimina una colección vacía");
   await expect(line("Lecturas")).toHaveCount(1);
   // A row opens what it is: the collection's page, the page.
-  await line("Lecturas").getByRole("button", { name: "Lecturas", exact: true }).click();
+  await line("Lecturas").getByRole("button", { name: "Nombre: Lecturas", exact: true }).click();
   await expect(page.locator(".topbar h1")).toHaveText("Lecturas");
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await line("Gastos").getByRole("button", { name: "Gastos", exact: true }).click();
+  await line("Gastos").getByRole("button", { name: "Nombre: Gastos", exact: true }).click();
   await expect(page.locator(".page-doc .doc-title")).toHaveValue("Gastos");
 });
 
@@ -349,9 +351,15 @@ test("a note's history: who wrote what, each in their colour, and what each AI s
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { agent: AGENT });
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name: "Libros", exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Libros", exact: true })
+    .click();
   await expect(page.locator(".topbar h1")).toHaveText("Libros");
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(page.locator(".topbar .crumbs")).toHaveText(/Libros\s*\/\s*Rayuela/);
   await page.getByRole("button", { name: "Historial" }).click();
   const h = page.locator(".history-panel");
@@ -384,10 +392,16 @@ test("a note is a page: the full editor, and what Markdown cannot say saved as a
   await openApp(page, "/?still", { agent: AGENT, pages: [] });
   // Libros' notes are not in the sidebar: «Mis datos» opens Libros, and Libros its notes.
   const open = async () => {
-    await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+    await page
+      .locator(".db-table")
+      .getByRole("button", { name: "Título: Rayuela", exact: true })
+      .click();
   };
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name: "Libros", exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Libros", exact: true })
+    .click();
   await open();
   const doc = page.locator(".doc-editor");
   // The page's own «/»: a Cifra over the collection the note belongs to, computed like any page's.
@@ -419,14 +433,17 @@ test("system columns in a table: none by default, chosen from the view's options
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { agent: AGENT });
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name: "Libros", exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Libros", exact: true })
+    .click();
   await expect(page.locator(".topbar h1")).toHaveText("Libros");
   const table = page.locator(".db-table");
   await expect(table.locator("th.sys-col")).toHaveCount(0);
   await page.getByRole("button", { name: "Ajustes de la vista" }).click();
   await page.getByRole("menuitem", { name: "Columnas de sistema" }).click();
-  await page.getByRole("menuitemradio", { name: "Creado por" }).click();
-  await page.getByRole("menuitemradio", { name: "Visto por" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Creado por" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Visto por" }).click();
   await page.keyboard.press("Escape");
   await expect(table.locator("th.sys-col")).toHaveText(["Creado por", "Visto por"]);
   await expect(table.locator("tbody tr").first().locator("td.sys-col").first()).toHaveText(
@@ -542,7 +559,10 @@ test("a collection's «Diagrama» (F6): Agenda with her daughters and who writes
     },
   });
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name: "Agenda", exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Agenda", exact: true })
+    .click();
   await expect(page.locator(".topbar h1")).toHaveText("Agenda");
   await setLayout(page, page.locator(".db"), "Diagrama");
   const canvas = page.locator(".data-diagram");
@@ -596,7 +616,10 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { agent: AGENT, agenda: "mother" });
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name: "Agenda", exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Agenda", exact: true })
+    .click();
   await expect(page.locator(".topbar h1")).toHaveText("Agenda");
   await setLayout(page, page.locator(".db"), "Diagrama");
   const canvas = page.locator(".data-diagram");
@@ -651,7 +674,7 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   // The right button on a collection: what can be done with it.
   await card("Eventos").locator(".dg-name").click({ button: "right" });
   const menu = page.getByRole("dialog", { name: "Acciones de la colección" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText([
+  await expect(menu.getByRole("menuitem")).toHaveText([
     "Abrir",
     "Abrir Agenda",
     "Cambiar nombre",
@@ -661,12 +684,12 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   ]);
   await page.screenshot({ path: `${SHOTS}/data-diagram-menu.png` });
   // «Sacar de Agenda»: out of its mother, with Undo.
-  await menu.getByRole("menuitemradio", { name: "Sacar de Agenda" }).click();
+  await menu.getByRole("menuitem", { name: "Sacar de Agenda" }).click();
   await expect(page.locator(".toast")).toContainText("Eventos ya no está dentro de Agenda");
   await expect.poll(() => posts("PUT api/data/types/t_eventos/parent")).not.toEqual([]);
   // «Cambiar nombre», in place over the canvas.
   await card("Salas").locator(".dg-name").click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar nombre" }).click();
   const rename = page.getByRole("textbox", { name: "Nuevo nombre" });
   await expect(rename).toHaveValue("Salas");
   await rename.fill("Aulas");
@@ -680,8 +703,8 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   await setLayout(page, db, "Diagrama");
   // A collection with notes is not deleted from here: «Borrar» waits until it is empty.
   await card("Libros").locator(".dg-name").click({ button: "right" });
-  await expect(page.getByRole("menuitemradio", { name: "Borrar" })).toBeDisabled();
-  await page.getByRole("menuitemradio", { name: "Nueva colección dentro" }).click();
+  await expect(page.getByRole("menuitem", { name: "Borrar" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();
   const made = page.getByRole("textbox", { name: "Nombre de la colección" });
   await made.fill("Préstamos");
   await made.press("Enter");

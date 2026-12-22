@@ -10,7 +10,7 @@ import { ApiError } from "./api.ts";
 import { refused } from "./unsent.ts";
 
 /** What was being saved. `own`: a row of «Mis datos» or «Automatizaciones», which stands for something else. */
-export type Saving = "page" | "row" | "own" | "column" | "option" | "collection";
+export type Saving = "page" | "row" | "own" | "column" | "collection";
 
 /** What to say when no reason is known: retrying may work, or cannot. */
 const FAILED: Record<Saving, [again: string, no: string]> = {
@@ -18,21 +18,18 @@ const FAILED: Record<Saving, [again: string, no: string]> = {
   row: ["db.saveError", "db.refused"],
   own: ["db.saveError", "db.refused"],
   column: ["db.col.failed", "db.col.failed"],
-  option: ["db.col.failed", "db.col.failed"],
   collection: ["tree.failed", "tree.failed"],
 };
 const TAKEN: Partial<Record<Saving, string>> = {
   own: "tree.taken",
   collection: "tree.taken",
   column: "db.col.taken",
-  option: "db.col.optionTaken",
 };
 const GONE: Record<Saving, string> = {
   page: "block.pageGone",
   row: "db.rowGone",
   own: "db.rowGone",
   column: "db.columnGone",
-  option: "db.columnGone",
   collection: "db.gone",
 };
 /** The kinds of value with words of their own for one that does not fit. */
@@ -78,6 +75,10 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
       return most("db.view.tooMany", MAX_VIEWS);
     case "taken":
       return t(TAKEN[what] ?? no);
+    case "option-taken":
+      return t("db.col.optionTaken");
+    case "plays-role":
+      return t("db.col.playsRole");
     case "in-use":
       return t("db.col.inUse");
     case "not-empty":

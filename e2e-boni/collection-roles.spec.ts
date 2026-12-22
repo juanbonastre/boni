@@ -10,7 +10,10 @@ const roleCalls = async (page: Page) =>
 
 async function openCollection(page: Page, name: string) {
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  await page.locator(".my-data").getByRole("button", { name, exact: true }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: `Nombre: ${name}`, exact: true })
+    .click();
   await expect(page.locator(".topbar h1")).toHaveText(name);
 }
 
@@ -35,7 +38,7 @@ test("a collection's page shows its roles as tags; taking the day away says it h
   ]);
   // What taking it away hides, said in one line before the click.
   await expect(menu.locator(".role-effect")).toHaveText("Deja de salir en Boni Calendar.");
-  await menu.getByRole("menuitemradio", { name: "Quitar" }).click();
+  await menu.getByRole("menuitem", { name: "Quitar" }).click();
   await expect(page.locator(".toast")).toContainText("Papeles cambiados");
   await expect(calendario).not.toHaveClass(/\bon\b/);
   expect(await roleCalls(page)).toEqual([
@@ -51,7 +54,7 @@ test("a collection's page shows its roles as tags; taking the day away says it h
 
   // Taken away again, and the day given back in place: its row opens the fields that can be a day.
   await calendario.click();
-  await page.getByRole("menu").getByRole("menuitemradio", { name: "Quitar" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Quitar" }).click();
   await expect(calendario).not.toHaveClass(/\bon\b/);
   await calendario.click();
   await expect(page.getByRole("menu").locator(".menu-next")).toHaveText([/Día\s*Ninguno/]);
@@ -111,7 +114,7 @@ test("Dinero: an amount and a day; its roles open in place, and taking it away h
   const menu = page.getByRole("menu");
   await expect(menu.locator(".menu-next")).toHaveText([/^Importe/, /^Categoría/]);
   await expect(menu.locator(".role-effect")).toHaveCount(0);
-  await menu.getByRole("menuitemradio", { name: "Quitar" }).click();
+  await menu.getByRole("menuitem", { name: "Quitar" }).click();
   await expect(dinero).not.toHaveClass(/\bon\b/);
   expect((await roleCalls(page)).at(-1)).toMatch(
     /^PUT api\/data\/types\/t_gastos_viaje\/roles \{"roles":\{"amount":null,"category":null\}\}$/,

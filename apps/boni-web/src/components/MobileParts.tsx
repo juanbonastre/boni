@@ -114,6 +114,8 @@ export function BottomSheet({
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // A cell being written takes its own Esc, which goes back to the value before.
       if (e.target instanceof Element && e.target.closest(".db-input")) return;
+      // A list opened from it is over it: that one closes first, by its own Esc (123).
+      if (box.current?.querySelector(".pop-box")) return;
       e.preventDefault();
       shut();
     };

@@ -50,7 +50,10 @@ export function Kpi({
   );
 }
 
-/** Rows of a label and one or two bars, each with its value written (one colour per series, legend above). */
+/**
+ * Rows of a label and one or two bars, each with its value written (one colour per series, legend above). A bar is as
+ * long as its value is far from zero, so what is spent compares as what comes in (task 219); below zero, it is hollow.
+ */
 export function BarList({
   rows,
   series,
@@ -64,10 +67,12 @@ export function BarList({
   onSelect?: (key: string) => void;
   empty?: string;
 }) {
-  const max = Math.max(1, ...rows.flatMap((r) => r.values));
+  const max = Math.max(...rows.flatMap((r) => r.values.map(Math.abs))) || 1;
+  // The amounts' column, as wide as the longest: the bars all start and end at the same place.
+  const widest = Math.max(7, ...rows.flatMap((r) => r.values.map((v) => format(v).length)));
   if (!rows.length) return <p className="muted small">{empty}</p>;
   return (
-    <div className="barlist">
+    <div className="barlist" style={{ ["--amount" as string]: `${widest}ch` }}>
       {series.length > 1 && (
         <div className="dash-legend">
           {series.map((s) => (
@@ -89,10 +94,10 @@ export function BarList({
                 <span key={series[i]?.name ?? i} className="barlist-bar">
                   <span className="barlist-track">
                     <span
-                      className="barlist-fill"
+                      className={`barlist-fill${v < 0 ? " below" : ""}`}
                       style={{
-                        width: `${Math.max(v > 0 ? 2 : 0, Math.round((v / max) * 100))}%`,
-                        background: series[i]?.color,
+                        width: `${Math.max(v ? 2 : 0, Math.round((Math.abs(v) / max) * 100))}%`,
+                        ["--bar" as string]: series[i]?.color,
                       }}
                     />
                   </span>

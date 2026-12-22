@@ -874,6 +874,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         {
           field: string;
           type: string;
+          /** A list's values as they were, when the change was one of them out (task 219). */
+          options?: { id: string; name: string }[];
           values: [number, unknown][];
           /** The column's values as the change left them: one written since refuses the undo. */
           left: string;
@@ -2581,6 +2583,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (u.done || now !== u.left) return [409, '{"error":"changed"}'];
             u.done = true;
             c.type = u.type;
+            if (u.options) c.options = u.options;
             for (const [r, v] of u.values) {
               const row = rows[r];
               if (row) row.values[c.id] = v;
@@ -2609,49 +2612,88 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           let undo: number | undefined;
           let kindEmptied = 0;
           if (want.type !== undefined && want.type !== col.type) {
-            // Among kinds of text values stay, unless not valid in the new kind: then the server asks first with
-            // how many, and with `empty` leaves those empty (task 209).
-            const texts = ["text", "longtext", "url", "email", "phone"];
+            // Its values become the new kind's, as the server's `convertValue` (the kinds these tests change
+            // between); with some it cannot take, it asks first with how many, and with `empty` leaves those empty
+            // (tasks 209 and 219).
             const has = (v: unknown) => v !== undefined && v !== null;
-            if (!(texts.includes(col.type) && texts.includes(want.type))) {
-              if (rows.some((r) => has(r.values[col.id]))) return [409, '{"error":"in-use"}'];
-            }
-            const fits = (v: string) =>
-              want.type === "url"
-                ? /^https?:\/\/\S+$/.test(v.trim())
-                : want.type === "email"
-                  ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
-                  : want.type === "phone"
-                    ? /^\+?[\d\s().-]{3,30}$/.test(v.trim())
-                    : true;
-            const emptied: [number, unknown][] = [];
-            rows.forEach((r, n) => {
-              const v = r.values[col.id];
-              if (has(v) && !fits(String(v))) emptied.push([n, v]);
+            const turnedTo = (v: unknown): unknown => {
+              const text = (Array.isArray(v) ? v : [v])
+                .map((x) => col.options?.find((o) => o.id === x)?.name ?? String(x))
+                .join(", ");
+              if (want.type === "text" || want.type === "longtext") return text;
+              if (want.type === "number") return /^-?\d+$/.test(text) ? Number(text) : null;
+              const form = {
+                url: /^https?:\/\/\S+$/,
+                email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                phone: /^\+?[\d\s().-]{3,30}$/,
+              }[want.type as string];
+              return form?.test(text.trim()) ? v : null;
+            };
+            const turned = rows.flatMap((r, n) => {
+              const was = r.values[col.id];
+              if (!has(was)) return [];
+              const now = turnedTo(was);
+              return [{ n, was, now, lost: now === null }];
             });
+            const emptied = turned.filter((x) => x.lost);
             // The number the app showed: another number is asked again.
             const said = (body as { empty?: unknown } | null)?.empty;
             if (emptied.length && said !== emptied.length)
               return [409, JSON.stringify({ error: "would-empty", count: emptied.length })];
             undo = 1000 + kindUndos.size;
-            for (const [n] of emptied) {
+            for (const { n, now } of turned) {
               const row = rows[n];
-              if (row) row.values[col.id] = null;
+              if (row) row.values[col.id] = now;
             }
             kindUndos.set(undo, {
               field: col.id,
               type: col.type,
-              values: emptied,
+              values: turned.map((x): [number, unknown] => [x.n, x.was]),
               left: JSON.stringify(rows.map((r) => r.values[col.id] ?? null)),
             });
             if (emptied.length) kindEmptied = emptied.length;
             col.type = want.type;
           }
-          if (want.options)
-            col.options = want.options.map((o) => ({
+          const names = want.options?.map((o) => o.name.trim().toLowerCase()) ?? [];
+          if (names.some((n, i) => names.indexOf(n) !== i))
+            return [409, '{"error":"option-taken"}'];
+          if (want.options) {
+            const next = want.options.map((o) => ({
+              ...o,
               id: o.id ?? `o_${o.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-              name: o.name,
             }));
+            // One taken out with rows that have it: said how many, and out of them once told that number (task 219).
+            const was = col.options ?? [];
+            const gone = was.filter((o) => !next.some((x) => x.id === o.id)).map((o) => o.id);
+            const left = (v: unknown) =>
+              Array.isArray(v)
+                ? v.filter((x) => !gone.includes(x))
+                : gone.includes(v as string)
+                  ? null
+                  : v;
+            const using = rows.flatMap((r, n): [number, unknown][] => {
+              const v = r.values[col.id] ?? null;
+              return JSON.stringify(left(v)) === JSON.stringify(v) ? [] : [[n, v]];
+            });
+            if (using.length && (body as { empty?: unknown }).empty !== using.length)
+              return [409, JSON.stringify({ error: "would-empty", count: using.length })];
+            col.options = next;
+            if (gone.length) {
+              for (const [n, v] of using) {
+                const row = rows[n];
+                if (row) row.values[col.id] = left(v);
+              }
+              undo = 1000 + kindUndos.size;
+              kindUndos.set(undo, {
+                field: col.id,
+                type: col.type,
+                options: was,
+                values: using,
+                left: JSON.stringify(rows.map((r) => r.values[col.id] ?? null)),
+              });
+              kindEmptied = using.length;
+            }
+          }
           return [
             200,
             JSON.stringify(
@@ -3335,6 +3377,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify(item)];
         }
         const ok = (name: string): [number, string] => [200, examples[name]!];
+        // A chart deleted comes back whole, with where it was, for «Deshacer» to put it there again (task 219).
+        const goneChart = method === "DELETE" && /\/charts\/([^/]+)$/.exec(p);
+        if (goneChart) {
+          const all = JSON.parse(examples["charts.json"]!).charts as { id: string }[];
+          const position = all.findIndex((c) => c.id === goneChart[1]);
+          return [200, JSON.stringify({ chart: all[position], position, widgets: [] })];
+        }
+        if (p.endsWith("/charts/restore"))
+          return [200, JSON.stringify((body as { chart: unknown }).chart)];
         if (method === "DELETE") return [204, ""];
         if (p.endsWith("/home")) return ok("home.json");
         if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
@@ -3754,7 +3805,7 @@ export async function addFilter(page: Page, db: Locator, field: string, value: s
   await db.locator(".db-head").first().getByRole("button", { name: "Filtro", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Añadir filtro" })
-    .getByRole("menuitemradio", { name: field, exact: true })
+    .getByRole("menuitem", { name: field, exact: true })
     .click();
   await page.getByRole("combobox", { name: "Valor" }).selectOption({ label: value });
   await page.keyboard.press("Escape");

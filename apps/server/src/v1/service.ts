@@ -25,7 +25,7 @@ import {
 } from "./capture.ts";
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
 import { asciiText, movementRecord, slug } from "./movement.ts";
-import type { Shortcut, V1Store, Widget } from "./store.ts";
+import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
 import type { MoneySource } from "./storeMoney.ts";
 
 /**
@@ -360,10 +360,19 @@ export class V1Service {
     this.publish(c.account, "charts");
     return saved;
   }
-  deleteChart(c: Caller, id: string): void {
-    if (!this.store.deleteChart(c.account, id)) throw new NotFound(id);
+  /** Answers what `restoreChart` needs, so an app can take the deletion back (task 219). */
+  deleteChart(c: Caller, id: string): DeletedChart {
+    const gone = this.store.deleteChart(c.account, id);
+    if (!gone) throw new NotFound(id);
     this.publish(c.account, "charts");
     this.publish(c.account, "widgets");
+    return gone;
+  }
+  restoreChart(c: Caller, gone: DeletedChart): V1ChartSpec {
+    const saved = this.store.restoreChart(c.account, { ...gone, chart: this.checked(gone.chart) });
+    this.publish(c.account, "charts");
+    this.publish(c.account, "widgets");
+    return saved;
   }
   orderCharts(c: Caller, ids: string[]): void {
     this.store.orderCharts(c.account, ids);
@@ -375,7 +384,7 @@ export class V1Service {
 
   // ----- widgets -----
   private knownChart(c: Caller, id: string): void {
-    if (!this.store.chart(c.account, id)) throw new Invalid(`No existe la grafica ${id}`);
+    if (!this.store.chart(c.account, id)) throw new Invalid(`No existe la gráfica ${id}`);
   }
   addWidget(c: Caller, chartId: string, size: Widget["size"]): Widget {
     this.knownChart(c, chartId);

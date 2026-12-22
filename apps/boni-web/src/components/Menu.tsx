@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useBackLayer } from "../core/back.ts";
+import { useMenuKeys } from "./menuKeys.ts";
 
 /** A button that opens a menu of options (calendar style: 30 px rows, 10 px radius). */
 export function MenuButton({
@@ -21,6 +22,7 @@ export function MenuButton({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useBackLayer(open);
+  useMenuKeys(ref, open);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {

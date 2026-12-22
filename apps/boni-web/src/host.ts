@@ -701,6 +701,20 @@ export const host: Host =
         ? androidHost(window.boniAndroid)
         : browserHost();
 
+/** What calls, or writes to, someone («tel:», «mailto:»); null when the value is no number or address. */
+export const contactLink = (kind: string, value: string): string | null => {
+  const v = value.trim();
+  if (kind === "phone")
+    return /^\+?[\d\s().-]{3,30}$/.test(v) ? `tel:${v.replace(/[^\d+]/g, "")}` : null;
+  return /^[^\s@?&]{1,200}@[^\s@?&]{1,200}$/.test(v) ? `mailto:${v}` : null;
+};
+/** Hands it to the phone's app for it. */
+export async function openContact(link: string): Promise<"opened" | "error"> {
+  if (host.openUrl) return host.openUrl(link);
+  window.location.href = link;
+  return "opened";
+}
+
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */
 export async function openUrl(url: string): Promise<"opened" | "error"> {
   if (!/^https?:\/\/\S{1,2000}$/.test(url)) return "error";

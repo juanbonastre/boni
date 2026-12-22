@@ -26,7 +26,9 @@ async function openNote(
     .getByRole("list", { name: "Páginas" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  const row = page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true });
+  const row = page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true });
   await expect(row).toBeVisible();
   const clicked = clock();
   await row.click();
@@ -102,7 +104,7 @@ test("an image grown and shrunk by its corner: written at once with its width, o
   await expect(img).toHaveCSS("width", "340px");
   await page.locator(".row-doc .blk[data-block]").nth(1).hover();
   await page.locator(".row-doc .blk[data-block]").nth(1).locator(".blk-handle button").click();
-  await page.getByRole("menuitemradio", { name: "Tamaño original" }).click();
+  await page.getByRole("menuitem", { name: "Tamaño original" }).click();
   await expect(img).toHaveCSS("width", "640px");
   await expect.poll(() => lastSent(page), { timeout: 1000 }).toContain(sent(body));
 });

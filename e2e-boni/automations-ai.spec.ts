@@ -207,7 +207,7 @@ test.describe("the «Agente» step (F15)", () => {
     await expect(param(page, "retries")).toHaveCount(0);
     expect((await lastAgent(page, a.id))?.params.retries).toBeUndefined();
     await view(page).getByRole("button", { name: "Añadir opción" }).click();
-    await page.getByRole("menuitemradio", { name: "Reintentar si el modelo falla" }).click();
+    await page.getByRole("menuitem", { name: "Reintentar si el modelo falla" }).click();
     const retries = param(page, "retries").getByRole("spinbutton");
     await expect(retries).toBeVisible();
     await retries.click();
@@ -272,7 +272,7 @@ test.describe("an «Agente»'s connections (F15)", () => {
     const a = ordering("a_01jx8x0t2v4x6z8b0d2f4h6a03");
     await openAgent(page, a);
     await table(page).getByRole("button", { name: "Conectar", exact: true }).click();
-    const offered = page.getByRole("menuitemradio");
+    const offered = page.getByRole("menuitem");
     await expect(offered).toHaveText(["Libros", "Eventos"]);
     await expect(offered.filter({ hasText: "Documentos" })).toHaveCount(0);
     await expect(offered.filter({ hasText: "Tareas" })).toHaveCount(0);
@@ -1003,7 +1003,7 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await openStep(page, ASK_ID);
     await expect(param(page, "personal")).toHaveCount(0);
     await view(page).getByRole("button", { name: "Añadir opción" }).click();
-    await page.getByRole("menuitemradio", { name: "Solo desde un dispositivo personal" }).click();
+    await page.getByRole("menuitem", { name: "Solo desde un dispositivo personal" }).click();
     await expect(param(page, "personal").getByRole("checkbox")).toBeChecked();
     await expect
       .poll(async () => {
@@ -1024,12 +1024,12 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await expect(param(page, "where")).toHaveCount(0);
     const add = view(page).getByRole("button", { name: "Añadir opción" });
     await add.click();
-    await page.getByRole("menuitemradio", { name: "Se ejecuta" }).click();
+    await page.getByRole("menuitem", { name: "Se ejecuta" }).click();
     const mode = param(page, "mode").getByRole("combobox");
     await expect(mode.locator("option:checked")).toHaveText("Una vez con todas las filas");
     await mode.selectOption({ label: "Una vez por fila" });
     await add.click();
-    await page.getByRole("menuitemradio", { name: "Dónde" }).click();
+    await page.getByRole("menuitem", { name: "Dónde" }).click();
     const where = param(page, "where").getByRole("combobox");
     await expect(where.locator("option:checked")).toHaveText("Ordenador y móvil");
     await where.selectOption({ label: "Solo móvil" });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PAGE_LIMITS, pageErrors, pageLimits } from "./page.ts";
+import { databaseViewOk, PAGE_LIMITS, pageErrors, pageLimits, sortFrom, sortsOf } from "./page.ts";
 
 const ok = {
   version: 1,
@@ -127,6 +127,24 @@ describe("a page (docs/extensiones.md 6)", () => {
         blocks: Array.from({ length: 1001 }, (_, i) => ({ id: `t${i}`, type: "text", text: "x" })),
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("a view's order (task 219)", () => {
+  it("problem 173 · sorts by up to five fields, in order; its columns are a list of fields", () => {
+    const sort = { field: "f_a", more: [{ field: "f_b", desc: true }] };
+    expect(databaseViewOk({ layout: "table", sort, order: ["f_b", "f_a"] })).toBe(true);
+    expect(sortFrom(sortsOf({ sort }))).toEqual(sort);
+    expect(sortsOf({})).toEqual([]);
+    expect(sortFrom([])).toBeUndefined();
+    const many = Array.from({ length: 5 }, () => ({ field: "f_b" }));
+    for (const wrong of [
+      { sort: { field: "f_a", more: many } },
+      { sort: { field: "f_a", more: [{ field: 3 }] } },
+      { sort: { field: "f_a", more: [{ field: "f_b", more: [] }] } },
+      { order: "f_a" },
+    ])
+      expect(databaseViewOk({ layout: "table", ...wrong })).toBe(false);
   });
 });
 

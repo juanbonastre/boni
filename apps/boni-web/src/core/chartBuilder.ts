@@ -71,12 +71,13 @@ export function normalize(spec: ChartSpec): ChartSpec {
   }
   if (s.kind === "donut" && s.compare !== "none") s = { ...s, compare: "none" };
   if (s.x?.field === "date" && s.top != null) s = { ...s, top: null };
+  // An empty box is not a number of months: it stays empty, and the editor says so (chartProblems.ts).
   const p = s.period;
   const period: Period =
     p.kind === "last_months"
-      ? { kind: p.kind, months: p.months ?? 12 }
+      ? { kind: p.kind, months: p.months === undefined ? 12 : p.months }
       : p.kind === "last_days"
-        ? { kind: p.kind, days: p.days ?? 30 }
+        ? { kind: p.kind, days: p.days === undefined ? 30 : p.days }
         : p.kind === "range"
           ? { kind: p.kind, start: p.start ?? null, end: p.end ?? null }
           : { kind: p.kind };

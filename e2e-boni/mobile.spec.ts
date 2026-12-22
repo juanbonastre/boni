@@ -508,7 +508,7 @@ test("a list's value on the phone (task 213, 49): its values first, the keyboard
   await page.locator(".m-item-main", { hasText: "Libros" }).tap();
   await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
   await page.locator(".m-row-chips .m-chip").last().tap();
-  const estado = below(page).getByRole("button", { name: "Estado", exact: true });
+  const estado = below(page).getByRole("button", { name: /^Estado: / });
   await estado.tap();
   const box = page.getByRole("dialog", { name: "Estado" });
   const find = box.getByRole("textbox", { name: "Buscar o añadir" });
@@ -516,7 +516,7 @@ test("a list's value on the phone (task 213, 49): its values first, the keyboard
   await expect(find).not.toBeFocused();
   await find.tap();
   await page.keyboard.type("Abandonado", { delay: 15 });
-  const add = box.getByRole("menuitemradio", { name: "Añadir «Abandonado»" });
+  const add = box.getByRole("menuitem", { name: "Añadir «Abandonado»" });
   await expect(add).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${SHOTS}/phone-list-value.png` });
   await add.tap();

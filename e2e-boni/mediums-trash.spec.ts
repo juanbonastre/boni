@@ -53,7 +53,10 @@ async function open(page: Page, opts: Options = PAGES, name = "Notas") {
 }
 async function openRayuela(page: Page, opts: Options = {}) {
   await open(page, opts, "Libros");
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(rowTitle(page)).toHaveValue("Rayuela");
 }
 async function deletePage(page: Page) {
@@ -83,7 +86,7 @@ test("problem 148 · Ctrl+Z brings back the page just sent to the trash, with it
   await expect(first(page)).toHaveText("Uno");
 });
 
-test("problem 148 · Ctrl+Z stays a field's and a text's own, and another change made since is what it takes back", async ({
+test("problem 148 · Ctrl+Z stays a field's and a text's own, and takes back first what was written after the deletion", async ({
   page,
 }) => {
   await open(page);
@@ -94,7 +97,7 @@ test("problem 148 · Ctrl+Z stays a field's and a text's own, and another change
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Escape");
   await expect(inTree(page, "Notas")).toHaveCount(0);
-  // In a page's text, what was typed there; the deletion is no longer the last thing done.
+  // In a page's text, what was typed there first; then the deletion, which left the user in that page.
   await openInTree(page, "Viajes");
   await first(page).click();
   await page.keyboard.press("End");
@@ -102,27 +105,9 @@ test("problem 148 · Ctrl+Z stays a field's and a text's own, and another change
   await expect(first(page)).toHaveText("Tres y cuatro");
   await page.keyboard.press("Control+z");
   await expect(first(page)).toHaveText("Tres");
-  await page.keyboard.press("Control+z");
-  await expect(inTree(page, "Notas")).toHaveCount(0);
   expect(await asked(page, "POST api/pages/p1/restore")).toEqual([]);
-});
-
-test("problem 148 · a collection renamed since is the last thing done: Ctrl+Z does not bring the deleted page back", async ({
-  page,
-}) => {
-  await open(page);
-  await deletePage(page);
-  await inTree(page, "Libros").click({ button: "right" });
-  await page.getByRole("menuitemradio").filter({ hasText: "Cambiar nombre" }).click();
-  await expect(side(page).getByRole("textbox")).toBeFocused();
-  await page.keyboard.type("Lecturas");
-  await page.keyboard.press("Enter");
-  await expect(inTree(page, "Lecturas")).toBeVisible();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Control+z");
-  await inTree(page, "Lecturas").click();
-  await expect(page.locator(".db-table")).toBeVisible();
-  expect(await asked(page, "POST api/pages/p1/restore")).toEqual([]);
+  await expect(inTree(page, "Notas")).toBeVisible();
 });
 
 test("problem 148 · with the server refusing or no connection, Ctrl+Z after a deletion says so and the page waits in «Papelera»", async ({
@@ -191,7 +176,10 @@ test("problem 311 · refused by the server, the row stays open and it is said; i
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { language: "en" });
   await side(page).getByRole("button", { name: "Libros", exact: true }).first().click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(rowTitle(page)).toHaveValue("Rayuela");
   await fault(page, { on: "DELETE api/data/rows/r1", status: 500, error: "disk" });
   await more(page, "More options").click();
@@ -256,7 +244,7 @@ test("problem 292 · opening a page or a row another tab deleted says where it w
   await expect(inTree(page, "Viajes")).toHaveCount(0);
   await expect(first(page)).toHaveText("Uno");
   await inRecent(page, "Rayuela").click();
-  await expect(toast(page)).toContainText("Fila borrada");
+  await expect(toast(page)).toContainText("Esa fila se borró. Si sigue en la papelera");
   await expect(inRecent(page, "Rayuela")).toHaveCount(0);
   await expect(first(page)).toHaveText("Uno");
 });
