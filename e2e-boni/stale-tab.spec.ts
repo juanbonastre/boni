@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { elsewhere, type FakePage, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, type FakePage, openApp } from "./fixtures.ts";
 
 /**
  * A tab that is behind (task 211): the same page or collection is changed in another tab or in Boni Calendar
@@ -161,15 +161,13 @@ test("a number of a page is counted again when its table shows what changed else
   });
   await openPage(page, "Cuentas");
   await expect(line(page, "Rayuela")).toHaveCount(1);
-  const asked = async () =>
-    (await recorded(page)).requests.filter(
-      (r) => r === "POST api/data/blocks" || r.startsWith("POST api/data/blocks {"),
-    ).length;
-  const before = await asked();
-  expect(before).toBeGreaterThan(0);
-  await elsewhere(page, "PUT", "api/data/rows/r1", { values: { f_titulo: "Rayuela A" } });
-  await expect(line(page, "Rayuela A")).toHaveCount(1);
-  await expect.poll(asked).toBeGreaterThan(before);
+  const number = page.locator('[data-block="b_n"] .kpi-value');
+  await expect(number).toHaveText("3");
+  await elsewhere(page, "POST", "api/data/types/t_libro/rows", {
+    values: { f_titulo: "Bestiario" },
+  });
+  await expect(line(page, "Bestiario")).toHaveCount(1);
+  await expect(number).toHaveText("4");
 });
 
 test("problem 22 · a cell changed elsewhere is not written over: its new value shows and what was typed is kept", async ({
