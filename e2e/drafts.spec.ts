@@ -304,7 +304,8 @@ test("Tab saves the text typed and goes through the times and the day; after Esc
   await show(page, OTHER);
   await typeOver(page, title(page), "Dentista con Tab");
   const times = detail(page).locator(".time-input");
-  for (const next of [times.first(), times.last(), detail(page).locator(".date-btn")]) {
+  const days = detail(page).locator(".date-btn");
+  for (const next of [times.first(), times.last(), days.first(), days.last()]) {
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
   }

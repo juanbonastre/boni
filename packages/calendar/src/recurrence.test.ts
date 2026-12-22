@@ -217,6 +217,19 @@ describe("editOccurrence", () => {
     expect(days(tail as CalEvent, mon, mon + 28)).toEqual([mon + 14, mon + 21, mon + 28]);
   });
 
+  it("all: made all-day from a later repetition, and timed again, keeps the earlier ones", () => {
+    const id = occurrenceId("m", mon + 14);
+    const allDay = { kind: "allday" as const, startDay: mon + 14, endDay: mon + 14 };
+    const out = editOccurrence([weekly()], id, "all", { patch: { when: allDay } }, ctx());
+    expect(out).toHaveLength(1);
+    expect(out[0]?.when).toEqual({ kind: "allday", startDay: mon, endDay: mon });
+    expect(days(out[0] as CalEvent, mon, mon + 21)).toEqual([mon, mon + 7, mon + 14, mon + 21]);
+    const timed = ev("x", mon + 14, 600, 690).when;
+    const back = editOccurrence(out, id, "all", { patch: { when: timed } }, ctx());
+    expect(back[0]?.when).toEqual(ev("x", mon, 600, 690).when);
+    expect(days(back[0] as CalEvent, mon, mon + 21)).toEqual([mon, mon + 7, mon + 14, mon + 21]);
+  });
+
   it("following keeps the remaining count", () => {
     const m = ev("m", mon, 600, 660, { freq: "weekly", interval: 1, count: 5 });
     const out = editOccurrence(

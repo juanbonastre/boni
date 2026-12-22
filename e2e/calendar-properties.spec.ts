@@ -85,6 +85,9 @@ async function connect(page: Page) {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
+  // On a phone Settings goes by tabs.
+  const data = page.getByRole("tab", { name: "Datos" });
+  if (await data.isVisible()) await data.tap();
   const form = page.locator(".modal .server-form");
   await form.locator("input").nth(0).fill(url);
   await form.locator("input").nth(1).fill("elena");
@@ -358,7 +361,10 @@ test("changed in two tabs: what is typed stays, the last one saved is in both, a
   await calendarName(page).fill("Mis clases");
   await calendarName(page).press("Enter");
   await expect(inCalendar).toHaveCount(0);
-  await expect(tab.locator(".palette-item").first()).toHaveText("Crear evento: Repaso");
+  await expect(tab.locator(".palette-item").first()).toHaveText("Crear evento: Repaso #escrito");
+  await expect(tab.locator(".palette-preview .chip.missing")).toHaveText(
+    "No existe el calendario «escrito»",
+  );
 });
 
 test("reloaded with a name typed, or on its way and not in the server yet: the server's name, whole", async ({

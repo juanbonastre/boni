@@ -30,7 +30,13 @@ export function moveSeriesWhen(master: When, from: When, to: When): When {
     const start = fromLocal(m.day + (n.day - o.day), m.minute + (n.minute - o.minute), master.tz);
     return { kind: "timed", start, end: start + (to.end - to.start), tz: master.tz };
   }
-  return to; // the kind changed (timed <-> all-day): take the new shape as is
+  // The kind changed (timed <-> all-day): the new shape, as many days from the master's as from this occurrence's.
+  const days = whenStartDay(master) - whenStartDay(from);
+  if (to.kind === "allday")
+    return { ...to, startDay: to.startDay + days, endDay: to.endDay + days };
+  const { day, minute } = toLocal(to.start, to.tz);
+  const start = fromLocal(day + days, minute, to.tz);
+  return { ...to, start, end: start + (to.end - to.start) };
 }
 
 const shiftWeekdays = (r: Recurrence, dayDelta: number): Recurrence =>

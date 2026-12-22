@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { calendarDef } from "../apps/server/src/seed.test-util.ts";
+import { PHONE } from "./calendar-page.ts";
 import { proposeEntries, seedAccount, setRoles } from "./server-data.ts";
 
 /**
@@ -49,7 +50,14 @@ test.beforeAll(async () => {
         },
         calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
       },
-      { key: "persona", name: "Persona", folder: "registros/personas/", thirdParty: true },
+      {
+        key: "persona",
+        name: "Persona",
+        folder: "registros/personas/",
+        thirdParty: true,
+        // A date that is not its day in the calendar.
+        fields: { birthday: "date" },
+      },
       { key: "categoria", name: "Categorías", folder: "registros/finanzas/categorias/" },
       {
         key: "movimiento",
@@ -130,6 +138,10 @@ async function connect(page: Page) {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
+  await page.locator(".modal").waitFor();
+  // On a phone Settings goes by tabs.
+  const tab = page.getByRole("tab", { name: "Datos" });
+  if (await tab.isVisible()) await tab.click();
   const form = page.locator(".modal .server-form");
   await form.locator("input").nth(0).fill(url);
   await form.locator("input").nth(1).fill("elena");
@@ -219,7 +231,7 @@ test("a proposal waiting in Boni's inbox shows dashed in the calendar, read only
   await page
     .locator(".cols-viewport")
     .screenshot({ path: "e2e/screenshots/calendar-proposal.png" });
-  // Dragging it moves nothing; its detail says where it is decided, with every field off.
+  // Dragging it moves nothing; its detail has the way to where it is decided, with every field off and no inner code.
   const box = await ghost.boundingBox();
   if (!box) throw new Error("no proposal");
   await page.mouse.move(box.x + box.width / 2, box.y + 8);
@@ -229,8 +241,15 @@ test("a proposal waiting in Boni's inbox shows dashed in the calendar, read only
   await expect.poll(async () => (await ghost.boundingBox())?.y).toBe(box.y);
   await ghost.click();
   await expect(page.locator(".popover .detail-kind")).toHaveText("Propuesta");
-  await expect(page.locator(".popover .detail-note")).toContainText("Bandeja de Boni");
   await expect(page.locator(".popover .title-input")).toBeDisabled();
+  await expect(page.locator(".popover .prop-name", { hasText: /^ID$/ })).toHaveCount(0);
+  const opened = page.waitForEvent("popup");
+  await page
+    .locator(".popover")
+    .getByRole("button", { name: "Abrir en la Bandeja de Boni" })
+    .click();
+  expect((await opened).url()).toMatch(/\/boni\/\?open=proposal(:|%3A)/);
+  await (await opened).close();
   await page.keyboard.press("Escape");
   // Still only a proposal: nothing in Boni's rows.
   const rows = (await (
@@ -378,14 +397,43 @@ test("«Calendarios»: a dated collection is offered under «Añadir calendario�
   await expect(item).toBeVisible();
   await item.click();
   await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toBeVisible();
-  // Nothing else with a day is left to offer.
+  // Nothing else with a day is left to offer; the rest are named with what they lack.
   await list.getByRole("button", { name: "Añadir calendario", exact: true }).click();
-  await expect(list.locator(".menu")).toContainText("Ninguna colección con fecha");
+  await expect(list.getByRole("menuitem", { name: "Persona" })).toBeDisabled();
+  await expect(list.locator(".menu")).toContainText("Sin fecha de Calendario");
   await page.keyboard.press("Escape");
-  // Its properties take the calendar away; the movements stay in Boni.
-  await list.locator(".cal-row", { hasText: "Movimiento" }).locator(".gear").click();
+  // Its properties take the calendar away; the movements stay in Boni, and «Deshacer» brings it back as it was.
+  const row = list.locator(".cal-row", { hasText: "Movimiento" });
+  await row.locator(".gear").click();
+  await page.locator(".modal .swatch.pick").nth(3).click();
+  const colour = await row
+    .locator(".swatch")
+    .first()
+    .evaluate((e) => getComputedStyle(e).getPropertyValue("--c"));
+  const remove = async () => {
+    await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
+    await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toHaveCount(0);
+  };
+  await remove();
+  await expect(page.locator(".toast")).toContainText("Calendario quitado");
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".swatch").first()).toHaveCSS("--c", colour);
+  // Refused by the server, it stays and the notice says it.
+  const refused = "**/api/collections/remove";
+  await page.route(refused, (r) => r.fulfill({ status: 500, body: "{}" }));
+  await row.locator(".gear").click();
   await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
-  await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar");
+  await expect(row).toHaveCount(1);
+  await page.unroute(refused);
+  // Ctrl+Z is the same «Deshacer», unless something else was done since.
+  await row.locator(".gear").click();
+  await remove();
+  await page.keyboard.press("Control+z");
+  await expect(row).toHaveCount(1);
+  await row.locator(".gear").click();
+  await remove();
   const h = { authorization: `Bearer ${await token()}` };
   expect((await rowsOf("t_movimiento", h)).rows.length).toBeGreaterThan(0);
 });
@@ -450,7 +498,11 @@ test("«Separar por»: a calendar split by a field is a folded group with one ca
   const inner = list.locator(".cal-group .cal-group");
   await expect(inner.locator(".cal-group-head")).toContainText("Docencia");
   await expect(inner.locator(".cal-group-by")).toHaveText("por tipo");
-  await expect(inner.locator(".cal-row .cal-name")).toHaveText(["Clase"]);
+  // «Clase», and «Sin tipo» when an event of the tests before, made with no kind, is in the area.
+  await expect(inner.locator(".cal-row .cal-name").first()).toHaveText("Clase");
+  await expect(
+    inner.locator(".cal-row .cal-name", { hasNotText: /^(Clase|Sin tipo)$/ }),
+  ).toHaveCount(0);
   await expect(list.locator(".cal-row.member", { hasText: /^Gestiones$/ })).toHaveCount(1);
   // Its properties stayed on the node; whole again from there, then the definition whole.
   await expect(modal).toContainText("Propiedades de Docencia");
@@ -462,4 +514,40 @@ test("«Separar por»: a calendar split by a field is a folded group with one ca
   await expect(list.locator(".cal-group-head")).toHaveCount(0);
   await expect(list.locator(".cal-row", { hasText: "Docencia" })).toHaveCount(1);
   await page.keyboard.press("Escape");
+});
+
+test.describe("on a phone, in English", () => {
+  test.use({ ...PHONE, locale: "en-GB" });
+  test("a calendar taken away says so and comes back; without a connection it stays", async ({
+    page,
+  }) => {
+    await connect(page);
+    await page.evaluate(() =>
+      // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+      (window as any).__app.getState().setSettings({ locale: "en" }),
+    );
+    await page.locator(".topbar .icon-btn").first().tap();
+    const list = page.locator(".cal-list");
+    await list.getByRole("button", { name: "Add calendar", exact: true }).tap();
+    await expect(list.locator(".menu")).toContainText("No calendar date: choose it in Boni");
+    await list.getByRole("menuitem", { name: "Movimiento" }).tap();
+    const row = list.locator(".cal-row", { hasText: "Movimiento" });
+    await expect(row).toHaveCount(1);
+    const remove = async () => {
+      await row.locator(".gear").tap();
+      await page.locator(".modal").getByRole("button", { name: "Remove calendar" }).tap();
+    };
+    await page.route("**/api/collections/remove", (r) => r.abort("internetdisconnected"));
+    await remove();
+    await expect(page.locator(".toast")).toContainText("Could not save");
+    await expect(row).toHaveCount(1);
+    await page.unroute("**/api/collections/remove");
+    await remove();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator(".toast")).toContainText("Calendar removed");
+    await page.locator(".toast").getByRole("button", { name: "Undo" }).tap();
+    await expect(row).toHaveCount(1);
+    await remove();
+    await expect(row).toHaveCount(0);
+  });
 });

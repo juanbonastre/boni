@@ -1,29 +1,10 @@
 /** Settings → Data with a server: log this device in, see the connection and log out. */
-import { type ReactNode, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { t } from "../i18n.ts";
-import { RemoteError } from "../remote.ts";
+import { serverAddress, serverProblem } from "../problems.ts";
 import { useApp } from "../store.ts";
 import { NetworkHint } from "./NetworkHint.tsx";
-
-function Row({
-  label,
-  hint,
-  children,
-}: {
-  label: ReactNode;
-  hint?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="setting">
-      <div className="setting-label">
-        <span>{label}</span>
-        {hint && <small className="muted">{hint}</small>}
-      </div>
-      <div className="setting-control">{children}</div>
-    </div>
-  );
-}
+import { Setting, SettingInput } from "./Setting.tsx";
 
 /** Settings → Data with a server: log this device in, see the connection, log out. */
 export function ServerSettings() {
@@ -36,20 +17,24 @@ export function ServerSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const form = useRef<HTMLFormElement>(null);
   const connect = async () => {
+    const address = serverAddress(url);
+    // What is missing is said, and its field takes the focus.
+    const missing = !address ? 0 : user.trim() === "" ? 1 : password === "" ? 2 : -1;
+    if (!address || missing >= 0) {
+      setError(t(address ? "server.needLogin" : "server.needAddress"));
+      form.current?.querySelectorAll("input")[missing]?.focus();
+      return;
+    }
+    setUrl(address);
     setBusy(true);
     setError(null);
     try {
-      await useApp.getState().connectServer(url, user.trim(), password);
+      await useApp.getState().connectServer(address, user.trim(), password);
       setPassword("");
     } catch (e) {
-      setError(
-        e instanceof RemoteError && e.kind === "unauthorized"
-          ? t("server.badLogin")
-          : e instanceof RemoteError && e.kind === "too-many"
-            ? t("server.tooMany")
-            : t("server.unreachable", { message: e instanceof Error ? e.message : String(e) }),
-      );
+      setError(serverProblem(e, address));
     } finally {
       setBusy(false);
     }
@@ -68,7 +53,7 @@ export function ServerSettings() {
     return (
       <>
         <NetworkHint />
-        <Row label={t("server.connected", { user: cfg.user })} hint={`${cfg.url} · ${status}`}>
+        <Setting label={t("server.connected", { user: cfg.user })} hint={`${cfg.url} · ${status}`}>
           <button
             type="button"
             className="btn"
@@ -76,53 +61,55 @@ export function ServerSettings() {
           >
             {t("server.disconnect")}
           </button>
-        </Row>
+        </Setting>
       </>
     );
   }
-  const ready = /^https?:\/\/\S+$/i.test(url.trim()) && user.trim() !== "" && password !== "";
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!busy) void connect();
+  };
   return (
-    <div className="server-form">
+    <form ref={form} className="server-form" noValidate onSubmit={onSubmit}>
       <NetworkHint />
       {remote.status === "login" && <p className="muted small">{t("server.status.login")}</p>}
-      <Row label={t("server.url")}>
-        <input
+      <Setting label={t("server.url")}>
+        <SettingInput
           className="field-input"
           value={url}
           spellCheck={false}
           autoComplete="url"
           onChange={(e) => setUrl(e.target.value)}
+          onBlur={() => setUrl(serverAddress(url) ?? url)}
         />
-      </Row>
-      <Row label={t("server.user")}>
-        <input
+      </Setting>
+      <Setting label={t("server.user")}>
+        <SettingInput
           className="field-input"
           value={user}
           autoComplete="username"
           onChange={(e) => setUser(e.target.value)}
         />
-      </Row>
-      <Row label={t("server.password")}>
-        <input
+      </Setting>
+      <Setting label={t("server.password")}>
+        <SettingInput
           className="field-input"
           type="password"
           value={password}
           autoComplete="current-password"
           onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && ready && void connect()}
         />
-      </Row>
-      {error && <p className="small server-error">{error}</p>}
+      </Setting>
+      {error && (
+        <p className="small server-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="ext-actions">
-        <button
-          type="button"
-          className="btn primary"
-          disabled={!ready || busy}
-          onClick={() => void connect()}
-        >
+        <button type="submit" className="btn primary" disabled={busy}>
           {busy ? t("server.status.connecting") : t("server.connect")}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

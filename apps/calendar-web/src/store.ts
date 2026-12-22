@@ -35,6 +35,7 @@ import {
   memoryProvider,
   NO_REMINDERS,
   type OccurrenceCache,
+  occurrenceId,
   type Projector,
   type PropertyDef,
   parseOccurrenceId,
@@ -87,12 +88,13 @@ import {
   saveFeed,
 } from "./external.ts";
 import { idNow, type Step, stepOf, takeBack } from "./history.ts";
-import { appRoot, getHost } from "./host.ts";
+import { appRoot, getHost, openUrl } from "./host.ts";
 import { setLocale } from "./i18n.ts";
 import { notesBridge } from "./notesBridge.ts";
+import { serverProblem } from "./problems.ts";
 import {
   applyChanges,
-  type CalendarCandidate,
+  type CalendarCandidates,
   forgetSnapshot,
   login,
   Remote,
@@ -148,6 +150,7 @@ export interface LoadState {
 export interface RemoteState {
   /** "login": the session ended (or was revoked) and the device must log in again. */
   status: "off" | "connecting" | "live" | "offline" | "login";
+  /** Why it is offline, in words. */
   message?: string;
 }
 
@@ -178,6 +181,10 @@ export interface Toast {
   params?: Record<string, string | number>;
   /** The step its «Deshacer» takes back. */
   undo?: Step;
+  /** What its «Deshacer» does when what it tells is no step (a calendar taken away). */
+  back?: () => void;
+  /** The last step there was when it was told: with a later one, that is what Ctrl+Z takes back. */
+  after?: Step;
 }
 
 /** An event another tab or device deleted while its detail was open here, with what was being typed in it. */
@@ -288,7 +295,7 @@ export interface AppState {
   lost: LostEvent | null;
   settingsOpen: boolean;
   /** A part of Settings to show when it opens ("external": the external calendars, to add one). */
-  settingsFocus: "external" | "reminders" | null;
+  settingsFocus: "external" | "feeds" | "reminders" | "data" | null;
   paletteOpen: boolean;
   helpOpen: boolean;
   schemaCalendarId: string | null;
@@ -315,6 +322,11 @@ export interface AppState {
   toggleSidebar: () => void;
   /** The app is as narrow as a phone: drawer, bottom sheet, floating button (docs/design-guide.md, mobile). */
   compact: boolean;
+  /** How many days fit in the grid at a width where a title can be read. */
+  room: number;
+  setRoom: (room: number) => void;
+  /** Events are being selected with the finger: a tap adds one or takes it out. */
+  picking: boolean;
   setCompact: (compact: boolean) => void;
   toggleCalendar: (id: string) => void;
   /**
@@ -351,12 +363,21 @@ export interface AppState {
   peekEvent: (id: string) => boolean;
   /** A proposal of Boni's inbox drawn in the calendar: its page in Boni's peek; false where the host cannot. */
   openProposal: (id: string) => boolean;
+  /** Whether a proposal can be shown in Boni from here, and showing it: from its detail's button. */
+  canOpenInbox: () => boolean;
+  openInbox: (id: string) => void;
   select: (id: string | null, popover?: boolean) => void;
   /** A click on an event: selects it; with Shift a range, with Ctrl it adds or takes it out (never opens it). */
   clickSelect: (id: string, mods: { ctrl: boolean; shift: boolean }) => void;
   clearSelection: () => void;
+  /** Starts selecting with the finger, from this event. */
+  pick: (id: string) => void;
   selectAllVisible: () => void;
+  /** The selected events with a moment in these days, as they show; `hidden`: also those of a hidden calendar. */
+  selectedIn: (days: [CivilDay, CivilDay], hidden?: boolean) => string[];
   setDetailMode: (m: "popover" | "panel") => void;
+  /** Where a new event goes when nobody says a calendar. */
+  defaultCalendar: () => string;
   addEvent: (e: Partial<CalEvent> & { when: When }) => string;
   /** Drops a new event that never got a title, as if it had not been made. */
   discardDraft: (id: string) => void;
@@ -393,7 +414,7 @@ export interface AppState {
    * 2026-11-02: everything dated is a candidate; he picks which show, from «+ Añadir calendario»). The server
    * answers with a new snapshot on its stream.
    */
-  calendarCandidates: () => Promise<CalendarCandidate[]>;
+  calendarCandidates: () => Promise<CalendarCandidates>;
   addCalendar: (type: string) => Promise<void>;
   removeCalendar: (calendarId: string) => Promise<void>;
   /** «Separar por»: the definition split by a field or whole again; and a colour kept in the definition (D-24). */
@@ -423,6 +444,8 @@ export interface AppState {
   redo: () => void;
   showToast: (text: string, undo?: boolean, params?: Record<string, string | number>) => void;
   clearToast: () => void;
+  /** A toast someone is on (the pointer or the focus) waits; left, its time starts again. */
+  holdToast: (held: boolean) => void;
   /** The hours an event had when it was made all day on this device, or null. */
   hoursOf: (ev: CalEvent) => TimedWhen | null;
   /** Makes the lost event again, with what was typed in it. */
@@ -620,6 +643,8 @@ const draftFilled = (ev: CalEvent): boolean =>
       ? v.length > 0
       : v !== null && v !== undefined && v !== "" && v !== false;
   });
+const TOAST_MS = 5000;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The event a snapshot is taking away from the open detail, and what its field saves as it goes. */
 let losing: { id: string; typed: Partial<CalEvent> } | null = null;
@@ -1223,9 +1248,11 @@ export const useApp = create<AppState>((set, get) => {
     settings,
     // A phone starts on three days, with the sidebar (a drawer there) closed.
     view: ui.view ?? (narrowAtStart ? "days" : "week"),
-    nDays: ui.nDays ?? (narrowAtStart ? 3 : 7),
+    nDays: wholeDays(ui.nDays ?? (narrowAtStart ? 3 : 7)),
     sidebarOpen: narrowAtStart ? false : (ui.sidebarOpen ?? true),
     compact: narrowAtStart,
+    room: Number.POSITIVE_INFINITY,
+    picking: false,
     selectedId: null,
     selectedIds: [],
     anchorId: null,
@@ -1280,9 +1307,9 @@ export const useApp = create<AppState>((set, get) => {
 
     setView: (view, nDays) => {
       const prev = get();
-      const vis = useVisible.getState().start;
+      const vis = useVisible.getState().heading;
       const today = get().today();
-      const prevN = visibleDays(prev.view, prev.nDays);
+      const prevN = visibleDays(prev);
       let focus = vis;
       if (view === "day" || view === "days") {
         // Land on today when it is on screen, otherwise on the first visible day.
@@ -1304,7 +1331,7 @@ export const useApp = create<AppState>((set, get) => {
       const animate = prev.view !== "month" && view !== "month";
       set({
         view,
-        nDays: nDays ?? prev.nDays,
+        nDays: wholeDays(nDays ?? prev.nDays),
         popoverId: null,
         nav: { seq: prev.nav.seq + 1, day: focus, animate },
       });
@@ -1323,10 +1350,34 @@ export const useApp = create<AppState>((set, get) => {
     goToday: () => get().goTo(get().today()),
 
     step: (dir) => {
-      const { view, nDays } = get();
-      const cur = useVisible.getState().start;
+      const { view, settings } = get();
+      const n = visibleDays(get());
+      // From where the view is going, not from where its animation is: every press counts.
+      const cur = useVisible.getState().heading;
       if (view === "month") get().goTo(addMonths(startOfMonth(cur), dir));
-      else get().goTo(cur + dir * (view === "day" ? 1 : view === "week" ? 7 : nDays));
+      else if (view === "week" && n < 7) {
+        // A week that does not fit goes by in parts, and no day of it is skipped.
+        const first = startOfWeek(cur, settings.firstDay);
+        const last = first + 7 - n;
+        if (dir > 0) get().goTo(cur < last ? Math.min(cur + n, last) : first + 7);
+        else get().goTo(cur > first ? Math.max(cur - n, first) : first - n);
+      } else get().goTo(cur + dir * n);
+    },
+
+    setRoom: (room) => {
+      const s = get();
+      if (room === s.room) return;
+      const before = visibleDays(s);
+      set({ room });
+      const n = visibleDays(get());
+      if (s.view === "month" || n === before) return;
+      let day = useVisible.getState().heading;
+      // Fewer days: the open event's is one of them.
+      const ev = s.selectedId ? s.getEvent(s.selectedId) : null;
+      const at = ev ? whenStartDay(ev.when) : undefined;
+      if (at !== undefined && at >= day + n && at < day + before)
+        day = s.view === "week" ? at : at - n + 1;
+      s.goTo(day, false);
     },
 
     setCompact: (compact) => {
@@ -1449,6 +1500,18 @@ export const useApp = create<AppState>((set, get) => {
       if (r && !r.ok) get().showToast("vault.openFailed");
     },
 
+    canOpenInbox: () => !!notesBridge()?.openProposal || !!get().settings.server,
+
+    openInbox: (id) => {
+      const s = get();
+      const pid = proposalOf(id);
+      // Where the device cannot open Boni itself, Boni's page on the same server does (its address says what to show).
+      if (s.openProposal(id) || !pid || !s.settings.server) return;
+      openUrl(
+        `${s.settings.server.url.replace(/\/+$/, "")}/boni/?open=proposal:${encodeURIComponent(pid)}`,
+      );
+    },
+
     openProposal: (id) => {
       const pid = proposalOf(id);
       const open = notesBridge()?.openProposal;
@@ -1478,6 +1541,7 @@ export const useApp = create<AppState>((set, get) => {
         selectedId: id,
         selectedIds: id ? [id] : [],
         anchorId: id,
+        picking: false,
         // Moving or resizing a new event keeps its detail open (closing it would drop the draft).
         popoverId: popover || (id !== null && id === get().newEventId) ? id : null,
       }),
@@ -1485,8 +1549,15 @@ export const useApp = create<AppState>((set, get) => {
     clearSelection: () =>
       set({ selectedId: null, selectedIds: [], anchorId: null, popoverId: null, newEventId: null }),
 
+    pick: (id) => set({ picking: true, selectedIds: [id], selectedId: null, popoverId: null }),
+
     clickSelect: (id, mods) => {
       const s = get();
+      if (s.picking) {
+        const had = s.selectedIds.includes(id);
+        set({ selectedIds: had ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id] });
+        return;
+      }
       // A proposal of Boni's inbox opens in Boni's peek with one click (plan b2): there it is decided. Where the
       // host cannot, its detail shows it, read only.
       if (!mods.ctrl && !mods.shift && s.openProposal(id)) return;
@@ -1517,10 +1588,20 @@ export const useApp = create<AppState>((set, get) => {
         }, DOUBLE_CLICK_MS);
     },
 
+    selectedIn: ([from, to], hidden = false) => {
+      if (get().selectedIds.length === 0) return [];
+      // The repeated events of those days too, before the grid gets there.
+      get().setWindow(from, to);
+      const s = get();
+      const visible = new Set(s.data.calendars.filter((c) => hidden || c.visible).map((c) => c.id));
+      const shown = eventsInDays(s.expanded(), visible, from, to, s.settings.tz);
+      return s.selectedIds.filter((id) => shown.some((e) => e.id === id));
+    },
+
     selectAllVisible: () => {
       const s = get();
       const vis = useVisible.getState().start;
-      const n = visibleDays(s.view, s.nDays);
+      const n = visibleDays(s);
       const [from, to] =
         s.view === "month"
           ? [startOfMonth(vis), startOfMonth(addMonths(vis, 1)) - 1]
@@ -1537,10 +1618,11 @@ export const useApp = create<AppState>((set, get) => {
 
     setDetailMode: (m) => set({ detailMode: m }),
 
+    defaultCalendar: () => get().data.calendars.find((c) => c.visible && !c.readOnly)?.id ?? "main",
+
     addEvent: (e) => {
       const s = get();
-      const calendarId =
-        e.calendarId ?? s.data.calendars.find((c) => c.visible && !c.readOnly)?.id ?? "main";
+      const calendarId = e.calendarId ?? s.defaultCalendar();
       const now = nowMs();
       const id = `ev-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const ev: CalEvent = {
@@ -1557,9 +1639,30 @@ export const useApp = create<AppState>((set, get) => {
         updated: now,
       };
       draftProps.clear();
-      commit([...s.data.events, ev]);
-      set({ selectedId: id, selectedIds: [id], anchorId: id, popoverId: id, newEventId: id });
-      return id;
+      const rule = ev.recurrence;
+      if (rule && s.supportsSeries(calendarId))
+        // Kept as one note per repetition: all of them in the one step.
+        commit(
+          setSeriesRuleOn(
+            [...s.data.events, { ...ev, recurrence: undefined }],
+            id,
+            rule,
+            newSeriesId(now),
+            { newId: () => newEventId(now), now, today: s.today() },
+          ),
+        );
+      else commit([...s.data.events, ev]);
+      // A series shows by its days: the new one is its first.
+      const shown =
+        rule && !s.supportsSeries(calendarId) ? occurrenceId(id, whenStartDay(ev.when)) : id;
+      set({
+        selectedId: shown,
+        selectedIds: [shown],
+        anchorId: shown,
+        popoverId: shown,
+        newEventId: shown,
+      });
+      return shown;
     },
 
     discardDraft: (id) => {
@@ -1667,12 +1770,12 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     calendarCandidates: async () => {
-      if (get().source !== "server" || !server.remote) return [];
+      if (get().source !== "server" || !server.remote) return { candidates: [] };
       try {
-        return (await server.remote.candidates()).candidates;
+        return await server.remote.candidates();
       } catch (e) {
         writeFailed(e);
-        return [];
+        return { candidates: [] };
       }
     },
 
@@ -1688,7 +1791,16 @@ export const useApp = create<AppState>((set, get) => {
     removeCalendar: async (calendarId) => {
       if (get().source !== "server" || !server.remote) return;
       try {
-        await server.remote.removeCalendar(calendarId);
+        // It is kept to be brought back as it is: with the colour chosen just before.
+        await lastEdit.catch(() => {});
+        const { type } = await server.remote.removeCalendar(calendarId);
+        get().showToast("sidebar.calendarRemoved");
+        const { toast } = get();
+        // An older server does not say what brings it back.
+        if (toast && type) {
+          const back = () => void get().addCalendar(type);
+          set({ toast: { ...toast, back, after: get().past.at(-1) } });
+        }
       } catch (e) {
         writeFailed(e);
       }
@@ -1939,6 +2051,11 @@ export const useApp = create<AppState>((set, get) => {
 
     undo: (step) => {
       const s = get();
+      // The last thing done, while its toast says so, though it is no step.
+      if (!step && s.toast?.back && s.toast.after === s.past.at(-1)) {
+        s.toast.back();
+        return s.clearToast();
+      }
       if (step && !s.past.includes(step)) return;
       const r = lastBack(step ? [step] : s.past);
       if (!r) return;
@@ -1956,11 +2073,13 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     showToast: (text, undo, params) => {
-      const id = ++toastSeq;
-      set({ toast: { id, text, undo: undo ? get().past.at(-1) : undefined, params } });
-      setTimeout(() => {
-        if (get().toast?.id === id) set({ toast: null });
-      }, 5000);
+      set({ toast: { id: ++toastSeq, text, undo: undo ? get().past.at(-1) : undefined, params } });
+      get().holdToast(false);
+    },
+
+    holdToast: (held) => {
+      clearTimeout(toastTimer);
+      if (!held) toastTimer = setTimeout(() => set({ toast: null }), TOAST_MS);
     },
 
     clearToast: () => set({ toast: null }),
@@ -2113,9 +2232,7 @@ export const useApp = create<AppState>((set, get) => {
           stopFollowing();
           set({ remote: { status: "login" } });
         } else {
-          set({
-            remote: { status: "offline", message: e instanceof Error ? e.message : String(e) },
-          });
+          set({ remote: { status: "offline", message: serverProblem(e, cfg.url) } });
         }
       };
       server.refresh = () => remote.snapshot().then(reload).catch(fail);
@@ -2174,7 +2291,8 @@ export const useApp = create<AppState>((set, get) => {
             behind = false;
           } else {
             behind = true;
-            set({ remote: { status: "offline", message: error?.message } });
+            const message = error && serverProblem(error, cfg.url);
+            set({ remote: { status: "offline", message } });
           }
         },
         // The account changed on another device: its calendars or preferences.
@@ -2303,6 +2421,11 @@ useApp.subscribe((s, prev) => {
   if (ev && !ev.title) s.discardDraft(id);
 });
 
+/** Selecting with the finger ends with the last event taken out, deleted or left behind. */
+useApp.subscribe((s) => {
+  if (s.picking && s.selectedIds.length === 0) s.set({ picking: false });
+});
+
 /** A toast goes with its «Deshacer»: once its step is taken back some other way, that button would do nothing. */
 useApp.subscribe((s, prev) => {
   if (s.past !== prev.past && s.toast?.undo && !s.past.includes(s.toast.undo)) s.clearToast();
@@ -2324,18 +2447,53 @@ useApp.subscribe((s, prev) => {
   }
 });
 
-/** Coarse "what is on screen" published by the grid (rounded to whole days). */
-export const useVisible = create<{ start: CivilDay; weekStart: CivilDay }>(() => ({
-  start: 0,
-  weekStart: 0,
-}));
+/**
+ * Coarse "what is on screen" published by the grid (rounded to whole days). `heading`: the `start` it is moving to, the
+ * same as `start` at rest.
+ */
+export const useVisible = create<{ start: CivilDay; weekStart: CivilDay; heading: CivilDay }>(
+  () => ({ start: 0, weekStart: 0, heading: 0 }),
+);
 
-export function alignForView(day: CivilDay, view: ViewKind, firstDay: FirstDay): CivilDay {
-  if (view === "week") return startOfWeek(day, firstDay);
-  if (view === "month") return startOfWeek(startOfMonth(day), firstDay);
-  return day;
+/** The `start` the month publishes for the month whose first row is `top`: the middle day of its third row. */
+export function monthMiddle(top: CivilDay): CivilDay {
+  return top + 17;
 }
 
-export function visibleDays(view: ViewKind, nDays: number): number {
-  return view === "day" ? 1 : view === "week" ? 7 : view === "days" ? nDays : 7;
+useApp.subscribe((s, prev) => {
+  if (s.nav === prev.nav) return;
+  const first = alignForView(s.nav.day, s);
+  useVisible.setState({ heading: s.view === "month" ? monthMiddle(first) : first });
+});
+
+/** What decides how many days are on screen. */
+type Shown = Pick<AppState, "view" | "nDays" | "room">;
+
+/** The first and the last day shown when the view's `start` (or `heading`) is this one. */
+export function daysShown(s: Shown, start: CivilDay): [CivilDay, CivilDay] {
+  if (s.view !== "month") return [start, start + visibleDays(s) - 1];
+  const top = start - monthMiddle(0);
+  return [top, top + 7 * MONTH_ROWS - 1];
+}
+
+/** The weeks the month shows. */
+export const MONTH_ROWS = 6;
+
+/** A number of days the grid can show: whole, 2 to 14. */
+export function wholeDays(n: number): number {
+  return Math.min(14, Math.max(2, Math.round(n) || 3));
+}
+
+/** The first day shown when going to `day`. A week with room for fewer days starts on it, and does not leave the week. */
+export function alignForView(day: CivilDay, s: Shown & Pick<AppState, "settings">): CivilDay {
+  const { firstDay } = s.settings;
+  if (s.view === "month") return startOfWeek(startOfMonth(day), firstDay);
+  if (s.view !== "week") return day;
+  const first = startOfWeek(day, firstDay);
+  return Math.min(day, first + 7 - visibleDays(s));
+}
+
+/** How many days the grid shows: the view's, or as many as fit. */
+export function visibleDays({ view, nDays, room }: Shown): number {
+  return Math.min(view === "day" ? 1 : view === "days" ? nDays : 7, room);
 }

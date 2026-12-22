@@ -36,7 +36,7 @@ test("right click on an event: menu, duplicate, move to calendar, delete with un
   await page.screenshot({ path: "e2e/screenshots/ctx-move.png" });
   await page
     .locator(".ctx-sub")
-    .getByRole("menuitem", { name: /Deporte/ })
+    .getByRole("menuitemradio", { name: /Deporte/ })
     .click();
   const colourAfter = await page
     .locator(".ev", { hasText: "Dentista" })

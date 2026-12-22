@@ -82,6 +82,9 @@ async function connect(page: Page) {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
+  // On a phone Settings goes by tabs.
+  const data = page.getByRole("tab", { name: "Datos" });
+  if (await data.isVisible()) await data.tap();
   const form = page.locator(".modal .server-form");
   await form.locator("input").nth(0).fill(url);
   await form.locator("input").nth(1).fill("elena");
@@ -281,7 +284,7 @@ test("an event made, copied and one of them deleted: undone and redone step by s
   })();
   const act = async (name: string) => {
     await page.locator(".detail").getByTitle("Más acciones").click();
-    await page.locator(".detail").getByRole("button", { name }).click();
+    await page.locator(".detail").getByRole("menuitem", { name }).click();
   };
   await act("Duplicar");
   await expect.poll(inBoni).toBe(2 * one);

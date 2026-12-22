@@ -774,7 +774,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
       readJson<{ page: Page }>(h.store, FILES.lastPage),
       h.store.read(UNSENT_FILE).catch(() => null),
       // A boni:// link that made the window (Boni Calendar's «Abrir en Boni»): taken before anything is painted.
-      role === "main" ? (h.desktop?.takeLaunch?.() ?? null) : null,
+      role === "main" ? (h.desktop?.takeLaunch?.() ?? addressLaunch(h)) : null,
       role === "main" ? heldKept() : [],
     ]);
   // Two of the same page (two tabs of a browser closed with it unsaved) are joined, and kept as one.
@@ -891,6 +891,19 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
   } else {
     void loadCharts().catch(() => undefined);
   }
+}
+
+/**
+ * What a plain browser's address asks for, once (`?open=proposal:<id>`, Boni Calendar's button in a proposal; task
+ * 218): only a proposal waiting in the inbox, which the page shows and never decides by itself.
+ */
+function addressLaunch(h: Host): string | null {
+  if (h.desktop || h.phone || h.embed) return null;
+  const open = new URLSearchParams(location.search).get("open");
+  if (open === null) return null;
+  // Reloaded, the page opens where it was left.
+  window.history.replaceState(window.history.state, "", location.pathname);
+  return /^proposal:[A-Za-z0-9_-]{1,100}$/.test(open) ? open : null;
 }
 
 /**

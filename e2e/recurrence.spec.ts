@@ -130,7 +130,7 @@ test("a single event can become a series and back", async ({ page }) => {
   const row = page.locator(".popover .prop-row", { hasText: "Repetir" });
   await expect(row).toContainText("No se repite");
   await row.locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Cada semana" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Cada semana" }).click();
   await expect(page.locator(".popover .prop-row", { hasText: "Repetir" })).toContainText(
     "Cada semana",
   );
@@ -141,7 +141,7 @@ test("a single event can become a series and back", async ({ page }) => {
 
   await evs(page, "Dentista").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "No se repite" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "No se repite" }).click();
   await nextWeek(page);
   await expectOnScreen(page, "Dentista", 0);
 });
@@ -150,7 +150,7 @@ test("custom repetition: every 2 weeks", async ({ page }) => {
   await open(page);
   await evs(page, "Dentista").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Personalizado…" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Personalizado…" }).click();
   const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
   await dialog.locator("input[type=number]").first().fill("2");
   await page.screenshot({ path: "e2e/screenshots/recurrence-custom.png" });

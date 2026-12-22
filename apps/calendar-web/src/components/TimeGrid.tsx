@@ -48,6 +48,8 @@ const BLOCK = 1;
 /** While zooming, scale the committed layout on the compositor up to this stretch, then re-layout. */
 const ZOOM_STRETCH_LIMIT = 0.5;
 const GUTTER = 64;
+/** The narrowest a day can be with its titles still readable: fewer days are shown before that. */
+const MIN_DAY_W = 70;
 
 const snapPx = (v: number): number => {
   const dpr = window.devicePixelRatio || 1;
@@ -56,14 +58,13 @@ const snapPx = (v: number): number => {
 
 export function TimeGrid() {
   const vp = useViewport();
-  const view = useApp((s) => s.view);
-  const nDays = useApp((s) => s.nDays);
+  const compact = useApp((s) => s.compact);
   const nav = useApp((s) => s.nav);
   const settings = useApp((s) => s.settings);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const detailMode = useApp((s) => s.detailMode);
   const popoverId = useApp((s) => s.popoverId);
-  const n = visibleDays(view, nDays);
+  const n = useApp(visibleDays);
   const index = useDayIndex();
   const calMap = useCalendarMap();
   const now = useNow();
@@ -85,6 +86,7 @@ export function TimeGrid() {
   const blockRef = useRef(block);
   const lastHh = useRef(-1);
   const lastVisible = useRef(Number.NaN);
+  const navSeq = useRef(-1);
 
   // Text that must keep its size while a zoom stretches the strip sits on its own layers, but only while
   // zooming (or while Ctrl is held, which arms them early): layers at rest would soften the text.
@@ -164,6 +166,10 @@ export function TimeGrid() {
       const first = useApp.getState().settings.firstDay;
       useVisible.setState({ start: vis, weekStart: startOfWeek(vis, first) });
     }
+    // Where it is going, once the last navigation asked for is the one under way.
+    const heading = Math.round(vp.targetX);
+    if (navSeq.current === useApp.getState().nav.seq && heading !== useVisible.getState().heading)
+      useVisible.setState({ heading });
   };
 
   // Keep the committed render window in sync with the transform, right after React commits.
@@ -181,6 +187,9 @@ export function TimeGrid() {
     if (second && g2 && lastHh.current > 0) g2.style.height = `${lastHh.current * 24}px`;
   }, [second]);
 
+  /** Not placed on its day yet. */
+  const first = useRef(true);
+
   // Size tracking.
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -191,6 +200,11 @@ export function TimeGrid() {
       const w = cols.clientWidth;
       const h = body.clientHeight;
       if (w === 0 || h === 0) return;
+      const s = useApp.getState();
+      // The phone's week keeps its seven days.
+      const room = s.compact ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor(w / MIN_DAY_W));
+      if (first.current) s.set({ room });
+      else s.setRoom(room);
       const dpr = window.devicePixelRatio || 1;
       const colW = Math.floor((w * dpr) / n) / dpr; // whole device pixels: crisp column edges and text
       root.style.setProperty("--colw", `${colW}px`);
@@ -201,16 +215,15 @@ export function TimeGrid() {
     ro.observe(cols);
     ro.observe(body);
     return () => ro.disconnect();
-  }, [n, vp, sidebarOpen, detailMode, popoverId]);
+  }, [n, vp, sidebarOpen, detailMode, popoverId, compact]);
 
   // Per-frame DOM updates.
   useEffect(() => vp.subscribe((f) => apply(f.hh, f.scrollY, f.viewX)));
 
   // Initial position once, and navigation requests.
-  const first = useRef(true);
-  const firstDay = settings.firstDay;
   useEffect(() => {
-    const target = alignForView(nav.day, view, firstDay);
+    const target = alignForView(nav.day, useApp.getState());
+    navSeq.current = nav.seq;
     const minute = nav.event ? startOf(useApp.getState().getEvent(nav.event))?.minute : undefined;
     if (first.current) {
       first.current = false;
@@ -293,6 +306,7 @@ export function TimeGrid() {
   // The event being dragged out is a draft too, from the first moment (only its range shows).
   const newId = useApp((s) => (s.drag?.kind === "create" ? NEW_ID : s.newEventId));
   const showNow = useVisibleHasToday(today);
+  const visStart = useVisible((s) => s.start);
 
   const allDay = useMemo(() => {
     const items = index.allDay.map((e) => {
@@ -398,6 +412,7 @@ export function TimeGrid() {
                   data-id={s.id}
                   tabIndex={-1}
                   aria-label={eventName(ev, settings.locale, settings.h24)}
+                  title={ev.title || undefined}
                   className={`bar ${selectedIds.includes(s.id) ? "selected" : ""} ${s.id === newId && !ev.title ? "draft" : ""} ${s.clippedStart ? "cut-start" : ""} ${s.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
                   style={
                     {
@@ -406,6 +421,11 @@ export function TimeGrid() {
                       left: `calc(${s.startDay - renderStart} * var(--colw) + 2px)`,
                       width: `calc(${s.endDay - s.startDay + 1} * var(--colw) - 4px)`,
                       top: `${4 + s.lane * 22}px`,
+                      // One that began before the days in view: its title starts where it starts being seen.
+                      paddingLeft:
+                        s.startDay < visStart && visStart <= s.endDay
+                          ? `calc(${visStart - s.startDay} * var(--colw) + 5px)`
+                          : undefined,
                     } as CSSProperties
                   }
                 >
@@ -484,9 +504,7 @@ export function TimeGrid() {
 
 function useVisibleHasToday(today: CivilDay): boolean {
   const start = useVisible((s) => s.start);
-  const view = useApp((s) => s.view);
-  const nDays = useApp((s) => s.nDays);
-  const n = visibleDays(view, nDays);
+  const n = useApp(visibleDays);
   return today >= start - 1 && today <= start + n;
 }
 
@@ -671,6 +689,8 @@ const EventBlock = memo(function EventBlock(p: {
       aria-label={eventName(ev, p.locale, p.h24)}
       className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
+      // Several at once leave no room for the words.
+      title={[ev.title, evTime(ev, seg, p.h24)].filter(Boolean).join("\n")}
       style={style}
     >
       <span className="ev-body">

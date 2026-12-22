@@ -43,6 +43,7 @@ import {
   ExternalLink,
   Globe,
   Hash,
+  Inbox,
   Link as LinkIcon,
   ListChecks,
   MapPin,
@@ -79,6 +80,7 @@ import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
 import { useFollowEvent } from "./useFollowEvent.ts";
 import { placeMenus } from "./useMenuPlace.ts";
+import { type SheetDrag, useSheet } from "./useSheet.ts";
 
 const DETAIL_W = 340;
 
@@ -124,6 +126,7 @@ function Popover({ ev }: { ev: CalEvent }) {
   const compact = useApp((s) => s.compact);
   const ref = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(true);
+  const sheet = useSheet(ref, ev, compact);
 
   const place = useCallback(() => {
     const pop = ref.current;
@@ -194,7 +197,7 @@ function Popover({ ev }: { ev: CalEvent }) {
       className={`popover ${hidden ? "is-hidden" : ""}`}
       style={{ width: compact ? undefined : DETAIL_W }}
     >
-      <DetailBody key={firstId(ev.id)} ev={ev} />
+      <DetailBody key={firstId(ev.id)} ev={ev} drag={sheet} />
     </div>
   );
 }
@@ -220,7 +223,7 @@ function PropertyIcon({ type }: { type: PropertyDef["type"] }) {
   }
 }
 
-function DetailBody({ ev }: { ev: CalEvent }) {
+function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
   const app = useApp();
   const mode = app.detailMode;
   const cal = app.data.calendars.find((c) => c.id === ev.calendarId);
@@ -248,7 +251,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <div className="detail-head">
+      <div className="detail-head" {...drag}>
         <span className="detail-kind">{t(proposal ? "event.proposal" : "event.page")}</span>
         <span className="spacer" />
         {app.noteOfEvent(ev.id) && (
@@ -266,6 +269,8 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             type="button"
             className="icon-btn"
             title={t("event.more")}
+            aria-haspopup="menu"
+            aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}
           >
             <MoreHorizontal size={16} />
@@ -273,6 +278,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
           <Menu open={menu} onClose={() => setMenu(false)} className="detail-menu">
             <button
               type="button"
+              role="menuitem"
               className="menu-item"
               onClick={() => {
                 const copy = app.duplicateEvent(ev.id);
@@ -284,6 +290,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             </button>
             <button
               type="button"
+              role="menuitem"
               className="menu-item danger"
               onClick={() => {
                 setMenu(false);
@@ -311,7 +318,13 @@ function DetailBody({ ev }: { ev: CalEvent }) {
         </button>
       </div>
 
-      {proposal && <p className="detail-note">{t("event.proposalHelp")}</p>}
+      {proposal && app.canOpenInbox() && (
+        <div className="detail-join">
+          <button type="button" className="btn primary" onClick={() => app.openInbox(ev.id)}>
+            <Inbox size={15} strokeWidth={1.8} /> {t("event.openInbox")}
+          </button>
+        </div>
+      )}
       {/* The event's video call (task 49): one button, outside the fields a read-only calendar locks. */}
       {video && (
         <div className="detail-join">
@@ -348,10 +361,12 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             value={ev.title}
             placeholder={t("event.title")}
             limit={MAX_TEXT}
+            label={t("event.title")}
             autoFocus={isNew}
             escKeeps={isNew}
             onCommit={(v, over) => {
-              update({ title: v }, over);
+              // Pasted from a table it can bring tabs.
+              update({ title: v.replace(/\s+/g, " ").trim() }, over);
               if (isNew) app.set({ newEventId: null });
             }}
           />
@@ -385,6 +400,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
                   .map((c) => ({ id: c.id, label: c.name, color: c.color }))}
                 selected={[ev.calendarId]}
                 onChange={(ids) => ids[0] && update({ calendarId: ids[0] })}
+                label={t("event.calendar")}
                 placeholder="—"
               />
             </div>
@@ -427,6 +443,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
                 <input
                   type="checkbox"
                   className="check"
+                  aria-label={t("event.done")}
                   checked={ev.done}
                   onChange={(e) => update({ done: e.target.checked })}
                 />
@@ -453,6 +470,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
               <DraftInput
                 value={ev.location}
                 limit={MAX_TEXT}
+                label={t("event.location")}
                 placeholder={t("event.empty")}
                 onCommit={(v, over) => update({ location: v }, over)}
               />
@@ -469,6 +487,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
                 <DraftInput
                   multiline
                   value={ev.description}
+                  label={t("event.description")}
                   placeholder={t("event.empty")}
                   onCommit={(v, over) => update({ description: v }, over)}
                 />
@@ -500,11 +519,14 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             </div>
           </div>
         )}
-        <MetaRow
-          icon={<Hash size={15} strokeWidth={1.8} />}
-          name={t("event.id")}
-          value={ev.id.toUpperCase()}
-        />
+        {/* A proposal has no id of its own yet. */}
+        {!proposal && (
+          <MetaRow
+            icon={<Hash size={15} strokeWidth={1.8} />}
+            name={t("event.id")}
+            value={ev.id.toUpperCase()}
+          />
+        )}
         <MetaRow
           icon={<Clock size={15} strokeWidth={1.8} />}
           name={t("event.updated")}
@@ -644,6 +666,7 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
             choices={choices}
             selected={[preset === "custom" ? "custom" : preset]}
             placeholder={t("rec.none")}
+            label={t("rec.title")}
             trigger={<span className={rule ? "" : "muted"}>{recurrenceLabel(rule, locale)}</span>}
             onChange={(ids) => {
               const p = (ids[0] ?? "none") as RecPreset;
@@ -715,6 +738,7 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
         </div>
         <div className="when-row">
           <DateField
+            name={t("event.startDay")}
             label={dateLabel(w.startDay)}
             iso={toIso(w.startDay)}
             onChange={(iso) => {
@@ -725,6 +749,7 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
           />
           <ArrowRight size={14} className="muted" />
           <DateField
+            name={t("event.endDay")}
             label={dateLabel(w.endDay)}
             iso={toIso(w.endDay)}
             min={toIso(w.startDay)}
@@ -773,6 +798,8 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
     const end = endAtMinute(w, min);
     if (end !== w.end) update({ kind: "timed", start: w.start, end, tz: w.tz }, over);
   };
+  /** With the hour it ends at, the first day it can end on: an earlier one would end it before it starts. */
+  const firstEndDay = fromLocal(a.day, b.minute, w.tz) > w.start ? a.day : a.day + 1;
   const setDay = (day: number) => {
     const start = fromLocal(day, a.minute, w.tz);
     update({ kind: "timed", start, end: start + (w.end - w.start), tz: w.tz });
@@ -786,13 +813,14 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
         <span className="prop-name">{t("event.date")}</span>
       </div>
       <div className="when-row">
-        <TimeInput minute={a.minute} format={fmt} onCommit={setStart} />
+        <TimeInput label={t("event.start")} minute={a.minute} format={fmt} onCommit={setStart} />
         <ArrowRight size={14} className="muted" />
-        <TimeInput minute={b.minute} format={fmt} onCommit={setEnd} />
+        <TimeInput label={t("event.end")} minute={b.minute} format={fmt} onCommit={setEnd} />
         <span className="duration">{formatDuration(dur)}</span>
       </div>
       <div className="when-row date-line">
         <DateField
+          name={t("event.startDay")}
           label={dateLabel(a.day)}
           iso={toIso(a.day)}
           onChange={(iso) => {
@@ -800,7 +828,19 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
             if (d !== null) setDay(d);
           }}
         />
-        {crosses && <span className="muted small">→ {dateLabel(b.day)}</span>}
+        <ArrowRight size={14} className="muted" />
+        <DateField
+          name={t("event.endDay")}
+          label={dateLabel(b.day)}
+          iso={toIso(b.day)}
+          min={toIso(firstEndDay)}
+          className={crosses ? "end" : "end same"}
+          onChange={(iso) => {
+            const d = fromIso(iso);
+            if (d === null || d < firstEndDay) return;
+            update({ kind: "timed", start: w.start, end: fromLocal(d, b.minute, w.tz), tz: w.tz });
+          }}
+        />
       </div>
       <div className="when-row flags">
         <label className="toggle-row">
@@ -843,6 +883,7 @@ export function PropEditor({
       control = (
         <DraftInput
           type="number"
+          label={def.name}
           value={value === null ? "" : String(value)}
           placeholder={t("event.empty")}
           onCommit={(v, over) => onChange(v === "" ? null : Number(v), over)}
@@ -854,6 +895,7 @@ export function PropEditor({
         <input
           type="checkbox"
           className="check"
+          aria-label={def.name}
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
         />
@@ -862,6 +904,7 @@ export function PropEditor({
     case "select":
       control = (
         <ChoicePicker
+          label={def.name}
           choices={def.options ?? []}
           selected={typeof value === "string" ? [value] : []}
           onChange={(ids) => onChange(ids[0] ?? null)}
@@ -874,6 +917,7 @@ export function PropEditor({
       control = (
         <ChoicePicker
           multi
+          label={def.name}
           choices={def.options ?? []}
           selected={Array.isArray(value) ? value : []}
           onChange={(ids) => onChange(ids)}
@@ -884,6 +928,7 @@ export function PropEditor({
     case "project":
       control = (
         <ChoicePicker
+          label={def.name}
           choices={projects.map((p) => ({ id: p.id, label: p.name }))}
           selected={typeof value === "string" ? [value] : []}
           onChange={(ids) => onChange(ids[0] ?? null)}
@@ -897,6 +942,7 @@ export function PropEditor({
       const day = iso ? fromIso(iso) : null;
       control = (
         <DateField
+          name={def.name}
           label={
             day === null
               ? t("event.empty")
@@ -913,6 +959,7 @@ export function PropEditor({
       control = (
         <DraftInput
           type="url"
+          label={def.name}
           value={typeof value === "string" ? value : ""}
           placeholder={t("event.empty")}
           onCommit={(v, over) => onChange(v || null, over)}
@@ -923,6 +970,7 @@ export function PropEditor({
       // A text property takes what the server's text fields take (an address has no such limit there, task 209).
       control = (
         <DraftInput
+          label={def.name}
           value={typeof value === "string" ? value : ""}
           limit={MAX_TEXT}
           placeholder={t("event.empty")}

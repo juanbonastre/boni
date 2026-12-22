@@ -36,15 +36,9 @@ test("Settings → Desktop keeps running in the tray and can open at login", asy
   const section = page.locator(".desktop-settings");
   await expect(section).toContainText("Seguir en segundo plano");
   const autostart = section.locator(".setting", { hasText: "Abrir al iniciar sesión" });
-  await expect(autostart.getByRole("radio", { name: "No" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  await expect(autostart.getByRole("radio", { name: "No" })).toBeChecked();
   await autostart.getByRole("radio", { name: "Sí" }).click();
-  await expect(autostart.getByRole("radio", { name: "Sí" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  await expect(autostart.getByRole("radio", { name: "Sí" })).toBeChecked();
   expect(await calls()).toContainEqual({ autostart: true });
   // Boni's address: with it, a double click opens an event's note in the calendar's own small window.
   const boni = section.locator(".setting", { hasText: "Dirección de Boni" }).locator("input");

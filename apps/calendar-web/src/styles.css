@@ -23,6 +23,8 @@
   --accent: #7b8cff;
   --accent-soft: rgba(123, 140, 255, 0.16);
   --now: #ff5f5f;
+  /* Text of what deletes. */
+  --bad: #ff7b7b;
   --hover: rgba(255, 255, 255, 0.06);
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
   --ev-mix: 24%;
@@ -53,7 +55,8 @@
   --muted: #666a75;
   --accent: #4b5ce0;
   --accent-soft: rgba(75, 92, 224, 0.12);
-  --now: #e5383b;
+  --now: #d92f33;
+  --bad: #c22f2f;
   --hover: rgba(0, 0, 0, 0.05);
   --shadow: 0 12px 40px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.1);
   --ev-mix: 20%;
@@ -119,6 +122,7 @@ kbd {
 
 .icon-btn {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
@@ -160,13 +164,13 @@ select,
 .chip,
 .select,
 .menu-item,
-.segmented > button {
+.segmented > :is(button, label) {
   white-space: nowrap;
 }
 .btn,
 .mini-btn,
 .chip,
-.segmented > button {
+.segmented > :is(button, label) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -191,6 +195,9 @@ select,
 }
 .btn.add {
   margin-top: 10px;
+}
+.btn.danger {
+  color: var(--bad);
 }
 .mini-btn {
   display: inline-flex;
@@ -287,12 +294,21 @@ select,
 .title-box {
   min-width: 0;
 }
+.view-picker,
+.topbar > .pill {
+  flex: none;
+}
 /* Where the month and the year do not fit, the year wraps out of sight and the buttons keep their place. */
 .title-box .title {
   flex-wrap: wrap;
   height: 1.3em;
   line-height: 1.3;
   overflow: hidden;
+}
+.title-month {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Under the month: what is shown is the sample, and nothing done in it is kept. */
 .title-note {
@@ -317,6 +333,47 @@ select,
 }
 .view-picker {
   position: relative;
+}
+
+/* A narrow window with the detail's panel open: the calendar keeps what it can, and then the sidebar gives way. */
+@container (max-width: 1060px) {
+  /* The month in short: `font-size: 0` leaves only the one after it. */
+  .app.with-panel .title-month {
+    flex: none;
+    font-size: 0;
+  }
+  .app.with-panel .title-month::after {
+    content: attr(data-short);
+    font-size: 18px;
+  }
+}
+@container (max-width: 700px) {
+  .app.with-panel .title-month::after {
+    font-size: 15px;
+  }
+}
+@container (max-width: 940px) {
+  .app.with-panel {
+    grid-template-columns: 252px minmax(0, 1fr) 320px;
+  }
+  .app.no-sidebar.with-panel {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .app.with-panel .topbar {
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .app.with-panel .title {
+    font-size: 18px;
+  }
+}
+@container (max-width: 860px) {
+  .app.with-panel {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .app.with-panel .sidebar {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- menus */
@@ -348,8 +405,12 @@ select,
 .menu-item:hover {
   background: var(--hover);
 }
+.menu-item:disabled {
+  opacity: 0.45;
+  background: none;
+}
 .menu-item.danger {
-  color: #ff7b7b;
+  color: var(--bad);
 }
 .menu-item.custom {
   height: 34px;
@@ -424,6 +485,12 @@ select,
   font-size: 12px;
   background: color-mix(in srgb, var(--c, var(--muted)) 24%, var(--surface));
   color: color-mix(in srgb, var(--c, var(--muted)) 40%, var(--text));
+}
+
+.chip.missing {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--bad);
+  color: var(--bad);
 }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -776,6 +843,9 @@ select,
   color: var(--muted);
   font-size: 11px;
 }
+.gutter-head .icon-btn {
+  flex: 0 1 18px;
+}
 .tz-label {
   font-variant-numeric: tabular-nums;
 }
@@ -897,7 +967,22 @@ select,
 :root[data-theme="light"] .bar,
 :root[data-theme="light"] .ev,
 :root[data-theme="light"] .mchip {
-  --fgmix: 55%;
+  --fgmix: 40%;
+}
+/* On white, fading the small text takes it under 4.5 to 1: the hour has the title's colour, and what is done keeps its
+   words readable over a paler card. */
+:root[data-theme="light"] .ev-time {
+  opacity: 1;
+}
+:root[data-theme="light"] :is(.ev, .bar).done {
+  --ev-mix: 10%;
+  border-left-color: color-mix(in srgb, var(--c) 55%, var(--bg));
+  color: #5c606b;
+  opacity: 1;
+}
+:root[data-theme="light"] .mchip.done .mchip-title {
+  color: #5c606b;
+  opacity: 1;
 }
 .bar.cut-start {
   border-top-left-radius: 0;
@@ -1162,6 +1247,58 @@ select,
 }
 @container (max-width: 74px) {
   .ev-time {
+    display: none;
+  }
+}
+/* On one line with its title, the hour goes first when there is no room for both. */
+@container (max-width: 130px) and (max-height: 42px) {
+  .ev-time {
+    display: none;
+  }
+}
+/* Tall and narrow: the title goes over several lines. */
+@container (min-width: 56.1px) and (max-width: 110px) and (min-height: 64px) {
+  .ev-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+  }
+  .ev-head .rep {
+    display: none;
+  }
+}
+/* A sliver: the few letters that fit, whole. */
+@container (max-width: 56px) and (max-height: 37.9px) {
+  .ev-body {
+    padding: 2px 0 0 3px;
+  }
+  .ev-title {
+    text-overflow: clip;
+  }
+  .ev-head .rep {
+    display: none;
+  }
+}
+/* Several at the same time, each too narrow for a word across: its title is read down the card. */
+@container (max-width: 56px) and (min-height: 38px) {
+  .ev-body {
+    padding: 4px 0 0;
+    width: 100%;
+    height: 100cqh;
+    align-items: center;
+  }
+  .ev-head {
+    max-height: calc(100cqh - 6px);
+  }
+  .ev-title {
+    writing-mode: vertical-rl;
+    font-size: 11px;
+    max-height: 100%;
+  }
+  .ev-head .rep {
     display: none;
   }
 }
@@ -1431,12 +1568,6 @@ select,
   font-weight: 600;
   font-size: 13px;
 }
-/* A proposal of Boni's inbox, shown read only: where it is decided. */
-.detail-note {
-  margin: 0 16px 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
 .detail-title {
   display: flex;
   align-items: center;
@@ -1602,10 +1733,6 @@ select,
   text-align: right;
   font-size: 12.5px;
 }
-.meta .prop-name {
-  flex: 1;
-  width: auto;
-}
 .field-input {
   width: 100%;
   height: 28px;
@@ -1645,7 +1772,7 @@ textarea.field-input {
 }
 .when-row .time-input {
   width: 70px;
-  text-align: center;
+  padding: 0 4px 0 8px;
   font-variant-numeric: tabular-nums;
 }
 .duration {
@@ -1663,6 +1790,7 @@ textarea.field-input {
 }
 .flags {
   justify-content: space-between;
+  padding-left: 42px;
 }
 .toggle-row {
   display: inline-flex;
@@ -1766,13 +1894,32 @@ textarea.field-input {
   border-radius: 8px;
   padding: 2px;
 }
-.segmented button {
+.segmented :is(button, label) {
   height: 26px;
   padding: 0 12px;
   border-radius: 6px;
   color: var(--muted);
 }
-.segmented button.on {
+.segmented label {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+/* The choice itself covers its word: that is what is pressed. */
+.segmented label > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  font: inherit;
+}
+.segmented label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.segmented :is(button, label).on {
   background: var(--accent-soft);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -1964,13 +2111,6 @@ textarea.field-input {
 .ctx .menu-item {
   height: 30px;
 }
-.ctx .menu-item:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.ctx .menu-item:disabled:hover {
-  background: none;
-}
 .ctx-icon {
   width: 18px;
   display: inline-grid;
@@ -2059,7 +2199,7 @@ textarea.field-input {
   background: var(--hover);
 }
 .selbar-btn.danger {
-  color: #ff7b7b;
+  color: var(--bad);
 }
 
 :root.mod-select .popover {
@@ -2311,7 +2451,38 @@ textarea.field-input {
   min-width: 0;
 }
 
-/* ---------------------------------------------------------------- phone layout (.app.compact) */
+/* The settings' sections, one at a time on a phone. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  flex: none;
+  height: 48px;
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.tabs button.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+.row-btn.failing {
+  opacity: 1;
+  color: var(--bad);
+}
+/* It ends the day it starts: the same date again says little. */
+.date-field.end.same {
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- phone layout (.app.compact)
+   For fingers: what is touched is 48 px tall and text is 16 px (smaller, a phone zooms the page into the field). */
 .app.compact,
 .app.compact.no-sidebar,
 .app.compact.with-panel {
@@ -2319,6 +2490,7 @@ textarea.field-input {
 }
 /* The sidebar is a drawer over the calendar. */
 .app.compact .sidebar {
+  display: flex;
   position: absolute;
   top: 0;
   bottom: 0;
@@ -2333,32 +2505,251 @@ textarea.field-input {
   z-index: 84;
   background: rgba(5, 6, 8, 0.45);
 }
+.app.compact .topbar {
+  gap: 0;
+  height: 56px;
+  padding: 0 4px;
+}
+.app.compact .topbar .icon-btn {
+  width: 44px;
+  height: 48px;
+}
+.app.compact .topbar .pill {
+  height: 48px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: none;
+  font-size: 15px;
+}
+.app.compact .title-box {
+  flex: 1;
+  padding-left: 4px;
+}
+.app.compact .topbar .spacer {
+  display: none;
+}
+.app.compact .title {
+  font-size: 18px;
+}
+/* Under the whole bar: beside the buttons it does not fit. */
+.app.compact .topbar:has(.title-note) {
+  height: 70px;
+  padding-bottom: 14px;
+}
+.app.compact .title-note {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  font-size: 12px;
+  line-height: 14px;
+}
 /* The detail is a sheet at the bottom; expanded, it takes the whole screen. */
 .app.compact .popover {
   left: 0;
   right: 0;
   top: auto;
   bottom: 0;
-  max-height: 72cqh;
+  max-height: 60cqh;
   border-radius: 14px 14px 0 0;
   border-bottom: 0;
+  overscroll-behavior: contain;
 }
 .app.compact .detail-panel {
   position: absolute;
   inset: 0;
   z-index: 90;
 }
-.app.compact .title-note {
-  font-size: 11px;
-  line-height: 1.1;
-  white-space: normal;
+.app.compact :is(.popover, .detail-panel) {
+  scroll-padding-top: 60px;
 }
-.app.compact .title {
+.app.compact .detail {
+  padding-top: 0;
+}
+.app.compact .detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 0 4px 0 16px;
+  background: var(--surface);
+}
+/* Its handle: the head is pulled down to close the sheet. */
+.app.compact .popover .detail-head {
+  padding-top: 12px;
+  touch-action: none;
+}
+.app.compact .popover .detail-head::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.app.compact .detail-kind {
+  font-size: 16px;
+}
+.app.compact :is(.detail-head, .modal-head, .selbar) .icon-btn {
+  width: 48px;
+  height: 48px;
+}
+.app.compact .task-toggle {
+  width: 48px;
+  height: 48px;
+  margin: 0 -10px 0 -14px;
+}
+.app.compact :is(.prop-row, .when-row, .toggle-row) {
+  min-height: 48px;
+  font-size: 16px;
+}
+.app.compact .prop-row.top {
+  padding-top: 0;
+}
+.app.compact .prop-row.top > :is(.prop-icon, .prop-name) {
+  line-height: 48px;
+  min-height: 48px;
+}
+.app.compact .prop-name {
+  width: 116px;
+  font-size: 16px;
+}
+.app.compact .prop-value.ro {
+  font-size: 15px;
+}
+.app.compact .when-row .time-input {
+  width: 84px;
+}
+/* On one line also at 360 px. */
+.app.compact .flags {
+  gap: 0;
+  padding-right: 0;
+  white-space: nowrap;
+}
+.app.compact .flags .tz-chip {
+  padding: 0 4px;
+  font-size: 13px;
+}
+/* The name over its lines. */
+.app.compact .prop-row:has(+ .when-row) {
+  min-height: 36px;
+}
+.app.compact .detail .chip {
+  height: auto;
+  font-size: 15px;
+  line-height: 24px;
+}
+.app.compact .duration {
+  font-size: 15px;
+}
+.app.compact
+  :is(.field-input, .choice-btn, .date-btn, .tz-chip, .select, .btn, .mini-btn, .link-pill) {
+  min-height: 48px;
+  font-size: 16px;
+}
+.app.compact textarea.field-input {
+  padding: 12px 6px;
+}
+.app.compact :is(.toggle-row input, .check) {
+  width: 22px;
+  height: 22px;
+}
+.app.compact .segmented :is(button, label) {
+  height: 48px;
+  font-size: 16px;
+}
+.app.compact :is(.menu, .ctx) .menu-item {
+  height: auto;
+  min-height: 48px;
+  font-size: 16px;
+}
+.app.compact .menu-item.custom input {
+  width: 60px;
+  height: 40px;
+}
+/* The calendars to move to open inside the menu: there is no room beside it. */
+.app.compact .ctx {
+  max-height: calc(100cqh - 16px);
+  overflow: auto;
+}
+.app.compact .ctx-sub {
+  position: static;
+  margin: 0 0 0 18px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.app.compact .ctx-colors {
+  gap: 4px;
+}
+.app.compact .ctx-colors .swatch {
+  width: 36px;
+  height: 36px;
+}
+/* No keys to press. */
+.app.compact :is(.menu, .ctx) kbd {
+  display: none;
+}
+.app.compact .modal-head {
+  padding: 4px 4px 4px 20px;
+}
+.app.compact .modal-head h2 {
   font-size: 18px;
 }
-.app.compact .toast,
-.app.compact .selbar {
+/* A dialog with tabs takes the screen: its size does not change with the section. */
+.app.compact .modal:has(> .tabs) {
+  width: 100cqw;
+  height: 100cqh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.app.compact .modal-body {
+  padding-inline: 16px;
+}
+.app.compact :is(.modal, .tabs button) {
+  font-size: 16px;
+}
+.app.compact .setting {
+  min-height: 56px;
+}
+/* A short name keeps its control beside it; a field takes the whole line under its name. */
+.app.compact .setting-label {
+  flex-basis: auto;
+}
+.app.compact .setting-control:has(> .field-input) {
+  flex: 1 1 100%;
+}
+/* A phone's day of the month has room for the title or for the hour: the title says more. */
+.app.compact .modal :is(small, .small) {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.app.compact .mchip .rep {
+  display: none;
+}
+.app.compact .mchip-time {
+  display: none;
+}
+.app.compact .toast {
   bottom: 88px;
+}
+.app.compact .selbar {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  gap: 4px;
+  padding: 0 4px 0 16px;
+  transform: none;
+}
+.app.compact .selbar-count {
+  flex: 1;
+  font-size: 16px;
+}
+.app.compact .selbar-btn {
+  height: 48px;
+  font-size: 16px;
 }
 .fab {
   position: absolute;

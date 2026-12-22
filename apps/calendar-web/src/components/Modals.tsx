@@ -28,16 +28,18 @@ import {
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
 import { Plus, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
-import { findInApp } from "../host.ts";
+import { findInApp, getHost } from "../host.ts";
 import { formatNumber, type Key, t } from "../i18n.ts";
+import { recurrenceLabel } from "../recurrence.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
 import { RemindersSettings } from "./Reminders.tsx";
 import { ServerSettings } from "./ServerSettings.tsx";
+import { Segmented, Setting, SettingSelect } from "./Setting.tsx";
 import { useDialog } from "./useDialog.ts";
 import { openByKeys } from "./useEventKeys.ts";
 
@@ -45,11 +47,14 @@ function Modal({
   title,
   onClose,
   children,
+  tabs,
   wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Between the head and what scrolls. */
+  tabs?: ReactNode;
   wide?: boolean;
 }) {
   const box = useDialog(onClose);
@@ -74,47 +79,9 @@ function Modal({
             <X size={16} />
           </button>
         </div>
+        {tabs}
         <div className="modal-body">{children}</div>
       </div>
-    </div>
-  );
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="setting">
-      <div className="setting-label">
-        <span>{label}</span>
-        {hint && <small className="muted">{hint}</small>}
-      </div>
-      <div className="setting-control">{children}</div>
-    </div>
-  );
-}
-
-function Segmented<T extends string | number | boolean>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: { v: T; label: string }[];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="segmented" role="radiogroup">
-      {options.map((o) => (
-        <button
-          type="button"
-          key={String(o.v)}
-          role="radio"
-          aria-checked={o.v === value}
-          className={o.v === value ? "on" : ""}
-          onClick={() => onChange(o.v)}
-        >
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -143,26 +110,89 @@ const TIMEZONES = [
   "UTC",
 ];
 
-/** Where the calendars come from: a Boni Calendar Server (without one, invented sample data). */
-function DataSettings() {
+interface Section {
+  id: "look" | "time" | "data" | "external" | "reminders" | "desktop" | "general";
+  name: Key;
+  body: ReactNode;
+}
+
+/** Settings: every section one under another; on a phone, one at a time, under a tab each. */
+export function SettingsModal() {
+  const compact = useApp((s) => s.compact);
+  const source = useApp((s) => s.source);
+  const focus = useApp((s) => s.settingsFocus);
+  const [tab, setTab] = useState<Section["id"]>(focus === "feeds" ? "external" : (focus ?? "look"));
+  const close = () => useApp.getState().set({ settingsOpen: false });
+  const all: (Section | false)[] = [
+    { id: "look", name: "settings.appearance", body: <LookSettings /> },
+    { id: "time", name: "settings.time", body: <TimeSettings /> },
+    { id: "data", name: "settings.data", body: <ServerSettings /> },
+    { id: "external", name: "settings.external", body: <ExternalSettings /> },
+    { id: "reminders", name: "settings.reminders", body: <RemindersSettings /> },
+    !!getHost().desktop && {
+      id: "desktop",
+      name: "settings.desktop",
+      body: <DesktopSettings />,
+    },
+    source === "sample" && {
+      id: "general",
+      name: "settings.general",
+      body: (
+        <Setting label={t("settings.reset")} hint={t("settings.resetHint")}>
+          <button type="button" className="btn" onClick={() => useApp.getState().resetData()}>
+            {t("settings.reset")}
+          </button>
+        </Setting>
+      ),
+    },
+  ];
+  const sections = all.filter((x) => x !== false);
+  if (!compact)
+    return (
+      <Modal title={t("settings.title")} onClose={close}>
+        {sections.map((x) => (
+          <Fragment key={x.id}>
+            <h3>{t(x.name)}</h3>
+            {x.body}
+          </Fragment>
+        ))}
+      </Modal>
+    );
+  const on = sections.find((x) => x.id === tab) ?? sections[0];
+  const tabs = (
+    <div className="tabs" role="tablist" aria-label={t("settings.title")}>
+      {sections.map((x) => (
+        <button
+          type="button"
+          key={x.id}
+          role="tab"
+          aria-selected={x === on}
+          className={x === on ? "on" : ""}
+          onClick={(e) => {
+            setTab(x.id);
+            e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });
+          }}
+        >
+          {t(x.name)}
+        </button>
+      ))}
+    </div>
+  );
   return (
-    <>
-      <h3>{t("settings.data")}</h3>
-      <ServerSettings />
-    </>
+    <Modal title={t("settings.title")} onClose={close} tabs={tabs}>
+      <div role="tabpanel" aria-label={on && t(on.name)}>
+        {on?.body}
+      </div>
+    </Modal>
   );
 }
 
-export function SettingsModal() {
+function LookSettings() {
   const settings = useApp((s) => s.settings);
-  const source = useApp((s) => s.source);
   const set = useApp((s) => s.setSettings);
-  const close = () => useApp.getState().set({ settingsOpen: false });
-  const tzs = TIMEZONES.includes(settings.tz) ? TIMEZONES : [settings.tz, ...TIMEZONES];
   return (
-    <Modal title={t("settings.title")} onClose={close}>
-      <h3>{t("settings.appearance")}</h3>
-      <Field label={t("settings.theme")}>
+    <>
+      <Setting label={t("settings.theme")}>
         <Segmented
           value={settings.theme}
           onChange={(v) => set({ theme: v })}
@@ -172,8 +202,8 @@ export function SettingsModal() {
             { v: "system", label: t("settings.theme.system") },
           ]}
         />
-      </Field>
-      <Field label={t("settings.density")}>
+      </Setting>
+      <Setting label={t("settings.density")}>
         <Segmented
           value={settings.density}
           onChange={(v) => set({ density: v })}
@@ -182,8 +212,8 @@ export function SettingsModal() {
             { v: "comfortable", label: t("settings.density.comfortable") },
           ]}
         />
-      </Field>
-      <Field label={t("settings.language")}>
+      </Setting>
+      <Setting label={t("settings.language")}>
         <Segmented
           value={settings.locale}
           onChange={(v) => set({ locale: v })}
@@ -192,9 +222,18 @@ export function SettingsModal() {
             { v: "en", label: "English" },
           ]}
         />
-      </Field>
-      <h3>{t("settings.time")}</h3>
-      <Field label={t("settings.firstDay")}>
+      </Setting>
+    </>
+  );
+}
+
+function TimeSettings() {
+  const settings = useApp((s) => s.settings);
+  const set = useApp((s) => s.setSettings);
+  const tzs = TIMEZONES.includes(settings.tz) ? TIMEZONES : [settings.tz, ...TIMEZONES];
+  return (
+    <>
+      <Setting label={t("settings.firstDay")}>
         <Segmented
           value={settings.firstDay}
           onChange={(v) => set({ firstDay: v })}
@@ -203,8 +242,8 @@ export function SettingsModal() {
             { v: 0, label: t("settings.sunday") },
           ]}
         />
-      </Field>
-      <Field label={t("settings.hourFormat")}>
+      </Setting>
+      <Setting label={t("settings.hourFormat")}>
         <Segmented
           value={settings.h24}
           onChange={(v) => set({ h24: v })}
@@ -213,9 +252,9 @@ export function SettingsModal() {
             { v: false, label: t("settings.h12") },
           ]}
         />
-      </Field>
-      <Field label={t("settings.timezone")}>
-        <select
+      </Setting>
+      <Setting label={t("settings.timezone")}>
+        <SettingSelect
           className="select"
           value={settings.tz}
           onChange={(e) => set({ tz: e.target.value })}
@@ -225,10 +264,10 @@ export function SettingsModal() {
               {z.replace(/_/g, " ")}
             </option>
           ))}
-        </select>
-      </Field>
-      <Field label={t("settings.secondTz")}>
-        <select
+        </SettingSelect>
+      </Setting>
+      <Setting label={t("settings.secondTz")}>
+        <SettingSelect
           className="select"
           value={settings.secondTz ?? ""}
           onChange={(e) => set({ secondTz: e.target.value || null })}
@@ -239,9 +278,9 @@ export function SettingsModal() {
               {z.replace(/_/g, " ")}
             </option>
           ))}
-        </select>
-      </Field>
-      <Field label={t("settings.weekNumbers")}>
+        </SettingSelect>
+      </Setting>
+      <Setting label={t("settings.weekNumbers")}>
         <Segmented
           value={settings.weekNumbers}
           onChange={(v) => set({ weekNumbers: v })}
@@ -250,36 +289,22 @@ export function SettingsModal() {
             { v: true, label: locale() === "es" ? "Sí" : "Yes" },
           ]}
         />
-      </Field>
-      <Field label={t("settings.defaultDuration")}>
+      </Setting>
+      <Setting label={t("settings.defaultDuration")}>
         <Segmented
           value={settings.defaultDuration}
           onChange={(v) => set({ defaultDuration: v })}
           options={[15, 30, 45, 60, 90].map((v) => ({ v, label: String(v) }))}
         />
-      </Field>
-      <Field label={t("settings.snap")}>
+      </Setting>
+      <Setting label={t("settings.snap")}>
         <Segmented
           value={settings.snap}
           onChange={(v) => set({ snap: v })}
           options={[5, 10, 15, 30].map((v) => ({ v, label: String(v) }))}
         />
-      </Field>
-      <DataSettings />
-      <ExternalSettings />
-      <RemindersSettings />
-      <DesktopSettings />
-      {source === "sample" && (
-        <>
-          <h3>{t("settings.general")}</h3>
-          <Field label={t("settings.reset")} hint={t("settings.resetHint")}>
-            <button type="button" className="btn" onClick={() => useApp.getState().resetData()}>
-              {t("settings.reset")}
-            </button>
-          </Field>
-        </>
-      )}
-    </Modal>
+      </Setting>
+    </>
   );
 }
 
@@ -368,7 +393,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
     </div>
   );
   const splitBy = cal.split && source === "server" && (
-    <Field label={t("schema.splitBy")}>
+    <Setting label={t("schema.splitBy")}>
       <select
         className="select"
         aria-label={t("schema.splitBy")}
@@ -385,7 +410,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
         ))}
       </select>
       {saving((e) => e.color, splitting > 0)}
-    </Field>
+    </Setting>
   );
   const members = node && children.length > 0 && (
     <>
@@ -405,7 +430,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   if (!isRoot) {
     return (
       <Modal title={t("schema.title", { name })} onClose={close}>
-        {!node && <Field label={t("schema.color")}>{swatches(cal.id, cal.color)}</Field>}
+        {!node && <Setting label={t("schema.color")}>{swatches(cal.id, cal.color)}</Setting>}
         {splitBy}
         {members}
         {root && (
@@ -440,32 +465,21 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
     <Modal title={t("schema.title", { name })} onClose={close} wide>
       <p className="muted">{t("schema.subtitle")}</p>
       {!node && (
-        <Field label={t("schema.calendarName")}>
+        <Setting label={t("schema.calendarName")}>
           <DraftInput
             maxLength={NAME_MAX}
             value={cal.name}
+            label={t("schema.calendarName")}
             onCommit={(v) => v.trim() && update(cal.id, { name: v.trim() })}
           />
           {saving((e) => e.name)}
-        </Field>
+        </Setting>
       )}
-      {!node && <Field label={t("schema.color")}>{swatches(cal.id, cal.color)}</Field>}
+      {!node && <Setting label={t("schema.color")}>{swatches(cal.id, cal.color)}</Setting>}
       {splitBy}
       {members}
       {view && coll && (
         <ViewMapping view={view} coll={coll} saving={saving((e) => e.external !== undefined)} />
-      )}
-      {source === "server" && (
-        <div className="schema-remove">
-          <button
-            type="button"
-            className="btn ghost"
-            data-boni-action="calendars.remove"
-            onClick={remove}
-          >
-            {t("schema.removeCalendar")}
-          </button>
-        </div>
       )}
       <h3 className="schema-head">
         {t("schema.props")} {saving((e) => e.set || e.remove)}
@@ -550,6 +564,18 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       >
         <Plus size={14} /> {t("schema.add")}
       </button>
+      {source === "server" && (
+        <div className="schema-remove">
+          <button
+            type="button"
+            className="btn danger"
+            data-boni-action="calendars.remove"
+            onClick={remove}
+          >
+            <Trash2 size={14} /> {t("schema.removeCalendar")}
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -579,7 +605,7 @@ function ViewMapping({
       </h3>
       <p className="muted">{t("schema.viewHint")}</p>
       {rolesOf(m).map((role) => (
-        <Field key={role} label={t(`schema.map.${role}` as Key)}>
+        <Setting key={role} label={t(`schema.map.${role}` as Key)}>
           <select
             className="select"
             aria-label={t(`schema.map.${role}` as Key)}
@@ -600,10 +626,10 @@ function ViewMapping({
               </option>
             ))}
           </select>
-        </Field>
+        </Setting>
       ))}
       {!ofServer && taskCol?.type === "select" && m.task && (
-        <Field label={t("schema.map.doneWhen")}>
+        <Setting label={t("schema.map.doneWhen")}>
           <ChoicePicker
             multi
             choices={(taskCol.options ?? []).map((o) => ({
@@ -620,7 +646,7 @@ function ViewMapping({
               }
             }}
           />
-        </Field>
+        </Setting>
       )}
     </>
   );
@@ -714,6 +740,10 @@ export function Palette() {
             calendars: app.data.calendars.filter((c) => !c.readOnly),
             defaultDuration: app.settings.defaultDuration,
             locale: app.settings.locale,
+            repeats: (id) => {
+              const s = useApp.getState();
+              return s.supportsRecurrence(id ?? s.defaultCalendar());
+            },
           })
         : null,
     [q, app.data.calendars, app.settings.defaultDuration, app.settings.locale, app.today],
@@ -776,6 +806,7 @@ export function Palette() {
               title: parsed.title,
               when,
               ...(parsed.calendarId ? { calendarId: parsed.calendarId } : {}),
+              ...(parsed.recurrence ? { recurrence: parsed.recurrence } : {}),
             });
             s.set({ newEventId: null });
             s.showEvent(id, parsed.day);
@@ -838,6 +869,16 @@ export function Palette() {
       <div
         ref={box}
         className="palette"
+        // A press on what is not a control leaves the focus where the text is typed.
+        onMouseDown={(e) => {
+          if (e.target !== inputRef.current) e.preventDefault();
+        }}
+        // Typing goes on in the text also from a choice reached with Tab.
+        onKeyDown={(e) => {
+          const letter =
+            e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
+          if (letter && e.target !== inputRef.current) inputRef.current?.focus();
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={t("sidebar.search")}
@@ -876,6 +917,7 @@ export function Palette() {
             {[
               when.kind === "allday" ? t("event.allDay") : `${hour(when.start)}–${hour(when.end)}`,
               dayLabel(parsed.day, app.today()),
+              parsed.recurrence ? recurrenceLabel(parsed.recurrence, app.settings.locale) : null,
               calName ? t("palette.createdIn", { calendar: calName }) : null,
             ]
               .filter(Boolean)
@@ -884,6 +926,11 @@ export function Palette() {
                   {x}
                 </span>
               ))}
+            {parsed.unknownCalendar && (
+              <span className="chip missing">
+                {t("palette.noCalendar", { calendar: parsed.unknownCalendar })}
+              </span>
+            )}
           </div>
         )}
         <div className="palette-list">

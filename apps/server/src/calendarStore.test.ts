@@ -7,10 +7,10 @@ import { runAction } from "./actions.ts";
 import { type CalendarEdit, editCalendar } from "./calendarEdit.ts";
 import {
   addCalendar,
+  BY_ROLES,
   byRoles,
   calendarCandidates,
   calendarDefs,
-  removeCalendar,
   StoreCalendar,
   saveCalendarDefs,
   setSplit,
@@ -159,6 +159,34 @@ function agendaEnv(): {
   return { store, cal, area, tipo, type };
 }
 
+/** A proposal to make a record, waiting in the inbox. */
+function propose(store: UserStore, id: string, type: string, values: Record<string, string>) {
+  const run = `r-${id}`;
+  store.journal.startRun({
+    id: run,
+    turn: null,
+    origin: "background",
+    device: null,
+    started: 1,
+  });
+  store.journal.addProposal({
+    id,
+    run,
+    tool: "entities.create",
+    args: { values: {}, origins: [] },
+    view: {
+      tool: "entities.create",
+      title: "Crear",
+      rows: [
+        { arg: "type", role: "type", value: type, detail: type },
+        ...Object.entries(values).map(([k, value]) => ({ arg: `values.${k}`, value })),
+      ],
+    },
+    sources: ["mail:ejemplo@example.edu"],
+    created: 2,
+  });
+}
+
 describe("the calendar asks often and reads little (A-15, task 35)", () => {
   it("reads a split definition's records once per change of the store, not on every poll or request", async () => {
     const { store, cal, area, type } = agendaEnv();
@@ -299,6 +327,73 @@ describe("a definition split by a field (D-24)", () => {
     expect(await cal.setSplit("agenda", area)).toBe("ok");
     expect(await cal.removeCalendar("agenda")).toBe(true);
     expect(calendarDefs(store)).toEqual([]);
+  });
+
+  it("a proposal with no value has its «Sin …» while it waits, and so shows in the calendar (task 218)", async () => {
+    const { store, cal, area, type } = agendaEnv();
+    const suelto = store.list(type).find((x) => JSON.stringify(x.entity).includes("Suelto"));
+    store.remove(suelto?.entity.id as string, { actor: "user" });
+    expect(await cal.setSplit("agenda", area)).toBe("ok");
+    const names = () => calendarDefs(store).map((p) => p.def.name);
+    expect(names()).not.toContain("Sin area");
+    propose(store, "p1", "agenda", { title: "Tutoría propuesta", date: "2026-10-28" });
+    expect(names()).toContain("Sin area");
+    const sin = calendarDefs(store).find((p) => p.def.name === "Sin area")?.def.id;
+    expect(await rowOf(cal, "ghost:p1")).toMatchObject({ collectionId: sin });
+    // Decided, it goes with what it was for.
+    store.journal.setProposal("p1", "rejected", 5);
+    expect(names()).not.toContain("Sin area");
+  });
+
+  it("a link its collection gives new rows is the list's option of that name, never a new one (task 218)", async () => {
+    const store = openUserStore(":memory:");
+    const calendar = {
+      ...RAW,
+      id: "agenda",
+      name: "Agenda",
+      folder: "agenda",
+      newNote: { name: "{title}", properties: { area: "[[agenda]]" } },
+    };
+    const fields = { area: { type: "select" as const, options: ["Docencia", "Gestiones"] } };
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", fields, calendar }], {
+      "agenda/a.md": '---\ntitle: "Clase"\ndate: "2026-10-22"\narea: Docencia\n---\n',
+    });
+    const type = Object.values(store.schema().types).find((t) => t.key === "agenda");
+    const area = type?.fields.find((f) => f.name === "area")?.id as string;
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    expect(await cal.setSplit("agenda", area)).toBe("ok");
+    const names = () => calendarDefs(store).map((p) => p.def.name);
+    const docencia = calendarDefs(store).find((p) => p.def.name === "Docencia")?.def.id as string;
+    const row = {
+      id: "2026-10-24 Nuevo",
+      collectionId: docencia,
+      body: "",
+      created: 1,
+      updated: 1,
+    };
+    const { version } = await cal.snapshot();
+    const values = { title: "Nuevo", date: "2026-10-24" };
+    const r = await cal.apply(version, [{ op: "upsert", row: { ...row, values } }], "a", "a");
+    expect(r.ok).toBe(true);
+    expect(names()).toEqual(["Docencia", "Gestiones"]);
+    // One an older server left in the list names no calendar while nothing holds it.
+    const label1 = label("user", "personal", []);
+    const old = [{ id: "o_link", name: "[[agenda]]", label: label1 }];
+    const now = store.schema().types[type?.id as string]?.fields.find((f) => f.id === area);
+    store.applySchema(
+      {
+        op: "set_options",
+        type: type?.id as string,
+        field: area,
+        options: [...(now?.options ?? []), ...old],
+      },
+      { actor: "user" },
+    );
+    expect(names()).toEqual(["Docencia", "Gestiones"]);
   });
 
   it("a value split again: its own values below it, colours by the path, whole again from any node", async () => {
@@ -444,6 +539,30 @@ describe("the calendars Boni Calendar may add (D-23)", () => {
     expect(calendarCandidates(store)).toMatchObject([{ name: "Viajes" }]);
     expect(store.count(viajes?.id as string)).toBe(1);
     expect((await cal.snapshot()).views.some((v) => v.id === "viajes")).toBe(false);
+  });
+
+  it("one taken away comes back as it was: its colour, its name and its split (task 218)", async () => {
+    const { store, cal, area, type } = agendaEnv();
+    expect(await cal.setColor("agenda", "#123456")).toBe(true);
+    expect(await cal.setSplit("agenda", area)).toBe("ok");
+    const was = storedCalendarDefs(store);
+    expect(await cal.removeCalendar("agenda")).toBe(true);
+    expect(await cal.addCalendar(type)).toEqual({ id: "agenda" });
+    expect(storedCalendarDefs(store)).toEqual(was);
+    expect(await cal.addCalendar(type)).toBeNull();
+    // In an account that goes by roles, one whose collection has no day would not show: it stays out.
+    expect(await cal.removeCalendar("agenda")).toBe(true);
+    store.setSetting(BY_ROLES, "1");
+    expect(await cal.addCalendar(type)).toBeNull();
+  });
+
+  it("a collection with a date that is not its day yet is told apart, never offered (task 218)", async () => {
+    const { store, cal } = env();
+    const spec = { folder: "x/", fields: { entrega: "date" as const } };
+    seed(store, [{ key: "tarea", name: "Tareas", ...spec }], {});
+    const { candidates, undated } = await cal.candidates();
+    expect(candidates).toEqual([]);
+    expect(undated.map((c) => c.name)).toEqual(["Tareas"]);
   });
 });
 
@@ -672,30 +791,7 @@ describe("the calendar over Boni's collections", () => {
   it("draws a pending proposal as a read-only row, never written, gone once decided", async () => {
     const { store, cal } = env();
     const v0 = (await cal.snapshot()).version;
-    store.journal.startRun({
-      id: "r1",
-      turn: null,
-      origin: "background",
-      device: null,
-      started: 1,
-    });
-    store.journal.addProposal({
-      id: "p1",
-      run: "r1",
-      tool: "entities.create",
-      args: { values: {}, origins: [] },
-      view: {
-        tool: "entities.create",
-        title: "Crear",
-        rows: [
-          { arg: "type", role: "type", value: "docencia", detail: "Docencia" },
-          { arg: "values.title", value: "Revisar actas inventadas" },
-          { arg: "values.date", value: "2026-10-29" },
-        ],
-      },
-      sources: ["mail:ejemplo@example.edu"],
-      created: 2,
-    });
+    propose(store, "p1", "docencia", { title: "Revisar actas inventadas", date: "2026-10-29" });
     const c = cal.changes(v0);
     expect(c.upserts.map((r) => [r.id, r.collectionId, r.values.title, r.values.date])).toEqual([
       ["ghost:p1", "docencia", "Revisar actas inventadas", "2026-10-29"],

@@ -11,17 +11,17 @@ import {
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { dayName } from "../eventName.ts";
+import { useToday } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { useApp, useVisible, visibleDays } from "../store.ts";
 
 export function MiniMonth() {
   const settings = useApp((s) => s.settings);
   const view = useApp((s) => s.view);
-  const nDays = useApp((s) => s.nDays);
   const start = useVisible((s) => s.start);
   const goTo = useApp((s) => s.goTo);
-  const today = useApp.getState().today();
-  const n = visibleDays(view, nDays);
+  const today = useToday();
+  const n = useApp(visibleDays);
 
   const focus = view === "month" ? start : start + Math.floor((n - 1) / 2);
   const [shown, setShown] = useState(() => startOfMonth(focus));
