@@ -19,7 +19,7 @@ async function newEvent(page: Page) {
   return {
     end: times.last(),
     duration: page.locator(".duration"),
-    nextDay: page.locator(".date-line .muted"),
+    nextDay: page.locator(".date-field.end:not(.same)"),
     typeEnd: async (time: string) => {
       await times.last().fill(time);
       await times.last().press("Enter");
@@ -56,7 +56,7 @@ test("24:00 typed twice as the end is the same midnight", async ({ page }) => {
 test("24:00 typed twice as the start moves the event one day, not two", async ({ page }) => {
   const { duration } = await newEvent(page);
   const start = page.locator(".time-input").first();
-  const day = page.locator(".date-line .date-btn");
+  const day = page.locator(".date-line .date-btn").first();
   for (let i = 0; i < 2; i++) {
     await start.fill("24:00");
     await start.press("Enter");

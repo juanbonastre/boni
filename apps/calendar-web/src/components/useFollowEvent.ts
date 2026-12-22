@@ -27,7 +27,7 @@ export function useFollowEvent(ev: CalEvent | null): void {
     const s = useApp.getState();
     if (s.view === "month") return;
     const from = Math.round(vp.targetX);
-    if (start.day < from || start.day >= from + visibleDays(s.view, s.nDays)) s.goTo(start.day);
+    if (start.day < from || start.day >= from + visibleDays(s)) s.goTo(start.day);
     if (start.minute !== undefined) vp.reveal(start.minute);
   }, [id, at, dragging]);
 }

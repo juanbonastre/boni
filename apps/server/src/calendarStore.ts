@@ -78,6 +78,8 @@ export type ApplyResult =
 
 /** The calendars of an account in Boni: each type and the definition the apps read. */
 export const CALENDAR_DEFS = "calendar/defs";
+/** The definitions taken away, one per collection: added again, its calendar is as it was (task 218). */
+const REMOVED_DEFS = "calendar/removed";
 const KEEP = 500;
 /** The column added the first time an event gets reminders of its own (as the apps' writer did). */
 const EVENT_REMINDERS_COLUMN = { id: "avisos", name: "Avisos", type: "text" as const };
@@ -165,8 +167,8 @@ function parseSplit(v: unknown, depth = 0): SplitNode | undefined {
 }
 
 /** The definitions as kept, checked against the schema (a type gone, gone with it); never expanded. */
-export function storedCalendarDefs(store: UserStore): Stored[] {
-  const text = store.setting(CALENDAR_DEFS);
+export function storedCalendarDefs(store: UserStore, key = CALENDAR_DEFS): Stored[] {
+  const text = store.setting(key);
   if (!text) return [];
   try {
     const list = JSON.parse(text) as {
@@ -215,6 +217,8 @@ export function splitChoices(schema: Schema, type: string): { id: string; name: 
     .map((f) => ({ id: f.id, name: f.name }));
 }
 
+/** A text that only links: `[[name]]`. */
+const LINK = /^\s*\[\[([^\]]+)\]\]\s*$/;
 const isEmptyValue = (v: unknown) =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -238,7 +242,7 @@ function expandNode(
   conds: Where[],
   path: PathNode[],
   depth: number,
-  pool: Listed,
+  pool: Pool,
   watch: Set<string>,
 ): Placed[] {
   const t = schema.types[s.type];
@@ -263,7 +267,10 @@ function expandNode(
       return Array.isArray(v) ? v.map(String) : isEmptyValue(v) ? [] : [String(v)];
     }),
   );
-  const values = depth === 0 ? all : all.filter((v) => present.has(v.key));
+  // A link kept as an option's name (`[[area]]`, what new rows once wrote; task 218) is nothing to name a calendar by.
+  const values = all
+    .filter((v) => present.has(v.key) || (depth === 0 && !LINK.test(v.name)))
+    .map((v) => ({ ...v, name: LINK.exec(v.name)?.[1] ?? v.name }));
   const empty = records.some((e) => isEmptyValue(e.entity.values[field.id]));
   const colors = isObj(s.raw.colors) ? (s.raw.colors as Record<string, string>) : {};
   const palette = Object.values(PALETTE);
@@ -339,6 +346,8 @@ interface DefsMemo {
   placed: Placed[];
   watch: Set<string>;
   split: SplitWatch;
+  /** The proposals waiting when it was read, by what the split definitions read of them. */
+  ghosts: { key: string; read: string };
 }
 /**
  * What the split definitions read of their records (task 43): per type of a split branch, the definitions it counts
@@ -399,12 +408,12 @@ export function calendarDefs(store: UserStore): Placed[] {
   const kept = store.setting(CALENDAR_DEFS);
   const was = readDefs.get(store);
   if (was && was.kept === kept) {
-    if (was.version === version) return was.placed;
+    if (was.version === version && ghostsUnchanged(store, was)) return was.placed;
     // Only a change of the schema, or of a record the definitions read (a split collection's, its values'), reads
     // them again: the rest of Boni's writes (mail, pages, money) leave them as they were (2026-11-03: every write
     // cost the NAS half a second; task 35).
     const ch = store.changesSince(was.version);
-    if (!ch.schemaChanged && splitUnchanged(was, ch.entities)) {
+    if (!ch.schemaChanged && ghostsUnchanged(store, was) && splitUnchanged(was, ch.entities)) {
       was.version = version;
       return was.placed;
     }
@@ -412,12 +421,42 @@ export function calendarDefs(store: UserStore): Placed[] {
   const watch = new Set<string>();
   const split: SplitWatch = { of: new Map(), sig: new Map(), count: new Map() };
   const placed = readCalendarDefs(store, watch, split);
-  readDefs.set(store, { version, kept, placed, watch, split });
+  // With no split nothing is read of the proposals (`ghostsUnchanged`).
+  const ghosts =
+    split.of.size === 0
+      ? { key: "", read: "" }
+      : { key: store.journal.pendingKey(), read: ghostsRead(store, split) };
+  readDefs.set(store, { version, kept, placed, watch, split, ghosts });
   return placed;
 }
 
-/** The records of a store as `list` gives them. */
-type Listed = ReturnType<UserStore["list"]>;
+/** What the split definitions read of the proposals waiting to be records of theirs: their split values. */
+const ghostsRead = (store: UserStore, split: SplitWatch): string =>
+  JSON.stringify(
+    [...split.of].map(([type, defs]) =>
+      ghostRows(store, type)
+        .map((g) => signature(defs, g))
+        .sort(),
+    ),
+  );
+
+/**
+ * Whether the proposals waiting leave the definitions as they were (task 218: one with no value needs its «Sin …»).
+ * Nothing is asked with no split; otherwise their list, one cheap query, and they are read only when it changed.
+ */
+function ghostsUnchanged(store: UserStore, was: DefsMemo): boolean {
+  if (was.split.of.size === 0) return true;
+  const key = store.journal.pendingKey();
+  if (key === was.ghosts.key) return true;
+  if (ghostsRead(store, was.split) !== was.ghosts.read) return false;
+  was.ghosts.key = key;
+  return true;
+}
+
+/** The records a split reads, and the proposals drawn among them. */
+type Pool = readonly {
+  entity: { id: string; type: string; values: Readonly<Record<string, unknown>> };
+}[];
 
 /**
  * Reads the definitions; `watch` gets the types whose records the reading depended on, and `split` what the split
@@ -429,7 +468,7 @@ function readCalendarDefs(
   split: SplitWatch = { of: new Map(), sig: new Map(), count: new Map() },
 ): Placed[] {
   const schema = store.schema();
-  const pools: Listed[] = [];
+  const pools: Pool[] = [];
   const roles = byRoles(store);
   const placed = storedCalendarDefs(store).flatMap((s) => {
     const r = parseCollectionDef(s.raw);
@@ -445,8 +484,11 @@ function readCalendarDefs(
         watch.add(t);
         split.of.set(t, [...(split.of.get(t) ?? []), { root: s.type, fields }]);
       }
-      const pool = store.list(s.type, { deep: true });
+      const pool: Pool = store.list(s.type, { deep: true });
       pools.push(pool);
+      const ghosts = branch(schema, s.type).flatMap((type) =>
+        ghostRows(store, type).map((g) => ({ entity: { id: g.id, type, values: g.values } })),
+      );
       return expandNode(
         store,
         schema,
@@ -457,7 +499,7 @@ function readCalendarDefs(
         [],
         [],
         0,
-        pool,
+        [...pool, ...ghosts],
         watch,
       );
     }
@@ -724,12 +766,46 @@ export function calendarCandidates(store: UserStore): CalendarCandidate[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The user's collections with a field for a day and none chosen as its day: they could be calendars once it is. */
+export function undatedCollections(
+  store: UserStore,
+): { type: string; name: string; icon: string }[] {
+  const schema = store.schema();
+  const taken = new Set(storedCalendarDefs(store).map((s) => s.type));
+  return Object.values(schema.types)
+    .filter((t) => !t.system && !t.archived && !taken.has(t.id) && !dated(schema, t.id))
+    .filter((t) =>
+      t.fields.some(
+        (f) => !f.archived && !f.hidden && (f.type === "date" || f.type === "datetime"),
+      ),
+    )
+    .map((t) => ({ type: t.id, name: t.name, icon: t.icon ?? "" }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The calendar of a collection back as it was when it was taken away; null when none is kept. */
+function restored(store: UserStore, type: string): { id: string } | null {
+  const defs = storedCalendarDefs(store);
+  const kept = storedCalendarDefs(store, REMOVED_DEFS);
+  const was = kept.find((s) => s.type === type);
+  const id = String(was?.raw.id ?? "");
+  const schema = store.schema();
+  if (!was || schema.types[type]?.archived || defs.some((s) => s.type === type || s.raw.id === id))
+    return null;
+  // By roles alone, one whose collection has no day any more would not show (D-64).
+  if ((byRoles(store) && !dated(schema, type)) || !parseCollectionDef(was.raw).ok) return null;
+  saveCalendarDefs(store, [...defs, was]);
+  return { id };
+}
+
 /**
  * Adds a candidate as a calendar («+ Añadir calendario»): a definition with its title and its day (its roles fill the
  * times, the end and the task box: `withRoles`), the first colour of the palette no calendar has, under the account
- * the others have. Null when the collection is no candidate.
+ * the others have. One taken away before comes back as it was. Null when the collection is no candidate.
  */
 export function addCalendar(store: UserStore, type: string): { id: string } | null {
+  const back = restored(store, type);
+  if (back) return back;
   const schema = store.schema();
   const t = schema.types[type];
   if (!t || !calendarCandidates(store).some((c) => c.type === type)) return null;
@@ -771,12 +847,19 @@ export function addCalendar(store: UserStore, type: string): { id: string } | nu
 
 /**
  * Takes a calendar away (its definition only: the collection and its records stay; a split one goes whole, with
- * every calendar it made). False when there is none.
+ * every calendar it made), kept aside to be added again as it was. False when there is none.
  */
 export function removeCalendar(store: UserStore, calendarId: string): boolean {
   const defs = storedCalendarDefs(store);
   const rest = defs.filter((s) => s.raw.id !== calendarId || s.where);
   if (rest.length === defs.length) return false;
+  const gone = defs.filter((s) => !rest.includes(s));
+  const kept = storedCalendarDefs(store, REMOVED_DEFS);
+  saveCalendarDefs(
+    store,
+    [...kept.filter((k) => !gone.some((g) => g.type === k.type)), ...gone],
+    REMOVED_DEFS,
+  );
   saveCalendarDefs(store, rest);
   return true;
 }
@@ -920,9 +1003,13 @@ export const goneColumns = (raw: Record<string, unknown>): Column[] =>
 const NEW_OPTION = /^o-[a-z0-9]+$/;
 
 /** Keeps the calendars' definitions (as written: `parseCollectionDef` reads them back). */
-export function saveCalendarDefs(store: UserStore, list: readonly Stored[]): void {
+export function saveCalendarDefs(
+  store: UserStore,
+  list: readonly Stored[],
+  key = CALENDAR_DEFS,
+): void {
   store.setSetting(
-    CALENDAR_DEFS,
+    key,
     JSON.stringify(
       list.map((p) => ({
         type: p.type,
@@ -953,7 +1040,10 @@ export interface CalendarSource {
   ): Promise<"ok" | "conflict">;
   topUpSeries(): Promise<number>;
   /** The collections that could be calendars, and adding or taking away one (docs/clases.md §6, step 4). */
-  candidates(): Promise<CalendarCandidate[]>;
+  candidates(): Promise<{
+    candidates: CalendarCandidate[];
+    undated: { type: string; name: string; icon: string }[];
+  }>;
   addCalendar(type: string): Promise<{ id: string } | null>;
   removeCalendar(calendarId: string): Promise<boolean>;
   /** A definition split by a field or made whole (D-24), and a calendar's colour kept in its definition. */
@@ -1372,8 +1462,12 @@ export class StoreCalendar implements CalendarSource {
       return id;
     };
     switch (f.type) {
-      case "select":
-        return optionId(String(v));
+      case "select": {
+        // A link (the area its collection gives new rows) is the option of its name, never a new one of its own.
+        const link = LINK.exec(String(v))?.[1]?.trim().toLowerCase();
+        if (link === undefined) return optionId(String(v));
+        return f.options?.find((x) => x.name.trim().toLowerCase() === link)?.id;
+      }
       case "multiselect":
         return (Array.isArray(v) ? v : [v]).map((x) => optionId(String(x)));
       case "checkbox":
@@ -1882,8 +1976,8 @@ export class StoreCalendar implements CalendarSource {
     return this.fieldFor(now, now.type, col, "", device)?.field ?? null;
   }
 
-  async candidates(): Promise<CalendarCandidate[]> {
-    return calendarCandidates(this.store);
+  async candidates() {
+    return { candidates: calendarCandidates(this.store), undated: undatedCollections(this.store) };
   }
 
   async addCalendar(type: string): Promise<{ id: string } | null> {

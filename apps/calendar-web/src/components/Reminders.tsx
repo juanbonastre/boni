@@ -13,6 +13,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { isExternalCalendar } from "../external.ts";
 import { t } from "../i18n.ts";
 import { useApp } from "../store.ts";
+import { useNamed } from "./fields.tsx";
 import { Menu } from "./Menu.tsx";
 
 /** The reminders offered (docs/design-guide.md, Reminders). */
@@ -56,7 +57,10 @@ export function RemindersPicker({
   onChange,
   inherit,
   disabled,
+  name,
 }: {
+  /** The name of its field, said before the reminders. */
+  name: string;
   kind: Reminder["kind"];
   value: readonly Reminder[];
   onChange: (list: Reminder[] | null) => void;
@@ -65,6 +69,7 @@ export function RemindersPicker({
 }) {
   const h24 = useApp((s) => s.settings.h24);
   const [open, setOpen] = useState(false);
+  const named = useNamed(name);
   const has = (r: Reminder) => value.some((x) => sameReminder(x, r));
   const toggle = (r: Reminder) =>
     onChange(sortReminders(has(r) ? value.filter((x) => !sameReminder(x, r)) : [...value, r]));
@@ -73,10 +78,14 @@ export function RemindersPicker({
     : remindersSummary(value, h24);
   return (
     <div className="choice reminders-picker">
+      {named.name}
       <button
         type="button"
         className="choice-btn"
         disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        {...named.button}
         onClick={() => setOpen((o) => !o)}
       >
         <span className={value.length === 0 && !inherit?.active ? "muted" : ""}>{label}</span>
@@ -85,6 +94,8 @@ export function RemindersPicker({
         {inherit && (
           <button
             type="button"
+            role="menuitemradio"
+            aria-checked={inherit.active}
             className="menu-item"
             onClick={() => {
               onChange(null);
@@ -97,6 +108,8 @@ export function RemindersPicker({
         )}
         <button
           type="button"
+          role="menuitemradio"
+          aria-checked={value.length === 0 && !inherit?.active}
           className="menu-item"
           onClick={() => {
             onChange([]);
@@ -111,6 +124,8 @@ export function RemindersPicker({
           <button
             type="button"
             key={formatReminder(r)}
+            role="menuitemcheckbox"
+            aria-checked={!inherit?.active && has(r)}
             className="menu-item"
             onClick={() => toggle(r)}
           >
@@ -141,7 +156,6 @@ export function RemindersSettings() {
   const list = calendars.filter((c) => !c.readOnly || isExternalCalendar(c.id));
   return (
     <div ref={ref} className="reminder-settings">
-      <h3>{t("settings.reminders")}</h3>
       <p className="muted small">{t("reminders.hint")}</p>
       {list.map((c) => {
         const d: ReminderDefaults = app.remindersOf(c.id);
@@ -160,6 +174,7 @@ export function RemindersSettings() {
               </div>
               <div className="setting-control">
                 <RemindersPicker
+                  name={`${c.name}, ${t("reminders.timed")}`}
                   kind="before"
                   value={d.timed}
                   onChange={(l) => set({ timed: l ?? [] })}
@@ -172,6 +187,7 @@ export function RemindersSettings() {
               </div>
               <div className="setting-control">
                 <RemindersPicker
+                  name={`${c.name}, ${t("reminders.allDay")}`}
                   kind="day"
                   value={d.allDay}
                   onChange={(l) => set({ allDay: l ?? [] })}
@@ -203,6 +219,7 @@ export function EventReminders({ ev, locked }: { ev: CalEvent; locked: boolean }
       <span className="prop-name">{t("event.reminders")}</span>
       <div className="prop-value">
         <RemindersPicker
+          name={t("event.reminders")}
           kind={kind}
           value={own ?? fromCalendar}
           inherit={{ active: own === null, summary: remindersSummary(fromCalendar, h24) }}

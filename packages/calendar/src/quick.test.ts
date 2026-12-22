@@ -89,6 +89,8 @@ describe("parseQuickEvent: written dates", () => {
       start: 1080,
       end: 1140,
       calendarId: null,
+      unknownCalendar: null,
+      recurrence: null,
       hasDate: false,
       matched: ["18:00"],
     });
@@ -238,5 +240,181 @@ describe("parseQuickEvent: times that do not exist", () => {
     ["12am", 0, 60],
   ])("«%s» is still a time", (text, start, end) => {
     expect(parseQuickEvent(`cita ${text}`, ctx)).toMatchObject({ title: "cita", start, end });
+  });
+});
+
+/** Monday 21 December 2026, the day of the campaign's findings. */
+const monday = { ...ctx, today: daysFromCivil(2026, 12, 21), repeats: () => true };
+const read = (text: string, c: Parameters<typeof parseQuickEvent>[1] = monday) => {
+  const q = parseQuickEvent(text, c);
+  return [q.title, q.day - c.today, q.start, q.end];
+};
+
+describe("parseQuickEvent: an end after midnight (197, 198)", () => {
+  it.each([
+    ["Reunión 22:30-01:00", 1350, 1500],
+    ["Reunión 23-1", 1380, 1500],
+    ["Reunión 11pm-1am", 1380, 1500],
+    ["Reunión 22-6", 1320, 1800],
+    ["Reunión 10-2am", 1320, 1560],
+    ["Reunión 14-3", 840, 900],
+    ["Reunión 9:00-9:00", 540, 600],
+    ["Reunión 9pm-11", 1260, 1380],
+    ["Reunión 11-1pm", 660, 780],
+    ["Reunión 9-5pm", 540, 1020],
+    ["Reunión 8-10pm", 1200, 1320],
+    ["Reunión 23:30", 1410, 1470],
+  ])("«%s»", (text, start, end) => {
+    expect(read(text)).toEqual(["Reunión", 0, start, end]);
+  });
+
+  it.each(["prueba 24:00", "prueba a las 24", "prueba medianoche", "prueba a medianoche"])(
+    "«%s» is the next day's 00:00, and lasts",
+    (text) => expect(read(text)).toEqual(["prueba", 1, 0, 60]),
+  );
+});
+
+describe("parseQuickEvent: how an hour is said (199, 200)", () => {
+  it.each([
+    ["Reunión a las 5 de la tarde", 0, 1020, 1080],
+    ["Reunión mañana 21h", 1, 1260, 1320],
+    ["Reunión 18h", 0, 1080, 1140],
+    ["Reunión mediodía", 0, 720, 780],
+    ["Reunión al mediodia", 0, 720, 780],
+    ["Reunión at noon", 0, 720, 780],
+    ["Reunión a las 9 y media", 0, 570, 630],
+    ["Reunión a las 9 y media de la noche", 0, 1290, 1350],
+    ["Reunión a las 10 menos cuarto", 0, 585, 645],
+    ["Reunión a las cinco y cuarto de la tarde", 0, 1035, 1095],
+    ["Reunión a la una de la tarde", 0, 780, 840],
+    ["Reunión a las 12 de la noche", 0, 0, 60],
+    ["Reunión 9 de la noche", 0, 1260, 1320],
+    ["Reunión de 9 a 10 de la mañana", 0, 540, 600],
+    ["Reunión de 9 a 10 de la noche", 0, 1260, 1320],
+    ["Reunión de 11 a 1 de la tarde", 0, 660, 780],
+    ["Reunión de las 5 a las 6 de la tarde", 0, 1020, 1080],
+    ["Reunión a las 5 a 6", 0, 300, 360],
+    ["Reunión mañana a las 9 de la mañana", 1, 540, 600],
+    ["Reunión at 5 in the afternoon", 0, 1020, 1080],
+  ])("«%s»", (text, day, start, end) => {
+    expect(read(text)).toEqual(["Reunión", day, start, end]);
+  });
+
+  it("«de la mañana» without an hour, or «esta mañana», is not tomorrow", () => {
+    expect(read("Turno de la mañana")).toEqual(["Turno de la mañana", 0, null, null]);
+    expect(read("Turno esta mañana")).toEqual(["Turno esta mañana", 0, null, null]);
+  });
+});
+
+describe("parseQuickEvent: the day (201, 203, 317)", () => {
+  it.each([
+    ["Reunión en 3 días a las 10", 3],
+    ["Reunión dentro de dos semanas a las 10", 14],
+    ["Reunión in 3 days at 10", 3],
+    ["Reunión ayer a las 10", -1],
+    ["Reunión anteayer a las 10", -2],
+    ["Reunión hace 3 días a las 10", -3],
+    ["Reunión 1 de enero de 2020 a las 10", daysFromCivil(2020, 1, 1) - monday.today],
+    ["Reunión 3 de ene. a las 10", 13],
+    ["Reunión 3 mar a las 10", daysFromCivil(2027, 3, 3) - monday.today],
+    ["Reunión lunes 21 a las 10", 0],
+    ["Reunión viernes 13 a las 10", daysFromCivil(2027, 8, 13) - monday.today],
+    ["Reunión lunes 4 de enero a las 10", 14],
+    ["Reunión lunes a las 10", 7],
+    ["Reunión a las 10 mar", 1],
+  ])("«%s»", (text, day) => {
+    expect(read(text)).toEqual(["Reunión", day, 600, 660]);
+  });
+
+  it("a number after a weekday that is an hour stays one", () => {
+    expect(read("Reunión viernes 10-12")).toEqual(["Reunión", 4, 600, 720]);
+    expect(read("Reunión viernes 10 a 12")).toEqual(["Reunión", 4, 600, 720]);
+    expect(read("Reunión viernes 10 2h")).toEqual(["Reunión", 4, 600, 720]);
+    expect(read("Reunión viernes 5pm")).toEqual(["Reunión", 4, 1020, 1080]);
+    expect(read("Reunión viernes 5 de la tarde")).toEqual(["Reunión", 4, 1020, 1080]);
+  });
+
+  it("English reads the year too", () => {
+    expect(read("Dentist dec 25 2027 10am", { ...monday, locale: "en" })).toEqual([
+      "Dentist",
+      daysFromCivil(2027, 12, 25) - monday.today,
+      600,
+      660,
+    ]);
+  });
+});
+
+describe("parseQuickEvent: how long, and which calendar (203)", () => {
+  it.each([
+    ["Reunión 10 2h", 600, 720],
+    ["Reunión a las 10 durante 2 horas", 600, 720],
+    ["Reunión 10:00 1h30", 600, 690],
+    ["Reunión 10:00 1,5 h", 600, 690],
+    ["Reunión at 10 45 min", 600, 645],
+  ])("«%s»", (text, start, end) => {
+    expect(read(text)).toEqual(["Reunión", 0, start, end]);
+  });
+
+  it("a length with no hour stays in the title", () => {
+    expect(read("Estudiar 2h")).toEqual(["Estudiar 2h", 0, null, null]);
+    expect(read("Correr 45 min")).toEqual(["Correr 45 min", 0, null, null]);
+  });
+
+  it("a calendar that is not there stays in the title, and is said", () => {
+    expect(parseQuickEvent("Cena #inexistente", monday)).toMatchObject({
+      title: "Cena #inexistente",
+      calendarId: null,
+      unknownCalendar: "inexistente",
+    });
+    expect(parseQuickEvent("Cena #dep", monday).unknownCalendar).toBeNull();
+  });
+});
+
+describe("parseQuickEvent: repeated (202)", () => {
+  const weekly = (...byWeekday: number[]) => ({ freq: "weekly", interval: 1, byWeekday });
+  it.each([
+    ["Reunión todos los lunes 10", 0, weekly(1)],
+    ["Reunión todos los martes a las 10", 1, weekly(2)],
+    ["Reunión every friday 10am", 4, weekly(5)],
+    ["Reunión todos los martes y jueves 10-11", 1, weekly(2, 4)],
+    ["Reunión cada sábado 10:00", 5, weekly(6)],
+    ["Reunión todos los días a las 10", 0, { freq: "daily", interval: 1 }],
+  ])("«%s»", (text, day, recurrence) => {
+    expect(read(text)).toEqual(["Reunión", day, 600, 660]);
+    expect(parseQuickEvent(text, monday).recurrence).toEqual(recurrence);
+  });
+
+  it("«cada informe» repeats nothing: the day said after it is the event's", () => {
+    expect(read("Revisar cada informe el martes a las 10")).toEqual([
+      "Revisar cada informe",
+      1,
+      600,
+      660,
+    ]);
+    expect(read("Llamar a todos los padres el martes 10:00")).toEqual([
+      "Llamar a todos los padres",
+      1,
+      600,
+      660,
+    ]);
+  });
+
+  it("in «10 a 12 mar» both numbers are hours and «mar» the day", () => {
+    expect(read("Reunión de 10 a 12 mar")).toEqual(["Reunión", 1, 600, 720]);
+  });
+
+  it("where nothing repeats, the phrase stays whole in the title", () => {
+    const once = { ...monday, repeats: () => false };
+    expect(read("Reunión todos los lunes 10:00", once)).toEqual([
+      "Reunión todos los lunes",
+      0,
+      600,
+      660,
+    ]);
+    expect(parseQuickEvent("Meeting every friday", once)).toMatchObject({
+      title: "Meeting every friday",
+      recurrence: null,
+      hasDate: false,
+    });
   });
 });

@@ -38,10 +38,9 @@ a11y apps/boni-web/src/components/Sidebar.tsx 1 1e8c8bf5
 a11y apps/boni-web/src/components/editorFields.tsx 3 9f572fb8
 a11y apps/calendar-web/src/App.tsx 2 c87375dd
 a11y apps/calendar-web/src/components/ContextMenu.tsx 2 ede76614
-a11y apps/calendar-web/src/components/DesktopSettings.tsx 1 a15ba07c
 a11y apps/calendar-web/src/components/EventDetail.tsx 3 376df362
-a11y apps/calendar-web/src/components/Modals.tsx 3 d48c22b5
-a11y apps/calendar-web/src/components/MonthView.tsx 2 c4351970
+a11y apps/calendar-web/src/components/Modals.tsx 2 1ac242b3
+a11y apps/calendar-web/src/components/MonthView.tsx 1 ee451978
 a11y apps/calendar-web/src/components/RecurrenceModals.tsx 2 017d5970
 a11y apps/calendar-web/src/components/TimeGrid.tsx 1 087bc4fd
 alone apps/sandbox/test/box.test.ts 1 31a38a24

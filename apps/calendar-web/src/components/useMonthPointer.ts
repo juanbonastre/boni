@@ -22,12 +22,21 @@ type Gesture =
       orig: When;
       group: { id: string; when: When }[];
     }
-  | { type: "resize"; id: string; edge: "start" | "end"; orig: Extract<When, { kind: "allday" }> }
+  | {
+      type: "resize";
+      id: string;
+      edge: "start" | "end";
+      orig: Extract<When, { kind: "allday" }>;
+      x: number;
+      y: number;
+      /** The pointer moved: the edge is being dragged; until then it is a click on the event. */
+      held: boolean;
+    }
   | { type: "create-press"; x: number; y: number; day: CivilDay }
   | { type: "create"; anchorDay: CivilDay };
 
 /** The month cell under a screen point (bars and chips sit on top of the cells, hence elementsFromPoint). */
-function dayAt(x: number, y: number): CivilDay | null {
+export function dayAt(x: number, y: number): CivilDay | null {
   for (const el of elementsAt(x, y)) {
     const cell = (el as HTMLElement).closest<HTMLElement>(".mcell[data-day]");
     if (cell?.dataset.day) return Number(cell.dataset.day);
@@ -99,9 +108,11 @@ export function useMonthPointer() {
           id: ev.id,
           edge: edge.dataset.barEdge === "start" ? "start" : "end",
           orig: ev.when,
+          x: e.clientX,
+          y: e.clientY,
+          held: false,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
-        app.select(ev.id, false);
         e.preventDefault();
       }
       return;
@@ -151,6 +162,10 @@ export function useMonthPointer() {
       if (!moved(g.x, g.y)) return;
       gesture.current = { type: "create", anchorDay: g.day };
       app.select(null);
+    } else if (g.type === "resize" && !g.held) {
+      if (!moved(g.x, g.y)) return;
+      g.held = true;
+      app.select(g.id, false);
     }
     applyMove(e.clientX, e.clientY);
   };
@@ -166,10 +181,10 @@ export function useMonthPointer() {
     }
     const app = useApp.getState();
     const mods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
-    if (g.type === "press") {
+    if (g.type === "press" || (g.type === "resize" && !g.held)) {
       app.clickSelect(g.id, mods);
     } else if (g.type === "create-press") {
-      if (!(mods.ctrl || mods.shift)) app.clearSelection();
+      if (!(mods.ctrl || mods.shift || app.picking)) app.clearSelection();
     } else if (g.type === "create") {
       const d = app.drag;
       app.setDrag(null);

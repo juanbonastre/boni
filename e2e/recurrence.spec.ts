@@ -130,18 +130,29 @@ test("a single event can become a series and back", async ({ page }) => {
   const row = page.locator(".popover .prop-row", { hasText: "Repetir" });
   await expect(row).toContainText("No se repite");
   await row.locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Cada semana" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Cada semana" }).click();
   await expect(page.locator(".popover .prop-row", { hasText: "Repetir" })).toContainText(
     "Cada semana",
   );
-  await expect(evs(page, "Dentista").first().locator(".rep")).toBeVisible();
+  // On a card this narrow the icon goes to its corner, over neither the title nor the hour.
+  const card = evs(page, "Dentista").first();
+  await expect(card.locator(".rep")).toBeVisible();
+  const icon = await box(card.locator(".rep"));
+  for (const part of [".ev-title", ".ev-time"]) {
+    const text = card.locator(part);
+    if (!(await text.isVisible())) continue;
+    const b = await box(text);
+    expect(icon.y >= b.y + b.height || icon.x >= b.x + b.width, `${part} under the icon`).toBe(
+      true,
+    );
+  }
   await nextWeek(page);
   await expectOnScreen(page, "Dentista", 1);
   await prevWeek(page);
 
   await evs(page, "Dentista").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "No se repite" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "No se repite" }).click();
   await nextWeek(page);
   await expectOnScreen(page, "Dentista", 0);
 });
@@ -150,7 +161,7 @@ test("custom repetition: every 2 weeks", async ({ page }) => {
   await open(page);
   await evs(page, "Dentista").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Personalizado…" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Personalizado…" }).click();
   const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
   await dialog.locator("input[type=number]").first().fill("2");
   await page.screenshot({ path: "e2e/screenshots/recurrence-custom.png" });

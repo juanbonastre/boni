@@ -35,6 +35,7 @@ import {
   type CalendarSource,
   calendarDefs,
   StoreCalendar,
+  storedCalendarDefs,
   taskDoneField,
 } from "./calendarStore.ts";
 import {
@@ -132,9 +133,11 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
  *   GET  /api/external?id=X[&fresh=1] -> { text, at }: that external calendar, downloaded by the server
- *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }] } (collections with a day and no calendar)
+ *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }], undated: [{ type, name, icon }] }
+ *        (collections with a day and no calendar, and those with a field for one that is not chosen as their day)
  *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
- *   POST /api/collections/remove { id } -> {} (with BONI_WRITE): the calendar's definition gone, its records kept
+ *   POST /api/collections/remove { id } -> { type } (with BONI_WRITE): the calendar's definition gone, its records kept;
+ *        added again (its collection's `type`), it is as it was
  *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
  *        field; the version is the first whose snapshot has the change, here and in the two below
  *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
@@ -1528,7 +1531,7 @@ export function makeApp(opts: ServerOptions): App {
         return r === "ok" ? send(res, 200, {}) : send(res, 409, { error: "conflict" });
       }
       case "GET /api/collections/candidates":
-        return send(res, 200, { candidates: await calendar.candidates() });
+        return send(res, 200, await calendar.candidates());
       case "POST /api/collections/add": {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
@@ -1543,8 +1546,10 @@ export function makeApp(opts: ServerOptions): App {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
         const b = await bodyOf(req);
         if (typeof b.id !== "string") return send(res, 400, { error: "bad-request" });
+        const store = (opts.agent as NonNullable<typeof opts.agent>).store(user.id);
+        const type = storedCalendarDefs(store).find((s) => s.raw.id === b.id)?.type;
         const r = await calendarAction(user, "calendars.remove", () => ({ calendar: b.id }));
-        return "out" in r ? send(res, 200, {}) : r.status;
+        return "out" in r ? send(res, 200, { type }) : r.status;
       }
       case "POST /api/collections/split": {
         if (!calendar.writable) return send(res, 403, { error: "read-only" });

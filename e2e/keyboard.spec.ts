@@ -312,8 +312,14 @@ test("a menu inside a dialog closes alone with Esc, and a series' question gives
   await type.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".choice-menu")).toBeVisible();
+  await expect(page.locator(".choice-menu [aria-checked=true]")).toBeFocused();
+  // Tab leaves it, and goes no further than the dialog.
   await page.keyboard.press("Tab");
-  expect(await inside(page.locator(".choice-menu"))).toBe(true);
+  await expect(page.locator(".choice-menu")).toHaveCount(0);
+  expect(await inside(props)).toBe(true);
+  await type.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".choice-menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".choice-menu")).toHaveCount(0);
   await expect(type).toBeFocused();

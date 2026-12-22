@@ -23,16 +23,15 @@ import {
 import type { DayIndex } from "../engine/dayIndex.ts";
 import { clamp, looksLikeNotch, wheelPixels } from "../engine/viewport.ts";
 import { dayName, eventName } from "../eventName.ts";
-import { useCalendarMap, useDayIndex } from "../hooks.ts";
+import { useCalendarMap, useDayIndex, useToday } from "../hooks.ts";
 import { elementsAt } from "../host.ts";
 import { t } from "../i18n.ts";
-import { useApp, useVisible } from "../store.ts";
+import { monthMiddle, MONTH_ROWS as ROWS, useApp, useVisible } from "../store.ts";
 import { useEventKeys } from "./useEventKeys.ts";
 import { NEW_ID } from "./useGridPointer.ts";
-import { useMonthPointer } from "./useMonthPointer.ts";
+import { dayAt, useMonthPointer } from "./useMonthPointer.ts";
 import { useTouchGestures } from "./useTouch.ts";
 
-const ROWS = 6;
 const LANE = 19;
 const HEAD = 26;
 const BUFFER = 3;
@@ -45,7 +44,7 @@ export function MonthView() {
   const index = useDayIndex();
   const calMap = useCalendarMap();
   const first = settings.firstDay;
-  const today = useApp.getState().today();
+  const today = useToday();
   const selectedIds = useApp((s) => s.selectedIds);
   // The event being dragged out is a draft too, from the first moment (only its range shows).
   const newId = useApp((s) => (s.drag?.kind === "create" ? NEW_ID : s.newEventId));
@@ -72,6 +71,7 @@ export function MonthView() {
   const epoch = Math.floor(block / EPOCH_WEEKS) * EPOCH_WEEKS;
   const epochRef = useRef(epoch);
   const lastVis = useRef(Number.NaN);
+  const navSeq = useRef(-1);
 
   const apply = () => {
     const strip = stripRef.current;
@@ -87,12 +87,16 @@ export function MonthView() {
       blockRef.current = nb;
       setBlock(nb);
     }
-    const centerRowStart = w0 + 7 * (Math.round(wk) + 2);
-    const centerDay = centerRowStart + 3;
+    const centerDay = monthMiddle(w0 + 7 * Math.round(wk));
+    const centerRowStart = centerDay - 3;
     if (centerDay !== lastVis.current) {
       lastVis.current = centerDay;
       useVisible.setState({ start: centerDay, weekStart: centerRowStart });
     }
+    // Where it is going, once the last navigation asked for is the one under way.
+    if (navSeq.current !== useApp.getState().nav.seq) return;
+    const heading = monthMiddle(w0 + 7 * Math.round((pos.current.target - w0) / 7));
+    if (heading !== useVisible.getState().heading) useVisible.setState({ heading });
   };
 
   const tick = () => {
@@ -142,6 +146,7 @@ export function MonthView() {
   const firstRun = useRef(true);
   useEffect(() => {
     const target = align(nav.day);
+    navSeq.current = nav.seq;
     if (firstRun.current) {
       firstRun.current = false;
       pos.current.x = pos.current.target = target;
@@ -235,7 +240,11 @@ export function MonthView() {
           const item = (
             elementsAt(e.clientX, e.clientY)[0] as HTMLElement | undefined
           )?.closest<HTMLElement>(".mchip[data-id], .bar[data-id]");
-          if (item?.dataset.id) useApp.getState().peekEvent(item.dataset.id);
+          if (item?.dataset.id) return void useApp.getState().peekEvent(item.dataset.id);
+          const day = dayAt(e.clientX, e.clientY);
+          if (day === null || (e.target as HTMLElement).closest(".mnum, .more")) return;
+          const s = useApp.getState();
+          s.select(s.addEvent({ when: { kind: "allday", startDay: day, endDay: day } }), true);
         }}
       >
         <div className="month-strip" ref={stripRef}>
@@ -244,6 +253,7 @@ export function MonthView() {
               key={r}
               weekStart={w0 + 7 * r}
               top={r - epoch}
+              shown={r >= block && r < block + ROWS}
               rowH={rowH}
               today={today}
               index={index}
@@ -264,6 +274,8 @@ const WeekRow = memo(function WeekRow(p: {
   weekStart: CivilDay;
   /** Row position inside the strip, relative to the current epoch (stable while scrolling). */
   top: number;
+  /** On screen: only then does Tab stop at its days. */
+  shown: boolean;
   rowH: number;
   today: CivilDay;
   index: DayIndex;
@@ -283,21 +295,25 @@ const WeekRow = memo(function WeekRow(p: {
     );
     return layoutSpans(items, weekStart, weekStart + 6);
   }, [index.allDay, weekStart]);
-  const lanes = bars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
   const capacity = Math.max(1, Math.floor((p.rowH - HEAD - 4) / LANE));
+  const used = bars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
+  // The bars never leave their week: over what fits (or with no line left for a day's hours), the last line is «+N más».
+  const days = Array.from({ length: 7 }, (_, i) => weekStart + i);
+  const fits = used < capacity || (used === capacity && !days.some((d) => index.timed.get(d)));
+  const lanes = fits ? used : capacity - 1;
   const chipCap = Math.max(0, capacity - lanes);
 
   return (
     <div className="week-row" style={{ top: `${p.top * p.rowH}px`, height: `${p.rowH}px` }}>
-      {Array.from({ length: 7 }, (_, i) => {
-        const day = weekStart + i;
+      {days.map((day) => {
         const { y, m, d } = civilFromDays(day);
         const segs = [...(index.timed.get(day) ?? [])].sort(
           (a, b) => a.start - b.start || a.eventId.localeCompare(b.eventId),
         );
-        const overflow = segs.length > chipCap;
-        const shown = overflow ? segs.slice(0, Math.max(0, chipCap - 1)) : segs;
-        const hidden = segs.length - shown.length;
+        const under = bars.filter((b) => b.lane >= lanes && b.startDay <= day && day <= b.endDay);
+        const total = segs.length + under.length;
+        const shown = total > chipCap ? segs.slice(0, Math.max(0, chipCap - 1)) : segs;
+        const hidden = total - shown.length;
         const odd = (y * 12 + m) % 2 === 1;
         return (
           <div
@@ -305,16 +321,11 @@ const WeekRow = memo(function WeekRow(p: {
             className={`mcell ${odd ? "odd" : ""} ${day === p.today ? "today" : ""}`}
             style={{ paddingTop: HEAD + lanes * LANE }}
             data-day={day}
-            onDoubleClick={(e) => {
-              if ((e.target as HTMLElement).closest(".mchip, .bar")) return;
-              const s = useApp.getState();
-              const id = s.addEvent({ when: { kind: "allday", startDay: day, endDay: day } });
-              s.select(id, true);
-            }}
           >
             <button
               type="button"
               className="mnum"
+              tabIndex={p.shown ? 0 : -1}
               aria-label={dayName(day, p.locale)}
               onClick={() => {
                 const s = useApp.getState();
@@ -332,6 +343,7 @@ const WeekRow = memo(function WeekRow(p: {
                   type="button"
                   key={`${seg.eventId}:${day}`}
                   data-id={ev.id}
+                  title={ev.title || undefined}
                   tabIndex={-1}
                   aria-label={eventName(ev, p.locale, p.h24)}
                   className={`mchip ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
@@ -357,6 +369,7 @@ const WeekRow = memo(function WeekRow(p: {
               <button
                 type="button"
                 className="more"
+                tabIndex={p.shown ? 0 : -1}
                 onClick={() => {
                   const s = useApp.getState();
                   s.setView("day");
@@ -371,12 +384,13 @@ const WeekRow = memo(function WeekRow(p: {
       })}
       {bars.map((b) => {
         const ev = index.byId.get(b.id);
-        if (!ev) return null;
+        if (!ev || b.lane >= lanes) return null;
         return (
           <button
             type="button"
             key={b.id}
             data-id={b.id}
+            title={ev.title || undefined}
             tabIndex={-1}
             aria-label={eventName(ev, p.locale, p.h24)}
             className={`bar ${p.selectedIds.includes(b.id) ? "selected" : ""} ${b.id === p.newId && !ev.title ? "draft" : ""} ${b.clippedStart ? "cut-start" : ""} ${b.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}

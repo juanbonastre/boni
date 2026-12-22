@@ -270,7 +270,7 @@ async function othersInBoni(who: Account) {
 async function repeatGuardiaDaily(page: Page): Promise<string> {
   await ev(page, "Guardia").first().click();
   await page.locator(".popover .prop-row", { hasText: "Repetir" }).locator(".choice-btn").click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Cada día" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Cada día" }).click();
   await expect(page.locator(".popover .prop-row", { hasText: "Repetir" })).toContainText(
     "Cada día",
   );
@@ -856,6 +856,7 @@ test("on a phone, in English: a text over the limit, a refused change, the quest
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
     () => (window as any).__app.getState().set({ settingsOpen: true }),
   );
+  await page.getByRole("tab", { name: "Data" }).tap();
   await page.getByRole("button", { name: "Log out" }).tap();
   await expect(toast).toContainText(
     "Signed out without a connection: account changes not yet sent (external calendars, preferences) were not saved",

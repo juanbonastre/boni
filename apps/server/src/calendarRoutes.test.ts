@@ -200,7 +200,7 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
     // Taken away by the definition's id (what «Quitar» sends for a split one): all of it goes.
     expect(await call("POST", "/api/collections/remove", { id })).toEqual({
       status: 200,
-      body: {},
+      body: { type: VIAJE },
     });
     expect(mine()).toEqual([]);
     expect(await call("POST", "/api/collections/remove", { id })).toEqual({

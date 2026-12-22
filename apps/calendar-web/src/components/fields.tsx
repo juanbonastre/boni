@@ -1,13 +1,18 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { findInApp } from "../host.ts";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { findInApp, focusIsNowhere } from "../host.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 
-/** Enter saves by leaving the field. What that opens (which of a series?) takes the focus: this same key must not press it. */
-function leaveOnEnter(e: KeyboardEvent<HTMLElement>) {
+/**
+ * Enter saves by leaving the field, and comes back to it: Tab goes on from there. What the change opens (which of a
+ * series?) takes the focus instead, and this same key must not press it.
+ */
+function saveOnEnter(e: KeyboardEvent<HTMLElement>) {
   e.preventDefault();
-  e.currentTarget.blur();
+  const field = e.currentTarget;
+  field.blur();
+  if (focusIsNowhere() && field.isConnected) field.focus({ preventScroll: true });
 }
 
 /**
@@ -26,6 +31,8 @@ function useDraft(value: string, commit: (draft: string, over: boolean) => void)
   const [draft, setDraft] = useState(value);
   const typing = useRef(false);
   const discarding = useRef(false);
+  /** The text last given to be saved: left again as it is (the question it opened was cancelled), it is not asked twice. */
+  const given = useRef<string | null>(null);
   /** The value the text typed is known to replace: the one there when typing began. */
   const known = useRef(value);
   // The user's own edits (and their undo) change the undo history with the value; what comes from elsewhere does not.
@@ -43,13 +50,20 @@ function useDraft(value: string, commit: (draft: string, over: boolean) => void)
     setDraft,
     onChange: (e: { target: { value: string } }) => {
       typing.current = e.target.value !== value;
+      given.current = null;
       setDraft(e.target.value);
     },
     onBlur: () => {
       const over = known.current !== value;
       typing.current = false;
       known.current = value;
-      if (!discarding.current) commit(draft, over);
+      if (discarding.current || given.current === draft) return;
+      given.current = draft;
+      commit(draft, over);
+    },
+    onEnter: (e: KeyboardEvent<HTMLElement>) => {
+      given.current = null;
+      saveOnEnter(e);
     },
     discard: (el: HTMLElement) => {
       // Leaving the field runs `onBlur` at once, still with the text typed: say first that it is not to be saved.
@@ -76,6 +90,8 @@ export function DraftInput({
   escKeeps = false,
   maxLength,
   limit,
+  label,
+  id,
 }: {
   value: string;
   /** `over`: the value it replaces changed elsewhere while the text was being typed. */
@@ -89,8 +105,11 @@ export function DraftInput({
   maxLength?: number;
   /** The longest value that is saved: past it the field says so, keeps the text and commits nothing. */
   limit?: number;
+  /** What a screen reader calls it, where no `<label>` does (through `id`). */
+  label?: string;
+  id?: string;
 }) {
-  const { draft, onChange, onBlur, discard } = useDraft(value, (v, over) => {
+  const { draft, onChange, onBlur, onEnter, discard } = useDraft(value, (v, over) => {
     if (v !== value) onCommit(v, over);
   });
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -109,11 +128,15 @@ export function DraftInput({
   };
   const common = {
     ref,
+    id,
+    "aria-label": label,
     className: `field-input ${className}`,
     "aria-invalid": long || undefined,
     placeholder,
     maxLength,
     value: draft,
+    // Ctrl+Z in it is then the calendar's (`useShortcuts`).
+    "data-saved": draft === value || undefined,
     onChange,
     // Left over its limit it is still being typed: nothing that arrives takes its place.
     onBlur: long ? undefined : onBlur,
@@ -134,7 +157,7 @@ export function DraftInput({
       {...common}
       type={type}
       onKeyDown={(e) => {
-        if (e.key === "Enter") leaveOnEnter(e);
+        if (e.key === "Enter") onEnter(e);
         if (e.key === "Escape") onEscape(e.currentTarget);
       }}
     />
@@ -169,31 +192,55 @@ export function TimeInput({
   minute,
   format,
   onCommit,
+  label,
   className = "",
 }: {
   minute: number;
+  label: string;
   format: (m: number) => string;
   onCommit: (m: number, over: boolean) => void;
   className?: string;
 }) {
-  const { draft, setDraft, onChange, onBlur, discard } = useDraft(format(minute), (v, over) => {
-    const p = parseTime(v);
-    // «24:00» in a field that is at midnight already is the time it has.
-    if (p === null || p % 1440 === minute) setDraft(format(minute));
-    else onCommit(p, over);
-  });
+  const { draft, setDraft, onChange, onBlur, onEnter, discard } = useDraft(
+    format(minute),
+    (v, over) => {
+      const p = parseTime(v);
+      // «24:00» in a field that is at midnight already is the time it has.
+      if (p === null || p % 1440 === minute) setDraft(format(minute));
+      else onCommit(p, over);
+    },
+  );
   return (
     <input
       className={`field-input time-input ${className}`}
+      aria-label={label}
       value={draft}
+      data-saved={draft === format(minute) || undefined}
       onChange={onChange}
       onBlur={onBlur}
       onKeyDown={(e) => {
-        if (e.key === "Enter") leaveOnEnter(e);
+        if (e.key === "Enter") onEnter(e);
         if (e.key === "Escape") discard(e.currentTarget);
       }}
     />
   );
+}
+
+/**
+ * A button that shows its field's value, named by both: «Calendario Personal». `name` goes before the button, out of
+ * sight; `button` on it.
+ */
+export function useNamed(name: string | undefined) {
+  const id = useId();
+  if (!name) return { name: null, button: {} };
+  return {
+    name: (
+      <span id={`${id}-name`} hidden>
+        {name}
+      </span>
+    ),
+    button: { id: `${id}-value`, "aria-labelledby": `${id}-name ${id}-value` },
+  };
 }
 
 export interface Choice {
@@ -211,6 +258,7 @@ export function ChoicePicker({
   placeholder,
   noneLabel,
   trigger,
+  label,
 }: {
   choices: Choice[];
   selected: string[];
@@ -219,8 +267,11 @@ export function ChoicePicker({
   placeholder: string;
   noneLabel?: string;
   trigger?: ReactNode;
+  /** The name of its field, said before what is chosen; without it, only what the button shows. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const named = useNamed(label);
   const chosen = choices.filter((c) => selected.includes(c.id));
   const pick = (id: string) => {
     if (multi)
@@ -232,7 +283,15 @@ export function ChoicePicker({
   };
   return (
     <div className="choice">
-      <button type="button" className="choice-btn" onClick={() => setOpen((o) => !o)}>
+      {named.name}
+      <button
+        type="button"
+        className="choice-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        {...named.button}
+        onClick={() => setOpen((o) => !o)}
+      >
         {trigger ??
           (chosen.length === 0 ? (
             <span className="muted">{placeholder}</span>
@@ -252,6 +311,8 @@ export function ChoicePicker({
         {noneLabel && !multi && (
           <button
             type="button"
+            role="menuitemradio"
+            aria-checked={chosen.length === 0}
             className="menu-item"
             onClick={() => {
               onChange([]);
@@ -262,7 +323,15 @@ export function ChoicePicker({
           </button>
         )}
         {choices.map((c) => (
-          <button type="button" key={c.id} className="menu-item" onClick={() => pick(c.id)}>
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: both roles take `aria-checked`
+          <button
+            type="button"
+            key={c.id}
+            role={multi ? "menuitemcheckbox" : "menuitemradio"}
+            aria-checked={selected.includes(c.id)}
+            className="menu-item"
+            onClick={() => pick(c.id)}
+          >
             <span
               className="chip"
               style={{ "--c": c.color ?? "var(--muted)" } as React.CSSProperties}
@@ -283,8 +352,11 @@ export function DateField({
   iso,
   onChange,
   min,
+  name,
   className = "",
 }: {
+  /** What it is («Inicio»), said before the date. */
+  name?: string;
   label: string;
   iso: string;
   onChange: (iso: string) => void;
@@ -292,11 +364,14 @@ export function DateField({
   className?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const named = useNamed(name);
   return (
     <span className={`date-field ${className}`}>
+      {named.name}
       <button
         type="button"
         className="date-btn"
+        {...named.button}
         onClick={() => {
           try {
             ref.current?.showPicker();

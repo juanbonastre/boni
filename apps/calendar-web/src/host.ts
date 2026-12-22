@@ -178,6 +178,12 @@ export function focusedInApp(): HTMLElement | null {
   return (node ?? document).activeElement as HTMLElement | null;
 }
 
+/** Nothing has the focus: only the page itself, or the app's root. */
+export function focusIsNowhere(): boolean {
+  const now = focusedInApp();
+  return !now || now === document.body || now === root;
+}
+
 /**
  * Takes the focus off whatever control has it. When the app shares the window the focus stays in
  * the app (on its root), so its shortcuts keep working.

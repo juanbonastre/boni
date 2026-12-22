@@ -2,6 +2,7 @@ import { PALETTE, timedSpan } from "@boni/calendar";
 import {
   Bell,
   CalendarDays,
+  Check,
   CheckSquare,
   ChevronRight,
   Copy,
@@ -13,24 +14,27 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Square,
+  SquareDashedMousePointer,
   Trash2,
 } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
+  type MouseEvent as RME,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { isExternalCalendar } from "../external.ts";
-import { appRect, appRoot, eventTarget, findInApp, onKeys } from "../host.ts";
+import { appRect, eventTarget, findInApp, keyTarget, onKeys } from "../host.ts";
 import { t } from "../i18n.ts";
 import { notesBridge } from "../notesBridge.ts";
 import { type CtxTarget, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 import { propertiesOf } from "./CalendarList.tsx";
 import { statusText } from "./ExternalSettings.tsx";
+import { focusMenu, useMenuKeys } from "./useMenuKeys.ts";
 import { lastPointerWasTouch } from "./useTouch.ts";
 
 /** Opens the right-click menu for events, empty grid space, month cells and calendars. */
@@ -68,16 +72,35 @@ export function useContextMenuTrigger() {
       } else if (cell?.dataset.day) {
         target = { kind: "slot", day: Number(cell.dataset.day), minute: null };
       }
+      let at = { x: e.clientX, y: e.clientY };
+      // The menu key or Shift+F10, with an event selected and the focus elsewhere: that event's.
+      // From the page itself, with no focus, Chrome says that it is the mouse's, with no button.
+      const byKey = (e as PointerEvent).pointerType === "" || e.button === -1;
+      const chosen = byKey && !target ? selectedOnScreen(app.selectedIds) : null;
+      if (chosen?.dataset.id) {
+        target = { kind: "event", id: chosen.dataset.id };
+        const r = chosen.getBoundingClientRect();
+        at = { x: r.left + 12, y: r.top + Math.min(r.height, 24) };
+      }
       if (!target) return;
       e.preventDefault();
-      app.set({ popoverId: null, ctxMenu: { x: e.clientX, y: e.clientY, target } });
+      app.set({ popoverId: null, ctxMenu: { ...at, target } });
     };
     // Only right clicks inside the app: around it (another host) the native menu stays.
-    const target = appRoot() ?? window;
+    const target = keyTarget();
     const h = onContext as EventListener;
     target.addEventListener("contextmenu", h);
     return () => target.removeEventListener("contextmenu", h);
   }, [vp]);
+}
+
+/** The first selected event painted, whichever view it is in. */
+function selectedOnScreen(ids: string[]): HTMLElement | null {
+  for (const id of ids) {
+    const el = findInApp(`:is(.ev, .bar, .mchip)[data-id="${CSS.escape(id)}"]`);
+    if (el) return el;
+  }
+  return null;
 }
 
 export function ContextMenu() {
@@ -85,6 +108,7 @@ export function ContextMenu() {
   const close = () => useApp.getState().set({ ctxMenu: null });
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const onKeyDown = useMenuKeys(ref, menu !== null, close);
 
   useEffect(() => {
     if (!menu) return;
@@ -125,6 +149,19 @@ export function ContextMenu() {
       left: Math.max(8, Math.min(menu.x - box.left, box.right - box.left - w - 8)),
       top: Math.max(8, Math.min(menu.y - box.top, box.bottom - box.top - h - 8)),
     });
+    // On a phone the calendars to move to open inside the menu, which grows.
+    if (!el || !useApp.getState().compact) return;
+    const ro = new ResizeObserver(() =>
+      setPos(
+        (p) =>
+          p && {
+            ...p,
+            top: Math.max(8, Math.min(p.top, box.bottom - box.top - el.offsetHeight - 8)),
+          },
+      ),
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [menu]);
 
   if (!menu) return null;
@@ -134,6 +171,7 @@ export function ContextMenu() {
       ref={ref}
       className={`ctx ${flip ? "flip" : ""}`}
       role="menu"
+      onKeyDown={onKeyDown}
       style={{
         left: pos?.left ?? menu.x,
         top: pos?.top ?? menu.y,
@@ -156,18 +194,28 @@ function Item({
   danger = false,
   disabled = false,
   hint,
+  checked,
+  opens,
 }: {
   icon?: ReactNode;
   children: ReactNode;
-  onClick?: () => void;
+  onClick?: (e: RME<HTMLElement>) => void;
   danger?: boolean;
   disabled?: boolean;
   hint?: string;
+  /** One of several of which only one is chosen. */
+  checked?: boolean;
+  /** It opens a menu of its own, open or not now. */
+  opens?: boolean;
 }) {
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: `checked` goes only with the role that takes it
     <button
       type="button"
-      role="menuitem"
+      role={checked === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={checked}
+      aria-haspopup={opens === undefined ? undefined : "menu"}
+      aria-expanded={opens}
       className={`menu-item ${danger ? "danger" : ""}`}
       disabled={disabled}
       onClick={onClick}
@@ -175,6 +223,7 @@ function Item({
       <span className="ctx-icon">{icon}</span>
       {children}
       {hint && <kbd>{hint}</kbd>}
+      {checked && <Check size={14} className="menu-tick" />}
     </button>
   );
 }
@@ -183,7 +232,16 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
   const events = useApp((s) => s.expanded());
   const calendars = useApp((s) => s.data.calendars);
   const selectedIds = useApp((s) => s.selectedIds);
+  const compact = useApp((s) => s.compact);
   const [sub, setSub] = useState(false);
+  const subRef = useRef<HTMLDivElement>(null);
+  /** Opened from the keyboard, the calendars take the focus. */
+  const byKey = useRef(false);
+  useLayoutEffect(() => {
+    if (!byKey.current) return;
+    byKey.current = false;
+    focusMenu(subRef.current);
+  });
   // Right-clicking one of several selected events acts on the whole selection.
   const ids = selectedIds.includes(id) && selectedIds.length > 1 ? selectedIds : [id];
   const multi = ids.length > 1;
@@ -210,6 +268,11 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
           <Item icon={<Maximize2 size={14} />} onClick={run(() => app.select(id, true))}>
             {t("ctx.open")}
           </Item>
+          {(compact || lastPointerWasTouch()) && (
+            <Item icon={<SquareDashedMousePointer size={14} />} onClick={run(() => app.pick(id))}>
+              {t("ctx.select")}
+            </Item>
+          )}
           <div className="menu-sep" />
         </>
       )}
@@ -256,13 +319,17 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
         <Item
           icon={<span className="swatch sm" style={{ "--c": cal?.color } as CSSProperties} />}
           disabled={locked}
-          onClick={() => setSub((v) => !v)}
+          opens={sub}
+          onClick={(e) => {
+            setSub(true);
+            byKey.current = e.detail === 0;
+          }}
         >
           <span className="grow">{t("ctx.moveTo") + suffix}</span>
           <ChevronRight size={14} />
         </Item>
         {sub && !locked && (
-          <div className="ctx-sub" role="menu">
+          <div ref={subRef} className="ctx-sub" role="menu">
             {calendars
               .filter((c) => !c.readOnly)
               .map((c) => (
@@ -270,7 +337,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
                   key={c.id}
                   icon={<span className="swatch sm" style={{ "--c": c.color } as CSSProperties} />}
                   onClick={run(() => app.editEvents(ids, { calendarId: c.id }))}
-                  hint={targets.every((e) => e.calendarId === c.id) ? "✓" : undefined}
+                  checked={targets.every((e) => e.calendarId === c.id)}
                 >
                   {c.name}
                 </Item>
@@ -284,7 +351,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
         danger
         disabled={locked}
         onClick={run(() => app.removeEvents(ids))}
-        hint="Supr"
+        hint={t("ctx.deleteKey")}
       >
         {t("ctx.delete") + suffix}
       </Item>

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 /**
  * Guard against text that does not fit its box, everywhere in the interface: no control (button,
@@ -143,6 +143,27 @@ async function desktopSettings(page: Page, locale: "es" | "en"): Promise<string[
   return issues;
 }
 
+/** The first of these events in the days in view: a narrow window shows fewer days than the week has. */
+async function inView(page: Page, selector: string, text = ""): Promise<Locator> {
+  const all = page.locator(selector, { hasText: text });
+  const find = () =>
+    all.evaluateAll((els) =>
+      els.findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(r.height / 2, 10));
+        return hit !== null && el.contains(hit);
+      }),
+    );
+  // Or in the days of the week beside them, an arrow away.
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowRight"]) {
+    const at = await find();
+    if (at >= 0) return all.nth(at);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(500);
+  }
+  return all.nth(Math.max(await find(), 0));
+}
+
 async function walkEverything(page: Page): Promise<string[]> {
   const issues: string[] = [];
   const check = async (where: string) => issues.push(...(await audit(page, where)));
@@ -173,7 +194,7 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.keyboard.press("Escape");
 
   // event detail popover and side panel
-  await page.locator(".ev", { hasText: "Clase IPM" }).first().click();
+  await (await inView(page, ".ev", "Clase IPM")).click();
   await page.waitForTimeout(200);
   await check("detail popover");
   await page
@@ -190,7 +211,7 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.keyboard.press("Escape");
 
   // context menus: event (+ submenu), empty slot, calendar
-  await page.locator(".ev", { hasText: "Dentista" }).first().click({ button: "right" });
+  await (await inView(page, ".ev", "Dentista")).click({ button: "right" });
   await check("event menu");
   await page
     .locator(".ctx")
@@ -202,6 +223,8 @@ async function walkEverything(page: Page): Promise<string[]> {
   const cols = await page.locator(".cols-viewport").boundingBox();
   if (cols) await page.mouse.click(cols.x + cols.width * 0.93, cols.y + 40, { button: "right" });
   await check("slot menu");
+  await page.keyboard.press("Escape");
+  // In a narrow window the open panel has the sidebar's place.
   await page.keyboard.press("Escape");
   await page.locator(".cal-row", { hasText: "Docencia" }).click({ button: "right" });
   await check("calendar menu");
@@ -225,7 +248,7 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.keyboard.press("Escape");
 
   // a scope question and a toast
-  await page.locator(".ev", { hasText: "Clase FUP" }).first().click();
+  await (await inView(page, ".ev", "Clase FUP")).click();
   await page.keyboard.press("Delete");
   await page.waitForTimeout(150);
   await check("scope dialog");
@@ -273,9 +296,20 @@ test.describe("on a phone", () => {
       await page.locator(".view-menu .menu-item").nth(2).tap();
       await page.waitForSelector(".mchip");
       await check("month");
+      await (await inView(page, ".mchip")).click({ button: "right" });
+      await check("menu");
+      await page
+        .locator(".ctx")
+        .getByRole("menuitem", { name: /^(Seleccionar|Select)$/ })
+        .tap();
+      await check("selection");
+      await page.keyboard.press("Escape");
       await page.keyboard.press("Control+,");
       await page.waitForTimeout(200);
-      await check("settings");
+      for (const tab of await page.getByRole("tab").all()) {
+        await tab.tap();
+        await check(`settings, ${await tab.textContent()}`);
+      }
       expect(issues, issues.join("\n")).toEqual([]);
     });
   }

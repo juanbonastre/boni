@@ -21,6 +21,20 @@ export interface TouchActions {
 
 /** How long a finger must rest before it picks something up (create, move, resize) or opens the menu. */
 export const LONG_PRESS_MS = 450;
+/**
+ * The click a browser sends after a tap falls on what is under the finger by then: opened by that very tap, the sheet
+ * would take it (its «Todo el día» got ticked). It is only for what was tapped.
+ */
+function keepClickIn(tapped: Element) {
+  const onClick = (e: MouseEvent) => {
+    if (e.composedPath().includes(tapped)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener("click", onClick, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", onClick, true), 300);
+}
+
 /** How far a finger may wander and still be a tap or a long press. */
 const SLOP = 10;
 
@@ -186,6 +200,7 @@ export function useTouchGestures(inner: PointerHandlers, actions: TouchActions):
     if (mode === "pending") {
       // A tap: what a click does.
       if (!e) return;
+      keepClickIn(start.el);
       inner.onPointerDown(fake(start));
       inner.onPointerUp(e);
     } else if (mode === "pan-x" || mode === "pan-y") {

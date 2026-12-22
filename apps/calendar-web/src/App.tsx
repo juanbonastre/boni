@@ -4,7 +4,7 @@
  */
 import { timedSpan, toLocal } from "@boni/calendar";
 import { Plus, X } from "lucide-react";
-import { useEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { nowMs } from "./clock.ts";
 import { ContextMenu, useContextMenuTrigger } from "./components/ContextMenu.tsx";
 import { EventDetail } from "./components/EventDetail.tsx";
@@ -17,10 +17,19 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
-import { appRoot, eventTarget, findInApp, getHost, onKeys, releaseFocus } from "./host.ts";
+import {
+  appRoot,
+  eventTarget,
+  findInApp,
+  focusedInApp,
+  focusIsNowhere,
+  getHost,
+  onKeys,
+  releaseFocus,
+} from "./host.ts";
 import { t } from "./i18n.ts";
 import { noticesFor } from "./notifications.ts";
-import { COMPACT_WIDTH, SERVER_TOKEN_KEY, useApp } from "./store.ts";
+import { COMPACT_WIDTH, daysShown, SERVER_TOKEN_KEY, useApp, useVisible } from "./store.ts";
 
 function useTheme() {
   const theme = useApp((s) => s.settings.theme);
@@ -149,7 +158,7 @@ function useShortcuts() {
     };
     const onAnyKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && findInApp(".detail .menu")) return;
-      if (isTyping(e)) onText = e.key !== "Escape";
+      if (isTyping(e)) onText = e.key !== "Escape" && e.key !== "Tab";
       else if ((e.key.length > 1 || e.ctrlKey || e.metaKey) && !STILL_TYPING.includes(e.key))
         onText = false;
     };
@@ -167,6 +176,7 @@ function useShortcuts() {
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         s.set({ paletteOpen: true });
+        findInApp(".palette-input")?.focus();
         return;
       }
       if (mod && e.key === ",") {
@@ -174,13 +184,15 @@ function useShortcuts() {
         s.set({ settingsOpen: true });
         return;
       }
-      if (mod && !e.altKey && e.key.toLowerCase() === "z" && !isTyping(e)) {
+      // A field with all of it saved has nothing of its own to undo.
+      const writing = isTyping(e) && !eventTarget(e)?.hasAttribute("data-saved");
+      if (mod && !e.altKey && e.key.toLowerCase() === "z" && !writing) {
         e.preventDefault();
         if (e.shiftKey) s.redo();
         else s.undo();
         return;
       }
-      if (mod && e.key.toLowerCase() === "y" && !isTyping(e)) {
+      if (mod && e.key.toLowerCase() === "y" && !writing) {
         e.preventDefault();
         s.redo();
         return;
@@ -197,7 +209,8 @@ function useShortcuts() {
           return; // modals handle it
         if (s.popoverId || s.selectedId || s.selectedIds.length > 0) {
           s.clearSelection();
-          releaseFocus();
+          // What has the focus outside the detail (a button, an event) keeps it: Tab goes on from there.
+          if (focusedInApp()?.closest(".detail-panel, .popover")) releaseFocus();
         }
         return;
       }
@@ -224,7 +237,12 @@ function useShortcuts() {
       else if (k === "[") s.toggleSidebar();
       else if ((k === "Delete" || k === "Backspace") && s.selectedIds.length > 0) {
         e.preventDefault();
-        if (!onText) s.removeEvents(s.selectedIds);
+        // Only what is on screen: in the days shown, or in the panel.
+        const seen =
+          s.detailMode === "panel" && s.selectedId
+            ? [s.selectedId]
+            : s.selectedIn(daysShown(s, useVisible.getState().heading));
+        if (!onText && seen.length > 0) s.removeEvents(seen);
       } else return;
     };
     window.addEventListener("pointerdown", onPress, true);
@@ -274,18 +292,70 @@ function ServerNotice() {
         {remote.status === "login"
           ? t("server.status.login")
           : remote.status === "offline"
-            ? t("server.unreachable", { message: remote.message ?? "" })
+            ? (remote.message ?? t("server.status.connecting"))
             : t("server.status.connecting")}
       </span>
       {remote.status !== "connecting" && (
         <button
           type="button"
           className="btn"
-          onClick={() => useApp.getState().set({ settingsOpen: true })}
+          onClick={() => useApp.getState().set({ settingsOpen: true, settingsFocus: "data" })}
         >
           {t("vault.openSettings")}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A change of dates (a key, a button, the small month) takes the selection and the detail with it when what they are
+ * of is no longer on screen. The wheel does not: scrolled back, they are there.
+ */
+function useLeaveBehind() {
+  const seq = useApp((s) => s.nav.seq);
+  useEffect(() => {
+    const s = useApp.getState();
+    if (s.selectedIds.length === 0 || seq === 0) return;
+    // One made in a hidden calendar («#…») is on its day, though not drawn: its detail stays.
+    const left = s.selectedIn(daysShown(s, useVisible.getState().heading), true);
+    if (left.length === 0) s.clearSelection();
+    else if (left.length < s.selectedIds.length)
+      s.set({ selectedIds: left, selectedId: left.length === 1 ? (left[0] ?? null) : null });
+  }, [seq]);
+}
+
+/** A passing notice: it stays while the pointer or the focus is on it, and gives the focus back when it goes. */
+function Toast({ children }: { children: ReactNode }) {
+  const from = useRef<HTMLElement | null>(null);
+  const hold = (held: boolean) => useApp.getState().holdToast(held);
+  useLayoutEffect(
+    () => () => {
+      if (!from.current) return;
+      // Its button had the focus and goes with it.
+      const was = from.current;
+      queueMicrotask(() => {
+        if (focusIsNowhere() && was.isConnected) was.focus({ preventScroll: true });
+      });
+    },
+    [],
+  );
+  return (
+    <div
+      className="toast"
+      role="status"
+      onPointerEnter={() => hold(true)}
+      onPointerLeave={(e) => hold(e.currentTarget.contains(focusedInApp()))}
+      onFocus={(e) => {
+        from.current ??= e.relatedTarget as HTMLElement | null;
+        hold(true);
+      }}
+      onBlur={(e) => {
+        from.current = null;
+        hold(e.currentTarget.matches(":hover"));
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -439,6 +509,7 @@ function useExternalRefresh() {
 export function App() {
   useTheme();
   useCompact();
+  useLeaveBehind();
   useExternalRefresh();
   useNotifications();
   useTrayLabels();
@@ -492,9 +563,9 @@ export function App() {
       {paletteOpen && <Palette />}
       {helpOpen && <HelpModal />}
       {toast && (
-        <div className="toast" role="status">
+        <Toast key={toast.id}>
           <span>{t(toast.text as never, toast.params)}</span>
-          {toast.undo && (
+          {(toast.undo || toast.back) && (
             <button
               type="button"
               onClick={() => {
@@ -505,7 +576,7 @@ export function App() {
               {t("event.undo")}
             </button>
           )}
-        </div>
+        </Toast>
       )}
       {/* No other notice takes its place for good: what was typed is nowhere else. */}
       {!toast && lost && (

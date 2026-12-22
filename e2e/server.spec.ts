@@ -441,7 +441,7 @@ test("a new event typed and moved to another calendar at once is one entry there
     .filter({ has: page.locator(".prop-name", { hasText: /^Calendario$/ }) })
     .locator(".choice-btn")
     .click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Planes" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Planes" }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".ev", { hasText: "Movida a Planes" })).toHaveCount(1);
   await page.reload();
@@ -564,7 +564,7 @@ test("a menu open in a new event's detail stays open when the server's first ans
     .filter({ has: page.locator(".prop-name", { hasText: /^Calendario$/ }) })
     .locator(".choice-btn")
     .click();
-  const planes = page.locator(".choice-menu").getByRole("button", { name: "Planes" });
+  const planes = page.locator(".choice-menu").getByRole("menuitemradio", { name: "Planes" });
   await expect(planes).toBeVisible();
   const id = await answer();
   await expect(planes).toBeVisible();
@@ -682,7 +682,7 @@ test("Ctrl+Z follows a new event through the ids the server gives it: deleted, m
     .filter({ has: page.locator(".prop-name", { hasText: /^Calendario$/ }) })
     .locator(".choice-btn")
     .click();
-  await page.locator(".choice-menu").getByRole("button", { name: "Planes" }).click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Planes" }).click();
   await expect.poll(() => inBoni("Cita deshecha")).toBe("Planes [[planes]]");
   await page.keyboard.press("Escape");
   await page.locator(".ev", { hasText: "Cita deshecha" }).click();
