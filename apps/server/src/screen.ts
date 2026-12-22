@@ -54,6 +54,7 @@ import {
   type PageBlock,
   refOf,
   rulesWithValues,
+  sortsOf,
 } from "@boni/views";
 import { rowUiOf } from "./data.ts";
 import { fileFacts } from "./fileActions.ts";
@@ -873,10 +874,24 @@ function screenReader(
     if (name) out.name = leaf(name, by);
     const group = key(def, v.group);
     if (group) out.group = leaf(fieldName(group), code);
-    const sort = key(def, v.sort?.field);
+    // What it sorts by, and in `more` what breaks its ties (a column that is gone says nothing).
+    const [sort, ...ties] = sortsOf(v).flatMap((s) => {
+      const f = key(def, s.field);
+      return f ? [{ field: leaf(fieldName(f), code), desc: leaf(!!s.desc, code) }] : [];
+    });
     if (sort)
       out.sort = rec(
-        { field: leaf(fieldName(sort), code), desc: leaf(!!v.sort?.desc, code) },
+        {
+          ...sort,
+          ...(ties.length
+            ? {
+                more: list(
+                  ties.map((x) => rec(x, code)),
+                  code,
+                ),
+              }
+            : {}),
+        },
         code,
       );
     // A rule as its field's name, its op and its value; an advanced filter (task 75) as its join and its rules.

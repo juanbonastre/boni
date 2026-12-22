@@ -1,6 +1,6 @@
 import { systemCollections } from "../apps/server/src/systemCollections.ts";
 import type { Entity, TypeDef } from "../packages/entities/src/index.ts";
-import { blockRows, computeBlock } from "../packages/views/src/index.ts";
+import { blockRows, chartLang, computeBlock } from "../packages/views/src/index.ts";
 
 /**
  * Boni's own records as the server makes them (apps/server/src/systemCollections.ts, the real code) from invented
@@ -172,6 +172,8 @@ export function boniEngine(
       results: Object.fromEntries(
         blocks.map((b) => {
           const out = computeBlock(b as never, sys.types, sys.rows, {
+            // The words of the chart, in the app's language as it asks (problem 298).
+            lang: chartLang((body as { lang?: unknown } | null)?.lang),
             today,
             zone: "Europe/Madrid",
           });

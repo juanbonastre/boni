@@ -542,11 +542,13 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the conversation itself: its name, its pin and the model that answers in it",
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
+  "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
   // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid
   // out; the AI draws a chart on a page (pages.add_block).
   "POST /api/v1/charts": "the money screen's layout (v1); the AI's charts go on pages",
+  "POST /api/v1/charts/restore": "the money screen's layout (v1); the AI's charts go on pages",
   "PUT /api/v1/charts/order": "the money screen's layout (v1); the AI's charts go on pages",
   "PUT /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",
   "DELETE /api/v1/charts/:id": "the money screen's layout (v1); the AI's charts go on pages",

@@ -720,7 +720,7 @@ test("«Uso de la IA»: blocks over Boni's records; a click lists what a number 
   // The block's menu stays on its handle and the right click.
   await page.keyboard.press("Escape");
   await calls.click({ button: "right" });
-  await expect(page.getByRole("menuitemradio", { name: "Modificar…" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Modificar…" })).toBeVisible();
   await page.keyboard.press("Escape");
 });
 
@@ -733,7 +733,7 @@ test("a template page is modified like any page, its changes listed, restored as
   await expect(pill).toHaveText("De Boni");
   const blocks = page.locator(".blk-number");
   await blocks.first().click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Borrar" }).click();
+  await page.getByRole("menuitem", { name: "Borrar" }).click();
   await expect(blocks).toHaveCount(3);
   await expect(pill).toHaveText("Modificada");
   await expect.poll(async () => (await requests(page, "PUT api/pages/uso-ia")).length).toBe(1);
@@ -953,7 +953,7 @@ test("«Ver en el mapa» from a collection's menu puts it in the centre; a searc
   });
   // The collection's right button in the sidebar.
   await page.locator(".sidebar").getByText("Libros", { exact: true }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Ver en el mapa" }).click();
+  await page.getByRole("menuitem", { name: "Ver en el mapa" }).click();
   await expect(page.locator(".topbar h1")).toHaveText("Automatizaciones");
   await expect(page.getByRole("tab", { name: "Mapa" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".mp-centre")).toContainText("Libros");
@@ -1410,8 +1410,8 @@ test("an Inbox card's right button (I-17, I-25): open it, or its Recorrido, whic
   const card = page.locator(".inbox-panel .inbox-card").first();
   await card.locator("h3").click({ button: "right" });
   const menu = page.getByRole("dialog", { name: "Opciones de la propuesta" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Abrir propuesta", "Recorrido"]);
-  await menu.getByRole("menuitemradio", { name: "Recorrido" }).click();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Abrir propuesta", "Recorrido"]);
+  await menu.getByRole("menuitem", { name: "Recorrido" }).click();
   await expect(page.locator(".mp-centre").first()).toContainText("Leer correo");
   await expect(page.locator(".mp-way h4")).toHaveText("Explicación");
   // Its page has it too: «Abrir propuesta», then «Recorrido» there (the Bandeja's panel is still open).
@@ -1419,7 +1419,7 @@ test("an Inbox card's right button (I-17, I-25): open it, or its Recorrido, whic
   await card.locator("h3").click({ button: "right" });
   await page
     .getByRole("dialog", { name: "Opciones de la propuesta" })
-    .getByRole("menuitemradio", { name: "Abrir propuesta" })
+    .getByRole("menuitem", { name: "Abrir propuesta" })
     .click();
   await page.getByRole("button", { name: "Quitar la ejecución" }).waitFor({ state: "detached" });
   await page.locator(".proposal-page").getByRole("button", { name: "Recorrido" }).click();
@@ -1450,7 +1450,7 @@ test("«¿De dónde viene?» from a row: the reading that proposed it on the map
   const rows = page.locator(".db-table tbody tr");
   // A book a mail recommended: «Leer correo» proposed it to Libros, and the owner accepted it.
   await rows.filter({ hasText: "Pedro Páramo" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "¿De dónde viene?" }).click();
+  await page.getByRole("menuitem", { name: "¿De dónde viene?" }).click();
   await expect(page.locator(".topbar h1")).toHaveText("Automatizaciones");
   await expect(page.locator(".mp-centre").first()).toContainText("Leer correo");
   // Told in words over the map: the mail, the reading, its own proposal (and how many more), the «Aceptar».
@@ -1480,7 +1480,7 @@ test("«¿De dónde viene?» from a row: the reading that proposed it on the map
   // One written by hand says who and where, in a notice; the map is not opened for it.
   await libros();
   await rows.filter({ hasText: "Pedro Páramo" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "¿De dónde viene?" }).click();
+  await page.getByRole("menuitem", { name: "¿De dónde viene?" }).click();
   await expect(page.getByText(/Lo escribiste tú, en portatil, el 21 oct.*19:45/)).toBeVisible();
   await expect(page.locator(".db-table")).toBeVisible();
 });
@@ -1568,7 +1568,7 @@ test("«Flujos»: the editor draws a flow and changes it: a step's collection, s
   });
   // His version now: «Volver al de Boni» in the flow's menu.
   await page.locator(".flow-toolbar").getByRole("button", { name: "Más opciones" }).click();
-  await page.getByRole("menuitemradio", { name: "Volver al de Boni" }).click();
+  await page.getByRole("menuitem", { name: "Volver al de Boni" }).click();
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -1581,7 +1581,7 @@ test("«Flujos»: the editor draws a flow and changes it: a step's collection, s
   // A step added after the one chosen: «Avisar», its panel open; what it says, a value of an earlier step.
   await canvas.locator(".fl-node .fl-name", { hasText: /^Lectora$/ }).click();
   await page.getByRole("button", { name: "Añadir paso" }).click();
-  await page.getByRole("menuitemradio", { name: "Avisar" }).click();
+  await page.getByRole("menuitem", { name: "Avisar" }).click();
   await expect(panel.locator("h3")).toHaveText("Avisar");
   await expect(canvas.locator(".fl-node")).toHaveCount(6);
   const text = panel.locator(".flow-setting", { hasText: "Texto" });
@@ -1807,7 +1807,7 @@ test("the editor gives control (task 70): «Añadir paso» with a search and gro
   ]);
   await expect(add.getByRole("textbox", { name: "Buscar paso" })).toBeFocused();
   await page.keyboard.type("avis", { delay: 15 });
-  await expect(add.getByRole("menuitemradio")).toHaveText(["Avisar"]);
+  await expect(add.getByRole("menuitem")).toHaveText(["Avisar"]);
   await page.screenshot({ path: `${SHOTS}/flow-add-step.png` });
   await page.keyboard.press("Enter");
   await expect(panel.locator("h3")).toHaveText("Avisar");
@@ -1816,27 +1816,27 @@ test("the editor gives control (task 70): «Añadir paso» with a search and gro
   const reader = canvas.locator('.react-flow__node[data-id="r"]');
   await reader.click({ button: "right" });
   const menu = page.getByRole("dialog", { name: "Acciones del paso" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText([
+  await expect(menu.getByRole("menuitem")).toHaveText([
     "Abrir",
     "Duplicar",
     "Probar hasta aquí",
     "Quitar",
   ]);
   await page.screenshot({ path: `${SHOTS}/flow-node-menu.png` });
-  await menu.getByRole("menuitemradio", { name: "Duplicar" }).click();
+  await menu.getByRole("menuitem", { name: "Duplicar" }).click();
   await expect(nodes).toHaveCount(7);
   await expect(panel.locator(".flow-step-id")).toHaveText("r_2");
   await canvas.locator('.react-flow__node[data-id="r_2"]').click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Quitar" }).click();
+  await page.getByRole("menuitem", { name: "Quitar" }).click();
   await expect(nodes).toHaveCount(6);
   // The right button opens nothing by itself: «Abrir» opens its panel. The trigger's menu only opens it.
   await expect(panel).toHaveCount(0);
   await canvas.locator('.react-flow__node[data-id="trigger"]').click({ button: "right" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Abrir"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Abrir"]);
   await page.keyboard.press("Escape");
   await reader.click({ button: "right" });
   await expect(panel).toHaveCount(0);
-  await page.getByRole("menuitemradio", { name: "Abrir" }).click();
+  await page.getByRole("menuitem", { name: "Abrir" }).click();
   // Its panel: «Entra», what it takes and what each value is; «Sale», what it gives the steps after it.
   await expect(panel.locator("h3")).toHaveText("Lectora");
   const entra = panel.getByRole("region", { name: "Entra" });
@@ -1852,9 +1852,9 @@ test("the editor gives control (task 70): «Añadir paso» with a search and gro
   ]);
   // «Probar hasta aquí»: the flow as far as it, nothing after; its panel says what it gave.
   await reader.click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Probar hasta aquí" }).click();
+  await page.getByRole("menuitem", { name: "Probar hasta aquí" }).click();
   await reader.click({ button: "right" });
-  await expect(page.getByRole("menuitemradio", { name: "Probar hasta aquí" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Probar hasta aquí" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(page.locator(".flow-test-bar")).toContainText("hasta «Lectora»");
   const sent = await page.evaluate(() =>
@@ -1924,7 +1924,7 @@ test("steps connected by dragging as a person does (task 78): a step's dot to an
   const edges = canvas.locator(".react-flow__edge");
   const before = await edges.count();
   // Each place named as the step's panel names it («Texto», not its key).
-  await link.getByRole("menuitemradio", { name: "Texto" }).click();
+  await link.getByRole("menuitem", { name: "Texto" }).click();
   await expect(link).toHaveCount(0);
   await expect(edges).toHaveCount(before + 1);
   // Left on the canvas: a new step there, which then says where it takes the value.
@@ -1942,7 +1942,7 @@ test("steps connected by dragging as a person does (task 78): a step's dot to an
   await page.keyboard.press("Enter");
   await expect(nodes).toHaveCount(7);
   await expect(link).toBeVisible();
-  await link.getByRole("menuitemradio").first().click();
+  await link.getByRole("menuitem").first().click();
   await expect(link).toHaveCount(0);
   // The trigger shows no dot (its values are the flow's inputs, taken by their names), but its arrows start at it.
   await node("trigger").hover();
@@ -1989,6 +1989,8 @@ test("Boni's pieces in «Leer correo» (F7): the trigger's inputs by name, the c
   expect(box && area && box.y >= area.y && box.y + box.height <= area.y + area.height).toBe(true);
   // At 860 px too (where it was seen too far out): opened again, fitted, readable.
   await page.setViewportSize({ width: 860, height: 900 });
+  // So narrow the sidebar folds by itself (problem 176).
+  await page.getByRole("button", { name: /^Mostrar la barra lateral/ }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos", exact: true }).click();
   await openFlow(page);
   await expect
@@ -1999,15 +2001,15 @@ test("Boni's pieces in «Leer correo» (F7): the trigger's inputs by name, the c
   await page.getByRole("button", { name: "Añadir paso" }).click();
   const add = page.getByRole("dialog", { name: "Añadir paso" });
   await expect(add.locator(".menu-head").last()).toHaveText("De Boni");
-  await expect(add.getByRole("menuitemradio", { name: "Regla del remitente" })).toBeVisible();
-  await expect(add.getByRole("menuitemradio", { name: "Plegar hilo" })).toBeVisible();
+  await expect(add.getByRole("menuitem", { name: "Regla del remitente" })).toBeVisible();
+  await expect(add.getByRole("menuitem", { name: "Plegar hilo" })).toBeVisible();
   await page.keyboard.press("Escape");
   // «Probar con…»: a mail of Correos by its subject; the flow is tried with that one.
   await page.getByRole("button", { name: "Probar con…" }).click();
   const list = page.getByRole("dialog", { name: "Probar con…" });
   await expect(list.getByRole("textbox", { name: "Buscar correo" })).toBeFocused();
   await page.keyboard.type("actas", { delay: 15 });
-  await list.getByRole("menuitemradio", { name: "Actas pendientes" }).click();
+  await list.getByRole("menuitem", { name: "Actas pendientes" }).click();
   await expect(page.locator(".flow-test-bar")).toBeVisible();
   const sent = await page.evaluate(() =>
     ((window as unknown as { __bodies?: string[] }).__bodies ?? []).find((b) =>
@@ -2112,10 +2114,10 @@ test("a daily summary drawn without code: the trigger «Programado», every day 
   expect(sent.trigger).toEqual({ schedule: { every: "day", at: "07:30" } });
   // A flow never runs another: «Ejecutar automatización» is not offered as a step.
   await page.getByRole("button", { name: "Añadir paso" }).click();
-  await expect(page.getByRole("menuitemradio", { name: "Avisar" })).toBeVisible();
-  await expect(page.getByRole("menuitemradio", { name: "Ejecutar automatización" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Avisar" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Ejecutar automatización" })).toHaveCount(0);
   // With no extension's function active, nothing to name: no «Funciones» (task 93).
-  await expect(page.getByRole("menuitemradio", { name: "Función", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Función", exact: true })).toHaveCount(0);
 });
 
 const bodies = (page: Page, start: string) =>
@@ -2146,14 +2148,16 @@ test("a flow's name changes from the list and from its editor, which the list sh
     .click();
   const table = page.locator(".db-table");
   // From the list: a double click on its name, as any row's title.
-  await table.getByRole("button", { name: "Resumen diario", exact: true }).dblclick();
+  await table.getByRole("button", { name: "Nombre: Resumen diario", exact: true }).dblclick();
   await expect(table.getByRole("textbox", { name: "Nombre" })).toBeFocused();
   await page.keyboard.type("Resumen de hoy", { delay: 15 });
   await page.keyboard.press("Enter");
   await expect
     .poll(async () => (await bodies(page, "PUT api/data/rows/sys_flow_resumen-diario ")).length)
     .toBe(1);
-  await expect(table.getByRole("button", { name: "Resumen de hoy", exact: true })).toBeVisible();
+  await expect(
+    table.getByRole("button", { name: "Nombre: Resumen de hoy", exact: true }),
+  ).toBeVisible();
   // From the editor: saved when the name is left, no «Guardar»; the list says it at once.
   await table.getByText("Resumen de hoy", { exact: true }).click();
   const name = page.locator(".flow-editor .flow-name");
@@ -2166,7 +2170,7 @@ test("a flow's name changes from the list and from its editor, which the list sh
   await expect(page.getByRole("button", { name: "Guardar", exact: true })).toBeDisabled();
   await page.locator(".flow-crumbs").getByRole("button", { name: "Automatizaciones" }).click();
   await expect(
-    table.getByRole("button", { name: "Resumen de la mañana", exact: true }),
+    table.getByRole("button", { name: "Nombre: Resumen de la mañana", exact: true }),
   ).toBeVisible();
   // Boni's «Leer correo» keeps the name Boni gives it.
   await table.getByText("Leer correo", { exact: true }).click();
@@ -2303,7 +2307,7 @@ test("«Aviso del presupuesto» is one of Boni's flows (D-53): started by the mo
   expect(await trigger.locator(".fl-name").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
     true,
   );
-  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto"]);
+  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto", "Aviso"]);
   await expect(trigger).not.toContainText("$");
   await expect(canvas.locator(".fl-node")).toHaveCount(2);
   const tell = canvas.locator(".fl-node", {
@@ -2320,24 +2324,22 @@ test("«Aviso del presupuesto» is one of Boni's flows (D-53): started by the mo
   await expect(panel.locator(".flow-args li")).toHaveText([
     /^Gasto del mes\s*texto$/,
     /^Presupuesto\s*texto$/,
+    /^Aviso\s*texto$/,
   ]);
   await expect(panel.locator("select")).toHaveCount(0);
-  // «Avisar»: its text is the flow's, in parts he can change; what comes in is the two figures.
+  // «Avisar»: its text is the notice the trigger brings, said by its name, never as code (problem 134).
   await tell.locator(".fl-name").click();
   await expect(panel.locator("h3")).toHaveText("Avisar");
   const comesIn = panel.getByRole("region", { name: "Entra" });
-  await expect(comesIn.locator("li")).toHaveText([
-    /^Gasto del mes\s*texto$/,
-    /^Presupuesto\s*texto$/,
-  ]);
-  await expect(panel.locator(".expr-arg input.expr-input").first()).toHaveValue(
-    "Los modelos llevan ",
-  );
+  await expect(comesIn.locator("li")).toHaveText([/^Aviso\s*texto$/]);
+  await expect(panel).not.toContainText("$");
   await page.screenshot({ path: `${SHOTS}/flow-budget.png` });
   // «Probar»: nothing reaches a device; the step says what it would tell, with the month's figures.
   await page.getByRole("button", { name: "Probar", exact: true }).click();
   await expect(page.locator(".flow-test-bar")).toContainText("sin escribir nada");
-  await expect(tell).toContainText("Haría: Avisar «Los modelos llevan 8.55 € de 10 € este mes.»");
+  await expect(tell).toContainText(
+    "Haría: Avisar «Los modelos llevan 8,55 € de 10,00 € este mes.»",
+  );
   // Without its «Avisar» the checklist says so, and it can be neither saved nor tried (the checklist was asked
   // once for the flow as it came; the change asks again).
   await expect
@@ -2439,7 +2441,7 @@ test("the month's run of «Aviso del presupuesto» is that flow's in the Registr
       has: page.locator(".mp-name", { hasText: new RegExp(`^${name}$`) }),
     });
   await expect(stage.locator(".mp-trig .mp-name")).toHaveText("El gasto llega al aviso");
-  await expect(stage.locator(".mp-trig")).toContainText("Gasto del mes · Presupuesto");
+  await expect(stage.locator(".mp-trig")).toContainText("Aviso");
   await expect(stage.locator(".mp-trig")).toHaveClass(/run-ran/);
   const steps = stage.locator(".mp-step:not(.mp-trig)");
   await expect(steps).toHaveCount(1);
@@ -2728,11 +2730,12 @@ test("his own version of «Aviso del presupuesto», whose text takes neither fig
   await openFlow(page, "Aviso del presupuesto");
   await expect(page.locator(".flow-whose")).toHaveText("Tu versión");
   const trigger = page.locator(".flow-editor .flow-canvas .fl-node.source");
-  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto"]);
+  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto", "Aviso"]);
   await trigger.locator(".fl-name").click();
   await expect(page.locator(".flow-step-panel .flow-args li")).toHaveText([
     /^Gasto del mes\s*texto$/,
     /^Presupuesto\s*texto$/,
+    /^Aviso\s*texto$/,
   ]);
 });
 
@@ -2775,8 +2778,8 @@ test("«Función» as a step (task 93, D-52): «Añadir paso» offers it under �
   const group = add.locator(".flow-kind-group", {
     has: page.locator(".menu-head", { hasText: "Funciones" }),
   });
-  await expect(group.getByRole("menuitemradio")).toHaveText(["Función", "Aplicar cambios"]);
-  await group.getByRole("menuitemradio", { name: "Función", exact: true }).click();
+  await expect(group.getByRole("menuitem")).toHaveText(["Función", "Aplicar cambios"]);
+  await group.getByRole("menuitem", { name: "Función", exact: true }).click();
   const panel = page.locator(".flow-step-panel");
   await expect(panel.locator("h3")).toHaveText("Función");
   // The active functions by their names; the chosen one's code and its tests, folded, to read (never edited here).

@@ -47,7 +47,9 @@ import { BONI_TRIGGERS, callKindOf } from "@boni/automations";
 import { wrappedKeysIn } from "@boni/identity";
 import { fetchText } from "@boni/net";
 import {
+  type AppLanguage,
   type FlowRow,
+  languageOf,
   open,
   type SpendRow,
   seal,
@@ -87,7 +89,8 @@ const MARKS = "models/evaluation";
 /**
  * Boni's «Aviso del presupuesto» (docs/sistema.md §4.2, D-53): what `overBudget` did by itself when the month's
  * spending passed the budget's warning, as a flow the owner sees, changes and turns off. Its trigger («El gasto del mes
- * pasa del aviso») gives the month's spending and the budget; its one step tells his devices. One run a month, with no
+ * pasa del aviso») gives the month's spending and the budget, and the sentence that says them in the person's language
+ * and format (`notice`); its one step tells it to his devices. One run a month, with no
  * model call. Changing or turning it off changes what is told, never the cap: `overBudget` answers the same.
  */
 export const BUDGET_TRIGGER = { spending: "warn" };
@@ -98,31 +101,36 @@ export const BUDGET_PLAN = {
       id: "notify",
       op: "call",
       tool: "notify",
-      args: {
-        text: {
-          fn: "concat",
-          args: [
-            { lit: "Los modelos llevan " },
-            { ref: "$spent" },
-            { lit: " € de " },
-            { ref: "$budget" },
-            { lit: " € este mes." },
-          ],
-        },
-      },
+      args: { text: { ref: "$notice" } },
     },
   ],
 };
-/** The month's spending and the budget as the notice says them (euros; the names of flows.ts `SPENDING_INPUTS`). */
-const figuresOf = (eur: number, monthlyEur: number) => ({
-  spent: eur.toFixed(2),
-  budget: String(monthlyEur),
-});
+/**
+ * The month's spending and the budget as the notice says them (euros; the names of flows.ts `SPENDING_INPUTS`).
+ * `spent` and `budget` stay plain numbers in a text: a version the owner made of before reads them.
+ */
+const figuresOf = (eur: number, monthlyEur: number, language: AppLanguage) => {
+  const money = new Intl.NumberFormat(language === "en" ? "en-GB" : "es-ES", {
+    style: "currency",
+    currency: "EUR",
+    useGrouping: "always",
+  });
+  const [spent, budget] = [money.format(eur), money.format(monthlyEur)];
+  return {
+    spent: eur.toFixed(2),
+    budget: String(monthlyEur),
+    notice:
+      language === "en"
+        ? `The models have spent ${spent} of ${budget} this month.`
+        : `Los modelos llevan ${spent} de ${budget} este mes.`,
+  };
+};
 type Figures = ReturnType<typeof figuresOf>;
 /** What the trigger binds to the flow's plan: the code's own figures. */
 const bindOf = (f: Figures): Record<string, Val> => ({
   spent: leaf(f.spent, codeLabel("spending")),
   budget: leaf(f.budget, codeLabel("spending")),
+  notice: leaf(f.notice, codeLabel("spending")),
 });
 /** Whether a run told: its «Avisar» ran (the journal's step of the tool `notify`, allowed). */
 const toldIn = (store: UserStore, run: string): boolean =>
@@ -136,7 +144,7 @@ const toldIn = (store: UserStore, run: string): boolean =>
 const BUDGET_BONI: BoniFlow = { id: BUDGET_FLOW, boni: "budgetNotice" };
 /** The row its trigger gets on the engine of automations: the code's own figures, as the flow's trigger bound them. */
 const rowOf = (f: Figures): BoniRow => ({
-  json: { spent: f.spent, budget: f.budget },
+  json: { ...f },
   label: codeLabel("spending"),
 });
 /** Whether a run of the automation told: one of its steps' records sent a notice (an «Avisar» that ran). */
@@ -420,7 +428,7 @@ export class AccountModels {
       eur >= budget.monthlyEur * budget.warnAt &&
       store.setting(WARNED) !== month
     )
-      this.warn(account, store, month, figuresOf(eur, budget.monthlyEur));
+      this.warn(account, store, month, figuresOf(eur, budget.monthlyEur, languageOf(store)));
     return budget.monthlyEur > 0 && eur >= budget.monthlyEur;
   }
 
@@ -453,11 +461,7 @@ export class AccountModels {
     }
     store.setSetting(WARNED, month);
     const byCode = (why: string) => {
-      this.o.host.notify(
-        account,
-        `Los modelos llevan ${figures.spent} € de ${figures.budget} € este mes.`,
-        "own",
-      );
+      this.o.host.notify(account, figures.notice, "own");
       console.log(`models ${account}: ${passed}: told by code (${why})`);
     };
     const agent = flow ? this.agentOf(account) : null;
@@ -521,11 +525,7 @@ export class AccountModels {
     }
     store.setSetting(WARNED, month);
     const byCode = (why: string) => {
-      this.o.host.notify(
-        account,
-        `Los modelos llevan ${figures.spent} € de ${figures.budget} € este mes.`,
-        "own",
-      );
+      this.o.host.notify(account, figures.notice, "own");
       console.log(`models ${account}: ${passed}: told by code (${why})`);
     };
     const trigger =
@@ -598,9 +598,17 @@ export class AccountModels {
     return flow;
   }
 
+  private figuresNow(account: number): Figures {
+    return figuresOf(
+      this.spending(account).eur,
+      this.config(account).budget.monthlyEur,
+      languageOf(this.o.host.store(account)),
+    );
+  }
+
   /** What «Probar» of the automation gives its trigger when nothing is typed (boni.ts `triggerRow`). */
   noticeRow(account: number): BoniRow {
-    return rowOf(figuresOf(this.spending(account).eur, this.config(account).budget.monthlyEur));
+    return rowOf(this.figuresNow(account));
   }
 
   /**
@@ -619,7 +627,7 @@ export class AccountModels {
 
   /** What «Aviso del presupuesto»'s trigger would bind now («Probar»): the month's spending and the budget. */
   noticeBind(account: number): Record<string, Val> {
-    return bindOf(figuresOf(this.spending(account).eur, this.config(account).budget.monthlyEur));
+    return bindOf(this.figuresNow(account));
   }
 
   /** The account's agent, or null when it has no models (then the notice is told by code, with no run). */

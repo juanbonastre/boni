@@ -81,6 +81,18 @@ describe("checkValue", () => {
 });
 
 describe("convertValue", () => {
+  it("problem 178 · reads the number a text says in either way of writing it, and refuses one it would change", () => {
+    const number = (x: string) => {
+      const r = convertValue(field("text"), field("number"), x);
+      return "value" in r ? r.value : null;
+    };
+    expect(["42", "-3", "12,5", "12.5", "1.234,56", "1,234.56", "1.234.567"].map(number)).toEqual([
+      42, -3, 12.5, 12.5, 1234.56, 1234.56, 1_234_567,
+    ]);
+    // A thousand, or one and a bit; a code with its zeros; a phone; more figures than a number keeps; no number.
+    const no = ["1.234", "0034611", "+34600000000", "1234567890123456789", "abc", "1.23.4", ""];
+    expect(no.map(number)).toEqual(no.map(() => null));
+  });
   it("converts what has an obvious meaning and refuses the rest", () => {
     const sel = field("select");
     expect(convertValue(sel, field("text"), "o_b")).toEqual({ ok: true, value: "Leído" });

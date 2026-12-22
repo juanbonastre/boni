@@ -1,5 +1,7 @@
 import { type ControlBlock, controlValueOk, isDay, type PageBlock, spanOf } from "@boni/views";
-import { useEffect, useState } from "react";
+import { type FocusEvent, useEffect, useState } from "react";
+import { numberText, parseNumber } from "../core/answers.ts";
+import { FIRST_YEAR, impossibleYear, LAST_YEAR } from "../core/chartProblems.ts";
 import { loadRows, useStore } from "../store.ts";
 
 /**
@@ -76,8 +78,10 @@ export function ControlInput({
 }
 
 /**
- * A period: its first and its last day (civil days, as the date inputs give them). It is set once both are days,
- * in their order (a first day after the last is turned round); both emptied, nothing. A half-filled one waits here.
+ * A period: its first and its last day (civil days, as the date inputs give them). It is set once both are days, in
+ * their order and of possible years; both emptied, nothing. A half-filled one waits here, and one that cannot be says
+ * why under its days (task 219: it was turned round without a word, and a year like 0001 asked for a chart of every
+ * day since).
  */
 function PeriodPicker({
   id,
@@ -94,19 +98,41 @@ function PeriodPicker({
   const to = span?.end ?? "";
   const [draft, setDraft] = useState({ from, to });
   useEffect(() => setDraft({ from, to }), [from, to]);
+  // A year is written digit by digit (2, 20, 202…): it is only wrong once the days are left.
+  const [writing, setWriting] = useState(false);
+  const why = `${id}-why`;
+  const year = impossibleYear(draft.from) || impossibleYear(draft.to);
+  const wrong =
+    year && !writing
+      ? t("control.year", { from: FIRST_YEAR, to: LAST_YEAR })
+      : !year && draft.from && draft.to && draft.from > draft.to
+        ? t("editor.err.reversed")
+        : null;
   const put = (next: { from: string; to: string }) => {
     setDraft(next);
     if (!next.from && !next.to) return onValue(null);
-    if (!isDay(next.from) || !isDay(next.to)) return;
-    const [a, b] = next.from <= next.to ? [next.from, next.to] : [next.to, next.from];
-    if (a !== from || b !== to) onValue(`${a}/${b}`);
+    if (!isDay(next.from) || !isDay(next.to) || next.from > next.to) return;
+    if (impossibleYear(next.from) || impossibleYear(next.to)) return;
+    if (next.from !== from || next.to !== to) onValue(`${next.from}/${next.to}`);
+  };
+  const day = {
+    className: "input ctl-input",
+    type: "date",
+    min: `${FIRST_YEAR}-01-01`,
+    max: `${LAST_YEAR}-12-31`,
+    "aria-invalid": wrong ? true : undefined,
+    "aria-describedby": wrong ? why : undefined,
+    onFocus: () => setWriting(true),
+    // From one of the two to the other, still writing.
+    onBlur: (e: FocusEvent<HTMLInputElement>) => {
+      if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) setWriting(false);
+    },
   };
   return (
     <span className="ctl-period">
       <input
+        {...day}
         id={id}
-        className="input ctl-input"
-        type="date"
         aria-label={t("control.from")}
         title={t("control.from")}
         value={draft.from}
@@ -116,13 +142,17 @@ function PeriodPicker({
         –
       </span>
       <input
-        className="input ctl-input"
-        type="date"
+        {...day}
         aria-label={t("control.to")}
         title={t("control.to")}
         value={draft.to}
         onChange={(e) => put({ ...draft, to: e.target.value })}
       />
+      {wrong && (
+        <span id={why} role="alert" className="field-error">
+          {wrong}
+        </span>
+      )}
     </span>
   );
 }
@@ -205,7 +235,9 @@ function Typed({
   placeholder: string;
   label?: string;
 }) {
-  const saved = block.value === undefined ? "" : String(block.value);
+  const lang = useStore((s) => s.settings.language);
+  const saved =
+    typeof block.value === "number" ? numberText(block.value, lang) : String(block.value ?? "");
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
   const keep = () => {
@@ -213,8 +245,8 @@ function Typed({
     if (v === saved) return;
     if (!v) return onValue(null);
     if (block.kind === "number") {
-      const n = Number(v.replace(",", "."));
-      return controlValueOk("number", n) ? onValue(n) : setDraft(saved);
+      const n = parseNumber(v, lang);
+      return controlValueOk("number", n) ? onValue(n as number) : setDraft(saved);
     }
     return controlValueOk("text", v) ? onValue(v) : setDraft(saved);
   };

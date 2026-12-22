@@ -398,7 +398,10 @@ test("task 211 · a table's cell and a row's page: a server that fails keeps wha
     await expect.poll(async () => (await book(page)).f_paginas).toBe(612 + i);
   }
   // Its page: the title the same; refused, it is said and never left looking saved.
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(rowTitle(page)).toHaveValue("Rayuela");
   // Never answered, and with no connection: it stays, and goes once it can.
   for (const [i, way] of [{ cutAfter: CUT }, {}].entries()) {
@@ -433,7 +436,10 @@ test("task 211 · a table's cell and a row's page: Enter and Esc leave the focus
   await expect(cell).toHaveText("614");
   await focused(line(page, "Rayuela").locator("td").nth(4).locator("button").first());
 
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   const prop = await property(page, "Páginas");
   await write(page, prop, "615", "Escape");
   await expect(prop.locator(".db-cell")).toHaveText("614");
@@ -464,7 +470,10 @@ test("task 211 · a table's cell and a row's page loaded again halfway: a value 
   await editor(page).press("Escape");
 
   const long = "x".repeat(10_001);
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await rowTitle(page).fill(long);
   await reloadAsked(page);
   await expect(rowTitle(page)).toHaveValue(long);
@@ -478,7 +487,10 @@ test("task 211 · a row's page: its title and a property changed in another tab 
   page,
 }) => {
   await books(page);
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await rowTitle(page).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" B");
@@ -1050,7 +1062,7 @@ test.describe("on a phone, in English", () => {
       .first()
       .getByRole("button", { name: /^Move or modify/ })
       .tap();
-    await page.getByRole("menuitemradio", { name: "Delete", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).tap();
     await expect(lines).toHaveText(["Dos"]);
     await expect(toast(page)).toContainText("Block deleted");
     await fits(toast(page));

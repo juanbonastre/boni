@@ -1,3 +1,4 @@
+import { type ChartLang, type ChartWords, chartWords } from "./chartWords.ts";
 import {
   addDays,
   type Day,
@@ -152,35 +153,6 @@ export interface Profile<R> {
 
 export class SpecError extends Error {}
 
-const MONTHS = [
-  "enero",
-  "febrero",
-  "marzo",
-  "abril",
-  "mayo",
-  "junio",
-  "julio",
-  "agosto",
-  "septiembre",
-  "octubre",
-  "noviembre",
-  "diciembre",
-];
-const MONTHS_SHORT = [
-  "ene",
-  "feb",
-  "mar",
-  "abr",
-  "may",
-  "jun",
-  "jul",
-  "ago",
-  "sep",
-  "oct",
-  "nov",
-  "dic",
-];
-export const WEEKDAYS = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
 const MAX_SPLIT = 6;
 export const REST = "_rest";
 export const OTHER = "_other";
@@ -259,18 +231,24 @@ export function compareRange(spec: ChartSpec, start: Day, end: Day, today: Day):
   return [ps, pe];
 }
 
-export function describeRange(start: Day, end: Day, today: Day): string {
+/** A period in words, in the app's language; `soFar`: with « - hasta hoy» while it is not over. */
+export function describeRange(
+  start: Day,
+  end: Day,
+  today: Day,
+  { months, monthsShort, soFar }: ChartWords = chartWords("es"),
+): string {
   let text: string;
   if (monthAligned(start, end)) {
     if (year(start) === year(end) && month(start) === month(end))
-      text = `${MONTHS[month(start) - 1]} ${year(start)}`;
+      text = `${months[month(start) - 1]} ${year(start)}`;
     else if (month(start) === 1 && month(end) === 12 && year(start) === year(end))
       text = String(year(start));
     else
-      text = `${MONTHS_SHORT[month(start) - 1]} ${year(start)} - ${MONTHS_SHORT[month(end) - 1]} ${year(end)}`;
+      text = `${monthsShort[month(start) - 1]} ${year(start)} - ${monthsShort[month(end) - 1]} ${year(end)}`;
   } else
     text = `${dayOf(start)}/${month(start)}/${year(start)} - ${dayOf(end)}/${month(end)}/${year(end)}`;
-  if (start <= today && today <= end && today < end) text += " - hasta hoy";
+  if (start <= today && today <= end && today < end) text += soFar;
   return text;
 }
 
@@ -307,9 +285,10 @@ export function timeBuckets(
   end: Day,
   gran: Granularity,
   manyYears = year(start) !== year(end),
+  w: ChartWords = chartWords("es"),
 ): Bucket[] {
   if (gran === "weekday")
-    return WEEKDAYS.map((label, i) => ({ key: String(i + 1), label, start, end }));
+    return w.weekdays.map((label, i) => ({ key: String(i + 1), label, start, end }));
   const out: Bucket[] = [];
   let d = start;
   while (d <= end) {
@@ -323,13 +302,13 @@ export function timeBuckets(
       case "week": {
         const monday = addDays(d, -(isoWeekday(d) - 1));
         bEnd = addDays(monday, 6);
-        label = `${dayOf(monday)} ${MONTHS_SHORT[month(monday) - 1]}`;
+        label = `${dayOf(monday)} ${w.monthsShort[month(monday) - 1]}`;
         break;
       }
       case "quarter": {
         const q = Math.floor((month(d) - 1) / 3);
         bEnd = lastDay(year(d), q * 3 + 3);
-        label = `T${q + 1} ${String(year(d) % 100).padStart(2, "0")}`;
+        label = `${w.quarter}${q + 1} ${String(year(d) % 100).padStart(2, "0")}`;
         break;
       }
       case "year":
@@ -339,7 +318,7 @@ export function timeBuckets(
       default:
         bEnd = lastDay(year(d), month(d));
         label =
-          (MONTHS_SHORT[month(d) - 1] as string) +
+          (w.monthsShort[month(d) - 1] as string) +
           (manyYears ? ` ${String(year(d) % 100).padStart(2, "0")}` : "");
     }
     if (bEnd.length > 10) bEnd = end; // the week of 9999-12-31 ends in a year that sorts before it
@@ -358,15 +337,21 @@ const MAX_BUCKETS = 10_000;
  * The buckets from the first to the last of `days`, or to `end`. With a day centuries away (a mistyped year) they
  * would be hundreds of thousands: then the years without any day are left out, so every record still has its point.
  */
-function bucketsAround(days: Day[], start: Day, end: Day, gran: Granularity): Bucket[] {
+function bucketsAround(
+  days: Day[],
+  start: Day,
+  end: Day,
+  gran: Granularity,
+  w: ChartWords,
+): Bucket[] {
   if (diffDays(end, start) / (BUCKET_DAYS[gran] ?? 90) <= MAX_BUCKETS)
-    return timeBuckets(start, end, gran);
+    return timeBuckets(start, end, gran, undefined, w);
   const years = [...new Set(days.map(year))].sort((a, b) => a - b);
   const out: Bucket[] = [];
   for (let i = 0; i < years.length; i++) {
     const from = years[i] as number;
     while (years[i + 1] === (years[i] as number) + 1) i++; // years in a row share the week between them
-    out.push(...timeBuckets(make(from, 1, 1), make(years[i] as number, 12, 31), gran, true));
+    out.push(...timeBuckets(make(from, 1, 1), make(years[i] as number, 12, 31), gran, true, w));
   }
   return out;
 }
@@ -429,14 +414,14 @@ export function matches<R>(p: Profile<R>, r: R, rule: FilterRule): boolean {
 export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
   const errors: string[] = [];
   const compare = spec.compare ?? "none";
-  if (!spec.title.trim()) errors.push("Ponle un titulo");
+  if (!spec.title.trim()) errors.push("Falta el título");
   if (spec.kind !== "number") {
-    if (!spec.x) errors.push("Elige que va en el eje (agrupar por)");
+    if (!spec.x) errors.push("Elige qué va en el eje (agrupar por)");
     else if (p.isNumber(spec.x.field)) errors.push("No se puede agrupar por importe");
   }
   if (spec.split) {
     if (!SPLIT_KINDS.has(spec.kind))
-      errors.push("Este tipo de grafica no admite separar en series");
+      errors.push("Este tipo de gráfica no admite separar en series");
     if (p.isNumber(spec.split.field)) errors.push("No se puede separar por importe");
     if (
       spec.x &&
@@ -454,12 +439,12 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
     errors.push("Mostrar los N primeros: entre 1 y 50");
   const per = spec.period;
   if (per.kind === "last_months" && !((per.months || 0) >= 1 && (per.months || 0) <= 60))
-    errors.push("Ultimos meses: entre 1 y 60");
+    errors.push("Últimos meses: entre 1 y 60");
   if (per.kind === "last_days" && !((per.days || 0) >= 1 && (per.days || 0) <= 731))
-    errors.push("Ultimos dias: entre 1 y 731");
+    errors.push("Últimos días: entre 1 y 731");
   if (per.kind === "range") {
     const ok = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
-    if (!ok(per.start) || !ok(per.end)) errors.push("Fechas del periodo no validas");
+    if (!ok(per.start) || !ok(per.end)) errors.push("Fechas del periodo no válidas");
     else if (String(per.start) > String(per.end))
       errors.push("La fecha de inicio es posterior a la de fin");
   }
@@ -468,7 +453,7 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
     if (bounded && f.op !== "gte" && f.op !== "lte")
       errors.push(`Filtro de ${f.field}: solo mayor o igual / menor o igual`);
     if (!bounded && (f.op === "gte" || f.op === "lte"))
-      errors.push(`Filtro de ${f.field}: operacion no valida`);
+      errors.push(`Filtro de ${f.field}: operación no válida`);
     if (f.op !== "empty" && f.op !== "not_empty" && !(f.values ?? []).length)
       errors.push(`Filtro de ${f.field}: falta el valor`);
   }
@@ -515,13 +500,22 @@ export interface ComputeOptions {
   monthsWithData: ReadonlySet<string>;
   drill?: string | null;
   stale?: boolean;
+  /** The language of what it says (its period, its labels): Spanish when not given. */
+  lang?: ChartLang;
 }
+
+/** The profile's labels, with what it calls an empty value in the app's language. */
+const labeler = <R>(p: Profile<R>, field: string, keys: string[], w: ChartWords) => {
+  const of = p.labeler(field, keys);
+  return (k: string) => (k ? of(k) : (w.empty[of(k)] ?? of(k)));
+};
 
 /** A spec ready to compute: normalized, checked, its period, and narrowed to the drilled key if any. */
 function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptions) {
   let spec = normalized(input);
   validate(p, spec);
   const today = o.today;
+  const words = chartWords(o.lang);
   const drill = o.drill ?? null;
   const measure = spec.measure ?? "spending";
   const counts = (r: R, s: ChartSpec) =>
@@ -541,13 +535,15 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
   }
   const [first, last] = [start, end];
   const buckets = (gran: Granularity) =>
-    whole ? bucketsAround(days, first, last, gran) : timeBuckets(start, end, gran);
+    whole
+      ? bucketsAround(days, first, last, gran, words)
+      : timeBuckets(start, end, gran, undefined, words);
   let subPrefix = "";
   if (drill !== null && spec.x && drill !== REST && drill !== OTHER) {
     if (spec.x.field === "date" && spec.x.granularity === "weekday") {
       const weekday = Number(drill);
       recs = recs.filter((r) => dated(r) && isoWeekday(p.day(r)) === weekday);
-      const w = WEEKDAYS[weekday - 1] as string;
+      const w = words.weekdays[weekday - 1] as string;
       subPrefix = `${w[0]?.toUpperCase()}${w.slice(1)} - `;
       spec = {
         ...structuredClone(spec),
@@ -558,7 +554,7 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
         top: null,
       };
     } else {
-      const label = spec.x.field !== "date" ? p.labeler(spec.x.field, [drill])(drill) : "";
+      const label = spec.x.field !== "date" ? labeler(p, spec.x.field, [drill], words)(drill) : "";
       const overTime = spec.x.field === "date";
       [spec, start, end] = drillSpec(spec, drill, start, end, buckets);
       if (overTime) whole = false; // a point of time counts its own days
@@ -596,6 +592,7 @@ export function computeChart<R>(
   o: ComputeOptions,
 ): ChartData {
   const today = o.today;
+  const words = chartWords(o.lang);
   const { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets } = prepared(
     p,
     input,
@@ -619,13 +616,13 @@ export function computeChart<R>(
   let subtitle =
     subPrefix +
     (whole
-      ? `Desde siempre${undated ? ` - ${undated} sin fecha` : ""}`
-      : describeRange(start, end, today));
+      ? `${words.always}${undated ? ` - ${undated} ${words.undated}` : ""}`
+      : describeRange(start, end, today, words));
   let cmpName = "";
   if (cmp) {
     const cmpEnd = monthAligned(start, end) ? lastDay(year(cmp[1]), month(cmp[1])) : cmp[1];
-    cmpName = describeRange(cmp[0], cmpEnd, today).replace(" - hasta hoy", "");
-    subtitle += ` - frente a ${cmpName}`;
+    cmpName = describeRange(cmp[0], cmpEnd, today, words).replace(words.soFar, "");
+    subtitle += ` - ${words.against} ${cmpName}`;
   }
   const base = {
     chart_id: spec.id ?? "",
@@ -723,7 +720,7 @@ export function computeChart<R>(
   } else {
     // A category whose purchases were refunded adds up to 0: not worth a bar.
     xKeys = [...byX.keys()].filter((k) => Math.abs(mv(byX.get(k) as R[])) >= 0.005);
-    const lab = p.labeler(x.field, xKeys);
+    const lab = labeler(p, x.field, xKeys, words);
     labels = new Map(xKeys.map((k) => [k, lab(k)]));
     if (spec.sort === "label")
       xKeys.sort((a, b) => byText(fold(labels.get(a)), fold(labels.get(b))));
@@ -743,7 +740,7 @@ export function computeChart<R>(
         REST,
         rest.flatMap((k) => byX.get(k) ?? []),
       );
-      labels.set(REST, `Resto (${rest.length})`);
+      labels.set(REST, `${words.rest} (${rest.length})`);
       xKeys = [...keep, REST];
     }
   }
@@ -784,11 +781,11 @@ export function computeChart<R>(
     if (split.field === "date") {
       const sb = new Map(buckets(split.granularity ?? "month").map((b) => [b.key, b.label]));
       slab = (k) => sb.get(k) ?? k;
-    } else slab = p.labeler(split.field, splitKeys);
+    } else slab = labeler(p, split.field, splitKeys, words);
     for (const sk of splitKeys)
       series.push({
         key: sk,
-        name: sk === OTHER ? "Otros" : slab(sk),
+        name: sk === OTHER ? words.others : slab(sk),
         role: "split",
         points: points(grouped(bySplit.get(sk) ?? [], x)),
       });
@@ -837,14 +834,6 @@ export function computeChart<R>(
     !!spec.drilldown &&
     drill === null &&
     ["bar", "hbar", "donut", "table", "line", "area", "stacked_bar"].includes(spec.kind);
-  const X_LABEL: Record<Granularity, string> = {
-    day: "Dia",
-    week: "Semana",
-    month: "Mes",
-    quarter: "Trimestre",
-    year: "Ano",
-    weekday: "Dia de la semana",
-  };
-  const xLabel = x.field === "date" ? (X_LABEL[gran] ?? "Fecha") : null;
+  const xLabel = x.field === "date" ? words.axis[gran] : null;
   return { ...base, series, average, drilldown: drillable, x_label: xLabel };
 }

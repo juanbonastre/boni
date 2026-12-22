@@ -1553,7 +1553,8 @@ que un paso espere al dueño.
   las conexiones cuelgan debajo (desde la F14c: AU-40).
   En la F14b: la tarjeta tiene un ancho fijo; el nombre y el resumen ocupan una línea cada uno y se cortan con puntos
   suspensivos (el texto entero, al pasar el ratón por él y en la vista del paso). El resumen se hace con los
-  parámetros a la vista que tienen valor, en su orden, separados por « · »; una cita se lee por el nombre de su campo.
+  parámetros a la vista que tienen valor, en su orden, separados por « · »; una cita, sola o dentro de un texto, se
+  lee por el nombre de su campo.
   Un paso al que le falta algo obligatorio lleva una marca en la tarjeta desde que se marca el parámetro (AU-83). Un
   lienzo con solo su disparador no dice nada más: el «+» de su salida es lo que hay que hacer (AU-65).
   Hecho en C2: la tarjeta, su resumen, las salidas con su nombre y el lienzo con solo su disparador. Hecho en D: el

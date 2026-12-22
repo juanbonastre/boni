@@ -197,7 +197,7 @@ test("a page's collection on the phone shows the rows its advanced filter keeps 
   });
   await tab(page, "Páginas");
   await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
-  const titles = page.locator(".db-table tbody td.is-title");
+  const titles = page.locator(".db .m-swipe-row .m-item-title");
   await expect(titles).toHaveCount(2);
   await expect(titles.filter({ hasText: "Rayuela" })).toHaveCount(1);
   await expect(titles.filter({ hasText: "Ficciones" })).toHaveCount(1);
@@ -256,7 +256,12 @@ test("a note on the phone: its properties as chips, all in a sheet; «…»; a b
   await expect(page.locator(".row-doc")).toBeVisible();
   // What it holds, as chips under its title; «Propiedades» opens them all, the empty ones too.
   const chips = page.locator(".m-row-chips .m-chip");
-  await expect(chips).toHaveText(["Leyendo", "600", "Ficciones", "Propiedades"]);
+  await expect(chips).toHaveText([
+    "Estado Leyendo",
+    "Páginas 600",
+    "Relacionado Ficciones",
+    "Propiedades",
+  ]);
   await chips.last().tap();
   await expect(below(page).locator(".row-prop-name")).toHaveText([
     "Estado",
@@ -508,7 +513,7 @@ test("a list's value on the phone (task 213, 49): its values first, the keyboard
   await page.locator(".m-item-main", { hasText: "Libros" }).tap();
   await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
   await page.locator(".m-row-chips .m-chip").last().tap();
-  const estado = below(page).getByRole("button", { name: "Estado", exact: true });
+  const estado = below(page).getByRole("button", { name: /^Estado: / });
   await estado.tap();
   const box = page.getByRole("dialog", { name: "Estado" });
   const find = box.getByRole("textbox", { name: "Buscar o añadir" });
@@ -516,7 +521,7 @@ test("a list's value on the phone (task 213, 49): its values first, the keyboard
   await expect(find).not.toBeFocused();
   await find.tap();
   await page.keyboard.type("Abandonado", { delay: 15 });
-  const add = box.getByRole("menuitemradio", { name: "Añadir «Abandonado»" });
+  const add = box.getByRole("menuitem", { name: "Añadir «Abandonado»" });
   await expect(add).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${SHOTS}/phone-list-value.png` });
   await add.tap();

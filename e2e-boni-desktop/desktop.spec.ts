@@ -297,7 +297,7 @@ test("a page of numbers and charts from a collection: each block's panel from th
   await expect(panel.locator(".rows-panel-count")).toContainText("Pertenencia");
   await panel.getByRole("button", { name: "Cerrar" }).click();
   await number.locator(".kpi-value").click({ button: "right" });
-  await w.getByRole("menuitemradio", { name: "Modificar…" }).click();
+  await w.getByRole("menuitem", { name: "Modificar…" }).click();
   await expect(panel.locator("h2")).toHaveText("Cifra");
   await panel.getByRole("button", { name: "Cerrar" }).click();
   await shot(w, "grid");
@@ -337,7 +337,7 @@ test("a zone moved into Boni: marked as private, its attachment opened from the 
   await w.locator(".protect-menu").getByRole("menuitemradio", { name: "Visible" }).click();
   await expect(db.locator(".protect-pill")).toHaveText("Privada");
   await expect(db.locator(".db-table tbody tr")).toHaveCount(2);
-  const file = db.getByRole("button", { name: "Abrir archivo: poliza.pdf" });
+  const file = db.getByRole("button", { name: /: Abrir archivo, poliza\.pdf$/ });
   await file.click();
   await expect(w.locator(".toast")).toHaveCount(0);
   await shot(w, "zone");
@@ -354,7 +354,9 @@ test("«Mis datos» over the real server is a collection (F6b): a row per page a
   await w.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
   const table = w.locator(".my-data .db-table");
   const line = (name: string) =>
-    table.locator("tbody tr", { has: w.getByRole("button", { name, exact: true }) });
+    table.locator("tbody tr", {
+      has: w.getByRole("button", { name: `Nombre: ${name}`, exact: true }),
+    });
   // The user's pages and collections, and Boni's own after them (never deleted nor renamed here).
   await expect(line("Pertenencia")).toContainText("Colección");
   await expect(line("Llamadas a modelos")).toContainText("De Boni");
@@ -364,7 +366,7 @@ test("«Mis datos» over the real server is a collection (F6b): a row per page a
   await w.locator(".db-head").getByRole("button", { name: "Filtro", exact: true }).click();
   await w
     .getByRole("dialog", { name: "Añadir filtro" })
-    .getByRole("menuitemradio", { name: "Nivel", exact: true })
+    .getByRole("menuitem", { name: "Nivel", exact: true })
     .click();
   await w.getByRole("combobox", { name: "Valor" }).selectOption({ label: "Privada" });
   await w.keyboard.press("Escape");
@@ -372,10 +374,10 @@ test("«Mis datos» over the real server is a collection (F6b): a row per page a
   await expect(line("Pertenencia")).toHaveCount(0);
   await shot(w, "collections");
   // Opened: its own page, where it is unlocked, choosing the new level and typing its name.
-  await line("Documentos").getByRole("button", { name: "Documentos", exact: true }).click();
+  await line("Documentos").getByRole("button", { name: "Nombre: Documentos", exact: true }).click();
   await expect(w.locator(".db-table tbody tr")).toHaveCount(2);
   await w.locator(".col-protect .protect-pill").click();
-  await w.locator(".protect-menu").getByRole("menuitemradio", { name: "Desbloquear…" }).click();
+  await w.locator(".protect-menu").getByRole("menuitem", { name: "Desbloquear…" }).click();
   const dialog = w.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Desbloquear" })).toBeDisabled();
   await dialog.locator("select").selectOption("opaque");
@@ -471,13 +473,13 @@ test("«Automatizaciones» over the real server is a collection (F8, AU-61, AU-6
   await w.getByRole("tab", { name: "Tabla" }).click();
   await made.getByText("Revisar gastos ejemplo", { exact: true }).click();
   await w.locator(".auto-head").getByRole("button", { name: "Más" }).click();
-  await w.getByRole("menuitemradio", { name: "Eliminar" }).click();
+  await w.getByRole("menuitem", { name: "Eliminar" }).click();
   await expect(made).toHaveCount(0);
   await w.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(made).toHaveCount(1);
   await made.getByText("Revisar gastos ejemplo", { exact: true }).click();
   await w.locator(".auto-head").getByRole("button", { name: "Más" }).click();
-  await w.getByRole("menuitemradio", { name: "Eliminar" }).click();
+  await w.getByRole("menuitem", { name: "Eliminar" }).click();
   await expect(made).toHaveCount(0);
   await expect(w.locator(".db-table tbody tr")).toHaveCount(rows);
 });
@@ -499,7 +501,7 @@ test("Boni's template pages over the real server: counted from its records, modi
   const pill = w.locator(".template-head .system-pill");
   await expect(pill).toHaveText("De Boni");
   await w.locator(".blk-link").click({ button: "right" });
-  await w.getByRole("menuitemradio", { name: "Borrar" }).click();
+  await w.getByRole("menuitem", { name: "Borrar" }).click();
   await expect(pill).toHaveText("Modificada");
   await w.waitForTimeout(1200);
   await inTree(w).getByRole("button", { name: "Uso de la IA", exact: true }).click();
@@ -538,11 +540,11 @@ test("«Mis datos» over the real server: a collection opened, its notes, a note
   // Docencia has fields of its own: its notes are not in the sidebar; «Mis datos» opens it, and it them.
   await w
     .locator(".my-data .db-table")
-    .getByRole("button", { name: "Docencia", exact: true })
+    .getByRole("button", { name: "Nombre: Docencia", exact: true })
     .click();
   await w
     .locator(".db-table")
-    .getByRole("button", { name: "Clase de ejemplo", exact: true })
+    .getByRole("button", { name: "Título: Clase de ejemplo", exact: true })
     .click();
   await expect(w.locator(".topbar .crumbs")).toContainText("Docencia");
   await w.getByRole("button", { name: "Historial" }).click();
@@ -560,12 +562,12 @@ test("a part of a collection with its own level: a rule made from Notion's filte
   await w.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
   await w
     .locator(".my-data .db-table")
-    .getByRole("button", { name: "Docencia", exact: true })
+    .getByRole("button", { name: "Nombre: Docencia", exact: true })
     .click();
   await w.locator(".col-protect .protect-pill").click();
   await w
     .locator(".protect-menu")
-    .getByRole("menuitemradio", { name: /Una parte con otro nivel/ })
+    .getByRole("menuitem", { name: /Una parte con otro nivel/ })
     .click();
   const dialog = w.getByRole("dialog", { name: /Partes de «Docencia»/ });
   await expect(dialog).toContainText("Ninguna regla");
@@ -985,7 +987,9 @@ test("a file chosen with «Nuevo» in a collection of files goes from its place 
   await (await chooser).setFiles([path]);
   await expect(titles).toHaveCount(before + 1);
   await expect(titles.filter({ hasText: "acta (octubre).pdf" })).toHaveCount(1);
-  await expect(w.getByRole("button", { name: "Abrir archivo: acta (octubre).pdf" })).toBeVisible();
+  await expect(
+    w.getByRole("button", { name: /: Abrir archivo, acta \(octubre\)\.pdf$/ }),
+  ).toBeVisible();
   await expect(w.locator(".db-upload")).toHaveCount(0);
   await pages.getByRole("button", { name: "Documentos", exact: true }).click();
   await expect(titles.filter({ hasText: "poliza.pdf" })).toHaveCount(1);

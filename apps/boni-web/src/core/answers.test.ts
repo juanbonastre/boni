@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { durationText, numberText, parseDuration, parseNumber } from "./answers.ts";
+import { durationText, durationWords, numberText, parseDuration, parseNumber } from "./answers.ts";
 
 describe("a number typed on a question's card (§3.4)", () => {
   it("reads Spanish: a comma decimal and dots in thousands", () => {
@@ -96,4 +96,8 @@ describe("a duration typed in a cell (problem 18)", () => {
     ])
       expect(parseDuration(x), x).toBeNull();
   });
+});
+
+it("problem 250 · a duration is said as people say it", () => {
+  expect([15, 60, 90, 0].map(durationWords)).toEqual(["15 min", "1 h", "1 h 30 min", "0 min"]);
 });

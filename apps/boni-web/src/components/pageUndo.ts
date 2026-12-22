@@ -1,10 +1,11 @@
 /**
  * Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y) with a page or a note open: the page's own undo wherever the focus is, but in a
- * field that has its own (the title, a field, the chat's box), a table, a row's properties or a dialog. Left to the browser they undo the last thing
+ * field that has its own (the title, a field, the chat's box) or a dialog; in a table or a row's properties, the last
+ * change made there. Left to the browser they undo the last thing
  * typed in ANY field of the window: with the focus on nothing, letters of the page's name (problems 13 and 24).
  */
 import { useEffect } from "react";
-import { undoNoticed, undoPage } from "../store.ts";
+import { stepIsLast, undoPage, undoStep } from "../store.ts";
 
 /** Fields of `input` that hold no typed text: Ctrl+Z on them is the page's. */
 const NOT_TYPED = new Set(["button", "checkbox", "color", "file", "image", "radio", "range"]);
@@ -33,21 +34,22 @@ const follow = (e: Event) => {
 /** Undoes or redoes the page's last change, unless a dialog is over it or the keys were in a table. */
 function run(at: Element | null, redo: boolean) {
   if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
-  // What a notice just offered to undo (a page deleted, one moved), when nothing was written since.
-  if (!redo && undoNoticed()) return;
-  if (!at || at === document.body ? aside : at.closest(ASIDE)) return;
-  undoPage(redo);
+  // In a table or a row's properties, their own last change (task 219); so is it when it came after the text's.
+  const here = !at || at === document.body ? aside : !!at.closest(ASIDE);
+  if (here || stepIsLast(redo)) undoStep(redo);
+  else undoPage(redo);
 }
 
-/** Ctrl+Z on any screen, out of a field: the last delete or move done there (task 221, problems 144 and 234). */
-export function useNoticeUndo() {
+/** Ctrl+Z everywhere else: the last change made on that screen (a cell, a view, a row deleted), task 219. */
+export function useStepUndo() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
-      if (e.key.toLowerCase() !== "z") return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      const k = e.key.toLowerCase();
       const at = e.target instanceof Element ? e.target : null;
-      if (fieldAt(at) || document.querySelector(MODAL)) return;
-      if (undoNoticed()) e.preventDefault();
+      if ((k !== "z" && k !== "y") || fieldAt(at)) return;
+      if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
+      if (undoStep(k === "y" || e.shiftKey)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

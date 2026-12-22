@@ -9,7 +9,8 @@ const LISTED = (list: unknown = MODELS_LIST) => ({
   "GET api/agent/models/list": [list],
 });
 async function openSettings(page: Page, tab: string) {
-  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await page.locator(".topbar").waitFor();
+  await page.keyboard.press("Control+,");
   await page.locator(".modal").getByRole("tab", { name: tab }).click();
 }
 const box = async (l: Locator) => {
@@ -196,7 +197,7 @@ test("a chart's colour: the picker and the chart use the theme's tone, and what 
   const dot = card.locator(".card-dot");
   await card.hover();
   await card.getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: /^Editar…/ }).click();
+  await page.getByRole("menuitem", { name: /^Editar…/ }).click();
   await amber.click();
   for (const [theme, tone] of [
     ["dark", "rgb(251, 191, 36)"],

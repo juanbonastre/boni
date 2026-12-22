@@ -6,6 +6,7 @@ import {
   type ChartData,
   type ControlBlock,
   catalogueErrors,
+  chartLang,
   computeBlock,
   DATA_BLOCKS,
   type DataBlock,
@@ -100,6 +101,7 @@ export function computeBlocks(
   const blocks = (body as { blocks?: unknown } | null)?.blocks;
   if (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS) throw new BlocksError("bad-blocks");
   const controls = controlsIn(body, "bad-blocks");
+  const lang = chartLang((body as { lang?: unknown }).lang);
   const { types, rowsOf, titleOf } = sources(store, blocks, o.sys);
   const results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }> = {};
   const used = new Map<string, Set<string>>();
@@ -114,6 +116,7 @@ export function computeBlocks(
       zone: o.zone,
       titleOf,
       controls,
+      ...(lang ? { lang } : {}),
     });
     // When it was computed, as every chart the app shows says.
     results[id] =

@@ -16,6 +16,7 @@ import {
   levelRank,
   type StoredEntity,
   StoreError,
+  titleColumn,
   type UserStore,
 } from "@boni/store";
 import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
@@ -1418,7 +1419,7 @@ export function makeCaps(c: CapsContext): Caps {
       const key = keyFor(raw, name);
       if (Object.values(c.store.schema().types).some((t) => t.key === key))
         throw new ToolError("type-exists");
-      const title = fieldDef("titulo", "Título", "text", l);
+      const title = fieldDef("titulo", titleColumn(c.store), "text", l);
       const def: TypeDef = {
         id: newId("t", c.now()),
         key,

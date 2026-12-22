@@ -27,7 +27,7 @@ const undo = (page: Page) => toast(page).getByRole("button", { name: "Deshacer" 
 /** An item of a page's or a collection's menu in the sidebar. */
 async function fromMenu(page: Page, of: string, item: string) {
   await inSide(page, of).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: item }).click();
+  await page.getByRole("menuitem", { name: item }).click();
 }
 /** The tree as the sidebar paints it, its top pages only. */
 const tops = (page: Page) =>

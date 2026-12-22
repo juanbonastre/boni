@@ -78,9 +78,9 @@ export const MAIL_INPUTS: Readonly<Record<string, FlowInput["what"]>> = {
 export const PER_COLLECTION = ["fill", "prefill"];
 /**
  * What «Aviso del presupuesto»'s trigger binds (models.ts `noticeBind`): the month's spending on models and the
- * month's budget, in euros, each as a text («8.55», «10»).
+ * month's budget, in euros, each as a text («8.55», «10»), and the sentence that says both in the person's language.
  */
-export const SPENDING_INPUTS: readonly string[] = ["spent", "budget"];
+export const SPENDING_INPUTS: readonly string[] = ["spent", "budget", "notice"];
 const bySpending = (trigger: unknown): boolean =>
   (trigger as { spending?: unknown } | null)?.spending === "warn";
 

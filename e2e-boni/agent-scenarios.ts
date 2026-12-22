@@ -3091,8 +3091,8 @@ export const FLOWS_WITH_SUMMARY = {
 
 /**
  * Boni's «Aviso del presupuesto» (D-53), as the server gives it (apps/server models.ts and flows.ts; copied from what
- * a server of the tests answered): started by the month's spending, one «Avisar» whose text takes the spending and
- * the budget from its trigger.
+ * a server of the tests answered): started by the month's spending, one «Avisar» whose text is
+ * the notice its trigger brings, in the account's language.
  */
 const BUDGET_PLAN = {
   version: 1,
@@ -3102,16 +3102,7 @@ const BUDGET_PLAN = {
       op: "call",
       tool: "notify",
       args: {
-        text: {
-          fn: "concat",
-          args: [
-            { lit: "Los modelos llevan " },
-            { ref: "$spent" },
-            { lit: " € de " },
-            { ref: "$budget" },
-            { lit: " € este mes." },
-          ],
-        },
+        text: { ref: "$notice" },
       },
     },
   ],
@@ -3129,8 +3120,8 @@ const BUDGET_ROW = {
 };
 const BUDGET_STEP = flowStep("notify", "call", "notify", {
   title: "Avisar",
-  args: ['text: concat("Los modelos llevan ", $spent, " € de ", $budget, " € este mes.")'],
-  deps: ["spent", "budget"],
+  args: ["text: $notice"],
+  deps: ["notice"],
   ran: { allow: 1 },
 });
 export const FLOWS_WITH_BUDGET = { flows: [...FLOWS.flows, BUDGET_ROW] };
@@ -3139,6 +3130,7 @@ export const FLOW_BUDGET = {
   inputs: [
     { id: "spent", what: "text" },
     { id: "budget", what: "text" },
+    { id: "notice", what: "text" },
   ],
   nodes: [BUDGET_STEP],
   days: 7,
@@ -3228,13 +3220,14 @@ export const FLOW_BUDGET_MINE = {
     ],
   },
 };
-/** Its checklist, empty, with what its «Avisar» may take: the two figures its trigger gives. */
+/** Its checklist, empty, with what its «Avisar» may take: the two figures and the notice its trigger gives. */
 export const FLOW_BUDGET_CHECK = {
   problems: [],
   refs: {
     notify: [
       { ref: "$spent", t: "text" },
       { ref: "$budget", t: "text" },
+      { ref: "$notice", t: "text" },
     ],
   },
   outs: { notify: [{ ref: "$notify", t: "bool" }] },
@@ -3267,7 +3260,7 @@ export const FLOW_BUDGET_TEST = {
           tool: "notify",
           title: "Avisar",
           type: null,
-          text: "Los modelos llevan 8.55 € de 10 € este mes.",
+          text: "Los modelos llevan 8,55 € de 10,00 € este mes.",
         },
       ],
     },
@@ -3329,7 +3322,7 @@ export const RUN_BUDGET = {
   request: null,
   flow: "aviso-presupuesto",
   flowVersion: 1,
-  inputs: ["spent", "budget"],
+  inputs: ["notice"],
   steps: [
     {
       id: "notify",
@@ -3340,7 +3333,7 @@ export const RUN_BUDGET = {
       rule: "P1",
       error: null,
       deps: [],
-      uses: ["spent", "budget"],
+      uses: ["notice"],
       title: "Avisar",
       answers: [],
       calls: 0,

@@ -75,6 +75,7 @@ import {
   type TurnResult,
   type Visibility,
 } from "./core/agent.ts";
+import { inAppLanguage } from "./core/agentWords.ts";
 import { ApiError, BoniApi, NotConfiguredError, OfflineError, TimeoutError } from "./core/api.ts";
 import type { SystemColumns } from "./core/audit.ts";
 import { backStep } from "./core/back.ts";
@@ -114,7 +115,9 @@ import {
   withDraft,
 } from "./core/drafts.ts";
 import { type NotKept, notKeptText, unsendable, whyNotKept } from "./core/filesNotKept.ts";
+import { setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
+import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import { same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
 import { neighbourOf, placeAt } from "./core/pageTree.ts";
@@ -151,6 +154,7 @@ import { whyText } from "./core/runText.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { canSaveDirectly, filledValues, formOf } from "./core/shortcuts.ts";
 import { watchTransport } from "./core/slow.ts";
+import { addStep, clearSteps, lastStepAt, runStep } from "./core/steps.ts";
 import { readJson, Serial, type TextStore } from "./core/storage.ts";
 import { type EditKind, editKind, goesOnAs, sameStep } from "./core/undoStep.ts";
 import {
@@ -194,6 +198,7 @@ import {
   uploadsIn,
   withUploads,
 } from "./core/uploads.ts";
+import { movedTo, withoutField } from "./core/viewColumns.ts";
 import {
   type ClientSettings,
   host as defaultHost,
@@ -495,6 +500,8 @@ export interface State {
   rowDoc: Page | null;
   /** What points to the open row (its «Relacionado») and the titles of what it points to. */
   related: Related | null;
+  /** The record just made with the phone's «+». */
+  rowNew: string | null;
   /** With a record's History open, who wrote each block and property of its page, and whose to light. */
   historyMarks: HistoryMarks | null;
   /** Blocks selected as a whole in the page being edited (Notion's): the block where it started, the one where it ends. */
@@ -606,7 +613,19 @@ const transport = watchTransport(
   requestTimeout,
 );
 const api = new BoniApi(transport);
-const agent = new AgentApi(transport);
+const agent = inAppLanguage(new AgentApi(transport), {
+  t: () => useStore.getState().t,
+  seen: (type, rows) => {
+    // Someone new, or a state not met before: its name comes with the collections (problem 299: the cell said its id).
+    if (
+      hasUnknownOption(
+        get().dataTypes?.find((x) => x.id === type),
+        rows,
+      )
+    )
+      void loadDataTypes();
+  },
+});
 /** The agent's API, for views that read and change things of their own («Modelos»). */
 export const agentApi = agent;
 /** This page's conversation (the server keeps its history per conversation). */
@@ -720,6 +739,7 @@ export const useStore = create<State>(() => ({
   openedNote: null,
   row: null,
   rowDoc: null,
+  rowNew: null,
   related: null,
   historyMarks: null,
   blockSel: null,
@@ -780,11 +800,9 @@ export function pressToast() {
   action?.run();
 }
 
-/** What a notice offered to undo, for Ctrl+Z too once it is gone, in the same place it was said. */
+/** What a notice offered to undo: covered by another one, it comes back when that one is undone (problem 234). */
 interface Undoable {
   toast: Toast;
-  place: string;
-  at: number;
   run: () => void;
   /** Another notice took its place before its time was up. */
   under: boolean;
@@ -794,8 +812,6 @@ let undos: Undoable[] = [];
 function canUndo(it: Toast, undo: () => void): () => void {
   const u: Undoable = {
     toast: it,
-    place: viewKey(get().view),
-    at: Date.now(),
     under: false,
     run: () => {
       if (!undos.includes(u)) return;
@@ -812,26 +828,14 @@ function canUndo(it: Toast, undo: () => void): () => void {
   undos = [...undos, u].slice(-MAX_UNDOS);
   return u.run;
 }
-/**
- * Ctrl+Z out of a field: the last thing a notice said here and offered to undo (a delete, a page moved), if nothing
- * was written on the page since. False when there is none.
- */
-export function undoNoticed(): boolean {
-  const here = viewKey(get().view);
-  const last = undos.findLast((u) => u.place === here);
-  const typed = history.page === editing()?.id && history.past.length ? history.at : 0;
-  if (!last || last.at < typed) return false;
-  last.run();
-  return true;
-}
 /** `commit` once the notice just shown is gone, however long it is held: until then its Undo costs nothing. */
-function afterToast(commit: () => void): () => void {
+function afterToast(forget: () => void, commit: () => void): () => void {
   const id = toastSeq;
   let timer: ReturnType<typeof setTimeout>;
   const look = () => {
     if (get().toast?.id === id) timer = setTimeout(look, 250);
     else {
-      undos = undos.filter((u) => u.toast.id !== id);
+      forget();
       commit();
     }
   };
@@ -839,13 +843,59 @@ function afterToast(commit: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
+/** Where the user is, as Ctrl+Z tells one place from another (`core/steps.ts`). */
+const placeNow = (): string => {
+  const v = get().view as { kind: string; type?: string; id?: string };
+  return [v.kind, v.type ?? "", v.id ?? ""].join("/");
+};
+/**
+ * A toast that says a change made and offers to take it back: with its «Deshacer», or with Ctrl+Z in the same place
+ * once the toast is gone (task 219). `place`, where it was asked for: the server may answer once the user is elsewhere.
+ */
+function toastUndo(text: string, undo: () => unknown, place = placeNow()): () => void {
+  const forget = () => {
+    undos = undos.filter((u) => u.toast.id !== id);
+    drop();
+  };
+  toast(text, {
+    label: get().t("toast.undo"),
+    run: () => {
+      forget();
+      undo();
+    },
+  });
+  const id = toastSeq;
+  // By the keys as by its notice, which goes with it.
+  const notice = undos.at(-1);
+  const drop = addStep(place, {
+    undo: () => (notice && undos.includes(notice) ? notice.run() : undo()),
+  });
+  return forget;
+}
+/** Ctrl+Z (or, with `redo`, Ctrl+Shift+Z) on what is not a page's text; false when nothing was changed here. */
+export function undoStep(redo = false): boolean {
+  return runStep(placeNow(), redo);
+}
+/**
+ * Whether the last change made here was outside the page's text: Ctrl+Z is then that one's. With `redo`, whether the
+ * first one to do again was. A step that also changed the page (a chart deleted) is the step's.
+ */
+export const stepIsLast = (redo = false) => {
+  const step = lastStepAt(placeNow(), redo);
+  if (!step) return false;
+  const text = history.page === editing()?.id ? history[redo ? "future" : "past"].at(-1)?.at : 0;
+  return !text || (redo ? step <= text : step >= text);
+};
+
 // ---------- start ----------
 function applySettings(settings: ClientSettings) {
   // The same words while the language is the same: the desktop sends its settings whenever its live connection
   // changes state, and a new `t` re-ran every screen's effects that read it (it put «Ejecuciones» back to its first
   // fifty after «Ver más»).
   const same = get().settings.language === settings.language;
+  setFormatLanguage(settings.language);
   set({ settings, t: same ? get().t : translator(settings.language) });
+  if (!same) languageChanged();
   const t = get().t;
   hostRef.desktop?.setLabels(
     Object.fromEntries(
@@ -855,6 +905,47 @@ function applySettings(settings: ClientSettings) {
       ]),
     ),
   );
+}
+
+/**
+ * Another language: Boni's own names on the screen are said in it at once (ownNames.ts), and what the server words (a
+ * chart's months) is asked again. The server is told too, for what it writes on its own.
+ */
+function languageChanged() {
+  const { t, dataTypes, pages, page, rows, recent, refreshTick } = get();
+  const own = new Map(
+    (pages ?? []).filter((p) => p.template).map((p) => [p.id, pageIn(t, p).title]),
+  );
+  const types = dataTypes && typesIn(t, dataTypes);
+  for (const d of types ?? []) if (isOwnType(d.id)) own.set(d.id, d.name);
+  charts.invalidate();
+  set({
+    dataTypes: types,
+    pages: pages?.map((p) => pageIn(t, p)) ?? null,
+    page: page?.spec.template ? { ...page, title: ownName(t, page.title, "page") } : page,
+    rows: Object.fromEntries(
+      Object.entries(rows).map(([type, r]) => [
+        type,
+        isOwnType(type) ? { ...r, rows: rowsIn(t, type, r.rows) } : r,
+      ]),
+    ),
+    recent: recent.map((r) => ({ ...r, title: own.get(r.id) ?? r.title })),
+    refreshTick: refreshTick + 1,
+  });
+  tellLanguage();
+}
+
+/** What Boni writes on its own (a notice, the name of something new) is in the app's language: the server keeps it. */
+let toldLanguage = "";
+function tellLanguage() {
+  const { settings } = get();
+  const now = `${settings.user} ${settings.language}`;
+  if (!mainWindow || !inAccount(settings) || toldLanguage === now) return;
+  toldLanguage = now;
+  // Not reached, or a server before it: told again at the next start or change.
+  agent.setLanguage(settings.language).catch(() => {
+    if (toldLanguage === now) toldLanguage = "";
+  });
 }
 
 async function countQueue() {
@@ -927,7 +1018,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
   // The device's copy of the pages and of the last one opened: the window opens on it without network.
   // With the pages made here that the server has not made yet (task 109): they were kept with what was typed in them.
   const cachedPages = Array.isArray(pages?.pages)
-    ? withMade(pagesOver(pages.pages))
+    ? withMade(pagesOver(pages.pages.map((p) => pageIn(get().t, p))))
     : unsent.some((w) => w.kind === "new-page")
       ? withMade([])
       : null;
@@ -1131,6 +1222,7 @@ function leaveAccount(user: string) {
   era++;
   away = true;
   undos = [];
+  clearSteps();
   mailboxView = null;
   clearTimeout(windowTimer);
   windowTimer = undefined;
@@ -1311,11 +1403,16 @@ useStore.subscribe((s, prev) => {
   if (a.kind === "page" && b.kind === "page" && sameMadePage(a.id, b.id)) return;
   if (placeKey(left) === through) return;
   const top = phone ? scroller()?.scrollTop : undefined;
-  if (now.view.kind === "collection") listFilters.delete(now.view.type);
+  if (now.view.kind === "collection") {
+    listFilters.delete(now.view.type);
+    listSearches.delete(now.view.type);
+  }
   set({ trail: leftPlace(s.trail, { ...left, ...(top ? { top } : {}) }), ahead: [] });
 });
 /** What each of the phone's lists shows («Por hacer», «Hechas», «Todas»), until its collection is opened anew. */
 export const listFilters = new Map<string, string>();
+/** What each of them was being searched for, as long. */
+export const listSearches = new Map<string, string>();
 
 /**
  * Back on a screen visited before, as opening it by a click would be: what was being written is saved. `trail` and
@@ -1595,16 +1692,32 @@ export function goBack(): boolean {
 /**
  * Android's Back button: the same as Esc, so whatever a component opened (a menu, a list of options) closes first,
  * then `goBack`. False when nothing took it (the app then goes to the background). A title or a cell being written is
- * left first, which saves it: its own Esc would let go of what was typed (task 211).
+ * left first, which saves it: its own Esc would let go of what was typed (task 211). A cell is all that Back leaves:
+ * the sheet it is in stays open (task 219).
  */
 export function androidBack(): boolean {
   const el = document.activeElement;
   if (el instanceof HTMLElement && el.matches(".doc-title, .db-input")) el.blur();
+  if (el?.matches(".db-input")) return true;
   const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   (document.activeElement ?? document.body).dispatchEvent(e);
   return e.defaultPrevented;
 }
-export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
+export const toggleSidebar = () => {
+  foldedForRoom = false;
+  set((s) => ({ sidebarOpen: !s.sidebarOpen }));
+};
+/** Whether the window folded the sidebar, and not the user: only then does more room bring it back. */
+let foldedForRoom = false;
+export function foldSidebar(tight: boolean) {
+  if (tight && get().sidebarOpen) {
+    foldedForRoom = true;
+    set({ sidebarOpen: false });
+  } else if (!tight && foldedForRoom) {
+    foldedForRoom = false;
+    set({ sidebarOpen: true });
+  }
+}
 
 // ---------- the server's screens and lists ----------
 async function keep(file: string, value: unknown) {
@@ -1738,7 +1851,8 @@ export async function loadCatalog(force = false): Promise<ChartCatalog> {
   return catalog;
 }
 
-export const preview = (spec: ChartSpec, drill?: string | null) => api.preview(spec, drill);
+export const preview = (spec: ChartSpec, drill?: string | null) =>
+  api.preview(spec, drill, get().settings.language);
 
 /** The charts shown (without those being deleted). A new array only when one of them changes. */
 export function useVisibleCharts(): ChartSpec[] {
@@ -1814,33 +1928,74 @@ export async function duplicateChart(spec: ChartSpec) {
   }
 }
 
-/** Deleting waits a few seconds (Undo in the toast) before it reaches the server. */
+/**
+ * A chart deleted at once, with its blocks on the open page (problems 111 and 190: it waited for the toast to go, so a
+ * reload brought it back, and its block stayed as an empty box). «Deshacer» or Ctrl+Z has the server put it back where
+ * it was, and the page's blocks with it.
+ */
 export function deleteChart(id: string) {
   const t = get().t;
   set((s) => ({ deleting: [...s.deleting, id] }));
   const v = get().view;
   if (v.kind === "chart" && v.id === id) showStart();
-  const finish = async () => {
-    if (!get().deleting.includes(id)) return; // undone
+  const blocksBack = takeChartBlocks(id);
+  const shownAgain = async () => {
+    await loadCharts();
+    await loadWidgets(); // its widgets go and come with it
+    afterChartChange();
+    set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
+  };
+  const gone = api.deleteChart(id);
+  const forget = toastUndo(t("charts.deleted"), async () => {
     try {
-      await api.deleteChart(id);
-      await loadCharts();
-      await loadWidgets(); // its widgets are gone too
-      afterChartChange();
+      const what = await gone;
+      if (!what) return;
+      await api.restoreChart(what);
+      await shownAgain();
+      blocksBack();
     } catch (e) {
       toast(errorText(t, e));
-    } finally {
-      set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
     }
-  };
-  toast(t("charts.deleted"), {
-    label: t("toast.undo"),
-    run: () => {
-      keepIt();
-      set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
-    },
   });
-  const keepIt = afterToast(() => void finish());
+  gone
+    .then((what) => {
+      // A server of before says nothing of what went, and cannot bring it back: it is not offered.
+      if (!what) {
+        forget();
+        toast(t("charts.deleted"));
+      }
+      return shownAgain();
+    })
+    .catch((e) => {
+      // Not deleted: all of it stays as it was.
+      forget();
+      set((s) => ({ deleting: s.deleting.filter((d) => d !== id) }));
+      blocksBack();
+      toast(errorText(t, e));
+    });
+}
+
+/** Takes chart `id`'s blocks off the page being edited; what is given back puts them there again. */
+function takeChartBlocks(id: string): () => void {
+  const page = editing();
+  const before = page?.spec.blocks ?? [];
+  const left = before.filter((b) => b.type !== "chart" || b.chart !== id);
+  if (!page || left.length === before.length) return () => undefined;
+  setPageBlocks(left);
+  return () => {
+    const now = editing();
+    if (now?.id !== page.id) return;
+    // Nothing else changed on the page: the removal is what its undo takes back.
+    const untouched = JSON.stringify(now.spec.blocks) === JSON.stringify(left);
+    if (untouched && history.past.at(-1)?.spec === page.spec && undoPage()) return;
+    const blocks = [...now.spec.blocks];
+    before.forEach((b, i) => {
+      if (left.includes(b) || blocks.some((x) => x.id === b.id)) return;
+      const after = before.slice(0, i).findLast((x) => blocks.some((y) => y.id === x.id));
+      blocks.splice(after ? blocks.findIndex((x) => x.id === after.id) + 1 : 0, 0, b);
+    });
+    setPageBlocks(blocks);
+  };
 }
 
 /** A new order (dragged in the sidebar): at once, then saved. */
@@ -1924,14 +2079,11 @@ export function deleteShortcut(id: string) {
       set((s) => ({ deletingShortcuts: s.deletingShortcuts.filter((d) => d !== id) }));
     }
   };
-  toast(t("shortcut.deleted"), {
-    label: t("toast.undo"),
-    run: () => {
-      keepIt();
-      set((s) => ({ deletingShortcuts: s.deletingShortcuts.filter((d) => d !== id) }));
-    },
+  const forget = toastUndo(t("shortcut.deleted"), () => {
+    keepIt();
+    set((s) => ({ deletingShortcuts: s.deletingShortcuts.filter((d) => d !== id) }));
   });
-  const keepIt = afterToast(() => void finish());
+  const keepIt = afterToast(forget, () => void finish());
 }
 
 /** A new order (dragged): at once, then saved. */
@@ -3772,6 +3924,7 @@ export async function loadPages(): Promise<PageInfo[] | null> {
  * and what he typed went nowhere).
  */
 async function startPages() {
+  tellLanguage();
   void loadTree();
   void loadDataTypes();
   const before = get().view;
@@ -4082,10 +4235,14 @@ export function setPageIcon(icon: string) {
 
 // Undo on a page (Ctrl+Z, Ctrl+Shift+Z), as Notion's: every change of its blocks can be taken back; typing
 // in one block for a moment is one step, and deleting there another.
+interface PageStep {
+  spec: PageSpec;
+  at: number;
+}
 const history = {
   page: "",
-  past: [] as PageSpec[],
-  future: [] as PageSpec[],
+  past: [] as PageStep[],
+  future: [] as PageStep[],
   typing: "",
   kind: "other" as EditKind,
   at: 0,
@@ -4106,7 +4263,7 @@ function remember(page: Page, typingIn = "", kind: EditKind = "other") {
   history.at = now;
   history.future = [];
   if (same) return;
-  history.past.push(page.spec);
+  history.past.push({ spec: page.spec, at: now });
   if (history.past.length > HISTORY_LIMIT) history.past.shift();
 }
 
@@ -4134,11 +4291,11 @@ export function undoPage(redo = false): boolean {
   const page = editing();
   if (!page || history.page !== page.id) return false;
   const from = redo ? history.future : history.past;
-  const spec = from.pop();
-  if (!spec) return false;
-  (redo ? history.past : history.future).push(page.spec);
+  const step = from.pop();
+  if (!step) return false;
+  (redo ? history.past : history.future).push({ spec: page.spec, at: step.at });
   history.typing = "";
-  putSpec(page, spec);
+  putSpec(page, step.spec);
   return true;
 }
 
@@ -4304,10 +4461,7 @@ export async function duplicatePage(id: string) {
     const { page, ids } = await agent.copyPage(id);
     await loadPages();
     await openPage(page);
-    toast(t("page.duplicated"), {
-      label: t("toast.undo"),
-      run: () => void uncopyPage(id, page, ids),
-    });
+    toastUndo(t("page.duplicated"), () => uncopyPage(id, page, ids));
   } catch {
     toast(t("page.error"));
   }
@@ -4335,10 +4489,7 @@ export async function movePage(
   const to = placeAt(pages, id, target, where);
   if (!from || !to || !(await standPage(id, to))) return;
   const t = get().t;
-  toast(t("page.moved"), {
-    label: t("toast.undo"),
-    run: () => void standPage(id, { parent: from.parent, position: from.position }),
-  });
+  toastUndo(t("page.moved"), () => standPage(id, { parent: from.parent, position: from.position }));
 }
 /** Page `id` put there: at once in the tree, then on the server. False when it could not be. */
 async function standPage(id: string, to: { parent: string | null; position: number }) {
@@ -4569,15 +4720,13 @@ export async function deletePage(id: string) {
     else if (get().pages?.length) showAllPages();
     else await openStart();
   }
-  toast(t("page.deleted"), {
-    label: t("toast.undo"),
-    run: () =>
-      void agent
-        .restorePage(id)
-        .then(() => loadPages())
-        .then(() => openPage(id))
-        .catch(() => toast(t("page.error"))),
-  });
+  toastUndo(t("page.deleted"), () =>
+    agent
+      .restorePage(id)
+      .then(() => loadPages())
+      .then(() => openPage(id))
+      .catch(() => toast(t("page.error"))),
+  );
 }
 
 // ------------------------------------------------------------------ databases (plan PR 19)
@@ -4666,13 +4815,11 @@ export async function deleteCollection(type: string) {
     await agent.deleteCollection(type);
     forgetRecent(type);
     await afterMyData();
-    toast(t("tree.deleted", { name }), {
-      label: t("toast.undo"),
-      run: () =>
-        void broughtBack(agent.restoreRow(SYS.data.row + type))
-          .then(() => afterMyData())
-          .catch(() => toast(t("tree.failed"))),
-    });
+    toastUndo(t("tree.deleted", { name }), () =>
+      broughtBack(agent.restoreRow(SYS.data.row + type))
+        .then(() => afterMyData())
+        .catch(() => toast(t("tree.failed"))),
+    );
   } catch (e) {
     toast(
       get().t(e instanceof ApiError && e.code === "not-empty" ? "tree.notEmpty" : "tree.failed"),
@@ -4686,11 +4833,15 @@ const columnError = (e: unknown) => {
   const code = e instanceof ApiError ? e.code : "";
   return code === "taken"
     ? t("db.col.taken")
-    : code === "too-long"
-      ? tooLongName(t)
-      : code === "in-use"
-        ? t("db.col.inUse")
-        : t("db.col.failed");
+    : code === "option-taken"
+      ? t("db.col.optionTaken")
+      : code === "too-long"
+        ? tooLongName(t)
+        : code === "in-use"
+          ? t("db.col.inUse")
+          : code === "plays-role"
+            ? t("db.col.playsRole")
+            : t("db.col.failed");
 };
 /** How many, as the language writes it. */
 const countText = (n: number) =>
@@ -4731,16 +4882,13 @@ export async function addColumnBeside(
     const made = get()
       .dataTypes?.find((x) => x.id === type)
       ?.fields.find((f) => f.id === id);
-    toast(
+    toastUndo(
       get().t(col.copy ? "db.col.duplicated" : "db.col.added", { name: made?.name ?? col.name }),
-      {
-        label: get().t("toast.undo"),
-        run: () =>
-          void agent
-            .removeColumn(type, id)
-            .then(() => loadDataTypes())
-            .catch((e) => toast(columnError(e))),
-      },
+      () =>
+        agent
+          .removeColumn(type, id)
+          .then(() => loadDataTypes())
+          .catch((e) => toast(columnError(e))),
     );
     return id;
   } catch (e) {
@@ -4769,6 +4917,60 @@ export async function changeColumn(
   }
 }
 
+/** The columns and the rows of a collection read again: a change of its columns changed its values too. */
+const freshColumns = (type: string) => Promise.all([loadDataTypes(), loadRows(type)]);
+
+/** A change of a column's kind or values taken back, by its operation. */
+async function undoColumn(type: string, field: string, undo: number) {
+  try {
+    await agent.restoreColumn(type, field, undo);
+    await freshColumns(type);
+  } catch (e) {
+    // A value of it written since: taking the change back would overwrite or empty it, so it stays, on screen too.
+    if (e instanceof ApiError && e.code === "changed") {
+      toast(get().t("db.col.undoChanged"));
+      await freshColumns(type);
+    } else
+      toast(columnError(e), {
+        label: get().t("toast.undo"),
+        run: () => void undoColumn(type, field, undo),
+      }); // not done (no network, say): offered again
+  }
+}
+
+/** A value out of a list, and out of the rows that have it (task 219); the toast's «Deshacer» brings it back to them. */
+export async function removeOption(
+  type: string,
+  field: string,
+  name: string,
+  options: { id?: string; name: string; color?: string }[],
+) {
+  const place = placeNow();
+  // The server says in how many rows it is, and takes it out when told that number.
+  const send = (empty?: number) =>
+    agent.changeColumn(type, field, { options, ...(empty ? { empty } : {}) });
+  try {
+    const { undo, emptied } = await send().catch((e) => {
+      if (e instanceof ApiError && e.code === "would-empty" && isCount(e.body))
+        return send(e.body.count);
+      throw e;
+    });
+    await freshColumns(type);
+    const said = get().t(
+      !emptied
+        ? "db.col.optionGone"
+        : emptied === 1
+          ? "db.col.optionGone.one"
+          : "db.col.optionGone.n",
+      { name, n: emptied ?? 0 },
+    );
+    if (undo === undefined) toast(said);
+    else toastUndo(said, () => undoColumn(type, field, undo), place);
+  } catch (e) {
+    toast(columnError(e));
+  }
+}
+
 /**
  * A column's kind changed (task 209). When values would be left empty (not valid in the new kind: a text that is no
  * address, as a link) the server changes nothing and says how many: that number is answered, for the menu to ask
@@ -4783,25 +4985,10 @@ export async function changeColumnKind(
   empty?: number,
 ): Promise<"done" | "failed" | number> {
   const t = get().t;
-  const fresh = () => Promise.all([loadDataTypes(), loadRows(type)]);
+  const place = placeNow();
+  const fresh = () => freshColumns(type);
   const kindToast = (n?: number) =>
     n ? t(n === 1 ? "db.col.emptied.one" : "db.col.emptied", { n }) : t("db.col.kindChanged");
-  const undoKind = async (undo: number) => {
-    try {
-      await agent.restoreColumn(type, field, undo);
-      await fresh();
-    } catch (e) {
-      // A value of it written since: taking the change back would overwrite or empty it, so it stays, on screen too.
-      if (e instanceof ApiError && e.code === "changed") {
-        toast(t("db.col.undoChanged"));
-        await fresh();
-      } else toast(columnError(e), undoAction(undo)); // not done (no network, say): offered again
-    }
-  };
-  const undoAction = (undo: number) => ({
-    label: t("toast.undo"),
-    run: () => void undoKind(undo),
-  });
   try {
     // The number it asked with: the server asks again if another value would be emptied by now (task 209).
     const { undo, emptied } = await agent.changeColumn(type, field, {
@@ -4809,7 +4996,8 @@ export async function changeColumnKind(
       ...(empty ? { empty } : {}),
     });
     await fresh();
-    toast(kindToast(emptied), undo === undefined ? undefined : undoAction(undo));
+    if (undo === undefined) toast(kindToast(emptied));
+    else toastUndo(kindToast(emptied), () => undoColumn(type, field, undo), place);
     return "done";
   } catch (e) {
     if (e instanceof ApiError && e.code === "would-empty" && isCount(e.body)) return e.body.count;
@@ -4835,17 +5023,32 @@ const isCount = (b: unknown): b is { count: number } =>
 
 /** A column out, its values kept: the toast's «Deshacer» brings it back. */
 export async function removeColumn(type: string, field: string, name: string) {
+  const place = placeNow();
   try {
     await agent.removeColumn(type, field);
+    // Its filter, its order and the rest go from every view with it, and come back with it (task 219).
+    const was = get().dataTypes?.find((x) => x.id === type)?.rowUi.views ?? [];
+    const without = was.map((v) => withoutField(v, field));
+    if (JSON.stringify(without) !== JSON.stringify(was)) keepViews(type, was, without);
     await loadDataTypes();
-    toast(get().t("db.col.deleted", { name }), {
-      label: get().t("toast.undo"),
-      run: () =>
-        void agent
+    toastUndo(
+      get().t("db.col.deleted", { name }),
+      () =>
+        agent
           .restoreColumn(type, field)
-          .then(() => loadDataTypes())
+          .then(() => {
+            // A view changed meanwhile stays as it was left.
+            const now = get().dataTypes?.find((x) => x.id === type)?.rowUi.views ?? [];
+            const back = now.map((v) => {
+              const i = without.findIndex((w) => JSON.stringify(w) === JSON.stringify(v));
+              return was[i] ?? v;
+            });
+            if (JSON.stringify(back) !== JSON.stringify(now)) keepViews(type, now, back);
+            return loadDataTypes();
+          })
           .catch((e) => toast(columnError(e))),
-    });
+      place,
+    );
   } catch (e) {
     toast(columnError(e));
   }
@@ -4897,10 +5100,9 @@ export async function addRelation(type: string, target: string): Promise<boolean
   try {
     const id = await agent.addRelation(type, { name, target });
     await afterMyData();
-    toast(get().t("data.related", { from: from.name, to: to.name }), {
-      label: get().t("toast.undo"),
-      run: () => void removeColumn(type, id, name),
-    });
+    toastUndo(get().t("data.related", { from: from.name, to: to.name }), () =>
+      removeColumn(type, id, name),
+    );
     return true;
   } catch (e) {
     toast(columnError(e));
@@ -4929,6 +5131,7 @@ export async function moveInTree(
 export async function moveRowTo(from: string, id: string, to: string) {
   const t = get().t;
   const name = get().dataTypes?.find((x) => x.id === to)?.name ?? "";
+  const place = placeNow();
   try {
     await agent.moveRow(id, to);
   } catch {
@@ -4938,10 +5141,10 @@ export async function moveRowTo(from: string, id: string, to: string) {
   rowsChanged(from);
   rowsChanged(to);
   void loadTree();
-  toast(t("db.movedTo", { name }), {
-    label: t("toast.undo"),
-    run: () =>
-      void agent
+  toastUndo(
+    t("db.movedTo", { name }),
+    () =>
+      agent
         .moveRow(id, from)
         .then(() => {
           rowsChanged(from);
@@ -4949,7 +5152,8 @@ export async function moveRowTo(from: string, id: string, to: string) {
           return Promise.all([loadRows(from), loadTree()]);
         })
         .catch(() => toast(t("tree.failed"))),
-  });
+    place,
+  );
 }
 
 /** A note's new title from the sidebar's menu (task 42): its record's title, then the tree again. */
@@ -5013,14 +5217,12 @@ export async function setRoles(type: DataType, roles: Record<string, string | nu
   try {
     await agent.setRoles(type.id, roles);
     await loadDataTypes();
-    toast(t("roles.changed"), {
-      label: t("toast.undo"),
-      run: () =>
-        void agent
-          .setRoles(type.id, before)
-          .then(() => loadDataTypes())
-          .catch((e) => toast(errorText(t, e))),
-    });
+    toastUndo(t("roles.changed"), () =>
+      agent
+        .setRoles(type.id, before)
+        .then(() => loadDataTypes())
+        .catch((e) => toast(errorText(t, e))),
+    );
   } catch (e) {
     toast(errorText(t, e));
   }
@@ -5316,8 +5518,18 @@ useStore.subscribe((s, prev) => {
 });
 
 /** Something gone out of «Recientes». */
-function forgetRecent(id: string) {
-  const recent = get().recent.filter((r) => r.id !== id);
+function forgetRecent(...ids: string[]) {
+  const recent = get().recent.filter((r) => !ids.includes(r.id));
+  if (recent.length === get().recent.length) return;
+  set({ recent });
+  void keep(FILES.recent, { items: recent });
+}
+/** What «Recientes» had before something was deleted, back once it is undone; what was opened since stays first. */
+function recentBack(before: readonly Recent[]) {
+  const now = get().recent;
+  const back = before.filter((r) => !now.some((n) => n.kind === r.kind && n.id === r.id));
+  if (!back.length) return;
+  const recent = [...now, ...back].slice(0, RECENT_MAX);
   set({ recent });
   void keep(FILES.recent, { items: recent });
 }
@@ -5342,9 +5554,17 @@ export const showAudit = (filter: AuditFilter) => {
   set({ view: { kind: "audit", filter }, panel: null });
   void loadDataTypes();
 };
+/** The row whose page was just left for its collection: its view gives it the focus back, once (task 219). */
+let rowLeft: string | null = null;
+export const rowJustLeft = () => rowLeft;
+export const forgetRowLeft = () => {
+  rowLeft = null;
+};
 export const openCollection = (type: string) => {
   // «Flujos» is a section of its own (its row in «Mis datos» opens it there).
   if (type === SYS.flows.id) return showFlows();
+  const from = get().view;
+  rowLeft = from.kind === "row" && from.type === type ? from.id : null;
   set({ view: { kind: "collection", type }, panel: null });
   const name = get().dataTypes?.find((x) => x.id === type)?.name;
   if (name) noteRecent({ kind: "collection", id: type, title: name });
@@ -5515,24 +5735,47 @@ export function useViews(
           t("db.view.copyOf", { name: views.find((v) => v.id === id)?.name ?? "" }),
         ),
       onDelete: (id: string) => deleteView(type, views, id, active.id),
+      onMove: (id: string, to: string) => moveView(type, views, id, to),
     },
   };
 }
 
-/** A view gone (never the last one); if it was the one open, its neighbour opens. */
+/** A view put in the place of another, the rest in their order (task 219); it stays the one open if it was. */
+export function moveView(type: string, views: SavedView[], id: string, to: string) {
+  const next = movedTo(views, id, to);
+  if (next !== views) keepViews(type, views, next);
+}
+
+/**
+ * A view gone (never the last one); if it was the one open, its neighbour opens. «Deshacer» puts it back where it was,
+ * with its filter, its order and its columns, among the views as they are by then (task 219).
+ */
 export function deleteView(type: string, views: SavedView[], id: string, open: string) {
-  if (views.length <= 1) return;
   const at = views.findIndex((x) => x.id === id);
+  const gone = views[at];
+  if (views.length <= 1 || !gone) return;
   const rest = views.filter((x) => x.id !== id);
   keepViews(type, views, rest);
   if (open === id) chooseView(type, (rest[Math.max(0, at - 1)] as SavedView).id);
+  toastUndo(get().t("db.view.deleted", { name: gone.name }), () => {
+    const now = get().dataTypes?.find((x) => x.id === type)?.rowUi.views ?? rest;
+    if (now.some((x) => x.id === id)) return;
+    if (now.length >= MAX_VIEWS) return toast(get().t("db.saveError"));
+    keepViews(type, now, [...now.slice(0, at), gone, ...now.slice(at)]);
+    chooseView(type, id);
+  });
 }
 
 /**
  * How much the models may see of a collection, the owner's choice (at once here, then on the server). A private one
  * is lowered only with `unlock`, which only the collection's own page sends, after he confirms.
  */
-export async function changeProtection(type: string, level: AiLevel, unlock = false) {
+export async function changeProtection(
+  type: string,
+  level: AiLevel,
+  unlock = false,
+  undoable = true,
+) {
   const before = get().dataTypes;
   const put = (l: AiLevel) =>
     set({
@@ -5543,6 +5786,17 @@ export async function changeProtection(type: string, level: AiLevel, unlock = fa
   try {
     await agent.setProtection(type, level, unlock);
     if (get().rows[SYS.data.id]) void loadRows(SYS.data.id);
+    // Only from its notice, never by Ctrl+Z. Private, not even there: that is undone on its own page (A-04).
+    if (was && was !== level && undoable) {
+      const name = before?.find((x) => x.id === type)?.name ?? "";
+      const said = { name, level: get().t(`ai.level.${level}`) };
+      if (level === "private") toast(get().t("protect.changed.private", said));
+      else
+        toast(get().t("protect.changed", said), {
+          label: get().t("toast.undo"),
+          run: () => void changeProtection(type, was, false, false),
+        });
+    }
     return true;
   } catch (e) {
     if (was) put(was);
@@ -5684,6 +5938,8 @@ export interface PageTable {
   total: number;
   /** The rows its rules pick that the server did not send (it sends the latest 2,000). */
   left?: RowsLeft;
+  /** The rows added from it since it asks this: they stay, whatever its rules say, until what it asks changes. */
+  added?: string[];
   /** Asking the server now; `got`, it has answered once (its rows are the table's, not «Cargando…»). */
   loading: boolean;
   got: boolean;
@@ -5723,6 +5979,7 @@ export async function loadTableRows(
     ask,
     filter: filter ?? [],
     controls,
+    added: cur?.ask === ask ? cur.added : undefined,
     loading: true,
   } as PageTable);
   try {
@@ -5734,7 +5991,13 @@ export async function loadTableRows(
     const r = { ...got, rows: withTyped(got.rows) };
     const missing = got.total - got.rows.length;
     const left = missing > 0 ? { n: missing, next: null, loading: false } : undefined;
-    putTable(key, (t) => (t.ask === ask ? { ...t, ...r, left, loading: false, got: true } : t));
+    putTable(key, (t) => {
+      if (t.ask !== ask) return t;
+      const kept = t.rows.filter(
+        (x) => t.added?.includes(x.id) && !r.rows.some((y) => y.id === x.id),
+      );
+      return { ...t, ...r, left, rows: [...kept, ...r.rows], loading: false, got: true };
+    });
   } catch {
     putTable(key, (t) => (t.ask === ask ? { ...t, loading: false } : t));
     toast(get().t("db.loadError"));
@@ -5844,6 +6107,13 @@ const myDataError = (e: unknown) => {
           : t("db.saveError");
 };
 
+/** A value changed, for Ctrl+Z where it was: the one it had goes back over the one it was given. */
+const cellStep = (type: string, id: string, field: string, was: DataValue, now: DataValue) =>
+  addStep(placeNow(), {
+    undo: () => editRowValue(type, id, field, was, now, true),
+    redo: () => editRowValue(type, id, field, now, was, true),
+  });
+
 /**
  * A cell changed in a view: at once here, then on the server (its answer is the truth). `from`: the value its editor
  * started from, when it is not the one on the screen now; the server writes only over it (task 211), and a cell that
@@ -5855,11 +6125,19 @@ export async function editCell(
   field: string,
   value: DataValue,
   from?: DataValue,
+  /** Undone and done again, it is no new change for Ctrl+Z. */
+  again = false,
 ) {
   const def = get().dataTypes?.find((x) => x.id === type);
   if (readOnly(type) || (def && !fieldEditable(def, field))) return;
   const before = rowOf(type, id);
   if (!before) return;
+  // A page or a collection keeps the name it had: left empty, no server takes it (task 219: it said to try again).
+  if (type === MY_DATA && field === SYS.data.title && !String(value ?? "").trim())
+    return toast(get().t("tree.nameNeeded"));
+  const forget = again
+    ? undefined
+    : cellStep(type, id, field, from !== undefined ? from : (before.values[field] ?? null), value);
   const was = OWN(type)
     ? undefined
     : { [field]: [from !== undefined ? from : (before.values[field] ?? null)] };
@@ -5873,6 +6151,7 @@ export async function editCell(
     if (type === MY_DATA) await afterMyData();
   } catch (e) {
     if (unreached(e) || (isGone(e) && !OWN(type))) return;
+    forget?.();
     putRow(type, before);
     openRowBack(id, field, value, from !== undefined ? from : (before.values[field] ?? null));
     if (!OWN(type) && (await holdColumns(id, { [field]: value }))) return;
@@ -5911,12 +6190,38 @@ export async function openFile(sha256: string, name: string) {
   else if (r !== "opened") toast(get().t(r === "offline" ? "db.fileOffline" : "db.fileError"));
 }
 
-export async function addRow(type: string, values: Record<string, DataValue> = {}) {
+/** Ctrl+Z after «Nuevo»: the row goes to the trash, and Ctrl+Shift+Z brings it back. */
+const addedStep = (type: string, id: string, place: string) =>
+  addStep(place, {
+    undo: () =>
+      agent
+        .deleteRow(id)
+        .then(() => {
+          forgetRecent(id);
+          dropRows(type, [id]);
+          rowsChanged(type);
+          void loadTree();
+        })
+        .catch(() => toast(get().t("db.saveError"))),
+    redo: () =>
+      broughtBack(agent.restoreRow(id))
+        .then(() => {
+          rowsChanged(type);
+          return Promise.all([loadRows(type), loadTree()]);
+        })
+        .catch(() => toast(get().t("db.saveError"))),
+  });
+
+/** A new row of a collection. `table`: the page's table it was added from, which keeps it on the screen (109). */
+export async function addRow(type: string, values: Record<string, DataValue> = {}, table?: string) {
   if (readOnly(type)) return null;
+  const place = placeNow();
   try {
     const row = await agent.createRow(type, values);
+    if (row && table) putTable(table, (t) => ({ ...t, added: [...(t.added ?? []), row.id] }));
     if (row) putRow(type, row);
     rowsChanged(type);
+    if (row && type !== MY_DATA) addedStep(type, row.id, place);
     if (type === MY_DATA) await afterMyData();
     return row;
   } catch (e) {
@@ -5925,9 +6230,13 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
   }
 }
 
-/** A row just made that its view does not show: its page, the caret in its title. */
-export async function openNewRow(type: string, id: string) {
-  await openRow(type, id, undefined, true);
+/**
+ * A row just made that its view does not show, or made on the phone: its page, the caret in its title and its empty days
+ * in sight to fill them (327).
+ */
+export async function openNewRow(type: string, id: string, known?: DataRow) {
+  set({ rowNew: id });
+  await openRow(type, id, known, true);
   if (get().view.kind === "row") set({ pageFocus: { title: true } });
 }
 
@@ -6076,37 +6385,59 @@ async function mayDeleteFiles(type: string, ids: string[]): Promise<boolean> {
 export async function deleteRows(type: string, ids: string[]): Promise<boolean> {
   if (readOnly(type) || !ids.length || !(await mayDeleteFiles(type, ids))) return false;
   const t = get().t;
+  const place = placeNow();
   const gone: string[] = [];
-  for (const id of ids) {
-    try {
-      await agent.deleteRow(id);
-      gone.push(id);
-    } catch (e) {
-      toast(OWN(type) ? myDataError(e) : t("db.saveError"));
-      break;
-    }
+  // Several at once, each lot off the screen as it goes; Boni's own one by one (a mother goes after her daughters).
+  const lot = OWN(type) ? 1 : 10;
+  let failed = "";
+  for (let i = 0; i < ids.length && !failed; i += lot) {
+    const now = ids.slice(i, i + lot);
+    const done = await Promise.allSettled(now.map((id) => agent.deleteRow(id)));
+    const went = now.filter((_, k) => done[k]?.status === "fulfilled");
+    gone.push(...went);
+    if (ids.length > lot) dropRows(type, went);
+    const no = done.find((d) => d.status === "rejected");
+    if (no) failed = OWN(type) ? myDataError(no.reason) : t("db.saveError");
   }
-  if (!gone.length) return false;
-  if (type === MY_DATA) {
-    // A collection or a page went: forget it in «Recientes» too.
-    for (const id of gone) forgetRecent(dataRowTarget(id) ?? id);
-    void afterMyData();
+  if (!gone.length) {
+    toast(failed);
+    return false;
   }
+  // What went is no longer in «Recientes» (a collection's or a page's row, what it stands for); undone, it is again.
+  const recent = get().recent;
+  const shownAs = (id: string) => (type === MY_DATA ? (dataRowTarget(id) ?? id) : id);
+  forgetRecent(...gone.map(shownAs));
+  if (type === MY_DATA) void afterMyData();
   dropRows(type, gone);
   set({ trail: withoutRows(get().trail, gone), ahead: withoutRows(get().ahead, gone) });
   rowsChanged(type);
   void loadTree();
-  toast(gone.length === 1 ? t("db.deleted") : t("db.deletedN", { n: gone.length }), {
-    label: t("toast.undo"),
-    run: () =>
-      void Promise.all(gone.map((id) => broughtBack(agent.restoreRow(id))))
-        .then(async () => {
-          rowsChanged(type);
-          if (type === MY_DATA) await afterMyData();
-          else await Promise.all([loadRows(type), loadTree()]);
-        })
-        .catch(() => toast(t("db.saveError"))),
-  });
+  const back = async (ids: string[]) => {
+    const left: string[] = [];
+    for (let i = 0; i < ids.length; i += lot) {
+      const now = ids.slice(i, i + lot);
+      const done = await Promise.allSettled(now.map((id) => broughtBack(agent.restoreRow(id))));
+      left.push(...now.filter((_, k) => done[k]?.status === "rejected"));
+    }
+    // What did not come back can be asked for again.
+    if (left.length) {
+      toast(t("db.saveError"));
+      addStep(place, { undo: () => back(left) });
+    }
+    if (left.length === ids.length) return;
+    rowsChanged(type);
+    const still = left.map(shownAs);
+    recentBack(recent.filter((r) => !still.includes(r.id)));
+    if (type === MY_DATA) await afterMyData();
+    else await Promise.all([loadRows(type), loadTree()]);
+  };
+  // One notice at a time: what stays is said in the same one, with why.
+  const said = failed
+    ? `${t("db.deletedSome", { n: gone.length, of: ids.length })} ${failed}`
+    : gone.length === 1
+      ? t("db.deleted")
+      : t("db.deletedN", { n: gone.length });
+  toastUndo(said, () => back(gone), place);
   return true;
 }
 
@@ -6261,9 +6592,14 @@ export async function openRow(
       noteRecent({ kind: "row", id, type, title: typeof title === "string" ? title : "" });
     }
   } catch (e) {
-    // Gone since (in the trash): out of «Recientes» too.
-    if (e instanceof ApiError && e.status === 404) forgetRecent(id);
-    toast(get().t("db.loadError"));
+    if (!(e instanceof ApiError && e.status === 404)) return toast(get().t("db.loadError"));
+    // Gone since (in the trash): out of «Recientes» too, its place says so and where to look, and its collection opens.
+    forgetRecent(id);
+    const v = get().view;
+    if (v.kind !== "row" || v.id !== id) return;
+    if (now.kind === "row" && now.id === id) openCollection(type);
+    else set({ view: now });
+    toast(get().t("db.rowTrashed"), { label: get().t("page.trash"), run: () => void loadTrash() });
   }
 }
 
@@ -6347,22 +6683,38 @@ export async function editRowValue(
   value: DataValue,
   /** The value it was changed from, when it is not the open row's (task 211). */
   base?: DataValue,
+  /** Undone or done again (Ctrl+Z): no new change. */
+  again = false,
 ) {
   const row = get().row;
   const from = base !== undefined ? base : row?.id === id ? (row.values[field] ?? null) : undefined;
   if (row?.id === id) set({ row: { ...row, values: { ...row.values, [field]: value } } });
-  if (rowOf(type, id)) await editCell(type, id, field, value, from);
+  if (rowOf(type, id)) await editCell(type, id, field, value, from, again);
   else {
+    const forget = again ? undefined : cellStep(type, id, field, from ?? null, value);
     try {
       const was = from !== undefined ? { [field]: [from] } : undefined;
       await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was));
     } catch (e) {
       if (unreached(e) || isGone(e)) return;
+      forget?.();
       openRowBack(id, field, value, from ?? null);
       if (await holdColumns(id, { [field]: value })) return;
       toast(get().t("db.saveError"));
     }
   }
+}
+
+/** Titles of records just chosen in a relation: the open row's and its table's names of what they point to (249). */
+export function knowTitles(type: string, titles: Record<string, string>) {
+  const { related, rows } = get();
+  const table = rows[type];
+  set({
+    ...(related ? { related: { ...related, titles: { ...related.titles, ...titles } } } : {}),
+    ...(table
+      ? { rows: { ...rows, [type]: { ...table, titles: { ...table.titles, ...titles } } } }
+      : {}),
+  });
 }
 
 /** The server refused `value`: the open row shows again what it has, unless it was changed again meanwhile. */

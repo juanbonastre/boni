@@ -690,7 +690,10 @@ test("Señalar (F9, task 85, A-22, I-33): a flow and a node of the map, a paragr
     .getByRole("list", { name: "Páginas" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
   const para = page.locator('.row-doc [data-boni-title^="Párrafo: Propuesta del correo"]');
   await expect(para).toHaveCount(1);
@@ -764,7 +767,8 @@ test("«enséñame los leídos» (F9, §4.7): Libros filtered by Boni, said in t
   await expect(rows.first()).toContainText("Ficciones");
   const win = page.getByRole("dialog", { name: "Boni" });
   await expect(win.locator(".reply-opened")).toContainText("Libros");
-  expect(await requests(page, "PUT api/")).toEqual([]);
+  const kept = (await requests(page, "PUT api/")).filter((r) => !r.includes("data/language"));
+  expect(kept).toEqual([]);
   // The window closed (Esc), the bar under it is his.
   await page.keyboard.press("Escape");
   await expect(win).toHaveCount(0);
@@ -1586,6 +1590,8 @@ test("with the Bandeja beside it in a narrow window, the conversations' list fol
   await expect(page.locator(".turn-request")).toContainText("¿qué hay en Lisboa?");
   // Opened again after a reload it folds the same, and with room it is as he left it.
   await page.reload();
+  // The window's sidebar is folded too, for the room there is (problem 176).
+  await page.getByRole("button", { name: /^Mostrar la barra lateral/ }).click();
   await page.getByRole("button", { name: /^Conversación/ }).click();
   await page.setViewportSize({ width: 1440, height: 800 });
   await expect(list).toBeVisible();
@@ -1720,7 +1726,7 @@ test("AU-251 · each row of a run's proposal is a card of its own, from its mail
   // Its menu leads to its run.
   await first.locator("h3").click({ button: "right" });
   const menu = page.getByRole("dialog", { name: "Opciones de la propuesta" });
-  await expect(menu.getByRole("menuitemradio", { name: "Ver la ejecución" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Ver la ejecución" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   // Accepted alone: the other row keeps waiting; the toast opens the run, and has no «Deshacer».

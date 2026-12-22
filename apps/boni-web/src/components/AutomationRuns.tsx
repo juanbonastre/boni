@@ -33,7 +33,7 @@ import {
   whoWords,
 } from "../automations/runWords.ts";
 import type { EditorState } from "../automations/state.ts";
-import { DO } from "../automations/words.ts";
+import { DO, stepName as nameOfStep } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
 import { host, phoneLayout } from "../host.ts";
@@ -374,7 +374,10 @@ function RunDetail({
   if (!view) return <div className="page-loading auto-run-detail" role="status" aria-busy="true" />;
   const r = view.run;
   const doc = view.automation;
-  const stepName = (step: string) => doc?.steps.find((s) => s.id === step)?.name;
+  const stepName = (step: string) => {
+    const s = doc?.steps.find((x) => x.id === step);
+    return s && nameOfStep(t, s);
+  };
   const did = didWords(t, lang, r, (key) => collections[key]);
   const why = failureWords(t, lang, r);
   const limit = look && r.state === "failed" ? stoppedByLimit(look) : null;

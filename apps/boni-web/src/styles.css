@@ -328,6 +328,7 @@ select {
   border-color: var(--accent);
 }
 .input.invalid,
+.input[aria-invalid="true"],
 .input-wrap.invalid .input {
   border-color: var(--bad);
 }
@@ -1277,6 +1278,19 @@ select {
 .chart-table tr.clickable:hover td {
   background: var(--hover);
 }
+.chart-table-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+/* A chart with the focus: the arrows go over its values. */
+.chart:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 
 /* ---------- forms ---------- */
 .form-card {
@@ -1451,6 +1465,44 @@ select {
   border-radius: 10px;
   box-shadow: var(--shadow);
 }
+/* On the phone a list to choose from is a sheet from below (task 219): its title and its search stay, its values move. */
+.pop-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgb(0 0 0 / 0.45);
+}
+.pop-box.as-sheet {
+  inset: 12dvh 0 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 14px 16px 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  animation: m-sheet-up 0.24s ease-out;
+}
+.pop-box.as-sheet > .menu-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding: 0 0 calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.pop-box.as-sheet .db-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 48px;
+  font-size: 16px;
+}
+.pop-box.as-sheet .menu-item {
+  min-height: 48px;
+  font-size: 16px;
+}
 /* In the browser's top layer (Popover.tsx), with none of what the browser gives a popover of its own. */
 .pop-box[popover] {
   right: auto;
@@ -1588,7 +1640,7 @@ select {
 .settings-pane > h3:first-child {
   margin-top: 12px;
 }
-@media (max-width: 640px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .settings-layout {
     flex-direction: column;
   }
@@ -2117,6 +2169,30 @@ html.widget-page body {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  text-align: left;
+}
+/* The charts that are not on Inicio, folded under those that are. */
+.m-chart-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.m-chart-line .m-chart-row {
+  flex: 1;
+  min-width: 0;
+}
+.m-off-home {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
   text-align: left;
 }
 .m-chart-row .card-dot {
@@ -3560,6 +3636,33 @@ span.page-icon {
 .menu-option .menu-input {
   margin: 1px 0;
 }
+.menu-movable > .menu-option {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+/* The colours of a list's value, under it while they are open. */
+.menu-movable:has(.menu-colors) {
+  flex-wrap: wrap;
+}
+.menu-colors {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 6px 24px;
+}
+.menu-color {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  border: 3px solid var(--surface-3, var(--surface-2));
+  border-radius: 50%;
+  background: var(--c);
+  cursor: pointer;
+}
+.menu-color:checked {
+  outline: 2px solid var(--accent);
+}
 /* A table's column name opens its menu (task 40): it reads as the header it is. */
 .th-button {
   border: 0;
@@ -3922,6 +4025,9 @@ th.row-tools .add-col:hover {
 }
 .ctl-period-to {
   color: var(--text-2);
+}
+.ctl-period > .field-error {
+  flex: 1 1 100%;
 }
 /* A page's table while the server picks its rows again (I-15, task 102): its rows dimmed in place, never emptied. */
 .db[aria-busy="true"] > :not(.db-head) {
@@ -4881,10 +4987,13 @@ button.find-row:hover {
 .find-name.untitled {
   color: var(--muted);
 }
+/* The name keeps its width and the path gives way (152); a little of it stays beside the longest name. */
 .find-path {
+  flex: 0 1000 auto;
   margin-left: auto;
   padding-left: 12px;
-  min-width: 0;
+  min-width: 5rem;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4894,6 +5003,7 @@ button.find-row:hover {
 /* «Papelera»: where each thing was and when it went never pushes its title out. */
 .trash-where {
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 45%;
 }
 .find-none {
@@ -4919,6 +5029,73 @@ button.find-row:hover {
   animation:
     find-wait 1ms linear 250ms forwards,
     page-pulse 1.4s var(--ease-out) 250ms infinite alternate;
+}
+/* On the phone «Buscar», «Mover a…» and «Papelera» are the whole screen: rows for a thumb, the path under the name
+   (329, 252); a notice has its own room under the list, over none of it. */
+.m-app .find-scrim:not(:has(> :is(.unlock-box, .rules-box))) {
+  padding: 0;
+}
+.m-app .find-box:not(.unlock-box, .rules-box) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.m-app:has(> .toast) .find-box {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+.m-app:has(.find-box) > .toast,
+.m-app:has(.find-box) > .toast.over-tabs {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.m-app .find-input {
+  height: 56px;
+  padding-right: 4px;
+}
+.m-app .find-head {
+  padding: 8px 4px 8px 16px;
+}
+.m-app .find-head h2 {
+  font-size: 22px;
+}
+.m-app .find-list {
+  flex: 1;
+}
+.m-app .find-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 2px 12px;
+  min-height: 56px;
+  padding: 8px 10px;
+}
+.m-app .find-row > .find-icon {
+  grid-row: 1 / span 2;
+  width: 24px;
+}
+.m-app .find-row > .find-icon:has(+ .find-name:last-child) {
+  grid-row: 1;
+}
+.m-app .find-row > .find-name {
+  font-size: 16px;
+}
+.m-app button.find-row > .find-name {
+  grid-column: 2 / -1;
+}
+.m-app .find-row > .find-path {
+  grid-area: 2 / 2;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+  text-align: left;
+}
+.m-app .find-row > .btn {
+  grid-area: 1 / 3 / span 2;
+  min-height: 48px;
 }
 @keyframes find-wait {
   to {
@@ -5236,10 +5413,128 @@ body:has(.toast) .db-selinfo {
   color: var(--muted);
   font-size: 13px;
 }
+.db-table-box {
+  min-width: 0;
+}
+/* Its own sideways bar is not shown: «db-side-scroll» is, always in reach (task 219). */
 .db-table-wrap {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   min-width: 0;
+  scrollbar-width: none;
+}
+/* The table's head while its own is above the page's top: on the page's top edge, over the rows; no room of its own. */
+.db-stick {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 0;
+}
+.db-stick-in {
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--line);
+}
+.content.is-collection .db-stick .db-table.fixed {
+  min-width: 100%;
+}
+/* The sideways bar of a table wider than its room, on the window's bottom edge until the table's end is on it. */
+.db-side-scroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg);
+}
+.db-side-scroll > div {
+  height: 1px;
+}
+@media (hover: none) {
+  .db-side-scroll {
+    display: none;
+  }
+}
+/* A cell reached with the arrows never stops under the head that stays, or under the bar. */
+.db-table td :is(.db-cell, .db-check, .db-file),
+.db-table td {
+  scroll-margin: 40px 0 24px;
+}
+/* A number under a number (110): to the right, every digit as wide. */
+.db-table th.num,
+.db-table td.num .db-cell,
+.db-table td.num .db-ro {
+  justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.db-table th.num .th-name {
+  width: 100%;
+  text-align: right;
+}
+.db-table td.num .db-input {
+  text-align: right;
+}
+.db-table td.num .db-calc {
+  justify-content: flex-end;
+}
+/* What is dragged to another place, and the side it lands on. */
+.db-view-tab.dragging,
+.db-table th.dragging,
+.menu-movable.dragging {
+  opacity: 0.45;
+}
+.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+.menu-movable {
+  display: flex;
+  align-items: center;
+}
+.menu-movable.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.menu-movable.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.menu-grip {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--muted);
+  cursor: grab;
+}
+.menu-grip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.menu-note {
+  margin: 4px 8px;
+}
+/* One of the fields a view sorts by: its name, its two directions, and out. */
+.db-sort-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding-left: 8px;
+}
+.db-sort-row .icon-btn.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.db-sort-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .db-table {
   border-collapse: collapse;
@@ -5362,9 +5657,9 @@ body:has(.toast) .db-selinfo {
   cursor: pointer;
 }
 /* A collection's own page (decided 2026-10-30), in every layout: centred and as wide as what it shows (a table's
-   columns, a board's columns, a gallery's cards, a list's rows) from a sensible minimum up to the window's width, so
-   the head's options end where the content ends; what is narrower than the minimum is widened to it. A calendar
-   and a diagram («Mis datos», a collection's «Diagrama») fill the width. The table's boxes sit in the page's margin, its first column under the title. */
+   columns, a board's columns, a gallery's cards) from a sensible minimum up to the window's width, so
+   the head's options end where the content ends; what is narrower than the minimum is widened to it. A list, a
+   calendar and a diagram («Mis datos», a collection's «Diagrama») fill the width. The table's boxes sit in the page's margin, its first column under the title. */
 .content.page-doc.is-collection {
   padding: 0 48px;
 }
@@ -5373,7 +5668,7 @@ body:has(.toast) .db-selinfo {
   min-width: min(560px, 100%);
   max-width: 100%;
 }
-.content.is-collection .db-table-wrap {
+.content.is-collection .db-table-box:has(> .db-table-wrap:not(.no-boxes)) {
   margin-left: -36px;
 }
 .content.is-collection .db-table.fixed {
@@ -5387,6 +5682,7 @@ body:has(.toast) .db-selinfo {
   min-width: 100%;
   max-width: 100%;
 }
+.content.is-collection .db-list,
 .content.is-collection .db-calendar,
 .content.is-collection .data-stage,
 .content.is-collection .mp {
@@ -5873,21 +6169,26 @@ textarea.db-input {
   flex-direction: column;
   border-top: 1px solid var(--line);
 }
+/* The title, then one column for each value that fits, the same in every row (175, 177, 275). */
 .db-list-row {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--columns);
   align-items: center;
-  gap: 8px;
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
-.db-list-row .db-card-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
+.db-list-row .db-card-title,
 .db-list-row .db-card-prop {
-  flex: 0 1 auto;
   min-width: 0;
-  max-width: 30%;
+  overflow: hidden;
+}
+/* A text too long for its column ends in «…», which a flex box does not draw for its own text; «Abrir», at the row's end. */
+.db-list-row :is(.db-cell, .db-ro):not(:has(> *)) {
+  display: block;
+}
+.db-list-row .db-card-title {
+  position: static;
 }
 .db-calendar {
   display: flex;
@@ -7742,7 +8043,7 @@ button.barlist-row:hover .barlist-label {
 }
 .barlist-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3.5rem;
+  grid-template-columns: minmax(0, 1fr) var(--amount);
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -7755,9 +8056,15 @@ button.barlist-row:hover .barlist-label {
   display: block;
   height: 10px;
   border-radius: 0 4px 4px 0;
+  background: var(--bar);
+}
+/* An amount below zero: as long as its size, hollow, so it is not taken for one above. */
+.barlist-fill.below {
+  border: 1.5px solid var(--bar);
+  background: color-mix(in srgb, var(--bar) 18%, transparent);
 }
 .barlist-value {
-  flex: none;
+  text-align: right;
   font-size: 12.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -7802,6 +8109,20 @@ button.barlist-row:hover .barlist-label {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+/* On the phone the five are read whole (128). */
+.m-app .audit-filters > .segmented {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+}
+.m-app .audit-filters > .segmented button {
+  flex: 1 0 auto;
+  height: 48px;
+  padding: 0 8px;
+}
+.m-app .audit-type {
+  flex: 1 1 auto;
+  height: 48px;
 }
 .audit-type {
   max-width: 100%;
@@ -7882,6 +8203,16 @@ button.audit-tr:hover {
   }
   .audit-th {
     display: none;
+  }
+  /* What was done and on what, on lines of their own, whole. */
+  .audit-tr > span:nth-child(n + 3) {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  button.audit-tr {
+    gap: 4px 12px;
+    padding-block: 10px;
   }
 }
 .audit-more {
@@ -9363,6 +9694,25 @@ body.dragging-image * {
   color: var(--muted);
   font-size: 16px;
 }
+.m-searchbar > input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+}
+.m-searchbar > input::-webkit-search-cancel-button {
+  display: none;
+}
+.m-searchbar:focus-within {
+  border-color: var(--accent);
+}
+.m-searchbar > .m-icon {
+  margin-right: -14px;
+}
 .m-chips {
   display: flex;
   gap: 8px;
@@ -9585,16 +9935,140 @@ body.dragging-image * {
   color: var(--text);
   font-weight: 500;
 }
+.m-row-chips .m-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.m-chip-name {
+  color: var(--muted);
+  font-weight: 400;
+}
 .m-row-chips .m-chip.ghost {
   border-style: dashed;
   color: var(--muted);
 }
-/* A note's properties in a sheet: each on a line of its own, its name above its value. */
+.m-contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-row-image {
+  display: block;
+  width: 100%;
+  margin: 4px 0 12px;
+}
+.m-row-image img {
+  display: block;
+  width: 100%;
+  max-height: 60dvh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.m-row-file {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 48px;
+  margin: 4px 0 12px;
+  color: var(--text);
+}
+/* A note's properties in a sheet: each on a line of its own, its name above its value (the whole width, 48 px to tap). */
 .m-bottom-sheet .row-props {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
   margin: 0;
+  border-bottom: 0;
+}
+.m-bottom-sheet .row-prop {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.m-bottom-sheet .row-prop-name {
+  flex: 1 0 100%;
+  padding: 0 4px;
+}
+.m-bottom-sheet .row-prop-value {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.m-bottom-sheet .row-prop-value > :is(.db-cell, .db-edit, .db-ro, .db-file) {
+  flex: 1;
+  min-width: 0;
+}
+.m-bottom-sheet .row-prop-value :is(.db-cell, .db-input, .db-ro, .db-file) {
+  min-height: 48px;
+  padding-inline: 12px;
+  font-size: 16px;
+}
+.m-bottom-sheet .row-prop-value > .db-cell {
+  border-radius: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.m-bottom-sheet .row-prop-value .db-empty {
+  color: var(--muted);
+}
+.m-bottom-sheet .row-prop-value .db-check {
+  width: 24px;
+  height: 24px;
+  margin: 12px;
+}
+.m-bottom-sheet .row-prop > :is(.row-prop-eye, .m-contact) {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+.m-bottom-sheet .row-props-toggle {
+  min-height: 48px;
+  font-size: 16px;
+}
+/* Its name and what hides it on one line, its value under them with the whole width (290). */
+.m-app .m-bottom-sheet .row-prop {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+.m-app .m-bottom-sheet .row-prop-name {
+  flex: 1 1 0;
+  padding: 0 4px;
+}
+.m-app .m-bottom-sheet .row-prop-value {
+  order: 2;
+  flex: 1 1 calc(100% - 60px);
+}
+.m-app .m-bottom-sheet .row-prop > .m-contact {
+  order: 3;
+}
+.m-app .m-bottom-sheet .row-prop > .row-prop-eye {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: 48px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  opacity: 1;
+}
+/* A page's collection on the phone (254): its head's controls for a thumb. */
+.m-app .db-head :is(.btn.small, .db-view-tab, .db-search, .protect-pill),
+.m-app .db-chip {
+  min-height: 48px;
+}
+.m-app .db-head .icon-btn {
+  width: 48px;
+  height: 48px;
 }
 /* A notice sits above the + button, never over it (Material 3's snackbar and FAB). */
 .m-app .toast.over-tabs {
@@ -12206,7 +12680,7 @@ tr[data-boni-pointed] > td {
   font-size: 0.9rem;
   font-weight: 600;
 }
-@media (max-width: 640px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .ask-box {
     min-height: 40px;
   }
@@ -13362,7 +13836,7 @@ tr[data-boni-pointed] > td {
   border-radius: 10px;
 }
 /* On the phone (AU-74) «Probar» and «Registro» take the bottom's whole width, the zoom just above them on the left. */
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .auto-test-bar {
     left: 10px;
     right: 10px;
@@ -13765,7 +14239,7 @@ button.auto-log-line {
   padding-top: 0;
 }
 /* The phone's width: one column, the whole screen. */
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .auto-view {
     inset: 0;
     border-radius: 0;
@@ -13952,7 +14426,7 @@ button.auto-log-line {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 640px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .auto-conn-write-field {
     grid-template-columns: 1fr auto;
   }
@@ -14186,7 +14660,7 @@ button.auto-log-line {
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
   .auto-ask {
     left: 0;
     right: 0;

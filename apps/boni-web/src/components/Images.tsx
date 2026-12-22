@@ -198,6 +198,37 @@ export function ImageMenu({
   );
 }
 
+/** What a record of a file is, seen from its page on the phone (326): its image, or a button that opens it. */
+export function RowFile({ sha, name }: { sha: string; name: string }) {
+  const t = useStore((s) => s.t);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (IMAGE.test(name)) void fileInline(sha).then((u) => live && setUrl(u));
+    return () => {
+      live = false;
+    };
+  }, [sha, name]);
+  return (
+    <button
+      type="button"
+      className={url ? "m-row-image" : "m-chip m-row-file"}
+      aria-label={url ? `${t("db.openFile")}: ${name}` : undefined}
+      onClick={() => void openFile(sha, name)}
+    >
+      {url ? (
+        <img src={url} alt="" />
+      ) : (
+        <>
+          <Paperclip size={18} strokeWidth={1.8} aria-hidden="true" />
+          {t("db.openFile")}
+        </>
+      )}
+    </button>
+  );
+}
+
 // ——— An image in the text ———
 
 /** A file block (an image, or a card for any other file) or a row of images, as the text shows it. */

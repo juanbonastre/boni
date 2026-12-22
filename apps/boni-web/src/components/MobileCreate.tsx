@@ -24,7 +24,7 @@ import {
   newFiles,
   newPage,
   openCollection,
-  openRow,
+  openNewRow,
   openScreen,
   openShortcutEditor,
   pinToHome,
@@ -66,7 +66,7 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
           if (!inCollection) return setOpen(true);
           if (await newFiles(inCollection)) return;
           const row = await addRow(inCollection);
-          if (row) void openRow(inCollection, row.id);
+          if (row) void openNewRow(inCollection, row.id, row);
         }}
       >
         <Plus size={26} strokeWidth={2} />
@@ -110,7 +110,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
                     openCollection(d.id);
                     if (await newFiles(d.id)) return;
                     const row = await addRow(d.id);
-                    if (row) void openRow(d.id, row.id);
+                    if (row) void openNewRow(d.id, row.id, row);
                   }}
                 >
                   <span className="m-item-icon">

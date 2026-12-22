@@ -80,7 +80,9 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
     },
     unit: (m) => {
       const [fn, f] = parseMeasure(m);
-      return fn !== "count" && f?.type === "money" ? "EUR" : "";
+      // A collection of money keeps its amount as a number too: it is euros all the same.
+      const money = f && (f.type === "money" || f.id === def.roles?.amount);
+      return fn !== "count" && money ? "EUR" : "";
     },
     allStart: "2000-01-01",
     isAverage: (m) => m.startsWith("avg:"),

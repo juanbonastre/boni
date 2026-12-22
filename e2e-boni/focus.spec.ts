@@ -186,8 +186,10 @@ test("problem 142 · the right button's menu on a page takes the focus and gives
   await page.locator(".page-row", { hasText: "Viaje" }).click({ button: "right" });
   const menu = page.getByRole("dialog", { name: "Más opciones: Viaje" });
   await expect(menu).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
   expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Añadir subpágina");
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect.poll(() => focused(page)).toBe("Viaje");
@@ -226,7 +228,8 @@ test("problems 282 and 283 · at 800 px with the Bandeja open the sidebar comes 
   await expect
     .poll(() => page.locator(".boni-window").evaluate((el) => el.getBoundingClientRect().left))
     .toBeGreaterThan(80);
-  // The panel gone, the sidebar has its place again.
+  // The panel gone, the sidebar has its place again where it fits.
+  await page.setViewportSize({ width: 1000, height: 700 });
   await page.locator(".inbox-btn").click();
   await expect(page.locator(".sidebar:not(.over)")).toBeVisible();
 });

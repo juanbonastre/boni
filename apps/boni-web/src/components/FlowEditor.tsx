@@ -158,7 +158,7 @@ const givenNames = (trigger: Record<string, unknown>): string[] =>
   trigger.schedule && typeof trigger.schedule === "object"
     ? ["today"]
     : trigger.spending === "warn"
-      ? ["spent", "budget"]
+      ? ["spent", "budget", "notice"]
       : formNames(trigger);
 
 /** The names a manual trigger's form asks for. */

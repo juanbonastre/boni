@@ -73,7 +73,7 @@ test("«Nuevo» in a collection of files opens the chooser: closed, it makes not
   await expect(titles(page)).toHaveCount(4);
   await expect(titles(page).first()).toContainText("acta de octubre.pdf");
   await expect(
-    page.getByRole("button", { name: "Abrir archivo: acta de octubre.pdf" }),
+    page.getByRole("button", { name: "Archivo: Abrir archivo, acta de octubre.pdf" }),
   ).toBeVisible();
   await expect(lines).toHaveCount(3);
   // The empty one was never sent, the rest once each, to this collection; and no empty row was ever asked for.
@@ -183,7 +183,8 @@ test("on a phone, a file over 5 MB is told the collection whose «+» takes it, 
   const chooser = page.waitForEvent("filechooser");
   await page.locator(".m-fab").click();
   await (await chooser).setFiles([big]);
-  await expect(page.locator(".m-screen .m-item-title").first()).toContainText("vídeo.mp4");
+  // By title, as a collection without a day (task 221, 139).
+  await expect(page.locator(".m-screen .m-item-title", { hasText: "vídeo.mp4" })).toBeVisible();
   await expect(page.locator(".db-upload")).toHaveCount(0);
   expect(await uploads(page)).toEqual([`upload vídeo.mp4 ${big.buffer.length} &into=t_archivo`]);
 });

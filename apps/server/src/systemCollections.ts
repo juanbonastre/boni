@@ -391,9 +391,14 @@ function makeSystemCollections(
           ? "Propuesta"
           : s === "waiting"
             ? "Esperando"
-            : s;
+            : s === "running"
+              ? "En marcha"
+              : "Otra";
+  // Every state there is, met or not: a run that comes after the app read them has its name there (problem 299).
   const states = optionsFrom(
-    runs.map((r) => statusName(r.status)),
+    ["done", "stopped", "proposed", "waiting", "running", ...runs.map((r) => r.status)].map(
+      statusName,
+    ),
     (s) => hashId("e", s),
     (s) => s,
   );

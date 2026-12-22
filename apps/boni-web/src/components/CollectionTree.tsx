@@ -208,6 +208,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
         onKeyDown={rowKeys({
           rename: () => setRenaming(true),
+          remove: () => void deleteCollection(c.id),
           fold: kids ? () => tools.toggle(c.id) : undefined,
         })}
       >

@@ -2,6 +2,9 @@ import { type BlockProblem, type ControlBlock, heldValue, kindOf, refOf } from "
 import { useEffect, useRef, useState } from "react";
 import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
 import type { BlockResult, DataBlock } from "../core/blocks.ts";
+import type { ChartData } from "../core/contract.ts";
+import { money, number } from "../core/format.ts";
+import { blockTitle, isOwnType, pointLabel } from "../core/ownNames.ts";
 import { PALETTE } from "../core/palette.ts";
 import { catText, type T } from "../i18n.ts";
 import { agentApi, openBlockPanel, openRowsPanel, useStore } from "../store.ts";
@@ -38,6 +41,7 @@ export function useBlockResults(
   failure: Failure;
   pending: boolean;
 } {
+  const lang = useStore((s) => s.settings.language);
   const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
   const [failure, setFailure] = useState<Failure>(null);
@@ -57,6 +61,7 @@ export function useBlockResults(
         .blocks(
           blocks.map(({ at: _a, ...b }) => b),
           controls,
+          lang,
         )
         .then((r) => {
           if (n !== asked.current) return;
@@ -79,7 +84,7 @@ export function useBlockResults(
         });
     }, 150);
     return () => clearTimeout(timer);
-  }, [key, tick]);
+  }, [key, tick, lang]);
   useEffect(() => {
     const again = () => useStore.setState((s) => ({ refreshTick: s.refreshTick + 1 }));
     window.addEventListener("focus", again);
@@ -96,6 +101,27 @@ export function problemText(t: T, block: DataBlock, p: BlockProblem): string {
   return t(`block.problem.${p.code}`, { label });
 }
 
+/** A chart of Boni's own records with its title and its options' names as they are here: the server says its own. */
+const withOwnLabels = (
+  data: ChartData,
+  block: DataBlock,
+  types: Shown["dataTypes"],
+  title: string,
+): ChartData =>
+  isOwnType(block.collection)
+    ? {
+        ...data,
+        title,
+        series: data.series.map((s) => ({
+          ...s,
+          points: s.points.map((p) => ({
+            ...p,
+            label: pointLabel(types, block.collection ?? "", block.groupBy, p),
+          })),
+        })),
+      }
+    : data;
+
 /** One data block: its number, its bars or its chart, or what is wrong with it. */
 export function DataBlockView({
   block,
@@ -110,18 +136,14 @@ export function DataBlockView({
   controls?: readonly ControlBlock[];
 }) {
   const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
+  const types = useStore((s) => s.dataTypes);
   const collection = useStore((s) => s.dataTypes?.find((d) => d.id === block.collection)?.name);
   // A block without a name of its own shows what it counts.
-  const title = block.title || collection || catText(t, kindOf(block.type)?.name ?? "");
-  const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", { maximumFractionDigits: 2 });
-  const fmt = (n: number, unit: string | undefined) =>
-    unit === "EUR"
-      ? new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-          style: "currency",
-          currency: "EUR",
-        }).format(n)
-      : nf.format(n);
+  const title =
+    blockTitle(t, block.title ?? "", block.collection) ||
+    collection ||
+    catText(t, kindOf(block.type)?.name ?? "");
+  const fmt = (n: number, unit: string | undefined) => (unit === "EUR" ? money(n) : number(n));
   if (result && "problems" in result)
     return (
       <div className="data-blk-bad" role="note">
@@ -137,7 +159,7 @@ export function DataBlockView({
         </button>
       </div>
     );
-  const data = result?.data ?? null;
+  const data = result?.data ? withOwnLabels(result.data, block, types, title) : null;
   const note = failure ? t(`block.problem.${failure}`) : null;
   // Every row, whenever it is: said in the reader's language. So is what a month control holding nothing counts.
   const monthRef = refOf(block.period);

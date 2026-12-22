@@ -1,5 +1,6 @@
 import { ApiError, type BoniApi, NotConfiguredError, OfflineError, TimeoutError } from "./api.ts";
 import type { ChartData } from "./contract.ts";
+import { formatLanguage } from "./format.ts";
 import { readJson, type TextStore } from "./storage.ts";
 
 /** What a chart card or widget shows: fresh data, the last saved data (offline), or nothing yet. */
@@ -84,7 +85,7 @@ export class ChartRepository {
     if (!api) return { ...base, data: await this.cached(chartId, drill), error: "not-configured" };
     this.requests++;
     try {
-      const data = await api.chartData(chartId, drill);
+      const data = await api.chartData(chartId, drill, formatLanguage());
       this.written.add(key);
       await this.store.write(key, JSON.stringify(data));
       return { ...base, data, error: null };

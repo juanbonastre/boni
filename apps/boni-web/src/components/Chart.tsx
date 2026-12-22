@@ -332,6 +332,50 @@ function SvgChart({
     return i == null ? null : (main[i] ?? null);
   };
 
+  // The keyboard's and a screen reader's way to the same values (task 219): the chart takes the focus once, the arrows
+  // go over its points as the pointer does, and Enter opens the one they are on.
+  const [at, setAt] = useState<number | null>(null);
+  const spots = useMemo(() => {
+    const main = data.series.findIndex((s) => s.role !== "compare");
+    const said = (p: ChartPoint, i: number) => {
+      // A slice, or the rest folded into one bar: its own value; any other point, what its tooltip says.
+      const lines =
+        data.kind === "donut" || data.series[main]?.points[i] !== p
+          ? [M.format(p.value, unit)]
+          : tipLines(t, data.series, colors, i, unit, data.kind === "stacked_bar").map(
+              (l) => l.text,
+            );
+      return `${pointTitle(t, p)}: ${lines.join(", ")}`;
+    };
+    return spotsOf(data, w, h, compact, look).map((s, i) => ({ ...s, text: said(s.point, i) }));
+  }, [data, w, h, compact, look, t]);
+  const here = at === null ? undefined : spots[Math.min(at, spots.length - 1)];
+  const go = (i: number) => {
+    const next = Math.max(0, Math.min(spots.length - 1, i));
+    setAt(next);
+    pointer.current = "mouse";
+    const s = spots[next];
+    if (s) setHover({ x: s.x, y: s.y });
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !spots.length) return;
+    const from = at ?? -1;
+    const to = {
+      ArrowRight: from + 1,
+      ArrowDown: from + 1,
+      ArrowLeft: from - 1,
+      ArrowUp: from - 1,
+      Home: 0,
+      End: spots.length - 1,
+    }[e.key];
+    if (to !== undefined) go(to);
+    else if (e.key === "Enter" && here && onSelect && !here.point.key.startsWith("_"))
+      onSelect(here.point);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   let body: { svg: ReactNode; tip: Tip | null } = { svg: null, tip: null };
   if (w > 0 && h > 0) {
     const ctx: DrawCtx = { t, uid, w, h, compact, unit, entry, hover, colors, look };
@@ -364,6 +408,19 @@ function SvgChart({
     <div
       ref={ref}
       className={`chart${clickable ? " clickable" : ""}`}
+      role="listbox"
+      aria-label={data.title || t("chart.values")}
+      tabIndex={spots.length ? 0 : undefined}
+      aria-activedescendant={here ? `${uid}-${spots.indexOf(here)}` : undefined}
+      onKeyDown={onKey}
+      onFocus={(e) => {
+        // From the keyboard, its first value at once; a click has its own.
+        if (e.currentTarget.matches(":focus-visible")) go(at ?? 0);
+      }}
+      onBlur={() => {
+        if (at !== null) setHover(null);
+        setAt(null);
+      }}
       onPointerDown={(e) => {
         pointer.current = e.pointerType;
         if (e.pointerType !== "mouse") setHover(local(e));
@@ -386,13 +443,72 @@ function SvgChart({
         if (onSelect && p && !p.key.startsWith("_")) onSelect(p);
       }}
     >
-      <svg width={w} height={h} role="img" aria-label={data.title}>
+      <div className="sr-only">
+        {spots.map((s, i) => (
+          <div
+            key={s.point.key}
+            id={`${uid}-${i}`}
+            role="option"
+            tabIndex={-1}
+            aria-selected={s === here}
+          >
+            {s.text}
+          </div>
+        ))}
+      </div>
+      <svg width={w} height={h} aria-hidden="true">
         {body.svg}
         {data.kind !== "donut" && <AxisNames c={{ w, h, look }} />}
       </svg>
       {body.tip && <Tooltip tip={body.tip} w={w} h={h} />}
     </div>
   );
+}
+
+/** Each point a chart shows and the middle of its mark, where the pointer would find it (`geometry`'s hit-testing). */
+function spotsOf(
+  data: ChartData,
+  w: number,
+  h: number,
+  compact: boolean,
+  look: Look,
+): { point: ChartPoint; x: number; y: number }[] {
+  if (w <= 0 || h <= 0) return [];
+  const main = data.series.find((s) => s.role !== "compare")?.points ?? [];
+  if (data.kind === "donut") {
+    const d = donutGeometry(w, h);
+    const points = donutPoints(data.series);
+    const total = points.reduce((s, p) => s + p.value, 0);
+    if (total <= 0) return [];
+    let done = 0;
+    return points.map((point) => {
+      const angle = ((done + point.value / 2) / total) * 2 * Math.PI - Math.PI / 2;
+      done += point.value;
+      return {
+        point,
+        x: d.cx + d.radius * Math.cos(angle),
+        y: d.cy + d.radius * Math.sin(angle),
+      };
+    });
+  }
+  const horizontal = data.kind === "hbar";
+  const points = horizontal
+    ? hbarRows(
+        main,
+        data.series.find((s) => s.role === "compare")?.points,
+        w,
+        h,
+        compact,
+        look,
+      ).map((r) => r[0])
+    : main;
+  const { plot, band } = geometry(data.kind, w, h, points.length, compact, look);
+  return points.map((point, i) => {
+    const mid = (i + 0.5) * band;
+    return horizontal
+      ? { point, x: (plot.left + plot.right) / 2, y: plot.top + mid }
+      : { point, x: plot.left + mid, y: (plot.top + plot.bottom) / 2 };
+  });
 }
 
 function Tooltip({ tip, w, h }: { tip: Tip; w: number; h: number }) {
@@ -1250,7 +1366,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
   });
   const hp = hi != null ? points[hi]! : null;
   const title = hp
-    ? `${hp.label} · ${M.number((hp.value / total) * 100)} %`
+    ? `${hp.label} · ${M.share((hp.value / total) * 100)}`
     : c.t("chart.totalCenter");
   const value = M.formatAuto(hp ? hp.value : total, c.unit);
   const inner = (d.radius - d.thickness / 2) * 1.7;
@@ -1269,7 +1385,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     const sizeV = valueSize(c);
     for (let i = 0; i < rows; i++) {
       const p = points[i]!;
-      const pct = `${M.number((p.value / total) * 100)} %`;
+      const pct = M.share((p.value / total) * 100);
       const v = M.formatAuto(p.value, c.unit);
       const pw = textWidth(pct, sizeA);
       const vw = textWidth(v, sizeV, 600);
@@ -1414,7 +1530,22 @@ function ChartTable({ data, color, compact = false, onSelect }: ChartProps) {
                 className={clickable ? "clickable" : undefined}
                 onClick={clickable ? () => onSelect?.(p) : undefined}
               >
-                <td>{pointTitle(t, p)}</td>
+                <td>
+                  {clickable ? (
+                    <button
+                      type="button"
+                      className="chart-table-open"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelect?.(p);
+                      }}
+                    >
+                      {pointTitle(t, p)}
+                    </button>
+                  ) : (
+                    pointTitle(t, p)
+                  )}
+                </td>
                 {data.series.map((s, si) => {
                   const q = s.points[i];
                   return (

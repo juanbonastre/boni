@@ -131,7 +131,7 @@ for (const language of ["es", "en"] as const) {
 
       await card.hover();
       await card.getByRole("button", { name: l.more }).click();
-      await page.getByRole("menuitemradio", { name: l.edit }).click();
+      await page.getByRole("menuitem", { name: l.edit }).click();
       await page.locator(".side-panel .chart-options .opt-row").first().waitFor();
       issues.push(...(await audit(page, "editor panel")));
       await page.locator(".side-panel .opt-disclosure").click();
@@ -181,7 +181,7 @@ for (const language of ["es", "en"] as const) {
       const button = page.locator(".doc-actions .blk").nth(1);
       await button.hover();
       await button.getByRole("button", { name: l.blockMenu }).click();
-      await page.getByRole("menuitemradio", { name: l.modify }).click();
+      await page.getByRole("menuitem", { name: l.modify }).click();
       await page.locator(".side-panel .block-panel-values .form").waitFor();
       issues.push(...(await audit(page, "button panel")));
       await page.keyboard.press("Escape");
@@ -233,7 +233,7 @@ for (const language of ["es", "en"] as const) {
       await page.keyboard.press("Escape");
       await page
         .locator(".my-data .db-table")
-        .getByRole("button", { name: "Libros", exact: true })
+        .getByRole("button", { name: /^(Nombre|Name): Libros$/ })
         .click();
       await page.locator(".col-protect").waitFor();
       issues.push(...(await audit(page, "collection page")));
@@ -601,7 +601,7 @@ for (const language of ["es", "en"] as const) {
       await page
         .locator(".db-table tbody tr")
         .first()
-        .getByText(/Leer correo/)
+        .getByText(/Leer correo|Read mail/)
         .click();
       await page.locator(".flow-editor .fl-node").first().waitFor();
       issues.push(...(await audit(page, `${width} flow page`)));

@@ -9,6 +9,7 @@ import {
   type PageSpec,
   type PageTemplate,
   pageErrors,
+  type RecordSays,
   type SavedView,
   savedViewsOf,
   withoutRetired,
@@ -3345,16 +3346,31 @@ export function parseTitled(v: unknown, max = 20): { rows: Titled[]; count: numb
 /** What «Buscar» (Ctrl+K) finds among the records and pages (task 169): `inTitle`, every word in its title. */
 export interface Found extends Titled {
   inTitle: boolean;
+  /** What tells it from another (its amount, a word of it, its day; task 221); an older server does not say. */
+  says?: RecordSays;
+}
+
+function parseSays(v: unknown): RecordSays | undefined {
+  if (!isObj(v)) return undefined;
+  const a = isObj(v.amount) ? v.amount : {};
+  return {
+    ...(typeof a.amount === "number" && typeof a.currency === "string"
+      ? { amount: { amount: a.amount, currency: a.currency } }
+      : {}),
+    ...(typeof v.words === "string" ? { words: v.words.slice(0, 80) } : {}),
+    ...(typeof v.date === "string" ? { date: v.date.slice(0, 40) } : {}),
+  };
 }
 
 export function parseFound(v: unknown): Found[] {
   const b = isObj(v) ? v : {};
   const rows = Array.isArray(b.rows) ? b.rows.slice(0, 30) : [];
   const titled = parseTitled({ rows }, 30).rows;
-  return titled.map((r) => ({
-    ...r,
-    inTitle: rows.some((x) => isObj(x) && x.id === r.id && x.inTitle === true),
-  }));
+  return titled.map((r) => {
+    const got = rows.find((x) => isObj(x) && x.id === r.id);
+    const says = isObj(got) ? parseSays(got.says) : undefined;
+    return { ...r, inTitle: isObj(got) && got.inTitle === true, ...(says ? { says } : {}) };
+  });
 }
 
 function parseRelated(v: unknown): Related {
@@ -4234,12 +4250,18 @@ export class AgentApi {
   blocks = async (
     blocks: Omit<DataBlock, "at">[],
     controls: readonly ControlBlock[] = [],
+    /** The language of the months and of what the server words; Spanish when not said. */
+    lang?: string,
   ): Promise<Record<string, BlockResult>> => {
     // The page's values go with its blocks: the server reads them into the filters (D-59).
     const b = await this.call(
       "POST",
       "",
-      { blocks, ...(controls.length ? { controls: controls.map(bare) } : {}) },
+      {
+        blocks,
+        ...(controls.length ? { controls: controls.map(bare) } : {}),
+        ...(lang === "en" ? { lang } : {}),
+      },
       "api/data/blocks",
     );
     return parseBlockResults(b);
@@ -4481,6 +4503,9 @@ export class AgentApi {
   /** A record moved to another collection (it keeps its id). */
   moveRow = async (id: string, type: string) =>
     void (await this.call("PUT", `/${encodeURIComponent(id)}/type`, { type }, "api/data/rows"));
+  /** The app's language, for what the server writes on its own (a notice, the name of something new). */
+  setLanguage = async (language: string) =>
+    void (await this.call("PUT", "", { language }, "api/data/language", true));
   // The user's collections as databases (plan PR 19).
   dataTypes = async (): Promise<DataType[]> => {
     const b = await this.call("GET", "", undefined, "api/data/types");

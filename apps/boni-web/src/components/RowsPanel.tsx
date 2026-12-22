@@ -1,8 +1,7 @@
-import { controlsOf, wallClock, withPassed } from "@boni/views";
+import { controlsOf, withPassed } from "@boni/views";
 import { useEffect, useState } from "react";
-import type { DataRow, DataType } from "../core/agent.ts";
+import type { DataRow, DataType, DataValue } from "../core/agent.ts";
 import { isDataBlock } from "../core/blocks.ts";
-import { deviceZone } from "../core/clock.ts";
 import {
   agentApi,
   errorText,
@@ -12,6 +11,7 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
+import { showValue } from "./DatabaseBlock.tsx";
 
 /**
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
@@ -38,7 +38,11 @@ export function RowsPanel({
   const block = doc?.spec.blocks.find((b) => b.id === id);
   const data = block && isDataBlock(block) ? block : null;
   const type = types?.find((x) => x.id === data?.collection);
-  const [rows, setRows] = useState<{ rows: DataRow[]; total: number } | null>(null);
+  const [rows, setRows] = useState<{
+    rows: DataRow[];
+    total: number;
+    titles: Record<string, string>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!types) void loadDataTypes();
@@ -74,7 +78,6 @@ export function RowsPanel({
   const locale = lang === "en" ? "en-GB" : "es-ES";
   return (
     <div className="panel-body rows-panel">
-      <p className="muted small">{t("rows.hint")}</p>
       {type && (
         <p className="rows-panel-count">
           {type.name}
@@ -95,6 +98,7 @@ export function RowsPanel({
         <RowList
           type={type}
           rows={rows.rows}
+          titles={rows.titles}
           field={data.measure && data.measure !== "count" ? data.field : undefined}
           group={data.groupBy && !data.groupBy.startsWith("@") ? data.groupBy : undefined}
           date={data.date}
@@ -108,9 +112,11 @@ export function RowsPanel({
   );
 }
 
+/** The rows, each by its title, with its day, the group it falls in by name and its amount, as the app writes them. */
 function RowList({
   type,
   rows,
+  titles,
   field,
   group,
   date,
@@ -118,6 +124,8 @@ function RowList({
 }: {
   type: DataType;
   rows: DataRow[];
+  /** The titles of what their relations point to. */
+  titles: Record<string, string>;
   field?: string;
   group?: string;
   date?: string;
@@ -129,22 +137,20 @@ function RowList({
     type.roles?.date ??
     type.roles?.start ??
     type.fields.find((f) => f.type === "date" || f.type === "datetime")?.id;
-  const optionName = (fieldId: string, v: unknown) => {
-    const f = type.fields.find((x) => x.id === fieldId);
-    const name = (x: unknown) => f?.options?.find((o) => o.id === x)?.name ?? String(x ?? "");
-    return Array.isArray(v) ? v.map(name).join(", ") : name(v);
-  };
-  const amount = (v: unknown) => {
-    const money = v && typeof v === "object" && "amount" in v;
-    const n = typeof v === "number" ? v : money ? Number((v as { amount: number }).amount) : null;
-    if (n === null || !Number.isFinite(n)) return "";
-    return money
-      ? new Intl.NumberFormat(locale, {
-          style: "currency",
-          currency: "EUR",
-          maximumFractionDigits: 4,
-        }).format(n)
-      : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n);
+  const words = (id: string | undefined, v: DataValue | undefined): string => {
+    const f = type.fields.find((x) => x.id === id);
+    if (!f || v === undefined || v === null || v === "") return "";
+    if (f.type === "relation" || f.options) {
+      const name = (x: unknown) =>
+        f.type === "relation"
+          ? titles[String(x)] || t("page.untitled")
+          : (f.options?.find((o) => o.id === x)?.name ?? String(x));
+      return (Array.isArray(v) ? v : [v]).map(name).join(", ");
+    }
+    // The amount of a collection of money is euros, a number or not, as everywhere it is added up.
+    if (typeof v === "number" && type.roles?.amount === f.id)
+      return showValue(f, { amount: v, currency: "EUR" }, locale);
+    return showValue(f, v, locale);
   };
   if (!rows.length) return <p className="muted">{t("rows.none")}</p>;
   return (
@@ -156,10 +162,11 @@ function RowList({
               {String(r.values[type.titleField] ?? "") || t("page.untitled")}
             </span>
             <span className="muted small rows-panel-sub">
-              {dateField ? wallClock(String(r.values[dateField] ?? ""), deviceZone()).day : ""}
-              {group ? ` · ${optionName(group, r.values[group])}` : ""}
+              {[words(dateField, r.values[dateField ?? ""]), words(group, r.values[group ?? ""])]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
-            {field && <span className="rows-panel-value">{amount(r.values[field])}</span>}
+            {field && <span className="rows-panel-value">{words(field, r.values[field])}</span>}
           </>
         );
         return (

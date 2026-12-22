@@ -183,7 +183,7 @@ test("the editor in the side panel: the card shows the preview; a new chart gets
   const monthly = card(page, "Gasto por mes");
   await monthly.hover();
   await monthly.getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: "Editar" }).click();
+  await page.getByRole("menuitem", { name: "Editar" }).click();
   const panel = page.locator(".side-panel");
   await expect(panel.getByRole("heading", { name: "Editar gráfica" })).toBeVisible();
   await expect(card(page, "Gasto por mes")).toHaveClass(/editing/);
@@ -231,21 +231,30 @@ test("the editor in the side panel: the card shows the preview; a new chart gets
     .toBe(true);
 });
 
-test("deleting a chart waits for Undo before it reaches the server", async ({ page }) => {
-  // The page's clock is Playwright's, moved by hand over the 6 s Undo has: no test waits them for real (task 206).
-  await page.clock.install();
+test("problems 111 and 190 · a chart deleted goes at once with its place in the page, and «Deshacer» or Ctrl+Z brings both back", async ({
+  page,
+}) => {
   await openApp(page, "/?still");
-  const eating = card(page, "Comida fuera");
-  await eating.hover();
-  await eating.getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar" }).click();
-  await expect(page.locator(".doc-charts .chart-card")).toHaveCount(2);
+  const cards = page.locator(".doc-charts .chart-card");
+  const sent = async (start: string) =>
+    (await recorded(page)).requests.filter((r) => r.startsWith(start)).length;
+  const remove = async () => {
+    await card(page, "Comida fuera").hover();
+    await card(page, "Comida fuera").getByRole("button", { name: "Más" }).click();
+    await page.getByRole("menuitem", { name: "Borrar" }).click();
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByText("Esta gráfica ya no existe.")).toHaveCount(0);
+  };
+  await remove();
+  // The server knows by now: a reload does not bring it back.
+  await expect.poll(() => sent("DELETE api/v1/charts/")).toBe(1);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
-  await expect(page.locator(".doc-charts .chart-card")).toHaveCount(3);
-  await page.clock.fastForward(6500);
-  expect((await recorded(page)).requests.some((r) => r.startsWith("DELETE api/v1/charts/"))).toBe(
-    false,
-  );
+  await expect(cards).toHaveCount(3);
+  await expect.poll(() => sent("POST api/v1/charts/restore")).toBe(1);
+  await remove();
+  await page.keyboard.press("Control+z");
+  await expect(cards).toHaveCount(3);
+  await expect.poll(() => sent("POST api/v1/charts/restore")).toBe(2);
 });
 
 test("a page made while the pages are still coming keeps the window and what is typed (task 36)", async ({
@@ -303,14 +312,14 @@ test('pages as Notion\'s: made from the sidebar, written in place, blocks by "/"
   await chart.hover();
   await chart.getByRole("button", { name: "Mover o modificar: Gráfica" }).click();
   await page.screenshot({ path: `${SHOTS}/page-handle.png` });
-  await page.getByRole("menuitemradio", { name: "Subir" }).click();
+  await page.getByRole("menuitem", { name: "Subir" }).click();
   await chart.hover();
   await chart.getByRole("button", { name: "Mover o modificar: Gráfica" }).click();
-  await page.getByRole("menuitemradio", { name: "Subir" }).click();
+  await page.getByRole("menuitem", { name: "Subir" }).click();
   const heading = page.locator(".blk-h1");
   await heading.hover();
   await heading.getByRole("button", { name: "Mover o modificar: Título 1" }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar" }).click();
+  await page.getByRole("menuitem", { name: "Borrar" }).click();
   await expect(page.locator(".blk-h1")).toHaveCount(0);
   await expect(page.locator(".toast")).toContainText("Bloque borrado");
   // Sent together a moment later.
@@ -327,7 +336,7 @@ test('pages as Notion\'s: made from the sidebar, written in place, blocks by "/"
   const row = page.locator(".sidebar .page-row", { hasText: "Docencia" });
   await row.hover();
   await row.getByRole("button", { name: /^Más opciones/ }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar página" }).click();
+  await page.getByRole("menuitem", { name: "Borrar página" }).click();
   await expect(page.locator(".sidebar .page-row")).toHaveCount(1);
   await expect(page.locator(".doc-title")).toHaveValue("Gastos");
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
@@ -410,7 +419,8 @@ test('Ctrl+K finds a page; duplicate, subpage from "/", the trash restores', asy
   await page.keyboard.press("Control+k");
   await expect(page.locator(".find-box")).toBeVisible();
   await page.keyboard.type("doc", { delay: 15 });
-  await expect(page.locator(".find-row")).toHaveCount(1);
+  // The page, then the collection whose name starts the same (task 221, 278).
+  await expect(page.locator(".find-row .find-name")).toHaveText(["Docencia", "Documentos"]);
   await page.keyboard.press("Enter");
   await expect(page.locator(".doc-title")).toHaveValue("Docencia");
   // "/página" makes a subpage, linked from here, and opens it with the caret in its name.
@@ -424,11 +434,11 @@ test('Ctrl+K finds a page; duplicate, subpage from "/", the trash restores', asy
   await expect(page.locator(".doc-page-link")).toContainText("Exámenes");
   // Duplicate from the top bar's menu.
   await page.locator(".topbar").getByRole("button", { name: "Más opciones" }).click();
-  await page.getByRole("menuitemradio", { name: "Duplicar" }).click();
+  await page.getByRole("menuitem", { name: "Duplicar" }).click();
   await expect(page.locator(".doc-title")).toHaveValue("Docencia (1)");
   // Delete it, then bring it back from the trash.
   await page.locator(".topbar").getByRole("button", { name: "Más opciones" }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar página" }).click();
+  await page.getByRole("menuitem", { name: "Borrar página" }).click();
   await page.getByRole("button", { name: "Papelera" }).click();
   await expect(page.locator(".find-box")).toContainText("Docencia (1)");
   await page.getByRole("button", { name: "Restaurar" }).click();
@@ -503,7 +513,7 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
   const db = page.locator(".db");
   await expect(db.locator(".db-table tbody tr")).toHaveCount(3);
   // A title renamed where it is, with a double click (a click opens its row).
-  await db.getByRole("button", { name: "Pedro Páramo", exact: true }).dblclick();
+  await db.getByRole("button", { name: "Título: Pedro Páramo", exact: true }).dblclick();
   // The cell's input takes the focus a frame later: on a slow machine, keys pressed before went elsewhere and the
   // selected title was replaced (the picker below then found no «pedro»).
   await expect(db.getByRole("textbox", { name: "Título" })).toBeFocused();
@@ -545,7 +555,7 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
   await page.screenshot({ path: `${SHOTS}/db-board.png` });
   // A row opened as a page: its properties and its text, saved by itself.
   await setLayout(page, db, "Tabla");
-  const rayuela = db.getByRole("button", { name: "Rayuela", exact: true });
+  const rayuela = db.getByRole("button", { name: "Título: Rayuela", exact: true });
   await rayuela.click();
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
   // The properties start unfolded; folded, the collection remembers it.
@@ -563,10 +573,10 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
   // A relation is edited with its picker: the collection's rows by title, filtered as one types.
   const related = page.locator(".row-prop", { hasText: "Relacionado" });
   await expect(related).toContainText("Ficciones");
-  await related.getByRole("button", { name: "Relacionado", exact: true }).click();
+  await related.getByRole("button", { name: "Relacionado: Ficciones", exact: true }).click();
   await page.getByRole("textbox", { name: "Buscar por título" }).fill("pedro");
-  await expect(page.getByRole("menuitemradio")).toHaveCount(1);
-  await page.getByRole("menuitemradio", { name: "Pedro Páramo" }).click();
+  await expect(page.getByRole("menuitemcheckbox")).toHaveCount(1);
+  await page.getByRole("menuitemcheckbox", { name: "Pedro Páramo" }).click();
   await page.keyboard.press("Escape");
   await expect(related).toContainText("Ficciones, Pedro Páramo");
   expect(
@@ -657,7 +667,7 @@ test("this computer's widgets, in Settings → Desktop: hidden here, added", asy
   ).toBe(true);
   await expect(widget).toHaveClass(/off/);
   await page.getByRole("button", { name: "Añadir widget" }).click();
-  await page.getByRole("menuitemradio", { name: "Comida fuera" }).click();
+  await page.getByRole("menuitem", { name: "Comida fuera" }).click();
   await expect
     .poll(async () =>
       (await recorded(page)).requests.some((r) => r.startsWith("POST api/v1/widgets")),

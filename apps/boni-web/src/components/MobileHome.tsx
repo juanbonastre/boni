@@ -1,12 +1,22 @@
 // Inicio on the phone (docs/design-guide.md, «El móvil»): what waits, what the owner was in, today, and his charts.
-import { ChevronRight, Database, FileText, Inbox, LogIn, Plus } from "lucide-react";
-import { useEffect } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Database,
+  FileText,
+  Inbox,
+  LogIn,
+  Pin,
+  Plus,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { signedOut } from "../core/account.ts";
 import * as B from "../core/chartBuilder.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartSpec } from "../core/contract.ts";
 import { toneOf } from "../core/palette.ts";
 import {
+  changeChart,
   configured,
   dismissRejected,
   inPages,
@@ -50,7 +60,11 @@ export function MobileHome() {
   const recent = useStore((s) => s.recent);
   const rejected = useStore((s) => s.rejected);
   const today = useStore((s) => s.today);
-  const charts = useVisibleCharts().filter((c) => c.home);
+  const all = useVisibleCharts();
+  const charts = all.filter((c) => c.home);
+  // The others, folded: taken off Inicio, a chart was nowhere on the phone (task 219).
+  const off = all.filter((c) => !c.home);
+  const [offOpen, setOffOpen] = useState(false);
   useEffect(() => {
     void loadInbox();
     void loadToday();
@@ -206,6 +220,43 @@ export function MobileHome() {
           </div>
         ) : (
           <p className="m-hint">{t("home.noCharts")}</p>
+        )}
+        {off.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="m-off-home"
+              aria-expanded={offOpen}
+              onClick={() => setOffOpen(!offOpen)}
+            >
+              {t("home.offCharts", { n: off.length })}
+              <ChevronDown
+                size={18}
+                strokeWidth={1.8}
+                className={`chev${offOpen ? " open" : ""}`}
+              />
+            </button>
+            {offOpen && (
+              <div className="m-list">
+                {off.map((spec) => (
+                  <div key={spec.id} className="m-chart-line">
+                    <ChartRow spec={spec} />
+                    <button
+                      type="button"
+                      className="m-icon"
+                      title={t("charts.pinHome")}
+                      aria-label={`${t("charts.pinHome")}: ${spec.title}`}
+                      onClick={() =>
+                        void changeChart({ ...spec, home: true }, t("charts.pinnedHome"))
+                      }
+                    >
+                      <Pin size={20} strokeWidth={1.8} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
         <button
           type="button"

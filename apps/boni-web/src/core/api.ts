@@ -13,6 +13,9 @@ import {
   type Widget,
 } from "./contract.ts";
 
+/** What the server says of a chart it deleted; sent back as it came to have it again. */
+export type DeletedChart = Record<string, unknown>;
+
 /** The server answered with an error (bad token, not found, data source down...). */
 export class ApiError extends Error {
   readonly status: number;
@@ -109,22 +112,30 @@ export class BoniApi {
     parseScreen(await this.call("GET", `screens/${encodeURIComponent(id)}`));
   charts = async (): Promise<ChartSpec[]> =>
     ((await this.call<{ charts: unknown[] }>("GET", "charts")).charts ?? []).map(parseSpec);
-  chartData = (id: string, drill?: string | null) =>
+  /** `lang`: of the months and of what the server words; Spanish when not said. */
+  chartData = (id: string, drill?: string | null, lang?: string) =>
     this.call<ChartData>(
       "GET",
-      `charts/${encodeURIComponent(id)}/data${q({ drill: drill ?? undefined })}`,
+      `charts/${encodeURIComponent(id)}/data${q({ drill: drill ?? undefined, lang: lang === "en" ? lang : undefined })}`,
     );
   catalog = () => this.call<ChartCatalog>("GET", "charts/catalog");
   createChart = async (spec: ChartSpec) => parseSpec(await this.call("POST", "charts", spec));
   updateChart = async (spec: ChartSpec) =>
     parseSpec(await this.call("PUT", `charts/${encodeURIComponent(spec.id)}`, spec));
-  deleteChart = (id: string) => this.call<null>("DELETE", `charts/${encodeURIComponent(id)}`);
+  /** Deletes a chart; what comes back puts it where it was (`restoreChart`). */
+  deleteChart = (id: string) =>
+    this.call<DeletedChart | null>("DELETE", `charts/${encodeURIComponent(id)}`);
+  restoreChart = (gone: DeletedChart) => this.call("POST", "charts/restore", gone);
   orderCharts = async (ids: string[]) =>
     ((await this.call<{ charts: unknown[] }>("PUT", "charts/order", { ids })).charts ?? []).map(
       parseSpec,
     );
-  preview = (spec: ChartSpec, drill?: string | null) =>
-    this.call<ChartData>("POST", "charts/preview", { spec, drill: drill ?? null });
+  preview = (spec: ChartSpec, drill?: string | null, lang?: string) =>
+    this.call<ChartData>("POST", "charts/preview", {
+      spec,
+      drill: drill ?? null,
+      ...(lang === "en" ? { lang } : {}),
+    });
   widgets = async () => (await this.call<{ widgets: Widget[] }>("GET", "widgets")).widgets ?? [];
   addWidget = (chartId: string, size: string) =>
     this.call<Widget>("POST", "widgets", { chart_id: chartId, size });

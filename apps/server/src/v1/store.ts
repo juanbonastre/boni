@@ -33,6 +33,12 @@ export interface Widget {
   chart_id: string;
   size: "small" | "medium" | "large";
 }
+/** A chart taken away, with what it takes to put it back where it was: its place and its widgets on every device. */
+export interface DeletedChart {
+  chart: V1ChartSpec;
+  position: number;
+  widgets: { device: string; id: string; size: Widget["size"]; position: number }[];
+}
 export interface Capture {
   client_id: string;
   device: string;
@@ -144,11 +150,40 @@ export class V1Store {
     return r.changes ? saved : null;
   }
 
-  /** Deletes a chart and the widgets showing it (on every device). */
-  deleteChart(a: number, id: string): boolean {
-    const r = this.db.prepare("DELETE FROM v1_charts WHERE account_id = ? AND id = ?").run(a, id);
+  /** Deletes a chart and the widgets showing it (on every device); what `restoreChart` needs to put them back. */
+  deleteChart(a: number, id: string): DeletedChart | null {
+    const r = this.db
+      .prepare("SELECT spec, position FROM v1_charts WHERE account_id = ? AND id = ?")
+      .get(a, id) as { spec: string; position: number } | undefined;
+    if (!r) return null;
+    const widgets = this.db
+      .prepare(
+        "SELECT device, id, size, position FROM v1_widgets WHERE account_id = ? AND chart_id = ? ORDER BY device, position",
+      )
+      .all(a, id) as unknown as DeletedChart["widgets"];
+    this.db.prepare("DELETE FROM v1_charts WHERE account_id = ? AND id = ?").run(a, id);
     this.db.prepare("DELETE FROM v1_widgets WHERE account_id = ? AND chart_id = ?").run(a, id);
-    return r.changes > 0;
+    return {
+      chart: normalizeSpec(JSON.parse(r.spec)),
+      position: r.position,
+      widgets: widgets.map((w) => ({ ...w })),
+    };
+  }
+  /** Puts a deleted chart back with its id, its place and its widgets. One that is there already stays as it is. */
+  restoreChart(a: number, gone: DeletedChart): V1ChartSpec {
+    const { chart, position, widgets } = gone;
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO v1_charts (account_id, id, spec, position) VALUES (?, ?, ?, ?)",
+      )
+      .run(a, chart.id, JSON.stringify(chart), position);
+    for (const w of widgets)
+      this.db
+        .prepare(
+          "INSERT OR IGNORE INTO v1_widgets (account_id, device, id, chart_id, size, position) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .run(a, w.device, w.id, chart.id, w.size, w.position);
+    return this.chart(a, chart.id) ?? chart;
   }
 
   /** The given ones first, in that order; the rest keep their order after them. */

@@ -36,7 +36,7 @@ import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
-import { QuickFind } from "./components/QuickFind.tsx";
+import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
 import { RowsPanel } from "./components/RowsPanel.tsx";
 import { RowView } from "./components/RowView.tsx";
@@ -109,6 +109,7 @@ export function MobileApp() {
   const fileChoice = useStore((s) => s.fileChoice);
   const [menu, setMenu] = useState<Menu | null>(null);
   const findOpen = useStore((s) => s.findOpen);
+  const trashOpen = useStore((s) => s.trash != null);
   const chartOpen = view.kind === "chart";
   return (
     <div className="m-app">
@@ -164,6 +165,7 @@ export function MobileApp() {
       )}
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
+      {trashOpen && <TrashDialog />}
       <MovePage />
       <FileUseDialog />
       {/* A page asks it itself (a file dropped in it); anywhere else, «Subir un archivo». */}

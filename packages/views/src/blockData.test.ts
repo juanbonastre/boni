@@ -57,6 +57,18 @@ const drawn = (d: ReturnType<typeof counted>) =>
 const ROWS = rowsOn("1985-06-01", "2026-11-30", "2026-12-24", "2027-02-10", null, null);
 const month = block({ type: "graph", shape: "bar", groupBy: "@month" });
 
+it("problem 112 · the amount of a collection of money is euros, kept as a number too; any other number is not", () => {
+  const n = { id: "f_n", key: "n", name: "Importe", type: "number", label: own } as const;
+  const sum = (def: TypeDef) => {
+    const b = block({ type: "number", measure: "sum", field: "f_n" });
+    const r = computeBlock(b, { [def.id]: def }, () => rowsOn("2026-12-01"), o);
+    return "data" in r ? r.data.unit : r;
+  };
+  const def: TypeDef = { ...TAREA, fields: [...TAREA.fields, n] };
+  expect(sum({ ...def, roles: { date: "f_fecha", amount: "f_n" } })).toBe("EUR");
+  expect(sum(def)).toBe("");
+});
+
 describe("«Desde siempre» (task 213)", () => {
   it("counts every row in a number and in a bar list; another period, only its own", () => {
     expect(counted(block({ type: "number" }), ROWS).total).toBe(6);

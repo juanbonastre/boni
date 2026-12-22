@@ -204,14 +204,14 @@ test.describe("adding a step", () => {
     await expect(second.locator(".auto-card-name")).toHaveText("Filtrar 2");
     // Renamed on its card from «⋯»: the new name, saved; Esc leaves it as it was.
     await bar(page).getByRole("button", { name: "Más" }).click();
-    await page.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+    await page.getByRole("menuitem", { name: "Cambiar nombre" }).click();
     const box = page.getByRole("textbox", { name: "Cambiar nombre" });
     await expect(box).toBeFocused();
     await box.fill("Solo los pendientes");
     await box.press("Escape");
     await expect(second.locator(".auto-card-name")).toHaveText("Filtrar 2");
     await bar(page).getByRole("button", { name: "Más" }).click();
-    await page.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+    await page.getByRole("menuitem", { name: "Cambiar nombre" }).click();
     await box.pressSequentially("Solo los pendientes", { delay: 40 });
     await box.press("Enter");
     await expect(second.locator(".auto-card-name")).toHaveText("Solo los pendientes");
@@ -1528,7 +1528,7 @@ test.describe("against a sea of options", () => {
     await expect(param(page, "related")).toHaveCount(0);
     await add.click();
     await expect(page.locator(".pop-box .menu-item")).toHaveText(["Incluir relacionadas"]);
-    await page.getByRole("menuitemradio", { name: "Incluir relacionadas" }).click();
+    await page.getByRole("menuitem", { name: "Incluir relacionadas" }).click();
     // A row of its own, on: with none left, no button.
     await expect(param(page, "related").getByRole("checkbox")).toBeChecked();
     await expect(add).toHaveCount(0);
@@ -1899,7 +1899,8 @@ test.describe("testing", () => {
     await expect(salida(page).locator("tr[data-would=update]")).toHaveCount(3);
     const wrote = await page.evaluate(() =>
       ((window as unknown as { __bodies?: string[] }).__bodies ?? []).filter((b) =>
-        /^(POST|PUT|PATCH|DELETE) api\/data/.test(b),
+        // The app says its language as it opens (task 221): no write of the test's.
+        /^(POST|PUT|PATCH|DELETE) api\/data(?!\/language)/.test(b),
       ),
     );
     expect(wrote).toEqual([]);

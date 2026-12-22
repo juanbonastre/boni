@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureSystemTypes } from "@boni/agent";
 import { cpu, TIMED, under } from "@boni/pace";
-import { openUserStore, type UserStore } from "@boni/store";
+import { openUserStore, setLanguage, type UserStore } from "@boni/store";
 import { dataLevel, SYS } from "@boni/views";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollection, createRow, DataError, notesInTree } from "./data.ts";
@@ -42,6 +42,14 @@ const fails = (f: () => unknown, code: string) => {
 };
 
 describe("«Mis datos» as a collection", () => {
+  it("problem 138 · something new is made with its name in the app's language", () => {
+    expect(setLanguage(store, "fr")).toBe(false);
+    expect(setLanguage(store, "en")).toBe(true);
+    const made = createMyData(store, {}, "portatil");
+    expect(rows().find((r) => r.id === made)?.values[D.title]).toBe("New collection");
+    const type = store.schema().types[made.slice(D.row.length)];
+    expect(type?.fields.map((f) => f.name)).toEqual(["Title"]);
+  });
   it("a row per page and collection of the user's, mothers before daughters, then Boni's; never itself", () => {
     const agenda = createCollection(store, { name: "Agenda" }, "portatil").id;
     const tarea = createCollection(store, { name: "Tarea", parent: agenda }, "portatil").id;

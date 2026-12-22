@@ -151,7 +151,7 @@ const menuItems = async (page: Page) => {
 };
 async function more(page: Page, item: string) {
   await head(page).getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: item, exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 const listMore = (page: Page) => page.locator(".flows-head").getByRole("button", { name: "Más" });
 
@@ -212,7 +212,7 @@ test.describe("what came from before, as automations (F16)", () => {
     await expect(page.locator(".flows-head h1")).toBeVisible();
     await expect(band(page)).toHaveCount(0);
     await listMore(page).click();
-    await page.getByRole("menuitemradio", { name: "Conversión", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Conversión", exact: true }).click();
     const screen = page.getByRole("dialog", { name: "Tus flujos son ahora automatizaciones" });
     await expect(screen.locator(".auto-conv-name")).toHaveText([
       "Aviso de prueba",

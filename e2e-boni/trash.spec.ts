@@ -62,7 +62,7 @@ test("problem 9 · a note of the sidebar sent to the trash is in «Papelera» an
   await open(page, {});
   await side(page).getByRole("button", { name: "Mostrar subpáginas: Documentos" }).click();
   await treeRow(page, "Contrato de ejemplo").click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Mover a la papelera" }).click();
+  await page.getByRole("menuitem", { name: "Mover a la papelera" }).click();
   await expect(treeRow(page, "Contrato de ejemplo")).toHaveCount(0);
   await restoreOnly(page, "Contrato de ejemplo", "Documentos", "Elemento restaurado");
   await expect(treeRow(page, "Contrato de ejemplo")).toBeVisible();

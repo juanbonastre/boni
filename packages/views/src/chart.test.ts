@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type ChartSpec, computeChart, SpecError } from "./chart.ts";
+import { type ChartSpec, computeChart, describeRange, SpecError } from "./chart.ts";
+import { chartWords } from "./chartWords.ts";
 import {
   type Debt,
   kindByName,
@@ -15,7 +16,7 @@ import { pyRound, pySum } from "./pyround.ts";
 /**
  * The golden test of the port: golden/cases.json is what the ORIGINAL Python engine of the first Boni
  * computed for each spec on golden/money.json (invented data, golden/make_golden.py). Every number,
- * label, order, flag and error message must be the same.
+ * label, order and flag must be the same; so must what an error says, but for its spelling (task 219: its accents).
  */
 const read = (f: string) =>
   JSON.parse(readFileSync(new URL(`../golden/${f}`, import.meta.url), "utf8"));
@@ -97,4 +98,17 @@ describe("Python's sum", () => {
     expect(pySum([1e16, 1, -1e16])).toBe(1);
     expect(pySum([])).toBe(0);
   });
+});
+
+it("problem 298 · a chart's range is said in English when the app asks in it, in Spanish when it does not", () => {
+  const said = (start: string, end: string, lang?: "en") =>
+    describeRange(start, end, "2026-12-22", lang && chartWords(lang));
+  expect([said("2026-01-01", "2026-01-31"), said("2026-01-01", "2026-01-31", "en")]).toEqual([
+    "enero 2026",
+    "January 2026",
+  ]);
+  expect([said("2026-08-01", "2026-12-31"), said("2026-08-01", "2026-12-31", "en")]).toEqual([
+    "ago 2026 - dic 2026 - hasta hoy",
+    "Aug 2026 - Dec 2026 - so far",
+  ]);
 });

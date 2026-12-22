@@ -1,5 +1,6 @@
 import { kindOf, type PageTemplate, type TemplateChange, templateChanges } from "@boni/views";
 import type { Page } from "../core/agent.ts";
+import { ownName } from "../core/ownNames.ts";
 import type { T } from "../i18n.ts";
 import { restoreTemplate, useStore } from "../store.ts";
 import { kindName } from "./BlockPanel.tsx";
@@ -17,7 +18,10 @@ function changeText(t: T, c: TemplateChange): string {
   if (!c.block) return t("system.moved");
   const b = c.block as { type: string; title?: string; text?: string; to?: string };
   const kind = kindName(t, kindOf(b.type), b.type);
-  const name = b.title || b.text || (b.type === "link" ? boniTitle(t, b) : "");
+  const name =
+    (b.title && ownName(t, b.title, "block")) ||
+    b.text ||
+    (b.type === "link" ? boniTitle(t, b) : "");
   const what = name && name !== kind ? `${kind} «${name}»` : kind;
   return c.sign === "⤢" ? t("system.resized", { what }) : what;
 }

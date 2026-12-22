@@ -18,7 +18,7 @@ import {
   sameName,
   type TypeDef,
 } from "@boni/entities";
-import { AI_LEVELS, type AiLevel, type UserStore } from "@boni/store";
+import { AI_LEVELS, type AiLevel, languageOf, type UserStore } from "@boni/store";
 import { dataLevel, dataRowTarget, SYS } from "@boni/views";
 import {
   createCollection,
@@ -58,7 +58,7 @@ const ZONE_NAMES: Record<string, string> = {
 };
 /** Boni's records listed here (not «Mis datos» itself). */
 const BONI_RECORDS: readonly string[] = [SYS_CALLS, SYS_ACTIVITY, SYS_RUNS, SYS_FLOWS_ID];
-const NEW_NAME = "Nueva colección";
+const NEW_NAME = { es: "Nueva colección", en: "New collection" };
 
 const opt = (id: string, name: string): SelectOption => ({ id, name, label: L });
 const field = (id: string, name: string, type: FieldType, more: Partial<FieldDef> = {}) =>
@@ -295,7 +295,7 @@ export function restoreMyData(store: UserStore, row: string, device?: string): v
 
 /**
  * «Nuevo»: a collection (a page when its «Tipo» says so), with the name given or «Nueva colección», «Nueva colección
- * 2»…; inside the mother given, at the level given. What a filtered view adds besides (computed fields) is left out.
+ * 2»… in the app's language; inside the mother given, at the level given. What a filtered view adds besides (computed fields) is left out.
  * The new row's id.
  */
 export function createMyData(store: UserStore, values: unknown, device?: string): string {
@@ -312,8 +312,9 @@ export function createMyData(store: UserStore, values: unknown, device?: string)
   if (v[D.kind] !== undefined && v[D.kind] !== D.collection) throw new DataError("read-only");
   const parent = motherOf(store, "collection", v[D.mother] ?? null);
   const taken = (n: string) => userTypes(store).some((t) => sameName(t.name, n));
-  let fresh = name || NEW_NAME;
-  for (let n = 2; !name && taken(fresh); n++) fresh = `${NEW_NAME} ${n}`;
+  const own = NEW_NAME[languageOf(store)];
+  let fresh = name || own;
+  for (let n = 2; !name && taken(fresh); n++) fresh = `${own} ${n}`;
   const { id } = createCollection(store, { name: fresh, ...(parent ? { parent } : {}) }, device);
   const rest: Record<string, unknown> = {};
   if (v[D.level] !== undefined) rest[D.level] = v[D.level];

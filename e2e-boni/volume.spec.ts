@@ -26,7 +26,9 @@ const inPages = (page: Page, name: string) =>
     .getByRole("button", { name, exact: true });
 const status = (page: Page) => page.locator(".db-left").getByRole("status");
 const row = (page: Page, title: string) =>
-  page.locator(".db-table tbody tr[data-row]").filter({ hasText: title });
+  page
+    .locator(".db-table tbody tr[data-row]")
+    .filter({ has: page.locator("td.is-title", { hasText: title }) });
 
 test("a table of 5,000 rows reads them all in parts, says how many it has meanwhile, and what is written while they come stays", async ({
   page,
@@ -40,7 +42,7 @@ test("a table of 5,000 rows reads them all in parts, says how many it has meanwh
   await expect(status(page)).toHaveText("Cargando: 2.000 de 5.000");
   // Written, made and deleted while the rest is on its way.
   await page.locator(".db-search").fill("rayuela");
-  await row(page, "Rayuela").getByRole("button", { name: "600", exact: true }).click();
+  await row(page, "Rayuela").getByRole("button", { name: "Páginas: 600", exact: true }).click();
   await page.locator(".db-input").fill("9999");
   await page.keyboard.press("Enter");
   await expect(row(page, "Rayuela")).toContainText("9999");

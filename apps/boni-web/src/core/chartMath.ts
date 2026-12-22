@@ -1,4 +1,6 @@
-/** Pure helpers for axes and number formats (Spanish style, as the server's labels). */
+import * as F from "./format.ts";
+
+/** Pure helpers for axes and number formats, in the app's language (`core/format.ts`). */
 
 /** Clean axis ticks from 0 up to at least `max`: 0, 50, 100, 150 ... about `count` steps. */
 export function ticks(max: number, count = 4): number[] {
@@ -11,25 +13,17 @@ export function ticks(max: number, count = 4): number[] {
   return Array.from({ length: n + 1 }, (_, i) => Number((i * step).toPrecision(12)));
 }
 
-const group = (whole: number) => String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-
-/** Money: "1.234,56 €", or without decimals ("1.235 €") when `decimals` is false. */
-export function euros(value: number, decimals = true): string {
-  const cents = Math.round(Math.abs(value) * 100);
-  const whole = decimals ? Math.floor(cents / 100) : Math.floor((cents + 50) / 100);
-  const text = decimals ? `${group(whole)},${String(cents % 100).padStart(2, "0")}` : group(whole);
-  return `${value < 0 ? "-" : ""}${text} €`;
-}
+/** Money: "1.234,56 €", "€1,234.56"; or without decimals ("1.235 €") when `decimals` is false. */
+export const euros = (value: number, decimals = true): string =>
+  plain(F.money(value, { decimals }));
+/** An axis measures a label by its letters: a plain space, not the one that never breaks. */
+const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 
 /** Best format for a label: no decimals from 100 up. */
 export const eurosAuto = (value: number) => euros(value, Math.abs(value) < 100);
 
-/** Plain number: 1.234 or 2,5. */
-export function number(value: number): string {
-  const tenths = Math.round(Math.abs(value) * 10);
-  const dec = tenths % 10;
-  return `${value < 0 ? "-" : ""}${group(Math.floor(tenths / 10))}${dec ? `,${dec}` : ""}`;
-}
+/** Plain number, with one decimal at most: 1.234 or 2,5; "1,234" or "2.5" in English. */
+export const number = (value: number): string => F.number(value, 1);
 
 /** A value in the chart's unit: money ("EUR") or a plain count (""). */
 export const format = (value: number, unit = "EUR", decimals = true) =>
@@ -39,8 +33,11 @@ export const format = (value: number, unit = "EUR", decimals = true) =>
 export const formatAuto = (value: number, unit = "EUR") =>
   unit === "EUR" ? eurosAuto(value) : number(value);
 
-/** Signed percentage with one decimal: "+51,6 %", "-3 %". */
-export const percent = (value: number) => `${value > 0 ? "+" : ""}${number(value)} %`;
+/** Percentage with one decimal: "51,6 %", "51.6%". */
+export const share = (value: number) =>
+  `${number(value)}${F.formatLanguage() === "en" ? "" : " "}%`;
+/** The same with its sign: "+51,6 %", "-3 %". */
+export const percent = (value: number) => `${value > 0 ? "+" : ""}${share(value)}`;
 
 /** Show every n-th axis label so that at most `maxLabels` fit (the last one is always shown). */
 export const labelStep = (count: number, maxLabels: number) =>
@@ -48,10 +45,8 @@ export const labelStep = (count: number, maxLabels: number) =>
 
 /** Compact axis tick: 0, 50, 1K, 2,5K. */
 export function compact(value: number): string {
-  const short = (x: number, unit: string) =>
-    `${Number.isInteger(x) ? x : (Math.round(x * 10) / 10).toString().replace(".", ",")}${unit}`;
   // Millions as "M" (a "1000K" label does not fit the axis).
-  if (Math.abs(value) >= 1_000_000) return short(value / 1_000_000, "M");
-  if (Math.abs(value) >= 1000) return short(value / 1000, "K");
-  return Number.isInteger(value) ? String(value) : String(value).replace(".", ",");
+  if (Math.abs(value) >= 1_000_000) return `${F.number(value / 1_000_000, 1)}M`;
+  if (Math.abs(value) >= 1000) return `${F.number(value / 1000, 1)}K`;
+  return F.number(value, 12);
 }

@@ -628,8 +628,13 @@ describe("what a block counts, and Boni's own records as collections (design aud
       f_cambios: 0,
       f_coste: { amount: 1.08, currency: "EUR" },
     });
+    // Every state is there from the start, so a run's is never said by its id (problem 299).
     expect(runs?.fields.find((f) => f.id === "f_estado")?.options?.map((o) => o.name)).toEqual([
+      "En marcha",
+      "Esperando",
       "Hecha",
+      "Parada",
+      "Propuesta",
     ]);
     // Counted with the same blocks as any collection, in euros at the account's rate.
     const spent = await call(t, "POST", "/api/data/blocks", {
@@ -974,7 +979,7 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
       { id: "o_novela", name: "Novela" },
       { id: "o_ensayo", name: "Ensayo", color: "#60a5fa" },
     ]);
-    // Rename; change the kind while empty; among texts with values; not to a number with values.
+    // Rename; change the kind while empty; among texts with values; not to a number a value that is none.
     expect(
       (await call("PUT", `/api/data/types/t_libro/fields/${autor}`, { name: "Autora" })).status,
     ).toBe(200);
@@ -994,7 +999,7 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
       (await call("PUT", `/api/data/types/t_libro/fields/${autor}`, { type: "number" })).status,
     ).toBe(409);
     expect(store.get(row.entity.id)?.entity.values[autor]).toBe("Cortázar");
-    // A list's options: renamed and added keep their ids; one in use is not taken out.
+    // A list's options: renamed and added keep their ids; one in use is not taken out unasked.
     expect(
       (
         await call("PUT", `/api/data/types/t_libro/fields/${genero}`, {
@@ -1180,8 +1185,7 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
     };
     const kinds = Object.keys(samples);
     expect([...kinds].sort()).toEqual([...COLUMN_TYPES].sort());
-    const texts = ["text", "longtext", "url", "email", "phone"];
-    const seen: Record<string, number> = { kept: 0, asked: 0, refused: 0 };
+    const seen: Record<string, number> = { kept: 0, asked: 0 };
     for (const from of kinds) {
       const type = (await call(t, "POST", "/api/data/types", { name: `Pruebas ${from}` })).body
         .id as string;
@@ -1213,44 +1217,207 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
         const why = `${from} -> ${to}`;
         const r = await call(t, "PUT", path, { type: to });
         if (r.status === 200) {
-          // Done with nothing asked: only among texts, and every value is there, its text the same.
-          expect(texts.includes(from) && texts.includes(to), why).toBe(true);
+          // Done with nothing asked: no value was lost.
           expect(r.body.emptied, why).toBeUndefined();
-          expect(values(), why).toEqual(before);
+          expect(
+            values().every((v) => v !== null),
+            why,
+          ).toBe(true);
           seen.kept = (seen.kept ?? 0) + 1;
           await takeBack(r.body.undo, why);
           continue;
         }
         expect(r.status, why).toBe(409);
         expect([kind(), values()], why).toEqual([from, before]);
-        if (r.body.error === "in-use") {
-          // Not among texts: never with values, whatever number is said.
-          expect(texts.includes(from) && texts.includes(to), why).toBe(false);
-          expect((await call(t, "PUT", path, { type: to, empty: ids.length })).status, why).toBe(
-            409,
-          );
-          expect([kind(), values()], why).toEqual([from, before]);
-          seen.refused = (seen.refused ?? 0) + 1;
-          continue;
-        }
         expect(r.body.error, why).toBe("would-empty");
         const done = await call(t, "PUT", path, { type: to, empty: r.body.count });
         expect(done.status, why).toBe(200);
-        // It empties as many as it said, the rest as they were.
+        // It empties as many as it said, and no more.
         const left = values();
         expect(left.filter((v) => v === null).length, why).toBe(r.body.count);
         expect(done.body.emptied, why).toBe(r.body.count);
-        expect(
-          left.every((v, i) => v === null || v === before[i]),
-          why,
-        ).toBe(true);
         seen.asked = (seen.asked ?? 0) + 1;
         await takeBack(done.body.undo, why);
       }
     }
-    // The 110 pairs: 20 among texts, 7 of them losing nothing (any to a long text, and a link, a mail or a phone to a
-    // text; a long text past a text's limit is asked).
-    expect(seen).toEqual({ kept: 7, asked: 13, refused: 90 });
+    // The 110 pairs.
+    expect(seen).toEqual({ kept: 37, asked: 73 });
+  });
+
+  it("a column its collection works by (its day) keeps its kind while it has values and that role; without it, it changes (task 219)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Con día" })).body.id as string;
+    const f = (
+      await call(t, "POST", `/api/data/types/${type}/fields`, { name: "Día", type: "date" })
+    ).body.id as string;
+    const title = store.schema().types[type]?.titleField as string;
+    store.create(
+      type,
+      { [title]: { value: "Fila", label: L }, [f]: { value: "2026-12-22", label: L } },
+      { actor: "user" },
+    );
+    store.applySchema({ op: "set_roles", type, roles: { date: f } }, { actor: "user" });
+    const to = (kind: string) =>
+      call(t, "PUT", `/api/data/types/${type}/fields/${f}`, { type: kind });
+    expect(await to("text")).toMatchObject({ status: 409, body: { error: "plays-role" } });
+    expect(store.schema().types[type]?.roles).toEqual({ date: f });
+    // Without the role, it changes.
+    store.applySchema({ op: "set_roles", type, roles: { date: null } }, { actor: "user" });
+    expect((await to("text")).status).toBe(200);
+  });
+
+  it("a column's values are converted to its new kind: numbers written either way, a list made of the texts, and what does not fit is counted (task 219)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Conversiones" })).body
+      .id as string;
+    const title = store.schema().types[type]?.titleField as string;
+    const col = async (name: string, values: string[]) => {
+      const f = (
+        await call(t, "POST", `/api/data/types/${type}/fields`, { name, type: "longtext" })
+      ).body.id as string;
+      const ids = values.map(
+        (value, i) =>
+          store.create(
+            type,
+            { [title]: { value: `Fila ${i}`, label: L }, [f]: { value, label: L } },
+            { actor: "user" },
+          ).entity.id,
+      );
+      return {
+        put: (body: object) => call(t, "PUT", `/api/data/types/${type}/fields/${f}`, body),
+        undo: (undo: unknown) =>
+          call(t, "POST", `/api/data/types/${type}/fields/${f}/restore`, { undo }),
+        values: () => ids.map((id) => store.get(id)?.entity.values[f] ?? null),
+        field: () => store.schema().types[type]?.fields.find((x) => x.id === f),
+      };
+    };
+    // «1.500» may be a thousand and a half or one and a half, and «0034611» would lose its zeros: neither is guessed.
+    const n = await col("Importe", [
+      "42",
+      "1.234,56",
+      "1,234.5",
+      "-3,5",
+      "abc",
+      "1.500",
+      "0034611",
+    ]);
+    expect((await n.put({ type: "number" })).body).toEqual({ error: "would-empty", count: 3 });
+    const done = await n.put({ type: "number", empty: 3 });
+    expect(n.values()).toEqual([42, 1234.56, 1234.5, -3.5, null, null, null]);
+    expect((await n.undo(done.body.undo)).status).toBe(200);
+    expect(n.values()[1]).toBe("1.234,56");
+    // A list has one option for each text; one of several, one for each name in it.
+    const s = await col("Estado", ["Abierto", "cerrado", "abierto", "Café", "Cafe"]);
+    expect((await s.put({ type: "select" })).status).toBe(200);
+    expect(s.field()?.options?.map((o) => o.name)).toEqual(["Abierto", "cerrado", "Café"]);
+    expect(s.values()).toEqual(["o_abierto", "o_cerrado", "o_abierto", "o_cafe", "o_cafe"]);
+    expect((await s.put({ type: "multiselect" })).status).toBe(200);
+    expect(s.values()).toEqual(
+      ["o_abierto", "o_cerrado", "o_abierto", "o_cafe", "o_cafe"].map((o) => [o]),
+    );
+    // With the options said in the same call (the assistant's way), a text that is none of them is counted, and one
+    // undo takes back the whole.
+    const e = await col("Fase", ["Abierto", "Cerrado", "cerrado"]);
+    const listed = { type: "select", options: [{ name: "Abierto" }] };
+    expect((await e.put(listed)).body).toEqual({ error: "would-empty", count: 2 });
+    expect(e.values()).toEqual(["Abierto", "Cerrado", "cerrado"]);
+    const both = await e.put({ ...listed, empty: 2 });
+    expect(e.field()?.options?.map((o) => o.name)).toEqual(["Abierto"]);
+    expect(e.values()).toEqual(["o_abierto", null, null]);
+    expect((await e.undo(both.body.undo)).status).toBe(200);
+    expect(e.values()).toEqual(["Abierto", "Cerrado", "cerrado"]);
+    const m = await col("Etiquetas", ["casa, coche", "coche"]);
+    expect((await m.put({ type: "multiselect" })).status).toBe(200);
+    expect(m.values()).toEqual([["o_casa", "o_coche"], ["o_coche"]]);
+    const d = await col("Día", ["24/12/2026", "2026-12-25", "31/02/2026"]);
+    expect((await d.put({ type: "date" })).body).toEqual({ error: "would-empty", count: 1 });
+  });
+
+  it("a list's options take a colour of the palette and another order; one in use goes from the rows that had it when told how many, and its Undo brings it back (task 219)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Obras" })).body.id as string;
+    const title = store.schema().types[type]?.titleField as string;
+    const list = async (name: string, kind: string) =>
+      (
+        await call(t, "POST", `/api/data/types/${type}/fields`, {
+          name,
+          type: kind,
+          options: [{ name: "Alta" }, { name: "Media" }, { name: "Baja" }],
+        })
+      ).body.id as string;
+    const one = await list("Prioridad", "select");
+    const many = await list("Marcas", "multiselect");
+    const row = (a: string | null, b: string[]) =>
+      store.create(
+        type,
+        {
+          [title]: { value: "Obra", label: L },
+          ...(a ? { [one]: { value: a, label: L } } : {}),
+          [many]: { value: b, label: L },
+        },
+        { actor: "user" },
+      ).entity.id;
+    const rows = [row("o_alta", ["o_alta", "o_baja"]), row("o_baja", ["o_alta"]), row(null, [])];
+    const values = (f: string) => rows.map((id) => store.get(id)?.entity.values[f] ?? null);
+    const put = (f: string, options: object[], more: object = {}) =>
+      call(t, "PUT", `/api/data/types/${type}/fields/${f}`, { options, ...more });
+    const undo = (f: string, seq: unknown) =>
+      call(t, "POST", `/api/data/types/${type}/fields/${f}/restore`, { undo: seq });
+    const options = (f: string) =>
+      store
+        .schema()
+        .types[type]?.fields.find((x) => x.id === f)
+        ?.options?.map((o) => [o.id, o.color ?? null]);
+    const [alta, media, baja] = [
+      { id: "o_alta", name: "Alta" },
+      { id: "o_media", name: "Media" },
+      { id: "o_baja", name: "Baja" },
+    ];
+    expect((await put(one, [baja, { ...alta, color: "red" }, media])).status).toBe(200);
+    expect(options(one)).toEqual([
+      ["o_baja", null],
+      ["o_alta", "red"],
+      ["o_media", null],
+    ]);
+    // One written without its colour (a model names them alone) keeps it; no other word is a colour.
+    expect((await put(one, [{ ...baja, color: "url(x)" }, alta, media])).status).toBe(200);
+    expect(options(one)?.[1]).toEqual(["o_alta", "red"]);
+    expect(options(one)?.[0]).toEqual(["o_baja", null]);
+    // The same name twice says so.
+    expect(await put(one, [alta, { ...media, name: "alta" }])).toEqual({
+      status: 409,
+      body: { error: "option-taken" },
+    });
+    // In use: how many first, then out of the rows, and back.
+    expect((await put(one, [media, baja])).body).toEqual({ error: "would-empty", count: 1 });
+    const went = await put(one, [media, baja], { empty: 1 });
+    expect(went.body.emptied).toBe(1);
+    expect(values(one)).toEqual([null, "o_baja", null]);
+    expect((await undo(one, went.body.undo)).status).toBe(200);
+    expect(values(one)).toEqual(["o_alta", "o_baja", null]);
+    expect(options(one)?.map(([id]) => id)).toEqual(["o_baja", "o_alta", "o_media"]);
+    // Of several, the others stay; a value written since is never overwritten by the Undo.
+    const less = await put(many, [media, baja], { empty: 2 });
+    expect(values(many)).toEqual([["o_baja"], null, []]);
+    store.update(
+      rows[1] as string,
+      { [many]: { value: ["o_media"], label: L } },
+      { actor: "user" },
+    );
+    expect((await undo(many, less.body.undo)).body).toEqual({ error: "changed" });
+    expect(values(many)).toEqual([["o_baja"], ["o_media"], []]);
+    // An option added and used since is not taken from its row by undoing what added it.
+    const added = await put(many, [media, baja, { name: "Nueva" }]);
+    store.update(
+      rows[2] as string,
+      { [many]: { value: ["o_nueva"], label: L } },
+      { actor: "user" },
+    );
+    expect((await undo(many, added.body.undo)).body).toEqual({ error: "changed" });
+    expect(values(many)[2]).toEqual(["o_nueva"]);
   });
 
   it("a change of kind counts the trash's values, is asked again when the count changed, and its Undo is refused once a value was written since, never for another column's change (task 209)", async () => {
@@ -1281,7 +1448,7 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
     const gone = row("Papelería Norte", "papeleria norte");
     store.remove(gone, { actor: "user" });
     expect((await put({ type: "url" })).body).toEqual({ error: "would-empty", count: 1 });
-    // The same out of the texts: a number only the trash holds still keeps the column a number.
+    // The same out of the texts: a number only the trash holds is counted too.
     const pedidos = (
       await call(t, "POST", `/api/data/types/${type}/fields`, { name: "Pedidos", type: "number" })
     ).body.id as string;
@@ -1289,8 +1456,8 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
     store.update(old, { [pedidos]: { value: 12, label: L } }, { actor: "user" });
     store.remove(old, { actor: "user" });
     expect(
-      (await call(t, "PUT", `/api/data/types/${type}/fields/${pedidos}`, { type: "text" })).body,
-    ).toEqual({ error: "in-use" });
+      (await call(t, "PUT", `/api/data/types/${type}/fields/${pedidos}`, { type: "url" })).body,
+    ).toEqual({ error: "would-empty", count: 1 });
     // A value written between the question and the yes: asked again, with the new number.
     const b = row("Taller Este", "taller este");
     expect((await put({ type: "url", empty: 1 })).body).toEqual({ error: "would-empty", count: 2 });

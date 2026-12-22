@@ -10,7 +10,14 @@ import { CATS, F, MOV, moneyEngine } from "./money-records.ts";
  * its panel changes what it says. Data shaped like his (money-records.ts: a year of invented movements).
  */
 
-const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+// Money, by its collection's role «Importe» (problem 112).
+const nf = new Intl.NumberFormat("es-ES", {
+  style: "currency",
+  currency: "EUR",
+  useGrouping: "always",
+});
+// Boni's answer says the figure alone.
+const plain = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2, useGrouping: "always" });
 const FLOW = "chat-gastos-3fa9c1";
 const v = (value: unknown, integrity: string) => ({
   t: "v",
@@ -149,7 +156,7 @@ test("what the owner writes in a page's chat is answered in its mode with the co
   );
   // Boni's window, in the chat's mode, with the figure the code computed.
   const win = page.getByRole("dialog", { name: "Boni" });
-  await expect(win.locator(".reply-figure")).toContainText(nf.format(figure));
+  await expect(win.locator(".reply-figure")).toContainText(plain.format(figure));
   await expect(win).toContainText("<b>Gastado</b>");
   await expect(win.locator(".chat-mode-chip")).toHaveText("Chat de «Gastos»");
   await page.screenshot({ path: "e2e-boni/screenshots/page-chat.png" });

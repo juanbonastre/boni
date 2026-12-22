@@ -18,8 +18,12 @@ import type { Lang } from "./i18n.ts";
  * anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided 2026-10-23).
  * The same in apps/boni-desktop/paths.cjs and apps/boni-android's Net.kt.
  */
-/** Below this width (CSS px) the app uses its phone layout (MobileApp), as Boni Calendar. */
-export const PHONE_QUERY = "(max-width: 639px)";
+/**
+ * The app uses its phone layout (MobileApp) below this width (CSS px), as Boni Calendar, and on a phone held sideways
+ * (328): a touch screen that short. The screen's own height, which a tablet's keyboard does not change. The rules of
+ * styles.css for the phone say the same (core/phoneQuery.test.ts).
+ */
+export const PHONE_QUERY = "(max-width: 639px), (max-device-height: 500px) and (pointer: coarse)";
 /** Whether the phone's layout is the one in use now. */
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
@@ -729,6 +733,20 @@ export const host: Host =
       : window.boniAndroid
         ? androidHost(window.boniAndroid)
         : browserHost();
+
+/** What calls, or writes to, someone («tel:», «mailto:»); null when the value is no number or address. */
+export const contactLink = (kind: string, value: string): string | null => {
+  const v = value.trim();
+  if (kind === "phone")
+    return /^\+?[\d\s().-]{3,30}$/.test(v) ? `tel:${v.replace(/[^\d+]/g, "")}` : null;
+  return /^[^\s@?&]{1,200}@[^\s@?&]{1,200}$/.test(v) ? `mailto:${v}` : null;
+};
+/** Hands it to the phone's app for it. */
+export async function openContact(link: string): Promise<"opened" | "error"> {
+  if (host.openUrl) return host.openUrl(link);
+  window.location.href = link;
+  return "opened";
+}
 
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */
 export async function openUrl(url: string): Promise<"opened" | "error"> {

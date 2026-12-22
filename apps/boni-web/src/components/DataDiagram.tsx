@@ -47,6 +47,7 @@ import {
   type Layout,
   layoutOf,
 } from "../core/diagram.ts";
+import { number } from "../core/format.ts";
 import {
   addRelation,
   deleteRows,
@@ -112,7 +113,7 @@ const CardView = memo(function CardView({ data }: NodeProps<CardNode>) {
         <span className="dg-level" title={t(`ai.level.${card.level}`)}>
           {LEVEL_ICONS[card.level]}
         </span>
-        <span className="dg-count">{card.count.toLocaleString()}</span>
+        <span className="dg-count">{number(card.count)}</span>
       </div>
       {!card.related && (
         <ul className="dg-fields">
@@ -380,6 +381,20 @@ function Canvas({
     </label>
   );
   const pickedType = types.find((x) => x.id === picked) ?? null;
+  // Esc closes the collection's panel and nothing else; what floats over it (its menu, a list) goes first.
+  const panelOpen = pickedType !== null && menu === null && naming === null;
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".pop-box")) return;
+      if (useStore.getState().settingsOpen || useStore.getState().findOpen) return;
+      e.preventDefault();
+      setPicked(null);
+    };
+    // Before the window's own Esc, which leaves the screen.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelOpen]);
   const menuType = menu ? (types.find((x) => x.id === menu.type) ?? null) : null;
   const parentOf = (id: string) =>
     types.find((x) => x.id === types.find((y) => y.id === id)?.parent);
@@ -629,7 +644,7 @@ function CollectionPanel({
                   ? w.on
                     ? t("data.flowOn")
                     : t("data.flowOff")
-                  : t("data.times", { n: w.n.toLocaleString(), days })}
+                  : t("data.times", { n: number(w.n), days })}
               </span>
             </li>
           ))}
@@ -656,7 +671,7 @@ function CollectionPanel({
           ×
         </button>
       </div>
-      <p className="muted">{t("data.records", { n: type.count.toLocaleString() })}</p>
+      <p className="muted">{t("data.records", { n: number(type.count) })}</p>
       {!type.system && (
         <div className="data-panel-level">
           <span className="flow-setting-name">{t("data.level")}</span>

@@ -76,7 +76,7 @@ test("columns as wide as their values, widened by their edge and kept; a title o
   await page.locator(".db-table th.is-title .col-resize").dblclick();
   await expect.poll(async () => Math.round((await title.boundingBox())?.width ?? 0)).toBe(280);
   // A double click renames: the whole name chosen, typing replaces it; the row is not opened.
-  await table.getByRole("button", { name: "Pedro Páramo", exact: true }).dblclick();
+  await table.getByRole("button", { name: "Título: Pedro Páramo", exact: true }).dblclick();
   const input = table.getByRole("textbox", { name: "Título" });
   await expect(input).toBeFocused();
   await page.keyboard.type("El llano en llamas", { delay: 15 });
@@ -85,7 +85,7 @@ test("columns as wide as their values, widened by their edge and kept; a title o
   await page.waitForTimeout(400);
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
   // A click opens it.
-  await table.getByRole("button", { name: "Rayuela", exact: true }).click();
+  await table.getByRole("button", { name: "Título: Rayuela", exact: true }).click();
   await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
 });
 
@@ -116,9 +116,10 @@ test("a collection's page in every layout: centred, as wide as what it shows, th
   await endsWith(".db-board");
   await page.screenshot({ path: `${SHOTS}/collection-board.png` });
   await setLayout(page, page.locator(".db"), "Lista");
-  expect(Math.round((await centred()).width)).toBe(560);
+  // A list fills the width, as the calendar does: its values keep their columns (problems 177 and 275).
+  const list = Math.round((await centred()).width);
+  expect(list).toBeGreaterThan(900);
   await endsWith(".db-list");
-  // The calendar fills the width.
   await setLayout(page, page.locator(".db"), "Calendario");
   const doc = await centred();
   expect(doc.width).toBeGreaterThan((await box(page, ".content")).width - 2 * 48 - 2);
@@ -174,7 +175,7 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   await expect(chosen).toHaveText(/Ficciones/);
   // Ctrl+click on a title adds its row instead of opening it; Supr sends both to the trash, one Undo brings them back.
   await table
-    .getByRole("button", { name: "Rayuela", exact: true })
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click({ modifiers: ["Control"] });
   await expect(chosen).toHaveCount(2);
   await page.keyboard.press("Delete");
@@ -192,7 +193,7 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   const opened = (await menu.boundingBox()) as { x: number; y: number };
   expect(Math.abs(opened.x - (at.x + 120))).toBeLessThan(6);
   expect(Math.abs(opened.y - (at.y + 10))).toBeLessThan(6);
-  await expect(menu.getByRole("menuitemradio")).toHaveText([
+  await expect(menu.getByRole("menuitem")).toHaveText([
     "Abrir",
     "Ver en el mapa",
     "¿De dónde viene?",
@@ -203,7 +204,7 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   ]);
   await expect(chosen).toHaveText(/Pedro Páramo/);
   await page.screenshot({ path: `${SHOTS}/table-menu.png` });
-  await menu.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+  await menu.getByRole("menuitem", { name: "Cambiar nombre" }).click();
   await expect(table.getByRole("textbox", { name: "Título" })).toBeFocused();
   await page.keyboard.type("Los de abajo", { delay: 15 });
   await page.keyboard.press("Enter");
@@ -213,16 +214,16 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   await check(1).click();
   await check(0).click();
   await rows.nth(0).click({ button: "right", position: { x: 120, y: 10 } });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Borrar 2"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Borrar 2"]);
   // «Mover a…» (F10, entities.move): the owner's other collections, never Boni's own; the note leaves the table.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(chosen).toHaveCount(0);
   await rows.filter({ hasText: "Rayuela" }).click({ button: "right", position: { x: 120, y: 10 } });
-  await menu.getByRole("menuitemradio", { name: "Mover a…" }).click();
-  await expect(menu.getByRole("menuitemradio", { name: "Libros" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitemradio", { name: "Correos" })).toHaveCount(0);
-  await menu.getByRole("menuitemradio", { name: "Documentos" }).click();
+  await menu.getByRole("menuitem", { name: "Mover a…" }).click();
+  await expect(menu.getByRole("menuitem", { name: "Libros" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Correos" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Documentos" }).click();
   await expect
     .poll(() => sent(page, "PUT api/data/rows/", '"type":"t_private_documentos"'))
     .toBe(true);
@@ -243,7 +244,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
     const opened = (await menu.boundingBox()) as { x: number; y: number };
     expect(Math.abs(opened.x - (at.x + 40))).toBeLessThan(6);
     expect(Math.abs(opened.y - (at.y + 10))).toBeLessThan(6);
-    await expect(menu.getByRole("menuitemradio")).toHaveText([
+    await expect(menu.getByRole("menuitem")).toHaveText([
       "Abrir",
       "Ver en el mapa",
       "¿De dónde viene?",
@@ -258,7 +259,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
   await setLayout(page, page.locator(".db"), "Tablero");
   await opens(page.locator(".db-board .db-card", { hasText: "Pedro Páramo" }));
   await page.screenshot({ path: `${SHOTS}/board-menu.png` });
-  await menu.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+  await menu.getByRole("menuitem", { name: "Cambiar nombre" }).click();
   await expect(page.locator(".db-board").getByRole("textbox", { name: "Título" })).toBeFocused();
   await page.keyboard.type("Los de abajo", { delay: 15 });
   await page.keyboard.press("Enter");
@@ -268,7 +269,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
   await setLayout(page, page.locator(".db"), "Galería");
   const cards = page.locator(".db-gallery .db-card");
   await opens(cards.filter({ hasText: /^Ficciones/ }));
-  await menu.getByRole("menuitemradio", { name: "Borrar" }).click();
+  await menu.getByRole("menuitem", { name: "Borrar" }).click();
   await expect(cards).toHaveCount(2);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(cards).toHaveCount(3);
@@ -279,7 +280,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await opens(rayuela);
-  await menu.getByRole("menuitemradio", { name: "Abrir" }).click();
+  await menu.getByRole("menuitem", { name: "Abrir" }).click();
   await expect(page.locator(".topbar .crumbs")).toHaveText(/Libros\s*\/\s*Rayuela/);
 });
 
@@ -300,6 +301,8 @@ test("a view's settings as Notion's (tasks 41 and 69): its name, a short list sa
     /^Ordenar$/,
     /^Agrupar$/,
     /^Columnas de sistema$/,
+    /^Mostrar sus notas en la barra$/,
+    /^Duplicar vista$/,
   ]);
   await page.screenshot({ path: `${SHOTS}/view-options.png` });
   // «Agrupar» (task 76): a table groups by a column, and «Sin agrupar» takes it back.
@@ -312,16 +315,16 @@ test("a view's settings as Notion's (tasks 41 and 69): its name, a short list sa
   // «Ordenar»: by a column, up and then down; back on the list, it says so.
   await list.filter({ hasText: "Ordenar" }).click();
   const titles = page.locator(".db-table tbody td.is-title");
-  await box.getByRole("menuitemradio", { name: "Título" }).click();
+  await box.getByRole("menuitem", { name: "Título" }).click();
   await expect(titles).toHaveText([/^Ficciones/, /^Pedro Páramo/, /^Rayuela/]);
-  await box.getByRole("menuitemradio", { name: /^Título/ }).click();
+  await box.getByRole("menuitemradio", { name: "Descendente" }).click();
   await expect(titles).toHaveText([/^Rayuela/, /^Pedro Páramo/, /^Ficciones/]);
   await page.screenshot({ path: `${SHOTS}/view-options-sort.png` });
   await box.getByRole("button", { name: "Volver: Ordenar" }).click();
   await expect(list.filter({ hasText: "Ordenar" })).toHaveText(/Título ↓/);
   // «Propiedades»: one hidden from the view.
   await list.filter({ hasText: "Propiedades" }).click();
-  await box.getByRole("menuitemradio", { name: "Páginas" }).click();
+  await box.getByRole("menuitemcheckbox", { name: "Páginas" }).click();
   await expect(page.locator(".db-table thead")).not.toContainText("Páginas");
   await box.getByRole("button", { name: "Volver: Propiedades" }).click();
   await expect(list.filter({ hasText: "Propiedades" })).toHaveText(/4 visibles/);
@@ -333,11 +336,9 @@ test("a view's settings as Notion's (tasks 41 and 69): its name, a short list sa
   await page.keyboard.press("Escape");
   await options.click();
   await expect(list.first()).toHaveText(/^Diseño/);
-  await box.getByRole("menuitemradio", { name: "Mostrar sus notas en la barra" }).click();
+  await box.getByRole("menuitem", { name: "Mostrar sus notas en la barra" }).click();
   await expect.poll(() => sent(page, "PUT api/data/types/t_libro/tree ", "true")).toBe(true);
-  await expect(
-    box.getByRole("menuitemradio", { name: "Ocultar sus notas de la barra" }),
-  ).toBeVisible();
+  await expect(box.getByRole("menuitem", { name: "Ocultar sus notas de la barra" })).toBeVisible();
   // «Diseño»: the board groups by a list (the view, named after its layout, takes the new one's name); the calendar
   // shows by a date, and other collections with dates.
   await list.filter({ hasText: "Diseño" }).click();
@@ -349,6 +350,8 @@ test("a view's settings as Notion's (tasks 41 and 69): its name, a short list sa
     /^Filtrar/,
     /^Ordenar/,
     /^Agrupar\s*Estado/,
+    /^Ocultar sus notas de la barra/,
+    /^Duplicar vista/,
   ]);
   await expect(head.getByRole("tab")).toHaveText(["Tablero"]);
   await list.filter({ hasText: "Diseño" }).click();
@@ -368,8 +371,8 @@ test("«Filtro avanzado» (task 75): rules joined by «y» or «o», one chip «
   // «+ Filtro», under the properties: «Filtro avanzado», its editor open at once with «Donde Título contiene…».
   await head.getByRole("button", { name: "Filtro" }).click();
   const add = page.getByRole("dialog", { name: "Añadir filtro" });
-  await expect(add.getByRole("menuitemradio").last()).toHaveText("Filtro avanzado");
-  await add.getByRole("menuitemradio", { name: "Filtro avanzado" }).click();
+  await expect(add.getByRole("menuitem").last()).toHaveText("Filtro avanzado");
+  await add.getByRole("menuitem", { name: "Filtro avanzado" }).click();
   const group = page.locator(".db-filter-group");
   const rows = group.locator(".db-filter-row");
   await expect(rows).toHaveCount(1);
@@ -408,7 +411,7 @@ test("«Filtro avanzado» (task 75): rules joined by «y» or «o», one chip «
   await bar.getByRole("button", { name: "Añadir filtro" }).click();
   await page
     .getByRole("dialog", { name: "Añadir filtro" })
-    .getByRole("menuitemradio", { name: "Estado" })
+    .getByRole("menuitem", { name: "Estado" })
     .click();
   await page.getByRole("combobox", { name: "Valor" }).selectOption({ label: "Leído" });
   await page.keyboard.press("Escape");
@@ -443,7 +446,7 @@ test("a collection's views as Notion's tabs (task 69): «+» by layout, renamed,
   // «Ordenar»: the bar, its order's chip open at once; by title, then the other way.
   await head.getByRole("button", { name: "Ordenar" }).click();
   const sortBox = page.getByRole("dialog", { name: "Ordenar" });
-  await sortBox.getByRole("menuitemradio", { name: "Título" }).click();
+  await sortBox.getByRole("menuitem", { name: "Título" }).click();
   await expect(titles).toHaveText([/^Ficciones/, /^Pedro Páramo/, /^Rayuela/]);
   await sortBox.getByRole("menuitemradio", { name: "Descendente" }).click();
   await expect(titles).toHaveText([/^Rayuela/, /^Pedro Páramo/, /^Ficciones/]);
@@ -454,7 +457,7 @@ test("a collection's views as Notion's tabs (task 69): «+» by layout, renamed,
   await head.getByRole("button", { name: "Filtro" }).click();
   await page
     .getByRole("dialog", { name: "Añadir filtro" })
-    .getByRole("menuitemradio", { name: "Estado" })
+    .getByRole("menuitem", { name: "Estado" })
     .click();
   await expect(titles).toHaveCount(3);
   await page.getByRole("combobox", { name: "Valor" }).selectOption({ label: "Leído" });
@@ -468,7 +471,7 @@ test("a collection's views as Notion's tabs (task 69): «+» by layout, renamed,
   await page.getByRole("button", { name: "Quitar filtro" }).click();
   await expect(titles).toHaveCount(3);
   await bar.getByRole("button", { name: "Ordenar" }).click();
-  await sortBox.getByRole("menuitemradio", { name: "Quitar orden" }).click();
+  await sortBox.getByRole("menuitem", { name: "Quitar orden" }).click();
   await expect(bar).toHaveCount(0);
   // The search: rows whose title has the words, nothing kept.
   await head.getByRole("button", { name: "Buscar" }).click();
@@ -501,7 +504,7 @@ test("a collection's views as Notion's tabs (task 69): «+» by layout, renamed,
   await page.keyboard.press("Escape");
   await expect(tabs).toHaveText(["Tabla", "Por estado"]);
   await head.getByRole("tab", { name: "Tabla" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar nombre" }).click();
   await expect(rename).toBeFocused();
   await page.keyboard.type("Todos");
   await page.keyboard.press("Enter");
@@ -517,10 +520,10 @@ test("a collection's views as Notion's tabs (task 69): «+» by layout, renamed,
   await page.keyboard.press("Escape");
   await expect(tabs).toHaveText(["Todos", "Por lectura"]);
   await head.getByRole("tab", { name: "Por lectura" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Duplicar vista" }).click();
+  await page.getByRole("menuitem", { name: "Duplicar vista" }).click();
   await expect(tabs).toHaveText(["Todos", "Por lectura", "Por lectura (copia)"]);
   await head.getByRole("tab", { name: "Por lectura (copia)" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Eliminar vista" }).click();
+  await page.getByRole("menuitem", { name: "Eliminar vista" }).click();
   await expect(tabs).toHaveText(["Todos", "Por lectura"]);
   await expect(head.getByRole("tab", { name: "Por lectura" })).toHaveAttribute(
     "aria-selected",
@@ -556,7 +559,10 @@ test("what is open shows lit in «Páginas», unfolded down to it: a record, its
   const recent = side.getByRole("list", { name: "Recientes" });
   const book = page.locator(".row-doc .doc-title");
   // Libros does not show its notes in the tree: an open book lights Libros.
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(book).toHaveValue("Rayuela");
   await expect(tree.locator(".tree-row.active")).toHaveText(/Libros/);
   // With its eye, Libros unfolds to the book when the book is opened again.
@@ -565,7 +571,10 @@ test("what is open shows lit in «Páginas», unfolded down to it: a record, its
   await expect(tree.getByRole("button", { name: "Mostrar subpáginas: Libros" })).toBeVisible();
   await recent.getByRole("button", { name: "Libros" }).click();
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect(book).toHaveValue("Rayuela");
   await expect(tree.locator(".tree-row.active")).toHaveText("Rayuela");
   // A page inside a folded one: opened from «Recientes», the one above unfolds.
@@ -597,7 +606,7 @@ test("a column's menu, as Notion's: renamed in place, its kind, a list's values,
   await header.getByRole("button", { name: "Páginas", exact: true }).click();
   const menu = page.getByRole("dialog", { name: "Columna «Páginas»" });
   await expect(menu.getByRole("textbox", { name: "Nombre" })).toBeFocused();
-  await expect(menu.getByRole("menuitemradio")).toHaveText([
+  await expect(menu.locator("[role^=menuitem]")).toHaveText([
     "Editar propiedad",
     "Cambiar tipo",
     "Filtrar",
@@ -607,6 +616,8 @@ test("a column's menu, as Notion's: renamed in place, its kind, a list's values,
     "Fijar",
     "Ocultar",
     "Ajustar texto",
+    "Mover a la izquierda",
+    "Mover a la derecha",
     "Insertar a la izquierda",
     "Insertar a la derecha",
     "Duplicar",
@@ -622,7 +633,7 @@ test("a column's menu, as Notion's: renamed in place, its kind, a list's values,
   // A list's values: one added, its name and id kept for the rest.
   await header.getByRole("button", { name: "Estado", exact: true }).click({ button: "right" });
   const estado = page.getByRole("dialog", { name: "Columna «Estado»" });
-  await estado.getByRole("menuitemradio", { name: "Editar propiedad" }).click();
+  await estado.getByRole("menuitem", { name: "Editar propiedad" }).click();
   await estado.getByRole("menuitem", { name: /^Valores/ }).click();
   await estado.getByRole("textbox", { name: "Añadir un valor" }).fill("Abandonado");
   await page.keyboard.press("Enter");
@@ -631,36 +642,36 @@ test("a column's menu, as Notion's: renamed in place, its kind, a list's values,
     await sent(
       page,
       "PUT api/data/types/t_libro/fields/f_estado",
-      '{"id":"o_leido","name":"Leído"}',
+      '{"id":"o_leido","name":"Leído","color":',
     ),
   ).toBe(true);
   await page.keyboard.press("Escape");
-  // Its kind cannot change while it holds values: said, and nothing changes.
+  // Its kind changes with its values, converted; nothing is asked when none is lost (problem 178).
   await header.getByRole("button", { name: "Hojas", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar tipo" }).click();
   await page.getByRole("menuitemradio", { name: "Texto", exact: true }).click();
-  await expect(page.locator(".toast")).toContainText("No se puede: está en uso");
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado");
   // «+»: a new column, named, of a kind.
   await header.getByRole("button", { name: "Nueva columna" }).click();
   const add = page.getByRole("dialog", { name: "Nueva columna" });
   await add.getByRole("textbox", { name: "Nombre" }).fill("Editorial");
-  await add.getByRole("menuitemradio", { name: "Texto", exact: true }).click();
+  await add.getByRole("menuitem", { name: "Texto", exact: true }).click();
   await expect(header.getByRole("button", { name: "Editorial", exact: true })).toBeVisible();
   // Out with Undo, its values kept.
   await header.getByRole("button", { name: "Editorial", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Borrar", exact: true }).click();
   await expect(header.getByRole("button", { name: "Editorial", exact: true })).toHaveCount(0);
   await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(header.getByRole("button", { name: "Editorial", exact: true })).toBeVisible();
   // «Ocultar»: this view stops showing it.
   await header.getByRole("button", { name: "Editorial", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Ocultar" }).click();
+  await page.getByRole("menuitem", { name: "Ocultar" }).click();
   await expect(header.getByRole("button", { name: "Editorial", exact: true })).toHaveCount(0);
   // The title column changes its name and what the view does with it; it is not grouped by, hidden, duplicated or
   // deleted, and nothing goes left of it (task 76).
   await header.getByRole("button", { name: "Título", exact: true }).click();
   await expect(
-    page.getByRole("dialog", { name: "Columna «Título»" }).getByRole("menuitemradio"),
+    page.getByRole("dialog", { name: "Columna «Título»" }).locator("[role^=menuitem]"),
   ).toHaveText([
     "Filtrar",
     "Ordenar",
@@ -681,7 +692,8 @@ test("a column's menu does its thing in the view (filter, sort, group, calculate
     await header.getByRole("button", { name, exact: true }).click();
     await page
       .getByRole("dialog", { name: `Columna «${name}»` })
-      .getByRole("menuitemradio", { name: entry, exact: true })
+      .locator("[role^=menuitem]")
+      .filter({ hasText: new RegExp(`^${entry}`) })
       .click();
   };
   const saved = (part: string) =>
@@ -799,7 +811,7 @@ test("a column's menu does its thing in the view (filter, sort, group, calculate
 
 const deleteColumn = async (page: Page, name: string) => {
   await page.locator(".db-table thead").getByRole("button", { name, exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Borrar", exact: true }).click();
   await expect(
     page.locator(".db-table thead").getByRole("button", { name, exact: true }),
   ).toHaveCount(0);
@@ -809,7 +821,7 @@ const addColumnOf = async (page: Page, name: string, kind: string) => {
   await header.getByRole("button", { name: "Nueva columna" }).click();
   const add = page.getByRole("dialog", { name: "Nueva columna" });
   await add.getByRole("textbox", { name: "Nombre" }).fill(name);
-  await add.getByRole("menuitemradio", { name: kind, exact: true }).click();
+  await add.getByRole("menuitem", { name: kind, exact: true }).click();
   await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
 };
 
@@ -821,7 +833,7 @@ test("a letter typed as a list's cell opens is not lost, however late the next f
   const cell = page
     .locator(".db-table tbody tr")
     .first()
-    .getByRole("button", { name: "Prioridad", exact: true });
+    .getByRole("button", { name: /^Prioridad: / });
   const find = page
     .getByRole("dialog", { name: "Prioridad" })
     .getByRole("textbox", { name: "Buscar o añadir" });
@@ -844,7 +856,7 @@ test("a list column just made has no values: the first one typed in a cell makes
   await libros(page);
   const rows = page.locator(".db-table tbody tr");
   await addColumnOf(page, "Prioridad", "Lista");
-  const cell = (i: number) => rows.nth(i).getByRole("button", { name: "Prioridad", exact: true });
+  const cell = (i: number) => rows.nth(i).getByRole("button", { name: /^Prioridad: / });
   const box = page.getByRole("dialog", { name: "Prioridad" });
   const find = box.getByRole("textbox", { name: "Buscar o añadir" });
   // Esc with something typed: nothing is made, and the cell has the focus again.
@@ -867,18 +879,18 @@ test("a list column just made has no values: the first one typed in a cell makes
   // Part of a value's name finds it, whatever its case; a new one is offered as such.
   await cell(1).click();
   await find.fill("al");
-  await expect(box.getByRole("menuitemradio")).toHaveText(["Alta", "Añadir «al»"]);
+  await expect(box.locator("[role^=menuitem]")).toHaveText(["Alta", "Añadir «al»"]);
   await page.keyboard.press("Enter");
   await expect(cell(1)).toHaveText("Alta");
   await cell(2).click();
   await find.fill("ALTA");
-  await expect(box.getByRole("menuitemradio")).toHaveText(["Alta"]);
+  await expect(box.locator("[role^=menuitem]")).toHaveText(["Alta"]);
   await find.fill("Baja");
-  await box.getByRole("menuitemradio", { name: "Añadir «Baja»" }).click();
+  await box.getByRole("menuitem", { name: "Añadir «Baja»" }).click();
   await expect(cell(2)).toHaveText("Baja");
   // A list of several keeps its menu open and takes one after another.
   await addColumnOf(page, "Temas", "Lista múltiple");
-  const temas = rows.nth(0).getByRole("button", { name: "Temas", exact: true });
+  const temas = rows.nth(0).getByRole("button", { name: /^Temas: / });
   await temas.click();
   const several = page
     .getByRole("dialog", { name: "Temas" })
@@ -924,7 +936,7 @@ test("a value that could not be added is said and stays typed, to try again (tas
   await page
     .locator(".db-table tbody tr")
     .first()
-    .getByRole("button", { name: "Estado", exact: true })
+    .getByRole("button", { name: /^Estado: / })
     .click();
   const find = page.getByRole("dialog", { name: "Estado" }).getByRole("textbox");
   await find.fill("Abandonado");
@@ -1030,17 +1042,17 @@ test("in English: a value typed in a list's cell and a deleted column in «Trash
   await page
     .locator(".db-table tbody tr")
     .first()
-    .getByRole("button", { name: "Estado", exact: true })
+    .getByRole("button", { name: /^Estado: / })
     .click();
   const box = page.getByRole("dialog", { name: "Estado" });
   await box.getByRole("textbox", { name: "Find or add" }).fill("Abandonado");
-  await expect(box.getByRole("menuitemradio")).toHaveText(["Add “Abandonado”"]);
+  await expect(box.getByRole("menuitem")).toHaveText(["Add “Abandonado”"]);
   await page.keyboard.press("Escape");
   await page
     .locator(".db-table thead")
     .getByRole("button", { name: "Páginas", exact: true })
     .click();
-  await page.getByRole("menuitemradio", { name: "Delete", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page.locator(".sidebar").getByRole("button", { name: "Trash" }).click();
   await page
     .getByRole("region", { name: "Columns" })
@@ -1132,7 +1144,7 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
   };
   // The table's foot shows once something is calculated.
   await table.locator("thead").getByRole("button", { name: "Páginas", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Calcular" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Calcular" }).click();
   await page.getByRole("menuitemradio", { name: "Suma", exact: true }).click();
   await expect(table.locator("tfoot .db-calc.on")).toHaveCount(1);
   const whole = { top: true, bottom: true, left: true, right: true };
@@ -1172,14 +1184,14 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
   }
   // With a column pinned, going back brings each cell out from under it.
   await table.locator("thead").getByRole("button", { name: "Título", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Fijar" }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await page.getByRole("menuitemcheckbox", { name: "Fijar" }).click();
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
   await expect(table.locator("td.pinned").first()).toBeVisible();
   // A focus put by the page after a click shows no ring: a key first, on to the last cell.
   const file = table
     .locator("tbody tr")
     .first()
-    .getByRole("button", { name: /^Abrir archivo/ });
+    .getByRole("button", { name: /^Factura: Abrir archivo/ });
   await file.focus();
   await page.keyboard.press("Tab");
   // The title's cells stay with their head while the rest scroll.
@@ -1206,7 +1218,7 @@ const newColumn = async (page: Page, name: string, kind: string) => {
   await header.getByRole("button", { name: "Nueva columna" }).click();
   const add = page.getByRole("dialog", { name: "Nueva columna" });
   await add.getByRole("textbox", { name: "Nombre" }).fill(name);
-  await add.getByRole("menuitemradio", { name: kind, exact: true }).click();
+  await add.getByRole("menuitem", { name: kind, exact: true }).click();
   await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
 };
 
@@ -1254,7 +1266,7 @@ test("a column changed to «Correo» says first how many values it would empty, 
   await write(1, "llamar el lunes");
   // To «Correo»: one value is not an address. Asked with how many; nothing changes yet.
   await header.getByRole("button", { name: "Contacto", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar tipo" }).click();
   await page.getByRole("menuitemradio", { name: "Correo", exact: true }).click();
   const sure = page.getByRole("menuitemradio", { name: "¿Vaciar 1 valor? Pulsa otra vez" });
   await expect(sure).toBeVisible();
@@ -1270,7 +1282,7 @@ test("a column changed to «Correo» says first how many values it would empty, 
   await expect(await cellOf(page, 1, "Contacto")).toHaveText("llamar el lunes");
   // Back to text: «Correo» is not its kind any more.
   await header.getByRole("button", { name: "Contacto", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar tipo" }).click();
   await expect(page.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveText(
     /^Texto\s*✓$/,
   );
@@ -1288,7 +1300,7 @@ const writeContact = async (page: Page, row: number, text: string) => {
 /** «Contacto»'s menu on its panel «Cambiar tipo». */
 const openKinds = async (page: Page) => {
   await page.locator(".db-table thead").getByRole("button", { name: "Contacto" }).click();
-  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await page.getByRole("menuitem", { name: "Cambiar tipo" }).click();
   return page.getByRole("dialog", { name: "Columna «Contacto»" });
 };
 const kindRow = (page: Page, name: string) =>
@@ -1612,7 +1624,7 @@ test("a date left half written keeps the one it had; one emptied on purpose is e
     ["Entrega", "2026-02-28", "28 feb 2026"],
   ] as const) {
     const cell = await cellOf(page, 0, name);
-    const input = cell.getByLabel(name);
+    const input = cell.getByLabel(name, { exact: true });
     const open = async () => {
       await cell.locator(".db-cell").click();
       await expect(input).toBeFocused();
@@ -1758,7 +1770,7 @@ test("with Tab alone: the kinds in their order, «Deshacer» in its toast, and a
   await expect(
     page.getByRole("dialog", { name: "Columna «Contacto»" }).getByRole("textbox"),
   ).toBeFocused();
-  await tabTo(page.getByRole("menuitemradio", { name: "Cambiar tipo" }));
+  await tabTo(page.getByRole("menuitem", { name: "Cambiar tipo" }));
   await page.keyboard.press("Enter");
   await expect(kindRow(page, "Correo")).toBeVisible();
   await tabTo(kindRow(page, "Enlace"));
@@ -1784,8 +1796,9 @@ test("with Tab alone: the kinds in their order, «Deshacer» in its toast, and a
     .toBe(true);
 });
 
-test.describe("on a phone, in English", () => {
-  test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+// (A phone shows the collection as its list, without columns: task 221, 254. A small tablet has the table.)
+test.describe("on a small tablet, in English", () => {
+  test.use({ viewport: { width: 700, height: 860 }, hasTouch: true, isMobile: true });
   test("a change of kind asks, changes and is undone, and a date is written, all within the screen and in English (task 209)", async ({
     page,
   }) => {
@@ -1802,17 +1815,14 @@ test.describe("on a phone, in English", () => {
         },
       ],
     });
-    await page
-      .locator(".m-tabs")
-      .getByRole("button", { name: /^Pages/ })
-      .tap();
-    await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
+    await page.getByRole("button", { name: /^Show the sidebar/ }).tap();
+    await page.locator(".sidebar .page-row", { hasText: "Lecturas" }).tap();
     const head = page.locator(".db-table thead");
     const within = async (el: Locator) => {
       await expect
         .poll(async () => {
           const b = await el.boundingBox();
-          return !!b && b.x >= 0 && b.x + b.width <= 412 && b.y >= 0 && b.y + b.height <= 860;
+          return !!b && b.x >= 0 && b.x + b.width <= 700 && b.y >= 0 && b.y + b.height <= 860;
         })
         .toBe(true);
     };
@@ -1823,7 +1833,7 @@ test.describe("on a phone, in English", () => {
       await head.getByRole("button", { name: "New column" }).tap();
       const add = page.getByRole("dialog", { name: "New column" });
       await add.getByRole("textbox", { name: "Name" }).fill(name);
-      await add.getByRole("menuitemradio", { name: kind, exact: true }).tap();
+      await add.getByRole("menuitem", { name: kind, exact: true }).tap();
       await expect(head.getByRole("button", { name, exact: true })).toBeVisible();
     }
     const contact = await cellOf(page, 0, "Contact");
@@ -1833,7 +1843,7 @@ test.describe("on a phone, in English", () => {
     await expect(contact).toHaveText("call on Monday");
     await head.getByRole("button", { name: "Contact", exact: true }).tap();
     const menu = page.getByRole("dialog", { name: "Column “Contact”" });
-    await menu.getByRole("menuitemradio", { name: "Change type" }).tap();
+    await menu.getByRole("menuitem", { name: "Change type" }).tap();
     await menu.getByRole("menuitemradio", { name: "E-mail", exact: true }).tap();
     const sure = menu.getByRole("menuitemradio", { name: "Empty 1 value? Click again" });
     await expect(sure).toBeVisible();
@@ -1852,7 +1862,7 @@ test.describe("on a phone, in English", () => {
     await notice.locator(".db-cell").tap();
     await notice.getByLabel("Notice").fill("2026-12-24T09:30");
     const field = await notice.getByLabel("Notice").boundingBox();
-    expect(field && field.width <= 412).toBe(true);
+    expect(field && field.width <= 700).toBe(true);
     await page.keyboard.press("Enter");
     // (The cells write dates in Spanish in both languages: older than this test, which does not hold it to that.)
     await expect(notice).toContainText(/24 de?i?c 2026/i);

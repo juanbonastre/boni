@@ -3,6 +3,7 @@ import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { OfflineError } from "../core/api.ts";
 import { edited, editingOf } from "../core/chartBuilder.ts";
+import { chartProblems, firstProblem } from "../core/chartProblems.ts";
 import type { ChartSpec, Screen } from "../core/contract.ts";
 import {
   closePanel,
@@ -164,6 +165,8 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
   const [draft, setDraft] = useState(() => editingOf(initial));
   const { spec } = draft;
   const [saving, setSaving] = useState(false);
+  const problems = chartProblems(t, spec);
+  const wrong = firstProblem(problems);
 
   useEffect(() => {
     loadCatalog().catch(() => undefined);
@@ -177,6 +180,14 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
   useEffect(() => {
     let live = true;
     const id = isNew ? "" : spec.id;
+    // Said by its field, and in the chart's place: the last numbers would be those of other settings.
+    if (wrong) {
+      setEditPreview({
+        id,
+        state: { data: null, loading: false, offline: false, error: wrong },
+      });
+      return;
+    }
     const timer = setTimeout(() => {
       const current = useStore.getState().editPreview;
       const loading = {
@@ -228,7 +239,12 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
     <>
       <div className="panel-body editor-form">
         {catalog ? (
-          <EditorForm spec={spec} cat={catalog} edit={(fn) => setDraft((d) => edited(d, fn))} />
+          <EditorForm
+            spec={spec}
+            cat={catalog}
+            problems={problems}
+            edit={(fn) => setDraft((d) => edited(d, fn))}
+          />
         ) : (
           <p className="muted">{t("editor.loading")}</p>
         )}
@@ -237,7 +253,7 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
         <button
           type="button"
           className="btn primary"
-          disabled={saving || !spec.title.trim()}
+          disabled={saving || wrong !== null}
           onClick={() => void save()}
         >
           {isNew ? t("editor.create") : t("editor.save")}

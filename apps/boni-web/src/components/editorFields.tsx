@@ -12,9 +12,10 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { numberText } from "../core/answers.ts";
 import * as B from "../core/chartBuilder.ts";
+import type { ChartProblems } from "../core/chartProblems.ts";
 import type { ChartCatalog, ChartFilterRule, ChartSpec, FieldInfo } from "../core/contract.ts";
 import { isIsoDate, parseAmount } from "../core/formLogic.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
@@ -45,18 +46,27 @@ function Section({
   );
 }
 
-/** A small whole number. Empty is passed on only when `allowEmpty` (otherwise the last number stays). */
+/** What is wrong with a field, under it. */
+const Wrong = ({ id, text }: { id: string; text?: string | undefined }) =>
+  text ? (
+    <span id={id} role="alert" className="field-error">
+      {text}
+    </span>
+  ) : null;
+
+/** A small whole number, as it is written: an empty box is passed on as nothing. */
 function NumberInput({
   label,
   value,
-  allowEmpty = false,
+  problem,
   onChange,
 }: {
   label: string;
   value: number | null | undefined;
-  allowEmpty?: boolean;
+  problem?: string | undefined;
   onChange: (n: number | null) => void;
 }) {
+  const id = useId();
   const [text, setText] = useState(value?.toString() ?? "");
   useEffect(() => setText(value?.toString() ?? ""), [value]);
   return (
@@ -66,13 +76,15 @@ function NumberInput({
         className="input num"
         inputMode="numeric"
         value={text}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? id : undefined}
         onChange={(e) => {
           const v = e.target.value.replace(/\D/g, "").slice(0, 3);
           setText(v);
-          const n = Number(v) > 0 ? Number(v) : null;
-          if (n != null || allowEmpty) onChange(n);
+          onChange(v ? Number(v) : null);
         }}
       />
+      <Wrong id={id} text={problem} />
     </label>
   );
 }
@@ -80,10 +92,13 @@ function NumberInput({
 function DateInput({
   label,
   value,
+  problem,
   onChange,
 }: {
   label: string;
   value: string | null | undefined;
+  /** The id of what says why it is wrong. */
+  problem?: string | undefined;
   onChange: (d: string | null) => void;
 }) {
   return (
@@ -93,6 +108,8 @@ function DateInput({
         type="date"
         className="input date"
         value={value ?? ""}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem}
         onChange={(e) => {
           // only complete dates (or nothing) reach the definition
           const v = e.target.value;
@@ -176,13 +193,17 @@ function OptToggle({
 export function EditorForm({
   spec,
   cat,
+  problems,
   edit,
 }: {
   spec: ChartSpec;
   cat: ChartCatalog;
+  /** What is wrong with it, by field (core/chartProblems.ts). */
+  problems: ChartProblems;
   edit: (c: (s: ChartSpec) => ChartSpec) => void;
 }) {
   const t = useStore((s) => s.t);
+  const wrong = useId();
   const [moreStyle, setMoreStyle] = useState(false);
   const style = fullStyle(spec.style);
   const setStyle = (patch: Partial<ChartStyle>) =>
@@ -206,8 +227,11 @@ export function EditorForm({
           className="input title-input"
           value={spec.title}
           maxLength={80}
+          aria-invalid={problems.title ? true : undefined}
+          aria-describedby={problems.title ? `${wrong}-title` : undefined}
           onChange={(e) => edit((s) => ({ ...s, title: e.target.value }))}
         />
+        <Wrong id={`${wrong}-title`} text={problems.title} />
       </label>
 
       <section className="opt-section">
@@ -278,10 +302,7 @@ export function EditorForm({
             <NumberInput
               label={t("editor.top")}
               value={spec.top}
-              allowEmpty
-              onChange={(n) =>
-                edit((s) => ({ ...s, top: n == null ? null : Math.min(50, Math.max(1, n)) }))
-              }
+              onChange={(n) => edit((s) => ({ ...s, top: n ? Math.min(50, n) : null }))}
             />
           )}
           <OptToggle
@@ -358,14 +379,16 @@ export function EditorForm({
           <NumberInput
             label={t("editor.months")}
             value={spec.period.months}
-            onChange={(n) => edit((s) => ({ ...s, period: { ...s.period, months: n ?? 12 } }))}
+            problem={problems.months}
+            onChange={(months) => edit((s) => ({ ...s, period: { ...s.period, months } }))}
           />
         )}
         {spec.period.kind === "last_days" && (
           <NumberInput
             label={t("editor.days")}
             value={spec.period.days}
-            onChange={(n) => edit((s) => ({ ...s, period: { ...s.period, days: n ?? 30 } }))}
+            problem={problems.days}
+            onChange={(days) => edit((s) => ({ ...s, period: { ...s.period, days } }))}
           />
         )}
         {spec.period.kind === "range" && (
@@ -373,18 +396,21 @@ export function EditorForm({
             <DateInput
               label={t("editor.from")}
               value={spec.period.start}
+              problem={problems.range && `${wrong}-range`}
               onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, start: d } }))}
             />
             <DateInput
               label={t("editor.to")}
               value={spec.period.end}
+              problem={problems.range && `${wrong}-range`}
               onChange={(d) => edit((s) => ({ ...s, period: { ...s.period, end: d } }))}
             />
+            <Wrong id={`${wrong}-range`} text={problems.range} />
           </div>
         )}
       </section>
 
-      <FiltersEditor spec={spec} cat={cat} edit={edit} />
+      <FiltersEditor spec={spec} cat={cat} problems={problems} edit={edit} />
 
       <section className="opt-section">
         <h3>{t("editor.style")}</h3>
@@ -475,10 +501,12 @@ export function EditorForm({
 export function FiltersEditor({
   spec,
   cat,
+  problems,
   edit,
 }: {
   spec: ChartSpec;
   cat: ChartCatalog;
+  problems?: ChartProblems;
   edit: (c: (s: ChartSpec) => ChartSpec) => void;
 }) {
   const t = useStore((s) => s.t);
@@ -531,6 +559,9 @@ export function FiltersEditor({
                 field={field}
                 onChange={(values) => setRule(i, { ...rule, values })}
               />
+            )}
+            {problems?.[`filter.${i}`] && (
+              <span className="field-error">{problems[`filter.${i}`]}</span>
             )}
           </div>
         );
