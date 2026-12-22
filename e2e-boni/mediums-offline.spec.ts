@@ -424,8 +424,10 @@ test("problem 273 · a message the model did not answer offers «Reintentar», w
   await expect(page.locator(".turn-error")).toHaveCount(0);
   await expect(page.locator(".turn")).toHaveCount(1);
   await expect(page.locator(".turn").getByRole("button", { name: "Reintentar" })).toHaveCount(0);
-  const sent = (await recorded(page)).requests.filter((r) => r.startsWith("POST api/agent/turn"));
-  expect(sent).toHaveLength(2);
+  const turns = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("POST api/agent/turn"));
+  await expect.poll(async () => (await turns()).length).toBe(2);
+  const sent = await turns();
   expect(sent[1]).toContain('"text":"qué tengo hoy"');
   expect(sent[1]).toContain('"corrects":"run-1"');
   await box.fill("y mañana");
