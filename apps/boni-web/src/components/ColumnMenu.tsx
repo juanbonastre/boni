@@ -1,7 +1,14 @@
 // A column's menu in a collection's table, and its «+» (tasks 40 and 76; Notion's property menu): its name, editing it and its kind, what the view does with it (filter, sort, group, calculate, pin, hide, wrap) and what the collection does (insert beside, duplicate, delete); a new column with its name and kind.
 
 import { MAX_NAME, nameWith, sameName } from "@boni/entities";
-import { type Calc, type DatabaseView, MAX_SORTS, sortFrom, sortsOf } from "@boni/views";
+import {
+  type Calc,
+  DAY_GROUPS,
+  type DatabaseView,
+  MAX_SORTS,
+  sortFrom,
+  sortsOf,
+} from "@boni/views";
 import {
   ArrowLeft,
   ArrowLeftToLine,
@@ -81,7 +88,7 @@ export const columnsEditable = (type: DataType) => !type.system && !type.readOnl
 const UNSEEN = 500;
 
 const I = { size: 14, strokeWidth: 1.8 } as const;
-type Panel = "main" | "edit" | "kind" | "options" | "sort" | "calc";
+type Panel = "main" | "edit" | "kind" | "options" | "sort" | "group" | "calc";
 
 /** A name for a column put beside another that no other column has: «Propiedad», «Propiedad 2»… */
 const freeName = (type: DataType, base: string) => {
@@ -339,6 +346,34 @@ export function ColumnMenu({
               </>
             )}
           </div>
+        ) : panel === "group" ? (
+          <div className="menu-list" role="menu">
+            {back(t("db.col.group"))}
+            {DAY_GROUPS.map((by) => (
+              <MenuRow
+                key={by}
+                label={t(`db.group.${by}`)}
+                on={grouped && (view.groupSpan ?? "day") === by}
+                boniAction="schema.set_view"
+                onClick={() => {
+                  onView({ ...view, group: field.id, groupSpan: by === "day" ? undefined : by });
+                  close();
+                }}
+              />
+            ))}
+            {grouped && (
+              <>
+                <MenuSep />
+                <MenuRow
+                  label={t("db.opt.noGroup")}
+                  onClick={() => {
+                    onView({ ...view, group: undefined });
+                    close();
+                  }}
+                />
+              </>
+            )}
+          </div>
         ) : panel === "calc" ? (
           <div className="menu-list scroll" role="menu">
             {back(t("db.col.calc"))}
@@ -423,6 +458,8 @@ export function ColumnMenu({
                 apart
                 boniAction="schema.set_view"
                 onClick={() => {
+                  // A date asks how: by day, by week or by month.
+                  if (field.type === "date" || field.type === "datetime") return setPanel("group");
                   onView({ ...view, group: grouped ? undefined : field.id });
                   close();
                 }}

@@ -20,14 +20,29 @@ export const SAFE = {
   "strict-transport-security": "max-age=31536000",
 };
 
-export function send(res: ServerResponse, status: number, body: unknown): void {
+/**
+ * For an answer whose address says its bytes (a file's sha256): the device that asked keeps it and never asks again,
+ * for the session that asked alone (another token of the same browser, another account's, asks anew); no proxy does.
+ */
+export const KEPT = {
+  "cache-control": "private, max-age=31536000, immutable",
+  vary: "Authorization",
+};
+
+/** `kept`: how long it is good for, when it is not only for now. */
+export function send(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  kept: Record<string, string> = { "cache-control": "no-store" },
+): void {
   // A big answer (the calendar's snapshot) holds the thread while it is written out: named when it takes long.
   const text = timed("an answer written as JSON", 200, () => JSON.stringify(body));
   res.writeHead(status, {
     ...CORS,
     ...SAFE,
     "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
+    ...kept,
     "content-length": Buffer.byteLength(text),
   });
   res.end(text);

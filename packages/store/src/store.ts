@@ -141,6 +141,8 @@ export interface HandOp extends RecentOp {
   /** For a change of a collection (kind «schema»), which one: `create_type`, `rename_type`… */
   schema?: string;
   undone: boolean;
+  /** A person's, by hand. */
+  hand: boolean;
   /** The operation that changed the same record after it; null for its latest change, the one that can be undone alone. */
   next: number | null;
 }
@@ -293,7 +295,17 @@ export interface UserStore {
    * which code writes for a device. Whether each was undone, and what changed the same thing after it. «Auditoría»
    * shows them (task 222).
    */
-  handOps(q: { before?: number; type?: TypeId; limit: number }): HandOp[];
+  handOps(q: {
+    before?: number;
+    type?: TypeId;
+    /** Who (`by` whole, or how it starts), and only what one run wrote. */
+    by?: string;
+    byPrefix?: string;
+    run?: string;
+    /** Of these collections, also what no person did and no action tells of (an import; `hand` false). */
+    records?: readonly TypeId[];
+    limit: number;
+  }): HandOp[];
   /** The types of these rows, trashed too, in one query by the entities' key (a run's rows, AU-207). */
   typesOf(ids: readonly string[]): Map<EntityId, TypeId>;
   /** The operations after `afterSeq`, oldest first, at most `limit`: the whole log a page at a time (an export). */
@@ -1465,23 +1477,44 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .all(run, from, to)
         .map(logRow);
     },
-    handOps({ before, type, limit }) {
+    handOps({ before, type, by, byPrefix, run, records, limit }) {
+      // A page is written by code for the device that asked (apps/server/src/pages.ts): that person's.
+      const paged =
+        "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type = 'page')";
+      // Older rows say who only by the actor and the device (`byOf`).
+      const who = `CASE WHEN ${paged} THEN 'user:' || o.device
+        ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;
+      const hand = `(o.run IS NULL
+        AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%')) OR ${paged}))`;
+      const where = ["o.seq < ?"];
+      const args: (string | number)[] = [before ?? Number.MAX_SAFE_INTEGER];
+      const add = (sql: string, ...v: (string | number)[]) => {
+        where.push(sql);
+        args.push(...v);
+      };
+      if (records)
+        // What an MCP call wrote is said by the call, through its run.
+        add(
+          `(${hand} OR (o.action IS NULL AND o.kind != 'schema'
+             AND e.type IN (SELECT value FROM json_each(?))
+             AND (o.run IS NULL OR NOT EXISTS (SELECT 1 FROM actions a WHERE a.run = o.run))))`,
+          JSON.stringify(records),
+        );
+      else add(hand);
+      if (type !== undefined)
+        add("(e.type = ? OR (o.kind = 'schema' AND o.target = ?))", type, type);
+      if (by) add(`${who} = ?`, by);
+      if (byPrefix) add(`substr(${who}, 1, ?) = ?`, byPrefix.length, byPrefix);
+      if (run) add("o.run = ?", run);
       const rows = db
         .prepare(
-          `SELECT o.*, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
+          `SELECT o.*, ${hand} AS hand, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
              (SELECT min(l.seq) FROM ops l WHERE l.target = o.target AND l.seq > o.seq) AS next
            FROM ops o LEFT JOIN entities e ON e.id = o.target
-           WHERE o.run IS NULL
-             AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%'))
-               OR (o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type = 'page'))
-             ${type === undefined ? "" : "AND (e.type = ? OR (o.kind = 'schema' AND o.target = ?))"} AND o.seq < ?
+           WHERE ${where.join(" AND ")}
            ORDER BY o.seq DESC LIMIT ?`,
         )
-        .all(
-          ...(type === undefined ? [] : [type, type]),
-          before ?? Number.MAX_SAFE_INTEGER,
-          Math.max(1, Math.min(1000, Math.floor(limit))),
-        ) as Record<string, unknown>[];
+        .all(...args, Math.max(1, Math.min(1000, Math.floor(limit)))) as Record<string, unknown>[];
       return rows.map((r) => {
         const after = (parseJson(r.after) ?? {}) as {
           values?: Record<string, unknown>;
@@ -1492,8 +1525,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         return {
           ...opHead(r),
           ...(r.kind === "schema" && after.op ? { schema: after.op.op } : {}),
-          // A page is written by code for the device that asked (apps/server/src/pages.ts): that person's.
-          by: r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
+          hand: !!r.hand,
+          by: r.hand && r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
           fields:
             r.kind === "schema" ? [] : Object.keys(after.values ?? after.entity?.values ?? {}),
           body: "body" in after,

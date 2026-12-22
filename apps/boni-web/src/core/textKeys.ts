@@ -190,6 +190,28 @@ export function backspaceAtStart(
   return null;
 }
 
+/** What Tab puts before a line of code. */
+const CODE_INDENT = "  ";
+/**
+ * Tab in a block of code (problem 106): the lines `from`..`to` touch go in, or out with Shift+Tab; a selection that
+ * ends at a line's start does not touch it, and among several lines the empty ones stay empty. What changes in the
+ * text, first to last: `cut` letters at `at` give way to `put`.
+ */
+export function codeTab(text: string, from: number, to: number, out: boolean) {
+  const edits: { at: number; cut: number; put: string }[] = [];
+  const first = from ? text.lastIndexOf("\n", from - 1) + 1 : 0;
+  const last = to > from && text[to - 1] === "\n" ? to - 1 : to;
+  for (let at = first; ; ) {
+    const end = text.indexOf("\n", at);
+    const line = text.slice(at, end < 0 ? undefined : end);
+    const cut = out ? (/^(\t| {1,2})/.exec(line)?.[0].length ?? 0) : 0;
+    if (cut) edits.push({ at, cut, put: "" });
+    else if (!out && (line || last === from)) edits.push({ at, cut: 0, put: CODE_INDENT });
+    if (end < 0 || end >= last) return edits;
+    at = end + 1;
+  }
+}
+
 /** Tab nests a block under the one above (at most one level deeper), Shift+Tab takes it back out. */
 export function tabIn(
   blocks: readonly Block[],

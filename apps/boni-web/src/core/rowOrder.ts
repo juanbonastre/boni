@@ -9,6 +9,8 @@ import type { DataField, DataRow, DataType } from "./agent.ts";
 /** What a value is compared by; null when there is none. */
 function keyOf(f: DataField, r: DataRow): string | number | null {
   const v = r.values[f.id];
+  // A box with nothing in it is not ticked.
+  if (f.type === "checkbox") return String(v === true);
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return null;
   if (typeof v === "number") return v;
   if (typeof v === "object" && !Array.isArray(v)) return v.amount;

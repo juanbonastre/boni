@@ -252,6 +252,7 @@ function viewFrom(
     if (f) out[k] = f;
   }
   if (raw.span !== undefined) out.span = raw.span;
+  if (raw.groupSpan !== undefined) out.groupSpan = raw.groupSpan;
   const by = (s: Record<string, unknown>) => ({
     field: field(d, s.field),
     ...(s.desc !== undefined ? { desc: s.desc } : {}),

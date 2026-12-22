@@ -110,6 +110,45 @@ describe("a table's rows grouped by a column (task 76)", () => {
     expect(keys(dia)).toEqual([["", 3]]);
   });
 
+  it("problem 316 · by a date's day, week or month, in order, a date-time by its day on the clock", () => {
+    const rows = [
+      row(1, { f_dia: "2027-01-03" }),
+      row(2, { f_dia: "2026-12-28" }),
+      row(3, { f_dia: null }),
+      row(4, { f_dia: "2026-12-21" }),
+      row(5, { f_dia: "2026-12-27" }),
+    ];
+    const by = (span: "day" | "week" | "month") =>
+      groupRows(rows, dia, {}, "Europe/Madrid", span).map((g) => [g.key, g.rows.length]);
+    expect(by("day").map(([k]) => k)).toEqual([
+      "2026-12-21",
+      "2026-12-27",
+      "2026-12-28",
+      "2027-01-03",
+      "",
+    ]);
+    expect(by("week")).toEqual([
+      ["2026-12-21/2026-12-27", 2],
+      ["2026-12-28/2027-01-03", 2],
+      ["", 1],
+    ]);
+    expect(by("month")).toEqual([
+      ["2026-12", 3],
+      ["2027-01", 1],
+      ["", 1],
+    ]);
+    const aviso: DataField = { id: "f_aviso", name: "Aviso", type: "datetime" };
+    const at = ["2026-12-27T22:59:00Z", "2026-12-27T23:00:00Z", "2026-12-27T23:01:00Z"];
+    const groups = groupRows(
+      at.map((v, i) => row(i, { f_aviso: v })),
+      aviso,
+      {},
+      "Europe/Madrid",
+      "week",
+    );
+    expect(groups.map((g) => g.rows.length)).toEqual([1, 2]);
+  });
+
   it("at the owner's volume: 3,000 tasks grouped and calculated in a few milliseconds (A-15)", {
     ...TIMED,
     timeout: 120_000,

@@ -154,6 +154,9 @@ export function collectionNamed(store: UserStore): (name: string) => string | un
   };
 }
 
+/** Whether a cell says nothing, for an order. */
+const blank = (v: Cell) => v === null || v === "" || (Array.isArray(v) && !v.length);
+
 export function storeCollections(
   store: UserStore,
   who: CollectionsFor,
@@ -346,13 +349,13 @@ export function storeCollections(
       const sorted = matching(t, q.where).sort((a, b) => {
         for (const s of q.sort) {
           const id = idOf.get(s.field);
-          const c =
-            id === undefined
-              ? 0
-              : compare(
-                  (a.entity.values[id] ?? null) as Cell,
-                  (b.entity.values[id] ?? null) as Cell,
-                );
+          if (id === undefined) continue;
+          const x = (a.entity.values[id] ?? null) as Cell;
+          const y = (b.entity.values[id] ?? null) as Cell;
+          // The rows with nothing there go last in either direction, as in a table (task 220, problem 315).
+          const [none, nor] = [blank(x), blank(y)];
+          if (none !== nor) return none ? 1 : -1;
+          const c = none ? 0 : compare(x, y);
           if (c) return s.direction === "desc" ? -c : c;
         }
         // `sort` is stable: with `storeOrder`, a tie keeps the store's order (`matching` reads it in that order).

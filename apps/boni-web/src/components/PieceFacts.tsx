@@ -23,7 +23,7 @@ export function PieceFacts({ step }: { step: FlowStep }) {
   const accuracy = useStore((s) => s.accuracy);
   const alone = step.op === "call" && step.tool === "inbox.accept_alone";
   useEffect(() => {
-    if (alone) void loadDecisions();
+    if (alone) void loadDecisions().catch(() => undefined);
   }, [alone]);
   if (alone) {
     const a = accuracy.find((x) => x.area === ALONE_AREA);

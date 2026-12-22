@@ -98,6 +98,7 @@ test.describe("on the computer", () => {
     await open(page);
     await list(page);
     const names = page.locator(".db-table tbody tr .db-title-open");
+    await expect(names).toHaveCount(3);
     const before = await names.allInnerTexts();
     const up = [...before].sort((a, z) => a.localeCompare(z, "es"));
     await page.locator(".db-head").getByRole("button", { name: "Ordenar" }).click();

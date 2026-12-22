@@ -146,3 +146,33 @@ export function spanOf(v: unknown): { start: Day; end: Day } | null {
   if (rest !== undefined || !isDay(start) || !isDay(end) || start > end) return null;
   return { start, end };
 }
+
+/** The ranges of days counted from today a filter's date rule may ask for, by name (task 220). */
+export const DAY_RANGES = ["this_week", "this_month", "next_7_days", "last_7_days"] as const;
+export type DayRange = (typeof DAY_RANGES)[number];
+export const isDayRange = (v: unknown): v is DayRange =>
+  (DAY_RANGES as readonly unknown[]).includes(v);
+
+/**
+ * What a rule asks of a date, as days (`spanOf` reads them): «today» and a range by name, from the person's today (a
+ * week starts on Monday; the seven days, ahead or behind, count today). Anything else, as it is.
+ */
+export function daysAsked<V>(v: V, today: Day): V | string {
+  if (v === "today") return today;
+  if (!isDayRange(v)) return v;
+  if (v === "next_7_days") return `${today}/${addDays(today, 6)}`;
+  if (v === "last_7_days") return `${addDays(today, -6)}/${today}`;
+  return periodOf(today, v === "this_week" ? "week" : "month");
+}
+
+/** How a table groups its rows by a date (task 220): each day, each week or each month. */
+export const DAY_GROUPS = ["day", "week", "month"] as const;
+export type DayGroup = (typeof DAY_GROUPS)[number];
+
+/** The day, the week (from its Monday, "YYYY-MM-DD/YYYY-MM-DD") or the month ("YYYY-MM") a day is in. */
+export function periodOf(day: Day, by: DayGroup): string {
+  if (by === "day") return day;
+  if (by === "month") return day.slice(0, 7);
+  const monday = addDays(day, 1 - isoWeekday(day));
+  return `${monday}/${addDays(monday, 6)}`;
+}

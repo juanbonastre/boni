@@ -228,7 +228,8 @@ test("problem 96 · with 900 rows loaded only those near the screen are in the p
   const content = page.locator(".content.is-collection");
   await content.evaluate((el) => el.scrollTo(0, 0));
   await expect.poll(() => loaded(page).count()).toBeLessThan(200);
-  const tall = await page.locator(".db-table").evaluate((el) => el.getBoundingClientRect().height);
+  const table = page.locator(".db-table[data-boni-action]");
+  const tall = await table.evaluate((el) => el.getBoundingClientRect().height);
   expect(tall).toBeGreaterThan(900 * 25);
   // Down a screen at a time: no gap is ever seen, and the last row is the last.
   const seen = new Set<string>();
@@ -290,7 +291,8 @@ test("problem 96 · the arrows go down a long table row by row, also after the s
         next: all[all.indexOf(row?.dataset.row) + 1] ?? null,
       };
     });
-  await page.locator(".db-table tr[data-row] .db-title-open").first().focus();
+  // Its first lines are there again once the screen is back at them.
+  await page.locator('.db-table tr[data-row="r1"] .db-title-open').focus();
   const seen = new Set<string | null>();
   for (let i = 0; i < 60; i++) {
     await page.keyboard.press("ArrowDown");

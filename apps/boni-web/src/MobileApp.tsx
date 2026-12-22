@@ -25,6 +25,7 @@ import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
+import { useDialogFocus } from "./components/dialogFocus.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
@@ -53,7 +54,6 @@ import { host } from "./host.ts";
 import {
   changeChart,
   closePanel,
-  configured,
   deleteChart,
   deletePage,
   deleteRow,
@@ -64,6 +64,7 @@ import {
   duplicatePage,
   errorText,
   goBack,
+  isOffline,
   keepEditing,
   loadScreen,
   markPanelEdited,
@@ -153,8 +154,7 @@ export function MobileApp() {
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
       <FileUseDialog />
-      {/* A page asks it itself (a file dropped in it); anywhere else, «Subir un archivo». */}
-      {fileChoice && view.kind !== "page" && <FileChoiceSheet />}
+      {fileChoice && <FileChoiceSheet />}
       {menu && <ActionSheet menu={menu} close={() => setMenu(null)} />}
       {discardAsk && (
         <ActionSheet
@@ -203,14 +203,13 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   const tab = useStore((s) => s.tab);
   const view = useStore((s) => s.view);
   const pending = useStore((s) => s.pending);
-  const settings = useStore((s) => s.settings);
   // A record says which collection it is in (Boni Calendar's «Abrir en Boni» opens one alone).
   const rowType = useStore((s) =>
     s.view.kind === "row"
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)?.name
       : undefined,
   );
-  const offline = configured(settings) && host.live && !settings.live && !settings.liveUnsupported;
+  const offline = useStore(isOffline);
   const deep =
     (tab === "pages" && view.kind !== "home") ||
     (tab === "inbox" && view.kind === "proposal") ||
@@ -355,14 +354,20 @@ function MobileInbox() {
 function FileChoiceSheet() {
   const t = useStore((s) => s.t);
   const choice = useStore((s) => s.fileChoice);
+  const focus = useDialogFocus<HTMLUListElement>();
   if (!choice) return null;
   return (
     <BottomSheet title={t("file.choose")} close={() => choice.answer(null)}>
       <p className="m-hint">{t("file.chooseHelp")}</p>
-      <ul className="m-group m-sheet-list">
-        {choice.options.map((o) => (
+      <ul className="m-group m-sheet-list" ref={focus}>
+        {choice.options.map((o, i) => (
           <li key={o.type} className="m-item">
-            <button type="button" className="m-item-main row" onClick={() => choice.answer(o.type)}>
+            <button
+              type="button"
+              className="m-item-main row"
+              data-first={i === 0 || undefined}
+              onClick={() => choice.answer(o.type)}
+            >
               <Database size={20} strokeWidth={1.8} />
               <span className="m-item-title">{o.name}</span>
             </button>

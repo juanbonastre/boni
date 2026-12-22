@@ -3,6 +3,7 @@
  * history, storage, and the notes by path. Parsed defensively like every answer: ids and numbers only, names in
  * their own maps, text only as text.
  */
+import type { DataValue } from "./agent.ts";
 
 export interface AuditSeen {
   entity: string;
@@ -87,7 +88,16 @@ export interface SystemColumns {
 export interface RowHistory {
   columns: SystemColumns | null;
   seenBy: (AuditSeen & { action: number; at: number; by: string; tool: string })[];
-  changes: { seq: number; at: number; kind: string; by: string; fields: string[]; body: boolean }[];
+  changes: {
+    seq: number;
+    at: number;
+    kind: string;
+    by: string;
+    fields: string[];
+    body: boolean;
+    /** What an edit's fields held before it, those that can be put back (a long text, only its start). */
+    was?: Record<string, DataValue>;
+  }[];
   blame: { text: string; by: string; at: number; seq: number }[];
   names: AuditNames;
 }
@@ -277,6 +287,7 @@ export function parseHistory(b: unknown): RowHistory | null {
         by: str(c.by, 200),
         fields: strs(c.fields),
         body: c.body === true,
+        ...(isObj(c.was) ? { was: c.was as Record<string, DataValue> } : {}),
       })),
     blame: arr(b.blame)
       .slice(0, 5000)

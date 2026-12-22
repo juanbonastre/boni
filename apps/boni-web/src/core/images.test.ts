@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
 import {
   cropped,
+  filling,
   imagesOf,
   moveImage,
   reshaped,
@@ -197,5 +198,19 @@ describe("the crop's box dragged", () => {
     expect(reshaped(b, "nw", -30, 60)).toEqual({ x: 0, y: 55, w: 60, h: 5 });
     expect(reshaped(b, "ne", -60, 0)).toEqual({ x: 10, y: 10, w: 5, h: 50 });
     expect(reshaped(b, "move", 70, -20)).toEqual({ x: 50, y: 0, w: 50, h: 50 });
+  });
+
+  it("problem 162 · in a row it starts on what the cell shows and keeps the cell's shape, inside the image", () => {
+    const whole = { x: 0, y: 0, w: 100, h: 100 };
+    // A tall image (its width a quarter of its height) in a cell as wide as 1.5 its height; and a wide one.
+    expect(filling(whole, 5)).toEqual({ x: 0, y: 40, w: 100, h: 20 });
+    expect(filling(whole, 0.25)).toEqual({ x: 37.5, y: 0, w: 25, h: 100 });
+    expect(filling({ x: 10, y: 20, w: 40, h: 80 }, 1)).toEqual({ x: 10, y: 40, w: 40, h: 40 });
+    const b = { x: 20, y: 40, w: 50, h: 10 };
+    expect(reshaped(b, "se", 25, 0, 5)).toEqual({ x: 20, y: 40, w: 75, h: 15 });
+    expect(reshaped(b, "se", 0, -4, 5)).toEqual({ x: 20, y: 40, w: 30, h: 6 });
+    expect(reshaped(b, "nw", -60, 0, 5)).toEqual({ x: 0, y: 36, w: 70, h: 14 });
+    expect(reshaped(b, "se", -90, 0, 5)).toEqual({ x: 20, y: 40, w: 25, h: 5 });
+    expect(reshaped({ ...b, y: 90 }, "se", 70, 0, 5)).toEqual({ x: 20, y: 90, w: 50, h: 10 });
   });
 });

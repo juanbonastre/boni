@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import type { DataField, DataValue } from "../core/agent.ts";
 import { durationWords } from "../core/answers.ts";
 import type { HistoryMark } from "../core/blame.ts";
+import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
@@ -11,6 +12,8 @@ import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { contactLink, openContact, openUrl } from "../host.ts";
 import {
   editRowValue,
+  loadDataTypes,
+  readRow,
   setPageFocus,
   setPropHidden,
   setRowHistory,
@@ -21,9 +24,10 @@ import {
 import { Cell, SaysEmpty, showValue, useDraft } from "./DatabaseBlock.tsx";
 import { HistoryPanel, historyColor, whoLabel } from "./History.tsx";
 import { RowFile } from "./Images.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
-import { DocEditor } from "./PageView.tsx";
+import { DocEditor, intoPage } from "./PageView.tsx";
 import { RelatedSection } from "./Related.tsx";
 
 /**
@@ -67,6 +71,23 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)
       : undefined,
   );
+  const failed = useStore((s) =>
+    s.view.kind !== "row" || (s.row && s.dataTypes)
+      ? null
+      : (s.notLoaded[`row:${s.view.id}`] ?? (s.dataTypes ? null : s.notLoaded.types)),
+  );
+  if (view.kind === "row" && failed)
+    return (
+      <div className="content page-doc">
+        <LoadFailed
+          failed={failed}
+          again={() =>
+            Promise.all([type ? null : loadDataTypes(), row ? null : readRow(view.type, view.id)])
+          }
+          className="doc"
+        />
+      </div>
+    );
   if (view.kind !== "row" || !row || !type)
     return (
       <div className="content">
@@ -429,7 +450,7 @@ function RowTitle({
   const focus = useStore((s) => s.pageFocus);
   useEffect(() => {
     if (!focus || !("title" in focus)) return;
-    ref.current?.focus();
+    focusAtEnd(ref.current);
     setPageFocus(null);
   }, [focus]);
   useAskBeforeLeaving(text !== value && !readCell(field, text, { lang }).ok);
@@ -489,7 +510,11 @@ function RowTitle({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          const doc = useStore.getState().rowDoc;
+          if (doc && leavesDown(e.nativeEvent, e.currentTarget)) {
+            e.preventDefault();
+            intoPage(doc);
+          } else if (e.key === "Enter") {
             e.preventDefault();
             entered.current = true;
             e.currentTarget.blur();

@@ -36,6 +36,7 @@ import {
   type Cell,
   CODE_LIMITS,
   type Collections,
+  DRAFT_MAX,
   type Execution,
   executionOrder,
   FormatError,
@@ -89,8 +90,6 @@ import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts"
 import { cancelWaits } from "./runs.ts";
 import { peoplePort } from "./waits.ts";
 
-/** The largest draft kept, in characters of its JSON: as a flow's draft. */
-export const DRAFT_MAX = 200_000;
 /** How many rows of a step's input or output one call gives (AU-71, AU-72). */
 export const ROWS_PAGE = 50;
 

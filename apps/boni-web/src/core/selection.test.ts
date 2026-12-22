@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
 import {
+  dropped,
   duplicated,
   indented,
   linesApart,
@@ -94,4 +95,106 @@ it("problem 70 · pasted lines are a block each; a table's and a callout's stay 
   expect(new Set(apart("uno\ndos\ntres").map((b) => b.id)).size).toBe(3);
   expect(apart("| a | b |\n|---|---|\n| 1 | 2 |")).toHaveLength(1);
   expect(apart("> [!note] Aviso\n> dos")).toHaveLength(1);
+  // One without its outer bars, or with a line of another kind under it, is a table too (problem 272).
+  const table = apart("Gastos\na | b\n--|--\n1 | 2\nfuera");
+  expect(table.map((b) => (b as { text: string }).text)).toEqual([
+    "Gastos",
+    "a | b\n--|--\n1 | 2\nfuera",
+  ]);
+});
+
+describe("problem 107 · blocks of the page's grid pasted are where they are pasted", () => {
+  const number = (id: string, at?: object) =>
+    ({ id, type: "number", collection: "c", measure: "count", ...(at ? { at } : {}) }) as Block;
+  const rows = [
+    number("k1", { row: "r1", col: 0, w: 3 }),
+    number("k2", { row: "r1", col: 1, w: 4 }),
+    text("a", "Uno"),
+    text("z", ""),
+  ];
+  const at = (b: Block | undefined) => b?.at;
+
+  it("in rows of their own, side by side as they were, again and again", () => {
+    const once = pastedInto(rows, { id: "z", start: 0, end: 0 }, rows.slice(0, 2), newId);
+    const first = once?.blocks.slice(3, 5) ?? [];
+    expect(first.map((b) => b.at?.col)).toEqual([0, 1]);
+    expect(first.map((b) => b.at?.w)).toEqual([3, 4]);
+    expect(at(first[0])?.row).toBe(at(first[1])?.row);
+    expect(at(first[0])?.row).not.toBe("r1");
+    const last = once?.blocks.at(-1) as Block;
+    const twice = pastedInto(
+      once?.blocks ?? [],
+      { id: last.id, start: 0, end: 0 },
+      [rows[1] as Block],
+      newId,
+    );
+    const again = twice?.blocks.at(-2);
+    // Its row's other column stayed behind: it is the first of its own.
+    expect(again?.at).toMatchObject({ col: 0, w: 4 });
+    expect(new Set(["r1", at(first[0])?.row, at(again)?.row]).size).toBe(3);
+  });
+
+  it("into a column, they stay in it; over a block selected in one, too", () => {
+    const col = { row: "r9", col: 1, w: 6 };
+    const page = [number("k", { row: "r9", col: 0, w: 6 }), text("t", "", { at: col })];
+    const r = pastedInto(page, { id: "t", start: 0, end: 0 }, [rows[0] as Block], newId);
+    expect(r?.blocks.slice(1).map(at)).toEqual([col, col]);
+    expect(at(replacedBy(page, ["t"], [text("x", "nuevo")], newId)[1])).toEqual(col);
+    // Alone in its row, what takes its place is as wide as the page.
+    expect(
+      at(replacedBy([number("k", { ...col, w: 3 })], ["k"], [text("x", "a")], newId)[0]),
+    ).toBeUndefined();
+  });
+
+  it("duplicated with a line of text, both go after it; alone, it stays in its column", () => {
+    const d = duplicated(rows, ["k2", "a"], newId);
+    expect(at(d.blocks[3])?.row).not.toBe("r1");
+    expect(at(duplicated(rows, ["k2"], newId).blocks[2])).toEqual(rows[1]?.at);
+  });
+});
+
+describe("problem 159 · a block dropped among nested ones is nested with them", () => {
+  const b = (id: string, indent = 0, type = "bullet") =>
+    ({ id, type, text: id, ...(indent ? { indent } : {}) }) as Block;
+  const list = [
+    b("t", 0, "toggle"),
+    b("t1", 1),
+    b("t2", 2),
+    b("q", 0, "quote"),
+    b("q1", 1),
+    b("z"),
+  ];
+  const seen = (r: ReturnType<typeof dropped>) =>
+    r?.blocks.map((x) => `${x.id}${"indent" in x && x.indent ? x.indent : ""}`).join(" ");
+
+  it("above or below a nested one: as deep as it, with its own", () => {
+    expect(seen(dropped(list, "q", "t1", "above"))).toBe("t q1 q12 t11 t22 z");
+    expect(seen(dropped(list, "q", "t2", "below"))).toBe("t t11 t22 q2 q13 z");
+    expect(seen(dropped(list, "t2", "z", "below"))).toBe("t t11 q q11 z t2");
+    // Never past the fourth level.
+    const deep = [b("a", 4), b("q"), b("q1", 1)];
+    expect(seen(dropped(deep, "q", "a", "below"))).toBe("a4 q4 q14");
+  });
+
+  it("below one with others under it, after them all, and its line says so", () => {
+    const r = dropped(list, "z", "t", "below");
+    expect(seen(r)).toBe("t t11 t22 z q q11");
+    expect(r?.line).toEqual({ over: "t2", where: "below", indent: 0 });
+    // Folded, the line is under the toggle itself.
+    const folded = dropped(list, "z", "t", "below", new Set(["t1", "t2"]));
+    expect(folded?.line.over).toBe("t");
+    expect(seen(folded)).toBe("t t11 t22 z q q11");
+    expect(dropped(list, "t", "t1", "above")).toBeNull();
+  });
+
+  it("one that nests nowhere goes after the whole list; one from a column leaves it", () => {
+    const line = { id: "d", type: "divider" } as Block;
+    const r = dropped([...list, line], "d", "t1", "above");
+    expect(r?.blocks.map((x) => x.id).join(" ")).toBe("t t1 t2 d q q1 z");
+    expect(r?.line).toEqual({ over: "t2", where: "below", indent: 0 });
+    const placed = { ...b("c"), at: { row: "r1", col: 0, w: 6 } } as Block;
+    const out = dropped([...list, placed], "c", "t1", "above");
+    expect(seen(out)).toBe("t c1 t11 t22 q q11 z");
+    expect(out?.blocks[1]).not.toHaveProperty("at");
+  });
 });

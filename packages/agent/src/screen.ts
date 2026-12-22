@@ -1,6 +1,6 @@
 // Boni over the screen (docs/sistema.md §4.7, F9): opening, scrolling to, highlighting and filtering on the user's screen, as actions of the one list.
 import type { FieldDef } from "@boni/entities";
-import { type DatabaseFilter, FILTER_OPS, type FilterItem } from "@boni/views";
+import { type DatabaseFilter, FILTER_OPS, type FilterItem, isDayRange } from "@boni/views";
 import { OPEN_PLACES } from "./plan.ts";
 import {
   fieldByName,
@@ -101,8 +101,12 @@ const NUMBERS = new Set(["number", "money", "duration"]);
 /** Whether an operation fits a field's type and its value's form: a day for «before», a number for «gt»… */
 function fits(f: FieldDef, op: string, value: unknown): boolean {
   if (op === "checked" || op === "unchecked") return f.type === "checkbox";
-  if (op === "before" || op === "after")
-    return DAYS.has(f.type) && typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value);
+  if (op === "before" || op === "after" || op === "on_or_before" || op === "on_or_after")
+    return (
+      DAYS.has(f.type) &&
+      typeof value === "string" &&
+      (/^\d{4}-\d{2}-\d{2}/.test(value) || value === "today" || isDayRange(value))
+    );
   if (op === "gt" || op === "lt")
     return (
       NUMBERS.has(f.type) && (typeof value === "number" || /^-?\d+(\.\d+)?$/.test(String(value)))
@@ -264,7 +268,7 @@ export function withScreenActions(r: ToolRegistry): ToolRegistry {
     area: "screen",
     title: "Filtrar",
     describe:
-      'Open a collection on the user\'s screen filtered, for as long as he looks at it (nothing is saved; he keeps it with «Guardar»). where: {"lit": {field: value, field: {"op": value}, "or": [{field: value}, {field: {"op": value}}]}}, by field names and option names, all holding ("or": one of its rules holds); ops: is, is_not, contains, not_contains, before, after (dates "YYYY-MM-DD"), gt, lt, empty, not_empty, checked, unchecked',
+      'Open a collection on the user\'s screen filtered, for as long as he looks at it (nothing is saved; he keeps it with «Guardar»). where: {"lit": {field: value, field: {"op": value}, "or": [{field: value}, {field: {"op": value}}]}}, by field names and option names, all holding ("or": one of its rules holds); ops: is, is_not, contains, not_contains, before, after, on_or_before, on_or_after (is and these take a date "YYYY-MM-DD", "YYYY-MM-DD/YYYY-MM-DD", "today", "this_week", "this_month", "next_7_days" or "last_7_days"), gt, lt, empty, not_empty, checked, unchecked',
     args: {
       collection: { role: "type", required: true, describe: "a collection's key" },
       where: {

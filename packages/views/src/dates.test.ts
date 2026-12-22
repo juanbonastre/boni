@@ -2,7 +2,7 @@
 // summer, and the two nights the clock changes. Fixed instants, never the machine's zone.
 
 import { describe, expect, it } from "vitest";
-import { instantMs, wallClock } from "./dates.ts";
+import { DAY_RANGES, daysAsked, instantMs, periodOf, wallClock } from "./dates.ts";
 
 const MADRID = "Europe/Madrid";
 const at = (v: string, zone = MADRID) => {
@@ -44,5 +44,25 @@ describe("a date-time on the person's clock", () => {
     expect(instantMs("2026-12-23T00:30")).toBeNull();
     expect(instantMs("2026-13-40T00:30:00Z")).toBeNull();
     expect(instantMs("2026-12-23T00:30:00+01:00")).toBe(Date.UTC(2026, 11, 22, 23, 30));
+  });
+});
+
+describe("days counted from today (task 220)", () => {
+  it("problem 314 · the week from its Monday, the month, and seven days with today, over a year's end too", () => {
+    const asked = (today: string) => DAY_RANGES.map((r) => daysAsked(r, today));
+    // A Tuesday; a Sunday, the last day of its week; the last day of a year.
+    expect(asked("2026-12-22")).toEqual([
+      "2026-12-21/2026-12-27",
+      "2026-12",
+      "2026-12-22/2026-12-28",
+      "2026-12-16/2026-12-22",
+    ]);
+    expect(daysAsked("this_week", "2026-12-27")).toBe("2026-12-21/2026-12-27");
+    expect(daysAsked("this_week", "2026-12-31")).toBe("2026-12-28/2027-01-03");
+    expect(daysAsked("next_7_days", "2026-12-31")).toBe("2026-12-31/2027-01-06");
+    expect(daysAsked("today", "2026-12-22")).toBe("2026-12-22");
+    expect(daysAsked("2026-12-01", "2026-12-22")).toBe("2026-12-01");
+    expect(periodOf("2026-12-27", "week")).toBe("2026-12-21/2026-12-27");
+    expect(periodOf("2026-12-27", "month")).toBe("2026-12");
   });
 });

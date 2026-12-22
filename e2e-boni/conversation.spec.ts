@@ -65,6 +65,54 @@ test("problem 120 · while Boni answers, the list is used as ever: another conve
   await expect(item(page, "Viaje a Lisboa")).toHaveClass(/\bon\b/);
 });
 
+test("problem 120 · a message sent before the conversation he opened has loaded keeps its place under what was said there, and is answered", async ({
+  page,
+}) => {
+  const before = { id: "t_0", request: "hola", at: 1762900000000, ...reply("Dime.") };
+  await openApp(page, "/?still", {
+    slow: { path: "api/agent/conversations/k_1", ms: 1200 },
+    turnMs: 2000,
+    agent: {
+      ...LIST,
+      "GET api/agent/conversations/k_1": [{ conversation: LISBON, turns: [before] }],
+      "POST api/agent/turn": [reply("Uno.")],
+    },
+  });
+  await enter(page);
+  await item(page, "Viaje a Lisboa").getByRole("button").first().click();
+  await say(page, "uno");
+  await expect(page.locator(".turn-request")).toHaveText(["hola", "uno"]);
+  await expect(page.locator(".turn-answer").nth(1)).toContainText("Uno.");
+  await expect(page.locator(".turn-request")).toHaveText(["hola", "uno"]);
+  expect(await said(page)).toEqual(["uno"]);
+});
+
+test("problem 120 · a conversation left before it loaded, with a message just sent, has what was said there when he comes back", async ({
+  page,
+}) => {
+  const before = { id: "t_0", request: "hola", at: 1762900000000, ...reply("Dime.") };
+  await openApp(page, "/?still", {
+    slow: { path: "api/agent/conversations/k_1", ms: 1000 },
+    turnMs: 3000,
+    agent: {
+      ...LIST,
+      "GET api/agent/conversations/k_1": [{ conversation: LISBON, turns: [before] }],
+      "POST api/agent/turn": [reply("Uno.")],
+    },
+  });
+  await enter(page);
+  await item(page, "Viaje a Lisboa").getByRole("button").first().click();
+  await say(page, "uno");
+  await item(page, "Chat número 01").getByRole("button").first().click();
+  await expect
+    .poll(async () => (await recorded(page)).answered)
+    .toContain("GET api/agent/conversations/k_1");
+  await expect(page.locator(".turn-request")).toHaveCount(0);
+  await item(page, "Viaje a Lisboa").getByRole("button").first().click();
+  await expect(page.locator(".turn-request")).toHaveText(["hola", "uno"]);
+  await expect(page.locator(".turn-answer").nth(1)).toContainText("Uno.");
+});
+
 test("problem 120 · what is sent while Boni answers waits its turn, each message its own, and one can be taken back to the bar", async ({
   page,
 }) => {

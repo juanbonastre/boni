@@ -144,6 +144,23 @@ describe("the audit, over HTTP", () => {
       by: "user:portatil-ejemplo",
     });
     expect(store.audit.seenBy(cita.entity.id)[0]?.files).toEqual([sha]);
+    // An image is kept by the device (its address is its hash, problem 165), for its session alone; one whose
+    // collection's reads are recorded never is, so each look at it is asked here and recorded.
+    const image = store.putFile(new Uint8Array([137, 80, 78, 71]), "image/png");
+    const inline = `${base}/api/data/files/${image}/inline`;
+    const seen = await fetch(inline, { headers: { authorization: `Bearer ${t}` } });
+    expect(seen.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(seen.headers.get("vary")).toBe("Authorization");
+    const nobody = await fetch(inline);
+    expect([nobody.status, nobody.headers.get("cache-control")]).toEqual([401, "no-store"]);
+    store.update(
+      cita.entity.id,
+      { t_salud_f: { value: image, label: L } },
+      { actor: "user", device: "portatil-ejemplo" },
+    );
+    const closed = await fetch(inline, { headers: { authorization: `Bearer ${t}` } });
+    expect([closed.status, closed.headers.get("cache-control")]).toEqual([200, "no-store"]);
+    expect(store.audit.seenBy(cita.entity.id)[0]?.files).toEqual([image]);
   });
 
   it("gives each row its system columns, and a row's history: who saw it, each change, who wrote each line", async () => {
@@ -236,7 +253,8 @@ describe("the audit, over HTTP", () => {
       names: { titles: Record<string, string> };
     };
     const list = async () => {
-      const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as Listed;
+      const r = (await call("GET", "/api/data/audit/actions?changes=1&limit=50"))
+        .body as unknown as Listed;
       return { ...r, mine: r.changes.filter((c) => c.target === id) };
     };
     const first = await list();
@@ -298,10 +316,10 @@ describe("the audit, over HTTP", () => {
     );
     store.update(id, title("Dos"), by);
     store.update(id, title("Tres"), by);
-    const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as {
-      changes: { seqs: number[]; target: string; undoable: boolean }[];
+    const r = (await call("GET", "/api/data/audit/actions?changes=1&limit=50")).body as unknown as {
+      changes: { seqs: number[]; target: string; by: string; undoable: boolean }[];
     };
-    const mine = r.changes.filter((c) => c.target === id);
+    const mine = r.changes.filter((c) => c.target === id && c.by.startsWith("user:"));
     expect(mine.map((c) => [c.seqs.length, c.undoable])).toEqual([
       [2, true],
       [1, false],
@@ -328,7 +346,8 @@ describe("the audit, over HTTP", () => {
       actions: unknown[];
       more: boolean;
     };
-    const first = (await call("GET", "/api/data/audit/actions?limit=2")).body as unknown as Page;
+    const first = (await call("GET", "/api/data/audit/actions?changes=1&limit=2"))
+      .body as unknown as Page;
     expect(first.changes.map((c) => [c.target, c.seqs.length])).toEqual([[id, 10]]);
     expect(first.more).toBe(true);
     // Going on from its last one, everything comes, once.
@@ -338,8 +357,9 @@ describe("the audit, over HTTP", () => {
     for (let i = 0; i < 20 && !seen.includes(older); i++) {
       seqs.push(...page.changes.flatMap((c) => c.seqs));
       seen.push(...page.changes.map((c) => c.target));
-      page = (await call("GET", `/api/data/audit/actions?limit=2&beforeOp=${seqs.at(-1)}`))
-        .body as unknown as Page;
+      page = (
+        await call("GET", `/api/data/audit/actions?changes=1&limit=2&beforeOp=${seqs.at(-1)}`)
+      ).body as unknown as Page;
     }
     expect(seen).toContain(older);
     expect(new Set(seqs).size).toBe(seqs.length);
@@ -354,7 +374,7 @@ describe("the audit, over HTTP", () => {
       { op: "rename_type", type: "t_nota", key: def.key, name: "Apuntes", label: def.label },
       { actor: "user", device: "portatil-ejemplo" },
     );
-    const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as {
+    const r = (await call("GET", "/api/data/audit/actions?changes=1&limit=50")).body as unknown as {
       changes: Record<string, unknown>[];
       names: { titles: Record<string, string>; types: Record<string, string> };
     };
@@ -368,7 +388,7 @@ describe("the audit, over HTTP", () => {
     const seqs = r.changes[1]?.seqs;
     expect((await call("POST", "/api/data/audit/undo", { seqs })).status).toBe(409);
     // By its collection too, and never what Boni itself writes in a page.
-    const only = (await call("GET", "/api/data/audit/actions?limit=50&type=t_nota")).body;
+    const only = (await call("GET", "/api/data/audit/actions?changes=1&limit=50&type=t_nota")).body;
     expect((only.changes as { kind: string }[])[0]?.kind).toBe("schema");
   });
 
@@ -403,7 +423,7 @@ describe("the audit, over HTTP", () => {
       detail: { proposal: "p-x", run: "acc-boni" },
       at: 1,
     });
-    const r = (await call("GET", "/api/data/audit/actions?limit=20")).body as unknown as {
+    const r = (await call("GET", "/api/data/audit/actions?changes=1&limit=20")).body as unknown as {
       actions: { seq: number; run: string | null; accepted?: string }[];
       names: { titles: Record<string, string> };
     };
@@ -419,5 +439,111 @@ describe("the audit, over HTTP", () => {
       action: { accepted: "person" },
       names: { titles: { [mine]: "Nota de acc-persona" } },
     });
+  });
+
+  it("problem 312 · «Auditoría» lists what a person changed, deleted and restored among the actions, page after page, and a value of before can be read whole", async () => {
+    const store = host.store(1);
+    const id = (
+      (await call("POST", "/api/data/types/t_nota/rows", { values: { t_nota_t: "Borrador" } }))
+        .body as { row: { id: string } }
+    ).row.id;
+    const path = `/api/data/rows/${id}`;
+    const long = "Un texto de ejemplo. ".repeat(20).trim();
+    await call("PUT", path, { body: "uno" });
+    await call("PUT", path, { values: { t_nota_t: long } });
+    await call("PUT", path, { values: { t_nota_t: "Final" }, body: "dos" });
+    await call("DELETE", path);
+    await call("POST", `${path}/restore`, {});
+
+    type Change = {
+      seqs: number[];
+      at: number;
+      by: string;
+      kind: string;
+      target: string;
+      fields: string[];
+      body: boolean;
+    };
+    type Answer = { actions: { seq: number; at: number }[]; changes: Change[]; more: boolean };
+    const ask = async (q: string) =>
+      (await call("GET", `/api/data/audit/actions?changes=1&${q}`)).body as unknown as Answer & {
+        names: { titles: Record<string, string>; types: Record<string, string> };
+      };
+    const all = await ask("type=t_nota&who=user:&limit=200");
+    const mine = all.changes.filter((c) => c.target === id);
+    // The three saves of one sitting are one line (task 222), with all they changed.
+    expect(mine.map((c) => [c.kind, c.by, c.seqs.length, c.fields, c.body])).toEqual([
+      ["restore", "user:portatil-ejemplo", 1, [], false],
+      ["delete", "user:portatil-ejemplo", 1, [], false],
+      ["update", "user:portatil-ejemplo", 3, ["t_nota_t"], true],
+      ["create", "user:portatil-ejemplo", 1, expect.any(Array), false],
+    ]);
+    expect(all.names.titles[id]).toBe("Final");
+    expect((await ask("type=t_salud&who=user:")).changes.map((c) => c.target)).not.toContain(id);
+    // With no filter, everything once and the latest first, whatever the size of the page; what an MCP call wrote is
+    // said by the call alone.
+    const whole = await ask("limit=200");
+    expect(whole.more).toBe(false);
+    expect(whole.actions.length).toBeGreaterThan(0);
+    expect(whole.changes.filter((c) => c.by.startsWith("mcp:"))).toEqual([]);
+    const ops: number[] = [];
+    const actions: number[] = [];
+    let oldest = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 200; i++) {
+      const [before, beforeOp] = [actions.at(-1), ops.at(-1)];
+      const r = await ask(
+        `limit=2${before ? `&before=${before}` : ""}${beforeOp ? `&beforeOp=${beforeOp}` : ""}`,
+      );
+      const at = [...r.actions, ...r.changes].map((x) => x.at);
+      if (at.length) {
+        expect(Math.max(...at)).toBeLessThanOrEqual(oldest);
+        oldest = Math.min(...at);
+      }
+      actions.push(...r.actions.map((x) => x.seq));
+      ops.push(...r.changes.flatMap((c) => c.seqs));
+      if (!r.more) break;
+    }
+    expect(actions).toEqual(whole.actions.map((x) => x.seq));
+    expect(ops).toEqual(whole.changes.flatMap((c) => c.seqs));
+    // What an import wrote is among them, by its own name and not to be undone from here.
+    const brought = store.create(
+      "t_nota",
+      { t_nota_t: { value: "Importada", label: L } },
+      { actor: "import", run: "importar-1" },
+    ).entity.id;
+    expect((await ask("limit=1")).changes[0]).toMatchObject({
+      kind: "create",
+      target: brought,
+      by: "import",
+      undoable: false,
+    });
+    expect((await ask("run=importar-1")).changes.map((c) => c.target)).toEqual([brought]);
+    expect((await ask("who=user:&limit=200")).changes.map((c) => c.target)).not.toContain(brought);
+    // An app from before: the actions alone, as it pages them.
+    const before = (await call("GET", "/api/data/audit/actions?limit=200"))
+      .body as unknown as Answer;
+    expect(before.changes).toEqual([]);
+    expect(before.actions.map((x) => x.seq)).toEqual(actions);
+
+    // The row's history says what each field held; the whole of it, asked for alone.
+    const history = (await call("GET", `/api/data/audit/rows/${id}`)).body as unknown as {
+      changes: { seq: number; was?: Record<string, unknown> }[];
+    };
+    expect(history.changes.map((c) => c.was)).toEqual([
+      undefined,
+      {},
+      { t_nota_t: "Borrador" },
+      { t_nota_t: long.slice(0, 200) },
+      undefined,
+      undefined,
+    ]);
+    const was = (n: number) =>
+      call("GET", `/api/data/audit/rows/${id}?was=${history.changes[n]?.seq}`);
+    expect((await was(3)).body).toEqual({ values: { t_nota_t: long }, body: "uno" });
+    expect((await was(1)).body).toEqual({ values: {}, body: "" });
+    // Not a change of this row's, nor one that holds nothing.
+    expect((await was(4)).status).toBe(404);
+    expect((await call("GET", `/api/data/audit/rows/${id}?was=1`)).status).toBe(404);
+    expect(store.audit.verify()).toMatchObject({ ok: true });
   });
 });

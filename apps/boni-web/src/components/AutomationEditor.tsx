@@ -9,7 +9,7 @@
  * header says of the version that runs, the switch «Encendida», «Publicar» with its screen, «⋯ → Ejecutar» and
  * «⋯ → Ajustes» (AU-95, AU-96, AU-97, AU-194, AU-17; AutomationPublish.tsx).
  */
-import type { Automation, Cell } from "@boni/automations";
+import { type Automation, type Cell, DRAFT_MAX } from "@boni/automations";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,6 +34,7 @@ import {
   change,
   clashed,
   created,
+  draftOver,
   type EditorState,
   emptyEditor,
   openedEditor,
@@ -55,6 +56,7 @@ import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { phoneLayout } from "../host.ts";
+import type { T } from "../i18n.ts";
 import {
   agentApi,
   errorText,
@@ -416,10 +418,13 @@ export function AutomationPage({
     };
   }, [arrived]);
   /** Why what he asks cannot go on: his draft is not on the server. */
-  const notSaved = useCallback(
-    () => toast(t(latest.current?.save === "clash" ? "auto.save.clash" : "auto.save.failed")),
-    [t],
-  );
+  const notSaved = useCallback(() => {
+    const s = latest.current;
+    const over = s?.save === "failed" ? draftOver(s.draft) : 0;
+    toast(
+      over ? tooLarge(t, over) : t(s?.save === "clash" ? "auto.save.clash" : "auto.save.failed"),
+    );
+  }, [t]);
 
   /**
    * «Probar» and «Probar paso» (AU-64, AU-90, AU-91): what the draft owes goes first, since the server tests the
@@ -855,6 +860,12 @@ export function AutomationPage({
   );
 }
 
+/** «Sin guardar» of a draft too large, with how much it passes the limit by. */
+const tooLarge = (t: T, over: number) => {
+  const n = (x: number) => x.toLocaleString(localeOf(useStore.getState().settings.language));
+  return t("auto.save.tooLarge", { n: n(over), max: n(DRAFT_MAX) });
+};
+
 const SAVE_WORDS = {
   saving: "auto.save.saving",
   saved: "auto.save.saved",
@@ -924,7 +935,8 @@ function Header({
   }, [name]);
   const save = state?.save ?? "saved";
   const exists = !!state?.id;
-  const words = t(SAVE_WORDS[save]);
+  const over = save === "failed" && state ? draftOver(state.draft) : 0;
+  const words = over ? tooLarge(t, over) : t(SAVE_WORDS[save]);
   const pub = state && exists ? publishWord(state.draft, published) : null;
   const isPublished = published !== null && published.running !== null;
   // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
@@ -981,7 +993,8 @@ function Header({
       {state && !phone && (exists || state.owed.draft) && (
         <span className={`auto-saved ${save}`} role="status">
           {words}
-          {save === "failed" && (
+          {/* Too large, sending it again would not do: only taking something out of it. */}
+          {save === "failed" && !over && (
             <>
               {" · "}
               <button

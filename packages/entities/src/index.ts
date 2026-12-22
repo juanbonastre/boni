@@ -57,6 +57,7 @@ export {
   convertValue,
   MAX_LONGTEXT,
   MAX_NAME,
+  MAX_OPTIONS,
   MAX_TEXT,
   nameWith,
   sameName,

@@ -168,7 +168,7 @@ describe("a write the server did not take (task 211)", () => {
     app.server.write = () => bad;
     await boni.editCell(LIBRO, "r_01", "lugar", "Sala 3");
     expect(app.kept()).toEqual([]);
-    expect(toast()).toBe(state().t("db.saveError"));
+    expect(toast()).toBe(state().t("db.refused"));
 
     app.server.write = () => null;
     await boni.editCell(LIBRO, "r_01", "lugar", "Sala 4");
@@ -200,7 +200,7 @@ describe("a write the server did not take (task 211)", () => {
       { values: { borrada: "x" } },
       { values: {}, body: "Texto" },
     ]);
-    await vi.waitFor(() => expect(toast()).toBe(state().t("db.saveError")));
+    await vi.waitFor(() => expect(toast()).toBe(state().t("db.refused")));
     expect(app.kept()).toEqual([]);
   });
 
@@ -212,7 +212,7 @@ describe("a write the server did not take (task 211)", () => {
       "borrada" in (body.values as object) ? bad : ok({ lugar: "Sala 2", borrada: "a" });
     await boni.editCell(LIBRO, "r_01", "lugar", "Sala 2");
     expect(shown()).toEqual({ lugar: "Sala 2", borrada: "a" });
-    expect(toast()).toBe(state().t("db.saveError"));
+    expect(toast()).toBe(state().t("db.refused"));
     expect(app.kept()).toEqual([]);
   });
 
@@ -223,7 +223,7 @@ describe("a write the server did not take (task 211)", () => {
       boni.useStore.setState({ row: row({ lugar: "Sala 1" }) });
       await boni.editRowValue(LIBRO, "r_01", "lugar", "Sala 2", "Sala 1");
       expect(state().row?.values).toEqual({ lugar: "Sala 1" });
-      expect(toast()).toBe(state().t("db.saveError"));
+      expect(toast()).toBe(state().t("db.refused"));
     });
 
   it("two quick edits of a cell answered out of order are not a change made elsewhere", async () => {
@@ -324,7 +324,9 @@ it("problem 22 · a page's table seen again asks what changed meanwhile and goes
       if (path.startsWith("api/data/blocks/rows"))
         return { status: 200, body: { rows, titles: {}, columns: {}, total: 1, version } };
       if (!path.startsWith("api/data/changes")) return undefined;
-      since.push(new URLSearchParams(path.split("?")[1]).get("since") ?? "");
+      const q = new URLSearchParams(path.split("?")[1]);
+      // The window's own question as it starts (task 220) is of no collection.
+      if (q.get("types")) since.push(q.get("since") ?? "");
       return {
         status: 200,
         body: { version, types: { [LIBRO]: { rows, gone: [], titles: {}, columns: {} } } },

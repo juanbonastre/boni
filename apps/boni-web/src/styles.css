@@ -3386,6 +3386,35 @@ span.page-icon {
 .page-loading.short {
   height: 64px;
 }
+/* What could not be read, in its place (task 220): why, and «Reintentar». */
+.load-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.load-failed .btn[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.m-app .load-failed {
+  font-size: 15px;
+}
+.m-app .load-failed .btn {
+  min-height: 44px;
+}
+.load-failed.find-failed {
+  padding: 8px 14px 12px;
+}
+.load-failed.doc-img-wait {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+}
 /* ---------- waiting (docs/design-guide.md «Waiting», I-15; decided 2026-11-03) ----------
    One line for everything: the top edge of the top bar (or of the phone's screen) while anything is in flight,
    an accent segment sliding along the width (Material 3: one indicator for the group, on the edge; Apple: a
@@ -3777,6 +3806,9 @@ th.row-tools .add-col:hover {
 }
 /* A page whose last change is not saved (task 209): said under its name; the block past a limit marked, its length at
    its corner, always shown (not on hover: it is why the page is not saved). */
+.doc-unsaved .link-btn {
+  margin-left: 10px;
+}
 .doc-unsaved {
   margin: -6px 0 10px;
   padding: 0 2px;
@@ -3810,6 +3842,8 @@ th.row-tools .add-col:hover {
   position: relative;
   min-width: 0;
   border-radius: 4px;
+  /* Brought into sight (its panel opening), not flush with the window's edge. */
+  scroll-margin-block: 24px;
 }
 .blk-gutter {
   position: absolute;
@@ -3854,6 +3888,17 @@ th.row-tools .add-col:hover {
 }
 .blk.drop-below {
   box-shadow: 0 2px 0 var(--accent);
+}
+/* After what is nested under a block: the line begins at that block's depth, where it lands (TextRun.tsx). */
+.doc-run .blk.drop-below::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: calc(-1 * var(--drop-out, 0px));
+  width: var(--drop-out, 0px);
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 /* Beside a block: a column of its own there. */
 .blk.drop-left {
@@ -4175,6 +4220,51 @@ select.input.invalid {
 /* Laid out with no width, not taken out: End, Home and a click reach past them, to the line's true ends. */
 .doc-run .md-hide {
   font-size: 0;
+}
+/* A Markdown table with the caret elsewhere, painted in place of its text (tableDraw.ts, problem 272). */
+.blk.as-table > .blk-body > .blk-input {
+  display: none;
+}
+.md-table {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  cursor: text;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.md-table p {
+  margin: 0 0 4px;
+  padding: 0 2px;
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.md-table-scroll {
+  overflow-x: auto;
+}
+.md-table table {
+  width: max-content;
+  border-collapse: collapse;
+}
+.md-table th,
+.md-table td {
+  max-width: 280px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  /* A cell breaks between words, never in one: a table wider than the text is scrolled. */
+  overflow-wrap: normal;
+}
+.md-table th {
+  color: var(--text-2);
+  font-weight: 600;
+  background: var(--hover);
+}
+.md-table.taken {
+  background: var(--accent-soft);
 }
 /* The menu over selected text: a row of buttons; an address as plain text; the field for one. */
 .fmt-bar {
@@ -4558,6 +4648,34 @@ select.input.invalid {
   z-index: 40;
   width: 300px;
   max-height: 340px;
+}
+/* On the phone, a sheet over the bar on the keyboard (task 220); under the text, room to bring its line over it. */
+.slash-menu.over-bar {
+  position: fixed;
+  top: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+  border-width: 1px 0 0;
+  border-radius: 24px 24px 0 0;
+  animation: none;
+}
+.over-bar .m-sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 6px 0 16px;
+  background: var(--surface);
+}
+.over-bar .m-sheet-head h2 {
+  font-size: 18px;
+}
+.m-app:has(> .over-bar) .doc::after {
+  content: "";
+  flex: none;
+  height: 60vh;
 }
 .menu-item.active {
   background: var(--hover);
@@ -6617,6 +6735,13 @@ textarea.db-input {
 .db-cal-item:hover {
   background: var(--hover);
 }
+/* A day after the first of what lasts several: it goes on from the one before, with no edge of its own. */
+.db-cal-item.later {
+  padding-left: 9px;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--c, var(--accent)) 16%, var(--surface-2));
+}
 .db-cal-time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -6687,6 +6812,16 @@ textarea.db-input {
   flex: 1 1 0;
   min-width: 0;
   height: 30px;
+}
+/* A date's days go under its condition where they do not fit beside it, each whole; so are the words chosen. */
+.db-filter-row:has(input[type="date"]) {
+  flex-wrap: wrap;
+}
+.db-filter-row:has(input[type="date"]) select.input {
+  flex: 1 1 96px;
+}
+.db-filter-row input[type="date"].input {
+  flex: 1 1 138px;
 }
 /* An advanced filter (task 75): its rules with «Donde», «y» or «o» before each, in one column. */
 .db-filter-group {
@@ -8105,6 +8240,10 @@ button.audit-tr:hover {
   flex-direction: column;
   gap: 10px;
 }
+/* It only takes the focus from a button that went («Recuperar»): the ring is for what can be pressed. */
+.audit-detail:focus-visible {
+  outline: none;
+}
 /* A history on the phone, a sheet: its end clear of the screen's edge. */
 .m-sheet-body > .audit-detail {
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
@@ -8132,6 +8271,25 @@ button.audit-tr:hover {
 }
 .audit-seen-title {
   font-weight: 600;
+}
+.history-was {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.audit-seen .history-was li {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.history-was-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .audit-text {
   color: var(--c4);
@@ -8794,6 +8952,9 @@ button.rows-panel-row:hover {
   border-radius: 6px;
   background: var(--surface-2);
 }
+.doc-file-image:not(.in-row) .doc-img-coming {
+  min-height: 160px;
+}
 .doc-img-corner {
   position: absolute;
   right: -5px;
@@ -8834,8 +8995,24 @@ button.rows-panel-row:hover {
 .doc-file-image.resizing .doc-img-corner {
   opacity: 1;
 }
+/* A small image's tools and name are beside it, never where a click shows it large (task 220). */
+.doc-file-image.small .doc-img-tools {
+  top: 0;
+  right: auto;
+  left: 100%;
+  padding-left: 10px;
+}
+.doc-file-image.small figcaption {
+  left: calc(100% + 42px);
+  top: 2px;
+  bottom: auto;
+  max-width: 200px;
+}
 /* A phone has no pointer over it: its corner always there, its tools in the viewer. */
 @media (hover: none) {
+  .doc-img-tools {
+    display: none;
+  }
   .doc-img-corner {
     opacity: 0.85;
     width: 22px;
@@ -8913,6 +9090,12 @@ body.dragging-image * {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
+}
+.image-viewer-bar .btn {
+  flex: none;
+}
+.image-viewer-bar .btn:not(.primary) {
+  color: var(--text);
 }
 .image-viewer-name {
   min-width: 0;
@@ -9055,6 +9238,21 @@ body.dragging-image * {
   border-radius: 4px;
   background: var(--accent-soft);
 }
+/* One that is not text paints over that colour (a card, an image): tinted over it, a line around it (problem 266). */
+.blk.selected:not(:has(> .blk-body)) {
+  background: transparent;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.blk.selected:not(:has(> .blk-body))::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
 .blk.selected .blk-input {
   caret-color: transparent;
 }
@@ -9063,7 +9261,7 @@ body.dragging-image * {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 4px;
+  margin: 0 14px 16px;
 }
 
 /* The phone's «Páginas» (decided 2026-10-30): the sidebar's tree with rows for a finger, and a collection as a list
@@ -9695,24 +9893,28 @@ body.dragging-image * {
   z-index: 40;
   display: flex;
   align-items: center;
-  gap: 2px;
   height: 48px;
-  padding: 0 6px;
+  padding: 0 4px;
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
 .m-keybar button {
   display: grid;
   place-items: center;
-  min-width: 44px;
+  flex: 0 1 44px;
+  min-width: 40px;
   height: 44px;
   border-radius: 10px;
   color: var(--text-2);
   font-size: 18px;
   font-weight: 650;
 }
+.m-keybar button[aria-disabled="true"] {
+  opacity: 0.35;
+}
 .m-keybar button.done {
-  padding: 0 14px;
+  flex: none;
+  padding: 0 8px;
   color: var(--accent);
   font-size: 16px;
 }

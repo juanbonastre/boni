@@ -83,6 +83,7 @@ import {
   loadModelChoices,
   loadPageChat,
   loadRunDetail,
+  modelSilent,
   newConversation,
   type Outgoing,
   openConversation,
@@ -1120,6 +1121,11 @@ const failedTurn = (e: ChatEntry) =>
     !!e.result.error &&
     e.result.error !== "answered-in-words" &&
     !e.result.error.startsWith("stopped-by-"));
+/** Whether trying a failed turn again may work: not when the model's key has no credit, until that changes (task 220). */
+const mayWork = (e: ChatEntry) => {
+  const code = e.result?.error;
+  return failedTurn(e) && !(code?.startsWith("model-") && !modelSilent(code));
+};
 /**
  * The turns, without the failures that were tried again at once with the same words: only the last try is shown. One
  * that changed something and was not taken back stays, with its «Deshacer lo que hizo».
@@ -1295,7 +1301,7 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
             <p className="turn-error">{agentErrorText(t, r.error)}</p>
           ))}
         {entry.error && <p className="turn-error">{entry.error}</p>}
-        {last && !live && !entry.corrected && failedTurn(entry) && !RAN.test(entry.request) && (
+        {last && !live && !entry.corrected && mayWork(entry) && !RAN.test(entry.request) && (
           <button
             type="button"
             className="btn small turn-retry"
