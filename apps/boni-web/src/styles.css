@@ -4176,6 +4176,11 @@ select.input.invalid {
 .doc-run .blk.ProseMirror-selectednode {
   background: var(--accent-soft);
 }
+/* An image covers that colour: a line around it says it is chosen (problem 69). */
+.doc-run .blk.ProseMirror-selectednode {
+  border-radius: 6px;
+  outline: 2px solid var(--accent);
+}
 /* The hint, as in Notion, only on the empty line being written. */
 .doc-run.ProseMirror-focused .blk.caret.empty > .blk-body > .blk-input::before {
   content: attr(data-placeholder);
@@ -7313,6 +7318,12 @@ button.ghost-open:hover {
   min-width: 0;
   color: var(--muted);
   font-size: 12px;
+}
+/* A field with why it is not valid under it (the budget's). */
+.models-field {
+  flex: 1 1 8rem;
+  align-self: flex-start;
+  min-width: 0;
 }
 .models-form input,
 .models-key input {
@@ -12151,6 +12162,15 @@ tr[data-boni-pointed] > td {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+/* Over a limit (task 217): how long it is and how long it may be, where it is written. */
+.over-limit-count,
+.row-unsaved {
+  font-size: 12px;
+  color: var(--bad);
+}
+.over-limit-count {
+  white-space: nowrap;
 }
 .pchat-bar {
   display: flex;

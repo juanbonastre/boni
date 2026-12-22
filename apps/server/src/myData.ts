@@ -15,6 +15,7 @@ import {
   type FieldType,
   label,
   type SelectOption,
+  sameName,
   type TypeDef,
 } from "@boni/entities";
 import { AI_LEVELS, type AiLevel, type UserStore } from "@boni/store";
@@ -310,9 +311,9 @@ export function createMyData(store: UserStore, values: unknown, device?: string)
   }
   if (v[D.kind] !== undefined && v[D.kind] !== D.collection) throw new DataError("read-only");
   const parent = motherOf(store, "collection", v[D.mother] ?? null);
-  const taken = new Set(userTypes(store).map((t) => t.name.toLowerCase()));
+  const taken = (n: string) => userTypes(store).some((t) => sameName(t.name, n));
   let fresh = name || NEW_NAME;
-  for (let n = 2; !name && taken.has(fresh.toLowerCase()); n++) fresh = `${NEW_NAME} ${n}`;
+  for (let n = 2; !name && taken(fresh); n++) fresh = `${NEW_NAME} ${n}`;
   const { id } = createCollection(store, { name: fresh, ...(parent ? { parent } : {}) }, device);
   const rest: Record<string, unknown> = {};
   if (v[D.level] !== undefined) rest[D.level] = v[D.level];

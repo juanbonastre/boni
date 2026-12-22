@@ -56,6 +56,9 @@ export {
   checkValue,
   convertValue,
   MAX_LONGTEXT,
+  MAX_NAME,
   MAX_TEXT,
+  nameWith,
+  sameName,
   type ValueResult,
 } from "./values.ts";

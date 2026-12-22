@@ -1460,6 +1460,69 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
   });
 });
 
+describe("task 217 · what is long, repeated or changed in two tabs is kept or refused, never cut or dropped", () => {
+  let t = "";
+  beforeAll(async () => {
+    t = await token("tareas-217");
+  });
+  const libro = async () =>
+    (
+      (await call(t, "GET", "/api/data/types")).body.types as {
+        id: string;
+        name: string;
+        fields: { id: string; name: string }[];
+      }[]
+    ).find((x) => x.id === "t_libro");
+  it("problem 65 · a name over its limit is refused whole, and one told apart only by its accents is taken", async () => {
+    const long = `${"n".repeat(79)}📚`;
+    const before = (await libro())?.name;
+    const rename = (name: string) =>
+      call(t, "PUT", "/api/data/rows/sys_data_t_libro", { values: { f_nombre: name } });
+    expect((await rename(long)).status).toBeGreaterThanOrEqual(400);
+    expect((await libro())?.name).toBe(before);
+    const add = (name: string) =>
+      call(t, "POST", "/api/data/types/t_libro/fields", { name, type: "text" });
+    expect((await add(long)).body).toEqual({ error: "too-long" });
+    const made = await add("Edición");
+    expect(made.status).toBe(200);
+    expect((await add("edicion")).body).toEqual({ error: "taken" });
+    await call(t, "DELETE", `/api/data/types/t_libro/fields/${made.body.id}`);
+  });
+  it("problem 63 · a note of 300,000 characters is saved whole; over the longest text there is, refused and not cut", async () => {
+    const made = await call(t, "POST", "/api/data/types/t_libro/rows", {});
+    const id = (made.body.id ?? (made.body.row as { id: string }).id) as string;
+    const note = "Palabra. ".repeat(33_334);
+    expect((await call(t, "PUT", `/api/data/rows/${id}`, { body: note })).status).toBe(200);
+    const read = async () =>
+      ((await call(t, "GET", `/api/data/rows/${id}`)).body.row as { body: string }).body;
+    expect(await read()).toBe(note);
+    const over = await call(t, "PUT", `/api/data/rows/${id}`, { body: "x".repeat(1_000_001) });
+    expect(over.status).toBeGreaterThanOrEqual(400);
+    expect(await read()).toBe(note);
+    await call(t, "DELETE", `/api/data/rows/${id}`);
+  });
+  it("problem 89 · views saved from an older copy keep the one another tab added; without `was`, as before", async () => {
+    const put = async (views: unknown[], was?: unknown[]) =>
+      (await call(t, "PUT", "/api/data/types/t_libro/row-ui", { views, ...(was ? { was } : {}) }))
+        .body.views as { id: string }[];
+    const v = (id: string) => ({ id: `v_${id}`, name: id, layout: "table" });
+    await put([v("a"), v("suya")]);
+    const both = await put([v("a"), v("mia")], [v("a")]);
+    expect(both.map((x) => x.id)).toEqual(["v_a", "v_mia", "v_suya"]);
+    expect((await put([v("a")])).map((x) => x.id)).toEqual(["v_a"]);
+    // Together they pass the most a collection has: refused, and what there was stays.
+    const some = (name: string) => Array.from({ length: 15 }, (_, i) => v(`${name}${i}`));
+    await put(some("x"));
+    const over = await call(t, "PUT", "/api/data/types/t_libro/row-ui", {
+      views: some("y"),
+      was: [],
+    });
+    expect(over).toEqual({ status: 409, body: { error: "too-many-views" } });
+    expect(await put(some("x"), some("x"))).toHaveLength(15);
+    await put([]);
+  });
+});
+
 describe("the diagram over the API (docs/flujos.md F6)", () => {
   it("says who reads and writes each collection, and makes a relation drawn there", async () => {
     const r = await fetch(`${base}/api/login`, {

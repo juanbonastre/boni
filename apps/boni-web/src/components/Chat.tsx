@@ -110,6 +110,7 @@ import {
   useStore,
 } from "../store.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
+import { RenameInput } from "./CollectionTree.tsx";
 import { FileButton } from "./FileButton.tsx";
 import {
   learningKey,
@@ -120,6 +121,7 @@ import {
 } from "./InboxCards.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
 import { LearningCard } from "./LearningCard.tsx";
+import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
 
 /**
@@ -439,8 +441,8 @@ function ConversationList({
   const open = useStore((s) => s.conversationId);
   const busy = useStore((s) => s.chatBusy);
   const [query, setQuery] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
+  /** The one being renamed, with what was typed when that could not be saved. */
+  const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
     const q = query.trim().toLowerCase();
@@ -502,29 +504,22 @@ function ConversationList({
           <section key={g} className="chat-group">
             <h3>{g === "pinned" ? t("chats.pinned") : t(`chats.when.${g}`)}</h3>
             {items.map((c) =>
-              editing === c.id ? (
-                <form
-                  key={c.id}
-                  className="chat-rename"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void renameConversation(c.id, name);
-                    setEditing(null);
-                  }}
-                >
-                  <input
+              editing?.id === c.id ? (
+                <div key={c.id} className="chat-rename">
+                  <RenameInput
                     className="input"
-                    value={name}
-                    maxLength={120}
-                    aria-label={t("chats.rename")}
-                    ref={(el) => focusAtEnd(el)}
-                    onChange={(e) => setName(e.target.value)}
-                    onBlur={() => setEditing(null)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setEditing(null);
+                    name={editing.typed ?? c.title}
+                    label={t("chats.rename")}
+                    max={120}
+                    onDone={(name) => {
+                      setEditing(null);
+                      if (name && name !== c.title)
+                        void renameConversation(c.id, name).then(
+                          (ok) => ok || setEditing((now) => now ?? { id: c.id, typed: name }),
+                        );
                     }}
                   />
-                </form>
+                </div>
               ) : (
                 <div key={c.id} className={`chat-item${c.id === open ? " on" : ""}`}>
                   <button
@@ -559,8 +554,7 @@ function ConversationList({
                     title={t("chats.rename")}
                     aria-label={t("chats.rename")}
                     onClick={() => {
-                      setName(c.title);
-                      setEditing(c.id);
+                      setEditing({ id: c.id });
                     }}
                   >
                     <Pencil size={13} strokeWidth={1.8} />
@@ -613,7 +607,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
   const send = () => {
-    if (!text.trim() || busy || uploading) return;
+    if (!text.trim() || busy || uploading || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
   };
@@ -695,7 +689,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         ref={area}
         value={text}
         rows={1}
-        maxLength={8000}
+        aria-invalid={overMessage(text) || undefined}
         placeholder={t("chat.placeholder")}
         aria-label={t("chat.placeholder")}
         onChange={(e) => setDraftText(e.target.value)}
@@ -751,6 +745,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           </button>
         )}
         <span className="spacer" />
+        <OverLimit text={text} />
         {busy ? (
           <button
             type="button"
@@ -767,7 +762,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
             type="submit"
             className="chat-send"
             onPointerDown={keepFocus}
-            disabled={!text.trim() || uploading}
+            disabled={!text.trim() || uploading || overMessage(text)}
             title={uploading ? t("drop.uploading") : t("chat.send")}
             aria-label={uploading ? t("drop.uploading") : t("chat.send")}
           >
@@ -1113,7 +1108,7 @@ function Turn({ entry }: { entry: ChatEntry }) {
           onSubmit={(e) => {
             e.preventDefault();
             const text = edit.text.trim();
-            if (!text || busy || text === entry.request) return;
+            if (!text || busy || overMessage(text) || text === entry.request) return;
             void correctTurn(entry.id, text).then((failed) => {
               if (failed === "cannot-undo") setEdit({ text, state: t("chat.cannotUndo") });
               else if (failed === "busy") setEdit({ text, state: t("chat.busyNow") });
@@ -1125,7 +1120,7 @@ function Turn({ entry }: { entry: ChatEntry }) {
           <textarea
             className="input"
             value={edit.text}
-            maxLength={8000}
+            aria-invalid={overMessage(edit.text) || undefined}
             rows={Math.min(8, Math.max(2, edit.text.split("\n").length))}
             aria-label={t("chat.edit")}
             ref={(el) => focusAtEnd(el, { preventScroll: true })}
@@ -1145,13 +1140,19 @@ function Turn({ entry }: { entry: ChatEntry }) {
               </span>
             )}
             <span className="spacer" />
+            <OverLimit text={edit.text} />
             <button type="button" className="btn ghost small" onClick={() => setEdit(null)}>
               {t("chat.editCancel")}
             </button>
             <button
               type="submit"
               className="btn primary small"
-              disabled={busy || !edit.text.trim() || edit.text.trim() === entry.request}
+              disabled={
+                busy ||
+                !edit.text.trim() ||
+                overMessage(edit.text) ||
+                edit.text.trim() === entry.request
+              }
             >
               {t("chat.send")}
             </button>

@@ -49,6 +49,7 @@ export {
   isFilterGroup,
   isPageTemplate,
   MAX_VIEWS,
+  mergeViews,
   PAGE_BLOCKS,
   PAGE_LIMITS,
   PAGE_TEMPLATES,

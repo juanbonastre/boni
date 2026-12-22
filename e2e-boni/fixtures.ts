@@ -2801,7 +2801,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           const t = userCols().find((x) => x.id === rowUi[1]);
           if (!t) return [404, '{"error":"not-found"}'];
-          t.rowUi = { ...t.rowUi, ...((body ?? {}) as Partial<typeof t.rowUi>) };
+          // Views come with the ones they were made from (`was`): those another tab added since stay (`mergeViews`).
+          const { was, ...ui } = (body ?? {}) as Partial<typeof t.rowUi> & {
+            was?: { id: string }[];
+          };
+          const had = (t.rowUi as { views?: { id: string }[] }).views ?? [];
+          const mine = (ui as { views?: { id: string }[] }).views;
+          if (was && mine) {
+            const theirs = had.filter((v) => ![...was, ...mine].some((x) => x.id === v.id));
+            Object.assign(ui, { views: [...mine, ...theirs] });
+          }
+          t.rowUi = { ...t.rowUi, ...ui };
           return [200, JSON.stringify(t.rowUi)];
         }
         const protect = /^api\/data\/types\/([^/]+)\/protection$/.exec(p);
@@ -2956,6 +2966,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           rowLog.push(m[1]!);
           return [200, "{}"];
         }
+        // A column deleted meanwhile takes nothing more.
+        if (Object.keys(b.values ?? {}).some((f) => goneCols.some((c) => c.id === f)))
+          return [400, '{"error":"bad-values"}'];
         // A field that is none of what the app knows it had is not written over (data.ts `changedSince`).
         const was = ((body ?? {}) as { was?: Record<string, unknown[]> }).was ?? {};
         const same = (x: unknown, y: unknown) =>
@@ -3029,6 +3042,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             200,
             JSON.stringify({ conversations: chats().filter((c) => !goneChats.has(c.id)) }),
           ];
+        // A file pasted or dropped into a page (`addFile`, apps/server/src/data.ts): the account has one place for them.
+        if (method === "POST" && p === "api/data/files") {
+          const f = body as { name: string; data: string };
+          if (!f.data) return [400, '{"error":"bad-data"}'];
+          return [200, JSON.stringify({ id: `i_nuevo_${++rowSeq}`, name: f.name })];
+        }
         if (p === "api/data/files/uses") {
           const ids = ((body ?? {}) as { ids?: string[] }).ids ?? [];
           const uses = (text: string) =>

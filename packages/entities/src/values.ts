@@ -13,6 +13,26 @@ const bad = (error: string): ValueResult => ({ ok: false, error });
 /** The longest text of a field, in characters: the app says it before sending (its cells, a row's title). */
 export const MAX_TEXT = 10_000;
 export const MAX_LONGTEXT = 1_000_000;
+/** The longest name of a collection, a column or an option: over it, it is refused, never cut (task 217). */
+export const MAX_NAME = 80;
+
+/**
+ * Whether two names are the same one for a person: capitals and accents aside («Categorias», «categorías»). An «ñ» is
+ * a letter of its own.
+ */
+export const sameName = (a: string, b: string) => plainName(a) === plainName(b);
+const plainName = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/(n\u0303)|\p{M}/gu, "$1");
+
+/** `name` with `more` after it («Precio (copia)», «Precio 2»), the name giving way by whole characters to fit. */
+export function nameWith(name: string, more: string): string {
+  const base = [...new Intl.Segmenter().segment(name)].map((x) => x.segment);
+  while (base.length && base.join("").length + more.length > MAX_NAME) base.pop();
+  return base.join("").trimEnd() + more;
+}
 
 /** What of a field its values are checked against: the server's whole definition, or the app's shorter one. */
 export type CheckedField = Pick<FieldDef, "type"> & {

@@ -4777,12 +4777,19 @@ export class Agent {
       if (this.o.registry.get(p.tool)?.acceptsRun) return "cannot-undo";
       const r = run ? journal.run(run) : null;
       if (!r || r.origin !== "accepted") return "cannot-undo";
-      if (this.o.store.runUndoable(run as string))
-        this.o.store.undoRun(run as string, { actor: "user" });
-      journal.unjudge(p.run);
+      // It brings its proposal back itself; with nothing left to undo, below.
+      if (this.o.store.runUndoable(run as string)) this.undoRun(run as string);
+      if (journal.proposal(id)?.status === "accepted") this.reopenAccepted(p);
+      return "ok";
     }
     journal.reopenProposal(id);
     return "ok";
+  }
+
+  /** An accepted proposal waits again, and what its reading decided is unjudged, as if he had not decided yet. */
+  private reopenAccepted(p: { id: string; run: string }): void {
+    this.o.store.journal.unjudge(p.run);
+    this.o.store.journal.reopenProposal(p.id);
   }
 
   /**
@@ -4804,9 +4811,18 @@ export class Agent {
     };
   }
 
-  /** "Undo what this request did": every operation of the run, newest first, all or nothing. */
+  /**
+   * "Undo what this request did": every operation of the run, newest first, all or nothing. The run that accepted a
+   * proposal brings it back to the inbox too, from wherever it is undone (task 217, problem 85).
+   */
   undoRun(run: string): number[] {
-    return this.o.store.undoRun(run, { actor: "user" });
+    const journal = this.o.store.journal;
+    const undone = this.o.store.undoRun(run, { actor: "user" });
+    const r = journal.run(run);
+    const p = r?.origin === "accepted" && r.proposal ? journal.proposal(r.proposal) : null;
+    if (p?.status === "accepted" && !this.o.registry.get(p.tool)?.acceptsRun)
+      this.reopenAccepted(p);
+    return undone;
   }
 }
 

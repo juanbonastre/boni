@@ -6,7 +6,6 @@ import {
   kindOf as catalogueKind,
   controlsOf,
   controlsOfBlock,
-  markdownToBlocks,
   newBlock,
   PAGE_LIMITS,
   partsOf,
@@ -100,7 +99,15 @@ import { PageChatBlock } from "./PageChatBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { usePageUndo } from "./pageUndo.ts";
 import { TemplatePill } from "./TemplatePill.tsx";
-import { caretInText, type Drag, type RunContext, type RunMenus, TextRun } from "./TextRun.tsx";
+import {
+  blocksPasted,
+  caretInText,
+  type Drag,
+  OWN_BLOCKS,
+  type RunContext,
+  type RunMenus,
+  TextRun,
+} from "./TextRun.tsx";
 
 type Block = Page["spec"]["blocks"][number];
 
@@ -517,8 +524,18 @@ export function Blocks({ page }: { page: Page }) {
       clearBlockSel();
       if (edit) setPageFocus({ block: edit.id, at: "end" });
     } else if (k.length === 1 && !mod && !e.altKey) {
-      // Typing over selected blocks puts what is typed in their place.
+      // Typing over selected blocks puts what is typed in their place; over one alone that is not text (the arrows
+      // reach it), in a line after it (problem 69).
       const at = blocks.findIndex((b) => b.id === first);
+      const alone = blocks[at];
+      if (chosen.length === 1 && alone && !isText(alone)) {
+        const line = { ...emptyText(), text: e.key };
+        clearBlockSel();
+        setPageBlocks([...blocks.slice(0, at + 1), line, ...blocks.slice(at + 1)]);
+        setPageFocus({ block: line.id, at: "end" });
+        e.preventDefault();
+        return;
+      }
       const out = replacedBy(blocks, chosen, [{ ...emptyText(), text: e.key }], blockId);
       clearBlockSel();
       setPageBlocks(out);
@@ -578,7 +595,7 @@ export function Blocks({ page }: { page: Page }) {
       void addFilesToPage(files, chosen[chosen.length - 1] ?? null);
       return;
     }
-    const incoming = markdownToBlocks(e.clipboardData.getData("text/plain"));
+    const incoming = blocksPasted(e.clipboardData);
     if (!incoming.length) return;
     clearBlockSel();
     setPageBlocks(replacedBy(blocks, chosen, incoming, blockId));
@@ -837,6 +854,7 @@ function leaveText(box: HTMLElement, ids: string[], back: boolean) {
 function copyText(text: string) {
   const put = (e: ClipboardEvent) => {
     e.clipboardData?.setData("text/plain", text);
+    e.clipboardData?.setData(OWN_BLOCKS, "1");
     e.preventDefault();
   };
   document.addEventListener("copy", put);

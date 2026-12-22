@@ -1,5 +1,6 @@
 // A column's menu in a collection's table, and its «+» (tasks 40 and 76; Notion's property menu): its name, editing it and its kind, what the view does with it (filter, sort, group, calculate, pin, hide, wrap) and what the collection does (insert beside, duplicate, delete); a new column with its name and kind.
 
+import { MAX_NAME, nameWith, sameName } from "@boni/entities";
 import type { Calc, DatabaseView } from "@boni/views";
 import {
   ArrowLeftToLine,
@@ -70,7 +71,7 @@ type Panel = "main" | "edit" | "kind" | "options" | "sort" | "calc";
 
 /** A name for a column put beside another that no other column has: «Propiedad», «Propiedad 2»… */
 const freeName = (type: DataType, base: string) => {
-  const has = (n: string) => type.fields.some((f) => f.name.toLowerCase() === n.toLowerCase());
+  const has = (n: string) => type.fields.some((f) => sameName(f.name, n));
   let name = base;
   for (let n = 2; has(name); n++) name = `${base} ${n}`;
   return name;
@@ -218,6 +219,7 @@ export function ColumnMenu({
               className="menu-input"
               data-boni-action="schema.update_field"
               aria-label={t("db.col.name")}
+              maxLength={MAX_NAME}
               value={name}
               onChange={(e) => setName(e.target.value)}
               onBlur={() => void rename()}
@@ -308,6 +310,7 @@ export function ColumnMenu({
                 className="menu-input"
                 data-boni-action="schema.update_field"
                 aria-label={t("db.col.name")}
+                maxLength={MAX_NAME}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onBlur={() => void rename()}
@@ -433,7 +436,7 @@ export function ColumnMenu({
                 boniAction="schema.add_field"
                 onClick={() => {
                   void addColumnBeside(type.id, {
-                    name: t("db.col.copyOf", { name: field.name }),
+                    name: nameWith(field.name, t("db.col.copyOf", { name: "" })),
                     copy: field.id,
                   });
                   close();
@@ -482,6 +485,7 @@ function OptionsPanel({ type, field }: { type: DataType; field: DataField }) {
             className="menu-input"
             aria-label={t("db.col.optionName", { name: o.name })}
             defaultValue={o.name}
+            maxLength={MAX_NAME}
             onBlur={(e) => {
               const n = e.target.value.trim();
               if (n && n !== o.name)
@@ -506,6 +510,7 @@ function OptionsPanel({ type, field }: { type: DataType; field: DataField }) {
         className="menu-input"
         aria-label={t("db.col.addOption")}
         placeholder={t("db.col.addOption")}
+        maxLength={MAX_NAME}
         value={fresh}
         onChange={(e) => setFresh(e.target.value)}
         onKeyDown={(e) => {
@@ -556,6 +561,7 @@ export function AddColumn({ type }: { type: DataType }) {
                 ref={nameRef}
                 className="menu-input"
                 aria-label={t("db.col.name")}
+                maxLength={MAX_NAME}
                 placeholder={t("db.col.name")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}

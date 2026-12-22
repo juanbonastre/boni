@@ -10,6 +10,7 @@
  * puts it inside. React Flow draws it, dagre lays it out (`core/diagram.ts`); «Ordenar» lays it out again. Docs:
  * docs/design-guide.md «Mis datos».
  */
+import { MAX_NAME } from "@boni/entities";
 import {
   Background,
   BackgroundVariant,
@@ -442,7 +443,7 @@ function Canvas({
             defaultValue={naming.rename?.name ?? ""}
             aria-label={naming.rename ? t("data.renameTo") : t("data.newName")}
             placeholder={t("data.newName")}
-            maxLength={80}
+            maxLength={MAX_NAME}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => e.key === "Escape" && setNaming(null)}
           />

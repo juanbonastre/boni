@@ -125,6 +125,7 @@ export function readCell(
   if (value === null) return no;
   // A kind this app does not know yet (a newer server's) is the server's to check.
   if (!FIELD_TYPES.includes(field.type as FieldType)) return { ok: true, value };
+  if (field.max !== undefined && typeof value === "string" && value.length > field.max) return no;
   const checked = checkValue({ type: field.type as FieldType }, value);
   return checked.ok ? { ok: true, value: checked.value } : no;
 }
@@ -133,7 +134,7 @@ export function readCell(
 export function problemText(t: T, p: CellProblem, field: DataField, lang: string): string {
   if (p === "number") return t("ask.badNumber");
   if (p !== "long") return t(`db.bad.${p}`);
-  const max = field.type === "longtext" ? MAX_LONGTEXT : MAX_TEXT;
+  const max = field.max ?? (field.type === "longtext" ? MAX_LONGTEXT : MAX_TEXT);
   return t("db.tooLong", {
     n: new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES").format(max),
   });

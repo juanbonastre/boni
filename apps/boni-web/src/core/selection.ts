@@ -6,7 +6,7 @@
 import { TEXT_BLOCKS } from "@boni/views";
 import type { Page } from "./agent.ts";
 
-type Block = Page["spec"]["blocks"][number];
+export type Block = Page["spec"]["blocks"][number];
 type TextBlock = Extract<Block, { text: string }>;
 const TEXT = new Set<string>(TEXT_BLOCKS);
 export const isTextBlock = (b: Block | undefined): b is TextBlock => !!b && TEXT.has(b.type);
@@ -149,4 +149,20 @@ export function replacedBy(
   const rest = blocks.filter((b) => !chosen.has(b.id));
   rest.splice(first, 0, ...made);
   return rest.length ? rest : [{ id: newId(), type: "text", text: "" }];
+}
+
+/**
+ * Lines pasted from outside: a list of them copied from a file, a chat or a web page is a block a line (problem 70),
+ * where the Markdown reader makes one paragraph of the lines with no blank one between. A table's lines (each starts
+ * with «|») and a callout's («> [!…]») stay together, or they would stop being one.
+ */
+export function linesApart(blocks: readonly Block[], newId: () => string): Block[] {
+  return blocks.flatMap((b) => {
+    if (b.type !== "text" || !b.text.includes("\n")) return [b];
+    const lines = b.text.split("\n");
+    if (/^\s*>\s*\[!/.test(b.text) || lines.every((l) => l.trimStart().startsWith("|"))) return [b];
+    return lines
+      .filter((l) => l.trim())
+      .map((text, i) => ({ ...b, id: i ? newId() : b.id, text: text.trimEnd() }));
+  });
 }
