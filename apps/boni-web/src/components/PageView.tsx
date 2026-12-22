@@ -13,6 +13,7 @@ import {
 } from "@boni/views";
 import { ArrowRight, FileText, GripVertical, Play, Plus, Smile, X } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -21,10 +22,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import type { Page } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
+import { blocksFor } from "../core/blockSearch.ts";
 import { catalogueOf, isDataBlock } from "../core/blocks.ts";
-import { focusAtEnd } from "../core/caret.ts";
+import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
@@ -41,6 +44,7 @@ import { PALETTE } from "../core/palette.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type KeyedRun, keyRuns } from "../core/runKeys.ts";
 import {
+  dropped,
   duplicated,
   indented,
   moved,
@@ -53,6 +57,7 @@ import {
   indentOf,
   kindOf,
   type TextKind,
+  tabIn,
   emptyText as textBlock,
   withChildren,
 } from "../core/textKeys.ts";
@@ -61,6 +66,7 @@ import { catText } from "../i18n.ts";
 import {
   addFilesToPage,
   blockId,
+  choosePageFiles,
   clearBlockSel,
   loadDataTypes,
   newChartForPage,
@@ -75,6 +81,8 @@ import {
   openScreen,
   pressButton,
   runShortcut,
+  type State,
+  savePageAgain,
   selectBlocks,
   setPageBlocks,
   setPageFocus,
@@ -93,20 +101,26 @@ import { ChartCard, ChartCardContent } from "./ChartCard.tsx";
 import { ControlView, withValue } from "./ControlView.tsx";
 import { DataBlockView, useBlockResults } from "./DataBlockView.tsx";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 import { historyColor, whoLabel } from "./History.tsx";
 import { ImageBlock, ImageDialogs, ImageMenu } from "./Images.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { PageChatBlock } from "./PageChatBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { usePageUndo } from "./pageUndo.ts";
 import { TemplatePill } from "./TemplatePill.tsx";
 import {
+  barTop,
   blocksPasted,
+  caretAboveBar,
   caretInText,
   type Drag,
   OWN_BLOCKS,
   type RunContext,
   type RunMenus,
+  setOverBar,
   TextRun,
+  toTitle,
 } from "./TextRun.tsx";
 
 type Block = Page["spec"]["blocks"][number];
@@ -156,7 +170,20 @@ export function DocEditor({ doc }: { doc: Page }) {
 export function PageView({ after }: { after?: ReactNode }) {
   const t = useStore((s) => s.t);
   const page = useStore((s) => s.page);
+  // One that could not be read keeps the name the pages' list gives it.
+  const asked = useStore((s) => (s.view.kind === "page" ? s.view.id : ""));
+  const name = useStore((s) => s.pages?.find((p) => p.id === asked)?.title);
+  const failed = useStore((s) => s.notLoaded[`page:${asked}`]);
   usePageUndo();
+  if (!page && failed)
+    return (
+      <div className="content page-doc">
+        <div className="doc">
+          <h1 className="doc-title">{name || t("page.untitled")}</h1>
+          <LoadFailed failed={failed} again={() => openPage(asked)} />
+        </div>
+      </div>
+    );
   if (!page)
     return (
       <div className="content">
@@ -322,11 +349,26 @@ function PageHeld({ page }: { page: Page }) {
       {first
         ? t(`page.over.${first.limit}`, { max: first.max.toLocaleString(locale) })
         : t("page.notSaved")}
+      {/* One past a limit goes once it fits; one the server refused can be asked again (problem 273). */}
+      {!first && (
+        <button type="button" className="link-btn" onClick={() => void savePageAgain(page.id)}>
+          {t("load.again")}
+        </button>
+      )}
     </p>
   );
 }
 
-/** The page's name, as its first line (Enter goes to the first block). */
+/** From a page's name down into it: the start of its text, its first block selected when it has none, a first line. */
+export function intoPage(page: Page) {
+  const first = page.spec.blocks[0];
+  if (first && !isText(first)) return selectBlocks(first.id, first.id);
+  const b = first ?? emptyText();
+  if (!first) setPageBlocks([b]);
+  setPageFocus({ block: b.id, at: "start" });
+}
+
+/** The page's name, as its first line (Enter goes to the first block, and so do the arrows past its end). */
 function PageTitle({ page }: { page: Page }) {
   const t = useStore((s) => s.t);
   const focus = useStore((s) => s.pageFocus);
@@ -350,6 +392,11 @@ function PageTitle({ page }: { page: Page }) {
       maxLength={PAGE_LIMITS.title}
       onChange={(e) => setPageTitle(e.target.value)}
       onKeyDown={(e) => {
+        if (leavesDown(e.nativeEvent, e.currentTarget)) {
+          e.preventDefault();
+          intoPage(page);
+          return;
+        }
         if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
         e.preventDefault();
         const first = page.spec.blocks[0];
@@ -444,7 +491,7 @@ export function Blocks({ page }: { page: Page }) {
   const visible = blocks.filter((b) => !hidden.has(b.id));
   const dataBlocks = useMemo(() => blocks.filter(isDataBlock), [blocks]);
   const controls = useMemo(() => controlsOf(blocks), [blocks]);
-  const { results, failure, pending } = useBlockResults(dataBlocks, controls);
+  const { results, failureOf, pending } = useBlockResults(dataBlocks, controls);
   // Whole blocks selected (Notion's, decided 2026-10-30): drawn here, made by a drag across blocks, Shift+click, Esc,
   // Shift+arrows at a block's edge or Ctrl+A twice; the keys then act on them (core/selection.ts).
   const sel = useStore((s) => s.blockSel);
@@ -515,14 +562,16 @@ export function Blocks({ page }: { page: Page }) {
     } else if (k === "ArrowUp" || k === "ArrowDown") {
       const dir = k === "ArrowUp" ? -1 : 1;
       if (e.shiftKey) selectBlocks(s.anchor, step(s.focus, dir));
+      else if (dir < 0 && first === order[0] && toTitle(e.currentTarget)) clearBlockSel();
       else {
         const to = step(dir < 0 ? first : last, dir);
         selectBlocks(to, to);
       }
     } else if (k === "Enter") {
-      const edit = blocks.find((b) => chosen.includes(b.id) && isText(b));
+      const edit = blocks.find((b) => chosen.includes(b.id) && (isText(b) || modifiable(b)));
       clearBlockSel();
-      if (edit) setPageFocus({ block: edit.id, at: "end" });
+      if (edit && isText(edit)) setPageFocus({ block: edit.id, at: "end" });
+      else if (edit) openBlockPanel(edit.id);
     } else if (k.length === 1 && !mod && !e.altKey) {
       // Typing over selected blocks puts what is typed in their place; over one alone that is not text (the arrows
       // reach it), in a line after it (problem 69).
@@ -609,24 +658,25 @@ export function Blocks({ page }: { page: Page }) {
       ?.closest<HTMLElement>(".blk[data-block]")?.dataset.block;
     void addFilesToPage([...e.dataTransfer.files], over ?? blocks[blocks.length - 1]?.id ?? null);
   };
+  const byId = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
+  // Where a block dragged in the page's flow would land, and the line that shows it (problem 159).
+  const landing = useMemo(() => {
+    if (!drag?.over || byId.get(drag.over)?.at) return null;
+    if (drag.where !== "above" && drag.where !== "below") return null;
+    return dropped(blocks, drag.id, drag.over, drag.where, hidden);
+  }, [drag, blocks, byId, hidden]);
+  const shown = useMemo(
+    () => (drag && landing ? { id: drag.id, ...landing.line } : drag),
+    [drag, landing],
+  );
   const drop = () => {
     const from = blocks.findIndex((b) => b.id === drag?.id);
     if (!drag?.over || drag.over === drag.id || from < 0) return setDrag(null);
-    const target = blocks.find((b) => b.id === drag.over);
-    const moving = blocks[from] as Block;
     // On the grid (beside a block, or into a row's column): only the block itself moves.
-    if (drag.where === "left" || drag.where === "right" || target?.at || moving.at) {
+    if (drag.where === "left" || drag.where === "right" || byId.get(drag.over)?.at)
       setPageBlocks(moveTo(blocks, drag.id, drag.over, drag.where));
-      return setDrag(null);
-    }
-    // In the page's flow the block goes with the ones nested under it.
-    const group = withChildren(blocks, from);
-    if (group.some((b) => b.id === drag.over)) return setDrag(null);
-    const rest = blocks.filter((b) => !group.includes(b));
-    const i = rest.findIndex((b) => b.id === drag.over);
-    const at = drag.where === "below" ? i + withChildren(rest, i).length : i;
-    rest.splice(at, 0, ...group);
-    setPageBlocks(rest);
+    // In the page's flow the block goes with the ones nested under it, as deep as where the line shows.
+    else if (landing) setPageBlocks(landing.blocks);
     setDrag(null);
   };
   const row = (b: Block) => (
@@ -635,7 +685,7 @@ export function Blocks({ page }: { page: Page }) {
       block={b}
       page={page}
       selected={selected.has(b.id)}
-      drag={drag}
+      drag={shown}
       onDragStart={() => setDrag({ id: b.id, over: null, where: "below" })}
       onDragOver={(where) =>
         drag &&
@@ -647,7 +697,12 @@ export function Blocks({ page }: { page: Page }) {
       busy={pending && isDataBlock(b) && results[b.id] !== undefined}
     >
       {isDataBlock(b) ? (
-        <DataBlockView block={b} result={results[b.id]} failure={failure} controls={controls} />
+        <DataBlockView
+          block={b}
+          result={results[b.id]}
+          failure={failureOf(b.id)}
+          controls={controls}
+        />
       ) : b.type === "control" ? (
         <ControlView
           block={b}
@@ -681,7 +736,6 @@ export function Blocks({ page }: { page: Page }) {
     </BlockRow>
   );
   // The page's text, a run of blocks one after another as one document (TextRun.tsx), and the menus its blocks open.
-  const byId = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks]);
   const parts = useMemo(
     () => (page.id.startsWith("row:") ? partsOf(blocks) : null),
     [blocks, page.id],
@@ -728,7 +782,7 @@ export function Blocks({ page }: { page: Page }) {
     numbers,
     selected,
     parts,
-    drag,
+    drag: shown,
     onDragStart: (id) => setDrag({ id, over: null, where: "below" }),
     onDragOver: (id, where) => {
       if (drag && (drag.over !== id || drag.where !== where)) setDrag({ ...drag, over: id, where });
@@ -863,13 +917,20 @@ function copyText(text: string) {
   if (!done) void navigator.clipboard?.writeText(text).catch(() => {});
 }
 
-/** Where pasted or dropped files go, asked once when the account has several collections of files. */
+/**
+ * Where files pasted, dropped or chosen go, asked once when the account has several collections of files. The phone asks
+ * it in a sheet of its own (MobileApp.tsx).
+ */
 function FileChoice() {
-  const t = useStore((s) => s.t);
   const choice = useStore((s) => s.fileChoice);
-  useBackLayer(choice != null);
+  return choice && !document.querySelector(".m-app") ? <FileChoiceBox choice={choice} /> : null;
+}
+
+function FileChoiceBox({ choice }: { choice: NonNullable<State["fileChoice"]> }) {
+  const t = useStore((s) => s.t);
+  const focus = useDialogFocus<HTMLDivElement>();
+  useBackLayer();
   useEffect(() => {
-    if (!choice) return;
     const esc = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -879,7 +940,6 @@ function FileChoice() {
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
   }, [choice]);
-  if (!choice) return null;
   return (
     <div
       className="find-scrim"
@@ -887,7 +947,12 @@ function FileChoice() {
         if (e.target === e.currentTarget) choice.answer(null);
       }}
     >
-      <div className="find-box unlock-box file-choice" role="dialog" aria-label={t("file.choose")}>
+      <div
+        className="find-box unlock-box file-choice"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("file.choose")}
+      >
         <div className="find-head">
           <h2>{t("file.choose")}</h2>
           <button
@@ -901,12 +966,13 @@ function FileChoice() {
           </button>
         </div>
         <p className="find-help">{t("file.chooseHelp")}</p>
-        <div className="file-choice-list">
-          {choice.options.map((o) => (
+        <div className="file-choice-list" ref={focus}>
+          {choice.options.map((o, i) => (
             <button
               key={o.type}
               type="button"
               className="btn"
+              data-first={i === 0 || undefined}
               onClick={() => choice.answer(o.type)}
             >
               {o.name}
@@ -1200,6 +1266,10 @@ const TURN_INTO: TextKind[] = [
   "code",
 ];
 
+/** Whether a block has a panel of its own («Modificar…»): what the catalogue draws, and what has a width on the grid. */
+const modifiable = (b: Block): boolean =>
+  !isText(b) && (catalogueKind(b.type) !== undefined || b.at !== undefined);
+
 /** The handle's menu: turn into (text blocks), the button's text, duplicate, move, delete. */
 /** The collection a block shows (a number, a chart, a table): «Ver en el mapa» puts it in the centre. */
 const blockCollection = (block: Block): string | null => {
@@ -1287,6 +1357,20 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
             />
           ))}
           <MenuSep />
+          {/* On the phone there is no Tab: the bar over the keyboard has these in a list, here for any text. */}
+          {phoneLayout() &&
+            ([false, true] as const).map((out) => {
+              const next = tabIn(blocks, i, blocks[i - 1], out);
+              return (
+                next && (
+                  <MenuRow
+                    key={String(out)}
+                    label={t(out ? "kb.outdent" : "kb.indent")}
+                    onClick={() => put(next)}
+                  />
+                )
+              );
+            })}
         </>
       )}
       {block.type === "action" && (
@@ -1298,7 +1382,7 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
       {(block.type === "file" || block.type === "files") && (
         <ImageMenu block={block} blocks={blocks} close={close} />
       )}
-      {(catalogueKind(block.type) || block.at) && !isText(block) && (
+      {modifiable(block) && (
         <MenuRow
           label={t("block.modify")}
           onClick={() => {
@@ -1495,6 +1579,8 @@ type Choice =
   | { kind: "page" }
   | { kind: "chat" }
   | { kind: "ai" }
+  /** Files chosen in the system's own dialog; `accept`: only those it says. */
+  | { kind: "files"; accept?: string }
   | { kind: "database"; source: string }
   | { kind: "action"; screen: string; label: string; shortcut?: string }
   /** A kind of the block catalogue that shows data (a number, a bar list, a chart). */
@@ -1503,13 +1589,20 @@ type Choice =
 /** What the "/" menu's choice does to the block where it was typed. */
 function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) {
   const out = [...blocks];
-  const putInstead = (made: Block) => {
+  const putInstead = (made: Block, caretAfter = true) => {
     const b = block.at && !made.at ? ({ ...made, at: block.at } as Block) : made;
     const after = index === blocks.length - 1 ? [emptyText()] : [];
     out.splice(index, 1, b, ...after);
     setPageBlocks(out);
     const next = after[0] ?? blocks[index + 1];
-    if (next && isText(next)) setPageFocus({ block: next.id, at: "start" });
+    if (caretAfter && next && isText(next)) setPageFocus({ block: next.id, at: "start" });
+  };
+  // What was typed for the menu goes at once: closed, refused or let go, the line stays empty.
+  const emptied = () => {
+    if (!block.text) return;
+    out.splice(index, 1, { ...block, text: "" });
+    setPageBlocks(out);
+    setPageFocus({ block: block.id, at: "start" });
   };
   const t = useStore.getState().t;
   switch (choice.kind) {
@@ -1525,7 +1618,8 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
       // A button goes in the page's flow, where buttons one after another share a row (only what they need).
       const at =
         block.at ?? (choice.type === "action" ? null : { row: newRowId(blocks), col: 0, w });
-      putInstead({ ...b, ...(at ? { at } : {}) } as unknown as Block);
+      // Its panel takes the focus (BlockPanel.tsx), and gives it back to the block.
+      putInstead({ ...b, ...(at ? { at } : {}) } as unknown as Block, false);
       openBlockPanel(block.id);
       return;
     }
@@ -1554,10 +1648,16 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
       newChartForPage(newSpec(t("charts.newTitle")), block.id);
       return;
     case "page":
+      emptied();
       void newSubpageBlock(block.id);
       return;
     case "chat":
+      emptied();
       void newChatBlock(block.id);
+      return;
+    case "files":
+      emptied();
+      choosePageFiles(block.id, choice.accept);
       return;
     case "ai":
       // A placeholder: Boni writing on the page comes later.
@@ -1585,7 +1685,6 @@ const HINTS: Partial<Record<TextKind | "divider", string>> = {
   code: "```",
   divider: "---",
 };
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 interface SlashItem {
   group: string;
@@ -1617,6 +1716,8 @@ function useBlockItems(query: string): SlashItem[] {
         choice: { kind: k },
       })),
       { group: write, label: t("block.kind.page"), choice: { kind: "page" } },
+      { group: write, label: t("block.image"), choice: { kind: "files", accept: "image/*" } },
+      { group: write, label: t("block.kind.file"), choice: { kind: "files" } },
       ...CATALOGUE.filter((k) => k.type !== "heading" && k.type !== "text").map(
         (k): SlashItem => ({
           group: catText(t, k.group),
@@ -1662,13 +1763,37 @@ function useBlockItems(query: string): SlashItem[] {
         }),
       ),
     ];
-    const q = fold(query.trim());
-    const allowed = all;
-    return q
-      ? allowed.filter((i) => fold(i.label).includes(q) || fold(i.group).includes(q))
-      : allowed;
+    return blocksFor(all, query);
   }, [query, specs, home, shortcuts, dataTypes, t]);
   return items;
+}
+
+/** The tallest the "/" menu is, and the room left between it and the window's edge or what is over it. */
+const SLASH_TALL = 340;
+const SLASH_ROOM = 12;
+/** Under its line, or over it where there is more room; whole in the window either way (problem 108). */
+function besideLine(menu: HTMLElement): CSSProperties {
+  const line = menu.offsetParent?.getBoundingClientRect();
+  if (!line) return {};
+  const seen = menu.closest(".content")?.getBoundingClientRect();
+  const under = Math.min(window.innerHeight, seen?.bottom ?? Infinity) - line.bottom - SLASH_ROOM;
+  const over = line.top - Math.max(0, seen?.top ?? 0) - SLASH_ROOM;
+  const right = Math.min(window.innerWidth, seen?.right ?? Infinity) - 8;
+  const left = Math.min(0, right - line.left - menu.offsetWidth);
+  const up = under < Math.min(SLASH_TALL, menu.scrollHeight + 2) && over > under;
+  return {
+    left,
+    maxHeight: Math.min(SLASH_TALL, up ? over : under),
+    ...(up ? { top: "auto", bottom: "calc(100% + 4px)", transformOrigin: "bottom center" } : {}),
+  };
+}
+/** On the phone, a sheet over the bar on the keyboard, with room for the line being written over it (problem 256). */
+function overKeyboard(): CSSProperties {
+  const top = barTop();
+  return {
+    bottom: window.innerHeight - top,
+    maxHeight: Math.max(160, Math.min(400, top - 160)),
+  };
 }
 
 /** The "/" menu: every block that can go here, filtered by what is typed after the "/". */
@@ -1688,6 +1813,40 @@ function SlashMenu({
   const items = useBlockItems(query);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const phone = keys.closest(".m-app");
+  const [place, setPlace] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const put = () => setPlace(phone ? overKeyboard() : besideLine(el));
+    const scrolled = (e: Event) => e.target !== el && put();
+    put();
+    if (phone) setOverBar({ el, follow: put });
+    else window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", put);
+    return () => {
+      setOverBar(null);
+      window.removeEventListener("scroll", scrolled, true);
+      window.removeEventListener("resize", put);
+    };
+  }, [phone]);
+  // The line being written goes above the sheet, once this is where it goes.
+  useLayoutEffect(() => {
+    if (phone) caretAboveBar();
+  }, [phone, place]);
+  useBackLayer(!!phone);
+  // Back on the phone is Esc wherever the focus is (core/back.ts), and closes only the menu.
+  useEffect(() => {
+    if (!phone) return;
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [phone, onClose]);
   useEffect(() => setActive(0), [query]);
   // The keys stay in the text field: the menu follows them.
   useEffect(() => {
@@ -1715,14 +1874,30 @@ function SlashMenu({
     box.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
   let group = "";
-  return (
+  const menu = (
     <div
       ref={box}
-      className="slash-menu pop-box"
+      className={`slash-menu pop-box${phone ? " over-bar" : ""}`}
+      style={place}
       role="menu"
       data-boni-action="pages.add_block"
       aria-label={t("block.menuTitle")}
+      // A press on it, on a group's name too, leaves the keys in the text.
+      onMouseDown={(e) => e.preventDefault()}
     >
+      {phone && (
+        <div className="m-sheet-head">
+          <h2>{t("block.add")}</h2>
+          <button
+            type="button"
+            className="m-icon"
+            onClick={onClose}
+            aria-label={t("settings.close")}
+          >
+            <X size={22} strokeWidth={1.8} />
+          </button>
+        </div>
+      )}
       <div className="menu-list">
         {items.length === 0 && <p className="menu-head">{t("block.none")}</p>}
         {items.map((it, i) => {
@@ -1737,7 +1912,6 @@ function SlashMenu({
                 data-i={i}
                 className={`menu-item${i === active ? " active" : ""}`}
                 onMouseEnter={() => setActive(i)}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onPick(it.choice)}
               >
                 {it.color && <span className="swatch" style={{ ["--c" as string]: it.color }} />}
@@ -1750,6 +1924,7 @@ function SlashMenu({
       </div>
     </div>
   );
+  return phone ? createPortal(menu, phone) : menu;
 }
 
 /**
@@ -1821,6 +1996,12 @@ function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
  * after it on a row of its own (a number alone keeps its narrow row to itself).
  */
 function addAfter(choice: Choice, block: Block, blocks: Block[]) {
+  // Files go after it as pasted ones do; closed without choosing, no line is left.
+  if (choice.kind === "files") {
+    const from = blocks.findIndex((b) => b.id === block.id);
+    const nested = block.at ? [] : withChildren(blocks, from);
+    return choosePageFiles((nested[nested.length - 1] ?? block).id, choice.accept);
+  }
   const i = blocks.findIndex((b) => b.id === block.id);
   const shared = block.at && colsOf(blocks, block.at.row).length > 1 ? block.at : null;
   const after = block.at ? i + 1 : i + withChildren(blocks, i).length;

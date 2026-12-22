@@ -98,7 +98,7 @@ export const isExpr = (v: unknown): v is Expr =>
 
 /**
  * Conditions are the views' filter (`FilterItem` of @boni/views: «todas» by default, groups «y» or «o» one level
- * deep, the same twelve operators), with one difference: a value may be an expression. Once its values are resolved
+ * deep, the same operators), with one difference: a value may be an expression. Once its values are resolved
  * a condition is a `FilterItem`, and it is matched with the views' `matchesFilters`: one filter in all of Boni (§3.2).
  */
 export interface ConditionRule {
@@ -138,6 +138,8 @@ export interface StepSettings {
 }
 
 export const MAX_RETRIES = 5;
+/** The largest draft kept, in characters of its JSON: as a flow's draft. */
+export const DRAFT_MAX = 200_000;
 export const SETTINGS_DEFAULTS = {
   onError: "stop",
   retry: { times: 0, waitMs: 0 },

@@ -1,6 +1,7 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { filterErrors, matchesFilters } from "./filter.ts";
+import type { DatabaseFilter } from "./page.ts";
 
 const TYPES: Record<string, string> = {
   f_titulo: "text",
@@ -82,6 +83,52 @@ describe("filters", () => {
     // Without one, nothing is before, after or that day.
     expect(m(null, "is", "today")).toBe(false);
     expect(m(null, "is_not", "today")).toBe(true);
+  });
+
+  it("problem 314 · a date in a range from today, between two days, until one and since one", () => {
+    const m = (fecha: string | null, op: DatabaseFilter["op"], value: string, type = "date") =>
+      matchesFilters({ f: fecha }, () => type, [{ field: "f", op, value }], {
+        ...ON,
+        today: "2026-12-22",
+      });
+    const days = [
+      "2026-12-15",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-27",
+      "2026-12-28",
+      "2027-01-04",
+    ];
+    const kept = (op: DatabaseFilter["op"], value: string) =>
+      days.filter((d) => m(d, op, value)).map((d) => d.slice(8));
+    expect(kept("is", "this_week")).toEqual(["21", "22", "27"]);
+    expect(kept("is_not", "this_week")).toEqual(["15", "28", "04"]);
+    expect(kept("before", "this_week")).toEqual(["15"]);
+    expect(kept("after", "this_week")).toEqual(["28", "04"]);
+    expect(kept("is", "this_month")).toEqual(["15", "21", "22", "27", "28"]);
+    expect(kept("is", "next_7_days")).toEqual(["22", "27", "28"]);
+    expect(kept("is", "last_7_days")).toEqual(["21", "22"]);
+    expect(kept("is", "2026-12-21/2026-12-27")).toEqual(["21", "22", "27"]);
+    // «Antes de» and «después de» keep leaving the day out; «hasta» and «desde» take it.
+    expect(kept("before", "today")).toEqual(["15", "21"]);
+    expect(kept("on_or_before", "today")).toEqual(["15", "21", "22"]);
+    expect(kept("after", "today")).toEqual(["27", "28", "04"]);
+    expect(kept("on_or_after", "today")).toEqual(["22", "27", "28", "04"]);
+    expect(kept("on_or_before", "this_week")).toEqual(["15", "21", "22", "27"]);
+    expect(kept("on_or_after", "this_week")).toEqual(["21", "22", "27", "28", "04"]);
+    // A date-time by the person's clock: 0:30 of Monday the 21st, 23:30 of Sunday the 27th, 0:30 of the 28th.
+    expect(m("2026-12-20T23:30:00Z", "is", "this_week", "datetime")).toBe(true);
+    expect(m("2026-12-27T22:30:00Z", "is", "this_week", "datetime")).toBe(true);
+    expect(m("2026-12-27T23:30:00Z", "is", "this_week", "datetime")).toBe(false);
+    expect(m("2026-12-22T22:30:00Z", "on_or_before", "today", "datetime")).toBe(true);
+    expect(m("2026-12-22T23:30:00Z", "on_or_before", "today", "datetime")).toBe(false);
+    // Nothing in it is in no range; a text that says the same is a text.
+    for (const op of ["is", "before", "after", "on_or_before", "on_or_after"] as const)
+      expect(m(null, op, "this_week")).toBe(false);
+    expect(m(null, "is_not", "this_week")).toBe(true);
+    expect(m("this_week", "is", "this_week", "text")).toBe(true);
+    for (const value of ["this_week", "2026-12-21/2026-12-27"])
+      expect(filterErrors([{ field: "f", op: "on_or_before", value }])).toEqual([]);
   });
 
   it("a rule on a field that is gone: left out, a match or no match, as asked", () => {

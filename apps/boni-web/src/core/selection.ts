@@ -5,6 +5,9 @@
  */
 import { TEXT_BLOCKS } from "@boni/views";
 import type { Page } from "./agent.ts";
+import { compact, moveTo, newRowId } from "./grid.ts";
+import { tableOf } from "./mdTable.ts";
+import { withChildren } from "./textKeys.ts";
 
 export type Block = Page["spec"]["blocks"][number];
 type TextBlock = Extract<Block, { text: string }>;
@@ -32,6 +35,23 @@ export function withoutBlocks(
   return rest.length ? rest : [{ id: newId(), type: "text", text: "" }];
 }
 
+/**
+ * Copies side by side on the page's grid as they were, in rows of their own: with the row they came from they would be
+ * drawn there, under the block copied and not where they are put (problem 107).
+ */
+function ownRows(made: readonly Block[], page: readonly Block[]): Block[] {
+  const rows = new Map<string, string>();
+  const used: Block[] = [...page, ...made];
+  return compact(made).map((b) => {
+    if (!b.at) return b;
+    const row = rows.get(b.at.row) ?? newRowId(used);
+    rows.set(b.at.row, row);
+    const placed = { ...b, at: { ...b.at, row } } as Block;
+    used.push(placed);
+    return placed;
+  });
+}
+
 /** Copies of these blocks right after the last of them, each with an id of its own. */
 export function duplicated(
   blocks: readonly Block[],
@@ -39,9 +59,12 @@ export function duplicated(
   newId: () => string,
 ): { blocks: Block[]; ids: string[] } {
   const chosen = new Set(ids);
-  const copies = blocks
-    .filter((b) => chosen.has(b.id))
-    .map((b) => ({ ...b, id: newId() }) as Block);
+  const from = blocks.filter((b) => chosen.has(b.id));
+  const made = from.map((b) => ({ ...b, id: newId() }) as Block);
+  // Copies of one column's blocks stay in it, under them; of more than that, together after the last.
+  const column = from[0]?.at;
+  const inColumn = column && from.every((b) => b.at?.row === column.row && b.at.col === column.col);
+  const copies = inColumn ? made : ownRows(made, blocks);
   const last = Math.max(...blocks.map((b, i) => (chosen.has(b.id) ? i : -1)));
   if (last < 0) return { blocks: [...blocks], ids: [] };
   const out = [...blocks];
@@ -71,6 +94,53 @@ export function moved(
   return out;
 }
 
+/**
+ * A block (with the ones nested under it) dropped above or below another in the page's flow, as deep as that one: into
+ * a toggle or a list among what is nested there, whatever its own depth was (problem 159). Below one with others
+ * under it, after them. A block that nests nowhere (an image, a number) goes after the whole list it was dropped in.
+ * `line`: the block at whose edge it lands, and how deep, to draw it there while it is dragged. Null when it cannot go.
+ */
+export function dropped(
+  blocks: readonly Block[],
+  id: string,
+  over: string,
+  where: "above" | "below",
+  hidden: ReadonlySet<string> = new Set(),
+): { blocks: Block[]; line: { over: string; where: "above" | "below"; indent: number } } | null {
+  const was = blocks.find((b) => b.id === id);
+  if (!was || id === over) return null;
+  // One in a row of columns leaves it first, alone.
+  const list = was.at ? moveTo(blocks, id, over, where) : [...blocks];
+  const from = list.findIndex((b) => b.id === id);
+  const group = was.at ? [list[from] as Block] : withChildren(list, from);
+  if (group.some((b) => b.id === over)) return null;
+  const rest = list.filter((b) => !group.includes(b));
+  let i = rest.findIndex((b) => b.id === over);
+  const target = rest[i];
+  if (!target) return null;
+  let side = where;
+  if (!isTextBlock(was) && indentOf(target) > 0) {
+    while (i > 0 && indentOf(rest[i] as Block) > 0) i--;
+    side = "below";
+  }
+  const indent = indentOf(rest[i] as Block);
+  const at = side === "below" ? i + withChildren(rest, i).length : i;
+  let edge = side === "below" ? at - 1 : i;
+  while (edge > i && hidden.has((rest[edge] as Block).id)) edge--;
+  const line = { over: (rest[edge] as Block).id, where: side, indent };
+  const by = indent - indentOf(was);
+  rest.splice(at, 0, ...(by ? group.map((b) => deeper(b, by)) : group));
+  return { blocks: rest, line };
+}
+
+/** A text block this many levels deeper (or shallower), within the four there are. */
+function deeper(b: Block, by: number): Block {
+  if (!isTextBlock(b)) return b;
+  const to = Math.max(0, Math.min(4, indentOf(b) + by));
+  const { indent: _, ...rest } = b as TextBlock & { indent?: number };
+  return (to ? { ...rest, indent: to } : rest) as Block;
+}
+
 /** Each of these text blocks one level deeper (at most one under the block above it) or shallower. */
 export function indented(blocks: readonly Block[], ids: readonly string[], by: 1 | -1): Block[] {
   const chosen = new Set(ids);
@@ -83,20 +153,33 @@ export function indented(blocks: readonly Block[], ids: readonly string[], by: 1
     const above = out[out.length - 1];
     const deepest = above ? Math.min(4, indentOf(above) + 1) : 0;
     const to = by > 0 ? Math.min(indentOf(b) + 1, deepest) : Math.max(0, indentOf(b) - 1);
-    const { indent: _, ...rest } = b as TextBlock & { indent?: number };
-    out.push((to ? { ...rest, indent: to } : rest) as Block);
+    out.push(deeper(b, to - indentOf(b)));
   }
   return out;
 }
 
-/** Blocks come in with ids of their own, one level deeper as the block they land on (at most four). */
-function fresh(incoming: readonly Block[], newId: () => string, base: number): Block[] {
-  return incoming.map((b) => {
+/**
+ * Blocks come in with ids of their own, as deep as the block they land on (at most four) and where it is: in its
+ * column when it is in one (`at`), else in the page's flow, on rows of their own.
+ */
+export function fresh(
+  incoming: readonly Block[],
+  newId: () => string,
+  base: number,
+  at: Block["at"],
+  page: readonly Block[],
+): Block[] {
+  const made = incoming.map((b) => {
     const copy = { ...b, id: newId() } as Block;
     if (!isTextBlock(copy) || !base) return copy;
     return { ...copy, indent: Math.min(4, indentOf(copy) + base) } as Block;
   });
+  return at ? made.map((b) => inPlace(b, at)) : ownRows(made, page);
 }
+
+/** A block in a column of a row, its own height kept. */
+const inPlace = (b: Block, { row, col, w }: NonNullable<Block["at"]>): Block =>
+  ({ ...b, at: { row, col, w, ...(b.at?.h ? { h: b.at.h } : {}) } }) as Block;
 
 /**
  * Blocks pasted into a text block where its text is selected (`start`..`end`): the text before joins the first one
@@ -114,7 +197,7 @@ export function pastedInto(
   if (!isTextBlock(here) || !incoming.length) return null;
   const head = here.text.slice(0, at.start);
   const tail = here.text.slice(at.end);
-  const made = fresh(incoming, newId, indentOf(here));
+  const made = fresh(incoming, newId, indentOf(here), here.at, blocks);
   const out: Block[] = [];
   const first = made[0] as Block;
   if (!head && here.type === "text") out.push({ ...first, id: here.id } as Block);
@@ -128,7 +211,12 @@ export function pastedInto(
     focus = { block: last.id, at: last.text.length };
     out[out.length - 1] = { ...last, text: last.text + tail } as Block;
   } else {
-    const after: Block = { id: newId(), type: "text", text: tail };
+    const after: Block = {
+      id: newId(),
+      type: "text",
+      text: tail,
+      ...(here.at ? { at: here.at } : {}),
+    };
     out.push(after);
     focus = { block: after.id, at: 0 };
   }
@@ -145,24 +233,35 @@ export function replacedBy(
   const chosen = new Set(ids);
   const first = blocks.findIndex((b) => chosen.has(b.id));
   if (first < 0) return [...blocks];
-  const made = fresh(incoming, newId, 0);
   const rest = blocks.filter((b) => !chosen.has(b.id));
+  // In the column of the first, while something of its row stays.
+  const at = blocks[first]?.at;
+  const made = fresh(
+    incoming,
+    newId,
+    0,
+    rest.some((b) => b.at?.row === at?.row) ? at : undefined,
+    rest,
+  );
   rest.splice(first, 0, ...made);
   return rest.length ? rest : [{ id: newId(), type: "text", text: "" }];
 }
 
 /**
  * Lines pasted from outside: a list of them copied from a file, a chat or a web page is a block a line (problem 70),
- * where the Markdown reader makes one paragraph of the lines with no blank one between. A table's lines (each starts
- * with «|») and a callout's («> [!…]») stay together, or they would stop being one.
+ * where the Markdown reader makes one paragraph of the lines with no blank one between. A table's lines (with
+ * its bars outside or not) and a callout's («> [!…]») stay together, or they would stop being one.
  */
 export function linesApart(blocks: readonly Block[], newId: () => string): Block[] {
   return blocks.flatMap((b) => {
     if (b.type !== "text" || !b.text.includes("\n")) return [b];
     const lines = b.text.split("\n");
     if (/^\s*>\s*\[!/.test(b.text) || lines.every((l) => l.trimStart().startsWith("|"))) return [b];
-    return lines
-      .filter((l) => l.trim())
-      .map((text, i) => ({ ...b, id: i ? newId() : b.id, text: text.trimEnd() }));
+    // A table with or without its outer bars, whole; the lines before it, apart (problem 272).
+    const table = tableOf(b.text);
+    const above = table ? (table.before ? table.before.split("\n") : []) : lines;
+    const own = above.filter((l) => l.trim()).map((l) => l.trimEnd());
+    if (table) own.push(lines.slice(above.length).join("\n"));
+    return own.map((text, i) => ({ ...b, id: i ? newId() : b.id, text }));
   });
 }

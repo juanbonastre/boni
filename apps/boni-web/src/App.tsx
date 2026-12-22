@@ -13,6 +13,7 @@ import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.t
 import { useEnterFlip } from "./components/motion.ts";
 import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
+import { deletionUndoKey } from "./components/pageUndo.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
@@ -26,17 +27,18 @@ import { focusAtEnd } from "./core/caret.ts";
 import { useAskAboutCorrections } from "./core/corrections.ts";
 import { useAskBeforeLeaving } from "./core/leaving.ts";
 import { chipTitle, pointAttrs, pointKey, readRef } from "./core/pointing.ts";
-import { host } from "./host.ts";
 import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
   closeProposal,
   configured,
   deletePage,
+  deleteRow,
   dismissRejected,
   dismissToast,
   duplicatePage,
   goBack,
+  isOffline,
   newPage,
   openCollection,
   openFind,
@@ -45,10 +47,13 @@ import {
   sameMadePage,
   setChartDrill,
   setPageFull,
+  setRowHistory,
   showAllPages,
   showChat,
   showLog,
+  showMapOf,
   showStart,
+  toast,
   toggleBoniWindow,
   togglePointing,
   toggleSidebar,
@@ -230,6 +235,11 @@ function useShortcuts(mobile: boolean) {
         openFind(!s.findOpen);
         return;
       }
+      // The automations' editor has an undo of its own.
+      if (s.view.kind !== "flows" && !s.settingsOpen && deletionUndoKey(e)) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "," && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         openSettings(!s.settingsOpen);
@@ -304,8 +314,9 @@ function TopBar() {
   const settings = useStore((s) => s.settings);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const ready = configured(settings);
-  const offline = ready && host.live && !settings.live && !settings.liveUnsupported;
+  const offline = useStore(isOffline);
   const onPage = view.kind === "page" && page?.id === view.id;
+  const onRow = useStore((s) => s.view.kind === "row" && s.row?.id === s.view.id);
   return (
     <header className="topbar">
       <WaitLine />
@@ -444,7 +455,65 @@ function TopBar() {
           )}
         </PopButton>
       )}
+      {onRow && view.kind === "row" && <RowMore type={view.type} id={view.id} />}
     </header>
+  );
+}
+
+/** «…» of a row open as a page (task 220): as a page's, with what a row has. */
+function RowMore({ type, id }: { type: string; id: string }) {
+  const t = useStore((s) => s.t);
+  const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
+  return (
+    <PopButton
+      className="icon-btn"
+      title={t("page.more")}
+      width={240}
+      label={<MoreHorizontal size={16} strokeWidth={1.8} />}
+    >
+      {(close) => (
+        <div className="menu-list" role="menu">
+          <MenuRow
+            label={t("history.title")}
+            onClick={() => {
+              close();
+              setRowHistory(true);
+            }}
+          />
+          <MenuRow
+            label={t("map.show")}
+            onClick={() => {
+              close();
+              showMapOf(type, id);
+            }}
+          />
+          <MenuRow
+            label={t("db.copyLink")}
+            onClick={() => {
+              close();
+              void navigator.clipboard
+                ?.writeText(`boni://note?id=${id}`)
+                .then(() => toast(t("db.linkCopied")))
+                .catch(() => {});
+            }}
+          />
+          {def && !def.system && !def.readOnly && (
+            <>
+              <MenuSep />
+              <MenuRow
+                label={t("db.delete")}
+                danger
+                boniAction="entities.delete"
+                onClick={() => {
+                  close();
+                  void deleteRow(type, id);
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+    </PopButton>
   );
 }
 

@@ -48,6 +48,7 @@ export {
   isCrop,
   isFilterGroup,
   isPageTemplate,
+  MAX_DATA_BLOCKS,
   MAX_VIEWS,
   mergeViews,
   PAGE_BLOCKS,

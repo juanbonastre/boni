@@ -10,8 +10,10 @@ import { ChevronLeft, ChevronRight, Crop as CropIcon, Paperclip, X } from "lucid
 import {
   type CSSProperties,
   memo,
+  type RefObject,
   useEffect,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,6 +23,7 @@ import type { Page } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import {
   cropped,
+  filling,
   type ImageAt,
   type ImageDrop,
   imagesOf,
@@ -32,7 +35,9 @@ import {
   tidyCrop,
   withImage,
 } from "../core/images.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { ASK_EVERY } from "../core/reach.ts";
 import {
   blockId,
   editingDoc,
@@ -40,6 +45,7 @@ import {
   fileOfRow,
   flushPage,
   flushRowBody,
+  isOffline,
   openFile,
   setPageBlocks,
   setPageFocus,
@@ -47,6 +53,7 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, MenuSep } from "./Popover.tsx";
 
 type Block = Page["spec"]["blocks"][number];
@@ -62,11 +69,14 @@ const NARROWEST = 48;
 
 type Resolved = { sha: string; name: string; url: string | null };
 /**
- * The last images resolved, by their row: a frame drawn again, the viewer passing over them, or the same image twice
- * ask once. Few are kept (each is its bytes as a data: address); one that was not found is asked again next time.
+ * The images resolved, by their row: a frame drawn again, the viewer passing over them, the same image twice or the
+ * page opened again ask once (problem 165). Kept while they take less than `KEPT` characters in all (each is its bytes
+ * as a data: address), the oldest seen out first, and only for the account signed in; one that was not found, or could
+ * not be asked for, is asked again next time.
  */
 const resolved = new Map<string, { p: Promise<Resolved | null>; v?: Resolved }>();
-const KEPT = 24;
+const KEPT = 48_000_000;
+let owner = "";
 function resolveFile(row: string, name: string): Promise<Resolved | null> {
   const had = resolved.get(row);
   if (had) {
@@ -86,23 +96,97 @@ function resolveFile(row: string, name: string): Promise<Resolved | null> {
     entry.v = { ...f, name: shown, url };
     return entry.v;
   })();
+  // Not read (no connection, a server that failed) is not gone: the next one to want it asks again.
+  entry.p.catch(() => resolved.get(row) === entry && resolved.delete(row));
   resolved.set(row, entry);
-  while (resolved.size > KEPT) resolved.delete(resolved.keys().next().value as string);
   return entry.p;
 }
-
-function useResolved(row: string, name: string): Resolved | "gone" | null {
-  const [file, setFile] = useState<Resolved | "gone" | null>(() => resolved.get(row)?.v ?? null);
-  useEffect(() => {
-    let live = true;
-    setFile(resolved.get(row)?.v ?? null);
-    void resolveFile(row, name).then((f) => live && setFile(f ?? "gone"));
-    return () => {
-      live = false;
-    };
-  }, [row, name]);
-  return file;
+/** The oldest seen go while what is kept takes too much; `row`, just painted, stays. */
+function trimKept(row: string) {
+  let size = 0;
+  for (const e of resolved.values()) size += e.v?.url?.length ?? 0;
+  for (const [id, e] of resolved) {
+    if (size <= KEPT) return;
+    if (id === row || !e.v) continue;
+    size -= e.v.url?.length ?? 0;
+    resolved.delete(id);
+  }
 }
+
+/**
+ * The file of a row: `null` while it is asked for (also while there is no connection: it comes with it, problem 164),
+ * "gone" when the server says it is not there; `failed`, why it could not be read, and `again` asks once more.
+ * `wanted`: nothing is asked for until then.
+ */
+function useResolved(row: string, name: string, wanted = true) {
+  const [file, setFile] = useState<Resolved | "gone" | null>(() => resolved.get(row)?.v ?? null);
+  const [failed, setFailed] = useState<NotLoaded | null>(null);
+  const back = useStore((s) => s.back);
+  const user = useStore((s) => s.settings.user);
+  const live = useRef(0);
+  const again = async (): Promise<void> => {
+    const n = ++live.current;
+    try {
+      const f = await resolveFile(row, name);
+      if (f) trimKept(row);
+      if (live.current !== n) return;
+      setFile(f ?? "gone");
+      setFailed(null);
+    } catch (e) {
+      if (live.current === n) setFailed(failedOf(e));
+    }
+  };
+  useEffect(() => {
+    if (user !== owner) resolved.clear();
+    owner = user;
+    const had = resolved.get(row)?.v ?? null;
+    setFile(had);
+    if (wanted || had) void again();
+    return () => {
+      live.current++;
+    };
+  }, [row, name, wanted, back, user]);
+  // Out of reach it only waits; whether it is, is known a moment after the request failed (core/reach.ts).
+  const offline = useStore(isOffline);
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    setSaid(false);
+    if (!failed || offline) return;
+    const timer = setTimeout(() => setSaid(true), failed.why === "offline" ? ASK_EVERY : 0);
+    return () => clearTimeout(timer);
+  }, [failed, offline]);
+  return { file, failed: said && !file ? failed : null, again };
+}
+
+/** Whether an element is on the screen or a screen away, and from then on (problem 165: what is far is not asked for). */
+function useNear(ref: { current: HTMLElement | null }): boolean {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (near || !el) return;
+    // The margin counts from the box that scrolls the page: from the window's, a list inside it would cut it.
+    let root = el.parentElement;
+    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    const o = new IntersectionObserver(
+      (seen) => {
+        if (seen.some((x) => x.isIntersecting)) setNear(true);
+      },
+      { root, rootMargin: "100% 0px" },
+    );
+    o.observe(el);
+    return () => o.disconnect();
+  }, [near]);
+  return near;
+}
+
+/**
+ * The rows whose file is no image for all its name says (task 220, problem 160): the browser could not paint it once,
+ * and never will. They show as any other file.
+ */
+const unpainted = new Set<string>();
+/** Whether a file of the text is shown as an image: its name says so, and nothing so far that it cannot be. */
+const isImage = (f: FileShown) =>
+  IMAGE.test(f.name) && !unpainted.has(f.file) && resolved.get(f.file)?.v?.url !== null;
 
 /** The part of an image shown (its file untouched): CSS's view box over it. */
 const viewBox = (c: Crop | undefined): CSSProperties | undefined => {
@@ -134,7 +218,12 @@ export const viewImage = (at: ImageAt) => showImage({ at, mode: "view", back: fa
 export const cropImage = (at: ImageAt) => showImage({ at, mode: "crop", back: false });
 
 /** Whether a block shows images the viewer can show (Space on it opens it). */
-export const hasImage = (b: Block) => shownOf(b).some((f) => IMAGE.test(f.name));
+export const hasImage = (b: Block) => shownOf(b).some(isImage);
+/** Its first one: a row may hold a file that is none before it. */
+export const firstImage = (b: Block): ImageAt => ({
+  block: b.id,
+  index: Math.max(0, shownOf(b).findIndex(isImage)),
+});
 
 /** The page's next blocks put, one step of Undo, and saved now: a gesture is done when the pointer lets go. */
 function put(next: Block[] | null) {
@@ -157,7 +246,7 @@ export function ImageMenu({
 }) {
   const t = useStore((s) => s.t);
   if (!hasImage(block)) return null;
-  const at = { block: block.id, index: 0 };
+  const at = firstImage(block);
   const done = (next: Block[] | null) => {
     close();
     // The keys go back to the page (Ctrl+Z).
@@ -195,10 +284,25 @@ export function ImageMenu({
           )}
         </>
       ) : (
-        <MenuRow
-          label={t("image.split")}
-          onClick={() => done(splitRow(blocks, block.id, blockId))}
-        />
+        <>
+          {block.files.map(
+            (f, index) =>
+              isImage(f) && (
+                <MenuRow
+                  key={`${index}:${f.file}`}
+                  label={t("image.cropTitle", { name: f.name })}
+                  onClick={() => {
+                    close();
+                    cropImage({ block: block.id, index });
+                  }}
+                />
+              ),
+          )}
+          <MenuRow
+            label={t("image.split")}
+            onClick={() => done(splitRow(blocks, block.id, blockId))}
+          />
+        </>
       )}
       <MenuSep />
     </>
@@ -222,16 +326,28 @@ export const ImageBlock = memo(function ImageBlock({ block }: { block: FileBlock
 
 function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow: boolean }) {
   const t = useStore((s) => s.t);
-  const file = useResolved(shown.file, shown.name);
   const frame = useRef<HTMLElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const moved = useRef(false);
+  // The address painted. Until then it has no height: it keeps the room of the wait, or those below would come near.
+  const [painted, setPainted] = useState("");
+  const { file, failed, again } = useResolved(shown.file, shown.name, useNear(frame));
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  // Smaller than this its tools would be over it, where a click shows it large (problem 161): they go beside it.
+  const [small, setSmall] = useState(false);
+  const measure = () => {
+    const i = img.current;
+    if (i?.naturalWidth && !inRow) setSmall(i.offsetWidth < 120 || i.offsetHeight < 80);
+  };
+  useLayoutEffect(measure, [shown.width, shown.crop, file, painted]);
   if (file === "gone") return <p className="doc-gone">{t("file.missing")}</p>;
   const name = file?.name || shown.name;
+  const url = unpainted.has(shown.file) ? null : file?.url;
   // While it is asked for, what its name says (a row holds images); then what the file is.
-  if (!(file ? file.url : inRow || IMAGE.test(shown.name)))
+  if (!(file ? url : inRow || IMAGE.test(shown.name)))
     return (
       <button
+        ref={frame as RefObject<HTMLButtonElement | null>}
         type="button"
         className="doc-file"
         disabled={!file}
@@ -253,27 +369,33 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
   return (
     <figure
       ref={frame}
-      className={`doc-file-image doc-img-live${inRow ? " in-row" : ""}`}
+      className={`doc-file-image doc-img-live${inRow ? " in-row" : ""}${small ? " small" : ""}`}
       style={style}
       data-img-block={at.block}
       data-img-index={at.index}
       {...pointed}
     >
-      {file?.url ? (
+      {url ? (
         <img
           ref={img}
-          src={file.url}
+          src={url}
           alt={name}
+          className={painted === url ? undefined : "doc-img-coming"}
           draggable={false}
           decoding="async"
           loading="lazy"
+          onLoad={() => setPainted(url)}
+          onError={() => {
+            unpainted.add(shown.file);
+            redraw();
+          }}
           style={{
             ...(!inRow && shown.width ? { width: shown.width } : {}),
             ...viewBox(shown.crop),
           }}
           onPointerDown={(e) => {
             moved.current = false;
-            startDrag(e, at, file.url as string, () => {
+            startDrag(e, at, url, () => {
               moved.current = true;
             });
           }}
@@ -285,11 +407,13 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
               e.preventDefault();
           }}
         />
+      ) : failed ? (
+        <LoadFailed failed={failed} again={again} className="doc-img-wait" />
       ) : (
         <span className="doc-img-wait" />
       )}
       <figcaption>{name}</figcaption>
-      {file?.url && (
+      {url && (
         <>
           <span className="doc-img-tools">
             <button
@@ -547,7 +671,7 @@ export function ImageDialogs() {
         done={() => showImage(s.back ? { ...s, mode: "view" } : null)}
       />
     );
-  const list = all.filter((i) => i === here || IMAGE.test(i.shown.name));
+  const list = all.filter((i) => i === here || isImage(i.shown));
   return <Viewer list={list} at={list.indexOf(here)} />;
 }
 
@@ -595,10 +719,12 @@ function useKeys(
 function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: number }) {
   const t = useStore((s) => s.t);
   const item = list[at] as { at: ImageAt; shown: FileShown };
-  const file = useResolved(item.shown.file, item.shown.name);
+  const { file, failed, again } = useResolved(item.shown.file, item.shown.name);
   const close = useRef<HTMLButtonElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const self = useRef<HTMLDivElement>(null);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const url = file && file !== "gone" && !unpainted.has(item.shown.file) ? file.url : null;
   useFocusBack();
   useEffect(() => close.current?.focus({ preventScroll: true }), []);
   const go = (by: number) => {
@@ -641,7 +767,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
           <span className="muted">{t("image.count", { n: at + 1, total: list.length })}</span>
         )}
         <span className="image-viewer-gap" />
-        {file && file !== "gone" && file.url && (
+        {url && (
           <button
             type="button"
             className="btn small"
@@ -675,14 +801,22 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
       )}
       {file === "gone" ? (
         <p className="doc-gone">{t("file.missing")}</p>
-      ) : file?.url ? (
+      ) : url ? (
         <img
           className="image-viewer-img"
-          src={file.url}
+          src={url}
           alt={name}
           draggable={false}
           style={viewBox(item.shown.crop)}
+          onError={() => {
+            unpainted.add(item.shown.file);
+            redraw();
+          }}
         />
+      ) : file ? (
+        <p className="doc-gone">{t("image.broken")}</p>
+      ) : failed ? (
+        <LoadFailed failed={failed} again={again} className="doc-img-wait" />
       ) : (
         <span className="doc-img-wait" />
       )}
@@ -705,18 +839,51 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
 // ——— Cropped: a box over the whole image; the file stays as it is ———
 
 const WHOLE: Crop = { x: 0, y: 0, w: 100, h: 100 };
+/** A small image is cropped enlarged, its long side and its short one at least this (CSS pixels), if the screen holds it. */
+const CROP_LONG = 320;
+const CROP_SHORT = 160;
+
+/** The width of an image over its height, as its file has it. */
+const ratioOf = (i: HTMLImageElement) => i.naturalWidth / i.naturalHeight;
+/** The width over the height of an image's cell in its row; none for one alone, that shows all its crop. */
+function cellRatio(at: ImageAt): number | undefined {
+  const cell = document.querySelector<HTMLElement>(
+    `.in-row[data-img-block="${CSS.escape(at.block)}"][data-img-index="${at.index}"]`,
+  );
+  return cell?.offsetHeight ? cell.offsetWidth / cell.offsetHeight : undefined;
+}
 
 function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: () => void }) {
   const t = useStore((s) => s.t);
-  const file = useResolved(shown.file, shown.name);
+  const { file } = useResolved(shown.file, shown.name);
   const [box, setBox] = useState<Crop>(shown.crop ?? WHOLE);
+  // The image's own size, once it is there; its box's shape in a row, its cell's, in % of the image (problem 162).
+  const [own, setOwn] = useState<{ width: number; ratio: number; shape?: number } | null>(null);
+  const began = useRef(box);
   const stage = useRef<HTMLDivElement>(null);
   const ok = useRef<HTMLButtonElement>(null);
   const self = useRef<HTMLDivElement>(null);
   useFocusBack();
   useEffect(() => ok.current?.focus({ preventScroll: true }), []);
+  const opened = (i: HTMLImageElement) => {
+    if (!i.naturalWidth || !i.naturalHeight) return;
+    const ratio = ratioOf(i);
+    const cell = cellRatio(at);
+    const k = Math.max(
+      1,
+      CROP_LONG / Math.max(i.naturalWidth, i.naturalHeight),
+      CROP_SHORT / Math.min(i.naturalWidth, i.naturalHeight),
+    );
+    const shape = cell && cell / ratio;
+    setOwn({ width: i.naturalWidth * k, ratio, shape });
+    if (!shape) return;
+    // A row shows of an image what fills its cell: the box starts on that.
+    began.current = filling(box, shape);
+    setBox(began.current);
+  };
   const save = () => {
     const blocks = editingDoc()?.spec.blocks ?? [];
+    if (box === began.current) return done();
     put(withImage(blocks, at, cropped(tidyCrop(box) ?? undefined)));
     done();
   };
@@ -750,7 +917,7 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
     const move = (ev: PointerEvent) => {
       const dx = ((ev.clientX - x0) / r.width) * 100;
       const dy = ((ev.clientY - y0) / r.height) * 100;
-      setBox(reshaped(from, part, dx, dy));
+      setBox(reshaped(from, part, dx, dy, own?.shape));
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -785,7 +952,20 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
       </div>
       {file && file !== "gone" && file.url ? (
         <div ref={stage} className="image-crop-stage">
-          <img src={file.url} alt={name} draggable={false} />
+          <img
+            src={file.url}
+            alt={name}
+            draggable={false}
+            // As wide as the screen lets it be, its shape kept.
+            style={
+              own
+                ? {
+                    width: `min(${own.width}px, 100vw - 32px, 1200px, (100dvh - 150px) * ${own.ratio})`,
+                  }
+                : undefined
+            }
+            onLoad={(e) => opened(e.currentTarget)}
+          />
           <div
             className="image-crop-box"
             role="group"

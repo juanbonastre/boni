@@ -142,8 +142,10 @@ export function createPage(
   const by = writerOf(device);
   const v = val(by);
   const t = title(input.title ?? "");
-  const parent =
-    typeof input.parent === "string" && getPage(store, input.parent) ? input.parent : "";
+  // Under one another tab put in the trash (task 220), it stays its subpage: at the top meanwhile, and back under it
+  // when it is restored.
+  const above = typeof input.parent === "string" ? store.get(input.parent, { body: false }) : null;
+  const parent = above?.entity.type === "page" ? above.entity.id : "";
   const spec = input.spec ?? emptyPage();
   if (pageErrors(spec).length) throw new PageError("bad-spec");
   const last = listPages(store).reduce((m, p) => Math.max(m, p.position), 0);

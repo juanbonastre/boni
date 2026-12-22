@@ -5,6 +5,7 @@ import {
   inlineSpans,
   linkHref,
   plainText,
+  readInline,
   setLink,
   toggleWrap,
   unlink,
@@ -82,6 +83,20 @@ describe("inline formats read from a block's Markdown (task 2f)", () => {
     ])
       expect(shown(t), t).toEqual([]);
     expect(shown("`**no es negrita**`")).toEqual(["code:**no es negrita**"]);
+  });
+
+  it("problem 156 · a backslash makes the mark after it itself, and is no part of the words", () => {
+    const { spans, escapes } = readInline("5\\*3 y 2\\*4, \\[a](b), **no\\*pasa** y C:\\notas");
+    expect(spans.map((s) => s.kind)).toEqual(["strong"]);
+    expect(escapes).toHaveLength(4);
+    expect(plainText("5\\*3 y 2\\*4, \\[a](b), **no\\*pasa** y C:\\notas")).toBe(
+      "5*3 y 2*4, [a](b), no*pasa y C:\\notas",
+    );
+    // In code and in a mention a backslash is one more letter.
+    expect(readInline("`a\\*b` [[c\\*d]]").escapes).toEqual([]);
+    // A format put on from between the two takes both; taken off, the very bytes.
+    expect(toggled("5\\[*3] y", "strong")).toBe("5**[\\*3]** y");
+    expect(toggled("5[\\]*3", "strong")).toBe("5**[\\*]**3");
   });
 
   it("the words a person reads, without the marks", () => {

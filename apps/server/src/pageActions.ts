@@ -252,6 +252,7 @@ function viewFrom(
     if (f) out[k] = f;
   }
   if (raw.span !== undefined) out.span = raw.span;
+  if (raw.groupSpan !== undefined) out.groupSpan = raw.groupSpan;
   if (isObj(raw.sort))
     out.sort = {
       field: field(d, raw.sort.field),

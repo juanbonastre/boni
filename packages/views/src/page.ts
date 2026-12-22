@@ -1,5 +1,6 @@
 import type { ButtonAction, ButtonArgs, ButtonDoes } from "./buttons.ts";
 import { catalogueErrors, type Place } from "./catalogue.ts";
+import { DAY_GROUPS, type DayGroup } from "./dates.ts";
 import { filterErrors } from "./filter.ts";
 import { type ControlBlock, valueRefErrors } from "./pageValues.ts";
 
@@ -183,6 +184,8 @@ export interface DatabaseView {
   layout: "table" | "board" | "list" | "gallery" | "calendar" | "diagram";
   /** The select field whose options are a board's columns; in a table, the field its rows are grouped by (task 76). */
   group?: string;
+  /** In a table grouped by a date: each day (without it), each week or each month (task 220). */
+  groupSpan?: DayGroup;
   /** The date field a calendar places rows by. */
   date?: string;
   sort?: { field: string; desc?: boolean };
@@ -255,6 +258,7 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
     !only(v, [
       "layout",
       "group",
+      "groupSpan",
       "date",
       "sort",
       "hide",
@@ -267,6 +271,7 @@ export function databaseViewOk(view: unknown, refs = false): view is DatabaseVie
       "wrap",
     ]) ||
     (v.span !== undefined && v.span !== "month" && v.span !== "week") ||
+    (v.groupSpan !== undefined && !(DAY_GROUPS as readonly unknown[]).includes(v.groupSpan)) ||
     (v.filter !== undefined && filterErrors(v.filter, refs).length > 0) ||
     (v.also !== undefined &&
       (!Array.isArray(v.also) || v.also.length > 10 || !v.also.every((f) => okField(f)))) ||
@@ -366,7 +371,10 @@ export type SystemColumn = (typeof SYSTEM_COLUMNS)[number];
 export interface DatabaseFilter {
   field: string;
   op: (typeof FILTER_OPS)[number];
-  /** Text, a number, a date ("YYYY-MM-DD") or an option's id, as the operator needs. */
+  /**
+   * Text, a number, an option's id or, for a date, a day ("YYYY-MM-DD"), "today", a range from today by name
+   * (`DAY_RANGES`) or the days between two ("YYYY-MM-DD/YYYY-MM-DD"), as the operator needs.
+   */
   value?: string | number;
   /** In a page's table: the value is what this control of the page holds (pageValues.ts); empty, no rule. */
   from?: string;
@@ -395,6 +403,8 @@ export const FILTER_OPS = [
   "unchecked",
   "before",
   "after",
+  "on_or_before",
+  "on_or_after",
   "gt",
   "lt",
 ] as const;
@@ -476,6 +486,9 @@ export const PAGE_LIMITS = {
   label: 80,
   title: 120,
 } as const;
+
+/** The most numbers, bar lists and charts of a page the server computes (its data blocks). */
+export const MAX_DATA_BLOCKS = 50;
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const isObj = (v: unknown): v is Record<string, unknown> =>

@@ -1,8 +1,9 @@
 // Inicio on the phone (docs/design-guide.md, «El móvil»): what waits, what the owner was in, today, and his charts.
 import { ChevronRight, Database, FileText, Inbox, LogIn, Plus } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import * as B from "../core/chartBuilder.ts";
 import * as M from "../core/chartMath.ts";
+import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { ChartSpec } from "../core/contract.ts";
 import {
   configured,
@@ -45,15 +46,29 @@ export function MobileHome() {
   );
   const recent = useStore((s) => s.recent);
   const rejected = useStore((s) => s.rejected);
-  const today = useStore((s) => s.today);
+  // The day it is, for the date on top and for its list: at midnight both change at once (problem 331), and a list of
+  // another day never shows as today's.
+  const [day, setDay] = useState(() => deviceToday());
+  const today = useStore((s) => (s.todayDay === day ? s.today : null));
   const charts = useVisibleCharts().filter((c) => c.home);
   useEffect(() => {
     void loadInbox();
-    void loadToday();
+    let midnight: ReturnType<typeof setTimeout>;
+    const look = () => {
+      setDay(deviceToday());
+      void loadToday();
+      clearTimeout(midnight);
+      // Two seconds into the day: the server, whose clock says which it is, is in it too.
+      midnight = setTimeout(look, untilTomorrow() + 2000);
+    };
+    look();
     // Back on the app after a while: today may be another day, and the calendars may have changed.
-    const again = () => document.visibilityState === "visible" && void loadToday();
+    const again = () => document.visibilityState === "visible" && look();
     document.addEventListener("visibilitychange", again);
-    return () => document.removeEventListener("visibilitychange", again);
+    return () => {
+      clearTimeout(midnight);
+      document.removeEventListener("visibilitychange", again);
+    };
   }, [settings.serverUrl, settings.user]);
   if (!configured(settings))
     return (
@@ -75,7 +90,8 @@ export function MobileHome() {
           weekday: "long",
           day: "numeric",
           month: "long",
-        }).format(new Date())}
+          timeZone: "UTC",
+        }).format(new Date(`${day}T12:00:00Z`))}
         right={
           <button
             type="button"

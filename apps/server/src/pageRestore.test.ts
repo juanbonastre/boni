@@ -110,6 +110,24 @@ describe("problem 17 · a page back from the trash", () => {
       }
   });
 
+  it("problem 292 · a subpage added to it from a tab that had not learnt of its removal is listed at the top, and comes back under it", () => {
+    const madre = make("Madre");
+    removePage(store, madre);
+    const hija = createPage(
+      store,
+      { title: "", parent: madre },
+      "portatil",
+      "e_01jbqzv7m0h2k3n4p5r6s7t8v9",
+    );
+    updatePage(store, hija.id, { title: "Hija" });
+    // The app lists at the top a page whose mother it does not have; nothing else is changed.
+    expect(listPages(store).map((p) => [p.title, p.parent])).toEqual([["Hija", madre]]);
+    restorePage(store, madre);
+    expect(tree()).toEqual(["Madre", "  Hija"]);
+    // Under something that is no page, at the top, as before.
+    expect(createPage(store, { title: "Suelta", parent: "e_nada" }).parent).toBeNull();
+  });
+
   it("problem 17 · never ends inside itself: a place now under its own subpage is the top", () => {
     const x = make("X");
     const a = make("A", x);

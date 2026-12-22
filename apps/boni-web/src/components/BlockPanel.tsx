@@ -20,20 +20,24 @@ import {
   WIDTHS,
 } from "@boni/views";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { buttonFlows, catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
 import { PALETTE } from "../core/palette.ts";
 import { formOf, shortcutValues } from "../core/shortcuts.ts";
+import { phoneLayout } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
 import {
   agentApi,
   closePanel,
+  editingDoc,
   loadDataTypes,
   loadScreen,
   optionList,
+  selectBlocks,
   setPageBlocks,
+  setPageFocus,
   toast,
   todayIso,
   useEditing,
@@ -51,6 +55,8 @@ import { PageChatSettings } from "./PageChatBlock.tsx";
  */
 export function BlockPanel({ id }: { id: string }) {
   const t = useStore((s) => s.t);
+  const body = useRef<HTMLDivElement>(null);
+  usePanelFocus(id, body);
   const page = useEditing();
   const dataTypes = useStore((s) => s.dataTypes);
   const pages = useStore((s) => s.pages);
@@ -80,7 +86,12 @@ export function BlockPanel({ id }: { id: string }) {
       live = false;
     };
   }, [isButton]);
-  if (!block || !raw) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
+  if (!block || !raw)
+    return (
+      <p ref={body} className="muted panel-body">
+        {t("block.panel.gone")}
+      </p>
+    );
   const controls = controlsOf(blocks);
   const data = catalogueOf(dataTypes, pages, controls, flows);
   // A control's value is changed on the page, in the control itself.
@@ -119,7 +130,7 @@ export function BlockPanel({ id }: { id: string }) {
   const filter = section("filter");
   return (
     <>
-      <div className="panel-body form block-panel">
+      <div ref={body} className="panel-body form block-panel">
         {block.type === "chat" && (
           <div className="block-panel-sec">
             <PageChatSettings key={block.flow} flow={block.flow} />
@@ -179,6 +190,30 @@ export function BlockPanel({ id }: { id: string }) {
       </footer>
     </>
   );
+}
+
+/**
+ * The panel takes the focus as it opens, in its first field (the phone's sheet itself, which opens no keyboard), and
+ * closed gives it back to its block, selected as the arrows select it; to the page, when the block was taken away
+ * (problem 141). A panel closed with the focus already elsewhere moves nothing.
+ */
+function usePanelFocus(id: string, body: { current: HTMLElement | null }) {
+  useLayoutEffect(() => {
+    const panel = body.current?.closest<HTMLElement>(".side-panel, [role='dialog']");
+    if (!body.current || !panel) return;
+    const doc = editingDoc()?.id;
+    panel.tabIndex = -1;
+    const field = body.current.querySelector<HTMLElement>("input, select, textarea, button");
+    (phoneLayout() ? panel : (field ?? panel)).focus({ preventScroll: true });
+    return () => {
+      const on = document.activeElement;
+      const now = editingDoc();
+      if (useStore.getState().panel || !now || now.id !== doc) return;
+      if (on && on !== document.body && !panel.contains(on)) return;
+      if (now.spec.blocks.some((b) => b.id === id)) selectBlocks(id, id);
+      else setPageFocus({ blocks: true });
+    };
+  }, []);
 }
 
 /** A button of the first pages as a button of the catalogue, with its shortcut's data. */

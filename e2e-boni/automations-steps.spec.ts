@@ -1675,7 +1675,15 @@ test.describe("against a sea of options", () => {
     await field.selectOption({ label: "Favorito" });
     expect(await ops()).toEqual(["marcado", "sin marcar"]);
     await field.selectOption({ label: "Terminado" });
-    expect(await ops()).toEqual(["es", "antes de", "después de", "está vacío", "no está vacío"]);
+    expect(await ops()).toEqual([
+      "es",
+      "antes de",
+      "hasta",
+      "después de",
+      "desde",
+      "está vacío",
+      "no está vacío",
+    ]);
     // A group «y» or «o», of one level.
     await where().getByRole("button", { name: "Filtro avanzado" }).click();
     await expect(saved(page)).toHaveText("Guardado");

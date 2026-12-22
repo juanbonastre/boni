@@ -4,7 +4,7 @@
  * typed in ANY field of the window: with the focus on nothing, letters of the page's name (problems 13 and 24).
  */
 import { useEffect } from "react";
-import { undoPage } from "../store.ts";
+import { undoDeletion, undoPage } from "../store.ts";
 
 /** Fields of `input` that hold no typed text: Ctrl+Z on them is the page's. */
 const NOT_TYPED = new Set(["button", "checkbox", "color", "file", "image", "radio", "range"]);
@@ -33,8 +33,18 @@ const follow = (e: Event) => {
 /** Undoes or redoes the page's last change, unless a dialog is over it or the keys were in a table. */
 function run(at: Element | null, redo: boolean) {
   if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
+  // Something sent to the trash as the last thing done comes back first, but for a caret in the text: its undo is its own.
+  if (!redo && !at?.closest(".doc-run") && undoDeletion()) return;
   if (!at || at === document.body ? aside : at.closest(ASIDE)) return;
-  undoPage(redo);
+  if (!undoPage(redo) && !redo) undoDeletion();
+}
+
+/** Ctrl+Z with no page on the screen: only what the last deletion's «Deshacer» does (task 220). True when it did. */
+export function deletionUndoKey(e: KeyboardEvent): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "z")
+    return false;
+  if (e.defaultPrevented || document.querySelector(MODAL)) return false;
+  return !fieldAt(e.target instanceof Element ? e.target : null) && undoDeletion();
 }
 
 /** The page's undo keys, while its view is on the screen. */

@@ -81,6 +81,7 @@ import {
   loadModelChoices,
   loadPageChat,
   loadRunDetail,
+  modelSilent,
   newConversation,
   type Outgoing,
   openConversation,
@@ -1203,6 +1204,21 @@ function Turn({ entry }: { entry: ChatEntry }) {
           ) : (
             <p className="turn-error">{agentErrorText(t, r.error)}</p>
           ))}
+        {/* The model did not answer: the same message again, what the turn did taken back first (problem 273). */}
+        {r?.status === "stopped" && r.error && modelSilent(r.error) && canEdit && (
+          <button
+            type="button"
+            className="btn small turn-again"
+            disabled={busy}
+            onClick={() =>
+              void correctTurn(entry.id, entry.request).then((failed) => {
+                if (failed === "cannot-undo") toast(t("chat.cannotUndo"));
+              })
+            }
+          >
+            {t("load.again")}
+          </button>
+        )}
         {entry.error && <p className="turn-error">{entry.error}</p>}
         {r?.run &&
           (r.status === "done" ? r.changed !== false : r.status === "stopped" && r.changed) &&

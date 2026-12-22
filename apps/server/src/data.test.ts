@@ -1488,6 +1488,39 @@ describe("task 217 · what is long, repeated or changed in two tabs is kept or r
     expect((await add("edicion")).body).toEqual({ error: "taken" });
     await call(t, "DELETE", `/api/data/types/t_libro/fields/${made.body.id}`);
   });
+  it("task 220, problems 322 and 324 · a refusal says which limit was passed, or what did not fit", async () => {
+    const add = async (name: string, type: string) =>
+      (await call(t, "POST", "/api/data/types/t_libro/fields", { name, type })).body.id as string;
+    const [text, date, list] = [
+      await add("Reseña", "text"),
+      await add("Prestado el", "date"),
+      await add("Balda", "select"),
+    ];
+    const made = await call(t, "POST", "/api/data/types/t_libro/rows", {});
+    const id = (made.body.id ?? (made.body.row as { id: string }).id) as string;
+    const write = async (values: Record<string, unknown>) =>
+      (await call(t, "PUT", `/api/data/rows/${id}`, { values })).body;
+    expect(await write({ [text]: "x".repeat(10_001) })).toEqual({ error: "too-long", max: 10_000 });
+    expect(await write({ [date]: "ayer" })).toEqual({ error: "bad-values", kind: "date" });
+    expect(await write({ [list]: "o_no" })).toEqual({ error: "bad-values", kind: "select" });
+    expect(
+      (await call(t, "PUT", `/api/data/rows/${id}`, { body: "x".repeat(1_000_001) })).body,
+    ).toEqual({ error: "too-long", max: 1_000_000 });
+    const options = async (names: string[]) =>
+      (
+        await call(t, "PUT", `/api/data/types/t_libro/fields/${list}`, {
+          options: names.map((name) => ({ name })),
+        })
+      ).body;
+    expect(await options(["Alta", "alta"])).toEqual({ error: "taken" });
+    expect(await options(Array.from({ length: 201 }, (_, i) => `Balda ${i}`))).toEqual({
+      error: "too-many",
+      max: 200,
+    });
+    await call(t, "DELETE", `/api/data/rows/${id}`);
+    for (const f of [text, date, list])
+      await call(t, "DELETE", `/api/data/types/t_libro/fields/${f}`);
+  });
   it("problem 63 · a note of 300,000 characters is saved whole; over the longest text there is, refused and not cut", async () => {
     const made = await call(t, "POST", "/api/data/types/t_libro/rows", {});
     const id = (made.body.id ?? (made.body.row as { id: string }).id) as string;

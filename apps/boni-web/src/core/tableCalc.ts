@@ -1,5 +1,5 @@
 // A table's calculation under a column and its rows grouped by a column (task 76; Notion's «Calcular» and «Agrupar»): what each kind of column can calculate, the result over the rows the view shows, and the groups in their order.
-import { type Calc, wallClock } from "@boni/views";
+import { type Calc, type DayGroup, isDay, periodOf, wallClock } from "@boni/views";
 import type { DataField, DataRow, DataValue } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
 
@@ -145,14 +145,15 @@ export const groupable = (field: DataField) => field.type !== "longtext";
  * A table's rows grouped by a column (Notion's «Agrupar»), each group in the rows' order: a list's by its options'
  * order, a box ticked first, a relation's by the titles it points to, anything else by its value; the rows without
  * one last. A row with several values (a multiple list, a relation to many) is in each of their groups, as Notion's.
- * `key` is the value (an option's id, a related row's id, the text; a date-time's day in `zone`), "" for the rows
- * without one.
+ * `key` is the value (an option's id, a related row's id, the text; a date's, the day, week or month it is in, `by`,
+ * a date-time's in `zone`: `periodOf`), "" for the rows without one.
  */
 export function groupRows(
   rows: readonly DataRow[],
   field: DataField,
   titles: Record<string, string> = {},
   zone = deviceZone(),
+  by: DayGroup = "day",
 ): { key: string; rows: DataRow[] }[] {
   const groups = new Map<string, DataRow[]>();
   const put = (key: string, r: DataRow) => {
@@ -166,8 +167,10 @@ export function groupRows(
     else if (isEmpty(v)) put("", r);
     else if (Array.isArray(v)) for (const x of new Set(v)) put(x, r);
     else if (v && typeof v === "object") put(String(v.amount), r);
-    else if (field.type === "datetime") put(wallClock(String(v), zone).day, r);
-    else put(String(v), r);
+    else if (DATES.has(field.type)) {
+      const { day } = wallClock(String(v), zone);
+      put(isDay(day) ? periodOf(day, by) : day, r);
+    } else put(String(v), r);
   }
   const options = field.options?.map((o) => o.id) ?? [];
   const rank = (k: string) => {

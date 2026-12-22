@@ -23,6 +23,11 @@ export function today(now = new Date()): string {
   }).format(now);
 }
 
+/** How long until this device's clock says another day, in ms. */
+export function untilTomorrow(now = Date.now(), tz = deviceZone()): number {
+  return fromLocal(toLocal(now, tz).day + 1, 0, tz) - now;
+}
+
 /** The instant a day has a time ("HH:MM") on this device's clock, as a «Fecha y hora» keeps it. */
 export const instantOf = (day: string, time: string): string =>
   new Date(`${day}T${time}`).toISOString();
