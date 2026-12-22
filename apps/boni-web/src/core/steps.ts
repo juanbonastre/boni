@@ -7,6 +7,8 @@ export interface Step {
   undo: () => unknown;
   /** Ctrl+Shift+Z after it; a step without it cannot be done again. */
   redo?: () => unknown;
+  /** A row's own value (its title, a property), which is no part of its page's text. */
+  value?: true;
 }
 interface Kept extends Step {
   place: string;
@@ -31,6 +33,10 @@ export function addStep(place: string, step: Step): () => void {
 /** When the change of `place` that would be undone (or, with `redo`, done again) was made; 0 when there is none. */
 export const lastStepAt = (place: string, redo = false): number =>
   (redo ? future : past).findLast((s) => s.place === place)?.at ?? 0;
+
+/** Whether that one is of a row's own value. */
+export const lastStepIsValue = (place: string): boolean =>
+  past.findLast((s) => s.place === place)?.value === true;
 
 /** Undoes the last change of `place` (or, with `redo`, does again the last one undone); false when there is none. */
 export function runStep(place: string, redo = false): boolean {

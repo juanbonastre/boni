@@ -153,7 +153,7 @@ import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { isTextBlock, rangeIds } from "./core/selection.ts";
 import { canSaveDirectly, filledValues, formOf } from "./core/shortcuts.ts";
 import { wasCut, watchTransport } from "./core/slow.ts";
-import { addStep, lastStepAt, runStep } from "./core/steps.ts";
+import { addStep, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
 import { readJson, type TextStore } from "./core/storage.ts";
 import {
   type Caret,
@@ -872,12 +872,16 @@ export function undoStep(redo = false): boolean {
 }
 /**
  * Whether the last change made here was outside the page's text: Ctrl+Z is then that one's. With `redo`, whether the
- * first one to do again was. A step that also changed the page (a chart deleted) is the step's.
+ * first one to do again was. A step that also changed the page (a chart deleted) is the step's. With the text's all
+ * undone, what was changed before it follows (a page deleted), but not the row's own title and values (problem 13).
  */
 export const stepIsLast = (redo = false) => {
   const step = lastStepAt(placeNow(), redo);
   if (!step) return false;
-  const text = history.page === editing()?.id ? history[redo ? "future" : "past"].at(-1)?.at : 0;
+  const { past, future } = history;
+  const value = !redo && lastStepIsValue(placeNow());
+  const next = redo ? future.at(-1) : (past.at(-1) ?? (value ? future.at(-1) : undefined));
+  const text = history.page === editing()?.id ? next?.at : 0;
   return !text || (redo ? step <= text : step >= text);
 };
 
@@ -6117,7 +6121,11 @@ const cellStep = (
   const was = Object.fromEntries(Object.keys(now).map((f) => [f, had(f)]));
   const put = (to: Record<string, DataValue>, over: Record<string, DataValue>) =>
     editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to);
-  return addStep(placeNow(), { undo: () => put(was, now), redo: () => put(now, was) });
+  return addStep(placeNow(), {
+    undo: () => put(was, now),
+    redo: () => put(now, was),
+    value: true,
+  });
 };
 
 /**

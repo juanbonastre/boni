@@ -244,9 +244,15 @@ test("problems 13 and 24 · a row's page: its title is safe from Ctrl+Z in its t
   await expect.poll(() => values(page)).toEqual(["Uno", "Dos"]);
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press("Control+z");
+  // Once it has been painted: looked at before, a title taken back passed as kept.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
   await expect(title(page)).toHaveValue("Rayuela 27");
   const writes = (await recorded(page)).requests.filter((r) =>
     r.startsWith("PUT api/data/rows/r1"),
   );
-  expect(writes.length).toBeGreaterThan(0);
+  const titles = writes.filter((r) => r.includes("f_titulo"));
+  expect(titles).toHaveLength(1);
+  expect(titles[0]).toContain("Rayuela 27");
 });

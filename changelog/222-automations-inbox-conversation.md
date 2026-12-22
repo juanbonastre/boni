@@ -18,6 +18,7 @@
     title after a reload, and a table of hundreds of rows answers at once.
   - An expense noted from a phone's payment is named by its concept, with no amount in its title, and says what was kept.
     Those already kept keep their title.
+  - `Ctrl+Z` in the text of an open record no longer goes on to take back its title once the text is all undone.
   - The export has the pages, in `paginas/`.
   - Not changed, to be decided: Tareas and Agenda as one, the two meanings of «Tipo», what Boni opens with, and a
     project's page with its expenses.

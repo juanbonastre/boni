@@ -802,7 +802,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **Ctrl+Z** (and Ctrl+Shift+Z) takes back what was changed here last, after its notice is gone too: a cell, a row
   made or deleted (and a page, task 220: from where its deletion left the user), a view, a column, what «Mis datos»
   changed, a chart; each place its own, so nothing changes where
-  the user is not looking (`core/steps.ts`). While a text is being written, the key is that text's.
+  the user is not looking (`core/steps.ts`). While a text is being written, the key is that text's. On a row's page,
+  with nothing of its text left to undo, the key does not go on to the row's title or values changed before it.
   A row open as
   a page has a page's «…» in the top bar (task 220): «Historial», «Ver en el mapa», «Copiar enlace» and «Borrar», which
   goes back to where it was opened from; «Deshacer» opens it again. A row's
