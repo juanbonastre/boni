@@ -1,0 +1,85 @@
+// A table's rows filtered, ordered and grouped by a date-time as its cells show it: by the device's clock, here in
+// Madrid, at the edges of the day.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DataRow, DataType } from "../core/agent.ts";
+import { deviceZone, instantOf } from "../core/clock.ts";
+import { groupRows } from "../core/tableCalc.ts";
+import { filterRows, sortRows } from "./DatabaseBlock.tsx";
+
+const tareas = {
+  id: "t_01m6tareas",
+  name: "Tareas",
+  titleField: "f_titulo",
+  fields: [
+    { id: "f_titulo", name: "Título", type: "text" },
+    { id: "f_fecha", name: "Fecha", type: "date" },
+    { id: "f_aviso", name: "Aviso", type: "datetime" },
+  ],
+} as unknown as DataType;
+const row = (id: string, values: DataRow["values"]): DataRow => ({ id, values, updated: 0 });
+const ids = (rows: DataRow[]) => rows.map((r) => r.id);
+const is = (rows: DataRow[], field: string, value: string) =>
+  ids(filterRows(rows, tareas, [{ field, op: "is", value }]));
+
+const tz = process.env.TZ;
+beforeEach(() => {
+  process.env.TZ = "Europe/Madrid";
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  if (tz === undefined) delete process.env.TZ;
+  else process.env.TZ = tz;
+});
+
+describe("a table by the device's clock", () => {
+  it("«Hoy» is the new day from midnight: at 0:05 and 0:30, in winter, in summer and the nights the clock changes", () => {
+    expect(deviceZone()).toBe("Europe/Madrid");
+    for (const [now, before, today] of [
+      ["2026-12-21T23:05:00Z", "2026-12-21", "2026-12-22"],
+      ["2026-12-21T23:30:00Z", "2026-12-21", "2026-12-22"],
+      ["2026-07-14T22:05:00Z", "2026-07-14", "2026-07-15"],
+      ["2026-07-14T22:30:00Z", "2026-07-14", "2026-07-15"],
+      ["2026-03-28T23:05:00Z", "2026-03-28", "2026-03-29"],
+      ["2026-03-29T22:05:00Z", "2026-03-29", "2026-03-30"],
+      ["2026-10-24T22:05:00Z", "2026-10-24", "2026-10-25"],
+      ["2026-10-25T23:05:00Z", "2026-10-25", "2026-10-26"],
+    ] as const) {
+      vi.setSystemTime(new Date(now));
+      const rows = [
+        row("ayer", { f_fecha: before, f_aviso: instantOf(before, "23:59") }),
+        row("hoy", { f_fecha: today, f_aviso: instantOf(today, "00:30") }),
+      ];
+      expect(is(rows, "f_fecha", "today"), now).toEqual(["hoy"]);
+      expect(is(rows, "f_aviso", "today"), now).toEqual(["hoy"]);
+    }
+  });
+
+  it("date-times go by their instant and in the group of their day, whether kept in UTC or with an offset", () => {
+    const rows = [
+      row("8:30", { f_aviso: "2026-12-23T07:30:00.000Z" }),
+      row("8:00", { f_aviso: "2026-12-23T08:00:00+01:00" }),
+      row("0:30", { f_aviso: "2026-12-22T23:30:00.000Z" }),
+      row("sin", { f_aviso: null }),
+      row("23:30", { f_aviso: "2026-12-22T22:30:00.000Z" }),
+    ];
+    const by = (desc: boolean) =>
+      ids(sortRows(rows, tareas, { layout: "table", sort: { field: "f_aviso", desc } }));
+    expect(by(false).filter((x) => x !== "sin")).toEqual(["23:30", "0:30", "8:00", "8:30"]);
+    expect(by(true).filter((x) => x !== "sin")).toEqual(["8:30", "8:00", "0:30", "23:30"]);
+    const aviso = tareas.fields[2] as (typeof tareas.fields)[number];
+    expect(groupRows(rows, aviso).map((g) => [g.key, ids(g.rows)])).toEqual([
+      ["2026-12-22", ["23:30"]],
+      ["2026-12-23", ["8:30", "8:00", "0:30"]],
+      ["", ["sin"]],
+    ]);
+    // The two 2:30 of the night the clock goes back, in the order they happened.
+    const back = [
+      row("segunda", { f_aviso: "2026-10-25T02:30:00+01:00" }),
+      row("primera", { f_aviso: "2026-10-25T02:30:00+02:00" }),
+    ];
+    const sort = { field: "f_aviso", desc: false };
+    expect(ids(sortRows(back, tareas, { layout: "table", sort }))).toEqual(["primera", "segunda"]);
+  });
+});

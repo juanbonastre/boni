@@ -129,6 +129,7 @@ const input = (
   connections,
   collectionNamed: named,
   today: "2026-11-17",
+  zone: "Europe/Madrid",
   test: false,
   own: AUTO,
   ...more,
@@ -192,8 +193,12 @@ describe("the limits of a write action (F15)", () => {
     expect(st.applied).toHaveLength(2);
     // `insideConnection` with the action is the same test the policy is given (P29); without it, the read's alone.
     const saved = rowOf(st, closed[0] as string)?.json ?? {};
-    expect(insideConnection(saved, c, typeOf, "2026-11-17")).toBe(true);
-    expect(insideConnection(saved, c, typeOf, "2026-11-17", "update")).toBe(false);
+    expect(insideConnection(saved, c, typeOf, { today: "2026-11-17", zone: "Europe/Madrid" })).toBe(
+      true,
+    );
+    expect(
+      insideConnection(saved, c, typeOf, { today: "2026-11-17", zone: "Europe/Madrid" }, "update"),
+    ).toBe(false);
     // And what an «Agente» is shown as rows it may modify is narrowed the same way (`narrow` with the action).
     const asked = narrow({ collection: tasks.key, op: "find" }, [c], "update");
     expect(asked.where).toEqual(is(state, "abierta"));

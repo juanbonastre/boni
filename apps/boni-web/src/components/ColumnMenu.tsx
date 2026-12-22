@@ -533,7 +533,7 @@ export function AddColumn({ type }: { type: DataType }) {
 }
 
 /** Focuses `target` when it mounts (inside a menu that renders its content through a function). */
-function FocusSoon({ target }: { target: RefObject<HTMLInputElement | null> }) {
+export function FocusSoon({ target }: { target: RefObject<HTMLInputElement | null> }) {
   useFocusSoon(target);
   return null;
 }

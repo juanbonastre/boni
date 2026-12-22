@@ -1,13 +1,23 @@
-/** Civil dates as "YYYY-MM-DD" (UTC arithmetic only: no time zones, no local getters). */
+/**
+ * Civil dates as "YYYY-MM-DD" (UTC arithmetic only: no local getters), and where a date-time falls in a time zone
+ * the caller gives (`wallClock`: the core knows no zone of its own, and never the machine's).
+ */
 
 export type Day = string;
+
+/** The person's day and the IANA zone it is theirs in: what «hoy» is, and where a date-time is placed. */
+export interface DayClock {
+  today: Day;
+  zone: string;
+}
 
 const parts = (d: Day) => d.split("-").map(Number) as [number, number, number];
 const fmt = (y: number, m: number, d: number) =>
   `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 const toUtc = (d: Day) => {
   const [y, m, dd] = parts(d);
-  return Date.UTC(y, m - 1, dd);
+  // Not Date.UTC: it reads the years 0 to 99 (a year half typed) as 1900 to 1999.
+  return new Date(0).setUTCFullYear(y, m - 1, dd);
 };
 const fromUtc = (ms: number) => {
   const t = new Date(ms);
@@ -62,6 +72,60 @@ export function monthsBetween(start: Day, end: Day): [number, number][] {
 
 const DAY = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+/** A date-time's text; the second, with the Z or the offset that makes it an instant. */
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const ZONED = /(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** An instant's text (ISO 8601 with Z or an offset: a «Fecha y hora» field's value) in epoch ms; null for anything else. */
+export function instantMs(v: unknown): number | null {
+  if (typeof v !== "string" || !DATE_TIME.test(v) || !ZONED.test(v)) return null;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+interface Clock {
+  format: Intl.DateTimeFormat;
+  /** What each text said: a table reads the same values on every change of it, and Intl takes 5 µs each. */
+  read: Map<string, { day: Day; time: string }>;
+}
+const CLOCKS = new Map<string, Clock>();
+const MAX_READ = 20_000;
+
+/**
+ * The day and the time ("HH:MM") a date or a date-time says to a person in `zone`: an instant, however it was
+ * written (Z or any offset), as their clock had it; a civil day, or a date-time with no zone, as it is written.
+ */
+export function wallClock(v: string, zone: string): { day: Day; time: string } {
+  const ms = instantMs(v);
+  if (ms === null) return { day: v.slice(0, 10), time: DATE_TIME.test(v) ? v.slice(11, 16) : "" };
+  let clock = CLOCKS.get(zone);
+  if (!clock) {
+    const format = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    clock = { format, read: new Map() };
+    CLOCKS.set(zone, clock);
+  }
+  let out = clock.read.get(v);
+  if (!out) {
+    const p: Record<string, string> = {};
+    for (const { type, value } of clock.format.formatToParts(ms)) p[type] = value;
+    out = {
+      day: fmt(Number(p.year), Number(p.month), Number(p.day)),
+      time: `${p.hour}:${p.minute}`,
+    };
+    if (clock.read.size >= MAX_READ) clock.read.clear();
+    clock.read.set(v, out);
+  }
+  return out;
+}
 
 /** Whether a text is a civil day that exists ("2026-02-30" is not one). */
 export function isDay(d: unknown): d is Day {

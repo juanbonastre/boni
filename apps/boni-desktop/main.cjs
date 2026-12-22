@@ -785,7 +785,7 @@ ipcMain.handle("file:open", async (_e, sha, name) => {
 
 // ---------- a file dropped on Boni's window (A-24): sent from disk, a part at a time ----------
 // The path comes from the preload (webUtils.getPathForFile of a File the user dropped): a page cannot name one.
-ipcMain.handle("file:upload", async (e, id, file, name) => {
+ipcMain.handle("file:upload", async (e, id, file, name, place) => {
   if (typeof id !== "string" || typeof file !== "string" || !path.isAbsolute(file))
     return { error: "unreadable" };
   if (!settings.serverUrl || !settings.token) return { error: "offline" };
@@ -793,6 +793,7 @@ ipcMain.handle("file:upload", async (e, id, file, name) => {
   return U.uploadFile({
     file,
     name,
+    place,
     serverUrl: settings.serverUrl,
     bearer: settings.token,
     progress: (sent, size) => {

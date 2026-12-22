@@ -29,7 +29,7 @@ import {
 import { Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
-import { findInApp, onKeys } from "../host.ts";
+import { findInApp } from "../host.ts";
 import { type Key, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
@@ -37,6 +37,8 @@ import { ExternalSettings } from "./ExternalSettings.tsx";
 import { ChoicePicker, DraftInput } from "./fields.tsx";
 import { RemindersSettings } from "./Reminders.tsx";
 import { ServerSettings } from "./ServerSettings.tsx";
+import { useDialog } from "./useDialog.ts";
+import { openByKeys } from "./useEventKeys.ts";
 
 function Modal({
   title,
@@ -49,15 +51,7 @@ function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    return onKeys(key, true);
-  }, [onClose]);
+  const box = useDialog(onClose);
   // The press closes it before the field being typed in is left: left first, so that its text is saved.
   const onDown = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return;
@@ -66,7 +60,13 @@ function Modal({
   };
   return (
     <div className="scrim" onMouseDown={onDown}>
-      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
+      <div
+        ref={box}
+        className={`modal ${wide ? "wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} title={t("event.close")}>
@@ -692,7 +692,8 @@ interface Command {
   id: string;
   label: string;
   hint?: string;
-  run: () => void;
+  /** `byKeys`: chosen with Enter, not with the mouse. */
+  run: (byKeys?: boolean) => void;
 }
 
 export function Palette() {
@@ -700,17 +701,9 @@ export function Palette() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const box = useDialog(close);
   const app = useApp();
   useEffect(() => inputRef.current?.focus(), []);
-  // Wherever the focus is: Tab takes it out of the text box.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      useApp.getState().set({ paletteOpen: false });
-    };
-    return onKeys(key, true);
-  }, []);
 
   const parsed = useMemo(
     () =>
@@ -782,8 +775,7 @@ export function Palette() {
               ...(parsed.calendarId ? { calendarId: parsed.calendarId } : {}),
             });
             s.set({ newEventId: null });
-            s.goTo(parsed.day);
-            s.select(id, true);
+            s.showEvent(id, parsed.day);
           },
         }
       : null;
@@ -816,10 +808,9 @@ export function Palette() {
         return {
           id: `ev-${e.id}`,
           label: `${e.title} · ${dayLabel(day)}`,
-          run: () => {
-            const s2 = useApp.getState();
-            s2.goTo(day);
-            s2.select(target, true);
+          run: (byKeys) => {
+            useApp.getState().showEvent(target, day);
+            if (byKeys) openByKeys(target);
           },
         };
       });
@@ -830,10 +821,10 @@ export function Palette() {
     ...eventItems,
     ...commands,
   ];
-  const run = (c: Command | undefined) => {
+  const run = (c: Command | undefined, byKeys = false) => {
     if (!c) return;
     close();
-    setTimeout(c.run, 0);
+    setTimeout(() => c.run(byKeys), 0);
   };
   const calName = parsed?.calendarId
     ? app.data.calendars.find((c) => c.id === parsed.calendarId)?.name
@@ -841,7 +832,13 @@ export function Palette() {
 
   return (
     <div className="scrim top" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="palette" role="dialog">
+      <div
+        ref={box}
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("sidebar.search")}
+      >
         <input
           ref={inputRef}
           className="palette-input"
@@ -860,7 +857,7 @@ export function Palette() {
               setSel((s) => Math.max(0, s - 1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(items[sel]);
+              run(items[sel], true);
             }
           }}
         />
@@ -918,6 +915,7 @@ export function HelpModal() {
     ["D  W  M", t("shortcuts.views")],
     ["2 – 9", t("shortcuts.ndays")],
     ["← →  J  K", t("shortcuts.nav")],
+    ["Tab  ← ↑ ↓ →", t("shortcuts.events")],
     ["N", t("shortcuts.new")],
     ["Ctrl K  /", t("shortcuts.palette")],
     ["Ctrl Z · Ctrl Shift Z", t("shortcuts.undo")],

@@ -6,6 +6,7 @@
  * the app reads the same rules over what it holds after a change of its own (a row edited out of the filter leaves).
  */
 import type { Entity, TypeDef } from "@boni/entities";
+import type { DayClock } from "./dates.ts";
 import { liveRules, matchesFilters } from "./filter.ts";
 import type { FilterItem } from "./page.ts";
 import { type ControlBlock, rulesWithValues } from "./pageValues.ts";
@@ -20,11 +21,11 @@ export function tableRows(
   rows: readonly Entity[],
   def: TypeDef,
   filter: readonly FilterItem[] | undefined,
-  o: { today: string; controls: readonly ControlBlock[] },
+  o: DayClock & { controls: readonly ControlBlock[] },
 ): Entity[] {
   const rules = tableRules(filter, o.controls);
   if (!rules.length) return [...rows];
   const types = new Map(def.fields.map((f) => [f.id, f.type as string]));
   const typeOf = (id: string) => types.get(id);
-  return rows.filter((e) => matchesFilters(e.values, typeOf, rules, o.today));
+  return rows.filter((e) => matchesFilters(e.values, typeOf, rules, o));
 }

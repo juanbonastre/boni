@@ -622,6 +622,7 @@ describe("the agent, with a planner that behaves", () => {
       store: env.store,
       run: "r-origen",
       now: () => Date.UTC(2026, 9, 20, 10),
+      zone: "Europe/Madrid",
       origin,
     }).read;
     const id = leaf(task, codeLabel("prueba"));

@@ -195,7 +195,7 @@ export function reachedSteps(automation: Automation): Set<string> {
 /**
  * The errors of a validation that stop publishing and running (AU-96): those of the automation as a whole and those
  * on a step some trigger reaches. A step no trigger reaches never runs, so its errors stop neither: «Publicar» says
- * it will not run. The engine refuses a run with the same function, so what publishes runs.
+ * it will not run. The engine refuses a run with the same function and `stopsRun`, so what publishes runs.
  */
 export function blocking<P extends Pick<Problem, "severity" | "step">>(
   automation: Automation,
@@ -208,6 +208,17 @@ export function blocking<P extends Pick<Problem, "severity" | "step">>(
       p.severity === "error" && (p.step === undefined || !ids.has(p.step) || reached.has(p.step)),
   );
 }
+
+/**
+ * Whether what stops a publish stops a run too. All of it but two: a field the rows that arrive do not bring, and an
+ * option its field no longer has. A version published with one, or whose collection lost it later, goes on running as
+ * it did (that condition passes no row); only testing and publishing say it.
+ */
+export const stopsRun = (p: Pick<Problem, "code" | "detail">): boolean =>
+  !(
+    (p.code === "field.unknown" && p.detail?.input !== undefined) ||
+    (p.code === "param.value" && p.detail?.option !== undefined)
+  );
 
 /**
  * What «Publicar» marks (AU-96, the half of AU-83 that was missing): what stops it (a problem of the validation, or

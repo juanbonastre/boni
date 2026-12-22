@@ -21,6 +21,7 @@ import {
   typeName,
   type Val,
 } from "@boni/agent";
+import { dayToIso, todayIn } from "@boni/calendar";
 import {
   ancestors,
   branch,
@@ -281,6 +282,8 @@ export function screenOf(
   o: {
     mailAccount: string | null;
     today?: string;
+    /** The owner's IANA zone: their «hoy» when it is not given, and the day a date-time counts in. */
+    zone?: string;
     chart?: (id: string) => SavedChart | null;
     /** A tool's title from the registry («Crear»), for a step. */
     toolTitle?: (tool: string) => string | null;
@@ -288,7 +291,7 @@ export function screenOf(
     mailAccount: null,
   },
 ): Val | null {
-  const view = readStore(store);
+  const view = readStore(store, Date.now, o.zone);
   const code = codeLabel("screen");
   const visible = view.schema().types;
   const record = (id: string): Val | null => {
@@ -491,12 +494,12 @@ export function blockFigures(
   store: UserStore,
   page: string,
   block: string,
-  o: { today?: string } = {},
+  o: { today?: string; zone: string },
 ): Val | null {
   const s = screenOf(
     store,
     { open: null, inbox: [], chosen: [], pointed: [{ kind: "block", page, block }] },
-    { mailAccount: null, ...(o.today ? { today: o.today } : {}) },
+    { mailAccount: null, ...o },
   );
   const pointed = s?.t === "rec" ? s.fields.pointed : undefined;
   const v = pointed?.t === "list" ? pointed.items[0] : undefined;
@@ -571,11 +574,13 @@ function screenReader(
   record: (id: string) => Val | null,
   o: {
     today?: string;
+    zone?: string;
     chart?: (id: string) => SavedChart | null;
     toolTitle?: (tool: string) => string | null;
   },
 ) {
-  const today = o.today ?? new Date().toISOString().slice(0, 10);
+  const zone = o.zone ?? "Europe/Madrid";
+  const today = o.today ?? dayToIso(todayIn(zone));
   const levels = store.aiAccess();
   /** A record's title as the models may read it (a page's value, a filter by a relation), or none. */
   const recordTitle = (id: string): Val | undefined => {
@@ -729,6 +734,7 @@ function screenReader(
     };
     const result = computeBlock(b, visible, () => rows.map((s) => s.entity), {
       today,
+      zone,
       titleOf,
       controls,
     });
@@ -736,7 +742,11 @@ function screenReader(
     Object.assign(out, figures(result.data, joined(code, read)));
     // How many rows its numbers are, as its rows' list counts them (D-08, `blockRows`): «en 14 movimientos» comes
     // from the code, like the figure (§4.6 point 7).
-    const listed = blockRows(b, visible, () => rows.map((s) => s.entity), { today, controls });
+    const listed = blockRows(b, visible, () => rows.map((s) => s.entity), {
+      today,
+      zone,
+      controls,
+    });
     if ("rows" in listed) out.count = leaf(listed.rows.length, joined(code, read));
     // Rows the models may not read are not in its numbers. When that makes them other than the ones on the owner's
     // screen, it says so (`partial`), so Boni does not give a total he does not see; never how many, nor which.
@@ -745,7 +755,7 @@ function screenReader(
       const whole =
         all.length === rows.length
           ? null
-          : computeBlock(b, visible, () => all.map((s) => s.entity), { today, controls });
+          : computeBlock(b, visible, () => all.map((s) => s.entity), { today, zone, controls });
       if (whole && "data" in whole && numbersOf(whole.data) !== numbersOf(result.data))
         out.partial = leaf(true, code);
     }

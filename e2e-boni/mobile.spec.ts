@@ -11,7 +11,9 @@ import {
   MAP,
   MODELS,
   PROPOSALS,
+  ROW_HISTORY,
 } from "./agent-scenarios.ts";
+import { audit } from "./audit.ts";
 import { EXAMPLES, emit, iconsWhole, openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -281,6 +283,244 @@ test("a note on the phone: its properties as chips, all in a sheet; «…»; a b
   await page.locator(".m-keybar").getByRole("button", { name: "Listo" }).tap();
   await expect(page.locator(".m-keybar")).toHaveCount(0);
   await expect(page.locator(".m-tabs")).toBeVisible();
+});
+
+test("a note's «Historial» on the phone is a sheet over the whole screen: it scrolls to its end, Back and Esc put it away, and the note behind keeps its shape", async ({
+  page,
+}) => {
+  // As long as a note much edited: many more changes than a screen holds.
+  const changes = Array.from({ length: 24 }, (_, i) => ({
+    ...ROW_HISTORY.changes[i % ROW_HISTORY.changes.length],
+    seq: i + 1,
+  }));
+  await openApp(page, "/?still", {
+    agent: { "GET api/data/audit/rows/:id": [{ ...ROW_HISTORY, changes }] },
+  });
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+  const note = page.locator(".row-doc");
+  await expect(note).toBeVisible();
+  const shape = async () => {
+    const b = await note.boundingBox();
+    return b && [Math.round(b.width), Math.round(b.height)];
+  };
+  const before = await shape();
+  const history = page.getByRole("dialog", { name: "Historial" });
+  const open = async () => {
+    await page.locator(".m-row").waitFor();
+    await page.locator(".m-top").getByRole("button", { name: "Más" }).tap();
+    await page.getByRole("menuitem", { name: "Historial" }).tap();
+    await expect(history.locator(".history-cols")).toBeVisible();
+  };
+  await open();
+  await expect.poll(() => history.boundingBox()).toEqual({ x: 0, y: 0, width: 412, height: 860 });
+  expect(await shape()).toEqual(before);
+  // Nothing of the page is lit behind it, so nobody in the legend is a button.
+  await expect(history.locator(".who-chip")).toHaveCount(3);
+  await expect(history.locator("button.who-chip")).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/phone-history.png` });
+  // Its own scroll reaches the last thing in it, whole.
+  const last = history.getByRole("button", { name: "Ver la auditoría de la colección" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await audit(page, "history")).toEqual([]);
+  // The keyboard is in the sheet; Esc (Android's Back) closes it alone, and so does its own Back.
+  const back = history.getByRole("button", { name: "Atrás" });
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(history).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await open();
+  await back.tap();
+  await expect(history).toHaveCount(0);
+  expect(await shape()).toEqual(before);
+  // «Auditoría» is in Boni's place: it opens there, on the note's collection.
+  await open();
+  await last.tap();
+  await expect(history).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Auditoría" })).toBeVisible();
+});
+
+test("a note's history in English on a small phone, and one the server does not give: the sheet fits and closes the same", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { "GET api/data/audit/rows/:id": [ROW_HISTORY, { __status: 403, error: "forbidden" }] },
+  });
+  await tab(page, "Pages");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+  const history = page.getByRole("dialog", { name: "History" });
+  for (const shows of ["Who did what", "The history is only shown on a personal device."]) {
+    await page.locator(".m-top").getByRole("button", { name: "More" }).tap();
+    await page.getByRole("menuitem", { name: "History" }).tap();
+    await expect(history).toContainText(shows);
+    expect(await audit(page, "history")).toEqual([]);
+    await history.getByRole("button", { name: "Back" }).tap();
+    await expect(history).toHaveCount(0);
+  }
+});
+
+/** Where the caret's line ends and where the bar over the keyboard begins, in px; the page's scroll. */
+const writing = (page: Page) =>
+  page.evaluate(() => {
+    const sel = window.getSelection();
+    const at = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
+    const line = at ?? document.querySelector(".blk.caret .blk-input")?.getBoundingClientRect();
+    const bar = document.querySelector(".m-keybar")?.getBoundingClientRect();
+    let scroll = 0;
+    for (let p = document.querySelector(".doc-run"); p; p = p.parentElement) scroll += p.scrollTop;
+    return { line: line?.bottom ?? Number.NaN, bar: bar?.top ?? Number.NaN, scroll };
+  });
+/** The line being written is over the bar, whole. */
+const lineOverBar = (page: Page) =>
+  expect
+    .poll(async () => {
+      const w = await writing(page);
+      return w.line <= w.bar;
+    })
+    .toBe(true);
+
+for (const height of [844, 544])
+  test(`the line being written stays above the bar over the keyboard (213, 52), 390×${height}: typing, Enter, a long paragraph and the arrows; one in view moves nothing`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height });
+    // Lines that nearly fill the screen; the ones typed go past its end.
+    const seeded = Math.floor(height / 24) - 12;
+    await openApp(page, "/?still", {
+      pages: [
+        {
+          id: "p1",
+          title: "Apuntes",
+          spec: {
+            version: 1,
+            blocks: Array.from({ length: seeded }, (_, i) => ({
+              id: `b${i}`,
+              type: "text",
+              text: `Antes ${i}`,
+            })),
+          },
+        },
+      ],
+    });
+    await tab(page, "Páginas");
+    await page.locator(".m-item-main", { hasText: "Apuntes" }).tap();
+    await page.locator(".blk-input").last().tap();
+    await page.keyboard.press("End");
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press("Enter");
+      await lineOverBar(page);
+      await page.keyboard.type(`Línea ${i}`);
+      await lineOverBar(page);
+    }
+    const end = await writing(page);
+    expect(end.scroll).toBeGreaterThan(0);
+    // Up and down among the lines in view: the page stays still.
+    for (const key of ["ArrowUp", "ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown"]) {
+      await page.keyboard.press(key);
+      await lineOverBar(page);
+    }
+    await page.keyboard.type(" más");
+    expect((await writing(page)).scroll).toBe(end.scroll);
+    // One long paragraph that wraps past the bottom.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.type("palabras seguidas de ejemplo ");
+      await lineOverBar(page);
+    }
+    // The arrows, down from the top: each line comes up from behind the bar.
+    await page.locator(".content.page-doc").evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await page.locator(".blk-input").first().tap();
+    for (let i = 0; i < seeded + 14; i++) {
+      await page.keyboard.press("ArrowDown");
+      await lineOverBar(page);
+    }
+    expect((await writing(page)).scroll).toBeGreaterThan(0);
+  });
+
+test("the keyboard comes up over the line tapped (213, 52), covering the page or shrinking it: that line above the bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", {
+    pages: [
+      {
+        id: "p1",
+        title: "Apuntes",
+        spec: {
+          version: 1,
+          blocks: Array.from({ length: 40 }, (_, i) => ({
+            id: `b${i}`,
+            type: "text",
+            text: `Línea ${i}`,
+          })),
+        },
+      },
+    ],
+  });
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Apuntes" }).tap();
+  // The lowest one whole over the tab bar.
+  await expect(page.locator(".blk-input")).toHaveCount(40);
+  const low = await page.evaluate(() => {
+    const top = document.querySelector(".m-tabs")!.getBoundingClientRect().top;
+    const over = [...document.querySelectorAll(".blk-input")].filter(
+      (el) => el.getBoundingClientRect().bottom < top - 24,
+    );
+    return over.length - 1;
+  });
+  await page.locator(".blk-input").nth(low).tap();
+  // The browser here brings a line tapped to the middle; where it does not, it stays as low as it was.
+  await expect(page.locator(".m-keybar")).toBeVisible();
+  await page.locator(".content.page-doc").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect.poll(async () => (await writing(page)).line).toBeGreaterThan(544);
+  // A keyboard that covers the page instead of shrinking it: the bar goes up over it, and the line with it.
+  await page.evaluate(() => {
+    const vv = window.visualViewport!;
+    const height = vv.height - 300;
+    Object.defineProperty(vv, "height", { configurable: true, get: () => height });
+    vv.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => (await writing(page)).bar).toBeLessThan(544);
+  await lineOverBar(page);
+  // One that shrinks the screen.
+  await page.evaluate(() => Reflect.deleteProperty(window.visualViewport!, "height"));
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expect.poll(async () => (await writing(page)).bar).toBe(544 - 48);
+  await lineOverBar(page);
+  await expect(page.locator(".blk.caret")).toHaveText(`Línea ${low}`);
+});
+
+test("a list's value on the phone (task 213, 49): its values first, the keyboard down; a new one typed and added with a tap", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+  await page.locator(".m-row-chips .m-chip").last().tap();
+  const estado = below(page).getByRole("button", { name: "Estado", exact: true });
+  await estado.tap();
+  const box = page.getByRole("dialog", { name: "Estado" });
+  const find = box.getByRole("textbox", { name: "Buscar o añadir" });
+  await expect(box.getByRole("menuitemradio", { name: "Leyendo" })).toBeInViewport();
+  await expect(find).not.toBeFocused();
+  await find.tap();
+  await page.keyboard.type("Abandonado", { delay: 15 });
+  const add = box.getByRole("menuitemradio", { name: "Añadir «Abandonado»" });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: `${SHOTS}/phone-list-value.png` });
+  await add.tap();
+  await expect(estado).toHaveText("Abandonado");
 });
 
 test("formats on the phone (task 2f): the menu over selected words comes below them, its buttons for a finger", async ({

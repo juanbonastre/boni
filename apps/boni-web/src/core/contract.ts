@@ -167,6 +167,8 @@ export interface ChartData {
   drill?: string | null;
   computed_at: string;
   stale?: boolean;
+  /** Rows its total counts that its time axis cannot place, for having no date. */
+  undated?: number;
 }
 
 export interface Period {

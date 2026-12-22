@@ -2,10 +2,16 @@
 // arrow, in a fixed order, and the same automation saved in another order gives the same list.
 import { describe, expect, it } from "vitest";
 import { rng } from "../../entities/src/random.test-util.ts";
+import { arrivingFields } from "./arriving.ts";
 import { cite, collection, ids, knowing, sketch } from "./automation.test-util.ts";
 import { CATALOGUE } from "./catalogue.ts";
-import { MAIN, OUT, type ParamValue, parseAutomation } from "./format.ts";
-import { canRun, PROBLEMS, validate, WARNINGS } from "./validate.ts";
+import type { CollectionShape } from "./effects.ts";
+import { resume, run } from "./engine.ts";
+import { type Automation, MAIN, OUT, type ParamValue, parseAutomation } from "./format.ts";
+import { runTest } from "./partial.ts";
+import { deps, OWN, outOf, store } from "./run.test-util.ts";
+import { canRun, lostFields, PROBLEMS, validate, WARNINGS } from "./validate.ts";
+import { publishChecks } from "./versions.ts";
 
 const next = ids(3);
 const items = collection(next, ["text", "number", "date", "checkbox"]);
@@ -117,7 +123,7 @@ describe("validation", () => {
 
   it("parameters: required, of the wrong kind, a list too short, a condition missing, fields and collections unknown", () => {
     const s = sketch()
-      .step("Inicio", "manual")
+      .step("Inicio", "manual", { fields: [{ key: "a", name: "A", type: "text" }] })
       .step("Sin colección", "collection", { action: "find" })
       .step("Otra colección", "collection", { collection: "t_ninguna", action: "get", row: "e_x" })
       .step("Mal campo", "collection", {
@@ -173,6 +179,222 @@ describe("validation", () => {
       ["param.value", "where.1.rules.0", undefined],
     ]);
     expect(got.length).toBe(12);
+  });
+
+  describe("what the rows that arrive bring", () => {
+    const at = (type: "select" | "text", key: string, options?: string[]) => ({
+      key,
+      type,
+      ...(options ? { options } : {}),
+    });
+    // Two collections: both have a «Título»; «estado» is only the first's, and «tipo» has other options in each.
+    const tasks: CollectionShape = {
+      key: "t_tareas",
+      fields: [
+        at("text", "titulo"),
+        at("select", "estado", ["o_bloqueada", "o_hecha"]),
+        at("select", "tipo", ["o_a"]),
+      ],
+    };
+    const notes: CollectionShape = {
+      key: "t_notas",
+      fields: [at("text", "titulo"), at("select", "tipo", ["o_b"])],
+    };
+    /** «Buscar filas» of `key`, then a step of `type`. */
+    const behind = (key: string, type: string, params: Record<string, ParamValue>) =>
+      sketch(9)
+        .step("Inicio", "manual")
+        .step("Buscar", "collection", { collection: key, action: "find" })
+        .step("Paso", type, params)
+        .arrow("Inicio", "Buscar")
+        .arrow("Buscar", "Paso");
+    /** What `lostFields` finds, the same as `validate` does. */
+    const lost = (s: ReturnType<typeof sketch>) => {
+      const found = lostFields(s.build(), knowing(tasks, notes));
+      const all = validate(s.build(), knowing(tasks, notes));
+      expect(all.filter((p) => p.severity === "error")).toEqual(found);
+      return found.map((p) => [p.code, p.severity, p.step === s.id("Paso"), p.param, p.detail]);
+    };
+    const gone = (param: string) => [
+      "field.unknown",
+      "error",
+      true,
+      param,
+      { field: "estado", input: MAIN },
+    ];
+    const blocked = { field: "estado", op: "is", value: "o_bloqueada" };
+
+    it("a condition over a field the collection before no longer brings says which, in a group and in a rule too", () => {
+      expect(lost(behind(tasks.key, "filter", { where: [blocked] }))).toEqual([]);
+      expect(lost(behind(notes.key, "filter", { where: [blocked] }))).toEqual([
+        gone("where.0.field"),
+      ]);
+      expect(lost(behind(notes.key, "if", { where: [{ join: "or", rules: [blocked] }] }))).toEqual([
+        gone("where.0.rules.0.field"),
+      ]);
+      expect(
+        lost(behind(notes.key, "switch", { rules: [{ id: "r_1", name: "Sí", where: [blocked] }] })),
+      ).toEqual([gone("rules.0.where.0.field")]);
+    });
+
+    it("so does a field to sort, to compare, to group or to split by", () => {
+      for (const [type, params, param] of [
+        ["sort", { by: [{ field: "estado", direction: "asc" }] }, "by.0.field"],
+        ["dedupe", { by: "fields", fields: [{ field: "estado" }] }, "fields.0.field"],
+        ["group", { by: [{ field: "estado" }], measures: [{ measure: "count" }] }, "by.0.field"],
+        ["split", { field: "estado" }, "field"],
+      ] as const) {
+        const p = params as unknown as Record<string, ParamValue>;
+        expect(lost(behind(tasks.key, type, p)), type).toEqual([]);
+        expect(lost(behind(notes.key, type, p)), type).toEqual([gone(param)]);
+      }
+      // «Editar campos» writes a field the rows need not have.
+      expect(
+        lost(behind(notes.key, "edit", { fields: [{ field: "estado", value: "x" }] })),
+      ).toEqual([]);
+    });
+
+    it("the same field with other options: the value chosen is said to be none of them, also in the step that searches", () => {
+      const kind = { field: "tipo", op: "is", value: "o_a" };
+      const other = (param: string) => [
+        "param.value",
+        "error",
+        true,
+        param,
+        { option: "o_a", field: "tipo" },
+      ];
+      expect(lost(behind(tasks.key, "filter", { where: [kind] }))).toEqual([]);
+      expect(lost(behind(notes.key, "filter", { where: [kind] }))).toEqual([
+        other("where.0.value"),
+      ]);
+      const find = { collection: notes.key, action: "find", where: [kind] };
+      expect(lost(behind(tasks.key, "collection", find))).toEqual([other("where.0.value")]);
+      const create = {
+        collection: notes.key,
+        action: "create",
+        fields: [{ field: "tipo", value: "o_a" }],
+      };
+      expect(lost(behind(tasks.key, "collection", create))).toEqual([other("fields.0.value")]);
+      // Nothing to compare with an option: no value yet, an expression, «está vacío».
+      const quiet: ParamValue[] = [
+        { field: "tipo", op: "is" },
+        { field: "tipo", op: "is", value: cite("$json.tipo") },
+        { field: "tipo", op: "empty" },
+      ];
+      for (const rule of quiet)
+        expect(lost(behind(notes.key, "filter", { where: [rule] }))).toEqual([]);
+    });
+
+    it("through the steps between, as the engine makes their rows, and nothing is said where they are not known", () => {
+      const s = sketch(10)
+        .step("Inicio", "manual", { fields: [{ key: "minimo", name: "Mínimo", type: "number" }] })
+        .step("Notas", "collection", { collection: notes.key, action: "find" })
+        .step("Tareas", "collection", { collection: tasks.key, action: "find" })
+        .step("Marcar", "edit", { fields: [{ field: "marca", value: "x" }] })
+        .step("Solo la marca", "edit", { fields: [{ field: "marca", value: "x" }], keep: "none" })
+        .step("Contar", "group", { by: [{ field: "tipo" }], measures: [{ measure: "count" }] })
+        .step("Cuándo", "date", { action: "add", date: "2026-01-01", amount: 1, to: "dia" })
+        .step("Código", "code", { source: "return $input.all()" })
+        .step("Combinar", "combine", { by: "all" })
+        .step("Lista", "join", {})
+        .step("Apagado", "group", { by: [{ field: "tipo" }], measures: [{ measure: "count" }] })
+        .step("Paso", "limit", { count: 1 });
+      const a = s
+        .arrow("Inicio", "Notas")
+        .arrow("Notas", "Marcar")
+        .arrow("Marcar", "Solo la marca")
+        .arrow("Notas", "Contar")
+        .arrow("Notas", "Cuándo")
+        .arrow("Notas", "Código")
+        .arrow("Notas", "Combinar", MAIN, "a")
+        .arrow("Tareas", "Combinar", MAIN, "b")
+        .arrow("Notas", "Lista")
+        .arrow("Notas", "Apagado")
+        .build();
+      const off = a.steps.find((x) => x.name === "Apagado");
+      if (off) off.settings = { off: true };
+      const collection = (key: string) => [tasks, notes].find((c) => c.key === key);
+      const from = (names: string[], output: string = MAIN) => {
+        const arrows = names.map((n) => ({
+          from: { step: s.id(n), output },
+          to: { step: s.id("Paso"), input: MAIN },
+        }));
+        const fields = arrivingFields({ ...a, arrows: [...a.arrows, ...arrows] }, collection)(
+          s.id("Paso"),
+          MAIN,
+        );
+        return fields && [...fields.keys()].sort();
+      };
+      expect(from(["Inicio"])).toEqual(["minimo"]);
+      expect(from(["Marcar"])).toEqual(["marca", "tipo", "titulo"]);
+      expect(from(["Solo la marca"])).toEqual(["marca"]);
+      expect(from(["Contar"])).toEqual(["count", "tipo"]);
+      expect(from(["Cuándo"])).toEqual(["dia", "tipo", "titulo"]);
+      expect(from(["Combinar"])).toEqual(["estado", "tipo", "titulo"]);
+      expect(from(["Lista"])).toEqual(["tipo", "titulo"]);
+      expect(from(["Apagado"])).toEqual(["tipo", "titulo"]);
+      // Rows of two steps by one input: a field of either.
+      expect(from(["Notas", "Tareas"])).toEqual(["estado", "tipo", "titulo"]);
+      // Not known: a code, one of two that is not, the rows that failed, no arrow at all.
+      expect(from(["Código"])).toBeUndefined();
+      expect(from(["Notas", "Código"])).toBeUndefined();
+      expect(from(["Marcar"], OUT.error)).toBeUndefined();
+      expect(from([])).toBeUndefined();
+    });
+
+    it("«Probar» runs nothing and «Publicar» is stopped, both with the same problem", async () => {
+      const s = behind(notes.key, "filter", { where: [blocked] });
+      const a = s.build();
+      const want = {
+        code: "field.unknown",
+        severity: "error",
+        step: s.id("Paso"),
+        param: "where.0.field",
+        detail: { field: "estado", input: MAIN },
+      };
+      expect(publishChecks(a, knowing(tasks, notes)).blocks).toEqual([want]);
+      const collections = store([notes], {}, next);
+      const test = runTest(
+        { automation: a, trigger: s.id("Inicio"), fields: { json: {}, label: OWN }, prints: {} },
+        deps({ collections }),
+      );
+      await expect(test).rejects.toMatchObject({ problems: [want] });
+    });
+
+    it("a version already published goes on running as it did, waiting for an answer or repeated too, though «Publicar» would stop it now", async () => {
+      const given = (automation: Automation, trigger: string) => ({
+        automation,
+        trigger,
+        fields: { json: {}, label: OWN },
+        test: false,
+      });
+      const row = { titulo: "Una", tipo: "o_b" };
+      const other = { field: "tipo", op: "is", value: "o_a" };
+      for (const rule of [blocked, other]) {
+        const s = behind(notes.key, "filter", { where: [rule] });
+        const a = s.build();
+        expect(publishChecks(a, knowing(tasks, notes)).blocks).toHaveLength(1);
+        const d = deps({ collections: store([notes], { [notes.key]: [row] }, next) });
+        const input = given(a, s.id("Inicio"));
+        const done = await run(input, d);
+        expect(done.state).toBe("done");
+        expect(outOf(done, s.id("Buscar"))).toHaveLength(1);
+        expect(outOf(done, s.id("Paso"))).toEqual([]);
+        await expect(resume(input, d, done, {})).rejects.toThrow("the run does not wait");
+        const again = await runTest({ ...input, prints: {}, published: true }, d);
+        expect(again.state).toBe("done");
+      }
+      // What stopped a run before still does: a field its own collection does not have.
+      const s = behind(tasks.key, "collection", {
+        collection: notes.key,
+        action: "find",
+        where: [blocked],
+      });
+      const d = deps({ collections: store([tasks, notes], {}, next) });
+      await expect(run(given(s.build(), s.id("Inicio")), d)).rejects.toMatchObject({
+        problems: [{ code: "field.unknown", detail: { field: "estado" } }],
+      });
+    });
   });
 
   it("expressions: code, a step that does not exist or does not come before, no current row, .item across rows remade", () => {
@@ -254,7 +476,7 @@ describe("validation", () => {
   });
   it("warnings: a step no trigger reaches, a branch left unconnected; neither stops a run", () => {
     const s = sketch()
-      .step("Inicio", "manual")
+      .step("Inicio", "manual", { fields: [{ key: "a", name: "A", type: "text" }] })
       .step("Si", "if", { where: [{ field: "a", op: "not_empty" }] })
       .step("Suelto", "limit", { count: 1 })
       .arrow("Inicio", "Si");

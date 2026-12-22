@@ -89,9 +89,9 @@ export function viewErrors(v: ViewSpec, types: Readonly<Record<string, TypeDef>>
 }
 
 /** The entities a (non-chart) view shows: its filters (the chart engine's), its order, its limit. */
-export function viewRows(v: ViewSpec, def: TypeDef, entities: Entity[]): Entity[] {
+export function viewRows(v: ViewSpec, def: TypeDef, entities: Entity[], zone: string): Entity[] {
   const dateField = def.fields.find((f) => f.type === "date" || f.type === "datetime")?.id ?? "";
-  const p = entityProfile(def, { dateField });
+  const p = entityProfile(def, { dateField, zone });
   let rows = entities.filter(
     (e) =>
       e.type === def.id &&

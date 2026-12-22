@@ -44,6 +44,7 @@ import { readCode, renameInCode } from "./javascript.ts";
 import type { Cell } from "./rows.ts";
 import { canonical } from "./steps.ts";
 import { canRun, type ValidationContext, validate } from "./validate.ts";
+import { stopsRun } from "./versions.ts";
 
 /** A step's print: a digest, compared only for equality. */
 export type Print = string;
@@ -246,6 +247,8 @@ export interface TestInput extends Omit<RunInput, "test"> {
    * it. A real run never has one: `run` takes no pins.
    */
   pinned?: Readonly<Record<string, StepRecord>>;
+  /** The document is a published version, tested as it runs: what does not stop its run (`stopsRun`) stops nothing. */
+  published?: boolean;
 }
 
 export interface TestExecution extends Execution {
@@ -293,7 +296,8 @@ export async function runTest(input: TestInput, deps: RunDeps): Promise<TestExec
     const arrow = p.arrow === undefined ? undefined : automation.arrows[p.arrow];
     return !arrow || decided.has(arrow.to.step);
   });
-  if (!canRun(problems)) throw new CannotRun("the automation has errors", problems);
+  if (!canRun(input.published ? problems.filter(stopsRun) : problems))
+    throw new CannotRun("the automation has errors", problems);
   checkTriggerRow(start, input.fields);
 
   const reuse = new Map<string, StepRecord>();

@@ -405,5 +405,8 @@ describe("the Boni API v1", () => {
       headers: { authorization: `Bearer ${b.token}` },
     });
     expect(logout.status).toBe(204);
+    // That session is over at once, and no other.
+    expect((await call("GET", "/api/v1/me", undefined, b.token)).status).toBe(401);
+    expect((await call("GET", "/api/v1/me")).status).toBe(200);
   });
 });

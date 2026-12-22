@@ -137,10 +137,11 @@ export async function callFunction(
   name: string,
   opts: {
     data?: { value: unknown; label: Label };
-    day?: string;
+    /** The owner's civil day: the function's «hoy». */
+    day: string;
     seed?: number;
     run?: Runner;
-  } = {},
+  },
 ): Promise<{ ok: true; changeSet: ChangeSet; label: Label; read: Read } | Failure> {
   const fn = ext.functions?.find((f) => f.name === name);
   if (!fn)
@@ -155,7 +156,7 @@ export async function callFunction(
     hash: fn.hash,
     fn: fn.name,
     input: got.input,
-    day: opts.day ?? new Date().toISOString().slice(0, 10),
+    day: opts.day,
     seed: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
     ...(fn.limits ? { limits: fn.limits } : {}),
     output: CHANGE_SET_SCHEMA,

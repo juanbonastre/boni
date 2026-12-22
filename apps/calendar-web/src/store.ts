@@ -276,7 +276,8 @@ export interface AppState {
   popoverId: string | null;
   detailMode: "popover" | "panel";
   drag: DragState | null;
-  nav: { seq: number; day: CivilDay; animate: boolean };
+  /** Where the view goes; `event`: the one whose hours the grid also shows. */
+  nav: { seq: number; day: CivilDay; animate: boolean; event?: string };
   /** What each edit of the user changed (`history.ts`), the last one last; `future`: what undo took back, the same. */
   past: Step[];
   future: Step[];
@@ -305,6 +306,8 @@ export interface AppState {
   setSettings: (patch: Partial<Settings>) => void;
   setView: (view: ViewKind, nDays?: number) => void;
   goTo: (day: CivilDay, animate?: boolean) => void;
+  /** Goes to an event: its day, its hours when they are out of view, and its detail (search, a notice, a new one). */
+  showEvent: (id: string, day: CivilDay) => void;
   goToday: () => void;
   step: (dir: 1 | -1) => void;
   toggleSidebar: () => void;
@@ -1186,6 +1189,11 @@ export const useApp = create<AppState>((set, get) => {
 
     goTo: (day, animate = true) => {
       set((s) => ({ nav: { seq: s.nav.seq + 1, day, animate } }));
+    },
+
+    showEvent: (id, day) => {
+      set((s) => ({ nav: { seq: s.nav.seq + 1, day, animate: true, event: id } }));
+      get().select(id, true);
     },
 
     goToday: () => get().goTo(get().today()),

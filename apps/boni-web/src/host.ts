@@ -205,11 +205,13 @@ export interface Host {
   /**
    * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
    * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on
-   * the phone: there the page never has the file (`chooseFiles`).
+   * the phone: there the page never has the file (`chooseFiles`). `place`: the collection it is added to, as the end
+   * of the path (`uploadPlace`).
    */
   uploadFile?: (
     file: File,
     progress: (sent: number, size: number) => void,
+    place?: string,
   ) => Promise<UploadAnswer>;
   /**
    * The phone's own picker for «Adjuntar» in the conversation (Android, task 114): what was chosen (none if
@@ -234,7 +236,7 @@ export interface Host {
 export interface ChosenFile {
   name: string;
   size: number;
-  send(progress: (sent: number, size: number) => void): Promise<UploadAnswer>;
+  send(progress: (sent: number, size: number) => void, place?: string): Promise<UploadAnswer>;
 }
 
 export interface EmbedHost {
@@ -280,6 +282,7 @@ declare global {
       uploadFile?(
         file: File,
         progress: (sent: number, size: number) => void,
+        place?: string,
       ): Promise<UploadAnswer>;
       keepUnsent?(text: string): void;
     };
@@ -332,8 +335,12 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
     // A shell from before 0.4.86 has none: nothing can be dropped there.
     ...(b.uploadFile
       ? {
-          uploadFile: (file: File, progress: (sent: number, size: number) => void) =>
-            b.uploadFile?.(file, progress) ?? Promise.resolve({ error: "offline" as const }),
+          uploadFile: (
+            file: File,
+            progress: (sent: number, size: number) => void,
+            place?: string,
+          ) =>
+            b.uploadFile?.(file, progress, place) ?? Promise.resolve({ error: "offline" as const }),
         }
       : {}),
     // A shell from before 0.4.88 has none: the store's own write keeps the list then.
@@ -425,6 +432,10 @@ export function browserHost(): Host {
             body: body === undefined ? undefined : JSON.stringify(body),
             signal: AbortSignal.timeout(requestTimeout(path)),
           });
+          // Refused because this browser signed out meanwhile: the request did not get there, so what it wrote stays
+          // kept for the next sign-in (`unsent`, the queue), and the session did not end by itself.
+          if (r.status === 401 && safeGet(TOKEN_KEY) !== token)
+            return { ok: false, offline: true, message: "signed out" };
           // The server no longer takes the token (revoked, or a server made anew): said once, as the desktop
           // and Android hosts do, until a new sign-in.
           if (r.status === 401 && !s.sessionEnded) write({ sessionEnded: true });
@@ -434,9 +445,9 @@ export function browserHost(): Host {
         }
       },
     },
-    uploadFile(file, progress) {
+    uploadFile(file, progress, place) {
       const token = safeGet(TOKEN_KEY);
-      const path = uploadPath(file.name);
+      const path = uploadPath(file.name, place);
       if (!token || !path) return Promise.resolve({ error: path ? "offline" : "bad-name" });
       if (file.size > MAX_DROP_BYTES) return Promise.resolve({ error: "too-big" });
       // XMLHttpRequest says how much of the body has gone; fetch does not.
@@ -447,7 +458,15 @@ export function browserHost(): Host {
         x.setRequestHeader("X-Boni-Client", "boni-web");
         x.upload.onprogress = (e) => progress(e.loaded, file.size);
         x.onload = () => resolve({ status: x.status, body: x.responseText });
-        x.onerror = () => resolve({ error: "offline" });
+        // A folder dropped, or a file that went, fails as the network does: whether it can be read tells them apart.
+        x.onerror = () =>
+          void file
+            .slice(0, 1)
+            .arrayBuffer()
+            .then(
+              () => resolve({ error: "offline" }),
+              () => resolve({ error: "unreadable" }),
+            );
         x.onabort = () => resolve({ error: "offline" });
         x.send(file);
       });
@@ -538,7 +557,22 @@ export function browserHost(): Host {
       }
     },
     async logout() {
+      const token = safeGet(TOKEN_KEY);
       safeSet(TOKEN_KEY, null);
+      // The server ends this session too, as for the desktop app; signed out here at once, whatever it answers.
+      if (token)
+        void fetch("/api/v1/logout", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "X-Boni-Client": "boni-web",
+          },
+          body: "{}",
+          // It arrives even if the tab is closed right after.
+          keepalive: true,
+          signal: AbortSignal.timeout(requestTimeout("api/v1/logout")),
+        }).catch(() => undefined); // offline: the session ends by itself after 90 idle days
       return write({ user: "" });
     },
     suggestedDevice: async () => (embed ? "Boni Calendar (notas)" : "navegador"),

@@ -78,12 +78,14 @@ export function checkPageChange(store: UserStore, id: string, change: PageChange
 /**
  * The page of a run of `doc` (AU-137): its port and its scope, bound to the page the stored «Mensaje de chat» names;
  * null when `doc` has no chat or that page is gone. `meta`: who makes its changes, with the run's id when it is one
- * for real. A change through it is made only when the policy allowed it (the engine asks first).
+ * for real; `zone`: the owner's, whose day its figures count to. A change through it is made only when the policy
+ * allowed it (the engine asks first).
  */
 export function pageOfRun(
   store: UserStore,
   doc: Automation | undefined,
   meta: OpMeta,
+  zone: string,
 ): { port: PagePort; scope: PageScope } | null {
   const page = doc ? chatPageOf(doc) : null;
   const p = page ? pageNow(store, page) : null;
@@ -110,7 +112,7 @@ export function pageOfRun(
   const port: PagePort = {
     page,
     async figures(block) {
-      const v = blockFigures(store, page, block);
+      const v = blockFigures(store, page, block, { zone });
       if (!v) return null;
       const value = plain(v) as Cell;
       const now = pageNow(store, page);

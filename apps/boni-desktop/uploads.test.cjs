@@ -15,6 +15,15 @@ test("a dropped file's name goes in the query escaped strictly, as the shell all
     assert.equal(uploadPath(n), null, String(n));
 });
 
+test("a file added to a collection says it as the page writes it, and nothing else goes in the path (task 213)", () => {
+  const place = "&into=t_01archivos&values=%7B%22f_folder%22%3A%22actas%20%2824%29%22%7D";
+  const p = uploadPath("acta.pdf", place);
+  assert.equal(p, `api/data/files/upload?name=acta.pdf${place}`);
+  assert.equal(allowedPath(p), true);
+  for (const bad of ["&into=", "&name=otro.pdf", "&into=t_01&otro=1", "/../x", "&into=t 1", 42])
+    assert.equal(uploadPath("acta.pdf", bad), null, String(bad));
+});
+
 test("a file is sent from disk a part at a time, with its size first and how much has gone", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boni-uploads-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

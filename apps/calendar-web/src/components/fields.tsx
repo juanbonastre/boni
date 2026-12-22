@@ -1,6 +1,12 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
+
+/** Enter saves by leaving the field. What that opens (which of a series?) takes the focus: this same key must not press it. */
+function leaveOnEnter(e: KeyboardEvent<HTMLElement>) {
+  e.preventDefault();
+  e.currentTarget.blur();
+}
 
 /**
  * What is being typed in a field, apart from the value it edits. The field follows the value (also when it changes on
@@ -108,7 +114,7 @@ export function DraftInput({
       {...common}
       type={type}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLElement).blur();
+        if (e.key === "Enter") leaveOnEnter(e);
         if (e.key === "Escape") onEscape(e.currentTarget);
       }}
     />
@@ -152,7 +158,7 @@ export function TimeInput({
       onChange={onChange}
       onBlur={onBlur}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLElement).blur();
+        if (e.key === "Enter") leaveOnEnter(e);
         if (e.key === "Escape") discard(e.currentTarget);
       }}
     />

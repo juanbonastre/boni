@@ -31,6 +31,7 @@ import { seed } from "./seed.test-util.ts";
  * TypeScript here (the box itself is tested in apps/sandbox): what a function gets, what it may give back, the
  * policy, one run with Undo, and the labels of what it makes.
  */
+const DAY = "2026-11-03";
 const dir = mkdtempSync(join(tmpdir(), "boni-funciones-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -171,7 +172,7 @@ describe("what a function gets", () => {
 
 describe("what it gives back", () => {
   it("a change set checked against what it declared, labelled as made by it", async () => {
-    const r = await callFunction(store, ext(), "importar", { run: importa });
+    const r = await callFunction(store, ext(), "importar", { day: DAY, run: importa });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.label.integrity).toBe("model");
@@ -190,12 +191,14 @@ describe("what it gives back", () => {
         changes: [{ op: "create", collection: "deuda", values: { saldada: true } }],
       }),
     });
-    expect(await callFunction(store, ext(), "importar", { run: sneaky })).toMatchObject({
+    expect(await callFunction(store, ext(), "importar", { day: DAY, run: sneaky })).toMatchObject({
       ok: false,
       error: "scope",
     });
     const tampered = { ...fnSpec(), code: "function importar() { return 1 }" };
-    expect(await callFunction(store, ext(tampered), "importar", { run: importa })).toMatchObject({
+    expect(
+      await callFunction(store, ext(tampered), "importar", { day: DAY, run: importa }),
+    ).toMatchObject({
       ok: false,
       error: "invalid",
     });
@@ -204,7 +207,7 @@ describe("what it gives back", () => {
 
 describe("applying it", () => {
   it("goes through the policy: from outside it waits in the inbox, many ask first, in the background it is proposed", async () => {
-    const r = await callFunction(store, ext(), "importar", { run: importa });
+    const r = await callFunction(store, ext(), "importar", { day: DAY, run: importa });
     if (!r.ok) throw new Error(r.message);
     expect(decideApply(r.changeSet, r.label, turn)).toEqual({ kind: "allow", rule: "P1" });
     expect(decideApply(r.changeSet, r.label, { kind: "background", trust: "personal" })).toEqual({
@@ -224,7 +227,7 @@ describe("applying it", () => {
   });
 
   it("is one run that Undo takes back whole; what it wrote is never a destination", async () => {
-    const r = await callFunction(store, ext(), "importar", { run: importa });
+    const r = await callFunction(store, ext(), "importar", { day: DAY, run: importa });
     if (!r.ok) throw new Error(r.message);
     const done = applyChangeSet(store, ext(), "importar", r.changeSet, r.label, r.read, {
       device: "portatil",
@@ -299,13 +302,19 @@ describe("applying it", () => {
           ],
         }),
       });
-    const lost = await callFunction(store, ext(spec), "importar", { run: writes("perdido") });
+    const lost = await callFunction(store, ext(spec), "importar", {
+      day: DAY,
+      run: writes("perdido"),
+    });
     if (!lost.ok) throw new Error(lost.message);
     expect(
       applyChangeSet(store, ext(spec), "importar", lost.changeSet, lost.label, lost.read),
     ).toMatchObject({ ok: false, error: "scope" });
     expect(store.list("t_movimiento")).toHaveLength(1);
-    const r = await callFunction(store, ext(spec), "importar", { run: writes("conciliado") });
+    const r = await callFunction(store, ext(spec), "importar", {
+      day: DAY,
+      run: writes("conciliado"),
+    });
     if (!r.ok) throw new Error(r.message);
     const done = applyChangeSet(store, ext(spec), "importar", r.changeSet, r.label, r.read);
     if (!done.ok) throw new Error(done.message);
@@ -321,7 +330,7 @@ describe("applying it", () => {
   });
 
   it("is made again when a row it read changed since, and never leaves what no model may read more open", async () => {
-    const r = await callFunction(store, ext(), "importar", { run: importa });
+    const r = await callFunction(store, ext(), "importar", { day: DAY, run: importa });
     if (!r.ok) throw new Error(r.message);
     const deuda = ids.get("deudas/ana.md") as string;
     store.update(
@@ -343,7 +352,7 @@ describe("applying it", () => {
         changes: [{ op: "create", collection: "movimiento", values: { concepto: "bien" } }],
       }),
     });
-    const l = await callFunction(store, ext(fromDiary), "importar", { run: leak });
+    const l = await callFunction(store, ext(fromDiary), "importar", { day: DAY, run: leak });
     if (!l.ok) throw new Error(l.message);
     expect(
       applyChangeSet(store, ext(fromDiary), "importar", l.changeSet, l.label, l.read),

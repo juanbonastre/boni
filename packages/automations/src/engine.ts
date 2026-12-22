@@ -196,7 +196,7 @@ import {
 import type { Cell, Row } from "./rows.ts";
 import { copy, fieldLabel, joinAll, StopRun, setField, TRANSFORM_AND_LOGIC } from "./steps.ts";
 import { type Problem, type ValidationContext, validate } from "./validate.ts";
-import { blocking } from "./versions.ts";
+import { blocking, stopsRun } from "./versions.ts";
 import {
   applyWrites,
   CONNECTION_ASKS,
@@ -496,15 +496,15 @@ export function validationOf(deps: RunDeps): ValidationContext | CodeContext {
 
 /**
  * Runs an automation from a trigger to the end. It validates first and rejects with `CannotRun`, before any effect, when
- * `validate` gives an error that would stop a publish (`blocking`: on the automation or on a step a trigger reaches), the trigger is not a trigger step of the automation, or the trigger's row has a field it
+ * `validate` gives an error that stops a run (`blocking` and `stopsRun`: on the automation or on a step a trigger reaches), the trigger is not a trigger step of the automation, or the trigger's row has a field it
  * does not ask for or one of another type; after that it never throws: what goes wrong is in the `Execution`. It holds
  * to the automation's limits (`limitsOf`, AU-17), in a test as in a real run: time and steps before each step starts,
  * rows written before a change is asked of the policy. Saving the run (AU-15 in tables) is the server's.
  */
 export async function run(input: RunInput, deps: RunDeps): Promise<Execution> {
   const problems = validate(input.automation, validationOf(deps) as ValidationContext);
-  // What stops a publish stops a run, and nothing else (AU-96): an error on a step no trigger reaches does neither.
-  if (blocking(input.automation, problems).length)
+  // What stops a publish stops a run but for `stopsRun`'s two (AU-96); an error on a step no trigger reaches does neither.
+  if (blocking(input.automation, problems).some(stopsRun))
     throw new CannotRun("the automation has errors", problems);
   const trigger = input.automation.steps.find((s) => s.id === input.trigger);
   if (!trigger || !isTrigger(trigger))
@@ -562,7 +562,7 @@ export async function resume(
   answers: Answers,
 ): Promise<Execution> {
   const problems = validate(input.automation, validationOf(deps) as ValidationContext);
-  if (blocking(input.automation, problems).length)
+  if (blocking(input.automation, problems).some(stopsRun))
     throw new CannotRun("the automation has errors", problems);
   if (kept.state !== "waiting") throw new CannotRun("the run does not wait");
   if (
@@ -1951,6 +1951,7 @@ class Run {
         collectionNamed,
         ...(asked.some((a) => a.fixed) ? { fixed: asked.map((a) => a.fixed) } : {}),
         today: dates.day(this.started, clock.zone),
+        zone: clock.zone,
         test: this.input.test,
         own: this.deps.own,
         before: (collection, action) => this.actionRows.get(tally(collection, action)) ?? 0,
@@ -2277,7 +2278,10 @@ class Run {
       test: this.input.test,
       own: this.deps.own,
     });
-    const reader = new Reader({ connections, collectionNamed: either, today }, gate);
+    const reader = new Reader(
+      { connections, collectionNamed: either, today, zone: clock.zone },
+      gate,
+    );
     const how: SaveHow = {
       // Every action of every connection: an action in «No» is then refused by the connection's own check
       // (`code.write.notAllowed`, told to the model as `action-off`), not as one no analysis saw.
@@ -2314,6 +2318,7 @@ class Run {
           connections: how.connections,
           collectionNamed: named,
           today,
+          zone: clock.zone,
           test: true,
           own: this.deps.own,
           fixed: all.map((g) => g.fixed),

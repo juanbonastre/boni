@@ -7,6 +7,7 @@ import {
   turnFieldIn,
   turnRoute,
 } from "@boni/agent";
+import { dayToIso, todayIn } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
 import { computeBlock, type DataBlock, templatePage } from "@boni/views";
 import { accuracy } from "./accuracy.ts";
@@ -244,13 +245,13 @@ export async function diagnose(
   );
   const types = { ...schema, ...sys.types };
   const rowsOf = (t: string) => (sys.types[t] ? sys.rows(t) : store.entities(t, { deep: true }));
-  const today = new Date(o.now).toISOString().slice(0, 10);
+  const on = { today: dayToIso(todayIn(o.tz, o.now)), zone: o.tz };
   for (const name of ["actividad", "uso-ia"] as const) {
     const blocks = templatePage(name).spec.blocks.filter(
       (b): b is DataBlock => "collection" in b && typeof b.collection === "string",
     );
     const [, ms] = time(() => {
-      for (const b of blocks) computeBlock(b, types, rowsOf, { today });
+      for (const b of blocks) computeBlock(b, types, rowsOf, on);
     });
     out.push(`página «${templatePage(name).title}»: ${blocks.length} bloques en ${ms}`);
   }

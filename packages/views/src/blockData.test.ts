@@ -1,0 +1,121 @@
+import { type Entity, label, type TypeDef } from "@boni/entities";
+import { describe, expect, it } from "vitest";
+import { blockDateField, blockRows, computeBlock } from "./blockData.ts";
+import type { DataBlock } from "./page.ts";
+
+/**
+ * What «Desde siempre» counts (task 213): every row of the collection, those later than this month, those of long ago
+ * and those without a date too. Over time, where a row without a date has no place, how many they are is said.
+ */
+const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+const TAREA: TypeDef = {
+  id: "t_01m6tarea",
+  key: "tarea",
+  name: "Tareas",
+  fields: [
+    { id: "f_titulo", key: "titulo", name: "Título", type: "text", label: own },
+    { id: "f_fecha", key: "fecha", name: "Fecha", type: "date", label: own },
+    {
+      id: "f_estado",
+      key: "estado",
+      name: "Estado",
+      type: "select",
+      label: own,
+      options: ["Pendiente", "Hecha"].map((name, i) => ({ id: `o_${i}`, name, label: own })),
+    },
+  ],
+  titleField: "f_titulo",
+  sensitivity: "personal",
+  schemaVersion: 1,
+  label: own,
+};
+const rowsOn = (...days: (string | null)[]): Entity[] =>
+  days.map((d, i) => ({
+    id: `e_${i}`,
+    type: TAREA.id,
+    values: { f_titulo: `Tarea ${i}`, f_fecha: d, f_estado: `o_${i % 2}` },
+    created: 0,
+    updated: 0,
+    version: 1,
+  }));
+const o = { today: "2026-12-22", zone: "Europe/Madrid" };
+const block = (more: object) =>
+  ({ id: "b", collection: TAREA.id, measure: "count", period: "all", ...more }) as DataBlock;
+const counted = (b: DataBlock, rows: Entity[]) => {
+  const r = computeBlock(b, { [TAREA.id]: TAREA }, () => rows, o);
+  if (!("data" in r)) throw new Error(JSON.stringify(r));
+  return r.data;
+};
+const listed = (b: DataBlock, rows: Entity[], drill?: string) => {
+  const r = blockRows(b, { [TAREA.id]: TAREA }, () => rows, { ...o, ...(drill ? { drill } : {}) });
+  if (!("rows" in r)) throw new Error(JSON.stringify(r));
+  return r.rows.map((e) => e.id);
+};
+const drawn = (d: ReturnType<typeof counted>) =>
+  (d.series[0]?.points ?? []).filter((p) => p.value).map((p) => [p.key, p.value]);
+
+const ROWS = rowsOn("1985-06-01", "2026-11-30", "2026-12-24", "2027-02-10", null, null);
+const month = block({ type: "graph", shape: "bar", groupBy: "@month" });
+
+describe("«Desde siempre» (task 213)", () => {
+  it("counts every row in a number and in a bar list; another period, only its own", () => {
+    expect(counted(block({ type: "number" }), ROWS).total).toBe(6);
+    const bars = counted(block({ type: "bars", groupBy: "f_estado" }), ROWS);
+    expect(drawn(bars)).toEqual([
+      ["o_0", 3],
+      ["o_1", 3],
+    ]);
+    // Nothing is left out, so there is nothing to say.
+    expect(bars.undated).toBeUndefined();
+    expect(counted(block({ type: "number", period: "month" }), ROWS).total).toBe(1);
+    expect(counted(block({ type: "number", period: "year" }), ROWS).total).toBe(2);
+    expect(listed(block({ type: "number" }), ROWS)).toHaveLength(6);
+  });
+
+  it("over time goes from the first row to the last, and says how many have no date", () => {
+    const d = counted(month, ROWS);
+    expect(drawn(d)).toEqual([
+      ["1985-06", 1],
+      ["2026-11", 1],
+      ["2026-12", 1],
+      ["2027-02", 1],
+    ]);
+    expect(d.series[0]?.points.at(-1)?.key).toBe("2027-02");
+    expect(d).toMatchObject({ total: 6, undated: 2, subtitle: "Desde siempre - 2 sin fecha" });
+    expect(listed(month, ROWS)).toHaveLength(6);
+    expect(listed(month, ROWS, "2027-02")).toEqual(["e_3"]);
+    // With every row dated, nothing is said; the axis still reaches this month.
+    const past = counted(month, rowsOn("2026-10-01"));
+    expect(past.undated).toBeUndefined();
+    expect(past.series[0]?.points.map((p) => p.key)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    // None dated: the total and how many, and an axis with nothing on it.
+    const none = counted(month, rowsOn(null, null));
+    expect(none).toMatchObject({ total: 2, undated: 2 });
+    expect(drawn(none)).toEqual([]);
+  });
+
+  it("a mistyped year keeps its row on the axis, without a point per day of the centuries between", () => {
+    const rows = rowsOn("0002-03-04", "0202-12-31", "2026-12-01", "9999-12-31");
+    const day = block({ type: "graph", shape: "bar", groupBy: "@day" });
+    for (const [groupBy, keys] of [
+      ["@day", ["0002-03-04", "0202-12-31", "2026-12-01", "9999-12-31"]],
+      ["@month", ["0002-03", "0202-12", "2026-12", "9999-12"]],
+    ] as const) {
+      const d = counted(block({ type: "graph", shape: "bar", groupBy }), rows);
+      expect(drawn(d)).toEqual(keys.map((k) => [k, 1]));
+      expect(d.series[0]?.points.length).toBeLessThan(2000);
+    }
+    expect(counted(block({ type: "graph", shape: "bar", groupBy: "@week" }), rows).total).toBe(4);
+    expect(listed(day, rows, "0202-12-31")).toEqual(["e_1"]);
+  });
+
+  it("goes by the first date field the panel can show", () => {
+    const [title, fecha, estado] = TAREA.fields as [never, TypeDef["fields"][0], never];
+    const fields = [title, { ...fecha, id: "f_oculta", hidden: true }, fecha, estado];
+    const number = block({ type: "number" });
+    expect(blockDateField(number, { ...TAREA, fields })).toBe("f_fecha");
+    expect(blockDateField(number, { ...TAREA, fields, roles: { date: "f_oculta" } })).toBe(
+      "f_fecha",
+    );
+  });
+});

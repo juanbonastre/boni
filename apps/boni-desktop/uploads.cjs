@@ -17,20 +17,24 @@ const queryName = (name) =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** The upload's path for a name, or null when the name is not one a file may have. */
-function uploadPath(name) {
+/** The collection the file is added to and its row's first values, as the page writes them (uploads.ts `uploadPlace`). */
+const PLACE = /^&into=[A-Za-z0-9\-_.%]+(&values=[A-Za-z0-9\-_.%]+)?$/;
+
+/** The upload's path for a name, or null when the name is not one a file may have (or its place is not one). */
+function uploadPath(name, place) {
   if (typeof name !== "string") return null;
   const n = name.trim();
   if (!n || n.length > 200 || /[/\\\0]/.test(n) || n.startsWith(".")) return null;
-  return `api/data/files/upload?name=${queryName(n)}`;
+  if (place && (typeof place !== "string" || !PLACE.test(place))) return null;
+  return `api/data/files/upload?name=${queryName(n)}${place || ""}`;
 }
 
 /**
- * Sends the file at `file` as `name`; `progress(sent, size)` after each 64 KB part read. Resolves with the server's
- * answer ({status, body}), or {error}: "too-big" (refused here), "unreadable" (not a file), "bad-name", "offline".
+ * Sends the file at `file` as `name`, to the files of the conversation or to the collection `place` says;
+ * `progress(sent, size)` after each 64 KB part read. Resolves with the server's answer ({status, body}), or {error}: "too-big" (refused here), "unreadable" (not a file), "bad-name", "offline".
  */
-function uploadFile({ file, name, serverUrl, bearer, progress = () => {}, signal }) {
-  const p = uploadPath(name);
+function uploadFile({ file, name, place, serverUrl, bearer, progress = () => {}, signal }) {
+  const p = uploadPath(name, place);
   if (!p) return Promise.resolve({ error: "bad-name" });
   let stat;
   try {

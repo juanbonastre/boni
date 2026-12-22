@@ -228,7 +228,12 @@ const computed = (id: string) => {
   const r = computeBlocks(
     store,
     { blocks: all.filter((b) => b.id === id), controls: all.filter((b) => b.type === "control") },
-    { today: TODAY, device: "portatil-ejemplo", now: Date.UTC(2026, 10, 12) },
+    {
+      today: TODAY,
+      zone: "Europe/Madrid",
+      device: "portatil-ejemplo",
+      now: Date.UTC(2026, 10, 12),
+    },
   ).results as Record<string, { data?: { total: number } }>;
   return r[id]?.data?.total;
 };

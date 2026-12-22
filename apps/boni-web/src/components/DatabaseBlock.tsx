@@ -1,13 +1,17 @@
 import {
+  addDays,
   automationRowTarget,
   type ControlBlock,
   type DatabaseFilter,
   type DatabaseView,
   dataRowTarget,
+  dayOf,
   type FilterGroup,
   type FilterItem,
   flowRowTarget,
+  instantMs,
   isFilterGroup,
+  isoWeekday,
   liveRules,
   matchesFilters,
   rulesWithValues,
@@ -15,6 +19,8 @@ import {
   SYS,
   SYSTEM_COLUMNS,
   type SystemColumn,
+  shiftMonths,
+  wallClock,
 } from "@boni/views";
 import {
   ArrowUpDown,
@@ -51,6 +57,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { optionName } from "../automations/lost.ts";
 import { DO } from "../automations/words.ts";
 import {
   type DataField,
@@ -62,13 +69,16 @@ import {
 import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
 import { cellText, keepsTyped, problemText, readCell, withCentury } from "../core/cellInput.ts";
+import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
+  addFieldValue,
   addRow,
   agentApi,
   clearBoniFilter,
@@ -76,9 +86,11 @@ import {
   deleteRows,
   editCell,
   loadDataTypes,
+  loadRest,
   loadRows,
   loadTableRows,
   moveRowTo,
+  newFiles,
   openFile,
   openProposal,
   openRow,
@@ -94,7 +106,7 @@ import {
   useStore,
   watchRows,
 } from "../store.ts";
-import { AddColumn, ColumnMenu, columnsEditable } from "./ColumnMenu.tsx";
+import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
 import { useRecordChoices } from "./ControlView.tsx";
 import { bytes, whoName } from "./Dash.tsx";
 import {
@@ -110,6 +122,7 @@ import { DataDiagram } from "./DataDiagram.tsx";
 import { FlowMap } from "./FlowMap.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
+import { TableFiles, useFileDrop } from "./TableFiles.tsx";
 
 /**
  * A collection of the user's as a Notion database (plan PR 19): its name, the layouts (table, board, list,
@@ -204,6 +217,7 @@ export function DatabaseBlock({
   const [bar, setBar] = useState<{ what: BarFocus; n: number }>({ what: null, n: 0 });
   // The head's search: rows whose title has these words (this device, this moment; nothing saved).
   const [query, setQuery] = useState<string | null>(null);
+  const drop = useFileDrop(source);
   const also = view.layout === "calendar" ? (view.also ?? []) : [];
   // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.
   const boni = useStore((s) => (s.boniFilter?.type === source ? s.boniFilter : null));
@@ -216,7 +230,7 @@ export function DatabaseBlock({
   }, [source, also.join(",")]);
   useEffect(() => {
     if (!types) void loadDataTypes();
-    if (!table) void loadRows(source);
+    if (!table) void loadRows(source, true);
   }, [source]);
   // A page's table waits for the collections to know whether its rows are the server's; asked again when what
   // its rules ask changes (a control set, a rule edited).
@@ -224,10 +238,10 @@ export function DatabaseBlock({
   useEffect(() => {
     if (!table || !types) return;
     if (server) void loadTableRows(table, source, view.filter, controls ?? NO_CONTROLS);
-    else void loadRows(source);
+    else void loadRows(source, true);
   }, [table, source, !!types, server, ask]);
   useEffect(() => {
-    for (const a of also) if (!allRows[a]) void loadRows(a);
+    for (const a of also) if (!allRows[a] || allRows[a].left) void loadRows(a, true);
   }, [also.join(",")]);
   if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
   const q = (query ?? "").trim().toLocaleLowerCase();
@@ -270,17 +284,25 @@ export function DatabaseBlock({
   const add = async (values: Record<string, DataValue> = {}) => {
     // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
     if (flows) return showAutomation(null);
+    // Where rows are files, a new one is a file chosen (task 213): never an empty row nobody can fill.
+    if (await newFiles(source, values)) return;
     await addRow(source, values);
   };
   const newWord = flows ? t("auto.new") : t("db.new");
   return (
     <PageControls.Provider value={controls ?? NO_CONTROLS}>
       <section
-        className="db"
+        className={`db${drop.over ? " dropping" : ""}`}
+        {...drop.on}
         aria-label={type?.name ?? t("db.title")}
         // The rows it had stay while the server picks the new ones (I-15).
         aria-busy={server && asked?.loading ? true : undefined}
       >
+        {drop.over && (
+          <div className="chat-drop" aria-hidden="true">
+            <span>{t("drop.here")}</span>
+          </div>
+        )}
         <header
           className="db-head"
           // Its options stay with rows chosen; a click on one of them lets go of them (decided 2026-10-30).
@@ -414,6 +436,7 @@ export function DatabaseBlock({
             onDone={() => setBar((b) => ({ what: null, n: b.n }))}
           />
         ) : null}
+        <TableFiles type={source} />
         {view.layout === "diagram" && flows ? (
           // «Flujos»: Boni's map; the flows its filter or its search leaves out are not on it.
           <FlowMap
@@ -492,6 +515,14 @@ export function DatabaseBlock({
             {t("db.loadMore", { n: more })}
           </button>
         )}
+        {data?.left && (
+          <RowsLeftLine
+            here={data.rows.length}
+            left={data.left}
+            looked={!!q || liveRules(rules ?? []).length > 0}
+            onRest={server ? undefined : () => void loadRest(source)}
+          />
+        )}
         {/* Over the page's bottom, so nothing above or in the table moves when rows are chosen. */}
         {type &&
           view.layout === "table" &&
@@ -506,8 +537,43 @@ export function DatabaseBlock({
 }
 
 /**
+ * What a table says while some rows of its collection are not here (task 213): how many are, of how many; a search or
+ * a filter says it looked only in those. Nothing when all are.
+ */
+export function RowsLeftLine({
+  here,
+  left,
+  looked = false,
+  onRest,
+}: {
+  here: number;
+  left: RowsLeft;
+  looked?: boolean;
+  onRest?: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  if (!left.n) return null;
+  // «2.000»: Spanish leaves four figures together unless told.
+  const say = new Intl.NumberFormat(locale, { useGrouping: "always" });
+  const words = { n: say.format(here), all: say.format(here + left.n) };
+  return (
+    <div className="db-left">
+      <span role="status">
+        {t(left.loading ? "db.left.loading" : looked ? "db.left.looked" : "db.left", words)}
+      </span>
+      {!left.loading && left.next && onRest && (
+        <button type="button" className="link-btn small" onClick={onRest}>
+          {t("db.left.rest")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * Notion's filter: the rows that match every rule and every group of rules (a rule on a field that is gone is left
- * out).
+ * out). «Hoy», and the day a date-time falls on, are the device's, as its cells show them.
  */
 export function filterRows(
   rows: DataRow[],
@@ -517,9 +583,9 @@ export function filterRows(
   // A rule still waiting for its value filters nothing, as in Notion (one just added from the bar), in a group too.
   const live = liveRules(rules ?? []);
   if (!type || !live.length) return rows;
-  const today = ymd(new Date());
+  const clock = { today: deviceToday(), zone: deviceZone() };
   const typeOf = (id: string) => type.fields.find((x) => x.id === id)?.type;
-  return rows.filter((row) => matchesFilters(row.values, typeOf, live, today));
+  return rows.filter((row) => matchesFilters(row.values, typeOf, live, clock));
 }
 
 /** The operators that fit a field, as Notion offers them. */
@@ -599,6 +665,9 @@ export type FilterValueSlot = (
   place: string,
 ) => ReactNode;
 
+/** Whether the rule at that place names something that is no longer there: it is painted wrong (an automation's). */
+export type BadRule = (place: string) => boolean;
+
 /** Notion's filter rules, edited: a field, an operator that fits it, a value; add and remove. */
 export function FilterEditor({
   type,
@@ -608,6 +677,7 @@ export function FilterEditor({
   lead,
   valueSlot,
   place = String,
+  bad,
 }: {
   type: DataType;
   rules: DatabaseFilter[];
@@ -619,6 +689,7 @@ export function FilterEditor({
   valueSlot?: FilterValueSlot;
   /** Where each rule is in the whole filter, for `valueSlot`; by default its index. */
   place?: (i: number) => string;
+  bad?: BadRule;
 }) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
@@ -638,11 +709,12 @@ export function FilterEditor({
           ? controls.filter((c) => c.id === r.from || controlFits(c, f, type, types))
           : [];
         return (
-          <div key={`${r.field}-${i}`} className="db-filter-row">
+          <div key={`${r.field}-${i}`} className={`db-filter-row${bad?.(place(i)) ? " bad" : ""}`}>
             {lead?.(i)}
             <select
               className="input"
               aria-label={t("db.filterField")}
+              aria-invalid={bad?.(place(i)) || undefined}
               value={r.field}
               onChange={(e) => {
                 const nf = fields.find((x) => x.id === e.target.value);
@@ -661,6 +733,7 @@ export function FilterEditor({
               value={r.op}
               onChange={(e) => set({ op: e.target.value as DatabaseFilter["op"] })}
             >
+              {!ops.includes(r.op) && <option value={r.op}>{t(`db.ops.${r.op}`)}</option>}
               {ops.map((o) => (
                 <option key={o} value={o}>
                   {t(`db.ops.${o}`)}
@@ -745,6 +818,7 @@ export function GroupEditor({
   onChange,
   valueSlot,
   place = "0",
+  bad,
 }: {
   type: DataType;
   group: FilterGroup;
@@ -752,6 +826,7 @@ export function GroupEditor({
   valueSlot?: FilterValueSlot;
   /** Where the group is in the whole filter: its rules are `<place>.rules.<i>`. */
   place?: string;
+  bad?: BadRule;
 }) {
   const t = useStore((s) => s.t);
   const lead = (i: number) =>
@@ -778,6 +853,7 @@ export function GroupEditor({
         lead={lead}
         valueSlot={valueSlot}
         place={(j) => `${place}.rules.${j}`}
+        bad={bad}
         onChange={(rules) => onChange(rules.length ? { ...group, rules } : null)}
       />
       <button type="button" className="btn ghost small" onClick={() => onChange(null)}>
@@ -797,11 +873,13 @@ export function FilterItemsEditor({
   items,
   onChange,
   valueSlot,
+  bad,
 }: {
   type: DataType;
   items: FilterItem[];
   onChange: (next: FilterItem[]) => void;
   valueSlot?: FilterValueSlot;
+  bad?: BadRule;
 }) {
   const t = useStore((s) => s.t);
   const put = (i: number, next: FilterItem[]) =>
@@ -819,6 +897,7 @@ export function FilterItemsEditor({
             group={x}
             valueSlot={valueSlot}
             place={String(i)}
+            bad={bad}
             onChange={(g) => put(i, g ? [g] : [])}
           />
         ) : (
@@ -829,6 +908,7 @@ export function FilterItemsEditor({
             single
             valueSlot={valueSlot}
             place={() => String(i)}
+            bad={bad}
             onChange={(one) => put(i, one)}
           />
         ),
@@ -909,6 +989,7 @@ function FilterValue({
   onChange: (v: string | number | undefined) => void;
 }) {
   const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
   if (field.type === "relation")
     return <RecordValue target={field.relation?.target ?? ""} value={value} onChange={onChange} />;
   if (field.type === "select" || field.type === "multiselect")
@@ -920,6 +1001,9 @@ function FilterValue({
         onChange={(e) => onChange(e.target.value || undefined)}
       >
         <option value="">—</option>
+        {value !== undefined && value !== "" && !field.options?.some((o) => o.id === value) && (
+          <option value={value}>{optionName(types, String(value)) ?? t("db.optionGone")}</option>
+        )}
         {(field.options ?? []).map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}
@@ -935,7 +1019,7 @@ function FilterValue({
           className="input"
           aria-label={t("db.filterValue")}
           value={fixed ? "date" : "today"}
-          onChange={(e) => onChange(e.target.value === "today" ? "today" : ymd(new Date()))}
+          onChange={(e) => onChange(e.target.value === "today" ? "today" : deviceToday())}
         >
           <option value="today">{t("db.today")}</option>
           <option value="date">{t("db.aDate")}</option>
@@ -1003,7 +1087,12 @@ export function RecordValue({
   );
 }
 
-function sortRows(rows: DataRow[], type: DataType | undefined, view: DatabaseView): DataRow[] {
+/** The rows in the view's order; date-times by their instant, whatever offset each was written with. */
+export function sortRows(
+  rows: DataRow[],
+  type: DataType | undefined,
+  view: DatabaseView,
+): DataRow[] {
   const s = view.sort;
   if (!type || !s) return rows;
   const f = type.fields.find((x) => x.id === s.field);
@@ -1014,6 +1103,8 @@ function sortRows(rows: DataRow[], type: DataType | undefined, view: DatabaseVie
     if (v && typeof v === "object" && !Array.isArray(v)) return v.amount;
     if (f.type === "select" && typeof v === "string")
       return f.options?.findIndex((o) => o.id === v) ?? 0;
+    const at = f.type === "datetime" ? instantMs(v) : null;
+    if (at !== null) return new Date(at).toISOString();
     return String(v ?? "").toLowerCase();
   };
   return [...rows].sort((a, b) => {
@@ -1555,7 +1646,12 @@ function TableView({
       );
     if (f.relation) return titles[key] ?? key;
     const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
-    return showValue(f, numeric ? Number(key) : key, locale);
+    // A date-time's group is its day.
+    return showValue(
+      f.type === "datetime" ? { ...f, type: "date" } : f,
+      numeric ? Number(key) : key,
+      locale,
+    );
   };
   // «Calcular» (task 76): each column's result over every row the view keeps, at the table's foot.
   const calcs = Object.keys(view.calc ?? {}).filter((k) => ordered.some((f) => f.id === k));
@@ -1720,6 +1816,28 @@ function TableView({
     page?.classList.toggle("db-gutter-on", lit !== null);
     return () => page?.classList.remove("db-gutter-on");
   }, [lit]);
+  // The cell the keyboard comes to is seen whole: the browser leaves one that shows in part as it is, cut by the
+  // table's edge. The pinned columns stay over the rest, so it stops beside them.
+  const pinnedWidth =
+    pinAt < 0 ? 0 : (lefts[pinAt] ?? 0) + width(cols[pinAt]?.key ?? "", cols[pinAt]?.base ?? 0);
+  useEffect(() => {
+    const el = table.current;
+    const wrap = el?.parentElement;
+    if (!el || !wrap) return;
+    const seen = (e: FocusEvent) => {
+      const target = e.target as HTMLElement;
+      const td = target.closest("td");
+      if (!td || td.classList.contains("pinned") || target.closest(".pop-box, .db-input")) return;
+      if (!target.matches(":focus-visible")) return;
+      const [cell, box] = [td.getBoundingClientRect(), wrap.getBoundingClientRect()];
+      const left = box.left + pinnedWidth;
+      if (cell.left < left) wrap.scrollLeft -= Math.ceil(left - cell.left);
+      else if (cell.right > box.right)
+        wrap.scrollLeft += Math.ceil(Math.min(cell.right - box.right, cell.left - left));
+    };
+    el.addEventListener("focusin", seen);
+    return () => el.removeEventListener("focusin", seen);
+  }, [pinnedWidth]);
   const all = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const some = picked.size > 0;
   // The right button: the row's menu (a row not chosen is chosen alone first, as in a file manager).
@@ -2487,6 +2605,7 @@ export function Cell({
     case "select":
       return (
         <OptionPicker
+          type={type}
           field={field}
           picked={typeof value === "string" ? [value] : []}
           onPick={(ids) => save(ids[0] ?? null)}
@@ -2495,6 +2614,7 @@ export function Cell({
     case "multiselect":
       return (
         <OptionPicker
+          type={type}
           field={field}
           many
           picked={Array.isArray(value) ? value : []}
@@ -2926,18 +3046,46 @@ function RelationPicker({
   );
 }
 
+/**
+ * A list's cell: its values to pick, found as he types; a name the list does not have is added to it and picked
+ * (the first one too: a column just made has none). Boni's own lists are only picked from.
+ */
 function OptionPicker({
+  type,
   field,
   picked,
   many,
   onPick,
 }: {
+  type: DataType;
   field: DataField;
   picked: string[];
   many?: boolean;
   onPick: (ids: string[]) => void;
 }) {
   const t = useStore((s) => s.t);
+  const [q, setQ] = useState("");
+  const [adding, setAdding] = useState(false);
+  const find = useRef<HTMLInputElement>(null);
+  const all = field.options ?? [];
+  const typed = q.replace(/\s+/g, " ").trim();
+  const fold = (x: string) => x.toLocaleLowerCase();
+  const shown = typed ? all.filter((o) => fold(o.name).includes(fold(typed))) : all;
+  const same = all.find((o) => fold(o.name) === fold(typed));
+  const pick = (id: string, close: () => void) => {
+    if (!many) close();
+    onPick(many ? (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]) : [id]);
+  };
+  const add = async (close: () => void) => {
+    if (adding) return;
+    setAdding(true);
+    const id = await addFieldValue(type.id, field.id, typed);
+    setAdding(false);
+    // Not added (said in a toast): what he typed stays, to try again.
+    if (!id) return;
+    setQ("");
+    if (!picked.includes(id)) pick(id, close);
+  };
   const pills = picked.map((id) => {
     const o = field.options?.find((x) => x.id === id);
     return (
@@ -2952,6 +3100,7 @@ function OptionPicker({
       title={field.name}
       align="start"
       width={220}
+      onOpenChange={() => setQ("")}
       label={
         pills.length ? (
           <span className="db-pills">{pills}</span>
@@ -2962,7 +3111,32 @@ function OptionPicker({
     >
       {(close) => (
         <div className="menu-list scroll" role="menu">
-          {!many && (
+          {columnsEditable(type) && (
+            <>
+              {/* On a phone the keyboard covers the values: it comes up by itself only when there are none. */}
+              {(!all.length || window.matchMedia("(hover: hover)").matches) && (
+                <FocusSoon target={find} />
+              )}
+              <input
+                ref={find}
+                className="input small db-find"
+                value={q}
+                maxLength={80}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t("db.findOption")}
+                aria-label={t("db.findOption")}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || !typed || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  const first = same ?? shown[0];
+                  if (!first) return void add(close);
+                  setQ("");
+                  pick(first.id, close);
+                }}
+              />
+            </>
+          )}
+          {!many && !typed && all.length > 0 && (
             <MenuRow
               label={t("db.none")}
               on={picked.length === 0}
@@ -2972,7 +3146,7 @@ function OptionPicker({
               }}
             />
           )}
-          {(field.options ?? []).map((o) => (
+          {shown.map((o) => (
             <MenuRow
               key={o.id}
               label={o.name}
@@ -2980,18 +3154,18 @@ function OptionPicker({
               icon={
                 <span className="db-dot" style={{ ["--c" as string]: optionColor(field, o.id) }} />
               }
-              onClick={() => {
-                if (!many) close();
-                onPick(
-                  many
-                    ? picked.includes(o.id)
-                      ? picked.filter((x) => x !== o.id)
-                      : [...picked, o.id]
-                    : [o.id],
-                );
-              }}
+              onClick={() => pick(o.id, close)}
             />
           ))}
+          {typed && !same && (
+            <MenuRow
+              icon={<Plus size={14} strokeWidth={1.8} />}
+              label={t("db.addOption", { name: typed })}
+              disabled={adding}
+              boniAction="schema.update_field"
+              onClick={() => void add(close)}
+            />
+          )}
         </div>
       )}
     </PopButton>
@@ -3019,6 +3193,8 @@ function BoardView({
     type.fields.find((f) => f.type === "select");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // As a table's groups: each column's first cards, more on demand (a collection can hold thousands).
+  const [shownIn, setShownIn] = useState<Record<string, number>>({});
   const cards = useCardMenu(type);
   if (!group) return <p className="db-hint">{t("db.boardNeedsSelect")}</p>;
   const columns = [
@@ -3032,7 +3208,9 @@ function BoardView({
     <div className="db-board">
       {columns.map((c) => {
         const inCol = rows.filter((r) => (r.values[group.id] ?? "") === c.id);
-        if (!c.id && inCol.length === 0) return null;
+        // A list with no values yet: the rows without one are its only column, and where a row is added.
+        if (!c.id && inCol.length === 0 && columns.length > 1) return null;
+        const max = shownIn[c.id] ?? 50;
         return (
           <div
             key={c.id || "none"}
@@ -3060,7 +3238,7 @@ function BoardView({
               )}
               <span className="db-count">{inCol.length}</span>
             </div>
-            {inCol.map((r) => (
+            {inCol.slice(0, max).map((r) => (
               <div
                 key={r.id}
                 className={`db-card${dragging === r.id ? " dragging" : ""}${cards.open === r.id ? " menu-open" : ""}`}
@@ -3088,6 +3266,15 @@ function BoardView({
                 />
               </div>
             ))}
+            {inCol.length > max && (
+              <button
+                type="button"
+                className="db-add-row"
+                onClick={() => setShownIn((m) => ({ ...m, [c.id]: max + 100 }))}
+              >
+                {t("db.loadMore", { n: inCol.length - max })}
+              </button>
+            )}
             <button
               type="button"
               className="db-add-row"
@@ -3202,9 +3389,6 @@ function CardsView({
 
 // ---------------------------------------------------------------- calendar
 
-const ymd = (d: Date) =>
-  `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-
 const SOURCE_COLORS = [
   "var(--opt-blue)",
   "var(--opt-green)",
@@ -3243,10 +3427,11 @@ function CalendarView({
     type.fields.find((f) => f.type === "date" || f.type === "datetime");
   const main = sources[0];
   const mainDate = main ? dateOf(main.type, main.date) : undefined;
-  // The day the view is on (UTC midnight); the month or the week around it is shown.
-  const [anchor, setAnchor] = useState(() => new Date(`${ymd(new Date())}T00:00:00Z`));
+  // The day the view is on; the month or the week around it is shown.
+  const [anchor, setAnchor] = useState(() => deviceToday());
   const byDay = useMemo(() => {
     const m = new Map<string, CalItem[]>();
+    const zone = deviceZone();
     sources.forEach((src, si) => {
       const df = dateOf(src.type, src.date);
       if (!df) return;
@@ -3257,17 +3442,17 @@ function CalendarView({
       for (const r of src.rows) {
         const v = r.values[df.id];
         if (typeof v !== "string") continue;
-        const day = v.slice(0, 10);
+        // A date-time is on the day and at the time its cell shows.
+        const at = wallClock(v, zone);
         const tv = tf ? r.values[tf.id] : null;
-        const time =
-          typeof tv === "string" ? tv.slice(0, 5) : df.type === "datetime" ? v.slice(11, 16) : "";
+        const time = typeof tv === "string" ? tv.slice(0, 5) : at.time;
         const item = {
           type: src.type,
           row: r,
           time,
           color: SOURCE_COLORS[si % SOURCE_COLORS.length] ?? "var(--accent)",
         };
-        m.set(day, [...(m.get(day) ?? []), item]);
+        m.set(at.day, [...(m.get(at.day) ?? []), item]);
       }
     });
     for (const list of m.values())
@@ -3276,35 +3461,23 @@ function CalendarView({
   }, [sources]);
   if (!mainDate) return <p className="db-hint">{t("db.calendarNeedsDate")}</p>;
   const week = span === "week";
-  const first = week
-    ? new Date(anchor)
-    : new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
-  const start = new Date(first);
-  start.setUTCDate(first.getUTCDate() - ((first.getUTCDay() + 6) % 7));
-  const count = week ? 7 : 42;
-  const days = Array.from({ length: count }, (_, i) => {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + i);
-    return d;
-  });
-  const shown = week
-    ? days
-    : days.slice(0, days[35] && days[35].getUTCMonth() !== first.getUTCMonth() ? 35 : 42);
-  const today = ymd(new Date());
-  const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => dateFmt(locale, o).format(d);
+  const monthStart = `${anchor.slice(0, 7)}-01`;
+  const first = week ? anchor : monthStart;
+  const inMonth = (d: string) => d.slice(0, 7) === first.slice(0, 7);
+  const start = addDays(first, 1 - isoWeekday(first));
+  const days = Array.from({ length: week ? 7 : 42 }, (_, i) => addDays(start, i));
+  const shown = week ? days : days.slice(0, inMonth(days[35] as string) ? 42 : 35);
+  const today = deviceToday();
+  const fmt = (d: string, o: Intl.DateTimeFormatOptions) =>
+    dateFmt(locale, o).format(new Date(`${d}T00:00:00Z`));
   const long = week
-    ? `${fmt(days[0] as Date, { day: "numeric", month: "short" })} – ${fmt(days[6] as Date, { day: "numeric", month: "short", year: "numeric" })}`
+    ? `${fmt(days[0] as string, { day: "numeric", month: "short" })} – ${fmt(days[6] as string, { day: "numeric", month: "short", year: "numeric" })}`
     : fmt(first, { month: "long", year: "numeric" });
   // "octubre de 2026" -> "Octubre de 2026" (only the first letter).
   const title = long.charAt(0).toUpperCase() + long.slice(1);
-  const step = (n: number) => {
-    const d = new Date(anchor);
-    if (week) d.setUTCDate(d.getUTCDate() + 7 * n);
-    else d.setUTCMonth(d.getUTCMonth() + n, 1);
-    setAnchor(d);
-  };
+  const step = (n: number) => setAnchor(week ? addDays(anchor, 7 * n) : shiftMonths(monthStart, n));
   const add = (key: string) =>
-    void onAdd({ [mainDate.id]: mainDate.type === "date" ? key : `${key}T09:00:00.000Z` });
+    void onAdd({ [mainDate.id]: mainDate.type === "date" ? key : instantOf(key, "09:00") });
   return (
     <div className="db-calendar">
       <div className="db-cal-head">
@@ -3336,11 +3509,7 @@ function CalendarView({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="btn ghost small"
-          onClick={() => setAnchor(new Date(`${ymd(new Date())}T00:00:00Z`))}
-        >
+        <button type="button" className="btn ghost small" onClick={() => setAnchor(deviceToday())}>
           {t("db.today")}
         </button>
         <button
@@ -3363,24 +3532,23 @@ function CalendarView({
       {week && (
         <div className="db-cal-weekdays">
           {days.map((d) => (
-            <div key={ymd(d)} className={`db-cal-wd${ymd(d) === today ? " today" : ""}`}>
+            <div key={d} className={`db-cal-wd${d === today ? " today" : ""}`}>
               {fmt(d, { weekday: "short", day: "numeric" })}
             </div>
           ))}
         </div>
       )}
       <div className={`db-cal-grid${week ? " week" : ""}`}>
-        {shown.map((d) => {
-          const key = ymd(d);
+        {shown.map((key) => {
           const items = byDay.get(key) ?? [];
           const visible = week ? items : items.slice(0, 4);
           return (
             <div
               key={key}
-              className={`db-cal-day${!week && d.getUTCMonth() !== first.getUTCMonth() ? " other" : ""}${key === today ? " today" : ""}`}
+              className={`db-cal-day${!week && !inMonth(key) ? " other" : ""}${key === today ? " today" : ""}`}
             >
               <div className="db-cal-num">
-                {!week && <span>{d.getUTCDate()}</span>}
+                {!week && <span>{dayOf(key)}</span>}
                 <button
                   type="button"
                   className="icon-btn tiny db-cal-add"

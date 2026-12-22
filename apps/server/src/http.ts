@@ -3,10 +3,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { ToolRegistry } from "@boni/agent";
 import {
+  dayToIso,
   formatReminderDefaults,
   parseReminderDefaults,
   type RowChange,
-  toLocal,
+  todayIn,
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
 import { exportChunks, releaseSent } from "@boni/export";
@@ -63,6 +64,7 @@ import {
   setProtection,
   setRowUi,
   setRule,
+  trashedColumns,
   treeNotes,
   treeOf,
   updateRow,
@@ -829,6 +831,9 @@ export function makeApp(opts: ServerOptions): App {
           restoreColumn(store, params.type ?? "", params.field ?? "", s.device);
           return send(res, 200, {});
         }
+        // The deleted columns, for «Papelera» (as `pages-trash` lists the pages).
+        if (route === "GET /api/data/fields-trash")
+          return send(res, 200, { fields: trashedColumns(store) });
         if (route === "PUT /api/data/rows/:id/type") {
           moveRow(store, params.id ?? "", await bodyOf(req), s.device);
           return send(res, 200, {});
@@ -917,9 +922,11 @@ export function makeApp(opts: ServerOptions): App {
           // «Eliminadas» of «Automatizaciones» (AU-191): its deleted automations, as rows of the same collection.
           if (type === SYS_FLOWS && url.searchParams.get("deleted") === "1")
             return send(res, 200, { rows: deletedAutomationRows(store), columns: {} });
+          // More rows than an answer holds: each says its `next`, the `after` of the one that follows.
+          const after = url.searchParams.get("after");
           if (isSystemCollection(type))
-            return send(res, 200, { ...listRows(store, type, sys()), columns: {} });
-          const out = listRows(store, type);
+            return send(res, 200, { ...listRows(store, type, sys(), after), columns: {} });
+          const out = listRows(store, type, undefined, after);
           const ids = out.rows.map((r) => r.id);
           recordUserRead(store, s.device, "data.rows", type, ids, false, now());
           return send(res, 200, {
@@ -965,9 +972,14 @@ export function makeApp(opts: ServerOptions): App {
         if (route === "POST /api/data/blocks" || route === "POST /api/data/blocks/rows") {
           // A page's numbers and charts (blocks.ts), or the rows one of them counts; "today" in the server's
           // zone like the API v1.
-          const day = toLocal(now(), opts.tz ?? "Europe/Madrid").day;
-          const today = new Date(day * 86_400_000).toISOString().slice(0, 10);
-          const o = { today, device: s.device, now: now(), sys };
+          const zone = opts.tz ?? "Europe/Madrid";
+          const o = {
+            today: dayToIso(todayIn(zone, now())),
+            zone,
+            device: s.device,
+            now: now(),
+            sys,
+          };
           const body = await bodyOf(req);
           return send(
             res,
@@ -1098,9 +1110,14 @@ export function makeApp(opts: ServerOptions): App {
         // How many pages show these files, asked before they are deleted (trash.ts).
         if (route === "POST /api/data/files/uses")
           return send(res, 200, fileUses(store, (await bodyOf(req)).ids));
-        // A file dropped on Boni's window, streamed as it arrives (drops.ts, A-24); its name in the query.
+        // A file dropped on Boni's window, streamed as it arrives (drops.ts, A-24); its name in the query, and the
+        // collection of files it is added to when it is one's «Nuevo» or was dropped on its table.
         if (route === "POST /api/data/files/upload") {
-          const r = await receiveDrop(store, req, url.searchParams.get("name"), s.device, now());
+          const q = url.searchParams;
+          const r = await receiveDrop(store, req, q.get("name"), s.device, now(), {
+            into: q.get("into"),
+            values: q.get("values"),
+          });
           // What was not read of a refused file is not waited for: the connection closes with the answer.
           if ("error" in r && !req.complete) res.setHeader("connection", "close");
           return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);

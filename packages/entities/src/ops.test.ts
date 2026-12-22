@@ -60,6 +60,14 @@ describe("typeErrors", () => {
         fields: [...t.fields, { id: "f_s", key: "s", name: "S", type: "select", label: L }],
       })).join(),
     ).toMatch(/needs options/);
+    // Missing is a mistake; empty is a list whose first value is still to be written.
+    for (const type of ["select", "multiselect"] as const)
+      expect(
+        bad((t) => ({
+          ...t,
+          fields: [...t.fields, { id: "f_s", key: "s", name: "S", type, options: [], label: L }],
+        })),
+      ).toEqual([]);
     expect(
       bad((t) => ({
         ...t,
@@ -474,5 +482,53 @@ describe("collections as classes (docs/clases.md; D-10)", () => {
     }).schema;
     const r = applySchemaOp(clash, { op: "set_parent", type: "t_otra", parent: "t_cuentas" });
     expect(r.ok ? "" : r.error).toContain("is a number here");
+  });
+});
+
+describe("a list with no options yet", () => {
+  it("is made, takes its first option and goes back to none; a text column becomes one", () => {
+    const run = (schema: Schema, op: SchemaOp) => {
+      const r = applySchemaOp(schema, op);
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    };
+    const optionsOf = (s: Schema, id: string) =>
+      s.types.t_libro?.fields.find((f) => f.id === id)?.options;
+    const field = (id: string, type: FieldType): FieldDef => ({
+      id,
+      key: id.slice(2),
+      name: id,
+      type,
+      label: L,
+      ...(type === "select" ? { options: [] } : {}),
+    });
+    const made = run(withLibro(), {
+      op: "add_field",
+      type: "t_libro",
+      field: field("f_prioridad", "select"),
+    });
+    const alta = { id: "o_alta", name: "Alta", label: L };
+    const first = run(made.schema, {
+      op: "set_options",
+      type: "t_libro",
+      field: "f_prioridad",
+      options: [alta],
+    });
+    expect(optionsOf(first.schema, "f_prioridad")).toEqual([alta]);
+    // Its Undo leaves it with none, as it was.
+    expect(optionsOf(run(first.schema, first.inverse).schema, "f_prioridad")).toEqual([]);
+    const text = run(withLibro(), {
+      op: "add_field",
+      type: "t_libro",
+      field: field("f_nota", "text"),
+    });
+    const turned = run(text.schema, {
+      op: "change_field_type",
+      type: "t_libro",
+      field: "f_nota",
+      to: "multiselect",
+      options: [],
+    });
+    expect(optionsOf(turned.schema, "f_nota")).toEqual([]);
   });
 });

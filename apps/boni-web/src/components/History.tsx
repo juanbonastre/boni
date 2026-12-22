@@ -1,25 +1,29 @@
 import { SYSTEM_COLUMNS } from "@boni/views";
-import { ListChecks, X } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { ChevronLeft, ListChecks, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { RowHistory } from "../core/audit.ts";
 import { alignBlame, fieldMarks, type HistoryMark } from "../core/blame.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, focusHistory, setHistoryMarks, showAudit, useStore } from "../store.ts";
+import { agentApi, focusHistory, setHistoryMarks, showAudit, showTab, useStore } from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 import { systemText } from "./DatabaseBlock.tsx";
 
 /**
  * A row's history (decided 2026-10-24), beside its page: who did what, every change, its system columns (nobody edits
  * them), and who saw it and what of it. While it is open the page itself shows who wrote what, in each one's colour
- * (decided 2026-10-30; `core/blame.ts`), and a click on one of them in the legend lights only theirs.
+ * (decided 2026-10-30; `core/blame.ts`), and a click on one of them in the legend lights only theirs. On the phone it
+ * is a sheet over the whole screen: the page is behind it, as it was, and the legend only says how much is each one's.
  */
 export function HistoryPanel({
   id,
   type,
+  mobile = false,
   onClose,
 }: {
   id: string;
   type: string;
+  mobile?: boolean;
   onClose: () => void;
 }) {
   const t = useStore((s) => s.t);
@@ -48,33 +52,21 @@ export function HistoryPanel({
   const d = h && typeof h === "object" ? h : null;
   // The page in the colours of who wrote it while the panel is open (its text as it was when it opened).
   useEffect(() => {
-    if (!d) return;
+    if (!d || mobile) return;
     setHistoryMarks({ blocks: alignBlame(doc?.spec.blocks ?? [], d.blame), fields: fieldMarks(d) });
     return () => setHistoryMarks(null);
-  }, [d, doc?.id]);
+  }, [d, doc?.id, mobile]);
   const when = (at: number) =>
     new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(at);
   return (
-    <aside className="side-panel history-panel" aria-label={t("history.title")}>
-      <header className="panel-head">
-        <h2>{t("history.title")}</h2>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onClose}
-          title={t("models.close")}
-          aria-label={t("models.close")}
-        >
-          <X size={16} strokeWidth={1.8} />
-        </button>
-      </header>
+    <HistoryFrame t={t} mobile={mobile} onClose={onClose}>
       <div className="panel-body audit-detail">
         {h === "loading" && <div className="page-loading" role="status" aria-busy="true" />}
         {(h === "error" || h === null) && <p className="muted">{t("history.unavailable")}</p>}
         {d && (
           <>
             <h3 className="models-sub">{t("history.whoDid")}</h3>
-            <Legend t={t} d={d} focus={focus} />
+            <Legend t={t} d={d} focus={focus} still={mobile} />
             <h3 className="models-sub">{t("history.changes")}</h3>
             <ul className="audit-seen">
               {[...d.changes].reverse().map((c) => (
@@ -127,19 +119,94 @@ export function HistoryPanel({
                 ))}
               </ul>
             )}
-            <button type="button" className="btn ghost small" onClick={() => showAudit({ type })}>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                // On the phone «Auditoría» is in Boni's place, not in «Páginas».
+                if (mobile) {
+                  onClose();
+                  showTab("boni");
+                }
+                showAudit({ type });
+              }}
+            >
               <ListChecks size={14} strokeWidth={1.8} aria-hidden="true" />
               {t("history.openAudit")}
             </button>
           </>
         )}
       </div>
+    </HistoryFrame>
+  );
+}
+
+/** The focus comes into the sheet as it opens, off what is behind it. */
+const focusIn = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
+
+/** Where the history shows: a panel beside the page; on the phone, a sheet over the whole screen with its Back. */
+function HistoryFrame({
+  t,
+  mobile,
+  onClose,
+  children,
+}: {
+  t: T;
+  mobile: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (mobile)
+    return createPortal(
+      <div className="m-sheet" role="dialog" aria-modal="true" aria-label={t("history.title")}>
+        <header className="m-top">
+          <button
+            type="button"
+            className="m-icon"
+            ref={focusIn}
+            onClick={onClose}
+            title={t("mobile.back")}
+            aria-label={t("mobile.back")}
+          >
+            <ChevronLeft size={26} strokeWidth={1.8} />
+          </button>
+          <h1 className="m-title">{t("history.title")}</h1>
+        </header>
+        <div className="m-sheet-body">{children}</div>
+      </div>,
+      document.querySelector(".m-app") ?? document.body,
+    );
+  return (
+    <aside className="side-panel history-panel" aria-label={t("history.title")}>
+      <header className="panel-head">
+        <h2>{t("history.title")}</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onClose}
+          title={t("models.close")}
+          aria-label={t("models.close")}
+        >
+          <X size={16} strokeWidth={1.8} />
+        </button>
+      </header>
+      {children}
     </aside>
   );
 }
 
-/** Each one who wrote here, in their colour, with how much is theirs; a click lights only theirs. */
-function Legend({ t, d, focus }: { t: T; d: RowHistory; focus: string | null }) {
+/** Each one who wrote here, in their colour, with how much is theirs; a click lights only theirs (`still`: none does). */
+function Legend({
+  t,
+  d,
+  focus,
+  still,
+}: {
+  t: T;
+  d: RowHistory;
+  focus: string | null;
+  still: boolean;
+}) {
   const lines = new Map<string, number>();
   for (const l of d.blame) if (l.text.trim()) lines.set(l.by, (lines.get(l.by) ?? 0) + 1);
   const props = new Map<string, number>();
@@ -154,23 +221,8 @@ function Legend({ t, d, focus }: { t: T; d: RowHistory; focus: string | null }) 
       {who.map((by) => {
         const n = lines.get(by) ?? 0;
         const p = props.get(by) ?? 0;
-        return (
-          <button
-            key={by}
-            type="button"
-            className={`who-chip${focus === by ? " on" : ""}${focus && focus !== by ? " off" : ""}`}
-            aria-pressed={focus === by}
-            style={{ "--who": historyColor(by) } as CSSProperties}
-            onClick={() => {
-              focusHistory(by);
-              // Their first part brought into view (the text can be long).
-              requestAnimationFrame(() =>
-                document
-                  .querySelector(".row-doc .by-who")
-                  ?.scrollIntoView({ block: "center", behavior: "smooth" }),
-              );
-            }}
-          >
+        const what = (
+          <>
             <i className="who-dot" />
             <span className="who-chip-name">{whoName(t, by)}</span>
             <span className="muted small">
@@ -181,10 +233,39 @@ function Legend({ t, d, focus }: { t: T; d: RowHistory; focus: string | null }) 
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+          </>
+        );
+        const colour = { "--who": historyColor(by) } as CSSProperties;
+        if (still)
+          return (
+            <div key={by} className="who-chip still" style={colour}>
+              {what}
+            </div>
+          );
+        return (
+          <button
+            key={by}
+            type="button"
+            className={`who-chip${focus === by ? " on" : ""}${focus && focus !== by ? " off" : ""}`}
+            aria-pressed={focus === by}
+            style={colour}
+            onClick={() => {
+              focusHistory(by);
+              // Their first part brought into view (the text can be long).
+              requestAnimationFrame(() =>
+                document
+                  .querySelector(".row-doc .by-who")
+                  ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+              );
+            }}
+          >
+            {what}
           </button>
         );
       })}
-      <p className="muted small">{focus ? t("history.focusOff") : t("history.focusHint")}</p>
+      {!still && (
+        <p className="muted small">{focus ? t("history.focusOff") : t("history.focusHint")}</p>
+      )}
     </div>
   );
 }

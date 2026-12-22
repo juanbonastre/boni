@@ -533,7 +533,7 @@ export const REASONS: Readonly<
  * a limit with or without what it reached (time, operations and memory are cut at the limit, AU-35).
  */
 const WITH: Readonly<Record<"problem" | "failure", Readonly<Record<string, string>>>> = {
-  problem: {},
+  problem: { "field.unknown": "input" },
   // A failure of no step's own code, with the code that says it (a Boni piece's, task 189): «Este paso falló (…)».
   failure: { "code.threw": "line", "code.limit": "got", "ai.private": "field", other: "code" },
 };
@@ -602,6 +602,8 @@ function saidKeys(): string[] {
     if (w) keys.push(`${KEY.failure(code)}.${w}`);
   }
   for (const [code, w] of Object.entries(WITH.failure)) keys.push(`${KEY.failure(code)}.${w}`);
+  for (const [code, w] of Object.entries(WITH.problem)) keys.push(`${KEY.problem(code)}.${w}`);
+  keys.push(`${KEY.problem("param.value")}.option`);
   for (const l of HARD_LIMITS) keys.push(KEY.limit(l));
   for (const a of WRITE_ACTIONS) keys.push(KEY.writeAction(a));
   return keys;
@@ -614,6 +616,10 @@ function saidKeys(): string[] {
 export interface SaidNames {
   collection?: (keyOrName: string) => string | undefined;
   field?: (collection: string, key: string) => string | undefined;
+  /** A field no collection is named for, one the rows no longer bring: with the option it was compared with, if any. */
+  lost?: (key: string, option?: string) => string | undefined;
+  /** An option by its id. */
+  option?: (id: string) => string | undefined;
 }
 
 const KB = 1024;
@@ -663,13 +669,18 @@ export function said(
   const w = WITH[kind][x.code];
   const some = SOME[kind][x.code];
   const why = some ? d[some.by] : undefined;
+  // A value that is not an option of its field (`param.value`): said with both names while its own is known.
+  const gone = x.code === "param.value" && typeof d.option === "string" ? d.option : undefined;
+  const option = gone !== undefined ? names.option?.(gone) : undefined;
   const key = reason
     ? `${base}.${String(d[reason.by] ?? reason.of[0])}`
     : w && d[w] !== undefined
       ? `${base}.${w}`
       : some && typeof why === "string" && some.of.includes(why)
         ? `${base}.${why}`
-        : base;
+        : option !== undefined
+          ? `${base}.option`
+          : base;
   // A read's limit of rows, which a few say without a detail naming it.
   const vars: Record<string, string | number> = {
     readRows: amountOf("readRows", CODE_LIMITS.readRows, locale),
@@ -680,6 +691,9 @@ export function said(
   if (collection !== undefined) vars.collection = names.collection?.(collection) ?? collection;
   if (typeof d.field === "string" && collection !== undefined)
     vars.field = names.field?.(collection, d.field) ?? d.field;
+  else if (typeof d.field === "string" && (x.code === "field.unknown" || gone !== undefined))
+    vars.field = names.lost?.(d.field, gone) ?? d.field;
+  if (option !== undefined) vars.option = option;
   if (typeof d.action === "string") {
     vars.action = t(KEY.writeAction(d.action));
     // The action as a verb alone («Quiso eliminar 240 filas en Tareas», AU-196).

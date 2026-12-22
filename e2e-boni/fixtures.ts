@@ -4,7 +4,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
-import { moneyEngine, moneyTypes } from "./money-records.ts";
+import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
 
 /** The server's documented answers (`api/examples`): the fake server below answers with them. */
 const DIR = join(import.meta.dirname, "..", "apps", "boni-web", "api", "examples");
@@ -97,6 +97,11 @@ export interface Options {
   language?: "es" | "en";
   /** The text of the book «Rayuela» (r1) in place of its own: a long note's, for the editor's timing (A-15). */
   rayuelaBody?: string;
+  /**
+   * So many made-up books more, after the three (a collection of his volume, A-15): `b4`, `b5`… Over 2,000 rows they
+   * come in parts, as the server's; `window.__parts`: «held», the parts after the first wait; «cut», they fail.
+   */
+  books?: number;
   /** Records of other collections a mention `[[Título]]` may name besides the books (GET api/data/titled, task 110). */
   titled?: { id: string; type: string; collection: string; title: string; updated: number }[];
   /** Files on the device (store), by name. */
@@ -237,6 +242,10 @@ export interface Options {
   filesInTree?: boolean;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
+  /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
+  archive?: boolean | "notes";
+  /** What the shell answers when a file of this name goes up, instead of keeping it (task 213). */
+  uploadAnswers?: Record<string, { status: number; body: string } | { error: string }>;
   /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
   peek?: boolean;
   /**
@@ -253,6 +262,10 @@ export interface Options {
    * controls (money-records.ts; D-59).
    */
   money?: boolean;
+  /** The books get an «Aviso» (a date and time) with these values, by the book's id. */
+  alerts?: Record<string, string>;
+  /** Movements that differ from that year's as the page opens (one without a date, one later than today). */
+  moneyEdits?: MoneyEdits;
 }
 
 export interface FakePage {
@@ -657,7 +670,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // As Gmail's text part writes it: a placeholder where the image was, and the earlier message quoted.
         body: "Hola, antes del jueves revisad las actas, por favor.\n\n[image: foto.png]\n\nGracias.\n\n<b>no es html</b>\n\nEl lun, 26 oct 2026, 18:02, Lucía Ejemplo <lucia.ejemplo@example.com> escribió:\n> Os paso las actas del tribunal.\n> Un saludo",
       };
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Intl.DateTimeFormat("en-CA", { dateStyle: "short" }).format(new Date());
       let rows: { id: string; values: Record<string, unknown>; updated: number; body?: string }[] =
         [
           {
@@ -680,7 +693,27 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             updated: 2,
           },
           { id: "r3", values: { f_titulo: "Pedro Páramo", f_estado: "o_pendiente" }, updated: 1 },
+          ...Array.from({ length: opts.books ?? 0 }, (_, i) => ({
+            id: `b${i + 4}`,
+            values: {
+              f_titulo: `Libro de ejemplo ${i + 4}`,
+              f_estado: ["o_pendiente", "o_leyendo", "o_leido"][i % 3],
+              f_paginas: 100 + ((i * 37) % 900),
+              f_fin: `2026-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 28) + 1).padStart(2, "0")}`,
+              f_fav: i % 5 === 0,
+            },
+            updated: -i,
+          })),
         ];
+      if (opts.alerts) {
+        (libros.fields as { id: string; key: string; name: string; type: string }[]).push({
+          id: "f_aviso",
+          key: "aviso",
+          name: "Aviso",
+          type: "datetime",
+        });
+        for (const r of rows) if (opts.alerts[r.id]) r.values.f_aviso = opts.alerts[r.id];
+      }
       const gone: typeof rows = [];
       // Each change of the books' rows, in order: how many there are is the version (`changesSince`).
       const rowLog: string[] = [];
@@ -730,7 +763,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         documentos,
         ...agenda,
         ...(opts.travel ? [viaje] : []),
-        ...(opts.filesInTree ? [archivos] : []),
+        ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
       const own = (id: string) =>
@@ -2301,7 +2334,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return [200, rowOf(id)];
       };
-      const dataAnswer = (method: string, p: string, body?: unknown): [number, string] => {
+      const dataAnswer = (
+        method: string,
+        p: string,
+        body?: unknown,
+        path = p,
+      ): [number, string] => {
         const mine = myAnswer(method, p, body);
         if (mine) return mine;
         const ours = flowsAnswer(method, p, body);
@@ -2380,13 +2418,29 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...agenda,
                 ...(opts.travel ? [viaje] : []),
                 ...(opts.mail ? [correos] : []),
-                ...(opts.mail || opts.images ? [archivos] : []),
+                ...(opts.mail || opts.images || opts.archive ? [archivos] : []),
                 ...madeCols.map((c) => ({ ...c, count: own(c.id), parent: parents[c.id] })),
                 ...boni,
                 ...money,
                 myType(),
                 flowsType(),
               ],
+            }),
+          ];
+        // The deleted columns, the latest first (data.ts `trashedColumns`).
+        if (p === "api/data/fields-trash")
+          return [
+            200,
+            JSON.stringify({
+              fields: goneCols
+                .map((c, i) => ({
+                  type: "t_libro",
+                  collection: "Libros",
+                  id: c.id,
+                  name: c.name,
+                  deleted: i + 1,
+                }))
+                .reverse(),
             }),
           ];
         // The books' columns (task 40), as the server's data.ts changes them: added, renamed, of another kind,
@@ -2443,6 +2497,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (colOp[2]) {
             const back = goneCols.find((c) => c.id === colOp[1]);
             if (!back) return [404, '{"error":"not-found"}'];
+            if (taken(back.name)) return [409, '{"error":"taken"}'];
+            goneCols.splice(goneCols.indexOf(back), 1);
             cols.push(back);
             return [200, "{}"];
           }
@@ -2679,6 +2735,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ mime: "image/png", data: opts.images.png })];
         if (opts.mail && /^api\/data\/files\/[^/]+\/inline$/.test(p) && method === "GET")
           return [200, JSON.stringify({ mime: "image/png", data: "iVBORw0KGgo=" })];
+        if (opts.archive && p === "api/data/types/t_archivo/rows" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows:
+                opts.archive === "notes"
+                  ? [...fileRows, { id: "a9", values: { f_title: "Qué falta" }, updated: 1 }]
+                  : fileRows,
+              titles: {},
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
         const fileRow = (opts.mail || opts.images) && /^api\/data\/rows\/(a\d|i\d+)$/.exec(p);
         if (fileRow && method === "GET") {
           const row = fileRows.find((r) => r.id === fileRow[1]);
@@ -2698,18 +2768,25 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               },
             }),
           ];
-        if (p === "api/data/types/t_libro/rows" && method === "GET")
+        if (p === "api/data/types/t_libro/rows" && method === "GET") {
+          // The latest changed first, at most 2,000 an answer (apps/server/src/data.ts `listRows`).
+          const all = opts.books ? [...rows].sort((a, z) => z.updated - a.updated) : rows;
+          const [at, id] = (new URLSearchParams(path.split("?")[1]).get("after") ?? "").split(",");
+          const from = id ? all.findIndex((r) => r.updated <= Number(at) && r.id !== id) : 0;
+          const part = all.slice(from, from + 2000);
+          const last = part.at(-1);
           return [
             200,
             JSON.stringify({
-              rows,
+              rows: part,
               titles: titlesOf(),
-              truncated: false,
-              ghosts,
+              total: all.length,
+              next: last && from + 2000 < all.length ? `${last.updated},${last.id}` : null,
+              ghosts: id ? [] : ghosts,
               ...(opts.changes ? { version: rowLog.length } : {}),
               // Each row's system columns (apps/server/src/audit.ts `systemColumns`).
               columns: Object.fromEntries(
-                rows.map((r, i) => [
+                part.map((r, i) => [
                   r.id,
                   {
                     created: Date.UTC(2026, 9, 1 + i, 9),
@@ -2727,6 +2804,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               ),
             }),
           ];
+        }
         if (p === "api/data/types/t_libro/rows") {
           const row = { id: `n${++rowSeq}`, values: { ...(b.values ?? {}) }, updated: Date.now() };
           rows = [row, ...rows];
@@ -2962,7 +3040,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         }
         const audited = p.startsWith("api/data/audit/");
-        if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body);
+        if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body, path);
         if (p === "api/pages-trash")
           return [
             200,
@@ -3157,8 +3235,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const moneyIds = new Set((money as { id: string }[]).map((t) => t.id));
       const isMoney = (x: unknown) =>
         moneyIds.has(String((x as { collection?: unknown })?.collection ?? ""));
+      // A movement edited, put in the trash or brought back, kept here as the server would.
+      const edits: MoneyEdits = { ...opts.moneyEdits };
+      const trashed: MoneyEdits = {};
       const spend = (kind: string, b: unknown) =>
-        (w.__moneyEngine as (k: string, b: unknown, t: string) => Promise<unknown>)(kind, b, day());
+        (w.__moneyEngine as (k: string, b: unknown, t: string, e: unknown) => Promise<unknown>)(
+          kind,
+          b,
+          day(),
+          edits,
+        );
       const engine = async (
         method: string,
         path: string,
@@ -3172,6 +3258,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const spent = /^api\/data\/types\/([a-z0-9_]+)\/rows$/.exec(p);
         if (spent && method === "GET" && moneyIds.has(spent[1] as string))
           return [200, JSON.stringify(await spend("list", spent[1]))];
+        const mov = /^api\/data\/rows\/(e_01m6mv\d+)(\/restore)?$/.exec(p);
+        if (moneyIds.size && mov && method !== "GET") {
+          const id = mov[1] as string;
+          if (mov[2]) edits[id] = trashed[id] ?? {};
+          else if (method === "DELETE") {
+            trashed[id] = edits[id] ?? {};
+            edits[id] = null;
+          } else edits[id] = { ...edits[id], ...(body as { values: object }).values };
+          const list = (await spend("list", "t_01m6mov4k2v9q")) as { rows: { id: string }[] };
+          return [200, JSON.stringify({ row: list.rows.find((r) => r.id === id) })];
+        }
         if (p === "api/data/blocks/rows") {
           const b = (body ?? {}) as { block?: Record<string, unknown>; drill?: string };
           // A page's table (task 102): the movements counted in Node with its rules and the page's values; any other
@@ -3182,8 +3279,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const get = `api/data/types/${src}/rows`;
             const all = (await engine("GET", get)) ?? answer("GET", get);
             if (!all || all[0] !== 200) return all;
-            const got = JSON.parse(all[1]) as { rows?: unknown[] };
-            return [200, JSON.stringify({ ...got, type: src, total: got.rows?.length ?? 0 })];
+            const got = JSON.parse(all[1]) as { rows?: unknown[]; total?: number };
+            const total = got.total ?? got.rows?.length ?? 0;
+            return [200, JSON.stringify({ ...got, type: src, total })];
           }
           if (isSys(b.block)) return [200, JSON.stringify(await call("rows", b))];
           if (isMoney(b.block)) return [200, JSON.stringify(await spend("rows", b))];
@@ -3245,9 +3343,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
             return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
           }
-          const a = opts.offline
-            ? null
-            : ((await engine(method, path, body)) ?? answer(method, path, body));
+          const part = path.includes("/rows?after=");
+          while (part && w.__parts === "held") await new Promise((r) => setTimeout(r, 20));
+          const a =
+            opts.offline || (part && w.__parts === "cut")
+              ? null
+              : ((await engine(method, path, body)) ?? answer(method, path, body));
           await new Promise((r) =>
             setTimeout(
               r,
@@ -3339,8 +3440,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           : {}),
         // A file dropped on Boni's window (0.4.86, A-24): it goes up in steps and the server keeps it as a row of
         // his files, answering as `POST api/data/files/upload` does (apps/server/src/drops.ts).
-        async uploadFile(file: File, progress: (sent: number, size: number) => void) {
-          record("__calls", `upload ${file.name} ${file.size}`);
+        // `place`: the collection it is added to and its row's first values, as the page writes them.
+        async uploadFile(
+          file: File,
+          progress: (sent: number, size: number) => void,
+          place?: string,
+        ) {
+          record("__calls", `upload ${file.name} ${file.size}${place ? ` ${place}` : ""}`);
           const steps = 6;
           for (let i = 1; i < steps; i++) {
             await new Promise((r) => setTimeout(r, (opts.uploadMs ?? 600) / steps));
@@ -3352,7 +3458,22 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             : ["jpg", "jpeg", "png"].includes(ext)
               ? "image"
               : "unreadable";
+          const refused = opts.uploadAnswers?.[file.name];
+          if (refused) return refused;
           uploads += 1;
+          if (place) {
+            const given = JSON.parse(new URLSearchParams(place).get("values") ?? "{}");
+            const row = {
+              id: `e_01drop${uploads}`,
+              values: { ...given, f_title: file.name, f_boni_file: `sha-${uploads}` },
+              updated: Date.now(),
+            };
+            fileRows.unshift(row);
+            return {
+              status: 200,
+              body: JSON.stringify({ ...row, name: file.name, type: "t_archivo", state }),
+            };
+          }
           return {
             status: 200,
             body: JSON.stringify({

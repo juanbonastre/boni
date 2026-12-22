@@ -13,7 +13,7 @@ import {
   type Period,
   SpecError,
 } from "./chart.ts";
-import { spanOf } from "./dates.ts";
+import { type DayClock, spanOf } from "./dates.ts";
 import { entityMonths, entityProfile } from "./entities.ts";
 import type { DataBlock } from "./page.ts";
 import { type ControlBlock, heldValue, refOf } from "./pageValues.ts";
@@ -87,10 +87,11 @@ export function blockDateField(
   if (b.date) return b.date;
   const roles = rolesOf({ types }, def.id);
   const day = roles.date ?? roles.start;
-  if (day) return day;
-  return (
-    def.fields.find((f) => (f.type === "date" || f.type === "datetime") && !f.archived)?.id ?? ""
+  // Only among the shown, as the panel lists them (`catalogueData`): what it says is what is used.
+  const dates = def.fields.filter(
+    (f) => (f.type === "date" || f.type === "datetime") && !f.archived && !f.hidden,
   );
+  return (dates.find((f) => f.id === day) ?? dates[0])?.id ?? "";
 }
 
 /**
@@ -151,7 +152,7 @@ export function computeBlock(
   b: DataBlock,
   types: Readonly<Record<string, TypeDef>>,
   entities: (type: string) => Entity[],
-  o: { today: string; titleOf?: (id: string) => string; controls?: readonly ControlBlock[] },
+  o: DayClock & { titleOf?: (id: string) => string; controls?: readonly ControlBlock[] },
 ): BlockResult {
   const controls = o.controls ?? [];
   const problems = catalogueErrors(b, catalogueData(Object.values(types), controls));
@@ -161,10 +162,13 @@ export function computeBlock(
   const rows = entities(def.id);
   try {
     const data = computeChart(
-      entityProfile(def, { dateField, ...(o.titleOf ? { titleOf: o.titleOf } : {}) }),
+      entityProfile(def, { dateField, zone: o.zone, ...(o.titleOf ? { titleOf: o.titleOf } : {}) }),
       blockChartSpec(b, controls),
       rows,
-      { today: o.today, monthsWithData: dateField ? entityMonths(rows, dateField) : new Set() },
+      {
+        today: o.today,
+        monthsWithData: dateField ? entityMonths(rows, dateField, o.zone) : new Set(),
+      },
     );
     return { data };
   } catch (e) {
@@ -183,8 +187,7 @@ export function blockRows(
   b: DataBlock,
   types: Readonly<Record<string, TypeDef>>,
   entities: (type: string) => Entity[],
-  o: {
-    today: string;
+  o: DayClock & {
     titleOf?: (id: string) => string;
     drill?: string | null;
     controls?: readonly ControlBlock[];
@@ -198,7 +201,7 @@ export function blockRows(
   const all = entities(def.id);
   try {
     const rows = chartRecords(
-      entityProfile(def, { dateField, ...(o.titleOf ? { titleOf: o.titleOf } : {}) }),
+      entityProfile(def, { dateField, zone: o.zone, ...(o.titleOf ? { titleOf: o.titleOf } : {}) }),
       blockChartSpec(b, controls),
       all,
       {

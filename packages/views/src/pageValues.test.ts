@@ -95,6 +95,7 @@ const rows = [
 ];
 const all = (t: string) => (t === MOV ? rows : []);
 const today = "2026-11-12";
+const zone = "Europe/Madrid";
 
 const control = (over: Partial<ControlBlock> = {}): ControlBlock => ({
   id: "b_cat",
@@ -139,7 +140,7 @@ describe("a page's values (D-59)", () => {
   });
 
   it("the server's numbers follow what the controls hold, and an empty control filters nothing", () => {
-    const o = (cs: ControlBlock[]) => ({ today, controls: cs });
+    const o = (cs: ControlBlock[]) => ({ today, zone, controls: cs });
     expect(sum(computeBlock(total, types, all, o([control(), month()])))).toBeCloseTo(-104);
     expect(
       sum(computeBlock(total, types, all, o([control({ value: CAFE }), month()]))),
@@ -169,7 +170,11 @@ describe("a page's values (D-59)", () => {
       filterField: "f_mov_categoria",
       filterValue: "$b_cat",
     } as DataBlock;
-    const out = computeBlock(bars, types, all, { today, controls: [control({ value: SUPER })] });
+    const out = computeBlock(bars, types, all, {
+      today,
+      zone,
+      controls: [control({ value: SUPER })],
+    });
     expect("data" in out && out.data.total).toBeCloseTo(-100);
     expect(blockChartSpec(bars, [control({ value: SUPER })]).filters).toEqual([
       { field: "f_mov_categoria", op: "in", values: [SUPER] },
@@ -178,13 +183,14 @@ describe("a page's values (D-59)", () => {
   });
 
   it("a block naming a control that is not there, or of another kind, is a problem, never another number", () => {
-    const out = computeBlock(total, types, all, { today, controls: [month()] });
+    const out = computeBlock(total, types, all, { today, zone, controls: [month()] });
     expect("problems" in out && out.problems.map((p) => p.key)).toEqual([
       "filterField",
       "filterValue",
     ]);
     const wrongKind = computeBlock({ ...total, period: "$b_cat" } as DataBlock, types, all, {
       today,
+      zone,
       controls: [control()],
     });
     expect("problems" in wrongKind && wrongKind.problems.map((p) => p.key)).toEqual(["period"]);
@@ -199,7 +205,7 @@ describe("a page's values (D-59)", () => {
       } as DataBlock,
       types,
       all,
-      { today, controls: [month("2026-10")] },
+      { today, zone, controls: [month("2026-10")] },
     );
     expect("problems" in undated && undated.problems.map((p) => p.key)).toEqual(["period"]);
   });
@@ -236,7 +242,7 @@ describe("a page's values (D-59)", () => {
     ]);
     expect(rulesWithValues(items, [])).toEqual([]);
     // Unresolved, it filters nothing.
-    expect(matchesFilters({}, () => "relation", items, today)).toBe(true);
+    expect(matchesFilters({}, () => "relation", items, { today, zone })).toBe(true);
   });
 
   it("a link passes literals and this page's values, and the page it opens changes only when they differ", () => {
@@ -341,6 +347,7 @@ describe("a period, a table's rule over a relation, and a table's rows (task 102
     });
     const r = computeBlock({ ...total, period: "$b_per" } as DataBlock, types, all, {
       today,
+      zone,
       controls: [period("2026-10-02/2026-11-03"), control()],
     });
     expect(sum(r)).toBeCloseTo(-44);
@@ -354,12 +361,10 @@ describe("a period, a table's rule over a relation, and a table's rows (task 102
 
   it("a relation's rule «is» or «is not» a record (one of many too); a date's «is» a month's or a period's days", () => {
     const is = (v: unknown, op: "is" | "is_not", value: string) =>
-      matchesFilters(
-        { f_mov_categoria: v },
-        typeOf,
-        [{ field: "f_mov_categoria", op, value }],
+      matchesFilters({ f_mov_categoria: v }, typeOf, [{ field: "f_mov_categoria", op, value }], {
         today,
-      );
+        zone,
+      });
     expect(is(CAFE, "is", CAFE)).toBe(true);
     expect(is(SUPER, "is", CAFE)).toBe(false);
     expect(is([SUPER, CAFE], "is", CAFE)).toBe(true);
@@ -367,7 +372,10 @@ describe("a period, a table's rule over a relation, and a table's rows (task 102
     expect(is(null, "is_not", CAFE)).toBe(true);
     expect(is([SUPER, CAFE], "is_not", CAFE)).toBe(false);
     const on = (d: string, op: "is" | "before" | "after", value: string) =>
-      matchesFilters({ f_mov_fecha: d }, typeOf, [{ field: "f_mov_fecha", op, value }], today);
+      matchesFilters({ f_mov_fecha: d }, typeOf, [{ field: "f_mov_fecha", op, value }], {
+        today,
+        zone,
+      });
     expect(on("2026-11-30", "is", "2026-11")).toBe(true);
     expect(on("2026-12-01", "is", "2026-11")).toBe(false);
     expect(on("2026-10-01", "is", "2026-10-01/2026-10-31")).toBe(true);
@@ -388,7 +396,7 @@ describe("a period, a table's rule over a relation, and a table's rows (task 102
       { field: "f_mov_concepto", op: "contains" as const },
     ];
     const ids = (controls: ControlBlock[]) =>
-      tableRows(rows, def, filter, { today, controls }).map((e) => e.values.f_mov_concepto);
+      tableRows(rows, def, filter, { today, zone, controls }).map((e) => e.values.f_mov_concepto);
     expect(ids([control(), period()])).toHaveLength(4);
     expect(ids([control({ value: CAFE }), period()])).toEqual(["Movimiento 1", "Movimiento 3"]);
     expect(ids([control({ value: CAFE }), period("2026-11-01/2026-11-30")])).toEqual([
@@ -398,5 +406,26 @@ describe("a period, a table's rule over a relation, and a table's rows (task 102
       { field: "f_mov_categoria", op: "is", value: SUPER },
     ]);
     expect(liveRules([{ join: "or", rules: [{ field: "f_mov_concepto", op: "is" }] }])).toEqual([]);
+  });
+
+  it("a date-time counts on the day it has in the person's zone, in a figure as in a table's rows", () => {
+    const def = types[MOV] as TypeDef;
+    const timed = {
+      ...def,
+      fields: def.fields.map((f) => (f.id === "f_mov_fecha" ? { ...f, type: "datetime" } : f)),
+    } as TypeDef;
+    // 0:30 of November the 1st in Madrid (October the 31st in UTC), and 0:30 of December the 1st.
+    const late = [
+      mov(1, "2026-10-31T23:30:00.000Z", -5, CAFE),
+      mov(2, "2026-12-01T00:30:00+01:00", -7, CAFE),
+    ];
+    const o = { today: "2026-11-01", zone, controls: [period("2026-11-01/2026-11-30")] };
+    const byType = { ...types, [MOV]: timed };
+    const count = { ...total, period: "$b_per", filterField: undefined, filterValue: undefined };
+    const figure = (b: object) => sum(computeBlock(b as DataBlock, byType, () => late, o));
+    expect(figure(count)).toBe(-5);
+    expect(figure({ ...count, period: "month" })).toBe(-5);
+    const rule = [{ field: "f_mov_fecha", op: "is" as const, from: "b_per" }];
+    expect(tableRows(late, timed, rule, o).map((e) => e.id)).toEqual([late[0]?.id]);
   });
 });

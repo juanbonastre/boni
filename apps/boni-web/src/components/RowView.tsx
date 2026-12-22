@@ -247,7 +247,14 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
           )}
         </div>
       </div>
-      {history && <HistoryPanel id={row.id} type={type.id} onClose={() => setRowHistory(false)} />}
+      {history && (
+        <HistoryPanel
+          id={row.id}
+          type={type.id}
+          mobile={mobile}
+          onClose={() => setRowHistory(false)}
+        />
+      )}
       {mobile && propsSheet && (
         <BottomSheet title={t("row.props")} close={() => setPropsSheet(false)}>
           {propsList}

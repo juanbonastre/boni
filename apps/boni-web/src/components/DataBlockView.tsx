@@ -10,12 +10,21 @@ import { BarList, Kpi } from "./Dash.tsx";
 
 /**
  * A page's data blocks (the block catalogue's number, bar list and chart), computed by the server from the user's
- * collections. They are asked for together, again when one changes and whenever the app refreshes (a capture
- * saved, the window back in front). A block whose settings are not valid says so; it never shows another chart.
+ * collections. They are asked for together, again when one changes, when a row they read is edited here and whenever
+ * the app refreshes (a capture saved, the window back in front). A block whose settings are not valid says so; it never
+ * shows another chart.
  * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them).
  */
 
 type Failure = "offline" | "timeout" | "personal" | null;
+type Shown = ReturnType<typeof useStore.getState>;
+
+/** How often the rows a block reads changed here: its collection's, and those it is grouped by (their names). */
+function readTick(s: Pick<Shown, "rowTicks" | "dataTypes">, b: DataBlock): number {
+  const by = s.dataTypes?.find((d) => d.id === b.collection)?.fields.find((f) => f.id === b.groupBy)
+    ?.relation?.target;
+  return (s.rowTicks[b.collection] ?? 0) + (by ? (s.rowTicks[by] ?? 0) : 0);
+}
 
 /**
  * The page's data blocks' results, by block id, computed with what the page's controls hold (D-59). `pending` while
@@ -29,7 +38,7 @@ export function useBlockResults(
   failure: Failure;
   pending: boolean;
 } {
-  const tick = useStore((s) => s.refreshTick);
+  const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
   const [failure, setFailure] = useState<Failure>(null);
   const [pending, setPending] = useState(false);
@@ -130,13 +139,14 @@ export function DataBlockView({
     );
   const data = result?.data ?? null;
   const note = failure ? t(`block.problem.${failure}`) : null;
-  // "All time" starts where the engine's time starts (2000): said in words, not as that range. So does a month
-  // control holding nothing.
+  // Every row, whenever it is: said in the reader's language. So is what a month control holding nothing counts.
   const monthRef = refOf(block.period);
   const all =
     block.period === "all" ||
     (monthRef !== null && heldValue(controls.find((c) => c.id === monthRef)) === undefined);
-  const sub = all ? catText(t, "Desde siempre") : (data?.subtitle ?? undefined);
+  // Over time, the rows without a date have no place: how many they are is said.
+  const undated = data?.undated ? ` · ${t("chart.undated", { n: data.undated })}` : "";
+  const sub = all ? catText(t, "Desde siempre") + undated : (data?.subtitle ?? undefined);
   if (block.type === "number")
     return (
       <Kpi

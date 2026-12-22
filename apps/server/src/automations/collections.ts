@@ -137,6 +137,7 @@ export function reachStore(store: UserStore, zone: string): ReachStore {
       return out;
     },
     today: () => day.format(Date.now()),
+    zone,
   };
 }
 
@@ -219,7 +220,9 @@ export function storeCollections(
     // read every mail's text and held the owner's server 27.5 s).
     return store
       .list(t.id, { body: false })
-      .filter((e) => matchesFilters(e.entity.values, (f) => typeOf.get(f), byIds, today));
+      .filter((e) =>
+        matchesFilters(e.entity.values, (f) => typeOf.get(f), byIds, { today, zone: who.zone }),
+      );
   };
 
   /** «Incluir relacionadas»: each relation holds the row it points to (a list of rows, for one to many). */

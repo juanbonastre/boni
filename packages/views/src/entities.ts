@@ -1,6 +1,6 @@
 import type { Entity, FieldDef, TypeDef } from "@boni/entities";
 import { type Profile, timeKey } from "./chart.ts";
-import type { Day } from "./dates.ts";
+import { type Day, wallClock } from "./dates.ts";
 import { pySum } from "./pyround.ts";
 
 /**
@@ -15,12 +15,14 @@ export interface EntityProfileOptions {
   /** The date (or datetime) field that places an entity in time; "" for a type without one (every entity
    * counts, only the period "all" means anything). */
   dateField: string;
+  /** The person's IANA zone: the day (and so the week, the month) a date-time counts in. */
+  zone: string;
   /** Titles of related entities, for labels ("" when unknown). */
   titleOf?: (id: string) => string;
 }
 
-const asDay = (v: unknown): Day | null =>
-  typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+const asDay = (v: unknown, zone: string): Day | null =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? wallClock(v, zone).day : null;
 
 function numberOf(f: FieldDef | undefined, v: unknown): number | null {
   if (!f) return null;
@@ -38,9 +40,11 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
     return [fn, field(id)];
   };
   return {
-    day: (e) => (o.dateField ? (asDay(e.values[o.dateField]) ?? "0000-01-01") : "2000-01-01"),
+    day: (e) =>
+      o.dateField ? (asDay(e.values[o.dateField], o.zone) ?? "0000-01-01") : "2000-01-01",
+    dated: (e) => !o.dateField || asDay(e.values[o.dateField], o.zone) !== null,
     values(e, id) {
-      if (id === "date") return [asDay(e.values[o.dateField]) ?? ""];
+      if (id === "date") return [asDay(e.values[o.dateField], o.zone) ?? ""];
       const v = e.values[id];
       if (v === null || v === undefined || v === "") return [""];
       if (Array.isArray(v)) return v.length ? v.map(String) : [""];
@@ -70,8 +74,7 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
       return fn === "avg" ? (nums.length ? total / nums.length : 0) : total;
     },
     relevant(e, m) {
-      if (e.deleted !== undefined || (o.dateField && asDay(e.values[o.dateField]) === null))
-        return false;
+      if (e.deleted !== undefined) return false;
       const [fn, f] = parseMeasure(m);
       return fn === "count" || !f || numberOf(f, e.values[f.id]) !== null;
     },
@@ -85,10 +88,10 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
 }
 
 /** Months ("YYYY-MM") that have any entity, for the engine's gaps. */
-export const entityMonths = (entities: Entity[], dateField: string) =>
+export const entityMonths = (entities: Entity[], dateField: string, zone: string) =>
   new Set(
     entities
-      .map((e) => asDay(e.values[dateField]))
+      .map((e) => asDay(e.values[dateField], zone))
       .filter((d): d is Day => d !== null)
       .map((d) => timeKey(d, "month")),
   );

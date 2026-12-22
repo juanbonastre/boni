@@ -521,7 +521,7 @@ export type Made =
   | { denied: Denied };
 
 /** What a reader of a step needs: its connections, its collections by name, and its day. */
-export type ReaderInput = Pick<EvaluateInput, "connections" | "collectionNamed" | "today">;
+export type ReaderInput = Pick<EvaluateInput, "connections" | "collectionNamed" | "today" | "zone">;
 
 /**
  * The reads of one step in one run: each made once, counted against the step's limits. A «Código»'s evaluation
@@ -695,8 +695,7 @@ export class Reader {
       const shape = this.gate.shape(ask.collection);
       const typeOf = (f: string) => shape?.fields.find((x) => x.key === f)?.type;
       const row =
-        found &&
-        (!filter.length || matchesFilters(found.json, typeOf, filter, this.input.today, "fail"))
+        found && (!filter.length || matchesFilters(found.json, typeOf, filter, this.input, "fail"))
           ? found
           : undefined;
       if (!row) return { value: null, rows: 0, bytes: 4 };

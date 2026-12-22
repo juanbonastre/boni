@@ -16,6 +16,7 @@ import {
   READER_PARAMS,
   RETRY_PARAM,
 } from "./ai.ts";
+import { type ArrivingFields, arrivingFields } from "./arriving.ts";
 import {
   BONI_ACTION_TYPE,
   BONI_LIMITS,
@@ -31,6 +32,7 @@ import {
   actionOf,
   BRANCH_END,
   BRANCH_END_TYPE,
+  type FieldsOf,
   inputsOf,
   isTrigger,
   OUTPUT_BRANCHES,
@@ -54,7 +56,7 @@ import {
   type CodeProblem,
 } from "./code.ts";
 import { connectionProblems } from "./connections.ts";
-import type { CollectionShape } from "./effects.ts";
+import type { CollectionShape, FieldShape } from "./effects.ts";
 import { type Citation, codeParts, parseExpression, printCitation } from "./expression.ts";
 import {
   AUTOMATION_LIMITS,
@@ -104,7 +106,7 @@ export const PROBLEMS = [
   "param.required",
   "param.unknown", // a key its type's action does not declare, or one whose `when` does not hold (AU-126)
   "param.shape", // a `shape` parameter holds an expression (AU-26)
-  "param.value", // not what its control takes: not one of the options, not a number, a list with too few rows
+  "param.value", // not what its control takes: not one of the options, not a number, a list with too few rows. detail, for a value that is not an option of its field: option, field
   "param.condition", // «Las que cumplan…» with no condition (AU-121)
   "param.sameName", // two results of «Agrupar» or «Contar o sumar» get one name, or one is named like a field it groups by (AU-120). detail: name
   // An expression (`param` is the path to it)
@@ -117,7 +119,7 @@ export const PROBLEMS = [
   "limit.over", // a run limit above its ceiling (AU-17): never cut down. param: «limits.<key>»; detail: limit, max, got
   // The collections
   "collection.unknown", // detail: collection
-  "field.unknown", // a field its collection does not have. detail: field
+  "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
   "output.unconnected", // «sí» or «no» of a «Si», or a rule of «Elegir rama», goes nowhere. detail: output
@@ -217,6 +219,7 @@ export function validate(
     byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
   }
   const down = downstream(automation);
+  const arriving = arrivingFields(automation, (key) => context.collection(key));
   const reached = new Set<string>();
   for (const s of byId.values())
     if (isTrigger(s)) for (const id of [s.id, ...(down.get(s.id) ?? [])]) reached.add(id);
@@ -265,7 +268,7 @@ export function validate(
       problems.push(...codeProblems(step, automation, code));
       continue;
     }
-    new StepCheck(step, context, byId, byName, down, add, code !== undefined).run();
+    new StepCheck(step, context, byId, byName, down, add, arriving, code !== undefined).run();
     if (step.type === AGENT_TYPE) agentParams(step, add, code !== undefined);
     if (step.type === AGENT_TYPE || isReaderType(step.type)) retryParam(step, add);
     if (step.type === ASK_TYPE) askParams(step, add);
@@ -588,6 +591,34 @@ export function citeProblem(
   };
 }
 
+/** The operators that compare an option field with one of its options. */
+const OPTION_OPS: ReadonlySet<string> = new Set(["is", "is_not", "contains", "not_contains"]);
+
+/** A field or an option a step names that is no longer there: `field.unknown`, or `param.value` with its `option`. */
+const isLost = (p: Pick<Problem, "code" | "detail">): boolean =>
+  p.code === "field.unknown" || (p.code === "param.value" && p.detail?.option !== undefined);
+
+/**
+ * Of what `validate` finds, only the fields and options that are no longer there: what changing the collection of a
+ * step leaves broken in it and in the ones after it. The editor marks these as they happen, without waiting for a test
+ * (nobody left them so by hand), so they are found with no walk of the whole graph per step, at each change.
+ */
+export function lostFields(
+  automation: Automation,
+  context: Pick<ValidationContext, "collection">,
+): Problem[] {
+  const out: Problem[] = [];
+  const add: Add = (code, at) => {
+    const p: Problem = { code, severity: "error", ...at };
+    if (isLost(p)) out.push(p);
+  };
+  const arriving = arrivingFields(automation, (key) => context.collection(key));
+  const none = new Map();
+  for (const step of automation.steps)
+    new StepCheck(step, context, none, none, none, add, arriving, true).run();
+  return out;
+}
+
 /** The parameters of one step, in the catalogue's order, then the keys it does not declare. */
 class StepCheck {
   private readonly step: Step;
@@ -596,6 +627,7 @@ class StepCheck {
   private readonly byName: Map<string, Step[]>;
   private readonly down: Map<string, Set<string>>;
   private readonly add: Add;
+  private readonly arriving: (step: string, input: string) => ArrivingFields | undefined;
   private readonly shape: CollectionShape | undefined;
   private readonly perRow: boolean;
   /** JavaScript is read (`codeProblems`): a code part is not `expr.code`. */
@@ -608,6 +640,7 @@ class StepCheck {
     byName: Map<string, Step[]>,
     down: Map<string, Set<string>>,
     add: Add,
+    arriving: (step: string, input: string) => ArrivingFields | undefined,
     withBox = false,
   ) {
     this.withBox = withBox;
@@ -617,6 +650,7 @@ class StepCheck {
     this.byName = byName;
     this.down = down;
     this.add = add;
+    this.arriving = arriving;
     const c = step.params.collection;
     this.shape = typeof c === "string" ? context.collection(c) : undefined;
     this.perRow = actionOf(step)?.mode === "perRow";
@@ -718,7 +752,7 @@ class StepCheck {
           )
             this.problem("param.value", path);
         } else if (typeof v !== "string") this.problem("param.value", path);
-        else if ("of" in p.options) this.field(p.options.of === "collection", v, path);
+        else if ("of" in p.options) this.field(p.options, v, path);
         else if (!p.options.includes(v)) this.problem("param.value", path);
         return;
       case "picker":
@@ -730,18 +764,43 @@ class StepCheck {
         this.list(p, v, path);
         return;
       case "conditions":
-        this.conditions(p.over.of === "collection", p.min ?? 0, v, path);
+        this.conditions(p.over, p.min ?? 0, v, path);
         return;
       case "fields":
-        this.fields(p.over.of === "collection", v, path);
+        this.fields(p.over, v, path);
         return;
     }
   }
 
-  /** A field of the step's collection, when it names one it knows. */
-  private field(ofCollection: boolean, key: string, path: string): void {
-    if (ofCollection && this.shape && !this.shape.fields.some((f) => f.key === key))
-      this.problem("field.unknown", path, { field: key });
+  /**
+   * A field of the step's collection, when it names one it knows, or of the rows that arrive, when what they bring is
+   * known without running (arriving.ts): a condition on a field that is not there passes no row and says nothing.
+   */
+  private field(over: FieldsOf, key: string, path: string): void {
+    if (over.of === "collection") {
+      if (this.shape && !this.shape.fields.some((f) => f.key === key))
+        this.problem("field.unknown", path, { field: key });
+      return;
+    }
+    const given = this.arriving(this.step.id, over.input);
+    if (given && !given.has(key))
+      this.problem("field.unknown", path, { field: key, input: over.input });
+  }
+
+  /** The field `key` of those `over` names, as its collection has it; undefined when it is not known. */
+  private shapeOf(over: FieldsOf, key: string): FieldShape | undefined {
+    return over.of === "collection"
+      ? this.shape?.fields.find((f) => f.key === key)
+      : (this.arriving(this.step.id, over.input)?.get(key) ?? undefined);
+  }
+
+  /** A fixed value of an option field that is not one of its options: another collection's, or one taken out. */
+  private option(over: FieldsOf, key: string, value: ParamValue | undefined, path: string): void {
+    if (typeof value !== "string" || !value) return;
+    const f = this.shapeOf(over, key);
+    if (f?.type !== "select" && f?.type !== "multiselect") return;
+    if (f.options && !f.options.includes(value))
+      this.problem("param.value", path, { option: value, field: key });
   }
 
   private list(p: Extract<ParamSpec, { control: "list" }>, v: ParamValue, path: string): void {
@@ -772,7 +831,7 @@ class StepCheck {
     }
   }
 
-  private conditions(ofCollection: boolean, min: number, v: ParamValue, path: string): void {
+  private conditions(over: FieldsOf, min: number, v: ParamValue, path: string): void {
     if (!Array.isArray(v)) {
       this.problem("param.value", path);
       return;
@@ -797,13 +856,13 @@ class StepCheck {
         for (const [j, r] of rules.entries()) {
           if (typeof r === "object" && r !== null && !Array.isArray(r) && "join" in r)
             this.problem("param.value", `${at}.rules.${j}`);
-          else this.rule(ofCollection, r, `${at}.rules.${j}`);
+          else this.rule(over, r, `${at}.rules.${j}`);
         }
-      } else this.rule(ofCollection, item, at);
+      } else this.rule(over, item, at);
     }
   }
 
-  private rule(ofCollection: boolean, r: ParamValue, at: string): void {
+  private rule(over: FieldsOf, r: ParamValue, at: string): void {
     if (typeof r !== "object" || r === null || Array.isArray(r) || isExpr(r)) {
       this.problem("param.value", at);
       return;
@@ -811,7 +870,7 @@ class StepCheck {
     for (const k of Object.keys(r).sort(byCodeUnit))
       if (k !== "field" && k !== "op" && k !== "value") this.problem("param.unknown", `${at}.${k}`);
     if (typeof r.field !== "string" || !r.field) this.problem("param.value", `${at}.field`);
-    else this.field(ofCollection, r.field, `${at}.field`);
+    else this.field(over, r.field, `${at}.field`);
     if (!FILTER_OPS.includes(r.op as (typeof FILTER_OPS)[number]))
       this.problem("param.value", `${at}.op`);
     const value = r.value;
@@ -819,9 +878,11 @@ class StepCheck {
     if (isExpr(value)) this.expression(value.expr, `${at}.value`);
     else if (typeof value !== "string" && typeof value !== "number")
       this.problem("param.value", `${at}.value`);
+    else if (typeof r.field === "string" && OPTION_OPS.has(String(r.op)))
+      this.option(over, r.field, value, `${at}.value`);
   }
 
-  private fields(ofCollection: boolean, v: ParamValue, path: string): void {
+  private fields(over: FieldsOf, v: ParamValue, path: string): void {
     if (!Array.isArray(v)) {
       this.problem("param.value", path);
       return;
@@ -840,7 +901,11 @@ class StepCheck {
         this.problem("param.value", `${at}.field`);
       else {
         seen.add(field);
-        this.field(ofCollection, field, `${at}.field`);
+        // «Editar campos» writes fields the rows need not have.
+        if (over.of === "collection") {
+          this.field(over, field, `${at}.field`);
+          this.option(over, field, item.value, `${at}.value`);
+        }
       }
       if (item.value !== undefined) this.nested(item.value, `${at}.value`);
     }

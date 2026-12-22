@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { codeLabel, deepLabel, fakePlanner, leaf, readStore, type Val } from "@boni/agent";
 import { label } from "@boni/entities";
 import type { ExtensionManifest, FunctionInput } from "@boni/extensions";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { checkFlow, flowCatalog } from "./flows.ts";
 import type { Runner } from "./functions.ts";
@@ -336,7 +336,10 @@ describe("the step «Función» (task 93)", () => {
     expect(store.list(typeOf(store, "movimiento").id)).toHaveLength(0);
     // What it says carries what it read: no count or summary of it reaches a model as Boni's own value.
     const said = (await host.tools.get("function.run")?.run(
-      { store: readStore(store), functions: { store: () => store, run: box } } as never,
+      {
+        store: readStore(store),
+        functions: { store: () => store, today: () => "2026-11-03", run: box },
+      } as never,
       {
         funcion: leaf("caja/copiar", codeLabel("plan")),
         datos: leaf({ lineas: ["x"] } as never, codeLabel("plan")),
@@ -346,6 +349,25 @@ describe("the step «Función» (task 93)", () => {
     if (said?.t !== "rec") throw new Error("no record");
     for (const k of ["nombre", "resumen", "nuevas", "cambiadas", "huella"])
       expect(deepLabel(said.fields[k] as Val).noModel).toBe(true);
+  });
+
+  it("just past midnight, the day a function is given is the owner's, not UTC's", async () => {
+    const { host } = await setUp();
+    const days: string[] = [];
+    host.sandboxRun = (req) => {
+      days.push(req.day);
+      return box(req);
+    };
+    // 0:05 in Madrid, in winter and in summer; in UTC, still the day before.
+    for (const now of [Date.UTC(2026, 11, 21, 23, 5), Date.UTC(2026, 6, 14, 22, 5)]) {
+      vi.useFakeTimers({ toFake: ["Date"], now });
+      try {
+        await byHand(host, ["cena"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    expect([...new Set(days)]).toEqual(["2026-12-22", "2026-07-15"]);
   });
 
   it("applying runs it again: a set that is no longer the one proposed is not made, and its proposal is stale", async () => {

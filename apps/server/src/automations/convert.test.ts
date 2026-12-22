@@ -27,6 +27,7 @@ import { flowsView, REVIEW_FLOW } from "../flows.ts";
 import { deleteFlowRow, flowsCollection, updateFlowRow } from "../flowsCollection.ts";
 import { mcpToolNames } from "../mcp.ts";
 import { ROUTES } from "../routes.ts";
+import { seed } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
 import { BAND_CLOSED, conversionList } from "./conversion.ts";
 import {
@@ -63,7 +64,7 @@ import {
   ZONE,
 } from "./run.test-util.ts";
 import { answerAsk, runView, settled, undoAutomationRun } from "./runs.ts";
-import { automationView, keepDraft, testAutomation } from "./service.ts";
+import { automationView, keepDraft, publishedOf, testAutomation } from "./service.ts";
 import { askCardId } from "./waits.ts";
 
 const DAY = 24 * HOUR;
@@ -331,6 +332,27 @@ describe("the saved flows converted to automations (F16)", () => {
     ]);
     // The next opening asks again and, with the same answer, writes nothing.
     expect(convertFlow(store, kept, NOW + DAY)).toEqual({ id: kept, state: "already" });
+  });
+
+  it("AU-228 · a flow that compares with an option its field no longer has converts, on, and runs: only «Publicar» stops that", async () => {
+    seed(
+      store,
+      [
+        {
+          key: "tarea",
+          name: "Tarea",
+          folder: "tareas/",
+          fields: { estado: { type: "select", options: ["abierta", "hecha"] } },
+        },
+      ],
+      { "tareas/una.md": "---\nestado: abierta\n---\n# Una\n" },
+    );
+    const args = { type: lit("tarea"), field: lit("estado"), equals: lit("o_vieja") };
+    const id = flow({ plans: [plan({ id: "q", op: "call", tool: "entities.query", args })] });
+    expect(convertFlow(store, id, NOW)).toMatchObject({ state: "converted" });
+    expect(store.journal.automation(id)?.enabled).toBe(true);
+    const start = publishedOf(store, id)?.automation.steps.find((x) => x.type === "manual")?.id;
+    expect((await ran(store, id, String(start))).state).toBe("done");
   });
 
   it("AU-150 · S1: a flow of his that cannot be converted is off on every path of the engine of before, with why, and his switch stays as he left it (decided 2026-12-03: off for now)", async () => {

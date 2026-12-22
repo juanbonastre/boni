@@ -17,6 +17,7 @@ import {
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PublishView } from "../automations/client.ts";
+import { lostNames } from "../automations/lost.ts";
 import {
   abilityLine,
   checkLines,
@@ -120,6 +121,7 @@ export function PublishScreen({
   const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
   const locale = localeOf(lang);
   const collections = useCollectionNames();
+  const types = useStore((s) => s.dataTypes);
   const next = (view.running ?? 0) + 1;
   const nameOf = (step: string) =>
     draft.steps.find((s) => s.id === step)?.name ??
@@ -127,7 +129,7 @@ export function PublishScreen({
     step;
   const has = (step: string) => draft.steps.some((s) => s.id === step);
   const changes = view.diff ? diffLines(t, view.diff, nameOf, locale) : [];
-  const checks = checkLines(t, view, locale, (k) => collections[k]);
+  const checks = checkLines(t, view, locale, (k) => collections[k], lostNames(types));
   const blocked = checks.some((c) => c.block);
   const can = view.abilities.map((a) =>
     abilityLine(t, a, (k) => collections[k] ?? k, draft, locale),

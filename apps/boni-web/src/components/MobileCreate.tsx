@@ -20,6 +20,7 @@ import {
   CAPTURE_SCREEN,
   configured,
   deleteShortcut,
+  newFiles,
   newPage,
   openCollection,
   openRow,
@@ -62,6 +63,7 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
         title={inCollection ? t("create.inHere") : t("create.title")}
         onClick={async () => {
           if (!inCollection) return setOpen(true);
+          if (await newFiles(inCollection)) return;
           const row = await addRow(inCollection);
           if (row) void openRow(inCollection, row.id);
         }}
@@ -103,6 +105,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
                     close();
                     showTab("pages");
                     openCollection(d.id);
+                    if (await newFiles(d.id)) return;
                     const row = await addRow(d.id);
                     if (row) void openRow(d.id, row.id);
                   }}

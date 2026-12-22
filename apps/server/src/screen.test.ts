@@ -293,7 +293,7 @@ describe("the screen as data (F9, task 85)", () => {
       filter: { field: "estado", equals: "Leído" },
       unit: "",
       // What the block says under its name, as the owner reads it.
-      span: "ene 2000 - nov 2026 - hasta hoy",
+      span: "Desde siempre",
       total: 420,
       // How many rows it sums (the two read), the code's (D-62).
       count: 2,

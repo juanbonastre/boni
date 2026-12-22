@@ -28,7 +28,7 @@ export function ControlView({
 }) {
   const id = `ctl-${block.id}`;
   return (
-    <div className="ctl" data-boni-action="pages.set_value">
+    <div className="control-field" data-boni-action="pages.set_value">
       <label className="ctl-name" htmlFor={id}>
         {block.name}
       </label>

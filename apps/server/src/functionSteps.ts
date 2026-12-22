@@ -25,6 +25,8 @@ import { callFunction, dryRun, type Runner } from "./functions.ts";
 /** What the server gives these steps for one account (AgentHost): its store, and the box (a stand-in in tests). */
 export interface FunctionsHost {
   store(): UserStore;
+  /** The owner's civil day (YYYY-MM-DD), the function's «hoy». */
+  today(): string;
   run?: Runner;
 }
 
@@ -102,7 +104,7 @@ async function runIt(
   datos: Val | undefined,
   again?: { day: string; seed: number },
 ) {
-  const day = again?.day ?? new Date().toISOString().slice(0, 10);
+  const day = again?.day ?? h.today();
   const seed = again?.seed ?? Math.floor(Math.random() * 2 ** 31);
   const r = await callFunction(h.store(), found.manifest, found.fn.name, {
     ...(datos ? { data: { value: plain(datos), label: deepLabel(datos) } } : {}),

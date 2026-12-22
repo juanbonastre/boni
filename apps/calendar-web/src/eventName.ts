@@ -1,0 +1,51 @@
+/** What the calendar says for the eye that does not see it: a day and an event named whole, in both languages. */
+import {
+  type CalEvent,
+  type CivilDay,
+  civilFromDays,
+  formatMinute,
+  type Locale,
+  monthNames,
+  toLocal,
+  weekday,
+  weekdayNames,
+} from "@boni/calendar";
+import { t } from "./i18n.ts";
+
+/** «lunes, 22 de diciembre», "Monday, December 22". */
+export function dayName(day: CivilDay, locale: Locale): string {
+  const { m, d } = civilFromDays(day);
+  // The names come capitalised for headings; inside a Spanish sentence they are not.
+  const word = (s = "") => (locale === "es" ? s.toLowerCase() : s);
+  return t(
+    "day.whole",
+    {
+      weekday: word(weekdayNames(locale, "long")[weekday(day)]),
+      d,
+      month: word(monthNames(locale, "long")[m - 1]),
+    },
+    locale,
+  );
+}
+
+/** An event's title (or «Sin título»), its day and its hours. */
+export function eventName(ev: CalEvent, locale: Locale, h24: boolean): string {
+  const title = ev.title || t("event.untitled", undefined, locale);
+  const w = ev.when;
+  if (w.kind === "allday") {
+    const day = dayName(w.startDay, locale);
+    if (w.endDay <= w.startDay) return t("event.nameAllDay", { title, day }, locale);
+    return t("event.nameDays", { title, day, endDay: dayName(w.endDay, locale) }, locale);
+  }
+  const a = toLocal(w.start, w.tz);
+  // An event that ends at midnight is still of the day before.
+  const lastDay = toLocal(Math.max(w.start, w.end - 1), w.tz).day;
+  const at = {
+    title,
+    day: dayName(a.day, locale),
+    from: formatMinute(a.minute, h24),
+    to: formatMinute(toLocal(w.end, w.tz).minute, h24),
+  };
+  if (lastDay === a.day) return t("event.name", at, locale);
+  return t("event.nameAcross", { ...at, endDay: dayName(lastDay, locale) }, locale);
+}

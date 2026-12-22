@@ -2940,6 +2940,7 @@ export class Agent {
       ...(action !== null ? { action } : {}),
       ...(st.origin.device ? { device: st.origin.device } : {}),
       now: this.now,
+      zone: this.o.tz ?? "Europe/Madrid",
       ...(this.o.notify ? { notify: this.o.notify } : {}),
       ...(this.o.net ? { net: this.o.net } : {}),
       ...(tool.effect === "flow" ? { flows: this.flowStarter(st) } : {}),

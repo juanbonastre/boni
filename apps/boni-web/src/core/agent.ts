@@ -3067,6 +3067,8 @@ export interface DataType {
   icon: string;
   titleField: string;
   fields: DataField[];
+  /** The keys of the fields it has and no screen shows (an older server sends none). */
+  hiddenKeys?: string[];
   count: number;
   /** How much the models may see of it. */
   level: AiLevel;
@@ -3140,6 +3142,31 @@ export interface DataRow {
 export const fieldEditable = (t: DataType, field: string, row?: DataRow) =>
   (t.editable ? t.editable.includes(field) : !t.system && !t.readOnly) &&
   !row?.fixed?.includes(field);
+
+/** The collection a column is changed at: the one it is of, or the mother it comes from; undefined when unknown. */
+export function columnHome(
+  types: readonly DataType[],
+  type: string,
+  field: string,
+): DataType | undefined {
+  let at = types.find((x) => x.id === type);
+  for (let n = 0; at?.parent && n < 64; n++) {
+    if (!at.fields.some((f) => f.id === field && f.inherited)) break;
+    const mother: string = at.parent;
+    at = types.find((x) => x.id === mother);
+  }
+  return at;
+}
+
+/** A deleted column, in the trash of the collection it is of. */
+export interface TrashedColumn {
+  type: string;
+  collection: string;
+  id: string;
+  name: string;
+  /** When it was deleted; 0 when the server does not know. */
+  deleted: number;
+}
 
 function parseDataType(v: unknown): DataType | null {
   if (!isObj(v) || typeof v.id !== "string" || !Array.isArray(v.fields)) return null;
@@ -4369,6 +4396,25 @@ export class AgentApi {
       {},
       "api/data/types",
     ));
+  /** The deleted columns of every collection, the latest first («Papelera»). */
+  trashedColumns = async (): Promise<TrashedColumn[]> => {
+    const b = await this.call("GET", "", undefined, "api/data/fields-trash");
+    return isObj(b) && Array.isArray(b.fields)
+      ? b.fields.flatMap((x) =>
+          isObj(x) && typeof x.type === "string" && typeof x.id === "string"
+            ? [
+                {
+                  type: x.type,
+                  collection: str(x.collection, 200) ?? "",
+                  id: x.id,
+                  name: str(x.name, 200) ?? x.id,
+                  deleted: typeof x.deleted === "number" ? x.deleted : 0,
+                },
+              ]
+            : [],
+        )
+      : [];
+  };
   /** A collection out of the tree (only when nothing is left in it). */
   deleteCollection = async (type: string) =>
     void (await this.call("DELETE", `/${encodeURIComponent(type)}`, undefined, "api/data/types"));
@@ -4425,16 +4471,19 @@ export class AgentApi {
       ];
     });
   };
-  dataRows = async (type: string) => {
+  /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
+  dataRows = async (type: string, after?: string) => {
     const b = await this.call(
       "GET",
-      `/${encodeURIComponent(type)}/rows`,
+      `/${encodeURIComponent(type)}/rows${after ? `?after=${encodeURIComponent(after)}` : ""}`,
       undefined,
       "api/data/types",
     );
     const { rows, titles, columns } = rowList(b);
     const ghosts = ghostList(b);
-    return { rows, titles, ghosts, columns, version: versionIn(b) };
+    const total = isObj(b) && typeof b.total === "number" ? b.total : rows.length;
+    const next = isObj(b) && typeof b.next === "string" ? b.next : null;
+    return { rows, titles, ghosts, columns, total, next, version: versionIn(b) };
   };
   /** What changed in some collections after `since`, a version an answer with their rows said (task 211). */
   dataChanges = async (types: readonly string[], since: number): Promise<RowChanges | null> => {

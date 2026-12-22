@@ -56,6 +56,7 @@ import {
   type Problem,
   parseAutomation,
   publishChecks,
+  stopsRun,
 } from "@boni/automations";
 import type {
   AdoptedVersion,
@@ -300,7 +301,7 @@ function prepareFlow(
     : translate(latest, b, chatOf(store, latest), rowCollectionIn(store));
   if (!running.ok) return keep(running.reasons, versions.length - 1, running.changes);
   const blocks = [
-    ...publishChecks(running.automation, checksOf(store, id, b)).blocks,
+    ...publishChecks(running.automation, checksOf(store, id, b)).blocks.filter(stopsRun),
     ...blocking(running.automation, aiProblems(store, running.automation)),
   ];
   if (blocks.length) return keep(blocks.map(blockedReason), versions.length - 1, running.changes);
@@ -397,7 +398,7 @@ export function followBoniFlow(
   const next = lowerYes(t.automation, running.automation);
   if (docHash(next) === running.hash) return "same";
   const blocks = [
-    ...publishChecks(next, contextOf(store, b.id, running.names)).blocks,
+    ...publishChecks(next, contextOf(store, b.id, running.names)).blocks.filter(stopsRun),
     ...blocking(next, aiProblems(store, next)),
   ];
   if (blocks.length) return "not";
@@ -516,7 +517,7 @@ function followDrawn(
     return "waits";
   }
   const blocks = [
-    ...publishChecks(next, contextOf(store, b.id, running.names)).blocks,
+    ...publishChecks(next, contextOf(store, b.id, running.names)).blocks.filter(stopsRun),
     ...blocking(next, aiProblems(store, next)),
   ];
   // Blocked over the collections of today: it waits too, for him to look at it (it never runs blocked).

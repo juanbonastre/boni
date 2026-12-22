@@ -6,6 +6,7 @@ import {
   AUDIT_SUMMARY,
   CARD_COMPACT,
   CARD_DETAILED,
+  CHOICES_AGENT,
   CHOICES_READING,
   confirmTurn,
   EXTENSIONS,
@@ -477,6 +478,62 @@ for (const language of ["es", "en"] as const) {
       expect(issues).toEqual([]);
     });
   }
+  test(`the conversation fits beside the Bandeja in a narrow window (${language}): its send button and every label whole`, async ({
+    page,
+  }) => {
+    const l = C[language];
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await openApp(page, "/?still", {
+      language,
+      agent: { ...AGENT, "GET api/agent/models/choices": [CHOICES_AGENT] },
+    });
+    await page.getByRole("button", { name: l.chat }).click();
+    await page.locator(".topbar").getByRole("button", { name: l.inbox }).click();
+    await expect(page.locator(".inbox-panel .inbox-card").first()).toBeVisible();
+    await page.getByRole("textbox", { name: l.box }).fill("uno");
+    const send = page.locator(".chat-send");
+    const issues: string[] = [];
+    // The app's sidebar open, then folded (`[`): the Bandeja takes its room in a narrow window.
+    for (const sidebar of ["open", "folded"]) {
+      if (sidebar === "folded") {
+        await page.locator(".topbar").click({ position: { x: 2, y: 2 } });
+        await page.keyboard.press("[");
+      }
+      for (const width of [1024, 900, 800, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        // Where it is, a click reaches it: nothing over it, side to side. Not Playwright's click, even a trial one: it
+        // first scrolls the button out from under the panel, which a person cannot do.
+        await expect
+          .poll(
+            () =>
+              send.evaluate((e) => {
+                const b = e.getBoundingClientRect();
+                return [b.left + 6, b.right - 6].every((x) =>
+                  e.contains(document.elementFromPoint(x, b.top + b.height / 2)),
+                );
+              }),
+            { message: `the send button at ${width} px, sidebar ${sidebar}` },
+          )
+          .toBe(true);
+        const where = `${width} px, sidebar ${sidebar}`;
+        issues.push(...(await audit(page, where)));
+        issues.push(
+          ...(await page.evaluate((where) => {
+            const panel = document.querySelector(".inbox-panel")?.getBoundingClientRect().left ?? 0;
+            return [
+              ...document.querySelectorAll(".chat-tools .pill, .chat-tools .pill span, .chat"),
+            ]
+              .filter(
+                (e) =>
+                  e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > panel + 1,
+              )
+              .map((e) => `${where}: cut: ${e.className} ${e.textContent?.slice(0, 20)}`);
+          }, where)),
+        );
+      }
+    }
+    expect(issues).toEqual([]);
+  });
   test(`the conversation fits on a phone (${language})`, async ({ page }) => {
     const l = C[language];
     const issues: string[] = [];

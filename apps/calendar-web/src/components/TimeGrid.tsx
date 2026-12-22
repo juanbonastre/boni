@@ -14,6 +14,7 @@ import {
   isoWeek,
   isProposalId,
   joinWindow,
+  type Locale,
   layoutColumns,
   layoutSpans,
   startOfWeek,
@@ -33,10 +34,13 @@ import {
   useState,
 } from "react";
 import type { DayIndex } from "../engine/dayIndex.ts";
+import { eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { alignForView, useApp, useVisible, visibleDays } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
+import { useEventKeys } from "./useEventKeys.ts";
+import { startOf } from "./useFollowEvent.ts";
 import { NEW_ID, useGridPointer } from "./useGridPointer.ts";
 import { useTouchGestures } from "./useTouch.ts";
 
@@ -169,6 +173,14 @@ export function TimeGrid() {
     apply(vp.hh, vp.scrollY, vp.viewX);
   });
 
+  // The second zone's hours can appear in a grid at rest: `apply` writes heights only when the zoom changes them, so
+  // they take here the one the first zone's have.
+  const second = settings.secondTz;
+  useLayoutEffect(() => {
+    const g2 = gutter2InnerRef.current;
+    if (second && g2 && lastHh.current > 0) g2.style.height = `${lastHh.current * 24}px`;
+  }, [second]);
+
   // Size tracking.
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -199,6 +211,7 @@ export function TimeGrid() {
   const firstDay = settings.firstDay;
   useEffect(() => {
     const target = alignForView(nav.day, view, firstDay);
+    const minute = nav.event ? startOf(useApp.getState().getEvent(nav.event))?.minute : undefined;
     if (first.current) {
       first.current = false;
       if (vp.initialized) {
@@ -209,9 +222,11 @@ export function TimeGrid() {
       }
       blockRef.current = Math.floor(target / BLOCK) * BLOCK;
       setBlock(blockRef.current);
+      if (minute !== undefined) vp.reveal(minute, false);
       return;
     }
     vp.goTo(target, nav.animate);
+    if (minute !== undefined) vp.reveal(minute, nav.animate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav.seq]);
 
@@ -246,6 +261,12 @@ export function TimeGrid() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: arm only touches refs
   }, []);
 
+  const keys = useEventKeys({
+    rootRef,
+    index,
+    range: () => [Math.round(vp.targetX), Math.round(vp.targetX) + n - 1],
+    reveal: (m) => vp.reveal(m, false),
+  });
   const mouse = useGridPointer({ bodyRef, colsRef, index });
   // Fingers pan, fling and pinch; a long press hands over to the mouse gestures (create, move, resize).
   const pointer = {
@@ -293,10 +314,12 @@ export function TimeGrid() {
     ),
   );
 
-  const offsetLabel = gmtLabel(now, tz);
-  const second = settings.secondTz;
+  // The zones' offsets are those of the days in view, not today's: the hour changes on other dates in other zones.
+  const shownDay = useVisible((s) => s.start);
+  const shownAt =
+    today >= shownDay && today < shownDay + n ? now : fromLocal(shownDay, 12 * 60, tz);
   const secondShift = second
-    ? Math.round((tzOffsetMs(now, second) - tzOffsetMs(now, tz)) / 60000)
+    ? Math.round((tzOffsetMs(shownAt, second) - tzOffsetMs(shownAt, tz)) / 60000)
     : 0;
   const names = weekdayNames(settings.locale, "short");
 
@@ -317,10 +340,11 @@ export function TimeGrid() {
       onPointerUp={pointer.onPointerUp}
       onPointerCancel={pointer.onPointerCancel}
       onDoubleClick={pointer.onDoubleClick}
+      {...keys}
     >
       <div className="grid-head">
         <div className="gutter-head">
-          <span className="tz-label">{offsetLabel}</span>
+          <span className="tz-label">{gmtLabel(shownAt, tz)}</span>
           <button
             type="button"
             className="icon-btn tiny"
@@ -329,7 +353,7 @@ export function TimeGrid() {
           >
             <Plus size={12} />
           </button>
-          {second && <span className="tz-label">{gmtLabel(now, second)}</span>}
+          {second && <span className="tz-label">{gmtLabel(shownAt, second)}</span>}
           {settings.weekNumbers && (
             <span className="week-no">
               {t("grid.week", { n: isoWeek(useVisible.getState().start) })}
@@ -372,6 +396,8 @@ export function TimeGrid() {
                   type="button"
                   key={s.id}
                   data-id={s.id}
+                  tabIndex={-1}
+                  aria-label={eventName(ev, settings.locale, settings.h24)}
                   className={`bar ${selectedIds.includes(s.id) ? "selected" : ""} ${s.id === newId && !ev.title ? "draft" : ""} ${s.clippedStart ? "cut-start" : ""} ${s.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
                   style={
                     {
@@ -445,6 +471,7 @@ export function TimeGrid() {
                 dragId={dragId}
                 newId={newId}
                 h24={settings.h24}
+                locale={settings.locale}
                 weekend={isWeekend(d)}
               />
             ))}
@@ -553,6 +580,7 @@ interface DayColumnProps {
   /** The event just created: without a title it shows only as a highlighted range. */
   newId: string | null;
   h24: boolean;
+  locale: Locale;
   weekend: boolean;
 }
 
@@ -592,6 +620,7 @@ const DayColumn = memo(function DayColumn(p: DayColumnProps) {
             dragging={p.dragId === ev.id}
             draft={p.newId === ev.id && !ev.title}
             h24={p.h24}
+            locale={p.locale}
             join={joinWindow(ev, p.joinMinute * 60_000) && videoLink(ev) !== null}
           />
         );
@@ -621,6 +650,7 @@ const EventBlock = memo(function EventBlock(p: {
   dragging: boolean;
   draft: boolean;
   h24: boolean;
+  locale: Locale;
   /** Its video call can be joined now: a camera pill opens it (task 49). */
   join: boolean;
 }) {
@@ -635,12 +665,15 @@ const EventBlock = memo(function EventBlock(p: {
     width: `calc(${(p.span / p.cols) * 100}% - 3px)`,
   } as CSSProperties;
   return (
-    <div
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={eventName(ev, p.locale, p.h24)}
       className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
       style={style}
     >
-      <div className="ev-body">
+      <span className="ev-body">
         {ev.isTask && (
           <span className="ev-check" data-check={ev.id}>
             {ev.done && <Check size={9} strokeWidth={3.5} />}
@@ -656,12 +689,12 @@ const EventBlock = memo(function EventBlock(p: {
           )}
         </span>
         <span className="ev-time">{evTime(ev, seg, p.h24)}</span>
-      </div>
+      </span>
       {!seg.continuesBefore && (
-        <div className="ev-resize top" data-resize={ev.id} data-edge="start" />
+        <span className="ev-resize top" data-resize={ev.id} data-edge="start" />
       )}
-      {!seg.continuesAfter && <div className="ev-resize" data-resize={ev.id} data-edge="end" />}
-    </div>
+      {!seg.continuesAfter && <span className="ev-resize" data-resize={ev.id} data-edge="end" />}
+    </button>
   );
 });
 

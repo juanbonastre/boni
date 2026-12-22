@@ -73,7 +73,8 @@ export function ChartCard({
 
 /** A chart's data: the device's last copy at once, then the server's (one request per chart per refresh). */
 export function useChartData(chartId: string, drill: string | null = null): ChartState {
-  const tick = useStore((s) => s.refreshTick);
+  // Which rows a chart reads only the server knows: any row edited here asks for it again.
+  const tick = useStore((s) => s.refreshTick + (s.rowTicks[""] ?? 0));
   const [state, setState] = useState<ChartState>(emptyState());
 
   useEffect(() => {

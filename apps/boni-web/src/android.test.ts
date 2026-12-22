@@ -52,7 +52,7 @@ describe("Boni Android's host", () => {
               value: { status: 200, body: '{"id":"e_01drop1","name":"Factura FAC-2026-0142.pdf"}' },
             });
           }
-          if (method === "uploadFile" && args === '["f2"]')
+          if (method === "uploadFile" && args === '["f2","&into=t_01archivos"]')
             reply(id, { ok: false, code: "failed", message: "gone" });
         }, 0);
       },
@@ -75,11 +75,14 @@ describe("Boni Android's host", () => {
     });
     expect(gone).toEqual([[50_000, 200_000]]);
     // A file the app could not send is the word «Falló», as on the desktop.
-    expect(await chosen[1]?.send(() => undefined)).toEqual({ error: "offline" });
+    // Added to a collection (task 213), the app is told which.
+    expect(await chosen[1]?.send(() => undefined, "&into=t_01archivos")).toEqual({
+      error: "offline",
+    });
     expect(calls.filter((c) => !c.startsWith("getSettings"))).toEqual([
       "chooseFiles []",
       'uploadFile ["f1"]',
-      'uploadFile ["f2"]',
+      'uploadFile ["f2","&into=t_01archivos"]',
     ]);
     // How much has gone is the file's own, never an event for the page.
     expect(seen).not.toContain("upload");

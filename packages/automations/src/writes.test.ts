@@ -291,6 +291,7 @@ const writeInput = (requests: WriteRequest[], more: Partial<WriteInput> = {}): W
   connections: [ALL_ASK],
   collectionNamed: named,
   today: "2026-11-16",
+  zone: "Europe/Madrid",
   test: false,
   ...more,
 });

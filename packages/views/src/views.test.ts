@@ -67,10 +67,11 @@ const BOOKS = [
   book("5", null, 90, "o_leido"),
 ];
 const p = entityProfile(LIBRO, {
+  zone: "Europe/Madrid",
   dateField: "f_fin",
   titleOf: (id) => ({ e_ana: "Ana Ejemplo", e_luis: "Luis Ejemplo" })[id] ?? "",
 });
-const opts = { today: "2026-03-20", monthsWithData: entityMonths(BOOKS, "f_fin") };
+const opts = { today: "2026-03-20", monthsWithData: entityMonths(BOOKS, "f_fin", "Europe/Madrid") };
 
 describe("charts of any type", () => {
   it("¿cuántos libros leí este año frente al pasado?", () => {
@@ -127,7 +128,7 @@ describe("charts of any type", () => {
     );
     expect(pages.series[0]?.points.map((x) => [x.label, x.value])).toEqual([
       ["Dejado", 500],
-      ["Leído", 250],
+      ["Leído", 196.67], // every book, the one without a date too
     ]);
     const authors = computeChart(
       p,
@@ -144,6 +145,7 @@ describe("charts of any type", () => {
     expect(authors.series[0]?.points.map((x) => [x.label, x.value])).toEqual([
       ["Ana Ejemplo", 820],
       ["Luis Ejemplo", 180],
+      ["(vacío)", 90],
     ]);
   });
 });
@@ -189,8 +191,14 @@ describe("views", () => {
         limit: 3,
       },
     );
-    expect(viewRows(v, LIBRO, BOOKS).map((e) => e.id)).toEqual(["1", "2", "5"]);
+    expect(viewRows(v, LIBRO, BOOKS, "Europe/Madrid").map((e) => e.id)).toEqual(["1", "2", "5"]);
     const asc = view({ kind: "list", columns: [] }, { sort: [{ field: "f_paginas" }] });
-    expect(viewRows(asc, LIBRO, BOOKS).map((e) => e.id)).toEqual(["5", "2", "1", "3", "4"]);
+    expect(viewRows(asc, LIBRO, BOOKS, "Europe/Madrid").map((e) => e.id)).toEqual([
+      "5",
+      "2",
+      "1",
+      "3",
+      "4",
+    ]);
   });
 });

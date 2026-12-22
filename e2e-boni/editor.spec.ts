@@ -610,3 +610,87 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   under(usual, 100, "clock", "the usual letter");
   under(worst, 250, "clock", "the worst letter");
 });
+
+/** What has the focus, in words: its name for assistive technology, or its class. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return el?.getAttribute("aria-label") ?? el?.className ?? "";
+  });
+const nested = (page: Page) =>
+  page.locator(".blk").evaluateAll((els) => els.map((e) => (e as HTMLElement).style.marginLeft));
+
+test("the keyboard leaves the text (213, 53): Tab nests while writing and with blocks selected; after a second Esc, Tab goes on past the text and Shift+Tab before it", async ({
+  page,
+}) => {
+  await pageWith(page, ["Uno", "Dos", "Tres"]);
+  await page.keyboard.press("Tab");
+  await expect.poll(() => nested(page)).toEqual(["", "", "26px"]);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => nested(page)).toEqual(["", "", ""]);
+  // Its block selected, Tab still nests it and the focus stays.
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect.poll(() => nested(page)).toEqual(["", "", "26px"]);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => nested(page)).toEqual(["", "", ""]);
+  await expect(selected(page)).toHaveCount(1);
+  // Let go: Tab to what comes after the text, with nothing changed in it nor left behind.
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect.poll(() => focused(page)).toBe("Escribir al final de la página");
+  expect(await nested(page)).toEqual(["", "", ""]);
+  await expect(page.locator(".doc-blocks > span")).toHaveCount(0);
+  // Back in the text, from its middle: Shift+Tab to what comes before it, the page's name.
+  await lines(page).nth(1).click();
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator(".doc-title")).toBeFocused();
+  expect(await values(page)).toEqual(["Uno", "Dos", "Tres"]);
+});
+
+test("the keyboard leaves the text (213, 53), with other blocks among it: Tab goes to the next one's controls, never over them, in English too", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    language: "en",
+    pages: [
+      {
+        id: "p1",
+        title: "Notes",
+        spec: {
+          version: 1,
+          blocks: [
+            { id: "b1", type: "text", text: "Before" },
+            { id: "b2", type: "action", screen: "capture-expense", label: "Expense" },
+            { id: "b3", type: "text", text: "After" },
+          ],
+        },
+      },
+    ],
+  });
+  await lines(page).first().click();
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  const at = () =>
+    page.evaluate(
+      () => document.activeElement?.closest<HTMLElement>("[data-block]")?.dataset.block ?? "",
+    );
+  await expect.poll(at).toBe("b2");
+  // The last run's Tab goes past the page's blocks.
+  await lines(page).last().click();
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".doc-tail")).toBeFocused();
+});

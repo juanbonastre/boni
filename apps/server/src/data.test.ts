@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
+import { openUserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { listTypes } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -461,6 +463,68 @@ describe("collections as databases (plan PR 19)", () => {
   });
 });
 
+describe("a collection of more rows than an answer holds (task 213)", () => {
+  it("comes in parts, each saying where the next goes on from, and every row is reached", async () => {
+    const t = await token();
+    const store = host.store(1);
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_apunte",
+          key: "apunte",
+          name: "Apuntes",
+          titleField: "f_nombre",
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: L,
+          fields: [{ id: "f_nombre", key: "nombre", name: "Nombre", type: "text", label: L }],
+        },
+      },
+      { actor: "user" },
+    );
+    // Many share their instant, as an import's rows do: the order between them is the same in every answer.
+    const ids: string[] = [];
+    store.batch(() => {
+      for (let i = 0; i < 2300; i++)
+        ids.push(
+          store.create(
+            "t_apunte",
+            { f_nombre: { value: `Apunte ${i}`, label: L } },
+            { actor: "import" },
+          ).entity.id,
+        );
+    });
+    type Part = { rows: { id: string }[]; total: number; next: string | null };
+    const part = async (after?: string | null) =>
+      (
+        await call(
+          t,
+          "GET",
+          `/api/data/types/t_apunte/rows${after ? `?after=${encodeURIComponent(after)}` : ""}`,
+        )
+      ).body as unknown as Part;
+    const first = await part();
+    expect([first.rows.length, first.total]).toEqual([2000, 2300]);
+    const second = await part(first.next);
+    expect([second.rows.length, second.total, second.next]).toEqual([300, 2300, null]);
+    expect(new Set([...first.rows, ...second.rows].map((r) => r.id))).toEqual(new Set(ids));
+    // The row it goes on from is deleted meanwhile: the rest still comes whole, some of it perhaps twice.
+    const last = first.rows.at(-1)?.id as string;
+    store.remove(last, { actor: "user" });
+    const got = new Set(first.rows.map((r) => r.id));
+    let after = first.next;
+    for (let i = 0; after && i < 5; i++) {
+      const p = await part(after);
+      for (const r of p.rows) got.add(r.id);
+      after = p.next;
+    }
+    expect(got).toEqual(new Set(ids));
+    // A collection that fits in one answer says there is no other.
+    expect((await call(t, "GET", "/api/data/types/t_libro/rows")).body.next).toBeNull();
+  });
+});
+
 describe("what a block counts, and Boni's own records as collections (design audit, 2026-10-25)", () => {
   it("lists the rows a number counts, and those of one bar (D-08)", async () => {
     const t = await token();
@@ -775,6 +839,93 @@ describe("the tree (docs/clases.md §2.7; D-13)", () => {
 });
 
 describe("a collection's columns, as Notion's properties (task 40)", () => {
+  it("a list is made with no values, or an empty column becomes one, and its first value makes it (task 213, 49)", async () => {
+    const t = await token();
+    const type = (await call(t, "POST", "/api/data/types", { name: "Proyectos inventados" })).body
+      .id as string;
+    const at = `/api/data/types/${type}/fields`;
+    const optionsOf = async (id: string) =>
+      (
+        (await call(t, "GET", "/api/data/types")).body.types as {
+          id: string;
+          fields: { id: string; type: string; options?: { id: string; name: string }[] }[];
+        }[]
+      )
+        .find((x) => x.id === type)
+        ?.fields.find((f) => f.id === id)?.options;
+    for (const kind of ["select", "multiselect"]) {
+      const made = await call(t, "POST", at, { name: `Prioridad ${kind}`, type: kind });
+      expect(made.status).toBe(200);
+      expect(await optionsOf(made.body.id as string)).toEqual([]);
+      const text = await call(t, "POST", at, { name: `Fase ${kind}`, type: "text" });
+      const fase = text.body.id as string;
+      expect((await call(t, "PUT", `${at}/${fase}`, { type: kind })).status).toBe(200);
+      expect(await optionsOf(fase)).toEqual([]);
+      // Its first value, and the cell that holds it; the last one not in use can go again.
+      expect(
+        (await call(t, "PUT", `${at}/${fase}`, { options: [{ name: "Borrador" }] })).status,
+      ).toBe(200);
+      const rows = `/api/data/types/${type}/rows`;
+      const value = kind === "select" ? "o_borrador" : ["o_borrador"];
+      const row = await call(t, "POST", rows, { values: { [fase]: value } });
+      expect(row.status).toBe(200);
+      expect((await call(t, "PUT", `${at}/${fase}`, { options: [] })).status).toBe(409);
+      const id = (row.body.row as { id: string }).id;
+      await call(t, "PUT", `/api/data/rows/${id}`, { values: { [fase]: null } });
+      expect((await call(t, "PUT", `${at}/${fase}`, { options: [] })).status).toBe(200);
+      expect(await optionsOf(fase)).toEqual([]);
+    }
+  });
+
+  it("lists the deleted columns for «Papelera», the latest first, each once and restored with its values unless its name is taken (task 213, 50)", async () => {
+    const t = await token();
+    const make = async (name: string, parent?: string) =>
+      (await call(t, "POST", "/api/data/types", { name, ...(parent ? { parent } : {}) })).body
+        .id as string;
+    const type = await make("Obras inventadas");
+    const daughter = await make("Obras de casa inventadas", type);
+    const at = `/api/data/types/${type}/fields`;
+    const col = async (name: string) =>
+      (await call(t, "POST", at, { name, type: "text" })).body.id as string;
+    const [plazo, lugar] = [await col("Plazo"), await col("Lugar")];
+    const row = await call(t, "POST", `/api/data/types/${daughter}/rows`, {
+      values: { [plazo]: "Antes de marzo", [lugar]: "Taller" },
+    });
+    const id = (row.body.row as { id: string }).id;
+    const trash = async () =>
+      (
+        (await call(t, "GET", "/api/data/fields-trash")).body.fields as {
+          type: string;
+          id: string;
+          name: string;
+          collection: string;
+          deleted: number;
+        }[]
+      ).filter((c) => [type, daughter].includes(c.type));
+    expect(await trash()).toEqual([]);
+    await call(t, "DELETE", `${at}/${lugar}`);
+    await call(t, "DELETE", `${at}/${plazo}`);
+    const listed = await trash();
+    // The daughter has them too, but they are the mother's: listed once.
+    expect(listed.map((c) => [c.type, c.collection, c.name])).toEqual([
+      [type, "Obras inventadas", "Plazo"],
+      [type, "Obras inventadas", "Lugar"],
+    ]);
+    expect(listed.every((c) => c.deleted > 0)).toBe(true);
+    // The name given to another column meanwhile: said, and the deleted one stays in the trash.
+    const other = await col("plazo");
+    const back = await call(t, "POST", `${at}/${plazo}/restore`);
+    expect([back.status, back.body.error]).toEqual([409, "taken"]);
+    expect(await trash()).toHaveLength(2);
+    await call(t, "PUT", `${at}/${other}`, { name: "Plazo nuevo" });
+    expect((await call(t, "POST", `${at}/${plazo}/restore`)).status).toBe(200);
+    expect((await trash()).map((c) => c.name)).toEqual(["Lugar"]);
+    expect(host.store(1).get(id)?.entity.values[plazo]).toBe("Antes de marzo");
+    // Restored already (from another tab): not there any more.
+    expect((await call(t, "POST", `${at}/${plazo}/restore`)).status).toBe(404);
+    expect((await fetch(`${base}/api/data/fields-trash`)).status).toBe(401);
+  });
+
   it("adds, renames, changes the kind and the options of, hides and brings back a column; Boni's own are not touched", async () => {
     const r = await fetch(`${base}/api/login`, {
       method: "POST",
@@ -1121,5 +1272,22 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
     expect((await call(t, "DELETE", "/api/data/rows/sys_data_t_libro")).body).toEqual({
       error: "not-empty",
     });
+  });
+});
+
+describe("the fields no screen shows", () => {
+  it("a collection says their keys apart, so an automation that names one is not told it is missing", () => {
+    const store = openUserStore(":memory:");
+    try {
+      const pedido = { key: "pedido", name: "Pedido", folder: "pedidos/", fields: {} };
+      const notes = { "pedidos/uno.md": "# Uno\n" };
+      seed(store, [{ ...pedido, fields: { nota: "text" } }], notes, { vaultPaths: true });
+      const t = listTypes(store).find((x) => x.key === "pedido");
+      expect(t?.fields.map((f) => f.key)).toContain("nota");
+      expect(t?.fields.map((f) => f.key)).not.toContain("vault-path");
+      expect(t?.hiddenKeys).toEqual(["vault-path", "vault-hash"]);
+    } finally {
+      store.close();
+    }
   });
 });

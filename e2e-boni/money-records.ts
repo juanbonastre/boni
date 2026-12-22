@@ -69,8 +69,11 @@ const types: Record<string, TypeDef> = {
   } as unknown as TypeDef,
 };
 
+/** Movements changed over the year's, by id: the values that differ, or null for one in the trash. */
+export type MoneyEdits = Record<string, Entity["values"] | null>;
+
 /** The year of movements up to `today`: a coffee every third day, the market weekly, the metro every other day. */
-function records(today: string): Record<string, Entity[]> {
+function records(today: string, edits: MoneyEdits): Record<string, Entity[]> {
   const end = Date.parse(`${today}T12:00:00Z`);
   const ent = (id: string, type: string, values: Entity["values"]): Entity => ({
     id,
@@ -99,7 +102,11 @@ function records(today: string): Record<string, Entity[]> {
     if (d % 7 === 0) add(1, -40, "Mercado Ejemplo");
     if (d % 2 === 0) add(2, -2, "Metro Ejemplo");
   }
-  return { [CAT]: cats, [MOV]: movs };
+  const now = movs.flatMap((m) => {
+    const e = edits[m.id];
+    return e === null ? [] : [e ? { ...m, values: { ...m.values, ...e } } : m];
+  });
+  return { [CAT]: cats, [MOV]: now };
 }
 
 /** The two collections as the app lists them (`GET api/data/types`). */
@@ -138,8 +145,9 @@ export function moneyEngine(
   kind: "blocks" | "rows" | "list",
   body: unknown,
   today: string,
+  edits: MoneyEdits = {},
 ): unknown {
-  const all = records(today);
+  const all = records(today, edits);
   const rows = (type: string) => all[type] ?? [];
   const titleOf = (id: string) => {
     const v = rows(CAT).find((e) => e.id === id)?.values[F.catName];
@@ -159,7 +167,12 @@ export function moneyEngine(
     return {
       results: Object.fromEntries(
         blocks.map((b) => {
-          const out = computeBlock(b as never, types, rows, { today, titleOf, controls });
+          const out = computeBlock(b as never, types, rows, {
+            today,
+            zone: "Europe/Madrid",
+            titleOf,
+            controls,
+          });
           return [
             b.id,
             "data" in out ? { data: { ...out.data, computed_at: `${today}T10:00:00.000Z` } } : out,
@@ -175,7 +188,11 @@ export function moneyEngine(
     const def = types[source];
     if (!def) return { problems: ["bad-block"] };
     const view = (b.block.view ?? {}) as { filter?: never };
-    const picked = tableRows(rows(source), def, view.filter, { today, controls });
+    const picked = tableRows(rows(source), def, view.filter, {
+      today,
+      zone: "Europe/Madrid",
+      controls,
+    });
     const titles =
       source === MOV
         ? Object.fromEntries(CATS.map(([id, name]) => [id, name]))
@@ -192,6 +209,7 @@ export function moneyEngine(
   }
   const out = blockRows(b.block as never, types, rows, {
     today,
+    zone: "Europe/Madrid",
     drill: b.drill ?? null,
     controls,
   });

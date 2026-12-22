@@ -29,11 +29,12 @@ import {
   MAX_RETRIES,
   type ParamSpec,
   type ParamValue,
+  type Problem,
   paramsOf,
   type Step,
   type StepSettings,
 } from "@boni/automations";
-import type { FilterItem } from "@boni/views";
+import { type FilterItem, isFilterGroup } from "@boni/views";
 import { Trash2, X } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { citedName } from "../automations/cite.ts";
@@ -63,6 +64,7 @@ import {
   setWriteField,
   setWriteLimits,
 } from "../automations/edit.ts";
+import { lostField, lostNames, optionName } from "../automations/lost.ts";
 import { chosenAmong, chosenRows } from "../automations/mail.ts";
 import {
   type ConditionField,
@@ -82,7 +84,15 @@ import {
   summaryOf,
 } from "../automations/panel.ts";
 import { change, type EditorState, undo } from "../automations/state.ts";
-import { DO, entryWords, KEY, labelWord, type Namer, summaryWords } from "../automations/words.ts";
+import {
+  DO,
+  entryWords,
+  KEY,
+  labelWord,
+  type Namer,
+  said,
+  summaryWords,
+} from "../automations/words.ts";
 import type { DataType as AppType, DataField, ModelChoices } from "../core/agent.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
@@ -124,6 +134,8 @@ interface View {
   collections: readonly AppType[];
   /** The fields a parameter can name: its collection's, or those of the rows that arrive (AU-81). */
   fieldsFor: (param: ParamSpec) => ConditionField[];
+  /** The fields and options it names that are no longer there (lost.ts), each by its place in the step. */
+  lost: readonly Problem[];
   /** A run of typing in one field, entered once: one step of Deshacer (AU-68). */
   typing: (path: string, entered: number) => string;
 }
@@ -338,7 +350,9 @@ function ChoiceControl(p: ControlProps) {
       onChange={(e) => set(e.target.value)}
     >
       {!now && <option value="">{v.t("auto.view.choose")}</option>}
-      {now && !fields.some((f) => f.key === now) && <option value={now}>{now}</option>}
+      {now && !fields.some((f) => f.key === now) && (
+        <option value={now}>{lostField(v.collections, now).name}</option>
+      )}
       {fields.map((f) => (
         <option key={f.key} value={f.key}>
           {f.name}
@@ -475,7 +489,7 @@ function ListControl({ param, value, set, path, label }: ControlProps) {
                       set={(x, typing) => put(i, c.key, x, typing)}
                       path={`${path}.${i}.${c.key}`}
                       label={name}
-                      marked={false}
+                      marked={v.lost.some((p) => p.param === `${path}.${i}.${c.key}`)}
                     />
                   </div>
                 );
@@ -542,8 +556,13 @@ const exprValue =
 function ConditionsControl({ param, value, set, path, label, marked }: ControlProps) {
   const v = useView();
   const run = useRef(0);
-  const fields = v.fieldsFor(param);
   const items = (Array.isArray(value) ? value : []) as unknown as FilterItem[];
+  // A field that is no longer there stays in the editor with what was chosen of it, marked, until he changes it.
+  const known = v.fieldsFor(param);
+  const fields = [...known];
+  for (const r of items.flatMap((x) => (isFilterGroup(x) ? x.rules : [x])))
+    if (r.field && !fields.some((f) => f.key === r.field))
+      fields.push(lostField(v.collections, r.field, r.value));
   return (
     <div
       className={`auto-conditions${marked ? " marked" : ""}`}
@@ -559,6 +578,7 @@ function ConditionsControl({ param, value, set, path, label, marked }: ControlPr
         type={asType(fields)}
         items={items}
         valueSlot={exprValue(path)}
+        bad={(place) => v.lost.some((p) => p.param?.startsWith(`${path}.${place}.`))}
         onChange={(next) => set(next as unknown as ParamValue, v.typing(path, run.current))}
       />
     </div>
@@ -786,6 +806,9 @@ function FixedFieldValue({
         onChange={(e) => set(e.target.value)}
       >
         <option value="">{v.t("auto.view.choose")}</option>
+        {typeof value === "string" && value && !field.options?.some((o) => o.id === value) && (
+          <option value={value}>{optionName(v.collections, value) ?? v.t("db.optionGone")}</option>
+        )}
         {(field.options ?? []).map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}
@@ -848,11 +871,12 @@ function FieldsControl({ param, value, set, path, label, marked }: ControlProps)
               <select
                 className="input"
                 aria-label={fieldName}
+                aria-invalid={v.lost.some((p) => p.param === `${path}.${i}.field`) || undefined}
                 value={key}
                 onChange={(e) => put(i, { field: e.target.value, value: "" })}
               >
                 {!key && <option value="">{v.t("auto.view.choose")}</option>}
-                {key && !field && <option value={key}>{key}</option>}
+                {key && !field && <option value={key}>{lostField(v.collections, key).name}</option>}
                 {fields.map((f) => (
                   <option key={f.key} value={f.key}>
                     {f.name}
@@ -1003,16 +1027,20 @@ function useCellCounts(id: string | null, step: string | undefined): readonly Ce
   return counts;
 }
 
+const NONE_LOST: readonly Problem[] = [];
+
 export function AutomationStepView({
   state,
   apply,
   names,
   collectionNames,
+  lost = NONE_LOST,
 }: {
   state: EditorState;
   apply: Apply;
   names: Namer;
   collectionNames: Readonly<Record<string, string>>;
+  lost?: readonly Problem[];
 }) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
@@ -1086,6 +1114,7 @@ export function AutomationStepView({
     step,
     draft: state.draft,
     collections,
+    lost,
     fieldsFor: (param) =>
       conditionFields(param, {
         collection: typeof own === "string" ? (fieldsOf(own) ?? []) : [],
@@ -1446,7 +1475,8 @@ export function AutomationStepView({
                   ? AskOptionsControl
                   : PARAM_CONTROLS[row.param.control];
           const name = paramName(param.key);
-          const isMarked = marked.has(param.key);
+          const gone = lost.filter((p) => p.param?.split(".")[0] === param.key);
+          const isMarked = marked.has(param.key) || gone.length > 0;
           const setValue = (value: ParamValue, typing?: string) =>
             param.key === ACTION && typeof value === "string"
               ? setAction(value)
@@ -1495,6 +1525,13 @@ export function AutomationStepView({
                     set={setValue}
                   />
                 )}
+                {[
+                  ...new Set(gone.map((p) => said(t, "problem", p, cite.locale, lostNames(types)))),
+                ].map((words) => (
+                  <p key={words} className="auto-param-lost">
+                    {words}
+                  </p>
+                ))}
                 {cost && param.key === AGENT_PARAMS.mode && (
                   <p className={`auto-param-cost${cost.over ? " over" : ""}`}>{cost.text}</p>
                 )}

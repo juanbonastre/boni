@@ -33,6 +33,18 @@ class UploadsTest {
     }
 
     @Test
+    fun theCollectionAFileIsAddedTo() {
+        // The same case as uploads.test.ts and uploads.test.cjs (task 213).
+        val place = "&into=t_01archivos&values=%7B%22f_folder%22%3A%22actas%20%2824%29%22%7D"
+        val p = Uploads.path("acta.pdf", place)
+        assertEquals("api/data/files/upload?name=acta.pdf$place", p)
+        assertTrue(Paths.apiRequest("POST", p!!))
+        for (bad in listOf("&into=", "&name=otro.pdf", "&into=t_01&otro=1", "/../x", "&into=t 1")) {
+            assertNull(bad, Uploads.path("acta.pdf", bad))
+        }
+    }
+
+    @Test
     fun aNameTheServerCanTellTheTypeOf() {
         assertEquals("IMG_0042.jpg", Uploads.named("IMG_0042", "jpg"))
         assertEquals("Factura FAC-2026-0142.pdf", Uploads.named("Factura FAC-2026-0142.pdf", "pdf"))

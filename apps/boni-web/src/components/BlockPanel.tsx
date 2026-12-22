@@ -299,13 +299,15 @@ function SettingControl({
         ? o.label
         : catText(t, o.label),
   }));
+  // The date a block that names none goes by is the first of the list (`blockDateField`): shown as it is.
+  const own = s.options === "dateFields" ? options[0]?.value : undefined;
   return (
     <Choice
       label={label}
-      value={value}
+      value={value ?? own}
       options={options}
-      empty={s.optional ? "—" : undefined}
-      onChange={(v) => set(s.key, v)}
+      empty={s.optional && own === undefined ? "—" : undefined}
+      onChange={(v) => set(s.key, v === own ? undefined : v)}
     />
   );
 }

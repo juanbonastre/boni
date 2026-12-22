@@ -35,7 +35,7 @@ export class ChartRepository {
   private readonly maxAgeMs: number;
   private readonly now: () => number;
   private fresh = new Map<string, { generation: number; at: number; state: ChartState }>();
-  private inFlight = new Map<string, Promise<ChartState>>();
+  private inFlight = new Map<string, { generation: number; job: Promise<ChartState> }>();
   /** How many requests were actually sent (for tests). */
   requests = 0;
 
@@ -55,18 +55,24 @@ export class ChartRepository {
     const f = this.fresh.get(key);
     if (f && f.generation >= generation && this.now() - f.at < this.maxAgeMs) return f.state;
     const running = this.inFlight.get(key);
-    if (running) return running;
+    // One asked for before what changed may not have it.
+    if (running && running.generation >= generation) return running.job;
     const job = this.fetch(chartId, drill, key).then((state) => {
-      if (state.data && !state.offline && !state.error) {
+      if (
+        state.data &&
+        !state.offline &&
+        !state.error &&
+        (this.fresh.get(key)?.generation ?? 0) <= generation
+      ) {
         this.fresh.set(key, { generation, at: this.now(), state });
       }
       return state;
     });
-    this.inFlight.set(key, job);
+    this.inFlight.set(key, { generation, job });
     try {
       return await job;
     } finally {
-      this.inFlight.delete(key);
+      if (this.inFlight.get(key)?.job === job) this.inFlight.delete(key);
     }
   }
 

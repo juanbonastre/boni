@@ -788,3 +788,347 @@ test("a column's menu does its thing in the view (filter, sort, group, calculate
   await expect(copy).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/column-menu.png` });
 });
+
+const deleteColumn = async (page: Page, name: string) => {
+  await page.locator(".db-table thead").getByRole("button", { name, exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Borrar", exact: true }).click();
+  await expect(
+    page.locator(".db-table thead").getByRole("button", { name, exact: true }),
+  ).toHaveCount(0);
+};
+const addColumnOf = async (page: Page, name: string, kind: string) => {
+  const header = page.locator(".db-table thead");
+  await header.getByRole("button", { name: "Nueva columna" }).click();
+  const add = page.getByRole("dialog", { name: "Nueva columna" });
+  await add.getByRole("textbox", { name: "Nombre" }).fill(name);
+  await add.getByRole("menuitemradio", { name: kind, exact: true }).click();
+  await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
+};
+
+test("a list column just made has no values: the first one typed in a cell makes it, and the rest are found or added there (task 213, 49)", async ({
+  page,
+}) => {
+  await libros(page);
+  const rows = page.locator(".db-table tbody tr");
+  await addColumnOf(page, "Prioridad", "Lista");
+  const cell = (i: number) => rows.nth(i).getByRole("button", { name: "Prioridad", exact: true });
+  const box = page.getByRole("dialog", { name: "Prioridad" });
+  const find = box.getByRole("textbox", { name: "Buscar o añadir" });
+  // Esc with something typed: nothing is made, and the cell has the focus again.
+  await cell(0).click();
+  await expect(find).toBeFocused();
+  await page.keyboard.type("Media", { delay: 15 });
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(cell(0)).toBeFocused();
+  // From the keyboard alone: the first value.
+  await page.keyboard.press("Enter");
+  await expect(find).toHaveValue("");
+  await page.keyboard.type("Alta", { delay: 15 });
+  await page.keyboard.press("Enter");
+  await expect(cell(0)).toHaveText("Alta");
+  expect(
+    await sent(page, "PUT api/data/types/t_libro/fields/f_prioridad", '{"options":[{"name":"Alta'),
+  ).toBe(true);
+  await expect.poll(() => sent(page, "PUT api/data/rows/", '"f_prioridad":"o_alta"')).toBe(true);
+  // Part of a value's name finds it, whatever its case; a new one is offered as such.
+  await cell(1).click();
+  await find.fill("al");
+  await expect(box.getByRole("menuitemradio")).toHaveText(["Alta", "Añadir «al»"]);
+  await page.keyboard.press("Enter");
+  await expect(cell(1)).toHaveText("Alta");
+  await cell(2).click();
+  await find.fill("ALTA");
+  await expect(box.getByRole("menuitemradio")).toHaveText(["Alta"]);
+  await find.fill("Baja");
+  await box.getByRole("menuitemradio", { name: "Añadir «Baja»" }).click();
+  await expect(cell(2)).toHaveText("Baja");
+  // A list of several keeps its menu open and takes one after another.
+  await addColumnOf(page, "Temas", "Lista múltiple");
+  const temas = rows.nth(0).getByRole("button", { name: "Temas", exact: true });
+  await temas.click();
+  const several = page
+    .getByRole("dialog", { name: "Temas" })
+    .getByRole("textbox", { name: "Buscar o añadir" });
+  await expect(several).toBeFocused();
+  for (const v of ["Novela", "París"]) {
+    await page.keyboard.type(v, { delay: 15 });
+    await page.keyboard.press("Enter");
+    await expect(temas).toContainText(v);
+    await expect(several).toHaveValue("");
+  }
+  await expect(temas.locator(".db-pill")).toHaveText(["Novela", "París"]);
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: `${SHOTS}/list-first-value.png` });
+  // An empty board of a list with no values yet still has where to add.
+  await deleteColumn(page, "Estado");
+  await deleteColumn(page, "Prioridad");
+  await addColumnOf(page, "Fase", "Lista");
+  await page
+    .locator(".db-table thead")
+    .getByRole("checkbox", { name: "Seleccionar todas" })
+    .click();
+  await page.getByRole("button", { name: "Borrar 3" }).click();
+  await setLayout(page, page.locator(".db"), "Tablero");
+  const column = page.locator(".db-board .db-column");
+  await expect(column).toHaveCount(1);
+  await expect(column).toContainText("Sin Fase");
+  await expect(column.getByRole("button", { name: "Nuevo" })).toBeVisible();
+});
+
+test("a value that could not be added is said and stays typed, to try again (task 213, 49)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    slow: { path: "api/data/types/t_libro/fields/f_estado", ms: 20, cut: true },
+  });
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Libros", exact: true })
+    .click();
+  await page
+    .locator(".db-table tbody tr")
+    .first()
+    .getByRole("button", { name: "Estado", exact: true })
+    .click();
+  const find = page.getByRole("dialog", { name: "Estado" }).getByRole("textbox");
+  await find.fill("Abandonado");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText("No se pudo cambiar la columna");
+  await expect(find).toHaveValue("Abandonado");
+  expect(await sent(page, "PUT api/data/rows/", "f_estado")).toBe(false);
+});
+
+test("a deleted column waits in «Papelera» with its collection: «Restaurar» brings it back with its values, or says why not (task 213, 50)", async ({
+  page,
+}) => {
+  await libros(page);
+  const header = page.locator(".db-table thead");
+  await deleteColumn(page, "Páginas");
+  const trash = page.locator(".find-box");
+  const open = async () => {
+    await page.locator(".sidebar").getByRole("button", { name: "Papelera" }).click();
+    await expect(trash).toBeVisible();
+  };
+  const close = async () => {
+    await trash.getByRole("button", { name: "Cerrar" }).click();
+    await expect(trash).toHaveCount(0);
+  };
+  await open();
+  const columns = trash.getByRole("region", { name: "Columnas" });
+  await expect(columns.locator(".find-row")).toHaveCount(1);
+  await expect(columns.locator(".find-row")).toContainText("PáginasLibros");
+  await expect(trash).not.toContainText("La papelera está vacía.");
+  await page.screenshot({ path: `${SHOTS}/trash-columns.png` });
+  // Its name given to another column meanwhile: said, and it stays in the trash.
+  await close();
+  await addColumnOf(page, "Páginas", "Texto");
+  await open();
+  const restore = columns.getByRole("button", { name: "Restaurar: Páginas" });
+  await restore.click();
+  await expect(page.locator(".toast")).toContainText("Ya hay una columna con ese nombre");
+  await expect(restore).toBeVisible();
+  await close();
+  await deleteColumn(page, "Páginas");
+  // Two of one name in the trash, the latest first: the oldest is the one with values.
+  await open();
+  await expect(restore).toHaveCount(2);
+  await restore.nth(1).click();
+  await expect(page.locator(".toast").last()).toContainText("Columna «Páginas» restaurada");
+  await expect(restore).toHaveCount(1);
+  await expect(header.getByRole("button", { name: "Páginas", exact: true })).toBeVisible();
+  await expect(page.locator(".db-table tbody tr").filter({ hasText: "Rayuela" })).toContainText(
+    "600",
+  );
+  // The other, restored from another window while this list was open: said, and the list is read again.
+  await close();
+  await deleteColumn(page, "Páginas");
+  await open();
+  await expect(restore).toHaveCount(2);
+  await page.evaluate(() =>
+    (
+      window as unknown as { boniDesktop: { request(m: string, p: string, b: object): unknown } }
+    ).boniDesktop.request("POST", "api/data/types/t_libro/fields/f_paginas/restore", {}),
+  );
+  await restore.first().click();
+  await expect(restore).toHaveCount(1);
+});
+
+test("in English: a value typed in a list's cell and a deleted column in «Trash» (task 213, 49 and 50)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { language: "en" });
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Pages" })
+    .getByRole("button", { name: "Libros", exact: true })
+    .click();
+  await page
+    .locator(".db-table tbody tr")
+    .first()
+    .getByRole("button", { name: "Estado", exact: true })
+    .click();
+  const box = page.getByRole("dialog", { name: "Estado" });
+  await box.getByRole("textbox", { name: "Find or add" }).fill("Abandonado");
+  await expect(box.getByRole("menuitemradio")).toHaveText(["Add “Abandonado”"]);
+  await page.keyboard.press("Escape");
+  await page
+    .locator(".db-table thead")
+    .getByRole("button", { name: "Páginas", exact: true })
+    .click();
+  await page.getByRole("menuitemradio", { name: "Delete", exact: true }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Trash" }).click();
+  await page
+    .getByRole("region", { name: "Columns" })
+    .getByRole("button", { name: "Restore: Páginas" })
+    .click();
+  await expect(page.locator(".toast").last()).toContainText("Column “Páginas” restored");
+  await expect(page.locator(".find-box")).toContainText("The trash is empty.");
+});
+
+test("the cell with the keyboard's focus has a whole border, of every kind, in light and in dark (task 213, 55)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still");
+  // A column of each kind a cell is drawn by, and a file kept in the first row.
+  await page.evaluate(async () => {
+    const { request } = (
+      window as unknown as {
+        boniDesktop: { request(m: string, p: string, b: object): Promise<unknown> };
+      }
+    ).boniDesktop;
+    for (const [name, type] of [
+      ["Notas", "longtext"],
+      ["Temas", "multiselect"],
+      ["Prestado", "datetime"],
+      ["Enlace", "url"],
+      ["Correo", "email"],
+      ["Telefono", "phone"],
+      ["Factura", "file"],
+    ])
+      await request("POST", "api/data/types/t_libro/fields", { name, type });
+    for (const id of ["r1", "r2", "r3"])
+      await request("PUT", `api/data/rows/${id}`, { values: { f_factura: "a".repeat(64) } });
+  });
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Libros", exact: true })
+    .click();
+  const table = page.locator(".db-table");
+  await expect(table.locator("tbody tr")).toHaveCount(3);
+  // The last column made from the table, so the collections are read again with the rest.
+  await addColumnOf(page, "Extra", "Texto");
+  await expect(table.locator("thead th[data-key]")).toHaveCount(14);
+  /** Which edges of the focused cell show the accent, as painted on the screen. */
+  const edges = async () => {
+    const at = await page.evaluate(() => {
+      const td = document.activeElement?.closest("td");
+      const r = td?.getBoundingClientRect();
+      const i = td ? [...(td.parentElement?.children ?? [])].indexOf(td) : -1;
+      return r
+        ? {
+            clip: { x: r.x, y: r.y, width: r.width, height: r.height },
+            column: td?.closest("table")?.querySelectorAll("thead th")[i]?.textContent ?? "",
+          }
+        : null;
+    });
+    if (!at) throw new Error("no cell has the focus");
+    const shot = (await page.screenshot({ clip: at.clip })).toString("base64");
+    const sides = await page.evaluate(async (png) => {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+      const probe = document.createElement("i");
+      probe.style.color = "var(--accent)";
+      document.body.append(probe);
+      const accent = (getComputedStyle(probe).color.match(/\d+/g) ?? []).map(Number);
+      probe.remove();
+      ctx.drawImage(image, 0, 0);
+      const [w, h] = [image.width, image.height];
+      const is = (x: number, y: number) =>
+        [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].every(
+          (v, i) => Math.abs(v - (accent[i] ?? 0)) < 10,
+        );
+      // A side is whole when a line of the accent runs near it at each of nine points of its length.
+      const whole = (length: number, at: (along: number, deep: number) => boolean) =>
+        Array.from({ length: 9 }, (_, i) => Math.floor(((i + 0.5) * length) / 9)).every((along) =>
+          [0, 1, 2, 3].some((deep) => at(along, deep)),
+        );
+      return {
+        top: whole(w, (a, d) => is(a, d)),
+        bottom: whole(w, (a, d) => is(a, h - 1 - d)),
+        left: whole(h, (a, d) => is(d, a)),
+        right: whole(h, (a, d) => is(w - 1 - d, a)),
+      };
+    }, shot);
+    return { column: at.column, ...sides };
+  };
+  // The table's foot shows once something is calculated.
+  await table.locator("thead").getByRole("button", { name: "Páginas", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Calcular" }).click();
+  await page.getByRole("menuitemradio", { name: "Suma", exact: true }).click();
+  await expect(table.locator("tfoot .db-calc.on")).toHaveCount(1);
+  const whole = { top: true, bottom: true, left: true, right: true };
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate((th) => {
+      document.documentElement.dataset.theme = th;
+    }, theme);
+    await table.locator("tbody tr").first().getByRole("checkbox").first().focus();
+    const seen: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press("Tab");
+      const { column, ...sides } = await edges();
+      expect(sides, `${column}, ${theme}`).toEqual(whole);
+      seen.push(column);
+    }
+    expect(seen).toEqual([
+      "Título",
+      "Estado",
+      "Páginas",
+      "Terminado",
+      "Favorito",
+      "Relacionado",
+      "Notas",
+      "Temas",
+      "Prestado",
+      "Enlace",
+      "Correo",
+      "Telefono",
+      "Factura",
+      "Extra",
+    ]);
+    await page.screenshot({ path: `${SHOTS}/cell-focus-${theme}.png` });
+    // The foot's «Calcular», a cell too.
+    await table.locator("tfoot .db-calc").nth(1).focus();
+    const { column: _, ...foot } = await edges();
+    expect(foot, `the foot, ${theme}`).toEqual(whole);
+  }
+  // With a column pinned, going back brings each cell out from under it.
+  await table.locator("thead").getByRole("button", { name: "Título", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Fijar" }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await expect(table.locator("td.pinned").first()).toBeVisible();
+  // A focus put by the page after a click shows no ring: a key first, on to the last cell.
+  const file = table
+    .locator("tbody tr")
+    .first()
+    .getByRole("button", { name: /^Abrir archivo/ });
+  await file.focus();
+  await page.keyboard.press("Tab");
+  // The title's cells stay with their head while the rest scroll.
+  const x = async (cell: string) => (await table.locator(cell).first().boundingBox())?.x;
+  expect(await x("tbody td.is-title")).toBe(await x("thead th.is-title"));
+  for (let i = 0; i < 14; i++) {
+    const { column, ...sides } = await edges();
+    expect(sides, `${column}, going back`).toEqual(whole);
+    if (i === 13) expect(column).toBe("Título");
+    await page.keyboard.press("Shift+Tab");
+  }
+  await page.screenshot({ path: `${SHOTS}/cell-focus-pinned.png` });
+});

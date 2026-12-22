@@ -115,12 +115,19 @@ export interface ChartData {
   drilldown: boolean;
   drill: string | null;
   stale: boolean;
+  /** Records in the total that no point of a time axis can place: they have no date. Only when there are some. */
+  undated?: number;
 }
 
 /** What the engine needs to know about one kind of record. */
 export interface Profile<R> {
   /** The record's day ("YYYY-MM-DD"): periods and time axes use it. */
   day(r: R): Day;
+  /**
+   * Whether the record has a day of its own. A profile that says it has the period "all" count every record: those
+   * later than this month and those without a day too (over time, these are only in the total: `undated`).
+   */
+  dated?(r: R): boolean;
   /** The record's values of a field, as text ([""] when empty). */
   values(r: R, field: string): string[];
   /** Fields compared folded (accent- and case-insensitive) when grouping. */
@@ -295,10 +302,14 @@ export function timeKey(d: Day, gran: Granularity): string {
   }
 }
 
-export function timeBuckets(start: Day, end: Day, gran: Granularity): Bucket[] {
+export function timeBuckets(
+  start: Day,
+  end: Day,
+  gran: Granularity,
+  manyYears = year(start) !== year(end),
+): Bucket[] {
   if (gran === "weekday")
     return WEEKDAYS.map((label, i) => ({ key: String(i + 1), label, start, end }));
-  const manyYears = year(start) !== year(end);
   const out: Bucket[] = [];
   let d = start;
   while (d <= end) {
@@ -331,8 +342,31 @@ export function timeBuckets(start: Day, end: Day, gran: Granularity): Bucket[] {
           (MONTHS_SHORT[month(d) - 1] as string) +
           (manyYears ? ` ${String(year(d) % 100).padStart(2, "0")}` : "");
     }
+    if (bEnd.length > 10) bEnd = end; // the week of 9999-12-31 ends in a year that sorts before it
     out.push({ key: timeKey(d, gran), label, start: d, end: bEnd < end ? bEnd : end });
+    if (bEnd >= end) break;
     d = addDays(bEnd, 1);
+  }
+  return out;
+}
+
+/** The days a bucket has at least; and how many buckets a period "all" of every record may have, gaps included. */
+const BUCKET_DAYS: Partial<Record<Granularity, number>> = { day: 1, week: 7, month: 28 };
+const MAX_BUCKETS = 10_000;
+
+/**
+ * The buckets from the first to the last of `days`, or to `end`. With a day centuries away (a mistyped year) they
+ * would be hundreds of thousands: then the years without any day are left out, so every record still has its point.
+ */
+function bucketsAround(days: Day[], start: Day, end: Day, gran: Granularity): Bucket[] {
+  if (diffDays(end, start) / (BUCKET_DAYS[gran] ?? 90) <= MAX_BUCKETS)
+    return timeBuckets(start, end, gran);
+  const years = [...new Set(days.map(year))].sort((a, b) => a - b);
+  const out: Bucket[] = [];
+  for (let i = 0; i < years.length; i++) {
+    const from = years[i] as number;
+    while (years[i + 1] === (years[i] as number) + 1) i++; // years in a row share the week between them
+    out.push(...timeBuckets(make(from, 1, 1), make(years[i] as number, 12, 31), gran, true));
   }
   return out;
 }
@@ -355,6 +389,7 @@ const prefixMatch = (value: string, prefix: string, pathLike: boolean) => {
 export function matches<R>(p: Profile<R>, r: R, rule: FilterRule): boolean {
   const values = rule.values ?? [];
   if (rule.field === "date") {
+    if (p.dated?.(r) === false) return false;
     const bound = values.length ? String(values[0]) : "";
     const iso = p.day(r);
     return rule.op === "gte" ? iso >= bound : rule.op === "lte" ? iso <= bound : true;
@@ -442,7 +477,13 @@ export function validate<R>(p: Profile<R>, spec: ChartSpec): void {
 
 // ---------------------------------------------------------------- compute
 
-function drillSpec(spec: ChartSpec, key: string, start: Day, end: Day): [ChartSpec, Day, Day] {
+function drillSpec(
+  spec: ChartSpec,
+  key: string,
+  start: Day,
+  end: Day,
+  buckets: (gran: Granularity) => Bucket[],
+): [ChartSpec, Day, Day] {
   const x = spec.x as Dimension;
   const s: ChartSpec = structuredClone(spec);
   s.split = null;
@@ -453,7 +494,7 @@ function drillSpec(spec: ChartSpec, key: string, start: Day, end: Day): [ChartSp
     s.filters.push({ field: "category", op: "prefix", values: [key] });
     s.x = { field: "category" };
   } else if (x.field === "date") {
-    for (const b of timeBuckets(start, end, x.granularity ?? "month"))
+    for (const b of buckets(x.granularity ?? "month"))
       if (b.key === key) {
         start = b.start;
         end = b.end;
@@ -482,12 +523,30 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
   validate(p, spec);
   const today = o.today;
   const drill = o.drill ?? null;
+  const measure = spec.measure ?? "spending";
+  const counts = (r: R, s: ChartSpec) =>
+    p.relevant(r, measure) && (s.filters ?? []).every((f) => matches(p, r, f));
+  const dated = (r: R) => p.dated?.(r) !== false;
   let [start, end] = periodRange(spec, today, p.allStart);
+  // Every record, whenever it is: the period goes from the first one's month to the last one's, or to this one.
+  let whole = spec.period.kind === "all" && !!p.dated;
+  let days: Day[] = [];
+  if (whole) {
+    days = recs.filter((r) => dated(r) && counts(r, spec)).map((r) => p.day(r));
+    start = make(year(today), month(today), 1);
+    for (const d of days) {
+      if (d < start) start = make(year(d), month(d), 1);
+      if (d > end) end = lastDay(year(d), month(d));
+    }
+  }
+  const [first, last] = [start, end];
+  const buckets = (gran: Granularity) =>
+    whole ? bucketsAround(days, first, last, gran) : timeBuckets(start, end, gran);
   let subPrefix = "";
   if (drill !== null && spec.x && drill !== REST && drill !== OTHER) {
     if (spec.x.field === "date" && spec.x.granularity === "weekday") {
       const weekday = Number(drill);
-      recs = recs.filter((r) => isoWeekday(p.day(r)) === weekday);
+      recs = recs.filter((r) => dated(r) && isoWeekday(p.day(r)) === weekday);
       const w = WEEKDAYS[weekday - 1] as string;
       subPrefix = `${w[0]?.toUpperCase()}${w.slice(1)} - `;
       spec = {
@@ -500,18 +559,19 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
       };
     } else {
       const label = spec.x.field !== "date" ? p.labeler(spec.x.field, [drill])(drill) : "";
-      [spec, start, end] = drillSpec(spec, drill, start, end);
+      const overTime = spec.x.field === "date";
+      [spec, start, end] = drillSpec(spec, drill, start, end, buckets);
+      if (overTime) whole = false; // a point of time counts its own days
       subPrefix = label ? `${label} - ` : "";
     }
   }
-  const measure = spec.measure ?? "spending";
-  const rules = spec.filters ?? [];
   const select = (a: Day, b: Day) =>
     recs.filter((r) => {
+      if (whole) return counts(r, spec);
       const d = p.day(r);
-      return a <= d && d <= b && p.relevant(r, measure) && rules.every((f) => matches(p, r, f));
+      return a <= d && d <= b && dated(r) && counts(r, spec);
     });
-  return { spec, start, end, subPrefix, drill, measure, select };
+  return { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets };
 }
 
 /**
@@ -536,18 +596,31 @@ export function computeChart<R>(
   o: ComputeOptions,
 ): ChartData {
   const today = o.today;
-  const { spec, start, end, subPrefix, drill, measure, select } = prepared(p, input, recs, o);
+  const { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets } = prepared(
+    p,
+    input,
+    recs,
+    o,
+  );
   const mv = (rs: R[]) => pyRound(p.measure(measure, rs) + 0, 2);
 
   const current = select(start, end);
-  const cmp = compareRange(spec, start, end, today);
+  // Nothing comes before every record.
+  const cmp = whole ? null : compareRange(spec, start, end, today);
   const previous = cmp ? select(cmp[0], cmp[1]) : [];
   const total = mv(current);
   const previousTotal = cmp ? mv(previous) : null;
   let delta: number | null = null;
   if (previousTotal) delta = pyRound(((total - previousTotal) / Math.abs(previousTotal)) * 100, 1);
 
-  let subtitle = subPrefix + describeRange(start, end, today);
+  const overTime =
+    spec.kind !== "number" && (spec.x?.field === "date" || spec.split?.field === "date");
+  const undated = overTime ? current.filter((r) => !dated(r)).length : 0;
+  let subtitle =
+    subPrefix +
+    (whole
+      ? `Desde siempre${undated ? ` - ${undated} sin fecha` : ""}`
+      : describeRange(start, end, today));
   let cmpName = "";
   if (cmp) {
     const cmpEnd = monthAligned(start, end) ? lastDay(year(cmp[1]), month(cmp[1])) : cmp[1];
@@ -566,6 +639,7 @@ export function computeChart<R>(
     delta_pct: delta,
     stale: !!o.stale,
     drill,
+    ...(undated ? { undated } : {}),
   };
 
   if (spec.kind === "number") {
@@ -600,7 +674,9 @@ export function computeChart<R>(
   const gran: Granularity = x.granularity ?? "month";
   const keysOf = (r: R, dim: Dimension): string[] =>
     dim.field === "date"
-      ? [timeKey(p.day(r), dim.granularity ?? "month")]
+      ? dated(r)
+        ? [timeKey(p.day(r), dim.granularity ?? "month")]
+        : []
       : p.values(r, dim.field).map((v) => (p.folded.has(dim.field) ? fold(v) : v));
   const grouped = (rs: R[], dim: Dimension): Map<string, R[]> => {
     const g = new Map<string, R[]>();
@@ -618,20 +694,20 @@ export function computeChart<R>(
   let labels: Map<string, string>;
   let flags = new Map<string, [boolean, boolean]>();
   if (isTime) {
-    let buckets = timeBuckets(start, end, gran);
+    let shown = buckets(gran);
     if (spec.period.kind === "all") {
-      const i = buckets.findIndex((b) => byX.has(b.key));
-      buckets = buckets.slice(Math.max(i === -1 ? buckets.length - 1 : i, 0));
+      const i = shown.findIndex((b) => byX.has(b.key));
+      shown = shown.slice(Math.max(i === -1 ? shown.length - 1 : i, 0));
     }
-    xKeys = buckets.map((b) => b.key);
-    labels = new Map(buckets.map((b) => [b.key, b.label]));
+    xKeys = shown.map((b) => b.key);
+    labels = new Map(shown.map((b) => [b.key, b.label]));
     const noData = (b: Bucket) =>
       gran !== "weekday" &&
       !monthsBetween(b.start, b.end).some(([y, m]) =>
         o.monthsWithData.has(`${y}-${String(m).padStart(2, "0")}`),
       );
     flags = new Map(
-      buckets.map((b) => [
+      shown.map((b) => [
         b.key,
         [b.start <= today && today <= b.end && today < b.end && gran !== "weekday", noData(b)],
       ]),
@@ -692,7 +768,7 @@ export function computeChart<R>(
     splitKeys.sort((a, b) => mv(bySplit.get(b) as R[]) - mv(bySplit.get(a) as R[]));
     if (split.field === "date") {
       const set = new Set(splitKeys);
-      splitKeys = timeBuckets(start, end, split.granularity ?? "month")
+      splitKeys = buckets(split.granularity ?? "month")
         .map((b) => b.key)
         .filter((k) => set.has(k));
     }
@@ -706,9 +782,7 @@ export function computeChart<R>(
     }
     let slab: (k: string) => string;
     if (split.field === "date") {
-      const sb = new Map(
-        timeBuckets(start, end, split.granularity ?? "month").map((b) => [b.key, b.label]),
-      );
+      const sb = new Map(buckets(split.granularity ?? "month").map((b) => [b.key, b.label]));
       slab = (k) => sb.get(k) ?? k;
     } else slab = p.labeler(split.field, splitKeys);
     for (const sk of splitKeys)

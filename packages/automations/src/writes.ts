@@ -10,7 +10,7 @@
  * (the screen has words for each entry).
  */
 import type { Label, Labeled } from "@boni/entities";
-import { matchesFilters } from "@boni/views";
+import { type DayClock, matchesFilters } from "@boni/views";
 import { CREATE_CHOSEN } from "./boni.ts";
 import { type Fields, jsonBytes } from "./box.ts";
 import { actionOf, PERMISSION, PERMISSION_BORN } from "./catalogue.ts";
@@ -468,7 +468,7 @@ export function insideConnection(
   row: Fields,
   connection: Connection,
   typeOf: (field: string) => string | undefined,
-  today: string,
+  clock: DayClock,
   action?: WriteAction,
 ): boolean {
   const cell = action === "update" || action === "remove" ? connection[action] : false;
@@ -476,7 +476,7 @@ export function insideConnection(
     ...(connection.read === false ? [] : (connection.read.where ?? [])),
     ...(cell ? (cell.where ?? []) : []),
   ];
-  return !where.length || matchesFilters(row, typeOf, where, today, "fail");
+  return !where.length || matchesFilters(row, typeOf, where, clock, "fail");
 }
 
 /**
@@ -505,6 +505,8 @@ export interface WriteInput {
   collectionNamed(name: string): string | undefined;
   /** The civil day of the run in the owner's zone: «hoy» of a connection's filter. */
   today: string;
+  /** That zone (IANA): the day a date-time of a row falls on. */
+  zone: string;
   /** «Probar» or «Probar paso»: nothing is saved (AU-181). */
   test: boolean;
   /** The label of what the automation itself writes: of the fixed values of create and modify, which the owner set (AU-48). */
@@ -724,7 +726,7 @@ export async function applyWrites(input: WriteInput, gate: WriteGate): Promise<S
     // The row it changes: one of that collection the connection and its action let the step change. Not there and
     // left out are said the same way, with the same words: code may not learn whether a row outside its filter exists.
     if (action === "create") {
-      if (!insideConnection(fields, connection, typeOf, input.today, action))
+      if (!insideConnection(fields, connection, typeOf, input, action))
         throw fail(
           `the row asked for in ${key} is not one the connection lets the step change`,
           "code.write.outside",
@@ -744,7 +746,7 @@ export async function applyWrites(input: WriteInput, gate: WriteGate): Promise<S
     } else {
       if (typeof r.id !== "string" || !r.id) throw request("id");
       const saved = await gate.get(key, r.id);
-      if (!saved || !insideConnection(saved.json, connection, typeOf, input.today, action))
+      if (!saved || !insideConnection(saved.json, connection, typeOf, input, action))
         throw fail(
           `the row asked for in ${key} is not one the connection lets the step change`,
           "code.write.outside",

@@ -257,6 +257,8 @@ export interface ReachStore {
   types(collection: string): Readonly<Record<string, string>>;
   /** The run's civil day in the person's zone. */
   today(): string;
+  /** The person's IANA zone. */
+  zone: string;
 }
 
 type Reached = Pick<PolicyRequest, "byAgent" | "reach">;
@@ -322,6 +324,7 @@ export function reachIn(
         : { row: call.row === undefined ? null : call.row }),
       types: from.types(call.collection),
       today: from.today(),
+      zone: from.zone,
       written: call.written ?? 0,
     };
     return { byAgent: true, reach };
