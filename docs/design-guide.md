@@ -129,7 +129,8 @@ slate `#94a3b8`.
   day; with room again the week is whole (task 218). Under 940 px the panel is 320 px wide, and under
   860 px it takes the sidebar's place while it is open.
 - **Titles that do not fit:** an event so narrow that no word fits (several at once, under 56 px) has its title written down its
-  card, under 110 px it takes up to three lines, beside its hour the hour goes first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
+  card, under 110 px it takes up to three lines (the repeat icon goes to the card's corner), beside its hour the hour goes
+  first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
   the month a day shows what fits in its week and «+N más», whole-day events too (task 218).
 - Command palette (`Ctrl+K`): commands, event search, "go to date" and natural-language quick create
   ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a

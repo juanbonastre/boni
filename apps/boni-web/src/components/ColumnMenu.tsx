@@ -51,12 +51,24 @@ const isKind = (k: string): k is (typeof COLUMN_KINDS)[number] =>
 
 /**
  * Focus a field once its menu is on screen: a pointer menu is hidden until it knows where it fits, and a hidden
- * field cannot take the focus (the input's own autofocus would not).
+ * field cannot take the focus (the input's own autofocus would not). A menu is placed in the same task that opens it,
+ * so the field has the focus before the next key: waiting for a frame, a busy one lost the first letter typed
+ * (task 213). The frame stays only for a menu not placed by then.
  */
 function useFocusSoon(ref: RefObject<HTMLInputElement | null>) {
   useEffect(() => {
-    const id = requestAnimationFrame(() => ref.current?.focus());
-    return () => cancelAnimationFrame(id);
+    let gone = false;
+    let id = 0;
+    queueMicrotask(() => {
+      const el = ref.current;
+      if (gone || !el) return;
+      el.focus();
+      if (document.activeElement !== el) id = requestAnimationFrame(() => ref.current?.focus());
+    });
+    return () => {
+      gone = true;
+      cancelAnimationFrame(id);
+    };
   }, [ref]);
 }
 

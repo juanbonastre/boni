@@ -1256,7 +1256,7 @@ select,
     display: none;
   }
 }
-/* Tall and narrow: the title goes over several lines. */
+/* Tall and narrow: the title goes over several lines, and the repeat icon leaves it that width: it goes to the corner. */
 @container (min-width: 56.1px) and (max-width: 110px) and (min-height: 64px) {
   .ev-title {
     display: -webkit-box;
@@ -1267,7 +1267,20 @@ select,
     font-size: 11px;
   }
   .ev-head .rep {
-    display: none;
+    position: absolute;
+    right: 4px;
+    bottom: 5px;
+  }
+  .ev-body:has(.rep) {
+    box-sizing: border-box;
+    min-height: 100%;
+  }
+}
+/* Three lines and the hour reach that corner only on the shortest and narrowest of them: the hour stops before it. */
+@container (min-width: 56.1px) and (max-width: 86px) and (min-height: 64px) and (max-height: 75px) {
+  .ev-body:has(.rep) .ev-time {
+    margin-right: 12px;
+    overflow: hidden;
   }
 }
 /* A sliver: the few letters that fit, whole. */

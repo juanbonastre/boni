@@ -405,11 +405,11 @@ test("«Calendarios»: a dated collection is offered under «Añadir calendario�
   // Its properties take the calendar away; the movements stay in Boni, and «Deshacer» brings it back as it was.
   const row = list.locator(".cal-row", { hasText: "Movimiento" });
   await row.locator(".gear").click();
-  await page.locator(".modal .swatch.pick").nth(3).click();
-  const colour = await row
-    .locator(".swatch")
-    .first()
-    .evaluate((e) => getComputedStyle(e).getPropertyValue("--c"));
+  // The colour chosen, not the row's: the list has it only once the server answers, and it may be taken away before.
+  const pick = page.locator(".modal .swatch.pick").nth(3);
+  const colour = await pick.evaluate((e) => getComputedStyle(e).getPropertyValue("--c"));
+  await expect(row.locator(".swatch").first()).not.toHaveCSS("--c", colour);
+  await pick.click();
   const remove = async () => {
     await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
     await expect(list.locator(".cal-name", { hasText: "Movimiento" })).toHaveCount(0);
