@@ -31,7 +31,7 @@ const BK = require("./backup.cjs");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
-const { createUnsent } = require("./unsent.cjs");
+const { createUnsent, taken } = require("./unsent.cjs");
 const autostart = require("./autostart.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
@@ -739,8 +739,8 @@ ipcMain.handle("api:request", async (_e, method, apiPath, body) => {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutFor(apiPath)),
     });
-    // A server failing (5xx: restarting, its disk full) did not take the write: it stays kept, like no connection.
-    reached = r.status < 500;
+    // A server failing (5xx), or one that refuses the write, did not take it: it stays kept, like no connection.
+    reached = taken(r.status);
     const text = await r.text();
     answer = text;
     if (r.status === 401 && !sessionEnded) {

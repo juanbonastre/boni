@@ -1,5 +1,7 @@
 import { Check, ChevronDown, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { numberText } from "../core/answers.ts";
+import { bareAmount, readDay } from "../core/cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
 import { markPanelEdited, useStore } from "../store.ts";
@@ -37,6 +39,7 @@ export function FormView({
   extra?: (values: F.Values) => ReactNode;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const [values, setValues] = useState<F.Values>(() => ({
     ...F.initialValues(form, today),
     ...initial,
@@ -82,7 +85,21 @@ export function FormView({
   };
 
   const send = async () => {
-    const local = mode === "values" ? {} : F.clientErrors(form, values);
+    // A date half typed, or one that does not exist, leaves its field's value empty: it is not one left empty.
+    const unreadable = form.fields
+      .filter((f) => f.type === "date")
+      .map((f) => f.id)
+      .filter(
+        (id) =>
+          formRef.current?.querySelector<HTMLInputElement>(`#f-${CSS.escape(id)}`)?.validity
+            .badInput,
+      );
+    const wrong = F.clientErrors(form, values, lang, unreadable);
+    const local =
+      mode === "values"
+        ? // Nothing is required there, but an amount that does not read would be kept as it is.
+          Object.fromEntries(Object.entries(wrong).filter(([, code]) => code === "not-a-number"))
+        : wrong;
     if (Object.keys(local).length) {
       setErrors(
         Object.fromEntries(Object.entries(local).map(([k, code]) => [k, t(`form.${code}`)])),
@@ -91,7 +108,7 @@ export function FormView({
     }
     setSending(true);
     try {
-      setErrors(await onSubmit(F.payload(form, values)));
+      setErrors(await onSubmit(F.payload(form, values, lang)));
     } finally {
       setSending(false);
     }
@@ -101,6 +118,8 @@ export function FormView({
     <form
       ref={formRef}
       className="form"
+      // What is wrong is said by the form itself, in Boni's language.
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -184,13 +203,14 @@ function FieldView({
   set: (v: Json) => void;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const id = `f-${f.id}`;
-  // A number from a shortcut shows as typed in Spanish ("1,6"), the way the amount field takes it.
+  // A number from a shortcut shows as the amount field reads it in this language ("1,6").
   const text =
     value == null
       ? ""
       : f.type === "amount" && typeof value === "number"
-        ? String(value).replace(".", ",")
+        ? numberText(value, lang)
         : String(value);
   let control: React.ReactNode;
   switch (f.type) {
@@ -204,8 +224,10 @@ function FieldView({
             autoComplete="off"
             value={text}
             onChange={(e) => {
+              // Its sign is beside the field: pasted with the amount, it goes. What does not read is said on sending.
               const v = e.target.value;
-              if (/^[\d.,]*$/.test(v)) set(v === "" ? null : v);
+              const bare = bareAmount(v, f.currency ?? "EUR");
+              set((bare === v ? v : bare.trim()) || null);
             }}
           />
           <span className="suffix">{(f.currency ?? "EUR") === "EUR" ? "€" : f.currency}</span>
@@ -262,6 +284,11 @@ function FieldView({
             className={`input date${error ? " invalid" : ""}`}
             value={text}
             onChange={(e) => set(e.target.value)}
+            // A year typed with two digits is seen whole («2026») before it is sent.
+            onBlur={() => {
+              const day = readDay(text);
+              if (day && day !== text) set(day);
+            }}
           />
         </div>
       );

@@ -12,7 +12,10 @@
  *    hidden or the app closed. One save at a time, in order; one that fails is tried again, waiting longer each time.
  * 3. The answer says the draft's new `rev` and which steps' kept tests are now stale (AU-92).
  * 4. Moving a box is `placeSteps`, on its own: it changes no `rev` and makes nothing stale (AU-05).
- * The last save wins, as with a flow's draft today (D-55): the draft says which device wrote it last.
+ * 5. A save says the `rev` it started from (the same automation open in two tabs, or on two devices): over a newer
+ *    draft it is refused (`stale`, a 409) and keeps nothing. A caller that says none (an app from before this, the
+ *    server's own writes, made on the draft they just read) saves over whatever there is; the draft says which device
+ *    wrote it last.
  * A draft is refused when it is not the format (`parseAutomation`), when its `id` is another's, or over 200,000
  * characters. One with problems of `validate` is kept all the same: a draft may be half made.
  */
@@ -204,7 +207,7 @@ export interface AutomationView {
   boni: boolean;
 }
 
-export type ServiceError = { error: "not-found" | "bad-request" | "too-large" };
+export type ServiceError = { error: "not-found" | "bad-request" | "too-large" | "stale" };
 
 export const NOT_FOUND: ServiceError = { error: "not-found" };
 export const BAD: ServiceError = { error: "bad-request" };
@@ -446,16 +449,19 @@ function conversionOf(store: UserStore, id: string): AutomationView["conversion"
   return c ? { state: c.state, at: c.at, changes: c.changes, skipped: c.skipped } : null;
 }
 
-/** A save of the draft: see «Se guarda solo» above. */
+/** A save of the draft: see «Se guarda solo» above. `over`: the `rev` it started from; a newer draft is not overwritten. */
 export function keepDraft(
   store: UserStore,
   id: string,
   doc: unknown,
   hand: Hand,
+  over?: number,
 ): { rev: number; stale: string[] } | ServiceError {
-  if (!open(store, id)) return NOT_FOUND;
+  const o = open(store, id);
+  if (!o) return NOT_FOUND;
   const a = draftOf(doc, id, false);
   if (isError(a)) return a;
+  if (over !== undefined && over !== o.draft.rev) return { error: "stale" };
   const rev = store.journal.saveAutomationDraft({
     id,
     name: a.name,

@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { numberText } from "../core/answers.ts";
 import * as B from "../core/chartBuilder.ts";
 import type { ChartCatalog, ChartFilterRule, ChartSpec, FieldInfo } from "../core/contract.ts";
 import { isIsoDate, parseAmount } from "../core/formLogic.ts";
@@ -553,8 +554,12 @@ function RuleValues({
   onChange: (v: ChartFilterRule["values"]) => void;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const current = rule.values.map(String);
-  const [text, setText] = useState(current[0] ?? "");
+  const first = rule.values[0];
+  const [text, setText] = useState(
+    typeof first === "number" ? numberText(first, lang) : (current[0] ?? ""),
+  );
   if (field.kind === "time") {
     return (
       <DateInput
@@ -575,7 +580,7 @@ function RuleValues({
           onChange={(e) => {
             const v = e.target.value.replace(/[^\d.,]/g, "").slice(0, 10);
             setText(v);
-            const n = parseAmount(v);
+            const n = parseAmount(v, lang);
             onChange(n == null ? [] : [n]);
           }}
         />

@@ -141,6 +141,21 @@ describe("C1's and C2's routes (AU-168, AU-62, AU-05)", () => {
     }
   });
 
+  it("AU-62 · problem 27 · the draft saved over a rev another tab has moved is a 409 `stale` and leaves the other's; over the current one it is kept", async () => {
+    const call = await signedIn(await start());
+    const made = await call("POST", "/api/agent/automations", { automation: first });
+    const path = `/api/agent/automations/${made.body.id}`;
+    const save = (name: string, rev: unknown) =>
+      call("PUT", `${path}/draft`, { automation: { ...first, id: made.body.id, name }, rev });
+    const name = async () => ((await call("GET", path)).body.automation as { name: string }).name;
+    expect(await save("La otra", 1)).toEqual({ status: 200, body: { rev: 2, stale: [] } });
+    expect(await save("Esta", 1)).toEqual({ status: 409, body: { error: "stale" } });
+    expect((await save("Esta", "uno")).status).toBe(400);
+    expect(await name()).toBe("La otra");
+    expect(await save("Esta", 2)).toEqual({ status: 200, body: { rev: 3, stale: [] } });
+    expect(await name()).toBe("Esta");
+  });
+
   it("AU-62 · create, read, keep the draft and its boxes, duplicate, delete and restore, as the editor calls them", async () => {
     const call = await signedIn(await start());
     const made = await call("POST", "/api/agent/automations", { automation: first });

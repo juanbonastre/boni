@@ -207,6 +207,11 @@ export interface Options {
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
+  /**
+   * The books' rows say the version they were read at, so an open table asks every few seconds what changed (task
+   * 211, `GET api/data/changes`). What another tab does is asked of the same server from the test: `elsewhere`.
+   */
+  changes?: boolean;
   /** One path answered after `ms` (the line at the top while the app waits, I-15); with `cut`, not answered but cut
    * then, as the desktop's main process does at its limit (task 175, I-44). */
   slow?: { path: string; ms: number; cut?: boolean };
@@ -228,6 +233,8 @@ export interface Options {
    * 640×480) to paint in place; `png` is made here from the size.
    */
   images?: { count: number; width?: number; height?: number; png?: string };
+  /** With `images`: «Archivos», the collection that keeps them, is in the sidebar's tree too, to open and delete. */
+  filesInTree?: boolean;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
   /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
@@ -416,6 +423,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ page: back })];
         }
         const i = pageList.findIndex((x) => x.id === id);
+        // In the trash, a write is told apart from one to nothing (http.ts, task 211).
+        if (i < 0 && method === "PUT" && trash.some((x) => x.id === id))
+          return [410, '{"error":"deleted"}'];
         if (i < 0) return [404, '{"error":"not-found"}'];
         if (method === "GET") return [200, JSON.stringify({ page: pageList[i] })];
         if (method === "DELETE") {
@@ -672,6 +682,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           { id: "r3", values: { f_titulo: "Pedro Páramo", f_estado: "o_pendiente" }, updated: 1 },
         ];
       const gone: typeof rows = [];
+      // Each change of the books' rows, in order: how many there are is the version (`changesSince`).
+      const rowLog: string[] = [];
       /** The books' titles by id, for what points to them. */
       const titlesOf = () =>
         Object.fromEntries(rows.map((r) => [r.id, String(r.values.f_titulo ?? "")]));
@@ -718,11 +730,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         documentos,
         ...agenda,
         ...(opts.travel ? [viaje] : []),
+        ...(opts.filesInTree ? [archivos] : []),
         ...madeCols,
       ];
       const own = (id: string) =>
-        (id === "t_libro" ? rows.length : id === documentos.id ? 2 : 0) +
-        madeRows.filter((r) => r.type === id).length;
+        (id === "t_libro"
+          ? rows.length
+          : id === documentos.id
+            ? 2
+            : id === archivos.id
+              ? fileRows.length
+              : 0) + madeRows.filter((r) => r.type === id).length;
       const deep = (id: string): number =>
         own(id) +
         userCols()
@@ -1366,6 +1384,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (rest && w.__automationsRefuse === rest) return [409, '{"error":"conflict"}'];
         const b = (body ?? {}) as {
           automation?: AutoHere["doc"];
+          rev?: number;
           name?: string;
           places?: AutoHere["places"];
         };
@@ -1793,6 +1812,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (rest === "/draft" && method === "PUT") {
           if (!Array.isArray(b.automation?.steps) || typeof b.automation?.name !== "string")
             return bad;
+          // Over a draft the app has not seen (another tab's): refused, as the server's `keepDraft`.
+          if (b.rev !== undefined && b.rev !== a.rev) return [409, '{"error":"stale"}'];
           a.doc = { ...b.automation, id: a.id };
           a.rev++;
           a.updated = Date.now();
@@ -2405,6 +2426,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const at = want.beside?.side === "left" ? j : near ? j + 1 : j;
             cols.splice(at, 0, {
               id,
+              key: id.slice(2),
               name,
               type: kind,
               ...(from?.options
@@ -2684,6 +2706,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               titles: titlesOf(),
               truncated: false,
               ghosts,
+              ...(opts.changes ? { version: rowLog.length } : {}),
               // Each row's system columns (apps/server/src/audit.ts `systemColumns`).
               columns: Object.fromEntries(
                 rows.map((r, i) => [
@@ -2707,24 +2730,43 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p === "api/data/types/t_libro/rows") {
           const row = { id: `n${++rowSeq}`, values: { ...(b.values ?? {}) }, updated: Date.now() };
           rows = [row, ...rows];
+          rowLog.push(row.id);
           return [200, JSON.stringify({ row })];
         }
         const m = /^api\/data\/rows\/([^/]+)(\/restore)?$/.exec(p);
         if (!m) return [404, '{"error":"not-found"}'];
         if (m[2]) {
-          const back = gone.find((x) => x.id === m[1]);
+          const at = gone.findIndex((x) => x.id === m[1]);
+          const [back] = at >= 0 ? gone.splice(at, 1) : [];
           if (back) rows = [back, ...rows];
+          // Already back (another tab's «Restaurar»), as the server says it.
+          if (!back) return [404, '{"error":"not-found"}'];
+          rowLog.push(back.id);
           return [200, "{}"];
         }
         const i = rows.findIndex((x) => x.id === m[1]);
+        if (i < 0 && method === "PUT" && gone.some((x) => x.id === m[1]))
+          return [410, '{"error":"deleted"}'];
         if (i < 0) return [404, '{"error":"not-found"}'];
         if (method === "GET")
           return [200, JSON.stringify({ row: { body: "", ...rows[i], type: "t_libro" } })];
         if (method === "DELETE") {
           gone.push(rows[i]!);
           rows = rows.filter((x) => x.id !== m[1]);
+          rowLog.push(m[1]!);
           return [200, "{}"];
         }
+        // A field that is none of what the app knows it had is not written over (data.ts `changedSince`).
+        const was = ((body ?? {}) as { was?: Record<string, unknown[]> }).was ?? {};
+        const same = (x: unknown, y: unknown) =>
+          JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+        const changed = Object.entries(b.values ?? {}).flatMap(([f, v]) => {
+          const now = rows[i]!.values[f];
+          return !was[f] || [...was[f], v].some((x) => same(x, now)) ? [] : [f];
+        });
+        if (changed.length)
+          return [409, JSON.stringify({ error: "changed", fields: changed, row: rows[i] })];
+        rowLog.push(m[1]!);
         const values = { ...rows[i]!.values, ...(b.values ?? {}) };
         for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
         const bb = (body ?? {}) as { body?: string };
@@ -2736,10 +2778,111 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         } as (typeof rows)[number];
         return [200, JSON.stringify({ row: rows[i] })];
       };
+      // «Papelera» (apps/server/src/trash.ts): when each thing went, and the notes, files and conversations of the
+      // fake that are in it (its pages and books have their own lists).
+      const deletedAt: Record<string, number> = {};
+      const goneNotes: typeof treeNotes = [];
+      const goneFiles: typeof fileRows = [];
+      const goneChats = new Set<string>();
+      const chats = () =>
+        (
+          (opts.agent?.["GET api/agent/conversations"]?.[0] ?? { conversations: [] }) as {
+            conversations: { id: string; title: string }[];
+          }
+        ).conversations;
+      const move = <T extends { id: string }>(id: string, from: T[], to: T[]) => {
+        const i = from.findIndex((x) => x.id === id);
+        if (i >= 0) to.push(...from.splice(i, 1));
+        return i >= 0;
+      };
+      const trashAnswer = (
+        method: string,
+        p: string,
+        body: unknown,
+        path: string,
+      ): [number, string] | null => {
+        const target = /^api\/(data\/rows|pages|agent\/conversations)\/([^/]+)(\/restore)?$/.exec(
+          p,
+        );
+        if (target && (method === "DELETE" || target[3])) {
+          const id = target[2]!;
+          const back = !!target[3];
+          if (!back) deletedAt[id] = Date.now() + Object.keys(deletedAt).length;
+          if (target[1] === "agent/conversations") {
+            if (back) goneChats.delete(id);
+            else goneChats.add(id);
+            return [200, "{}"];
+          }
+          if (
+            target[1] === "data/rows" &&
+            (back
+              ? move(id, goneNotes, treeNotes) || move(id, goneFiles, fileRows)
+              : move(id, treeNotes, goneNotes) || move(id, fileRows, goneFiles))
+          ) {
+            // A book with a note is in both: its row goes as any other.
+            if (!/^r\d/.test(id)) return [200, "{}"];
+          }
+          return null;
+        }
+        if (p === "api/agent/conversations" && method === "GET" && goneChats.size)
+          return [
+            200,
+            JSON.stringify({ conversations: chats().filter((c) => !goneChats.has(c.id)) }),
+          ];
+        if (p === "api/data/files/uses") {
+          const ids = ((body ?? {}) as { ids?: string[] }).ids ?? [];
+          const uses = (text: string) =>
+            ids.some((id) => text.includes(`"file":"${id}"`) || text.includes(`](boni:${id})`));
+          const pages = [
+            ...pageList.map((x) => JSON.stringify(x.spec)),
+            ...rows.map((r) => r.body),
+          ];
+          return [200, JSON.stringify({ pages: pages.filter((x) => uses(x ?? "")).length })];
+        }
+        if (opts.filesInTree && p === "api/data/types/t_archivo/rows" && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows: fileRows.filter((r) => r.id.startsWith("i")),
+              titles: {},
+              truncated: false,
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        if (p !== "api/pages-trash/all") return null;
+        const row = (id: string, title: unknown, type: string, collection: string, icon = "") => ({
+          kind: "row",
+          id,
+          title,
+          type,
+          collection,
+          icon,
+        });
+        const items = [
+          ...trash.map((x) => ({ kind: "page", id: String(x.id), title: x.title, icon: x.icon })),
+          ...gone.map((r) => row(r.id, r.values.f_titulo, "t_libro", "Libros", "📚")),
+          ...goneNotes
+            .filter((n) => n.type !== "t_libro")
+            .map((n) => row(n.id, n.title, n.type, "Documentos")),
+          ...goneFiles.map((f) => row(f.id, f.values.f_title, "t_archivo", "Archivos")),
+          ...chats()
+            .filter((c) => goneChats.has(c.id))
+            .map((c) => ({ kind: "conversation", id: c.id, title: c.title })),
+        ]
+          .map((x) => ({ ...x, deleted: deletedAt[x.id] ?? 1 }))
+          .sort((a, b) => b.deleted - a.deleted);
+        // Fifty at a time (`TRASH_PAGE`); here the cursor is only how many were given.
+        const from = Number(new URLSearchParams(path.split("?")[1] ?? "").get("before") ?? 0);
+        const next = items.length > from + 50 ? String(from + 50) : null;
+        return [200, JSON.stringify({ items: items.slice(from, from + 50), next })];
+      };
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
         // What a request carried, for tests that check it (`window.__bodies`: "METHOD path {json}").
         if (body !== undefined) record("__bodies", `${method} ${p} ${JSON.stringify(body)}`);
+        const binned = trashAnswer(method, p, body, path);
+        if (binned) return binned;
         const tree = /^api\/data\/tree(?:\?type=([^&]+))?$/.exec(path);
         if (tree && method === "GET")
           return treeAnswer(tree[1] ? decodeURIComponent(tree[1]) : null);
@@ -2802,6 +2945,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ) {
           const gone = deletedAutoRows();
           return [200, JSON.stringify({ rows: gone, count: gone.length })];
+        }
+        if (p === "api/data/changes") {
+          const ids = rowLog.slice(
+            Number(new URLSearchParams(path.split("?")[1] ?? "").get("since")),
+          );
+          const t_libro = {
+            rows: rows.filter((r) => ids.includes(r.id)),
+            gone: ids.filter((id) => !rows.some((r) => r.id === id)),
+            titles: titlesOf(),
+            columns: {},
+          };
+          return [
+            200,
+            JSON.stringify({ version: rowLog.length, types: ids.length ? { t_libro } : {} }),
+          ];
         }
         const audited = p.startsWith("api/data/audit/");
         if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body);
@@ -3079,6 +3237,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
           if (!settings.serverUrl || !settings.hasToken)
             return { ok: false, offline: false, notConfigured: true };
+          // `fault`: a request that never reaches the server above.
+          const f = w.__fault as Fault | null | undefined;
+          if (f && `${method} ${path}`.startsWith(f.on)) {
+            if ("status" in f)
+              return { ok: true, status: f.status, body: JSON.stringify({ error: f.error ?? "" }) };
+            if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
+            return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
+          }
           const a = opts.offline
             ? null
             : ((await engine(method, path, body)) ?? answer(method, path, body));
@@ -3307,6 +3473,84 @@ export async function recorded(page: Page): Promise<Shell> {
     const w = window as unknown as Record<string, string[] | undefined>;
     return { requests: w.__requests ?? [], calls: w.__calls ?? [] };
   });
+}
+
+/** What happens to the requests whose «METHOD path» starts with `on`: answered with an error, or no connection. */
+export type Fault =
+  | { on: string; status: number; error?: string }
+  /** With `cutAfter`: the server never answers, and the shell cuts the request then (ms), as it does at its limit. */
+  | { on: string; cutAfter?: number };
+/** Breaks those requests from now on, and only the app's (`elsewhere` goes through); null mends them. */
+export const fault = (page: Page, f: Fault | null) =>
+  page.evaluate((x) => {
+    (window as unknown as { __fault: unknown }).__fault = x;
+  }, f);
+
+/**
+ * To call before `openApp`: Boni in a plain browser, whose store (`localStorage`) outlives a reload. `openApp`'s
+ * stand-in answers `fetch`, not a desktop shell; its server starts again as the page does.
+ */
+export async function inBrowser(page: Page, language: "es" | "en" = "es"): Promise<void> {
+  await page.addInitScript((language) => {
+    if (location.protocol === "about:") return;
+    type Shell = {
+      request(
+        method: string,
+        path: string,
+        body?: unknown,
+      ): Promise<{ ok: boolean; status: number; body: string }>;
+    };
+    let shell: Shell | undefined;
+    Object.defineProperty(window, "boniDesktop", {
+      get: () => undefined,
+      set: (v: Shell) => {
+        shell = v;
+        (window as unknown as { __shell: Shell }).__shell = v;
+      },
+    });
+    localStorage.setItem("boni:token", "invented");
+    localStorage.setItem(
+      "boni:settings",
+      JSON.stringify({
+        serverUrl: location.origin,
+        user: "ejemplo",
+        device: "navegador",
+        language,
+      }),
+    );
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const path = String(input);
+      if (!shell || !path.startsWith("/api/")) return real(input, init);
+      const a = await shell.request(
+        init?.method ?? "GET",
+        path.slice(1),
+        init?.body ? JSON.parse(String(init.body)) : undefined,
+      );
+      if (!a.ok) throw new TypeError("offline");
+      return new Response(a.status === 204 ? null : a.body, { status: a.status });
+    };
+  }, language);
+}
+
+/** What another tab, or Boni Calendar, asks of the same server behind the app's back: its status and its answer. */
+export async function elsewhere(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      type Shell = {
+        request(m: string, p: string, b?: unknown): Promise<{ status: number; body: string }>;
+      };
+      const w = window as unknown as { boniDesktop?: Shell; __shell?: Shell; __fault?: unknown };
+      // The fault is the app's connection's, not the server's: read as the request leaves.
+      const broken = w.__fault;
+      w.__fault = null;
+      const asking = (w.boniDesktop ?? (w.__shell as Shell)).request(method, path, body);
+      w.__fault = broken;
+      const r = await asking;
+      return { status: r.status, body: JSON.parse(r.body) };
+    },
+    { method, path, body },
+  );
 }
 
 /** Sends a shell event (tick, refresh, navigate) to the page. */

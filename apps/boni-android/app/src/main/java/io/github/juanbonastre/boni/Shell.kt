@@ -162,8 +162,8 @@ class Shell private constructor(context: Context) {
         var answer = ""
         return try {
             val r = Http.send(method, "$server/$path", token, body, timeoutMs = Paths.timeoutMs(path))
-            // A server failing (5xx) did not take the write: it stays kept, like no connection (as on the desktop).
-            reached = r.status < 500
+            // A server failing (5xx), or one that refuses the write, did not take it: it stays kept (as on the desktop).
+            reached = UnsentLogic.taken(r.status)
             answer = r.body
             if (r.status == 401 && !sessionEnded) {
                 sessionEnded = true
@@ -288,7 +288,7 @@ class Shell private constructor(context: Context) {
         val list = synchronized(UNSENT_LOCK) {
             val f = storeFile(UNSENT_FILE)
             if (!f.exists()) return false
-            UnsentLogic.parse(f.readText())
+            UnsentLogic.ofAccount(UnsentLogic.parse(f.readText()), str("user"))
         }
         if (list.isEmpty()) return false
         val (server, token) = target() ?: return true

@@ -49,6 +49,7 @@ export {
 } from "./chat.ts";
 export { type ConfirmView, confirmHash, confirmView, marksOf } from "./confirm.ts";
 export {
+  CONVERSATION,
   type ConversationInfo,
   conversation,
   conversationByKey,
@@ -59,6 +60,7 @@ export {
   listConversations,
   markCorrected,
   recordTurn,
+  restoreConversation,
   type TurnChip,
   type TurnView,
   turnByRun,

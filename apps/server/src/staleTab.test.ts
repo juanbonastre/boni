@@ -1,0 +1,176 @@
+// What a tab that is behind may write (task 211, problems 10 and 22): something in the trash is answered apart from
+// something that never was, a field changed since it was read is not written over, and what changed is asked by itself.
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import type { Server as HttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { label } from "@boni/entities";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AgentHost } from "./agent.ts";
+import { addUser } from "./auth.ts";
+import { type Db, openDb } from "./db.ts";
+import { Feeds } from "./feeds.ts";
+import { type App, makeApp, serve } from "./http.ts";
+import { LoginGuard } from "./limits.ts";
+
+const PASSWORD = "una contraseña larga de ejemplo";
+let dir: string;
+let db: Db;
+let host: AgentHost;
+let app: App;
+let http: HttpServer;
+let base = "";
+let bearer = "";
+
+const L = label("user", "personal", [{ kind: "user-edit", id: "test" }]);
+
+interface Answer {
+  error?: string;
+  fields?: string[];
+  row?: { id: string; values: Record<string, unknown>; updated: number };
+  page?: { id: string; title: string };
+  rows?: { id: string }[];
+  version?: number;
+  full?: boolean;
+  types?: Record<
+    string,
+    { rows: { id: string; values: Record<string, unknown> }[]; gone: string[] }
+  >;
+}
+
+async function call(method: string, path: string, body?: unknown) {
+  const r = await fetch(`${base}/api/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${bearer}` },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  return { status: r.status, body: (await r.json()) as Answer };
+}
+const newRow = async (values: Record<string, unknown>) =>
+  (await call("POST", "data/types/t_tarea/rows", { values })).body.row?.id as string;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "boni-stale-"));
+  db = openDb(join(dir, "system.db"));
+  addUser(db, "ana", PASSWORD);
+  host = new AgentHost({ dataDir: dir, providers: null });
+  app = makeApp({
+    db,
+    key: randomBytes(32),
+    feeds: new Feeds(async () => ""),
+    guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
+    agent: host,
+  });
+  http = serve(app, "tailnet");
+  http.keepAliveTimeout = 120_000;
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  host.store(1).applySchema(
+    {
+      op: "create_type",
+      type: {
+        id: "t_tarea",
+        key: "tarea",
+        name: "Tareas",
+        titleField: "f_titulo",
+        sensitivity: "personal",
+        schemaVersion: 1,
+        label: L,
+        fields: [
+          { id: "f_titulo", key: "titulo", name: "Título", type: "text", label: L },
+          { id: "f_minutos", key: "minutos", name: "Minutos", type: "number", label: L },
+        ],
+      },
+    },
+    { actor: "user" },
+  );
+  const r = await fetch(`${base}/api/login`, {
+    method: "POST",
+    body: JSON.stringify({ user: "ana", password: PASSWORD, device: "portatil-ejemplo" }),
+  });
+  bearer = ((await r.json()) as { token: string }).token;
+}, 120_000);
+
+afterAll(async () => {
+  http.closeAllConnections();
+  await new Promise((r) => http.close(r));
+  app.close();
+  host.close();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a tab that is behind (task 211)", () => {
+  it("problem 10 · a write to a page or a row in the trash answers 410 «deleted», and goes once restored", async () => {
+    const page = (await call("POST", "pages", { title: "Acta" })).body.page?.id as string;
+    const row = await newRow({ f_titulo: "Revisar" });
+    for (const [path, body] of [
+      [`pages/${page}`, { title: "Acta final" }],
+      [`data/rows/${row}`, { values: { f_titulo: "Revisar ya" } }],
+    ] as const) {
+      expect((await call("DELETE", path)).status).toBe(200);
+      expect(await call("PUT", path, body)).toEqual({ status: 410, body: { error: "deleted" } });
+      expect((await call("POST", `${path}/restore`, {})).status).toBe(200);
+      expect((await call("PUT", path, body)).status).toBe(200);
+    }
+    // What never was is still a 404.
+    expect((await call("PUT", "pages/e_nada", { title: "x" })).status).toBe(404);
+    expect((await call("PUT", "data/rows/e_nada", { values: {} })).status).toBe(404);
+  });
+
+  it("problem 22 · a cell changed since it was read is not written over: 409 «changed», with the row as it is", async () => {
+    const id = await newRow({ f_titulo: "Llamar", f_minutos: 5 });
+    const put = (values: object, was?: object) =>
+      call("PUT", `data/rows/${id}`, { values, ...(was ? { was } : {}) });
+    // The other tab, which started from what there is.
+    expect((await put({ f_titulo: "Llamar A" }, { f_titulo: ["Llamar"] })).status).toBe(200);
+    const stale = await put(
+      { f_titulo: "Llamar B", f_minutos: 9 },
+      { f_titulo: ["Llamar"], f_minutos: [5] },
+    );
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({
+      error: "changed",
+      fields: ["f_titulo"],
+      row: { id, values: { f_titulo: "Llamar A", f_minutos: 5 } },
+    });
+    // Another cell of the row is not affected, and an empty one is said as null.
+    expect((await put({ f_minutos: 9 }, { f_minutos: [5] })).status).toBe(200);
+    expect((await put({ f_minutos: null }, { f_minutos: [9] })).status).toBe(200);
+    expect((await put({ f_minutos: 3 }, { f_minutos: [null] })).status).toBe(200);
+    // Any value it knows of will do (its own writes sent again), and so does what is there already.
+    expect((await put({ f_titulo: "C" }, { f_titulo: ["Llamar", " Llamar A "] })).status).toBe(200);
+    expect((await put({ f_titulo: "C" }, { f_titulo: ["Llamar"] })).status).toBe(200);
+    // An app from before says nothing of it, and writes as before.
+    expect((await put({ f_titulo: "D" })).status).toBe(200);
+  });
+
+  it("problem 22 · what changed in a collection since it was read is asked by itself", async () => {
+    const a = await newRow({ f_titulo: "Uno" });
+    const b = await newRow({ f_titulo: "Dos" });
+    const { version } = (await call("GET", "data/types/t_tarea/rows")).body;
+    const since = (v?: number) => call("GET", `data/changes?since=${v}&types=t_tarea`);
+    expect((await since(version)).body).toEqual({ version, types: {} });
+    await call("PUT", `data/rows/${a}`, { values: { f_titulo: "Uno A" } });
+    await call("DELETE", `data/rows/${b}`);
+    // A page made meanwhile is none of the collection's.
+    await call("POST", "pages", { title: "Otra" });
+    const got = (await since(version)).body;
+    expect(got.types?.t_tarea?.rows.map((r) => [r.id, r.values.f_titulo])).toEqual([[a, "Uno A"]]);
+    expect(got.types?.t_tarea?.gone).toEqual([b]);
+    expect((await since(got.version)).body.types).toEqual({});
+    // A column added: the app reads the collection again.
+    host.store(1).applySchema(
+      {
+        op: "add_field",
+        type: "t_tarea",
+        field: { id: "f_nota", key: "nota", name: "Nota", type: "text", label: L },
+      },
+      { actor: "user" },
+    );
+    expect((await since(got.version)).body).toMatchObject({ full: true });
+    expect((await call("GET", "data/changes?types=t_tarea")).status).toBe(400);
+  });
+});

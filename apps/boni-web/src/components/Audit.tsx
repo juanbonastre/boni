@@ -7,6 +7,7 @@ import {
   type AuditSeen,
   actorKind,
 } from "../core/audit.ts";
+import { useBackLayer } from "../core/back.ts";
 import type { T } from "../i18n.ts";
 import { type AuditFilter, agentApi, errorText, showAudit, useStore } from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
@@ -256,6 +257,7 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
       .then(setD)
       .catch(() => setD("error"));
   }, [seq]);
+  useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {

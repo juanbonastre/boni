@@ -506,6 +506,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/agent/extensions/:id/revert":
     "una versión de una extensión se acepta viendo su código, en Ajustes (P16)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
+  "POST /api/agent/conversations/:id/restore": "lo que dijo en una conversación lo recupera él",
 };
 
 /** A route that changes something and is no action: how an action is asked, confirmed or computed. */
@@ -528,6 +529,7 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "«Descartar» in the flow editor: the owner's unsaved changes dropped, the flow as it was saved",
   "POST /api/data/files": "a file's bytes from the owner's device: no model has them",
   "POST /api/data/files/upload": "a file's bytes from the owner's device: no model has them",
+  "POST /api/data/files/uses": "counts the pages that show a file, changes nothing",
   "POST /api/v1/charts/preview": "computes a chart, changes nothing",
   "POST /api/data/blocks": "computes a page's numbers, changes nothing",
   "POST /api/data/blocks/rows": "computes the rows a number counts, changes nothing",

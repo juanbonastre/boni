@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import type { Page } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
 import { catalogueOf, isDataBlock } from "../core/blocks.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
@@ -38,6 +39,7 @@ import {
 } from "../core/grid.ts";
 import { PALETTE } from "../core/palette.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { type KeyedRun, keyRuns } from "../core/runKeys.ts";
 import {
   duplicated,
   indented,
@@ -81,7 +83,6 @@ import {
   showChat,
   showMap,
   toast,
-  undoPage,
   useStore,
   useVisibleCharts,
 } from "../store.ts";
@@ -96,8 +97,9 @@ import { historyColor, whoLabel } from "./History.tsx";
 import { ImageBlock, ImageDialogs, ImageMenu } from "./Images.tsx";
 import { PageChatBlock } from "./PageChatBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { usePageUndo } from "./pageUndo.ts";
 import { TemplatePill } from "./TemplatePill.tsx";
-import { type Drag, type RunContext, type RunMenus, TextRun } from "./TextRun.tsx";
+import { caretInText, type Drag, type RunContext, type RunMenus, TextRun } from "./TextRun.tsx";
 
 type Block = Page["spec"]["blocks"][number];
 
@@ -134,15 +136,9 @@ const emptyText = (indent = 0): TextBlock => textBlock(blockId(), indent);
  * travels in the note's text as a fenced block marked «boni» (packages/views/src/markdown.ts).
  */
 export function DocEditor({ doc }: { doc: Page }) {
+  usePageUndo();
   return (
-    <div
-      className="doc-editor"
-      onKeyDownCapture={(e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-        const k = e.key.toLowerCase();
-        if ((k === "z" || k === "y") && undoPage(k === "y" || e.shiftKey)) e.preventDefault();
-      }}
-    >
+    <div className="doc-editor">
       <Blocks page={doc} />
       <DocTail page={doc} />
     </div>
@@ -152,6 +148,7 @@ export function DocEditor({ doc }: { doc: Page }) {
 export function PageView({ after }: { after?: ReactNode }) {
   const t = useStore((s) => s.t);
   const page = useStore((s) => s.page);
+  usePageUndo();
   if (!page)
     return (
       <div className="content">
@@ -165,15 +162,7 @@ export function PageView({ after }: { after?: ReactNode }) {
     );
   return (
     <div className={`content page-doc${page.spec.full ? " full" : ""}`}>
-      <div
-        className="doc"
-        onKeyDownCapture={(e) => {
-          // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) undo and redo the page's changes, as in Notion.
-          if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-          const k = e.key.toLowerCase();
-          if ((k === "z" || k === "y") && undoPage(k === "y" || e.shiftKey)) e.preventDefault();
-        }}
-      >
+      <div className="doc">
         <PageIcon page={page} />
         <PageTitle page={page} />
         {page.spec.template && <TemplatePill page={page} name={page.spec.template} />}
@@ -372,6 +361,21 @@ export function DocTail({ page }: { page: Page }) {
   );
 }
 
+/** Blocks one after another: consecutive saved charts share a grid, consecutive buttons a row, texts a document. */
+function groupsOf(list: readonly Block[]): Block[][] {
+  const groups: Block[][] = [];
+  for (const b of list) {
+    const last = groups[groups.length - 1];
+    const head = last?.[0];
+    const joins =
+      ((b.type === "chart" || b.type === "action") && head?.type === b.type) ||
+      (inRun(b) && !!head && inRun(head));
+    if (last && joins) last.push(b);
+    else groups.push([b]);
+  }
+  return groups;
+}
+
 /** What the page shows of its blocks: those under a closed toggle are folded away; numbered lists count. */
 function layoutOf(blocks: Block[]) {
   const hidden = new Set<string>();
@@ -431,6 +435,13 @@ export function Blocks({ page }: { page: Page }) {
     window.addEventListener("mousedown", away);
     return () => window.removeEventListener("mousedown", away);
   }, [sel]);
+  // A menu's action done: the keys go on in the page (Ctrl+Z, the arrows), not on nothing.
+  const focus = useStore((s) => s.pageFocus);
+  useEffect(() => {
+    if (!focus || !("blocks" in focus)) return;
+    box.current?.focus({ preventScroll: true });
+    setPageFocus(null);
+  }, [focus]);
   const order = visible.map((b) => b.id);
   const step = (from: string, dir: -1 | 1) =>
     order[Math.max(0, Math.min(order.length - 1, order.indexOf(from) + dir))] ?? from;
@@ -692,22 +703,37 @@ export function Blocks({ page }: { page: Page }) {
       </div>
     );
   };
-  /** Blocks one after another: consecutive saved charts share a grid, consecutive buttons a row («lo justo»). */
-  const flow = (list: Block[]) => {
-    const groups: Block[][] = [];
-    for (const b of list) {
-      const last = groups[groups.length - 1];
-      const head = last?.[0];
-      const joins =
-        ((b.type === "chart" || b.type === "action") && head?.type === b.type) ||
-        (inRun(b) && !!head && inRun(head));
-      if (last && joins) last.push(b);
-      else groups.push([b]);
-    }
-    return groups.map((g) => {
+  // The page from top to bottom: the blocks in its flow, together, and its rows of columns.
+  const pieces: (Block[] | Extract<ReturnType<typeof segmentsOf>[number], { kind: "row" }>)[] = [];
+  for (const seg of segmentsOf(visible)) {
+    const last = pieces[pieces.length - 1];
+    if (seg.kind !== "flow") pieces.push(seg);
+    else if (Array.isArray(last)) last.push(seg.block);
+    else pieces.push([seg.block]);
+  }
+  // Each run of text keeps its editor (its caret, its focus) while its blocks come and go (core/runKeys.ts).
+  const drawnRuns = useRef<readonly KeyedRun[]>([]);
+  const runs = keyRuns(
+    drawnRuns.current,
+    pieces
+      .flatMap((p) => (Array.isArray(p) ? [p] : p.cols.map((c) => c.blocks)))
+      .flatMap(groupsOf)
+      .filter((g) => inRun(g[0] as Block))
+      .map((g) => g.map((b) => b.id)),
+    caretInText()?.id,
+    new Set(visible.map((b) => b.id)),
+  );
+  useLayoutEffect(() => {
+    drawnRuns.current = runs;
+  });
+  const runKey = new Map(runs.map((r) => [r.ids[0], r.key]));
+  const flow = (list: Block[]) =>
+    groupsOf(list).map((g) => {
       const first = g[0] as Block;
       if (inRun(first))
-        return <TextRun key={`run-${first.id}`} ids={g.map((b) => b.id)} ctx={ctx} />;
+        return (
+          <TextRun key={runKey.get(first.id) ?? first.id} ids={g.map((b) => b.id)} ctx={ctx} />
+        );
       if (first.type === "chart")
         return (
           <div key={first.id} className="doc-charts">
@@ -722,21 +748,9 @@ export function Blocks({ page }: { page: Page }) {
         );
       return row(first);
     });
-  };
-  const segments = segmentsOf(visible);
-  const out: ReactNode[] = [];
-  let run: Block[] = [];
-  const flush = () => {
-    if (run.length) out.push(...flow(run));
-    run = [];
-  };
-  for (const seg of segments) {
-    if (seg.kind === "flow") {
-      run.push(seg.block);
-      continue;
-    }
-    flush();
-    out.push(
+  const out = pieces.flatMap((seg): ReactNode[] => {
+    if (Array.isArray(seg)) return flow(seg);
+    return [
       <div key={`row-${seg.row}`} className="grid-row" data-row={seg.row}>
         {seg.cols.map((c) => (
           <div key={c.col} className="grid-col" style={{ ["--span" as string]: c.w }}>
@@ -744,9 +758,8 @@ export function Blocks({ page }: { page: Page }) {
           </div>
         ))}
       </div>,
-    );
-  }
-  flush();
+    ];
+  });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the page's blocks take the keys of a block selection
     <div
@@ -784,6 +797,7 @@ function copyText(text: string) {
 function FileChoice() {
   const t = useStore((s) => s.t);
   const choice = useStore((s) => s.fileChoice);
+  useBackLayer(choice != null);
   useEffect(() => {
     if (!choice) return;
     const esc = (e: globalThis.KeyboardEvent) => {
@@ -1135,6 +1149,18 @@ const mapCentre = (block: Block, blocks: readonly Block[], page: string): string
   return col ? `col:${col}` : null;
 };
 
+/**
+ * Where the keys go after a block's menu changed the page into `next`: into the text of `id` (its end), or the block
+ * selected when it has none, as after Ctrl+D; none (or folded away), the page itself. On the phone nothing opens its
+ * keyboard unasked.
+ */
+function keysTo(next: Block[], id: string | undefined, at: "start" | "end" = "end") {
+  const b = next.find((x) => x.id === id);
+  if (!b || phoneLayout() || layoutOf(next).hidden.has(b.id)) setPageFocus({ blocks: true });
+  else if (isText(b)) setPageFocus({ block: b.id, at });
+  else selectBlocks(b.id, b.id);
+}
+
 function BlockMenu({ block, page, close }: { block: Block; page: Page; close: () => void }) {
   const t = useStore((s) => s.t);
   const spec = useStore((s) =>
@@ -1151,9 +1177,17 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
     next.splice(i, 1);
     next.splice(i + by, 0, block);
     put(next);
+    keysTo(next, block.id);
   };
   const remove = () => {
-    put(blocks.filter((b) => b.id !== block.id));
+    const next = blocks.filter((b) => b.id !== block.id);
+    put(next);
+    // The text before it, or after it; a block that is not text is not selected: a key typed would take its place.
+    const before = blocks[i - 1];
+    const after = blocks[i + 1];
+    if (before && isText(before)) keysTo(next, before.id);
+    else if (after && isText(after)) keysTo(next, after.id, "start");
+    else keysTo(next, undefined);
     toast(t("block.deleted"), { label: t("toast.undo"), run: () => setPageBlocks(blocks) });
   };
   return (
@@ -1206,8 +1240,10 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
         label={t("block.duplicate")}
         onClick={() => {
           const next = [...blocks];
-          next.splice(i + 1, 0, { ...block, id: blockId() });
+          const copy = { ...block, id: blockId() };
+          next.splice(i + 1, 0, copy);
           put(next);
+          keysTo(next, copy.id);
         }}
       />
       {mapCentre(block, blocks, page.id) && (

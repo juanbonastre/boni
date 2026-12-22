@@ -178,6 +178,25 @@ export function deleteConversation(store: UserStore, id: string, device?: string
   return true;
 }
 
+/** Back from the trash, with the turns that went with it, as it was (task 211): the Undo of `deleteConversation`. */
+export function restoreConversation(store: UserStore, id: string, device?: string): boolean {
+  const s = store.get(id);
+  if (!s || s.entity.type !== CONVERSATION || alive(s)) return false;
+  // Its turns by one query over the trashed ones: a turn is only ever deleted with its conversation.
+  const turns = store.schema().types[TURN]
+    ? store.readQuery(
+        `SELECT id FROM entities WHERE type = ? AND deleted IS NOT NULL
+         AND json_extract(vals, '$."f_conversation"') = ?`,
+        [TURN, id],
+      )
+    : [];
+  store.batch(() => {
+    store.restore(id, meta(device));
+    for (const t of turns) store.restore(String(t.id), meta(device));
+  });
+  return true;
+}
+
 function turnsOf(store: UserStore, id: string): StoredEntity[] {
   if (!store.schema().types[TURN]) return [];
   // Only this conversation's turns are read, with their labels, never every turn of every conversation (A-15).

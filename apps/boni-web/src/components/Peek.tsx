@@ -13,6 +13,7 @@ import { useTheme } from "../theme.ts";
 import { ProposalPage } from "./InboxCards.tsx";
 import { RowView } from "./RowView.tsx";
 import { Account } from "./SettingsModal.tsx";
+import { StaleNotice } from "./StaleNotice.tsx";
 
 /**
  * A note opened from another app (Boni Calendar's "Abrir en Boni"), as a peek: a small window with the row as a
@@ -109,6 +110,7 @@ export function PeekPage() {
           <X size={16} strokeWidth={1.8} />
         </button>
       </header>
+      <StaleNotice />
       <div className="peek-body">
         {loggedIn ? (
           proposal ? (

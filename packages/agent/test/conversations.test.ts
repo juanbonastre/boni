@@ -2,12 +2,14 @@ import type { UserStore } from "@boni/store";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LiveEvent } from "../src/agent.ts";
 import {
+  conversation,
   createConversation,
   deleteConversation,
   history,
   listConversations,
   markCorrected,
   recordTurn,
+  restoreConversation,
   TURN,
   turnByRun,
   turnOfRun,
@@ -247,9 +249,17 @@ describe("a conversation with Boni", () => {
       .agent(account)
       .turn({ text: "¿cuántas tareas tengo?", origin: PERSONAL, conversation: c, planner: chosen });
     expect([account.requests.length, chosen.requests.length]).toEqual([0, 1]);
+    const other = createConversation(env.store, { title: "Otra", now: now() });
+    const [was, turns] = [conversation(env.store, c), turnViews(env.store, c)];
+    expect(turns).toHaveLength(1);
     expect(deleteConversation(env.store, c)).toBe(true);
-    expect(listConversations(env.store)).toEqual([]);
+    expect(listConversations(env.store).map((x) => x.id)).toEqual([other]);
     expect(turnViews(env.store, c)).toEqual([]);
+    // Back whole, as it was (task 211, problem 15); one that is not in the trash has nothing to restore.
+    expect(restoreConversation(env.store, c)).toBe(true);
+    expect(conversation(env.store, c)).toEqual(was);
+    expect(turnViews(env.store, c)).toEqual(turns);
+    expect(restoreConversation(env.store, c)).toBe(false);
   });
 });
 

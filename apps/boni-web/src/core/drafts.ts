@@ -42,12 +42,6 @@ export function madeDraft(drafts: Drafts, made: string): Drafts {
   return draft ? { ...rest, [made]: draft } : rest;
 }
 
-/** The drafts without a conversation's (it was deleted). */
-export function withoutDraft(drafts: Drafts, conversation: string): Drafts {
-  const { [conversation]: _was, ...rest } = drafts;
-  return rest;
-}
-
 /**
  * A conversation kept on the device that could not be read back (gone, or the server out of reach): what was being
  * written to it becomes the new conversation's draft, unless that one already has its own (I-35).

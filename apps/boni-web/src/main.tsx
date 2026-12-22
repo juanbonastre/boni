@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { installBrowserBack } from "./browserBack.ts";
 import { PeekPage } from "./components/Peek.tsx";
 import { PicturePage } from "./Picture.tsx";
 import { androidBack, init } from "./store.ts";
@@ -48,11 +49,12 @@ if (pictureId) {
 } else {
   // Android's Back button asks the page what to close (false: nothing open, the app goes to the background).
   (window as unknown as { __boniBack: () => boolean }).__boniBack = androidBack;
-  void init("main").then(() =>
+  void init("main").then(() => {
     root.render(
       <StrictMode>
         <App />
       </StrictMode>,
-    ),
-  );
+    );
+    installBrowserBack();
+  });
 }

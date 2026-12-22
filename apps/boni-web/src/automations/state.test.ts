@@ -18,15 +18,18 @@ import {
   arrowCount,
   askTest,
   change,
+  clashed,
   created,
   emptyEditor,
   failedAt,
   logLine,
   openedEditor,
   outputCount,
+  overwriting,
   owedPlaces,
   placesKept,
   redo,
+  refreshed,
   saved,
   saveFailed,
   tested,
@@ -109,6 +112,42 @@ describe("the draft saves itself", () => {
     const last = saved(answered, { rev: 5, stale: [] }, answered.draft);
     expect(last.owed.draft).toBe(false);
     expect(last.rev).toBe(5);
+  });
+  it("AU-62 · problem 27 · with another tab's draft on the server nothing here says «Guardado» until it is chosen; «Sobrescribir» goes over the version he was told of, with every box", () => {
+    const s = openedEditor(opened);
+    const mine = change(s, { draft: { ...s.draft, name: "Esta" } });
+    const clash = clashed(mine, 7);
+    expect(clash).toMatchObject({ save: "clash", rev: 3, theirs: 7, owed: { draft: true } });
+    // Edited on, or undone: still a clash, still owed.
+    const more = change(clash, { draft: { ...clash.draft, name: "Esta otra" } });
+    expect(more.save).toBe("clash");
+    expect(undo(more)).toMatchObject({ save: "clash", draft: { name: "Esta" } });
+    expect(overwriting(more)).toMatchObject({
+      save: "saving",
+      rev: 7,
+      theirs: null,
+      draft: { name: "Esta otra" },
+      owed: { draft: true, places: ["s_inicio"] },
+    });
+    expect(overwriting(mine)).toBe(mine);
+  });
+  it("AU-62 · problem 27 · looked at again: another rev replaces the draft and empties the history, the same one changes nothing but a box moved", () => {
+    const s = { ...openedEditor(opened), open: "s_inicio" };
+    expect(refreshed(s, opened)).toBe(s);
+    const moved = refreshed(s, { ...opened, places: [{ step: "s_inicio", x: 9, y: 9 }] });
+    expect(moved.places).toEqual({ s_inicio: { x: 9, y: 9 } });
+    expect(moved.draft).toBe(s.draft);
+    const theirs = { ...opened, rev: 7, automation: { ...opened.automation, name: "La otra" } };
+    const clash = clashed(change(s, { draft: { ...s.draft, name: "Esta" } }), 7);
+    expect(refreshed(clash, theirs)).toMatchObject({
+      save: "saved",
+      rev: 7,
+      theirs: null,
+      draft: { name: "La otra" },
+      past: [],
+      open: "s_inicio",
+      owed: { draft: false, places: [] },
+    });
   });
   it("AU-05 · moving a box is owed as its place and not as a draft: the draft's rev does not change and no test becomes stale", () => {
     const s = { ...openedEditor(opened), tests: { s_inicio: { ok: true } as never } };

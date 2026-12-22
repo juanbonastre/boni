@@ -1,8 +1,10 @@
 // The phone's own pieces (docs/design-guide.md, «El móvil»): a large title, a sheet from below, a box to tick and a row that slides.
+
 import { Check, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DataRow, DataType } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
 
 /**
@@ -85,7 +87,8 @@ export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; l
 
 /**
  * A sheet from below (Material 3's modal bottom sheet): its grabber, a title and a close button; a tap outside or
- * Back (Esc, Android's button) closes it. It covers the whole app, wherever it is opened from.
+ * Back (Esc, Android's button) closes it. It covers the whole app, wherever it is opened from. What is being written in
+ * it is left first, so it is saved: a field taken off the screen is never told it was left (task 211).
  */
 export function BottomSheet({
   title,
@@ -97,23 +100,33 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const t = useStore((s) => s.t);
+  useBackLayer();
+  const box = useRef<HTMLDivElement>(null);
+  const latest = useRef(close);
+  latest.current = close;
+  const shut = () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && box.current?.contains(el)) el.blur();
+    latest.current();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) {
-        e.preventDefault();
-        close();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // A cell being written takes its own Esc, which goes back to the value before.
+      if (e.target instanceof Element && e.target.closest(".db-input")) return;
+      e.preventDefault();
+      shut();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return createPortal(
-    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="m-bottom-sheet" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut()}>
+      <div ref={box} className="m-bottom-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="m-grabber" aria-hidden="true" />
         <div className="m-sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="m-icon" onClick={close} aria-label={t("settings.close")}>
+          <button type="button" className="m-icon" onClick={shut} aria-label={t("settings.close")}>
             <X size={22} strokeWidth={1.8} />
           </button>
         </div>

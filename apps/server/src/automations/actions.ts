@@ -334,12 +334,16 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       name: { role: "content", describe: "its name, in a few words" },
       trigger: { role: "definition", describe: "what starts it" },
       plan: { role: "definition", describe: "what it does, in the plan language" },
-      rev: { role: "option", describe: "the draft's rev it was made over (set by the code)" },
+      rev: {
+        role: "option",
+        describe: "the draft's rev it was made over (set by the code): a newer draft refuses it",
+      },
     },
     run(c, a) {
       const s = handOf((c as { service?: unknown }).service);
       const doc = a.automation ? plain(a.automation) : null;
-      return leaf(answer(keepDraft(s.store, idOf(a.id), doc, hand(s))) as never, code);
+      const over = numberOf(a.rev);
+      return leaf(answer(keepDraft(s.store, idOf(a.id), doc, hand(s), over)) as never, code);
     },
   });
   r.register({
