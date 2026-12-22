@@ -1,7 +1,9 @@
 import { Maximize2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { agentApi, closePanel, openRow, useStore } from "../store.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { MailView } from "./MailView.tsx";
 
 /**
@@ -14,21 +16,24 @@ export function RowPanel({ type, id }: { type: string; id: string }) {
   const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
   const [row, setRow] = useState<DataRow | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let live = true;
-    setRow(null);
-    setTitles({});
-    agentApi
-      .dataRow(id)
-      .then((r) => live && setRow(r))
-      .catch(() => {});
+  const [failed, setFailed] = useState<NotLoaded | null>(null);
+  const shown = useRef(id);
+  shown.current = id;
+  const read = () => {
     agentApi
       .dataRelated(id)
-      .then((r) => live && setTitles(r.titles))
+      .then((r) => shown.current === id && setTitles(r.titles))
       .catch(() => {});
-    return () => {
-      live = false;
-    };
+    return agentApi
+      .dataRow(id)
+      .then((r) => shown.current === id && setRow(r))
+      .catch((e) => shown.current === id && setFailed(failedOf(e)));
+  };
+  useEffect(() => {
+    setFailed(null);
+    setRow(null);
+    setTitles({});
+    void read();
   }, [id]);
   const enlarge = () => {
     closePanel();
@@ -48,6 +53,8 @@ export function RowPanel({ type, id }: { type: string; id: string }) {
         ) : (
           <h3>{String(row.values[def.titleField] ?? "")}</h3>
         )
+      ) : failed ? (
+        <LoadFailed failed={failed} again={read} />
       ) : (
         <p className="muted">{t("db.loading")}</p>
       )}

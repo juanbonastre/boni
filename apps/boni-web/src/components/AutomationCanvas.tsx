@@ -1206,7 +1206,13 @@ function Canvas({
         )}
       </div>
       {menu && menuStep && (
-        <PointMenu x={menu.x} y={menu.y} label={t("auto.stepMenu")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("auto.stepMenu")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => (
             <>
               <MenuRow

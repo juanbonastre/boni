@@ -1,6 +1,15 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
 import { type DatabaseView, filterRulesOf } from "@boni/views";
-import { ChevronRight, Database, FileText, Search, Trash2, Workflow, X } from "lucide-react";
+import {
+  ChevronRight,
+  Database,
+  FileText,
+  ListFilter,
+  Search,
+  Trash2,
+  Workflow,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
 import { foundRows, phoneSections } from "../core/phoneList.ts";
@@ -21,6 +30,8 @@ import {
   watchRows,
 } from "../store.ts";
 import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
+import { ViewBar } from "./DatabaseHead.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { doneOf, LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { TableFiles } from "./TableFiles.tsx";
@@ -30,6 +41,7 @@ export function MobileLibrary() {
   const t = useStore((s) => s.t);
   const pages = useStore((s) => s.pages);
   const types = useStore((s) => s.dataTypes);
+  const failed = useStore((s) => (s.dataTypes ? null : s.notLoaded.types));
   useEffect(() => {
     void loadDataTypes();
   }, []);
@@ -98,6 +110,7 @@ export function MobileLibrary() {
           </ul>
         </section>
       )}
+      {failed && <LoadFailed failed={failed} again={loadDataTypes} />}
       {/* Boni's own: «Automatizaciones», to look at the map and run one (it is edited on the computer; docs/sistema.md
           §4.4), its pages, and the trash (252). */}
       <section>
@@ -142,10 +155,11 @@ type Filter = "todo" | "done" | "all";
 const TABLE: DatabaseView = { layout: "table" };
 const NO_ROWS: DataRow[] = [];
 const NO_TITLES = {};
+const NO_FOCUS = { what: null, n: 0 } as const;
 
 /**
- * A collection as a list for a thumb (PhoneRows.tsx): its search, its saved views when it has several (each with its
- * filter and its order), chips to see what is to do, done or all (with a done box) unless the view says so itself.
+ * A collection as a list for a thumb (PhoneRows.tsx): its search, its filter, its saved views when it has several (each
+ * with its filter and its order), chips to see what is to do, done or all (with a done box) unless the view says so itself.
  * Without an order of the view's own it opens at today, or goes by title (core/phoneList.ts).
  */
 export function MobileList({ type }: { type: string }) {
@@ -153,7 +167,9 @@ export function MobileList({ type }: { type: string }) {
   const lang = useStore((s) => s.settings.language);
   const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
   const data = useStore((s) => s.rows[type]);
-  const { view, control: views } = useViews(type, TABLE);
+  const { view, onView, control: views } = useViews(type, TABLE);
+  const [filtering, setFiltering] = useState(false);
+  const chosen = !!view.sort || !!view.filter?.length;
   const [filter, setFilter] = useState(() => (listFilters.get(type) ?? "todo") as Filter);
   const [query, setQuery] = useState(() => listSearches.get(type) ?? "");
   useEffect(() => {
@@ -183,6 +199,19 @@ export function MobileList({ type }: { type: string }) {
       ? [{ key: "all" as const, rows: sortRows(found, def, view) }]
       : phoneSections(def, found, { lang, todo: show === "todo" });
   }, [def, rows, titles, view.filter, view.sort, done, show, query, lang]);
+  const failed = useStore((s) =>
+    s.dataTypes ? (s.rows[type] ? null : s.notLoaded[`rows:${type}`]) : s.notLoaded.types,
+  );
+  if (failed)
+    return (
+      <main className="m-scroll m-screen">
+        {def && <LargeTitle title={def.name} />}
+        <LoadFailed
+          failed={failed}
+          again={() => Promise.all([def ? null : loadDataTypes(), loadRows(type)])}
+        />
+      </main>
+    );
   if (!def || !data)
     return (
       <main className="m-scroll">
@@ -204,29 +233,44 @@ export function MobileList({ type }: { type: string }) {
       <LargeTitle title={def.name} />
       <TableFiles type={type} />
       {(rows.length > 0 || looking) && (
-        <div className="m-searchbar">
-          <Search size={18} strokeWidth={1.8} aria-hidden="true" />
-          <input
-            type="search"
-            enterKeyHint="search"
-            value={query}
-            placeholder={t("list.search")}
-            aria-label={t("list.search")}
-            onChange={(e) => search(e.target.value)}
-            // «Buscar» of the keyboard puts it away: what was found is already there.
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          />
-          {query && (
-            <button
-              type="button"
-              className="m-icon"
-              aria-label={t("list.clear")}
-              onClick={() => search("")}
-            >
-              <X size={18} strokeWidth={1.8} />
-            </button>
-          )}
+        <div className="m-searchrow">
+          <div className="m-searchbar">
+            <Search size={18} strokeWidth={1.8} aria-hidden="true" />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={query}
+              placeholder={t("list.search")}
+              aria-label={t("list.search")}
+              onChange={(e) => search(e.target.value)}
+              // «Buscar» of the keyboard puts it away: what was found is already there.
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {query && (
+              <button
+                type="button"
+                className="m-icon"
+                aria-label={t("list.clear")}
+                onClick={() => search("")}
+              >
+                <X size={18} strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`m-icon m-filter${chosen ? " on" : ""}`}
+            aria-label={t("db.opt.filter")}
+            aria-expanded={filtering}
+            onClick={() => setFiltering(!filtering)}
+          >
+            <ListFilter size={20} strokeWidth={1.8} />
+          </button>
         </div>
+      )}
+      {/* The view's filter and order, as on the computer: they are the view's, there too. */}
+      {filtering && (
+        <ViewBar type={def} view={view} onView={onView} focus={NO_FOCUS} onDone={() => undefined} />
       )}
       {views.list.length > 1 && (
         <div className="m-chips" role="tablist" aria-label={t("db.views")}>

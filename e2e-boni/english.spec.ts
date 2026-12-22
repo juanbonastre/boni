@@ -1,8 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 import { KEYS, translator } from "../apps/boni-web/src/i18n.ts";
-import { CHOICES_AGENT, CHOICES_READING, MODELS, MODELS_LIST } from "./agent-scenarios.ts";
+import {
+  CHOICES_AGENT,
+  CHOICES_READING,
+  EXTENSIONS,
+  MODELS,
+  MODELS_LIST,
+} from "./agent-scenarios.ts";
 import { BEFORE } from "./automations-kit.ts";
-import { openApp, openInTree, TEMPLATE } from "./fixtures.ts";
+import { fault, openApp, openInTree, TEMPLATE } from "./fixtures.ts";
 import { F, MOV } from "./money-records.ts";
 
 /**
@@ -129,6 +135,17 @@ test("problem 298 · a table's and a figure's dates and numbers are the language
     .toContain('"en"');
 });
 
+test("problem 298 · with the server refusing to be told the language, the app changes all the same", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { money: true, pages: [PAGE] });
+  await openInTree(page, "Cuentas");
+  await fault(page, { on: "PUT api/data/language", status: 500, error: "disk" });
+  await setLanguage(page, "Ajustes", "English");
+  await expect(page.locator('[data-block="b_total"]')).toContainText("All time");
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
 test("problem 101 · the month's budget is read as English writes it, and what cannot be read is said", async ({
   page,
 }) => {
@@ -150,9 +167,37 @@ test("problem 101 · the month's budget is read as English writes it, and what c
   await month.fill("1,250.50");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".modal .kpi").first()).toContainText("€1,250.50");
+  // One way of writing money in the whole tab: the sign before, the point for the cents.
+  await expect(page.locator(".modal .kpi-value").first()).toHaveText(/^€\d[\d,]*\.\d\d$/);
+  await expect(page.locator(".modal .models-settings")).not.toContainText(/\d\s€/);
   expect((await asked(page, "PUT api/agent/models/budget")).at(-1)).toContain(
     '"monthlyEur":1250.5',
   );
+  expect(await spanishOn(page, ...HOME)).toEqual([]);
+});
+
+test("problem 101 · the mail extension says its name and what it does in English", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { ...AI, "GET api/agent/extensions": [EXTENSIONS] },
+  });
+  await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
+  await page.locator(".modal").getByRole("tab", { name: "Extensions" }).click();
+  await expect(page.locator(".modal").getByRole("checkbox", { name: "Mail" })).toBeChecked();
+  await expect(page.locator(".modal")).toContainText("Brings in the mail of your mailbox");
+  // One the user changed or made keeps its own words.
+  await expect(page.locator(".modal")).toContainText("Plazos de los documentos");
+  expect(await spanishOn(page, ...HOME)).toEqual([]);
+});
+
+test("problem 138 · «My data» has its columns and what they say in English", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { language: "en", pages: [PAGE] });
+  await page.locator(".sidebar").getByRole("button", { name: "My data" }).click();
+  await expect(page.locator(".db-table").first()).toBeVisible();
+  await expect(page.locator(".db-table thead").first()).toContainText("Name");
   expect(await spanishOn(page, ...HOME)).toEqual([]);
 });
 

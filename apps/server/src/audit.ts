@@ -1,4 +1,6 @@
+import { checkValue, type TypeDef } from "@boni/entities";
 import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } from "@boni/store";
+import { userTypes } from "./data.ts";
 
 /**
  * The audit as the app shows it (decided 2026-10-24; the store's audit.ts keeps it): who did and saw what, each
@@ -75,7 +77,12 @@ export function recordUserRead(
 }
 
 /** Records the owner opening an attachment, on the rows that hold it, when their collection's level asks for it. */
-export function recordFileRead(store: UserStore, device: string, sha: string, now: number): void {
+export function recordFileRead(
+  store: UserStore,
+  device: string,
+  sha: string,
+  now: number,
+): boolean {
   const types = store.schema().types;
   const levels = store.aiAccess();
   const wanted = auditSettings(store).userReads;
@@ -96,7 +103,7 @@ export function recordFileRead(store: UserStore, device: string, sha: string, no
             files: [sha],
           });
       }
-  if (!seen.length) return;
+  if (!seen.length) return false;
   store.audit.record({
     at: now,
     by: `user:${device}`,
@@ -105,6 +112,7 @@ export function recordFileRead(store: UserStore, device: string, sha: string, no
     decision: "allow",
     seen,
   });
+  return true;
 }
 
 /** Each row's system columns (decided 2026-10-24): no one may change them; the app may show or hide them. */
@@ -154,6 +162,17 @@ const range = (url: URL, now: number) => {
   const from = Number(url.searchParams.get("from")) || to - 30 * DAY;
   return { from, to };
 };
+
+/** A record and its fields as `names` reads them. */
+const seenAs = (entity: string, type: string, fields: string[] = []): Seen => ({
+  entity,
+  type,
+  version: 0,
+  fields,
+  shapes: [],
+  body: null,
+  files: [],
+});
 
 /** Names for the ids an answer mentions: collections, fields, and the titles of rows. */
 function names(store: UserStore, seen: Seen[]) {
@@ -229,22 +248,56 @@ export function auditSummary(store: UserStore, url: URL, now: number) {
   };
 }
 
-/** The latest actions (newest first, before `before`), each with what it saw, in words. */
+/**
+ * The latest actions (newest first, before `before`), each with what it saw, in words; and among them, by when, the
+ * changes to the user's records that no action tells of (before `beforeOp`): what a person edited, deleted or restored
+ * (task 220; `changes=1`: an app from before pages by the actions alone). `next`: where the following page starts.
+ */
 export function auditActions(store: UserStore, url: URL) {
   const before = Number(url.searchParams.get("before")) || undefined;
+  const beforeOp = Number(url.searchParams.get("beforeOp")) || undefined;
   const by = url.searchParams.get("by") ?? undefined;
   const run = url.searchParams.get("run") ?? undefined;
   const byPrefix = url.searchParams.get("who") ?? undefined;
   const type = url.searchParams.get("type") ?? undefined;
   const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 200);
-  const actions = store.audit.actions({
-    ...(before ? { before } : {}),
+  const q = {
     ...(by ? { by } : {}),
     ...(run ? { run } : {}),
     ...(byPrefix ? { byPrefix } : {}),
+    limit: limit + 1,
+  };
+  const actions = store.audit.actions({
+    ...q,
+    ...(before ? { before } : {}),
     ...(type ? { type } : {}),
-    limit,
   });
+  const mine =
+    url.searchParams.get("changes") === "1"
+      ? userTypes(store).filter((t) => !type || t.id === type)
+      : [];
+  const lone = mine.length
+    ? store.audit.loneChanges({
+        ...q,
+        types: mine.map((t) => t.id),
+        ...(beforeOp ? { before: beforeOp } : {}),
+      })
+    : [];
+  // One page of both, by when: each keeps its own order, so each goes on after its own last one.
+  let a = 0;
+  let c = 0;
+  while (a + c < limit && (a < actions.length || c < lone.length)) {
+    const [x, y] = [actions[a], lone[c]];
+    if (y && (!x || y.at > x.at)) c++;
+    else a++;
+  }
+  const more = a < actions.length || c < lone.length;
+  const next = {
+    before: actions[a - 1]?.seq ?? before ?? null,
+    beforeOp: lone[c - 1]?.seq ?? beforeOp ?? null,
+  };
+  actions.length = a;
+  lone.length = c;
   const seen = store.audit.accessOf(actions.map((a) => a.seq));
   const all = [...seen.values()].flat();
   // What each action changed: its own operations, or, for an MCP call, those of its run.
@@ -257,28 +310,30 @@ export function auditActions(store: UserStore, url: URL) {
     store,
     changed.flat().flatMap((w) => {
       const e = store.get(w.target);
-      return e
-        ? [
-            {
-              entity: w.target,
-              type: e.entity.type,
-              version: 0,
-              fields: [],
-              shapes: [],
-              body: null,
-              files: [],
-            },
-          ]
-        : [];
+      return e ? [seenAs(w.target, e.entity.type)] : [];
     }),
   );
-  const n = names(store, all);
-  return {
-    actions: actions.map((a, i) => ({
+  const n = names(store, [...all, ...lone.map((o) => seenAs(o.target, o.type, o.fields))]);
+  const visible = new Set(mine.flatMap((t) => t.fields.filter((f) => !f.hidden).map((f) => f.id)));
+  const entries = [
+    ...actions.map((a, i) => ({
       ...a,
       seen: seen.get(a.seq) ?? [],
       wrote: changed[i] ?? [],
     })),
+    ...lone.map(({ kind, target, type, fields, body, ...o }) => ({
+      ...o,
+      tool: `data.${kind}`,
+      decision: "allow" as const,
+      seen: [],
+      wrote: [{ kind, target }],
+      // A change of the history, not an action: its number is the operation's.
+      change: { type, fields: fields.filter((f) => visible.has(f)), body },
+    })),
+  ];
+  return {
+    actions: entries.sort((x, y) => y.at - x.at),
+    next: more ? next : null,
     names: {
       types: { ...titles.types, ...n.types },
       fields: n.fields,
@@ -323,6 +378,35 @@ export function auditAction(store: UserStore, seq: number) {
   };
 }
 
+/** How much of a text a row's history carries: enough to know it by; whole, it is asked for alone (`auditRowWas`). */
+const WAS_TEXT = 200;
+/**
+ * What the fields of a change held before it, only those that could be put back: a column still there that takes that
+ * value (its kind may have changed since). None: it was empty.
+ */
+function valuesBefore(def: TypeDef | undefined, before: unknown, whole = false) {
+  const values = (before as { values?: Record<string, unknown> } | null)?.values ?? {};
+  return Object.fromEntries(
+    Object.entries(values).flatMap(([id, v]) => {
+      const f = def?.fields.find((x) => x.id === id);
+      if (!f || f.hidden || f.archived || !checkValue(f, v ?? null).ok) return [];
+      return [[id, typeof v === "string" && !whole ? v.slice(0, WAS_TEXT) : (v ?? null)]];
+    }),
+  );
+}
+
+/** What a row held before one change of its history, whole: its fields, and its text when that changed it (task 220). */
+export function auditRowWas(store: UserStore, id: string, seq: number) {
+  const s = store.get(id, { body: false });
+  const o = store.log({ target: id }).find((x) => x.seq === seq && x.kind === "update");
+  if (!s || !o) return null;
+  const text = (o.before as { body?: string | null } | null)?.body;
+  return {
+    values: valuesBefore(store.schema().types[s.entity.type], o.before, true),
+    ...(text !== undefined ? { body: text ?? "" } : {}),
+  };
+}
+
 /** One row's history: its system columns, who saw it, every change, and who wrote each line of its text. */
 export function auditRow(store: UserStore, id: string) {
   const s = store.get(id);
@@ -341,8 +425,24 @@ export function auditRow(store: UserStore, id: string) {
     );
     const body =
       "body" in after || (after.entity !== undefined && "body" in (after.entity as object));
-    return { seq: o.seq, at: o.at, kind: o.kind, by: o.by, run: o.run, fields, body };
+    return {
+      seq: o.seq,
+      at: o.at,
+      kind: o.kind,
+      by: o.by,
+      run: o.run,
+      fields,
+      body,
+      ...(o.kind === "update" ? { was: valuesBefore(def, o.before) } : {}),
+    };
   });
+  const related = new Set(
+    changes.flatMap((c) =>
+      Object.entries(c.was ?? {}).flatMap(([f, v]) =>
+        def?.fields.find((x) => x.id === f)?.type === "relation" ? [v].flat().map(String) : [],
+      ),
+    ),
+  );
   return {
     columns: systemColumns(store, [id])[id],
     seenBy,
@@ -350,15 +450,12 @@ export function auditRow(store: UserStore, id: string) {
     blame: blame(store.bodyVersions(id)),
     names: names(store, [
       ...seenBy,
-      {
-        entity: id,
-        type: s.entity.type,
-        version: 0,
-        fields: def?.fields.map((f) => f.id) ?? [],
-        shapes: [],
-        body: null,
-        files: [],
-      },
+      seenAs(id, s.entity.type, def?.fields.map((f) => f.id) ?? []),
+      // What its relations held before is said by its title.
+      ...[...related].flatMap((r) => {
+        const e = store.get(r, { body: false });
+        return e ? [seenAs(r, e.entity.type)] : [];
+      }),
     ]),
     body: BODY,
   };

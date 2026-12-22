@@ -4221,18 +4221,17 @@ export class AgentApi {
     );
   auditActions = async (q: {
     before?: number;
+    beforeOp?: number;
     who?: string;
     type?: string;
     run?: string;
     limit?: number;
   }) => {
-    const qs = Object.entries(q)
+    const qs = Object.entries({ ...q, changes: 1 })
       .filter(([, v]) => v !== undefined && v !== "")
       .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
       .join("&");
-    return parseActions(
-      await this.call("GET", `actions${qs ? `?${qs}` : ""}`, undefined, "api/data/audit/"),
-    );
+    return parseActions(await this.call("GET", `actions?${qs}`, undefined, "api/data/audit/"));
   };
   auditAction = async (seq: number) =>
     parseDetail(await this.call("GET", `actions/${seq}`, undefined, "api/data/audit/"));
@@ -4240,6 +4239,19 @@ export class AgentApi {
     parseHistory(
       await this.call("GET", `rows/${encodeURIComponent(id)}`, undefined, "api/data/audit/"),
     );
+  /** What a row held before one change of its history, whole: its fields, and its text if that changed it. */
+  rowWas = async (
+    id: string,
+    seq: number,
+  ): Promise<{ values: Record<string, DataValue>; body?: string } | null> => {
+    const path = `rows/${encodeURIComponent(id)}?was=${seq}`;
+    const b = await this.call("GET", path, undefined, "api/data/audit/");
+    if (!isObj(b)) return null;
+    return {
+      values: isObj(b.values) ? (b.values as Record<string, DataValue>) : {},
+      ...(typeof b.body === "string" ? { body: b.body } : {}),
+    };
+  };
   auditVerify = async () => {
     const b = await this.call("GET", "verify", undefined, "api/data/audit/");
     return isObj(b) && b.ok === true;

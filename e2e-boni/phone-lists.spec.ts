@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openApp, recorded, TEMPLATE } from "./fixtures.ts";
+import { fault, openApp, recorded, TEMPLATE } from "./fixtures.ts";
 
 /**
  * The phone's lists and what is around them (task 221; docs/design-guide.md, «El móvil»): what each record says, their
@@ -222,6 +222,35 @@ test("a list is searched, by what its rows say too, and found so on the way back
   await expect(titles(page)).toHaveCount(2);
 });
 
+test("a list with no saved views is filtered from its button, and the filter is the view's (139)", async ({
+  page,
+}) => {
+  await openList(page, "Movimiento");
+  const button = page.getByRole("button", { name: "Filtrar" });
+  expect(await height(button)).toBeGreaterThanOrEqual(48);
+  await button.tap();
+  await page.getByRole("button", { name: "Añadir filtro" }).tap();
+  await page.getByRole("menuitem", { name: "Conciliado" }).tap();
+  await expect(titles(page)).toHaveText(["−106,46 € · comida/super"]);
+  const editor = page.locator(".pop-box");
+  await expect(editor).toBeVisible();
+  const at = await editor.boundingBox();
+  expect(at?.x).toBeGreaterThanOrEqual(0);
+  expect((at?.x ?? 0) + (at?.width ?? 0)).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  // Put away, the button says there is one; gone back to, it is still there.
+  await button.tap();
+  await expect(page.locator(".db-bar")).toHaveCount(0);
+  await expect(button).toHaveClass(/\bon\b/);
+  await titles(page).first().tap();
+  await page.getByRole("button", { name: "Atrás" }).tap();
+  await expect(titles(page)).toHaveCount(1);
+  await expect
+    .poll(async () => (await recorded(page)).requests.some((r) => /PUT .*row-ui/.test(r)))
+    .toBe(true);
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
 test("a list has the collection's saved views, each with its filter and its order (139)", async ({
   page,
 }) => {
@@ -322,4 +351,48 @@ test("a phone held sideways is still the phone, with what was open (328)", async
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sheet).toBeVisible();
   expect((await recorded(page)).requests.filter((r) => /^PUT(?!.*language)/.test(r))).toEqual([]);
+});
+
+test("a list or a page's collection the server does not give says so in its place, in English too, and loads when asked (139, 254)", async ({
+  page,
+}) => {
+  const block = { id: "b1", type: "database", source: AGENDA.type.id, view: { layout: "table" } };
+  await page.clock.setFixedTime(NOW);
+  await openApp(page, "/?still", {
+    language: "en",
+    collections,
+    pages: [{ id: "dia", title: "Mi día", spec: { version: 1, blocks: [block] } }],
+  });
+  const failed = page.locator(".load-failed:visible");
+  const again = failed.getByRole("button", { name: "Try again" });
+  await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).tap();
+  await fault(page, { on: "GET api/data/types/t_01m7persona/rows", status: 500, error: "disk" });
+  await main(page, "Personas").tap();
+  await expect(failed).toContainText("Couldn't load it");
+  await expect(titles(page)).toHaveCount(0);
+  await fault(page, null);
+  await again.tap();
+  await expect(titles(page)).toHaveCount(3);
+  await page.getByRole("button", { name: "Back" }).tap();
+  // In a page, with no answer at all.
+  await fault(page, { on: "POST api/data/blocks/rows" });
+  await main(page, "Mi día").tap();
+  await expect(failed).toContainText("No connection to the server");
+  await fault(page, null);
+  await again.tap();
+  await expect(titles(page).first()).toHaveText("Dentista");
+  await expect(subs(page).first()).toHaveText("21 Dec");
+});
+
+test("a task ticked in the phone's list that the server refuses is not left ticked (254)", async ({
+  page,
+}) => {
+  await openList(page, "Tareas");
+  const row = page.locator(".m-swipe-row", { hasText: "Vallar el huerto" });
+  const tick = row.getByRole("button", { name: "Hecha" });
+  await fault(page, { on: "PUT api/data/rows/k2", status: 400, error: "bad-value" });
+  await tick.tap();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(row.locator(".m-item-title.done")).toHaveCount(0);
+  await expect(tick).toBeVisible();
 });

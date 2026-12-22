@@ -31,4 +31,9 @@ test("problem 144 · a page goes last inside another or at the top, between two,
   expect(placeAt(PAGES, "c", "b", "before")).toEqual({ parent: null, position: 1.5 });
   expect(placeAt(PAGES, "a", "a11", "inside")).toBeNull();
   expect(targetsOf(PAGES, "a1").map((p) => p.id)).toEqual(["b", "c"]);
+  // Nor where the tree would not draw it, or the one under it: seven levels, the first included.
+  const deep = Array.from({ length: 7 }, (_, i) => page(`d${i}`, 9, i ? `d${i - 1}` : null));
+  const under = (id: string) => targetsOf([...PAGES, ...deep], id).filter((p) => deep.includes(p));
+  expect(under("b").map((p) => p.id)).toEqual(["d0", "d1", "d2", "d3", "d4", "d5"]);
+  expect(under("a").map((p) => p.id)).toEqual(["d0", "d1", "d2", "d3"]);
 });

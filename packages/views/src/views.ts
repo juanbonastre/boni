@@ -102,7 +102,7 @@ export function viewRows(v: ViewSpec, def: TypeDef, entities: Entity[], zone: st
   if (sort.length) {
     const key = (e: Entity, id: string) => {
       const x = e.values[id];
-      return typeof x === "number" ? x : x === null || x === undefined ? null : String(x);
+      return typeof x === "number" ? x : x === null || x === undefined ? null : String(x) || null;
     };
     rows = [...rows].sort((a, b) => {
       for (const s of sort) {

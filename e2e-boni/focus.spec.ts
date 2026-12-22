@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { CARD_DETAILED } from "./agent-scenarios.ts";
-import { inBrowser, openApp, PAGE_FROM_HOME } from "./fixtures.ts";
+import { inBrowser, openApp, openInTree, PAGE_FROM_HOME } from "./fixtures.ts";
 
 /**
  * Boni with the keyboard alone (task 221): a dialog takes, keeps and gives back the focus, the sidebar's tree is one
@@ -193,6 +193,33 @@ test("problem 142 · the right button's menu on a page takes the focus and gives
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect.poll(() => focused(page)).toBe("Viaje");
+});
+
+test("problem 142 · the right button's menus of a view and of a row take the arrows too, up and down, and Enter does it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await openInTree(page, "Libros");
+  const view = page.locator(".db-view-tab").first();
+  await view.focus();
+  await view.click({ button: "right" });
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pop-box")).toHaveCount(0);
+  const row = page.locator(".db-table tbody tr", { hasText: "Rayuela" });
+  await row.locator(".db-cell").first().focus();
+  await row.locator(".db-cell").first().click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: "Opciones de la fila" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pop-box")).toHaveCount(0);
+  // The last of the menu: deleted, with its «Deshacer».
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toBeVisible();
 });
 
 test("problem 262 · hidden from the keyboard, the sidebar leaves the focus on the button that shows it", async ({

@@ -1,9 +1,12 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ModelsList, ModelsView as View } from "../core/agent.ts";
+import { localeOf, money } from "../core/format.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { phoneLayout } from "../host.ts";
 import { agentApi, errorText, reloadModelChoices, useStore } from "../store.ts";
 import { Kpi } from "./Dash.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
 
 /**
@@ -18,7 +21,7 @@ export function ModelsSettings() {
   // The budget, the keys and the month's total (the view of before); the list, its tags and «De la cuenta».
   const [view, setView] = useState<View | null>(null);
   const [list, setList] = useState<ModelsList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<NotLoaded | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ model: string } | "add" | null>(null);
   const [keys, setKeys] = useState(false);
@@ -37,7 +40,7 @@ export function ModelsSettings() {
       setList(l ?? { models: [], tags: [], account: [], evaluating: null, personal: false });
       setError(null);
     } catch (e) {
-      setError(errorText(t, e));
+      setError(failedOf(e));
     }
   };
   useEffect(() => {
@@ -66,18 +69,14 @@ export function ModelsSettings() {
     const id = setInterval(() => void load(), 4000);
     return () => clearInterval(id);
   }, [list?.evaluating]);
-  const eur = (x: number) =>
-    new Intl.NumberFormat(lang === "en" ? "en-GB" : "es-ES", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(x);
+  const eur = (x: number) => money(x, { locale: localeOf(lang) });
   const title = <h3>{t("settings.section.models")}</h3>;
   if (!view || !list)
     return (
       <div className="models-settings">
         <div className="models-head">{title}</div>
-        {error ? (
-          <p className="form-error">{error}</p>
+        {error && !view && !list ? (
+          <LoadFailed failed={error} again={load} />
         ) : (
           <p className="muted">{t("chart.loading")}</p>
         )}
@@ -148,7 +147,7 @@ export function ModelsSettings() {
       </section>
       <Kpi
         label={t("models.kpi.spend")}
-        value={`${eur(spending.eur)} €`}
+        value={eur(spending.eur)}
         note={t("models.kpi.of", { budget: eur(budget.monthlyEur) })}
         meter={{
           share: budget.monthlyEur > 0 ? spending.eur / budget.monthlyEur : 0,

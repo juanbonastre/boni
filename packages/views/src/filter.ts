@@ -1,4 +1,4 @@
-import { type DayClock, instantMs, spanOf, wallClock } from "./dates.ts";
+import { type DayClock, daysAsked, instantMs, spanOf, wallClock } from "./dates.ts";
 import { type DatabaseFilter, FILTER_OPS, type FilterItem, isFilterGroup } from "./page.ts";
 
 /**
@@ -141,8 +141,19 @@ const dated = (v: unknown, other: unknown, type: string, zone: string): unknown 
   return typeof v === "string" && type === "datetime" && v[10] === "T" ? v.slice(0, 10) : v;
 };
 
+/** The operators that compare a date with some days. */
+const IN_SPAN: ReadonlySet<string> = new Set([
+  "is",
+  "is_not",
+  "before",
+  "after",
+  "on_or_before",
+  "on_or_after",
+]);
+
 function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayClock): boolean {
-  const asked = r.value === "today" ? clock.today : r.value;
+  const day = type === "date" || type === "datetime";
+  const asked = day || r.value === "today" ? daysAsked(r.value, clock.today) : r.value;
   const v = dated(raw, asked, type, clock.zone);
   const want = dated(asked, raw, type, clock.zone);
   const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
@@ -150,16 +161,17 @@ function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayCl
   // to, folded as any «is» (the MCP compares the titles it shows, an id folds to itself).
   if (type === "relation" && (r.op === "is" || r.op === "is_not"))
     return pointed(v).map(fold).includes(fold(want)) === (r.op === "is");
-  // A date against a month or a period (a page's value): in its days, before its first, after its last.
-  const span = type === "date" || type === "datetime" ? spanOf(want) : null;
-  if (span && (r.op === "is" || r.op === "before" || r.op === "after")) {
-    if (typeof v !== "string") return false;
+  // A date against some days (a page's month or period, a range from today, between two): in them or out of them,
+  // before the first, after the last, up to the last, from the first.
+  const span = day ? spanOf(want) : null;
+  if (span && IN_SPAN.has(r.op)) {
+    if (typeof v !== "string" || !v) return r.op === "is_not";
     const d = v.slice(0, 10);
-    return r.op === "is"
-      ? d >= span.start && d <= span.end
-      : r.op === "before"
-        ? d < span.start
-        : d > span.end;
+    const inside = d >= span.start && d <= span.end;
+    if (r.op === "is" || r.op === "is_not") return inside === (r.op === "is");
+    if (r.op === "before") return d < span.start;
+    if (r.op === "after") return d > span.end;
+    return r.op === "on_or_before" ? d <= span.end : d >= span.start;
   }
   // Two instants are compared whole; a day, by its day (a step's text may go on after it).
   const moment = (x: string) => (instantMs(x) === null ? x.slice(0, 10) : x);
@@ -186,6 +198,10 @@ function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayCl
       return typeof v === "string" && moment(v) < String(want);
     case "after":
       return typeof v === "string" && moment(v) > String(want);
+    case "on_or_before":
+      return typeof v === "string" && !empty && moment(v) <= String(want);
+    case "on_or_after":
+      return typeof v === "string" && moment(v) >= String(want);
     case "gt":
       return num > Number(want);
     case "lt":

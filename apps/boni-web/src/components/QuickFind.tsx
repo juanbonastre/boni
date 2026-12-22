@@ -5,6 +5,7 @@ import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { fits, recordFits, sameTogether } from "../core/findOrder.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
 import { phoneLayout } from "../host.ts";
 import {
@@ -28,6 +29,7 @@ import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { FIND_PLACES } from "./findPlaces.ts";
 import { fold, pathOf, wordsOf } from "./findWords.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { TrashColumns } from "./TrashColumns.tsx";
 
 /** So many are listed at most. */
@@ -82,7 +84,21 @@ export function QuickFind() {
   // The one Enter opens: the first, until another is chosen; that one stays chosen as the records come among them.
   const [chosen, setChosen] = useState<string | null>(null);
   // The records found for `q`; `q` differs from what is typed while they are being asked for.
-  const [records, setRecords] = useState<{ q: string; rows: FoundRow[] }>({ q: "", rows: [] });
+  const [records, setRecords] = useState<{
+    q: string;
+    rows: FoundRow[];
+    /** The records could not be asked for: that is said, never «Sin resultados» (problem 296). */
+    failed?: NotLoaded;
+  }>({ q: "", rows: [] });
+  const ask = (q: string, n: number) =>
+    agentApi
+      .dataSearch(q)
+      .then((rows) => ({ q, rows }))
+      .catch((e) => ({ q, rows: [], failed: failedOf(e) }))
+      .then((r) => {
+        // Only the answer to what is typed now: a slower one for fewer letters never overwrites it.
+        if (asked.current === n) setRecords(r);
+      });
   const asked = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const focus = useDialogFocus<HTMLDivElement>(() => openFind(false));
@@ -93,18 +109,11 @@ export function QuickFind() {
   useEffect(() => {
     const n = ++asked.current;
     if (!typed) return;
-    const timer = setTimeout(() => {
-      agentApi
-        .dataSearch(typed)
-        .catch(() => [] as FoundRow[])
-        .then((rows) => {
-          // Only the answer to what is typed now: a slower one for fewer letters never overwrites it.
-          if (asked.current === n) setRecords({ q: typed, rows });
-        });
-    }, FIND_PAUSE_MS);
+    const timer = setTimeout(() => void ask(typed, n), FIND_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [typed]);
   const searching = !!typed && records.q !== typed;
+  const failed = typed ? records.failed : undefined;
   const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
     const all = [...pages].sort((a, b) => a.position - b.position);
@@ -233,7 +242,9 @@ export function QuickFind() {
           )}
         </div>
         <div className="find-list" ref={list} role="listbox" aria-label={t("nav.pages")}>
-          {found.length === 0 && !searching && <p className="find-none">{t("find.none")}</p>}
+          {found.length === 0 && !searching && !failed && (
+            <p className="find-none">{t("find.none")}</p>
+          )}
           {found.map((f, i) => (
             <button
               key={f.key}
@@ -253,7 +264,7 @@ export function QuickFind() {
               {f.beside && <span className="find-path">{f.beside}</span>}
             </button>
           ))}
-          {searching && (
+          {searching && !failed && (
             <div
               className="find-loading"
               role="status"
@@ -262,6 +273,13 @@ export function QuickFind() {
             />
           )}
         </div>
+        {failed && (
+          <LoadFailed
+            failed={failed}
+            again={() => ask(typed, asked.current)}
+            className="find-failed"
+          />
+        )}
       </div>
     </div>
   );

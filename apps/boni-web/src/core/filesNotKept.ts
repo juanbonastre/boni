@@ -4,7 +4,7 @@
  */
 import { ApiError, OfflineError, TimeoutError } from "./api.ts";
 
-export type FileWhy = "big" | "empty" | "name" | "offline" | "slow" | "refused";
+export type FileWhy = "big" | "empty" | "name" | "offline" | "slow" | "refused" | "unplaced";
 export interface NotKept {
   name: string;
   why: FileWhy;

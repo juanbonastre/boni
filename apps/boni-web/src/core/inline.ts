@@ -141,19 +141,37 @@ const URL_START = /^(?:https?:\/\/|www\.)[^\s<>]/i;
 
 /** The formats of a text (one block's), outermost first where they nest. */
 export function inlineSpans(text: string): Span[] {
-  const out: Span[] = [];
-  scan(text, 0, text.length, out, true);
-  return out.sort((a, b) => a.from - b.from || b.to - a.to);
+  return readInline(text).spans;
+}
+
+/**
+ * The formats of a text and where its escapes are: each `\` before a punctuation mark, which says that the mark is
+ * itself and no Markdown (`5\*3`), and is not part of what the text says (problem 156).
+ */
+export function readInline(text: string): { spans: Span[]; escapes: number[] } {
+  const spans: Span[] = [];
+  const escapes: number[] = [];
+  scan(text, 0, text.length, spans, escapes, true);
+  return { spans: spans.sort((a, b) => a.from - b.from || b.to - a.to), escapes };
 }
 
 /** Finds the formats in `s` between `start` and `end`; `links`: links and mentions may start here (not in a link). */
-function scan(s: string, start: number, end: number, out: Span[], links: boolean) {
+function scan(
+  s: string,
+  start: number,
+  end: number,
+  out: Span[],
+  escapes: number[],
+  links: boolean,
+) {
   const delims: Delim[] = [];
   let i = start;
   while (i < end) {
     const c = s[i] as string;
     if (c === "\\") {
-      i += i + 1 < end && ESCAPABLE.test(s[i + 1] as string) ? 2 : 1;
+      const hides = i + 1 < end && ESCAPABLE.test(s[i + 1] as string);
+      if (hides) escapes.push(i);
+      i += hides ? 2 : 1;
       continue;
     }
     if (c === "`") {
@@ -227,7 +245,7 @@ function scan(s: string, start: number, end: number, out: Span[], links: boolean
           href: d.href,
           dest: d.dest,
         });
-        scan(s, i + 1, shut, out, false);
+        scan(s, i + 1, shut, out, escapes, false);
         i = d.close + 1;
         continue;
       }
@@ -352,7 +370,9 @@ function emphasis(delims: Delim[], out: Span[]) {
 
 /** The text without its formats' marks: what a person reads (a chip's title, a screen reader's words). */
 export function plainText(text: string): string {
-  const cut: (readonly [number, number])[] = inlineSpans(text).flatMap((s) => s.marks);
+  const { spans, escapes } = readInline(text);
+  const cut: (readonly [number, number])[] = spans.flatMap((s) => s.marks);
+  for (const at of escapes) cut.push([at, at + 1]);
   if (!cut.length) return text;
   cut.sort((a, b) => a[0] - b[0]);
   let out = "";
@@ -426,7 +446,7 @@ export function toggleWrap(
   to: number,
   kind: WrapKind,
 ): { edits: Edit[]; from: number; to: number; on: boolean } | null {
-  const spans = inlineSpans(text);
+  const { spans, escapes } = readInline(text);
   const had = spanAround(spans, kind, from, to);
   if (had) {
     const edits = had.marks.map(([a, b]) => ({ at: a, del: b - a, ins: "" }));
@@ -447,6 +467,9 @@ export function toggleWrap(
   while (a < b && /\s/.test(text[a] as string)) a++;
   while (b > a && /\s/.test(text[b - 1] as string)) b--;
   if (a === b) return null;
+  // An escaped mark is one with its backslash: nothing goes between the two.
+  if (escapes.includes(a - 1)) a--;
+  if (escapes.includes(b - 1)) b++;
   // Any format the range cuts into is taken whole; one of the same kind inside it melts into the new one.
   for (let changed = true; changed; ) {
     changed = false;
@@ -512,7 +535,7 @@ export function setLink(
   to: number,
   href: string,
 ): { edits: Edit[]; from: number; to: number } | null {
-  const spans = inlineSpans(text);
+  const { spans, escapes } = readInline(text);
   const had = spanAround(spans, "link", from, to);
   if (had?.dest) {
     const [x, y] = had.dest;
@@ -529,6 +552,9 @@ export function setLink(
   while (a < b && /\s/.test(text[a] as string)) a++;
   while (b > a && /\s/.test(text[b - 1] as string)) b--;
   if (a === b) return null;
+  // An escaped mark is one with its backslash: nothing goes between the two.
+  if (escapes.includes(a - 1)) a--;
+  if (escapes.includes(b - 1)) b++;
   for (let changed = true; changed; ) {
     changed = false;
     for (const s of spans) {

@@ -278,8 +278,30 @@ describe("Boni over the screen: open, filter, light, scroll (docs/sistema.md §4
     ]);
     expect(replyOf(bad, "filter")).toBeUndefined();
     expect(JSON.stringify(bad)).toContain("unknown-value");
+    // Days counted from today, and one's own day in (task 220, problem 314).
+    const week = await turnOf(token, "los de esta semana, hasta hoy", [
+      {
+        id: "f",
+        op: "call",
+        tool: "screen.filter",
+        args: {
+          collection: lit("movimientos"),
+          where: lit({ fecha: { is: "this_week", on_or_before: "today" } }),
+        },
+      },
+    ]);
+    expect(replyOf(week, "filter")?.data).toMatchObject({
+      rules: [
+        { field: F.fecha, op: "is", value: "this_week" },
+        { field: F.fecha, op: "on_or_before", value: "today" },
+      ],
+    });
     // An operation that does not fit the field, or a day that is not one, is refused too.
-    for (const where of [{ fecha: { after: "octubre" } }, { concepto: { before: "2026-10-01" } }]) {
+    for (const where of [
+      { fecha: { after: "octubre" } },
+      { concepto: { before: "2026-10-01" } },
+      { concepto: { on_or_after: "2026-10-01" } },
+    ]) {
       const off = await turnOf(token, "los de octubre", [
         {
           id: "f",

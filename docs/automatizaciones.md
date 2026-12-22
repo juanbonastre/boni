@@ -142,7 +142,7 @@ Con esto queda decidida la decisión 1 de la tarea 103 (ni A ni B ni C tal cual:
 - Las páginas conectadas (tarea 87): valores de página («Control»), botones que hacen algo (`/api/agent/press`),
   el chat de una página.
 - Los filtros avanzados de las vistas (tarea 75, `FilterItem` en `packages/views/src/page.ts`): reglas por campo con
-  doce operadores y grupos «y»/«o» de un nivel, con el valor fijo o tomado de un control de la página.
+  catorce operadores (dos, «hasta» y «desde», de la tarea 220) y grupos «y»/«o» de un nivel, con el valor fijo o tomado de un control de la página.
 - Las piezas de Boni dentro de «Leer correo» (A-19) y lo que hace Boni como flujos a la vista (tarea 83).
 
 **Lo que se rehace:**

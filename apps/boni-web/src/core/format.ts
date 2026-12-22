@@ -56,9 +56,9 @@ export function money(
   }
 }
 
-/** «1.234,5», «1,234.5». */
-export const number = (n: number, digits = 2, locale = here()): string =>
-  numberFormat(locale, { maximumFractionDigits: digits }).format(n);
+/** «1.234,5», «1,234.5»; `least`: with at least that many decimals. */
+export const number = (n: number, digits = 2, locale = here(), least = 0): string =>
+  numberFormat(locale, { minimumFractionDigits: least, maximumFractionDigits: digits }).format(n);
 
 /** A civil day («2026-10-24»): «24 oct 2026», «24 Oct 2026»; as it came when it is not one. */
 export function day(iso: string, locale = here()): string {

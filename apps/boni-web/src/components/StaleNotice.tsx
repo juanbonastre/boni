@@ -5,7 +5,7 @@ import { dropHeld, type Held, replaceHeld, restoreHeld, useStore } from "../stor
 import { ghostText } from "./DatabaseBlock.tsx";
 
 /** What was typed, in words: an option by its name, a related record by its title. */
-function typedText(
+export function typedText(
   f: DataField,
   v: DataValue,
   titles: Record<string, string>,

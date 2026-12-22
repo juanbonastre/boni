@@ -522,7 +522,13 @@ function Canvas({
           </ReactFlow>
         </div>
         {menu && menuType && (
-          <PointMenu x={menu.x} y={menu.y} label={t("data.menu")} onClose={() => setMenu(null)}>
+          <PointMenu
+            x={menu.x}
+            y={menu.y}
+            label={t("data.menu")}
+            focusBack
+            onClose={() => setMenu(null)}
+          >
             {(close) => {
               const parent = parentOf(menuType.id);
               const own = !menuType.system && !menuType.readOnly;

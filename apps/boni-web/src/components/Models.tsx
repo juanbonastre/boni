@@ -326,7 +326,7 @@ export function ModelRows({
                 </span>
               ))}
               <span className="models-mark">{markText(t, m)}</span>
-              <span className="models-amount">{m.eur > 0 ? `${eur(m.eur)} €` : "—"}</span>
+              <span className="models-amount">{m.eur > 0 ? eur(m.eur) : "—"}</span>
             </button>
             {moves && (
               <MenuButton

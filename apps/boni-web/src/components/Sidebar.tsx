@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PageInfo } from "../core/agent.ts";
+import { MAX_DEPTH } from "../core/pageTree.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import {
   askMovePage,
@@ -292,8 +293,6 @@ export function RecentSection({ open, toggle }: { open: boolean; toggle: () => v
     </>
   );
 }
-
-const MAX_DEPTH = 6;
 
 /** A page being dragged in the sidebar, and where it would land (before, after or inside a row). */
 export type Drag = { id: string; over: string | null; where: "before" | "after" | "inside" } | null;

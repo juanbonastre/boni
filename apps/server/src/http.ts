@@ -20,6 +20,7 @@ import {
   auditAction,
   auditActions,
   auditRow,
+  auditRowWas,
   auditSettings,
   auditStorage,
   auditSummary,
@@ -107,7 +108,7 @@ import {
 import { noteRequest } from "./perf.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
-import { bodyOf, CORS, header, SAFE, send, sendFileChunks, tokenOf } from "./reply.ts";
+import { bodyOf, CORS, header, KEPT, SAFE, send, sendFileChunks, tokenOf } from "./reply.ts";
 import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -1036,7 +1037,11 @@ export function makeApp(opts: ServerOptions): App {
           return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });
         }
         if (route === "GET /api/data/audit/rows/:id") {
-          const a = auditRow(store, params.id ?? "");
+          const was = url.searchParams.get("was");
+          const a =
+            was === null
+              ? auditRow(store, params.id ?? "")
+              : auditRowWas(store, params.id ?? "", Number(was));
           return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });
         }
         if (route === "GET /api/data/audit/verify") return send(res, 200, store.audit.verify());
@@ -1156,8 +1161,10 @@ export function makeApp(opts: ServerOptions): App {
         // An image a note shows in its text, as data any host's transport carries (text).
         if (route === "GET /api/data/files/:sha/inline") {
           const f = fileInline(store, params.sha ?? "");
-          if (f) recordFileRead(store, s.device, params.sha ?? "", now());
-          return f ? send(res, 200, f) : send(res, 404, { error: "not-found" });
+          if (!f) return send(res, 404, { error: "not-found" });
+          // Kept by the device (problem 165), unless its collection's reads are recorded: then each one is asked here.
+          const recorded = recordFileRead(store, s.device, params.sha ?? "", now());
+          return recorded ? send(res, 200, f) : send(res, 200, f, KEPT);
         }
         // Sent a part at a time: a dropped file may be 1 GB (A-24).
         if (route === "GET /api/data/files/:sha") {

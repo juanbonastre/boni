@@ -137,6 +137,8 @@ test("«Correo» starts empty, with invented examples, and keeps what was typed 
   await expect(host).toHaveValue("");
   await expect(host).toHaveAttribute("placeholder", "imap.example.com");
   await expect(form).not.toContainText(/google/i);
+  // Its box, as those of «Modelos» (130).
+  expect(await inset(form)).toBe(15);
   await host.fill("imap.ejemplo.example.com");
   await form.getByLabel("Usuario").fill("ejemplo@example.com");
   await form.getByLabel("Contraseña de aplicación").fill("clave-inventada");

@@ -1,4 +1,11 @@
-import { type BlockProblem, type ControlBlock, heldValue, kindOf, refOf } from "@boni/views";
+import {
+  type BlockProblem,
+  type ControlBlock,
+  heldValue,
+  kindOf,
+  MAX_DATA_BLOCKS,
+  refOf,
+} from "@boni/views";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
 import type { BlockResult, DataBlock } from "../core/blocks.ts";
@@ -19,7 +26,8 @@ import { BarList, Kpi } from "./Dash.tsx";
  * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them).
  */
 
-type Failure = "offline" | "timeout" | "personal" | null;
+/** Why a block has no numbers: `many`, past the ones a page computes; `failed`, the server did not take them. */
+type Failure = "offline" | "timeout" | "personal" | "many" | "failed" | null;
 type Shown = ReturnType<typeof useStore.getState>;
 
 /** How often the rows a block reads changed here: its collection's, and those it is grouped by (their names). */
@@ -31,17 +39,19 @@ function readTick(s: Pick<Shown, "rowTicks" | "dataTypes">, b: DataBlock): numbe
 
 /**
  * The page's data blocks' results, by block id, computed with what the page's controls hold (D-59). `pending` while
- * a change is being asked (I-15: the blocks say they are waiting, in their place).
+ * a change is being asked (I-15: the blocks say they are waiting, in their place). `failureOf`: why a block has none;
+ * the ones past the most a page computes are not asked for, so the rest still have theirs (problem 323).
  */
 export function useBlockResults(
-  blocks: readonly DataBlock[],
+  all: readonly DataBlock[],
   controls: readonly ControlBlock[] = [],
 ): {
   results: Record<string, BlockResult>;
-  failure: Failure;
+  failureOf: (block: string) => Failure;
   pending: boolean;
 } {
   const lang = useStore((s) => s.settings.language);
+  const blocks = all.slice(0, MAX_DATA_BLOCKS);
   const tick = useStore((s) => blocks.reduce((n, b) => n + readTick(s, b), s.refreshTick));
   const [results, setResults] = useState<Record<string, BlockResult>>({});
   const [failure, setFailure] = useState<Failure>(null);
@@ -79,7 +89,7 @@ export function useBlockResults(
                 ? "offline"
                 : e instanceof ApiError && e.status === 403
                   ? "personal"
-                  : "offline",
+                  : "failed",
           );
         });
     }, 150);
@@ -90,7 +100,9 @@ export function useBlockResults(
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, []);
-  return { results, failure, pending };
+  const failureOf = (id: string) =>
+    all.findIndex((b) => b.id === id) >= MAX_DATA_BLOCKS ? "many" : failure;
+  return { results, failureOf, pending };
 }
 
 const HEIGHTS = { s: 240, m: 340, l: 440 } as const;
@@ -160,7 +172,7 @@ export function DataBlockView({
       </div>
     );
   const data = result?.data ? withOwnLabels(result.data, block, types, title) : null;
-  const note = failure ? t(`block.problem.${failure}`) : null;
+  const note = failure ? t(`block.problem.${failure}`, { n: MAX_DATA_BLOCKS }) : null;
   // Every row, whenever it is: said in the reader's language. So is what a month control holding nothing counts.
   const monthRef = refOf(block.period);
   const all =
@@ -188,7 +200,7 @@ export function DataBlockView({
           series={[{ name: title, color: "var(--accent)" }]}
           format={(n) => fmt(n, data?.unit)}
           onSelect={(key) => openRowsPanel(block.id, key, points.find((p) => p.key === key)?.label)}
-          empty={data ? t("chart.empty") : t("chart.loading")}
+          empty={data ? t("chart.empty") : note ? "" : t("chart.loading")}
         />
       </div>
     );
@@ -212,8 +224,7 @@ export function DataBlockView({
           data: data ? { ...data, kind: block.shape ?? "bar", subtitle: sub ?? null } : null,
           loading: !data && !failure,
           offline: failure === "offline",
-          error:
-            failure === "personal" || failure === "timeout" ? t(`block.problem.${failure}`) : null,
+          error: failure === "offline" ? null : note,
         }}
       />
     </div>

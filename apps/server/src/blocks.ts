@@ -13,6 +13,7 @@ import {
   type DatabaseView,
   type DayClock,
   filterErrors,
+  MAX_DATA_BLOCKS,
   tableRows,
 } from "@boni/views";
 import { recordUserRead, systemColumns } from "./audit.ts";
@@ -27,7 +28,6 @@ import { isSystemCollection, type SystemCollections } from "./systemCollections.
  * like any collection; reading them is not recorded (the activity would count itself).
  */
 
-export const MAX_BLOCKS = 50;
 /** At most so many of a block's rows are listed (the latest); `total` says how many it counts. */
 const ROWS_LIMIT = 2000;
 
@@ -74,7 +74,7 @@ function controlsIn(body: unknown, code: string): ControlBlock[] {
   if (cs === undefined) return [];
   if (
     !Array.isArray(cs) ||
-    cs.length > MAX_BLOCKS ||
+    cs.length > MAX_DATA_BLOCKS ||
     !cs.every(
       (c) =>
         (c as { type?: unknown } | null)?.type === "control" && catalogueErrors(c).length === 0,
@@ -99,7 +99,8 @@ export function computeBlocks(
   o: DayClock & { device: string; now: number; sys?: Sys },
 ): { results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }> } {
   const blocks = (body as { blocks?: unknown } | null)?.blocks;
-  if (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS) throw new BlocksError("bad-blocks");
+  if (!Array.isArray(blocks) || blocks.length > MAX_DATA_BLOCKS)
+    throw new BlocksError("bad-blocks");
   const controls = controlsIn(body, "bad-blocks");
   const lang = chartLang((body as { lang?: unknown }).lang);
   const { types, rowsOf, titleOf } = sources(store, blocks, o.sys);

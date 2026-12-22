@@ -236,7 +236,6 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
 }) => {
   await libros(page);
   const menu = page.getByRole("dialog", { name: "Opciones de la fila" });
-  const head = page.locator(".db-head");
   const opens = async (card: ReturnType<Page["locator"]>) => {
     await card.click({ button: "right", position: { x: 40, y: 10 } });
     await grown(menu);

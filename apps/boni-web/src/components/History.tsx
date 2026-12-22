@@ -1,20 +1,31 @@
 import { SYSTEM_COLUMNS } from "@boni/views";
-import { ChevronLeft, ListChecks, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { ChevronLeft, ListChecks, RotateCcw, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type DataType, type DataValue, fieldEditable } from "../core/agent.ts";
 import type { RowHistory } from "../core/audit.ts";
 import { alignBlame, fieldMarks, type HistoryMark } from "../core/blame.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, focusHistory, setHistoryMarks, showAudit, showTab, useStore } from "../store.ts";
+import {
+  agentApi,
+  focusHistory,
+  putBack,
+  setHistoryMarks,
+  showAudit,
+  showTab,
+  useStore,
+} from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 import { systemText } from "./DatabaseBlock.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { typedText } from "./StaleNotice.tsx";
 
 /**
  * A row's history (decided 2026-10-24), beside its page: who did what, every change, its system columns (nobody edits
  * them), and who saw it and what of it. While it is open the page itself shows who wrote what, in each one's colour
  * (decided 2026-10-30; `core/blame.ts`), and a click on one of them in the legend lights only theirs. On the phone it
  * is a sheet over the whole screen: the page is behind it, as it was, and the legend only says how much is each one's.
+ * Each edit says what its fields held before it, and «Recuperar» puts one back as an edit of now (task 220).
  */
 export function HistoryPanel({
   id,
@@ -33,6 +44,15 @@ export function HistoryPanel({
   const focus = useStore((s) => s.historyMarks?.focus ?? null);
   const locale = lang === "en" ? "en-GB" : "es-ES";
   const [h, setH] = useState<RowHistory | null | "loading" | "error">("loading");
+  const body = useRef<HTMLDivElement>(null);
+  /** A value put back: the history again with it, and the focus kept in the panel (its button is no longer there). */
+  const recovered = () => {
+    body.current?.focus({ preventScroll: true });
+    void agentApi
+      .rowHistory(id)
+      .then((now) => now && setH(now))
+      .catch(() => undefined);
+  };
   useEffect(() => {
     setH("loading");
     agentApi
@@ -61,7 +81,7 @@ export function HistoryPanel({
     new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(at);
   return (
     <HistoryFrame t={t} mobile={mobile} onClose={onClose}>
-      <div className="panel-body audit-detail">
+      <div className="panel-body audit-detail" ref={body} tabIndex={-1}>
         {h === "loading" && <div className="page-loading" role="status" aria-busy="true" />}
         {(h === "error" || h === null) && <p className="muted">{t("history.unavailable")}</p>}
         {d && (
@@ -83,6 +103,15 @@ export function HistoryPanel({
                       : ""}
                     {c.body ? ` · ${t("history.text")}` : ""}
                   </span>
+                  {c.kind === "update" && (
+                    <Before
+                      change={c}
+                      id={id}
+                      type={type}
+                      titles={d.names.titles}
+                      done={recovered}
+                    />
+                  )}
                 </li>
               ))}
             </ul>
@@ -139,6 +168,75 @@ export function HistoryPanel({
         )}
       </div>
     </HistoryFrame>
+  );
+}
+
+/**
+ * What an edit's fields held before it, each with «Recuperar»; not the ones that hold the same now. Nothing where the
+ * row is read only.
+ */
+function Before({
+  change,
+  id,
+  type,
+  titles,
+  done,
+}: {
+  change: RowHistory["changes"][number];
+  id: string;
+  type: string;
+  titles: Record<string, string>;
+  done: () => void;
+}) {
+  const t = useStore((s) => s.t);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const def: DataType | undefined = useStore((s) => s.dataTypes?.find((x) => x.id === type));
+  const row = useStore((s) => s.row);
+  const [busy, setBusy] = useState(false);
+  if (!def || row?.id !== id || change.was === undefined) return null;
+  const now = (f: string) => {
+    const v = row.values[f] ?? null;
+    // A long text comes cut to its start (audit.ts `WAS_TEXT`): the same start may still be another text.
+    return JSON.stringify(typeof v === "string" ? v.slice(0, 200) : v);
+  };
+  const fields = def.fields.flatMap((f) => {
+    const v = change.was?.[f.id];
+    if (v === undefined || !fieldEditable(def, f.id, row)) return [];
+    const long = typeof v === "string" && v.length >= 200;
+    return !long && JSON.stringify(v) === now(f.id) ? [] : [{ f, v }];
+  });
+  const text = change.body && !def.system && !def.readOnly;
+  if (!fields.length && !text) return null;
+  const back = async (field: string | null) => {
+    setBusy(true);
+    if (await putBack(type, id, change.seq, field)) done();
+    setBusy(false);
+  };
+  const line = (field: string | null, name: string, value: string) => (
+    <li key={field ?? "$text"}>
+      <span className="history-was-text">
+        {name}
+        {value && <span className="muted">: {value}</span>}
+      </span>
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={busy}
+        aria-label={`${t("history.putBack")}: ${name}${value ? ` · ${value}` : ""}`}
+        onClick={() => void back(field)}
+      >
+        <RotateCcw size={13} strokeWidth={1.8} aria-hidden="true" />
+        {t("history.putBack")}
+      </button>
+    </li>
+  );
+  return (
+    <ul className="history-was" aria-label={t("history.before")}>
+      {fields.map(({ f, v }) =>
+        line(f.id, f.name, typedText(f, v as DataValue, titles, locale) || t("auto.value.empty")),
+      )}
+      {text && line(null, t("history.theText"), "")}
+    </ul>
   );
 }
 

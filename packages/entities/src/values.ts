@@ -15,6 +15,8 @@ export const MAX_TEXT = 10_000;
 export const MAX_LONGTEXT = 1_000_000;
 /** The longest name of a collection, a column or an option: over it, it is refused, never cut (task 217). */
 export const MAX_NAME = 80;
+/** The most options a list keeps. */
+export const MAX_OPTIONS = 200;
 
 /**
  * Whether two names are the same one for a person: capitals and accents aside («Categorias», «categorías»). An «ñ» is

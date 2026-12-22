@@ -18,6 +18,9 @@ sobre todo, pero también el MCP, las extensiones, Boni y las personas) y qué d
   vez. Las escribe solo el código: un modelo no puede decir que fue otro.
 - **El historial** (`ops`), que ya existía: cada cambio con el antes y el después, ahora con quién (`by`) y en qué
   acción.
+  Lo que una persona crea, edita, borra o restaura no es una acción: «Auditoría» lo lee del historial y lo pone entre
+  las acciones, por su hora (task 220). «Recuperar», en el «Historial» de un registro, escribe lo de antes como un
+  cambio más: nada del historial se mueve.
 
 ## Por qué así
 

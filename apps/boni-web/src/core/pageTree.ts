@@ -73,9 +73,33 @@ export function placeAt(
   };
 }
 
-/** Where page `id` may be moved to by name: any page but itself, those under it, the one it is in and Boni's. */
-export const targetsOf = (pages: Pages, id: string) =>
-  pages.filter(
+/** How many levels under the first one the sidebar's tree draws. */
+export const MAX_DEPTH = 6;
+/** How many pages `p` is under. */
+function depthOf(pages: Pages, p: PageInfo): number {
+  const seen = new Set([p.id]);
+  for (let at = topOf(pages, p); at && !seen.has(at); ) {
+    seen.add(at);
+    const above = pages.find((x) => x.id === at);
+    at = above ? topOf(pages, above) : null;
+  }
+  return seen.size - 1;
+}
+
+/**
+ * Where page `id` may be moved to by name: any page but itself, those under it, the one it is in, Boni's, and those so
+ * deep that the tree would not draw it, or something under it, there.
+ */
+export function targetsOf(pages: Pages, id: string): PageInfo[] {
+  const page = pages.find((p) => p.id === id);
+  if (!page) return [];
+  const branch = pages.filter((p) => within(pages, p.id, id));
+  const tall = Math.max(...branch.map((p) => depthOf(pages, p))) - depthOf(pages, page);
+  return pages.filter(
     (p) =>
-      !p.template && !within(pages, p.id, id) && p.id !== pages.find((x) => x.id === id)?.parent,
+      !p.template &&
+      !branch.includes(p) &&
+      p.id !== page.parent &&
+      depthOf(pages, p) + 1 + tall <= MAX_DEPTH,
   );
+}

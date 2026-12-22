@@ -3,6 +3,8 @@ import {
   addDays,
   automationRowTarget,
   type ControlBlock,
+  DAY_GROUPS,
+  DAY_RANGES,
   type DatabaseFilter,
   type DatabaseView,
   dataRowTarget,
@@ -10,6 +12,7 @@ import {
   type FilterGroup,
   type FilterItem,
   flowRowTarget,
+  isDayRange,
   isFilterGroup,
   isoWeekday,
   liveRules,
@@ -21,7 +24,6 @@ import {
   SYSTEM_COLUMNS,
   type SystemColumn,
   shiftMonths,
-  wallClock,
 } from "@boni/views";
 import {
   ArrowUpDown,
@@ -70,9 +72,24 @@ import {
 import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
-import { cellText, keepsTyped, problemText, readCell, withCentury } from "../core/cellInput.ts";
+import { rowDays } from "../core/calendarDays.ts";
+import {
+  cellText,
+  keepsTyped,
+  problemText,
+  readCell,
+  readDay,
+  withCentury,
+} from "../core/cellInput.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
-import { dateFormat, day, dayAndTime, localeOf, money } from "../core/format.ts";
+import {
+  dateFormat,
+  day,
+  dayAndTime,
+  localeOf,
+  money,
+  number as numberIn,
+} from "../core/format.ts";
 import { fold } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { mothersFor } from "../core/mothers.ts";
@@ -135,6 +152,7 @@ import {
 import { DataDiagram } from "./DataDiagram.tsx";
 import { FlowMap } from "./FlowMap.tsx";
 import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
@@ -203,6 +221,16 @@ export function DatabaseBlock({
   const whole = useStore((s) => s.rows[source]);
   // Until the server's first answer, «Cargando…», as for a collection read whole.
   const data = server ? (asked?.got ? asked : undefined) : whole;
+  const failed = useStore((s) =>
+    s.dataTypes ? s.notLoaded[server ? `table:${table}` : `rows:${source}`] : s.notLoaded.types,
+  );
+  const again = async () => {
+    // Without the collections, what the table asks is not known: it asks by itself once they come.
+    if (!types && !(await loadDataTypes())) return;
+    if (server && table)
+      await loadTableRows(table, source, view.filter, controls ?? NO_CONTROLS, true);
+    else if (!table) await loadRows(source, true);
+  };
   const allRows = useStore((s) => s.rows);
   // As Notion: the first rows, more on demand (a collection can hold thousands).
   const [limit, setLimit] = useState(50);
@@ -514,7 +542,11 @@ export function DatabaseBlock({
         ) : view.layout === "diagram" && type ? (
           <DataDiagram root={type.id} />
         ) : !type || !data ? (
-          <div className="db-loading">{t("chart.loading")}</div>
+          failed ? (
+            <LoadFailed failed={failed} again={again} />
+          ) : (
+            <div className="db-loading">{t("chart.loading")}</div>
+          )
         ) : table && !type.system && isList(view.layout) && phoneLayout() ? (
           // On the phone, the collection's own list: a table there has room for its titles alone (254).
           <PhoneRows
@@ -692,7 +724,7 @@ export function opsFor(f: DataField): DatabaseFilter["op"][] {
       return ["checked", "unchecked"];
     case "date":
     case "datetime":
-      return ["is", "before", "after", "empty", "not_empty"];
+      return ["is", "before", "on_or_before", "after", "on_or_after", "empty", "not_empty"];
     case "relation":
       // The record it points to (one of those, for a list): a fixed one, or what a page's control holds (task 102).
       return ["is", "is_not", "empty", "not_empty"];
@@ -1048,6 +1080,14 @@ function recordTitle(target: string, id: string, t: T): string {
   return typeof v === "string" && v ? v : t("db.aRecord");
 }
 
+/** What a date's rule asks, in words: «Hoy», «Esta semana», a day, or the first and the last of some days. */
+const dateWords = (v: string | number, t: T): string =>
+  v === "today"
+    ? t("db.today")
+    : isDayRange(v)
+      ? t(`db.range.${v}`)
+      : String(v).replace("/", " – ");
+
 /** A filter rule in words: "Categoría es Salud", "Fecha antes de hoy". */
 export function filterText(
   type: DataType,
@@ -1064,8 +1104,8 @@ export function filterText(
   const value =
     NO_VALUE.has(r.op) || r.value === undefined
       ? ""
-      : r.value === "today"
-        ? t("db.today")
+      : f.type === "date" || f.type === "datetime"
+        ? dateWords(r.value, t)
         : f.type === "relation"
           ? recordTitle(f.relation?.target ?? "", String(r.value), t)
           : (f.options?.find((o) => o.id === r.value)?.name ?? String(r.value));
@@ -1104,31 +1144,8 @@ function FilterValue({
         ))}
       </select>
     );
-  if (field.type === "date" || field.type === "datetime") {
-    const fixed = typeof value === "string" && value !== "today";
-    return (
-      <>
-        <select
-          className="input"
-          aria-label={t("db.filterValue")}
-          value={fixed ? "date" : "today"}
-          onChange={(e) => onChange(e.target.value === "today" ? "today" : deviceToday())}
-        >
-          <option value="today">{t("db.today")}</option>
-          <option value="date">{t("db.aDate")}</option>
-        </select>
-        {fixed && (
-          <input
-            className="input"
-            type="date"
-            aria-label={t("db.aDate")}
-            value={value}
-            onChange={(e) => onChange(e.target.value || "today")}
-          />
-        )}
-      </>
-    );
-  }
+  if (field.type === "date" || field.type === "datetime")
+    return <DateValue value={value} onChange={onChange} />;
   const numeric = field.type === "number" || field.type === "money" || field.type === "duration";
   return (
     <input
@@ -1143,6 +1160,107 @@ function FilterValue({
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
+    />
+  );
+}
+
+/**
+ * A date's rule's value: «Hoy», a range from today, a day or the days between two; empty until one is chosen, when the
+ * rule filters nothing (problem 313). A day goes to the rule once it is whole, and two in their order.
+ */
+function DateValue({
+  value,
+  onChange,
+}: {
+  value: string | number | undefined;
+  onChange: (v: string | undefined) => void;
+}) {
+  const t = useStore((s) => s.t);
+  const v = typeof value === "string" ? value : "";
+  const named = !v || v === "today" || isDayRange(v);
+  const [from = "", to] = named ? [] : v.split("/");
+  const put = (a: string, b: string | undefined) =>
+    onChange(b === undefined ? a : a <= b ? `${a}/${b}` : `${b}/${a}`);
+  return (
+    <>
+      <select
+        className="input"
+        aria-label={t("db.filterValue")}
+        value={named ? v : to === undefined ? "date" : "between"}
+        onChange={(e) => {
+          const x = e.target.value;
+          const day = from || deviceToday();
+          onChange(
+            x === "date" ? day : x === "between" ? `${day}/${addDays(day, 6)}` : x || undefined,
+          );
+        }}
+      >
+        <option value="">—</option>
+        <option value="today">{t("db.today")}</option>
+        {DAY_RANGES.map((r) => (
+          <option key={r} value={r}>
+            {t(`db.range.${r}`)}
+          </option>
+        ))}
+        <option value="date">{t("db.aDate")}</option>
+        <option value="between">{t("db.betweenDates")}</option>
+      </select>
+      {!named && (
+        <DayInput
+          label={t(to === undefined ? "db.aDate" : "db.ops.on_or_after")}
+          value={from}
+          fits={(d) => to === undefined || d <= to}
+          onChange={(d) => put(d, to)}
+        />
+      )}
+      {to !== undefined && (
+        <DayInput
+          label={t("db.ops.on_or_before")}
+          value={to}
+          fits={(d) => d >= from}
+          onChange={(d) => put(from, d)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A day of a rule. It goes to the rule as soon as it is whole and `fits` (after the first day, before the last); one
+ * that does not, when it is left, and left half written it shows again the one it had.
+ */
+function DayInput({
+  label,
+  value,
+  fits,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  fits: (day: string) => boolean;
+  onChange: (day: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const leave = () => {
+    const day = readDay(text);
+    if (day && day !== value) onChange(day);
+    else setText(value);
+  };
+  return (
+    <input
+      className="input"
+      type="date"
+      aria-label={label}
+      value={text}
+      onChange={(e) => {
+        const day = e.target.value;
+        setText(day);
+        // «0026», a year half written, waits for the rest.
+        if (readDay(day) === day && fits(day)) onChange(day);
+      }}
+      onBlur={leave}
+      onKeyDown={(e) => e.key === "Enter" && leave()}
     />
   );
 }
@@ -1397,6 +1515,21 @@ function ViewOptions({
                   onClick={() => onView({ ...view, group: f.id })}
                 />
               ))}
+            {panel === "group" &&
+              view.layout === "table" &&
+              dates.some((f) => f.id === view.group) && (
+                <>
+                  <MenuSep />
+                  {DAY_GROUPS.map((by) => (
+                    <MenuRow
+                      key={by}
+                      label={t(`db.group.${by}`)}
+                      on={(view.groupSpan ?? "day") === by}
+                      onClick={() => onView({ ...view, groupSpan: by === "day" ? undefined : by })}
+                    />
+                  ))}
+                </>
+              )}
             {panel === "date" &&
               dates.map((f) => (
                 <MenuRow
@@ -1660,8 +1793,8 @@ function TableView({
   const selStick = pinAt >= 0 ? { style: { left: 0 } } : {};
   // «Agrupar» (task 76): the rows by a column's value, each group shut or open and showing its first rows.
   const groups = useMemo(
-    () => (groupBy ? groupRows(rows, groupBy, titles) : null),
-    [rows, groupBy, titles],
+    () => (groupBy ? groupRows(rows, groupBy, titles, deviceZone(), view.groupSpan) : null),
+    [rows, groupBy, titles, view.groupSpan],
   );
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [shownIn, setShownIn] = useState<Record<string, number>>({});
@@ -1682,13 +1815,9 @@ function TableView({
         </span>
       );
     if (f.relation) return titles[key] ?? key;
+    if (f.type === "date" || f.type === "datetime") return periodText(key, locale);
     const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
-    // A date-time's group is its day.
-    return showValue(
-      f.type === "datetime" ? { ...f, type: "date" } : f,
-      numeric ? Number(key) : key,
-      locale,
-    );
+    return showValue(f, numeric ? Number(key) : key, locale);
   };
   // «Calcular» (task 76): each column's result over every row the view keeps, at the table's foot.
   const calcs = Object.keys(view.calc ?? {}).filter((k) => ordered.some((f) => f.id === k));
@@ -1977,7 +2106,9 @@ function TableView({
             setPicked(new Set([r.id]));
             anchor.current = r.id;
           }
-          focusTable();
+          // At once: the menu takes the focus from the table, and gives it back there.
+          if (!table.current?.contains(document.activeElement))
+            table.current?.focus({ preventScroll: true });
           setMenu({ x: e.clientX, y: e.clientY, row: r });
         }}
       >
@@ -2022,9 +2153,13 @@ function TableView({
           >
             {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
             {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
+              <span className="db-ro">
+                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
+              </span>
             ) : type.system && !type.editable ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
+              <span className="db-ro">
+                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
+              </span>
             ) : f.id === type.titleField ? (
               <TitleCell
                 type={lookOnly ? readOnlyOf(type) : type}
@@ -2345,7 +2480,7 @@ function RowMenu({
   const from = row.type ?? type.id;
   const targets = (types ?? []).filter((x) => !x.system && !x.readOnly && x.id !== from);
   return (
-    <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} onClose={onClose}>
+    <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} focusBack onClose={onClose}>
       {(close) =>
         moving ? (
           <div className="menu-list" role="menu" aria-label={t("db.moveTo")}>
@@ -2627,12 +2762,16 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
   );
 }
 
-/** A ghost row's value as text (it is not edited): an option by its name, a check as ✓. */
+/**
+ * A ghost row's value as text (it is not edited): an option by its name, a check as ✓. `grouped`: a column nobody types
+ * in writes its thousands as the figures do («2,928», problem 299); one typed in does not, so it reads back the same.
+ */
 export function ghostText(
   f: DataField,
   v: DataValue | undefined,
   locale: string,
   decimals = 0,
+  grouped = false,
 ): string {
   if (v === null || v === undefined) return "";
   if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
@@ -2653,7 +2792,10 @@ export function ghostText(
   // An option not read yet says nothing, never its id: its name comes with the collection, asked again (store.ts).
   if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? "";
   if (f.type === "checkbox") return v === true ? "✓" : "";
-  if (typeof v === "number") return numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
+  if (typeof v === "number")
+    return grouped
+      ? numberIn(tidy(v), 15, locale, decimals)
+      : numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
   if (typeof v === "object" && !Array.isArray(v))
     return money(v.amount, { currency: v.currency, locale });
   return typeof v === "string" ? v : "";
@@ -2710,7 +2852,7 @@ export function Cell({
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
   // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
   if (!fieldEditable(type, field.id, row))
-    return <span className="db-ro">{ghostText(field, value, locale, decimals)}</span>;
+    return <span className="db-ro">{ghostText(field, value, locale, decimals, true)}</span>;
   switch (field.type) {
     case "checkbox":
       return (
@@ -3049,6 +3191,22 @@ function Blank() {
 /** What a screen reader hears of a cell: its column and its value, or that it has none (268). */
 const cellName = (t: T, field: DataField, value: string) =>
   `${field.name}: ${value || t("db.emptyValue")}`;
+
+/** A group of a date's (`periodOf`) in words: «19 dic 2026», «14–20 dic 2026» or «Diciembre de 2026». */
+function periodText(key: string, locale: string): string {
+  const at = (d: string) => new Date(`${d}T00:00:00Z`);
+  const [from = "", to] = key.split("/");
+  if (to)
+    return dateFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).formatRange(
+      at(from),
+      at(to),
+    );
+  if (!/^\d{4}-\d{2}$/.test(key)) return showValue({ type: "date" } as DataField, key, locale);
+  const text = dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    at(`${key}-01`),
+  );
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const NUMERIC = new Set(["number", "money", "duration"]);
 /** A number without the dust of binary sums (57,56999999999999 is 57,57). */
@@ -3631,6 +3789,8 @@ interface CalItem {
   type: DataType;
   row: DataRow;
   time: string;
+  /** One of its days after the first (`rowDays`). */
+  later: boolean;
   color: string;
 }
 
@@ -3656,42 +3816,41 @@ function CalendarView({
   const mainDate = main ? dateOf(main.type, main.date) : undefined;
   // The day the view is on; the month or the week around it is shown.
   const [anchor, setAnchor] = useState(() => deviceToday());
-  const byDay = useMemo(() => {
-    const m = new Map<string, CalItem[]>();
-    const zone = deviceZone();
-    sources.forEach((src, si) => {
-      const df = dateOf(src.type, src.date);
-      if (!df) return;
-      // The start time (a collection may also have an end time, as the agenda's).
-      const times = src.type.fields.filter((f) => f.type === "time");
-      const tf =
-        times.find((f) => /start|inicio|comienzo|empieza/i.test(`${f.id} ${f.name}`)) ?? times[0];
-      for (const r of src.rows) {
-        const v = r.values[df.id];
-        if (typeof v !== "string") continue;
-        // A date-time is on the day and at the time its cell shows.
-        const at = wallClock(v, zone);
-        const tv = tf ? r.values[tf.id] : null;
-        const time = typeof tv === "string" ? tv.slice(0, 5) : at.time;
-        const item = {
-          type: src.type,
-          row: r,
-          time,
-          color: SOURCE_COLORS[si % SOURCE_COLORS.length] ?? "var(--accent)",
-        };
-        m.set(at.day, [...(m.get(at.day) ?? []), item]);
-      }
-    });
-    for (const list of m.values())
-      list.sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
-    return m;
-  }, [sources]);
-  if (!mainDate) return <p className="db-hint">{t("db.calendarNeedsDate")}</p>;
   const week = span === "week";
   const monthStart = `${anchor.slice(0, 7)}-01`;
   const first = week ? anchor : monthStart;
-  const inMonth = (d: string) => d.slice(0, 7) === first.slice(0, 7);
   const start = addDays(first, 1 - isoWeekday(first));
+  const byDay = useMemo(() => {
+    const m = new Map<string, CalItem[]>();
+    const zone = deviceZone();
+    const last = addDays(start, 41);
+    sources.forEach((src, si) => {
+      const df = dateOf(src.type, src.date);
+      if (!df) return;
+      const place = rowDays(src.type, df, zone);
+      const color = SOURCE_COLORS[si % SOURCE_COLORS.length] ?? "var(--accent)";
+      for (const r of src.rows) {
+        const at = place(r);
+        if (!at) continue;
+        // On each of its days on screen, however long it is; its time, on the first.
+        for (
+          let d = at.day < start ? start : at.day;
+          d <= at.last && d <= last;
+          d = addDays(d, 1)
+        ) {
+          const later = d > at.day;
+          const item = { type: src.type, row: r, time: later ? "" : at.time, later, color };
+          m.set(d, [...(m.get(d) ?? []), item]);
+        }
+      }
+    });
+    // What goes on from the day before first, then by the hour.
+    const order = (x: CalItem) => (x.later ? "" : x.time || "99");
+    for (const list of m.values()) list.sort((a, b) => order(a).localeCompare(order(b)));
+    return m;
+  }, [sources, start]);
+  if (!mainDate) return <p className="db-hint">{t("db.calendarNeedsDate")}</p>;
+  const inMonth = (d: string) => d.slice(0, 7) === first.slice(0, 7);
   const days = Array.from({ length: week ? 7 : 42 }, (_, i) => addDays(start, i));
   const shown = week ? days : days.slice(0, inMonth(days[35] as string) ? 42 : 35);
   const today = deviceToday();
@@ -3789,7 +3948,7 @@ function CalendarView({
                 <button
                   key={it.row.id}
                   type="button"
-                  className={`db-cal-item${week ? " tall" : ""}${it.row.ghost ? " ghost" : ""}`}
+                  className={`db-cal-item${week ? " tall" : ""}${it.later ? " later" : ""}${it.row.ghost ? " ghost" : ""}`}
                   {...pointRow(t, it.type, it.row)}
                   style={{ ["--c" as string]: it.color }}
                   title={it.row.ghost ? t("ghost.proposed") : undefined}

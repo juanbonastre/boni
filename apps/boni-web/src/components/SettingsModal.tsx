@@ -1,22 +1,23 @@
 import { ChevronRight, Eye, EyeOff, Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AI_LEVELS,
   type AiLevel,
   type AreaAccuracy,
-  type ExtensionView,
   type MailAuthserv,
-  type MailGuide,
   type MailView,
   type ProposalView,
   type Visibility,
 } from "../core/agent.ts";
+import { ApiError } from "../core/api.ts";
 import { useMailDraft } from "../core/mailDraft.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { toneOf } from "../core/palette.ts";
 import { host, phoneLayout, type Theme } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import {
   addWidget,
+  agentApi,
   answerSuggestion,
   changeExtension,
   changeVisibility,
@@ -25,12 +26,7 @@ import {
   decideExtension,
   forgetMail,
   loadDecisions,
-  loadExtensions,
-  loadMail,
   loadMailAuthserv,
-  loadMailGuide,
-  loadProposals,
-  loadVisibility,
   login,
   logout,
   openSettings,
@@ -53,6 +49,7 @@ import {
 import { ACCENT } from "./Chart.tsx";
 import { whoName } from "./Dash.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
@@ -577,19 +574,17 @@ function ExportData() {
     }
   };
   return (
-    <>
-      <div className="setting">
-        <div className="setting-label">
-          <span>{t("export.label")}</span>
-          <span className="muted small">{t("export.help")}</span>
-        </div>
-        <div className="setting-control">
-          <button type="button" className="btn" disabled={busy} onClick={() => void run()}>
-            {busy ? t("export.busy") : t("export.button")}
-          </button>
-        </div>
+    <div className="setting">
+      <div className="setting-label">
+        <span>{t("export.label")}</span>
+        <span className="muted small">{t("export.help")}</span>
       </div>
-    </>
+      <div className="setting-control">
+        <button type="button" className="btn" disabled={busy} onClick={() => void run()}>
+          {busy ? t("export.busy") : t("export.button")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -687,19 +682,51 @@ function BackupSettings() {
 }
 
 /**
+ * What a section shows, read as it opens: until it comes the section waits (`undefined`), and what could not be read is
+ * said as what it was, never as another cause (problem 236), and asked again (`LoadFailed`).
+ */
+function useRead<V>(read: () => Promise<V>) {
+  const [value, setValue] = useState<V | undefined>(undefined);
+  const [failed, setFailed] = useState<NotLoaded | null>(null);
+  const live = useRef(true);
+  const again = async () => {
+    try {
+      const v = await read();
+      if (!live.current) return;
+      setValue(v);
+      setFailed(null);
+    } catch (e) {
+      if (live.current) setFailed(failedOf(e));
+    }
+  };
+  useEffect(() => {
+    live.current = true;
+    void again();
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  return { value, setValue, failed: value === undefined ? failed : null, again };
+}
+/** `null` when the server says its agent is off (503 «agent-off»); any other failure is the caller's to say. */
+const offIsNull = <V,>(asked: Promise<V>): Promise<V | null> =>
+  asked.catch((e: unknown) => {
+    if (e instanceof ApiError && e.code === "agent-off") return null;
+    throw e;
+  });
+
+/**
  * «Privacidad» (what the AI sees): per collection, what the models may see (docs/nucleo.md 7.3). The owner's choice only:
  * the agent has no tool for it, and the server takes it from a personal device only.
  */
 function AiVisibility() {
   const t = useStore((s) => s.t);
-  const [types, setTypes] = useState<Visibility[] | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    void loadVisibility().then((v) => live && setTypes(v));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const {
+    value: types,
+    setValue: setTypes,
+    failed,
+    again,
+  } = useRead(() => offIsNull(agentApi.visibility()));
   const choose = async (id: string, level: AiLevel) => {
     const before = types;
     setTypes((ts) => ts?.map((x) => (x.id === id ? { ...x, level } : x)) ?? ts);
@@ -708,7 +735,9 @@ function AiVisibility() {
   return (
     <>
       <p className="muted small setting-note">{t("ai.help")}</p>
-      {types === undefined ? null : types === null ? (
+      {failed ? (
+        <LoadFailed failed={failed} again={again} />
+      ) : types === undefined ? null : types === null ? (
         <p className="muted small setting-note">{t("ai.off")}</p>
       ) : (
         <>
@@ -821,22 +850,28 @@ function MailAuthservSetting() {
 function MailSettings() {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
-  const [mail, setMail] = useState<MailView | null | undefined>(undefined);
-  const [types, setTypes] = useState<Visibility[] | null>(null);
+  const {
+    value: read,
+    setValue,
+    failed,
+    again,
+  } = useRead(async () => {
+    const [mail, types] = await Promise.all([
+      agentApi.mail(),
+      agentApi.visibility().catch(() => null),
+    ]);
+    return { mail, types };
+  });
+  const mail = read?.mail;
+  const types = read?.types ?? null;
+  const setMail = (m: MailView | null) => setValue({ mail: m, types });
   const [form, setForm, kept] = useMailDraft();
   const [editing, setEditing] = useState(kept);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(7);
   const [rereading, setRereading] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void loadMail().then((m) => live && setMail(m));
-    void loadVisibility().then((v) => live && setTypes(v));
-    return () => {
-      live = false;
-    };
-  }, []);
+  if (failed) return <LoadFailed failed={failed} again={again} />;
   if (mail === undefined) return <Loading />;
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [k]: e.target.value });
@@ -1127,24 +1162,23 @@ function MailGuideSettings({
   onMail: (m: MailView) => void;
 }) {
   const t = useStore((s) => s.t);
-  const [guide, setGuide] = useState<MailGuide | null>(null);
+  const {
+    value: guide,
+    setValue: setGuide,
+    failed,
+    again,
+  } = useRead(async () => {
+    const g = await agentApi.mailGuide();
+    if (g) setText(g.instructions);
+    return g ?? undefined;
+  });
   const [text, setText] = useState("");
   const [from, setFrom] = useState("");
   const [action, setAction] = useState("skip");
   const [error, setError] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const suggestion = mail.state.suggestion;
-  useEffect(() => {
-    let live = true;
-    void loadMailGuide().then((g) => {
-      if (!live || !g) return;
-      setGuide(g);
-      setText(g.instructions);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+  if (failed) return <LoadFailed failed={failed} again={again} />;
   if (!guide) return <Loading />;
   const save = async (input: Parameters<typeof saveMailGuide>[0], done?: string) => {
     setError(null);
@@ -1533,27 +1567,25 @@ function ProposalCard({
  */
 function Extensions() {
   const t = useStore((s) => s.t);
-  const [list, setList] = useState<ExtensionView[] | null | undefined>(undefined);
   const [waiting, setWaiting] = useState<ProposalView[]>([]);
-  const reload = async () => {
-    const [ext, props] = await Promise.all([loadExtensions(), loadProposals()]);
-    setList(ext);
-    setWaiting(props ?? []);
-  };
-  useEffect(() => {
-    let live = true;
-    void Promise.all([loadExtensions(), loadProposals()]).then(([ext, props]) => {
-      if (!live) return;
-      setList(ext);
-      setWaiting(props ?? []);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+  const {
+    value: list,
+    setValue: setList,
+    failed,
+    again,
+  } = useRead(async () => {
+    const [ext, props] = await Promise.all([
+      offIsNull(agentApi.extensions()),
+      // The versions proposed through the MCP (E3): none when the server says no.
+      agentApi.extensionProposals().catch(() => []),
+    ]);
+    setWaiting(props);
+    return ext;
+  });
   const decide = async (id: string, action: "activate" | "reject" | "revert") => {
-    if (await decideExtension(id, action)) await reload();
+    if (await decideExtension(id, action)) await again();
   };
+  if (failed) return <LoadFailed failed={failed} again={again} />;
   if (list === undefined) return <Loading />;
   if (list === null) return <p className="muted small setting-note">{t("ai.off")}</p>;
   // A catalogue piece by its name in the user's language; one an extension defined, by its id.
@@ -1561,6 +1593,10 @@ function Extensions() {
     const s = t(key);
     return s === key ? fallback : s;
   };
+  // One that comes with Boni says its name and what it does in the app's language; one that was changed, its own words.
+  const own = (x: (typeof list)[number], what: "name" | "description") =>
+    x.preset ? named(`ext.${x.id}.${what}`, x[what]) : x[what];
+  const nameOf = (x: (typeof list)[number]) => own(x, "name");
   const toggle = async (id: string, on: boolean) => {
     const before = list;
     setList(list.map((x) => (x.id === id ? { ...x, enabled: on } : x)));
@@ -1576,14 +1612,14 @@ function Extensions() {
         <div key={x.id} className="extension">
           <div className="setting">
             <div className="setting-label">
-              <span>{x.name}</span>
-              <span className="muted small">{x.description}</span>
+              <span>{nameOf(x)}</span>
+              <span className="muted small">{own(x, "description")}</span>
             </div>
             <div className="setting-control">
               <input
                 type="checkbox"
                 className="switch"
-                aria-label={x.name}
+                aria-label={nameOf(x)}
                 data-boni-action="extensions.enable"
                 checked={x.enabled}
                 onChange={(e) => void toggle(x.id, e.target.checked)}
@@ -1655,14 +1691,8 @@ function Decisions() {
   const areas = useStore((s) => s.accuracy);
   const learning = useStore((s) => s.learning);
   // Until the server answers, the pane shows the switch alone: «Sin decisiones» would be false (decided 2026-11-03).
-  const [loaded, setLoaded] = useState(areas.length > 0);
-  useEffect(() => {
-    let live = true;
-    void loadDecisions().finally(() => live && setLoaded(true));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const { value, failed, again } = useRead(() => offIsNull(loadDecisions().then(() => true)));
+  const loaded = value !== undefined || areas.length > 0;
   const name = (area: string) => {
     const key = `accuracy.area.${area}`;
     const s = t(key);
@@ -1679,6 +1709,8 @@ function Decisions() {
       ? t("decisions.notEarned", { n: a.earnsWith.decisions, judged: a.judged })
       : "";
   };
+  // What is not known is not shown as if it were (the switch too).
+  if (failed && !loaded) return <LoadFailed failed={failed} again={again} />;
   return (
     <>
       <div className="setting">
