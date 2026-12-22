@@ -170,11 +170,19 @@ test("problems 143 and 264 · «Páginas» is one stop of Tab: the arrows go thr
 test("problem 264 · «Saltar al contenido» is the first stop and goes over the sidebar", async ({
   page,
 }) => {
-  await openApp(page, "/?still", { pages: PAGES });
+  await openApp(page, "/?still", {
+    pages: PAGES,
+    slow: { path: "api/pages/casa", ms: 1500, method: "GET" },
+  });
+  const skip = page.getByRole("button", { name: "Saltar al contenido" });
+  await expect(skip).toBeAttached();
   await page.keyboard.press("Tab");
-  expect(await focused(page)).toBe("Saltar al contenido");
-  await expect(page.getByRole("button", { name: "Saltar al contenido" })).toHaveCSS("opacity", "1");
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
+  // Pressed while the page still loads, it is where the page then shows: Tab goes on from there.
+  await expect(page.locator(".page-loading")).toBeVisible();
+  await expect(page.locator(".doc-title")).toBeVisible();
   await page.keyboard.press("Tab");
   expect(await inside(page, "main > :not(.topbar)")).toBe(true);
 });
