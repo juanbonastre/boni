@@ -49,12 +49,13 @@ test("«todos los lunes» makes a repeated event, and a calendar that does not e
 }) => {
   await start(page);
   await make(page, "Inglés todos los lunes 18:00 2h", ["18:00–20:00", "lun, 28 dic", /semana/]);
+  // The grid went to its first day, 28 December; each press of the arrow is the week after: 4 and 11 January.
+  const on = (day: number) => page.locator(`.ev[data-id$="~${day}"]`, { hasText: "Inglés" });
+  await expect(on(20815)).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".ev:visible", { hasText: "Inglés" }).first()).toBeVisible();
+  await expect(on(20822)).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  // Two weeks later, 11 January.
-  await expect(page.locator('.ev[data-id$="~20829"]')).toBeInViewport();
+  await expect(on(20829)).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Control+z");
   await expect(page.locator(".ev", { hasText: "Inglés" })).toHaveCount(0);
   await type(page, "Cena 21h #inventado");
