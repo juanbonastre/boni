@@ -447,6 +447,126 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
       "Pedir cita en el taller el lunes",
     );
   });
+  it("a field's kind changed by the assistant and by an assistant by the MCP over values the new kind does not take: refused with how many, done only with that number, and Undo of the run brings the values back, unless one was written since (task 209)", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const CONTACTO = newId("t");
+    const NOMBRE = newId("f");
+    const CORREO = newId("f");
+    const AVISO = newId("f");
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: CONTACTO,
+          key: "contactos",
+          name: "Contactos",
+          fields: [
+            { id: NOMBRE, key: "nombre", name: "Nombre", type: "text", label: own },
+            { id: CORREO, key: "correo", name: "Correo", type: "text", label: own },
+            { id: AVISO, key: "aviso", name: "Aviso", type: "text", label: own },
+          ],
+          titleField: NOMBRE,
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const by = { actor: "user" as const, device: "portatil-ejemplo" };
+    const v = (value: string) => ({ value, label: own });
+    const valid = store.create(
+      CONTACTO,
+      {
+        [NOMBRE]: v("Ana"),
+        [CORREO]: v("ejemplo.ana@example.com"),
+        [AVISO]: v("ejemplo.aviso@example.com"),
+      },
+      by,
+    ).entity.id;
+    const invalid = store.create(
+      CONTACTO,
+      { [NOMBRE]: v("Luis"), [CORREO]: v("llamar por la tarde"), [AVISO]: v("sin correo") },
+      by,
+    ).entity.id;
+    const field = (id: string) => typeOf(CONTACTO)?.fields.find((f) => f.id === id);
+    const value = (id: string, f: string) => store.get(id)?.entity.values[f];
+
+    const kinds = () => [field(CORREO)?.type, field(AVISO)?.type];
+    const update = (args: Record<string, unknown>) => ({
+      id: "a",
+      op: "call",
+      tool: "schema.update_field",
+      args: Object.fromEntries(Object.entries(args).map(([k, x]) => [k, lit(x)])),
+    });
+    const change = { type: "contactos", field: "correo", kind: "email" };
+
+    // The assistant, in his turn: it stops, saying how many it would empty, and nothing changed.
+    const asked = await turnOf(token, "haz Correo un campo de correo", [update(change)]);
+    expect(asked).toMatchObject({ status: "stopped", error: "tool-would-empty-1" });
+    // Nor with a number that is not the one.
+    const wrong = await turnOf(token, "sí", [update({ ...change, empty: 2 })]);
+    expect(wrong.error).toBe("tool-would-empty-1");
+    expect(kinds()).toEqual(["text", "text"]);
+    expect(value(invalid, CORREO)).toBe("llamar por la tarde");
+    // With that number: done, and Undo of the run brings the value back.
+    const turn = await turnOf(token, "sí, vacía ese valor", [update({ ...change, empty: 1 })]);
+    expect([turn.error, turn.status]).toEqual([null, "done"]);
+    expect(field(CORREO)?.type).toBe("email");
+    expect(value(valid, CORREO)).toBe("ejemplo.ana@example.com");
+    expect(value(invalid, CORREO)).toBeUndefined();
+    // Not over a value the owner wrote since: refused whole, that value and the kind stay.
+    const write = (f: string, x: string | null) =>
+      store.update(invalid, { [f]: { value: x, label: own } }, by);
+    write(CORREO, "ejemplo.luis@example.com");
+    const late = await post(token, `/api/agent/runs/${turn.run}/undo`);
+    expect(late).toEqual({ error: "cannot-undo" });
+    expect(field(CORREO)?.type).toBe("email");
+    expect(value(invalid, CORREO)).toBe("ejemplo.luis@example.com");
+    write(CORREO, null);
+    expect((await post(token, `/api/agent/runs/${turn.run}/undo`)).undone).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(field(CORREO)?.type).toBe("text");
+    expect(value(invalid, CORREO)).toBe("llamar por la tarde");
+
+    // An assistant by the MCP: the same, and what it did says how many it emptied.
+    const mcp = async (name: string, args: Record<string, unknown>) =>
+      (
+        (await post(token, "/api/mcp", {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        })) as { result: { content: { text: string }[]; isError: boolean } }
+      ).result;
+    const aviso = { type: "contactos", field: "aviso", kind: "email" };
+    const refused = await mcp("change_property", aviso);
+    expect([refused.isError, refused.content[0]?.text]).toEqual([true, "would-empty-1"]);
+    expect(kinds()).toEqual(["text", "text"]);
+    expect(value(invalid, AVISO)).toBe("sin correo");
+    // Its arguments are texts (the tool's schema).
+    const changed = await mcp("change_property", { ...aviso, empty: "1" });
+    expect(changed.isError).toBe(false);
+    const { run, ...said } = JSON.parse(changed.content[0]?.text ?? "{}") as { run: string };
+    expect(run).toMatch(/^mcp-/);
+    expect(said).toEqual({ field: "aviso", emptied: 1 });
+    expect(field(AVISO)?.type).toBe("email");
+    expect(value(valid, AVISO)).toBe("ejemplo.aviso@example.com");
+    expect(value(invalid, AVISO)).toBeUndefined();
+    write(AVISO, "ejemplo.luis@example.com");
+    const over = await mcp("undo", { run });
+    expect(over.isError).toBe(true);
+    expect(over.content[0]?.text).toContain("changed since");
+    expect(value(invalid, AVISO)).toBe("ejemplo.luis@example.com");
+    write(AVISO, null);
+    const undone = await mcp("undo", { run });
+    expect(undone.isError).toBe(false);
+    expect(field(AVISO)?.type).toBe("text");
+    expect(value(invalid, AVISO)).toBe("sin correo");
+    expect(value(valid, AVISO)).toBe("ejemplo.aviso@example.com");
+  });
   it("what the owner keeps closed stays his: an opaque note is not moved, a collection not open to the models is not renamed by an assistant, and a name a model writes is text", async () => {
     const token = await login();
     const store = host.store(1);
@@ -496,6 +616,11 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
       name: "Lecturas ![x](https://ejemplo.example/p.png)",
     });
     expect(named.isError).toBe(false);
+    // Its answer says which, whole (its key is no list of letters).
+    expect(JSON.parse(named.content[0]?.text ?? "{}")).toEqual({
+      key: "lecturas",
+      run: expect.stringMatching(/^mcp-/),
+    });
     expect(typeOf(LECTURA)?.name).not.toContain("![");
     expect(typeOf(LECTURA)?.name).not.toContain("https://");
     expect((await mcp("rename_collection", { type: "lecturas", name: "Lecturas" })).isError).toBe(

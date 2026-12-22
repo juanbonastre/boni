@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUnsent, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
+const { createUnsent, FILE, QUIT_WAIT_MS, took } = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -154,6 +154,39 @@ test("a request from another part of the app to the same note takes out only the
   // The note's whole write, sent again, answers for the rest.
   u.answered(u.sending("PUT", "api/data/rows/r1", { values: {}, body: "Escrito sin red" }), true);
   u.answered(u.sending("PUT", "api/pages/p1", { title: "Nombre sin red" }), true);
+  assert.equal(listIn(dir), null);
+});
+
+test("which answers took a kept write: a page's save only written or its page gone; the rest, any but a failing server (task 209)", () => {
+  const u = createUnsent(folder(), () => 10);
+  const save = u.sending("PUT", "api/pages/p1", { title: "Uno", base: 3 });
+  for (const status of [200, 204, 404]) assert.equal(took(save, status), true, `page ${status}`);
+  // Stale, refused as it is, the session gone, too many requests, a server failing: the page still has to send it.
+  for (const status of [304, 400, 401, 409, 413, 429, 500, 503])
+    assert.equal(took(save, status), false, `page ${status}`);
+  // A note's write, a create (its answer says whether it made the page) and what is not kept go as before.
+  const note = u.sending("PUT", "api/data/rows/r1", { values: { lugar: "Sala 2" } });
+  const create = u.sending("POST", "api/pages", { id: ID, title: "" });
+  for (const t of [note, create, null]) {
+    for (const status of [200, 400, 409]) assert.equal(took(t, status), true, `${status}`);
+    assert.equal(took(t, 500), false);
+  }
+});
+
+test("a page's save refused as stale with the window gone stays kept, with its base and marks, for the next start (task 209)", () => {
+  const dir = folder();
+  let clock = 100;
+  const u = createUnsent(dir, () => clock);
+  const base = { version: 3, title: "", icon: "", spec: { version: 1, blocks: [] } };
+  const kept = { ...page("p1", 90, "Hola"), base, sent: ["title:1a2b3c"] };
+  const stale = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 3 });
+  u.keep(JSON.stringify([kept]));
+  clock = 130;
+  u.answered(stale, took(stale, 409), '{"error":"stale"}');
+  assert.deepEqual(listIn(dir), [kept]);
+  // Sent again and written: nothing of it is left (its base is no field of its own).
+  const again = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 4 });
+  u.answered(again, took(again, 200), "{}");
   assert.equal(listIn(dir), null);
 });
 

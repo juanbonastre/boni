@@ -2241,6 +2241,18 @@ textarea.field-input {
 .field-input[aria-invalid="true"] {
   border-color: var(--danger, #e5484d);
 }
+/* A field with a limit (a title, a place): past it, the limit shows under the field. */
+.field-limited {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.field-limit {
+  padding: 2px 6px 0;
+  font-size: 12px;
+  color: var(--danger, #e5484d);
+}
 .ext-actions {
   display: flex;
   justify-content: flex-end;

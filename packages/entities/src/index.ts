@@ -51,4 +51,4 @@ export {
   typeErrors,
   type Value,
 } from "./schema.ts";
-export { checkValue, convertValue, type ValueResult } from "./values.ts";
+export { checkValue, convertValue, MAX_TEXT, type ValueResult } from "./values.ts";

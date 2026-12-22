@@ -59,6 +59,7 @@ import {
   fieldEditable,
 } from "../core/agent.ts";
 import type { SystemColumns } from "../core/audit.ts";
+import { deviceZone, fromLocalInput, localInput } from "../core/clock.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
 import { phoneLayout } from "../host.ts";
@@ -2521,7 +2522,8 @@ function TextCell({
     value && typeof value === "object" && !Array.isArray(value)
       ? String(value.amount)
       : field.type === "datetime" && typeof value === "string"
-        ? value.slice(0, 16)
+        ? // The day and hour the cell shows: on this device's clock, never the stored instant's UTC.
+          localInput(value, deviceZone())
         : value == null
           ? ""
           : String(value);
@@ -2543,7 +2545,8 @@ function TextCell({
   const commit = () => {
     setEditing(false);
     onDone?.();
-    if (text === raw) return;
+    // A date half written (a part erased, 31/02) or a number that is none reads as empty: the value it had stays.
+    if (text === raw || ref.current?.validity.badInput) return;
     const v = text.trim();
     if (!v) return onSave(null);
     if (field.type === "number" || field.type === "duration") {
@@ -2554,8 +2557,10 @@ function TextCell({
       const currency =
         value && typeof value === "object" && !Array.isArray(value) ? value.currency : "EUR";
       if (Number.isFinite(n)) onSave({ amount: n, currency });
-    } else if (field.type === "datetime") onSave(new Date(v).toISOString());
-    else onSave(v);
+    } else if (field.type === "datetime") {
+      const at = fromLocalInput(v, deviceZone(), typeof value === "string" ? value : undefined);
+      if (at) onSave(at);
+    } else onSave(v);
   };
   return (
     <input

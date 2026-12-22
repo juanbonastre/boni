@@ -162,8 +162,9 @@ class Shell private constructor(context: Context) {
         var answer = ""
         return try {
             val r = Http.send(method, "$server/$path", token, body, timeoutMs = Paths.timeoutMs(path))
-            // A server failing (5xx) did not take the write: it stays kept, like no connection (as on the desktop).
-            reached = r.status < 500
+            // A server failing (5xx) did not take the write: it stays kept, like no connection (as on the desktop);
+            // nor did one refusing a page's save, which the page merges or keeps (task 209).
+            reached = UnsentLogic.took(ticket, r.status)
             answer = r.body
             if (r.status == 401 && !sessionEnded) {
                 sessionEnded = true
@@ -227,7 +228,7 @@ class Shell private constructor(context: Context) {
 
     // ---------- what was typed and has no answer yet (`unsent.json`, UnsentLogic) ----------
     /** Every answer this process saw to a kept write, the page's and the worker's (unsent.cjs `createUnsent`). */
-    private val unsentBook = UnsentLogic.Book()
+    internal val unsentBook = UnsentLogic.Book()
 
     /**
      * The page's list, kept before the call returns (`boniAndroid.keepUnsent`, task 106), but for what was answered

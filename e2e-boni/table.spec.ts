@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
-import { type FakePage, grown, openApp, recorded, setLayout } from "./fixtures.ts";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { type FakePage, grown, type Options, openApp, recorded, setLayout } from "./fixtures.ts";
 
 /**
  * A collection's table (decided 2026-10-30): each column as wide as its kind of value, widened by its edge and kept;
@@ -11,9 +11,9 @@ import { type FakePage, grown, openApp, recorded, setLayout } from "./fixtures.t
 const SHOTS = "e2e-boni/screenshots";
 mkdirSync(SHOTS, { recursive: true });
 
-async function libros(page: Page, pages?: FakePage[]) {
+async function libros(page: Page, pages?: FakePage[], more: Options = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openApp(page, "/?still", pages ? { pages } : {});
+  await openApp(page, "/?still", { ...more, ...(pages ? { pages } : {}) });
   await page
     .locator(".sidebar")
     .getByRole("list", { name: "Páginas" })
@@ -785,4 +785,665 @@ test("a column's menu does its thing in the view (filter, sort, group, calculate
     .click();
   await expect(copy).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/column-menu.png` });
+});
+
+/** The cell of row `row` (from 0) in the column named `name`, by the head's order. */
+const cellOf = async (page: Page, row: number, name: string) => {
+  const names = await page.locator(".db-table thead th").allInnerTexts();
+  const i = names.findIndex((n) => n.trim() === name);
+  if (i < 0) throw new Error(`no column ${name}`);
+  return page.locator(".db-table tbody tr").nth(row).locator("td").nth(i);
+};
+const newColumn = async (page: Page, name: string, kind: string) => {
+  const header = page.locator(".db-table thead");
+  await header.getByRole("button", { name: "Nueva columna" }).click();
+  const add = page.getByRole("dialog", { name: "Nueva columna" });
+  await add.getByRole("textbox", { name: "Nombre" }).fill(name);
+  await add.getByRole("menuitemradio", { name: kind, exact: true }).click();
+  await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
+};
+
+test("a date and hour edited in its cell opens as the cell shows it, and only the minutes changed keep the rest (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Aviso", "Fecha y hora");
+  const cell = await cellOf(page, 0, "Aviso");
+  await cell.locator(".db-cell").click();
+  await cell.getByLabel("Aviso").fill("2026-12-24T09:30");
+  await page.keyboard.press("Enter");
+  // Madrid in winter is UTC+1: 09:30 there is 08:30 UTC.
+  await expect(cell).toContainText("9:30");
+  await expect.poll(() => sent(page, "PUT api/data/rows/", "2026-12-24T08:30:00.000Z")).toBe(true);
+  // Opened again: the day and hour it shows, not the instant's UTC.
+  await cell.locator(".db-cell").click();
+  // Read once it has the focus: before, it still holds for a moment what was typed the last time.
+  await expect(cell.getByLabel("Aviso")).toBeFocused();
+  await expect(cell.getByLabel("Aviso")).toHaveValue("2026-12-24T09:30");
+  // Only the minutes, as a person does: past the day, the month, the year and the hour, and typed.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("15", { delay: 60 });
+  await expect(cell.getByLabel("Aviso")).toHaveValue("2026-12-24T09:15");
+  await page.keyboard.press("Enter");
+  await expect(cell).toContainText("9:15");
+  await expect(cell).toContainText("24 dic 2026");
+  await expect.poll(() => sent(page, "PUT api/data/rows/", "2026-12-24T08:15:00.000Z")).toBe(true);
+});
+
+test("a column changed to «Correo» says first how many values it would empty, empties them on a second click, and «Deshacer» brings them back (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  const header = page.locator(".db-table thead");
+  await newColumn(page, "Contacto", "Texto");
+  const write = async (row: number, text: string) => {
+    const cell = await cellOf(page, row, "Contacto");
+    await cell.locator(".db-cell").click();
+    await cell.getByLabel("Contacto").fill(text);
+    await page.keyboard.press("Enter");
+    await expect(cell).toHaveText(text);
+  };
+  await write(0, "ejemplo.ana@example.org");
+  await write(1, "llamar el lunes");
+  // To «Correo»: one value is not an address. Asked with how many; nothing changes yet.
+  await header.getByRole("button", { name: "Contacto", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await page.getByRole("menuitemradio", { name: "Correo", exact: true }).click();
+  const sure = page.getByRole("menuitemradio", { name: "¿Vaciar 1 valor? Pulsa otra vez" });
+  await expect(sure).toBeVisible();
+  await expect(await cellOf(page, 1, "Contacto")).toHaveText("llamar el lunes");
+  // Said yes: the table shows at once what is left; the toast says how many and undoes it.
+  await sayYes(sure);
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 1 valor vaciado");
+  await expect((await cellOf(page, 1, "Contacto")).locator(".db-empty")).toHaveCount(1);
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("ejemplo.ana@example.org");
+  // The number it showed: another number by then is asked again (the server's rule).
+  expect(await sent(page, "PUT api/data/types/t_libro/fields/f_contacto", '"empty":1')).toBe(true);
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(await cellOf(page, 1, "Contacto")).toHaveText("llamar el lunes");
+  // Back to text: «Correo» is not its kind any more.
+  await header.getByRole("button", { name: "Contacto", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  await expect(page.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveText(
+    /^Texto\s*✓$/,
+  );
+});
+
+const CONTACTO = "PUT api/data/types/t_libro/fields/f_contacto";
+/** Writes a text in the cell of row `row` of «Contacto». */
+const writeContact = async (page: Page, row: number, text: string) => {
+  const cell = await cellOf(page, row, "Contacto");
+  await cell.locator(".db-cell").click();
+  await cell.getByLabel("Contacto").fill(text);
+  await page.keyboard.press("Enter");
+  await expect(cell).toHaveText(text);
+};
+/** «Contacto»'s menu on its panel «Cambiar tipo». */
+const openKinds = async (page: Page) => {
+  await page.locator(".db-table thead").getByRole("button", { name: "Contacto" }).click();
+  await page.getByRole("menuitemradio", { name: "Cambiar tipo" }).click();
+  return page.getByRole("dialog", { name: "Columna «Contacto»" });
+};
+const kindRow = (page: Page, name: string) =>
+  page.getByRole("menuitemradio", { name, exact: true });
+/** «Yes» to a question of the menu, with the mouse: clicked again while it is too soon after it appeared (not heard). */
+const sayYes = (question: Locator) =>
+  expect(async () => {
+    await question.click({ timeout: 1000 });
+    await expect(question).toHaveCount(0, { timeout: 200 });
+  }).toPass();
+/** The app's requests whose «METHOD path» starts so, answered with `answer` from now on (null: as before). */
+const answerWith = (page: Page, start: string, answer: Record<string, unknown> | null) =>
+  page.evaluate(
+    ([from, a]) => {
+      type Ask = (m: string, p: string, b?: unknown) => Promise<unknown>;
+      const w = window as unknown as { boniDesktop: { request: Ask }; __ask?: Ask };
+      const ask = w.__ask ?? w.boniDesktop.request;
+      w.__ask = ask;
+      w.boniDesktop.request = async (m, p, b) =>
+        a && `${m} ${p}`.startsWith(from) ? a : ask(m, p, b);
+    },
+    [start, answer] as const,
+  );
+const OFFLINE = { ok: false, offline: true, message: "refused" };
+/** Values of a row written from another device: the server's, this window does not know it. */
+const elsewhere = (page: Page, row: string, values: Record<string, string>) =>
+  page.evaluate(
+    ([id, values]) =>
+      (
+        window as unknown as {
+          boniDesktop: { request: (m: string, p: string, b: unknown) => Promise<unknown> };
+        }
+      ).boniDesktop.request("PUT", `api/data/rows/${id}`, { values }),
+    [row, values] as const,
+  );
+/** What the server has in a field of a row, asked past the app. */
+const fromServer = (page: Page, row: string, field: string) =>
+  page.evaluate(
+    async ([id, f]) => {
+      const w = window as unknown as {
+        boniDesktop: { request: (m: string, p: string) => Promise<{ body: string }> };
+      };
+      const r = await w.boniDesktop.request("GET", "api/data/types/t_libro/rows");
+      const { rows } = JSON.parse(r.body) as {
+        rows: { id: string; values: Record<string, unknown> }[];
+      };
+      return rows.find((x) => x.id === id)?.values[f] ?? null;
+    },
+    [row, field] as const,
+  );
+
+test("a change of kind that is never answered is cut at the limit: the menu goes, and the toast says what the server did (task 209)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  // Cut on the way back: the server made the change, its answer did not arrive.
+  await libros(page, undefined, {
+    slow: { path: "api/data/types/t_libro/fields/f_contacto", ms: 30_000, cut: true },
+  });
+  await newColumn(page, "Contacto", "Texto");
+  const menu = await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await expect(kindRow(page, "Cambiando…")).toBeVisible();
+  await expect(kindRow(page, "Enlace")).toBeDisabled();
+  await page.clock.fastForward(31_000);
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado");
+  await openKinds(page);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText(/^Correo\s*✓$/);
+  await expect(kindRow(page, "Enlace")).toBeEnabled();
+});
+
+test("a change of kind that fails says so and leaves the kinds free; its answer never closes a menu opened since (task 209)", async ({
+  page,
+}) => {
+  await libros(page, undefined, {
+    slow: { path: "api/data/types/t_libro/fields/f_contacto", ms: 1500 },
+  });
+  await newColumn(page, "Contacto", "Texto");
+  await answerWith(page, CONTACTO, OFFLINE);
+  const menu = await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("No se pudo cambiar la columna");
+  await answerWith(page, CONTACTO, null);
+  await openKinds(page);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText(/^Texto\s*✓$/);
+  // Sent and put away before its answer: another column's menu, open by then, stays.
+  await kindRow(page, "Correo").click();
+  await expect(kindRow(page, "Cambiando…")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await page.locator(".db-table thead").getByRole("button", { name: "Páginas" }).click();
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado");
+  await expect(page.getByRole("dialog", { name: "Columna «Páginas»" })).toBeVisible();
+});
+
+test("Esc on «¿Vaciar 1 valor?» changes nothing and gives the focus back to the column's name (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  const menu = await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await expect(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(
+    page.locator(".db-table thead").getByRole("button", { name: "Contacto" }),
+  ).toBeFocused();
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+  expect(await sent(page, CONTACTO, '"empty"')).toBe(false);
+  // Opened again: its kind is the same, and nothing is half asked.
+  await openKinds(page);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText(/^Texto\s*✓$/);
+  await expect(kindRow(page, "Correo")).toBeVisible();
+});
+
+test("a value written between «¿Vaciar 1 valor?» and the second click is asked again with the new number (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await expect(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez")).toBeVisible();
+  // Written from another device meanwhile.
+  await elsewhere(page, "r2", { f_contacto: "taller este" });
+  await sayYes(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez"));
+  const again = kindRow(page, "¿Vaciar 2 valores? Pulsa otra vez");
+  await expect(again).toBeEnabled();
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+  await sayYes(again);
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 2 valores vaciados");
+  expect(await sent(page, CONTACTO, '"empty":2')).toBe(true);
+});
+
+test("a change of kind by the keyboard alone: its question, and the new one when the count changed, keep the focus for Enter and Esc; done, the focus is back on the column's name (task 209)", async ({
+  page,
+}) => {
+  await libros(page, undefined, {
+    slow: { path: "api/data/types/t_libro/fields/f_contacto", ms: 300 },
+  });
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  const menu = await openKinds(page);
+  const asked = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith(CONTACTO)).length;
+  const one = kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez");
+  const two = kindRow(page, "¿Vaciar 2 valores? Pulsa otra vez");
+  await kindRow(page, "Correo").focus();
+  await page.keyboard.press("Enter");
+  // While it is sent the focus stays too, and another Enter sends nothing more.
+  await expect(kindRow(page, "Cambiando…")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(one).toBeFocused();
+  expect(await asked()).toBe(1);
+  await elsewhere(page, "r2", { f_contacto: "taller este" });
+  await page.keyboard.press("Enter");
+  await expect(two).toBeFocused();
+  // Esc on the second question, as on the first: nothing changed, the focus back on the column's name.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(
+    page.locator(".db-table thead").getByRole("button", { name: "Contacto" }),
+  ).toBeFocused();
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+  // Enter on it changes the kind.
+  await openKinds(page);
+  await kindRow(page, "Correo").focus();
+  await page.keyboard.press("Enter");
+  await expect(two).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 2 valores vaciados");
+  await expect(menu).toHaveCount(0);
+  await expect(
+    page.locator(".db-table thead").getByRole("button", { name: "Contacto" }),
+  ).toBeFocused();
+});
+
+test("«Deshacer» of a change of kind once a value of the column was written since is refused in words, and that value stays (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await sayYes(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez"));
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 1 valor vaciado");
+  await writeContact(page, 0, "ejemplo.ana@example.org");
+  await page.locator(".toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(page.locator(".toast")).toContainText("No se puede deshacer: la columna ya cambió");
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("ejemplo.ana@example.org");
+});
+
+test("a date and hour in the hour the clocks repeat keeps which of the two it was when only its minutes change (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Aviso", "Fecha y hora");
+  // 25 October 2026 in Madrid: 02:30 is 00:30 UTC, and an hour later 01:30 UTC.
+  const cell = await cellOf(page, 0, "Aviso");
+  for (const [at, minutes, kept] of [
+    ["2026-10-25T00:30:00.000Z", "2026-10-25T02:45", "2026-10-25T00:45:00.000Z"],
+    ["2026-10-25T01:30:00.000Z", "2026-10-25T02:50", "2026-10-25T01:50:00.000Z"],
+  ] as const) {
+    await page.evaluate(
+      (aviso) =>
+        (
+          window as unknown as {
+            boniDesktop: { request: (m: string, p: string, b: unknown) => Promise<unknown> };
+          }
+        ).boniDesktop.request("PUT", "api/data/rows/r1", { values: { f_aviso: aviso } }),
+      at,
+    );
+    // Read again from the server: the conversation and back.
+    const sidebar = page.locator(".sidebar");
+    await sidebar.getByRole("button", { name: "Conversación", exact: true }).click();
+    await expect(page.locator(".db-table")).toHaveCount(0);
+    await sidebar
+      .getByRole("list", { name: "Páginas" })
+      .getByRole("button", { name: "Libros", exact: true })
+      .click();
+    await cell.locator(".db-cell").click();
+    await expect(cell.getByLabel("Aviso")).toBeFocused();
+    await expect(cell.getByLabel("Aviso")).toHaveValue("2026-10-25T02:30");
+    await cell.getByLabel("Aviso").fill(minutes);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => sent(page, "PUT api/data/rows/r1", kept)).toBe(true);
+  }
+});
+
+test("a date and hour left with Esc saves nothing; refused by the server the old one comes back; with no network the new one stays (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Aviso", "Fecha y hora");
+  const cell = await cellOf(page, 0, "Aviso");
+  const type = async (at: string, key: string) => {
+    await cell.locator(".db-cell").click();
+    await cell.getByLabel("Aviso").fill(at);
+    await page.keyboard.press(key);
+    await expect(cell.locator(".db-cell")).toBeVisible();
+  };
+  const saves = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/data/rows/")).length;
+  await type("2026-12-24T09:30", "Enter");
+  await expect(cell).toContainText("9:30");
+  await expect.poll(saves).toBe(1);
+  await type("2026-12-24T18:45", "Escape");
+  await expect(cell).toContainText("9:30");
+  expect(await saves()).toBe(1);
+  await answerWith(page, "PUT api/data/rows/", {
+    ok: true,
+    status: 400,
+    body: '{"error":"bad-value"}',
+  });
+  await type("2026-12-24T18:45", "Enter");
+  await expect(page.locator(".toast")).toContainText("No se pudo guardar el cambio");
+  await expect(cell).toContainText("9:30");
+  await answerWith(page, "PUT api/data/rows/", OFFLINE);
+  await type("2026-12-24T18:45", "Enter");
+  await expect(page.locator(".toast").filter({ hasText: "Sin conexión" })).toBeVisible();
+  await expect(cell).toContainText("18:45");
+});
+
+test("the second click of a double click on a kind is no answer to the question it lands on; a click a moment later is (task 209)", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-22T10:00:00+01:00") });
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  await openKinds(page);
+  // From here the page's clock moves only as said: the answer, and with it the question, 20 ms after the first click.
+  await page.clock.pauseAt(new Date("2026-12-22T11:00:00+01:00"));
+  await kindRow(page, "Correo").click();
+  await page.clock.runFor(100);
+  const sure = kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez");
+  await expect(sure).toBeVisible();
+  await sure.click();
+  await page.clock.runFor(100);
+  await expect(sure).toBeVisible();
+  expect(await sent(page, CONTACTO, '"empty"')).toBe(false);
+  await page.clock.runFor(500);
+  await sure.click();
+  await page.clock.runFor(100);
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 1 valor vaciado");
+  await expect(sure).toHaveCount(0);
+});
+
+test("Esc on a column's name being written puts the menu away and keeps the old name (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  const pages = page.locator(".db-table thead").getByRole("button", { name: "Páginas" });
+  await pages.click();
+  const menu = page.getByRole("dialog", { name: "Columna «Páginas»" });
+  await expect(menu.getByRole("textbox", { name: "Nombre" })).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Hojas");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(pages).toBeFocused();
+  expect(await sent(page, "PUT api/data/types/t_libro/fields/f_paginas", '"name"')).toBe(false);
+});
+
+test("a date left half written keeps the one it had; one emptied on purpose is emptied (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Aviso", "Fecha y hora");
+  await newColumn(page, "Entrega", "Fecha");
+  const puts = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/data/rows/r1"));
+  for (const [name, at, shown] of [
+    ["Aviso", "2026-12-24T09:30", "24 dic 2026"],
+    ["Entrega", "2026-02-28", "28 feb 2026"],
+  ] as const) {
+    const cell = await cellOf(page, 0, name);
+    const input = cell.getByLabel(name);
+    const open = async () => {
+      await cell.locator(".db-cell").click();
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(at);
+    };
+    await cell.locator(".db-cell").click();
+    await input.fill(at);
+    await page.keyboard.press("Enter");
+    await expect(cell).toContainText(shown);
+    await expect.poll(async () => (await puts()).length).toBeGreaterThan(0);
+    const before = (await puts()).length;
+    // Its first part erased (the day or the month, as the browser writes dates), left with Enter and with Tab.
+    for (const leave of ["Enter", "Shift+Tab"]) {
+      await open();
+      await page.keyboard.press("Backspace");
+      await expect(input).toHaveValue("");
+      await page.keyboard.press(leave);
+      await expect(input).toHaveCount(0);
+      await expect(cell).toContainText(shown);
+    }
+    expect((await puts()).length).toBe(before);
+    // Emptied whole.
+    await open();
+    await input.fill("");
+    await page.keyboard.press("Enter");
+    await expect(cell.locator(".db-empty")).toHaveCount(1);
+    await expect.poll(async () => (await puts()).at(-1)).toContain(":null");
+  }
+});
+
+test("«Deshacer» of a change of kind that the server fails or does not hear says so and is offered again (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await sayYes(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez"));
+  const toast = page.locator(".toast");
+  const undo = toast.getByRole("button", { name: "Deshacer" });
+  await expect(toast).toContainText("Tipo cambiado: 1 valor vaciado");
+  for (const answer of [{ ok: true, status: 500, body: '{"error":"internal"}' }, OFFLINE]) {
+    await answerWith(page, "POST api/data/types/t_libro/fields/f_contacto/restore", answer);
+    await undo.click();
+    await expect(toast).toContainText("No se pudo cambiar la columna");
+    await expect((await cellOf(page, 0, "Contacto")).locator(".db-empty")).toHaveCount(1);
+  }
+  await answerWith(page, "POST api/data/types/t_libro/fields/f_contacto/restore", null);
+  await undo.click();
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+});
+
+test("changed from another device: «Deshacer» of a change of kind keeps the value written there and shows it; a date saved here is the last one (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await sayYes(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez"));
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Tipo cambiado: 1 valor vaciado");
+  await elsewhere(page, "r2", { f_contacto: "ejemplo.luis@example.org" });
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(toast).toContainText("No se puede deshacer: la columna ya cambió");
+  await expect(await cellOf(page, 1, "Contacto")).toHaveText("ejemplo.luis@example.org");
+  // A date open here while another device writes it: the one saved last stays, on the server and here.
+  await newColumn(page, "Aviso", "Fecha y hora");
+  const cell = await cellOf(page, 0, "Aviso");
+  await cell.locator(".db-cell").click();
+  await elsewhere(page, "r1", { f_aviso: "2026-12-25T10:00:00.000Z" });
+  await cell.getByLabel("Aviso").fill("2026-12-24T09:30");
+  await page.keyboard.press("Enter");
+  await expect(cell).toContainText("24 dic 2026");
+  await expect.poll(() => fromServer(page, "r1", "f_aviso")).toBe("2026-12-24T08:30:00.000Z");
+});
+
+test("reloaded halfway: a question unanswered and a date half written change nothing; a change of kind done stays, its toast gone (task 209)", async ({
+  page,
+}) => {
+  await libros(page, undefined, { sharedPages: true });
+  await newColumn(page, "Contacto", "Texto");
+  await newColumn(page, "Aviso", "Fecha y hora");
+  await writeContact(page, 0, "llamar el lunes");
+  await elsewhere(page, "r1", { f_aviso: "2026-12-24T08:30:00.000Z" });
+  const again = async () => {
+    await page.reload();
+    await page
+      .locator(".sidebar")
+      .getByRole("list", { name: "Páginas" })
+      .getByRole("button", { name: "Libros", exact: true })
+      .click();
+    await expect(page.locator(".db-table tbody tr").first()).toBeVisible();
+  };
+  const menu = await openKinds(page);
+  await kindRow(page, "Correo").click();
+  await expect(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez")).toBeVisible();
+  await again();
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+  const date = await cellOf(page, 0, "Aviso");
+  await date.locator(".db-cell").click();
+  await expect(date.getByLabel("Aviso")).toBeFocused();
+  await page.keyboard.press("Backspace");
+  await expect(date.getByLabel("Aviso")).toHaveValue("");
+  await again();
+  await expect(date).toContainText("24 dic 2026");
+  expect(await fromServer(page, "r1", "f_aviso")).toBe("2026-12-24T08:30:00.000Z");
+  // Its kind is the one it had, and nothing is half asked; said yes this time.
+  await openKinds(page);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText(/^Texto\s*✓$/);
+  await kindRow(page, "Correo").click();
+  await sayYes(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez"));
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 1 valor vaciado");
+  await again();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await openKinds(page);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveText(/^Correo\s*✓$/);
+  expect(await fromServer(page, "r1", "f_contacto")).toBe(null);
+});
+
+test("with Tab alone: the kinds in their order, «Deshacer» in its toast, and a date left with it is saved (task 209)", async ({
+  page,
+}) => {
+  await libros(page);
+  await newColumn(page, "Contacto", "Texto");
+  await writeContact(page, 0, "llamar el lunes");
+  /** Tab until `what` has the focus. */
+  const tabTo = async (what: Locator) => {
+    for (let i = 0; i < 80; i++) {
+      if (await what.evaluate((el) => el === document.activeElement)) return;
+      await page.keyboard.press("Tab");
+    }
+    await expect(what).toBeFocused();
+  };
+  await page.locator(".db-table thead").getByRole("button", { name: "Contacto" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Columna «Contacto»" }).getByRole("textbox"),
+  ).toBeFocused();
+  await tabTo(page.getByRole("menuitemradio", { name: "Cambiar tipo" }));
+  await page.keyboard.press("Enter");
+  await expect(kindRow(page, "Correo")).toBeVisible();
+  await tabTo(kindRow(page, "Enlace"));
+  await page.keyboard.press("Tab");
+  await expect(kindRow(page, "Correo")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(kindRow(page, "¿Vaciar 1 valor? Pulsa otra vez")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toContainText("Tipo cambiado: 1 valor vaciado");
+  await tabTo(page.locator(".toast").getByRole("button", { name: "Deshacer" }));
+  await page.keyboard.press("Enter");
+  await expect(await cellOf(page, 0, "Contacto")).toHaveText("llamar el lunes");
+  // The date cell: Tab goes through its parts and then leaves it, which saves it.
+  await newColumn(page, "Aviso", "Fecha y hora");
+  const cell = await cellOf(page, 0, "Aviso");
+  await cell.locator(".db-cell").click();
+  await cell.getByLabel("Aviso").fill("2026-12-24T09:30");
+  for (let i = 0; i < 8 && (await cell.getByLabel("Aviso").count()); i++)
+    await page.keyboard.press("Tab");
+  await expect(cell).toContainText("24 dic 2026");
+  await expect
+    .poll(() => sent(page, "PUT api/data/rows/r1", "2026-12-24T08:30:00.000Z"))
+    .toBe(true);
+});
+
+test.describe("on a phone, in English", () => {
+  test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+  test("a change of kind asks, changes and is undone, and a date is written, all within the screen and in English (task 209)", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      language: "en",
+      pages: [
+        {
+          id: "lecturas",
+          title: "Lecturas",
+          spec: {
+            version: 1,
+            blocks: [{ id: "db1", type: "database", source: "t_libro", view: { layout: "table" } }],
+          },
+        },
+      ],
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
+    const head = page.locator(".db-table thead");
+    const within = async (el: Locator) => {
+      await expect
+        .poll(async () => {
+          const b = await el.boundingBox();
+          return !!b && b.x >= 0 && b.x + b.width <= 412 && b.y >= 0 && b.y + b.height <= 860;
+        })
+        .toBe(true);
+    };
+    for (const [name, kind] of [
+      ["Contact", "Text"],
+      ["Notice", "Date and time"],
+    ] as const) {
+      await head.getByRole("button", { name: "New column" }).tap();
+      const add = page.getByRole("dialog", { name: "New column" });
+      await add.getByRole("textbox", { name: "Name" }).fill(name);
+      await add.getByRole("menuitemradio", { name: kind, exact: true }).tap();
+      await expect(head.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    const contact = await cellOf(page, 0, "Contact");
+    await contact.locator(".db-cell").tap();
+    await contact.getByLabel("Contact").fill("call on Monday");
+    await page.keyboard.press("Enter");
+    await expect(contact).toHaveText("call on Monday");
+    await head.getByRole("button", { name: "Contact", exact: true }).tap();
+    const menu = page.getByRole("dialog", { name: "Column “Contact”" });
+    await menu.getByRole("menuitemradio", { name: "Change type" }).tap();
+    await menu.getByRole("menuitemradio", { name: "E-mail", exact: true }).tap();
+    const sure = menu.getByRole("menuitemradio", { name: "Empty 1 value? Click again" });
+    await expect(sure).toBeVisible();
+    await within(menu);
+    // Its words are read whole in the row.
+    expect(
+      await sure.locator(".menu-text").evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await sayYes(sure);
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("Type changed: 1 value emptied");
+    await within(toast);
+    await toast.getByRole("button", { name: "Undo" }).tap();
+    await expect(contact).toHaveText("call on Monday");
+    const notice = await cellOf(page, 0, "Notice");
+    await notice.locator(".db-cell").tap();
+    await notice.getByLabel("Notice").fill("2026-12-24T09:30");
+    const field = await notice.getByLabel("Notice").boundingBox();
+    expect(field && field.width <= 412).toBe(true);
+    await page.keyboard.press("Enter");
+    // (The cells write dates in Spanish in both languages: older than this test, which does not hold it to that.)
+    await expect(notice).toContainText(/24 de?i?c 2026/i);
+  });
 });

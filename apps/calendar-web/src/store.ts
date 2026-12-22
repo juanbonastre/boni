@@ -59,6 +59,7 @@ import {
   type When,
   withSchema,
 } from "@boni/calendar";
+import { MAX_TEXT } from "@boni/entities";
 import { create } from "zustand";
 import { nowMs } from "./clock.ts";
 import {
@@ -75,6 +76,7 @@ import {
   type ExternalCal,
   type ExternalStatus,
   externalDef,
+  forgetAllFeeds,
   forgetFeed,
   isExternalCalendar,
   isExternalEvent,
@@ -567,6 +569,19 @@ export function expandedCache(
 }
 
 let toastSeq = 0;
+/** What a copy's title ends with. */
+const COPY = " (2)";
+/** The calendar properties the person filled in the current new event (its calendar gives new ones some of its own). */
+const draftProps = new Set<string>();
+/** Whether a new event without a title holds something the person wrote in it, or a repetition: then it is kept. */
+const draftFilled = (ev: CalEvent): boolean =>
+  !!(ev.location || ev.description || ev.reminders || ev.recurrence || ev.series) ||
+  [...draftProps].some((k) => {
+    const v = ev.props[k];
+    return Array.isArray(v)
+      ? v.length > 0
+      : v !== null && v !== undefined && v !== "" && v !== false;
+  });
 
 /** The live connection to the server (one per app). `snap` holds the server's rows as it sent them. */
 const server: {
@@ -575,6 +590,8 @@ const server: {
   stop: (() => void) | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   remote: Remote | null;
+  /** The account `remote` is a session of (`serverKey`; "" while there is none). */
+  key: string;
   writer: ServerWriter | null;
   /** Reads the snapshot again over the same connection (`loadServer` makes another, the stream stays with the first). */
   refresh: (() => Promise<void>) | null;
@@ -584,6 +601,7 @@ const server: {
   stop: null,
   saveTimer: undefined,
   remote: null,
+  key: "",
   writer: null,
   refresh: null,
 };
@@ -598,10 +616,12 @@ function stopFollowing() {
   lastEdit = Promise.resolve();
   useApp.setState({ edits: [] });
   server.stop?.();
+  clearTimeout(server.saveTimer);
   server.stop = null;
   server.snap = null;
   server.version = 0;
   server.remote = null;
+  server.key = "";
   server.writer = null;
   server.refresh = null;
 }
@@ -614,6 +634,19 @@ export function firstId(id: string | null): string | null {
   return id;
 }
 const serverKey = (c: { url: string; user: string }) => `${c.url}|${c.user}`;
+/** The longest a logout waits for the server to take what is not sent, and for its session's end. */
+const LOGOUT_WAIT_MS = 10_000;
+/** `work`, or `ms` when it takes longer (a server that never answers): its failure is no concern of who waits. */
+const atMost = (ms: number, work: Promise<unknown>): Promise<void> =>
+  new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    void work
+      .catch(() => {})
+      .then(() => {
+        clearTimeout(timer);
+        done();
+      });
+  });
 /** The column an event's own reminders go to, added to its calendar the first time one has them. */
 const EVENT_REMINDERS_COLUMN = { id: "avisos", name: "Avisos" };
 /** The column that links a record to an external calendar's event (task 50), added the first time one is linked. */
@@ -672,12 +705,13 @@ export const useApp = create<AppState>((set, get) => {
   /** Stores new rows (and tells the provider what changed), as an edit of the user unless `history` says otherwise. */
   const setRows = (rows: Row[], history?: Partial<Pick<AppState, "past" | "future">>) => {
     const s = get();
+    const changes = diffRows(s.rows, rows);
     set({
       rows,
       data: merge({ ...s.data, events: s.projector.project(rows) }),
       ...(history ?? { past: [...s.past.slice(-99), stepOf(s.rows, rows)], future: [] }),
     });
-    void s.provider.apply(diffRows(s.rows, rows)).catch(writeFailed);
+    void s.provider.apply(changes).catch(writeFailed);
   };
 
   /** A write did not happen: say so and show what the server really has. */
@@ -911,7 +945,8 @@ export const useApp = create<AppState>((set, get) => {
   };
 
   // ---- The server account (phase 4): preferences and external calendars shared by its devices ----
-  type Pending = { prefs?: boolean; externals?: boolean };
+  /** What waits to be sent; `own`: the ids of the device's own calendars that no account has yet. */
+  type Pending = { prefs?: boolean; externals?: boolean; own?: string[] };
   const pending = (): Pending => load<Pending>(ACCOUNT_PENDING_KEY);
   const setPending = (p: Pending) => save(ACCOUNT_PENDING_KEY, p);
   const accountPrefs = (st: Settings) =>
@@ -930,14 +965,70 @@ export const useApp = create<AppState>((set, get) => {
     if (get().source !== "server") return Promise.resolve();
     setPending({ ...pending(), [what]: true });
     const remote = server.remote;
-    if (!remote) return Promise.resolve();
+    // The calendars held here go only to the account they are of, and only while its session is the device's.
+    if (!remote || !following(remote) || (what === "externals" && server.key !== heldAccount))
+      return Promise.resolve();
     const st = get().settings;
     const sent =
       what === "prefs" ? remote.putPrefs(accountPrefs(st)) : remote.putExternals(st.externals);
     return sent.then(
-      () => setPending({ ...pending(), [what]: false }),
+      () => {
+        if (!following(remote)) return;
+        const { own, ...p } = pending();
+        setPending({ ...p, ...(own && what === "prefs" ? { own } : {}), [what]: false });
+      },
       (e) => console.warn("account not saved yet", e),
     );
+  };
+
+  /** Keeps the downloaded events and states of only the calendars `externals` holds. */
+  const keepExternals = (externals: readonly ExternalCal[]) => {
+    const ids = new Set(externals.map((c) => c.id));
+    const { byCal, status } = get().external;
+    setExternal({
+      byCal: Object.fromEntries(Object.entries(byCal).filter(([id]) => ids.has(id))),
+      status: Object.fromEntries(Object.entries(status).filter(([id]) => ids.has(id))),
+    });
+  };
+
+  /**
+   * The account whose calendars this tab holds in memory ("" for none). The tabs of a device share its storage but
+   * each keeps its own copy of the settings and saves it whole: once another tab logged out or changed account, this
+   * tab's copy is of an account no longer here and must never be written back (task 209).
+   */
+  let heldAccount = getHost().storage.get(ACCOUNT_SYNCED_KEY) ?? "";
+  /** Records that the device's calendars are now `key`'s ("" for no account's), here and in the device's storage. */
+  const setSynced = (key: string) => {
+    heldAccount = key;
+    getHost().storage.set(ACCOUNT_SYNCED_KEY, key);
+  };
+  /**
+   * When another tab changed the device's account since this one last looked, the account's part of the settings
+   * (its calendars, its server) becomes what that tab left in the device's storage, before this tab saves or syncs.
+   */
+  const catchUpAccount = () => {
+    const device = getHost().storage.get(ACCOUNT_SYNCED_KEY) ?? "";
+    if (device === heldAccount) return;
+    heldAccount = device;
+    const stored = load<Settings>(SETTINGS_KEY);
+    const externals = stored.externals ?? [];
+    set({ settings: { ...get().settings, externals, server: stored.server ?? null } });
+    keepExternals(externals);
+  };
+
+  /**
+   * Whether `remote` is still this device's session: false once this tab logged out or connected again and, by the
+   * device's storage, once another tab did, though the server may still answer `remote` (a logout without a
+   * connection). Asked before a request and after every wait: what such a session brings must never be written on the
+   * device, nor sent. A tab that finds its session gone stops following and says to log in again (task 209).
+   */
+  const following = (remote: Remote): boolean => {
+    if (server.remote !== remote) return false;
+    if (getHost().storage.get(SERVER_TOKEN_KEY) === remote.token) return true;
+    stopFollowing();
+    catchUpAccount();
+    set({ remote: { status: "login" } });
+    return false;
   };
 
   /** Shows what the account has: its preferences and its calendars (downloading new or changed ones). */
@@ -961,12 +1052,7 @@ export const useApp = create<AppState>((set, get) => {
       applyingAccount = false;
     }
     if (!patch.externals) return;
-    const ids = new Set(externals.map((c) => c.id));
-    const { byCal, status } = get().external;
-    setExternal({
-      byCal: Object.fromEntries(Object.entries(byCal).filter(([id]) => ids.has(id))),
-      status: Object.fromEntries(Object.entries(status).filter(([id]) => ids.has(id))),
-    });
+    keepExternals(externals);
     for (const c of externals) {
       const was = before.get(c.id);
       if (!was || was.url !== c.url) void get().loadExternal(c.id);
@@ -974,27 +1060,68 @@ export const useApp = create<AppState>((set, get) => {
   };
 
   /**
-   * Brings the account and this device together. The first time this device meets the account, its own
-   * calendars join the account's (and an account that never stored anything takes this device's
-   * preferences); afterwards the account wins, except for changes this device made offline.
+   * Takes the external calendars off this device (their private addresses, their copies, their downloads) and what
+   * was waiting to be sent to the account: they belong to an account that is no longer the one here (task 209).
+   * Those of `own` stay: the device's own, which the account never got.
+   */
+  const forgetAccountExternals = (own: readonly string[] = []) => {
+    const all = get().settings.externals;
+    const kept = all.filter((c) => own.includes(c.id));
+    applyingAccount = true;
+    try {
+      get().setSettings({ externals: kept });
+    } finally {
+      applyingAccount = false;
+    }
+    keepExternals(kept);
+    if (kept.length === 0) void forgetAllFeeds();
+    else for (const c of all) if (!kept.includes(c)) void forgetFeed(c.id);
+    setPending({});
+    setSynced("");
+  };
+
+  /**
+   * When the account `key` is not the one whose calendars this device holds (in this tab or, after another tab
+   * changed it, in the device's storage), what the device holds of that other account leaves it before anything is
+   * shown or sent: the new account starts with what the server has for it.
+   */
+  const leaveOtherAccount = (key: string) => {
+    catchUpAccount();
+    if (heldAccount && heldAccount !== key) forgetAccountExternals();
+  };
+
+  /**
+   * Brings the account and this device together. The first time this device meets an account, the calendars it had
+   * before it ever synced with one join the account's (and an account that never stored anything takes this device's
+   * preferences); another account's calendars never do (task 209). Afterwards the account wins, except for changes
+   * this device made offline.
    */
   const syncAccount = async (remote: Remote, key: string) => {
+    if (!following(remote)) return;
     const acc = await remote.account();
+    if (!following(remote)) return;
     const storage = getHost().storage;
+    leaveOtherAccount(key);
     if (storage.get(ACCOUNT_SYNCED_KEY) !== key || acc.updated === 0) {
       const known = new Set(acc.externals.map((c) => c.url));
       const ids = new Set(acc.externals.map((c) => c.id));
-      const mine = get().settings.externals.filter((c) => !known.has(c.url));
-      const merged = [
-        ...acc.externals,
-        ...mine.map((c) => (ids.has(c.id) ? { ...c, id: newExternalId() } : c)),
-      ];
+      const mine = get()
+        .settings.externals.filter((c) => !known.has(c.url))
+        .map((c) => (ids.has(c.id) ? { ...c, id: newExternalId() } : c));
+      const merged = [...acc.externals, ...mine];
+      // The device is this account's from the moment the account's calendars are on it, in the same step: whatever
+      // fails after (a dropped connection while sending), the next account to log in finds them marked as this one's
+      // and never takes them as the device's own (task 209). What is not sent yet stays pending and goes again.
+      setSynced(key);
+      setPending(mine.length > 0 ? { own: mine.map((c) => c.id) } : {});
       applyAccount(acc.updated === 0 ? accountPrefs(get().settings) : acc.prefs, merged);
-      if (mine.length > 0) await remote.putExternals(merged);
-      if (acc.updated === 0) await remote.putPrefs(accountPrefs(get().settings));
-      if (mine.length > 0) get().showToast("external.joined", false, { n: mine.length });
-      storage.set(ACCOUNT_SYNCED_KEY, key);
-      setPending({});
+      if (mine.length > 0) {
+        externalsSent = pushAccount("externals");
+        await externalsSent;
+        if (!following(remote)) return;
+        get().showToast("external.joined", false, { n: mine.length });
+      }
+      if (acc.updated === 0) await pushAccount("prefs");
       return;
     }
     const p = pending();
@@ -1053,6 +1180,8 @@ export const useApp = create<AppState>((set, get) => {
     today: () => todayIn(get().settings.tz, nowMs()),
 
     setSettings: (patch) => {
+      // Never the calendars of an account another tab took off the device (task 209).
+      catchUpAccount();
       const next = { ...get().settings, ...patch };
       if (patch.locale) setLocale(patch.locale);
       save(SETTINGS_KEY, next);
@@ -1348,6 +1477,7 @@ export const useApp = create<AppState>((set, get) => {
         created: now,
         updated: now,
       };
+      draftProps.clear();
       commit([...s.data.events, ev]);
       set({ selectedId: id, selectedIds: [id], anchorId: id, popoverId: id, newEventId: id });
       return id;
@@ -1357,6 +1487,11 @@ export const useApp = create<AppState>((set, get) => {
       const s = get();
       const ev = s.data.events.find((e) => e.id === id);
       if (!ev || ev.title) return;
+      if (draftFilled(ev)) {
+        // An event of its own, only without a title.
+        if (s.newEventId === id) set({ newEventId: null });
+        return;
+      }
       // Its steps go too, whatever id each knew it by.
       const has = (x: string) => s.rows.some((r) => r.id === x);
       const past = s.past.map((step) =>
@@ -1399,11 +1534,14 @@ export const useApp = create<AppState>((set, get) => {
     createLinked: async (externalId, calendarId) => {
       const ext = get().getEvent(externalId);
       if (!ext || !(await ensureLinkColumn(calendarId))) return null;
+      // The record is a note of an outside event, whose texts nobody here typed nor can shorten in its calendar: a
+      // title or a place over what a text property takes is cut to it, so the server takes the record (task 209).
+      const cut = (s: string) => s.slice(0, MAX_TEXT);
       return get().addEvent({
         calendarId,
-        title: ext.title,
+        title: cut(ext.title),
         when: ext.when,
-        location: ext.location,
+        location: cut(ext.location),
         description: ext.description,
         external: ext.id,
       });
@@ -1421,6 +1559,11 @@ export const useApp = create<AppState>((set, get) => {
       );
       if (ids.length === 0) return;
       const now = nowMs();
+      const isNew = ids.find((id) => id === get().newEventId);
+      if (isNew && patch.props) {
+        const was = get().getEvent(isNew)?.props ?? {};
+        for (const [k, v] of Object.entries(patch.props)) if (v !== was[k]) draftProps.add(k);
+      }
       commit(
         applyEdits(
           get().data.events,
@@ -1612,7 +1755,8 @@ export const useApp = create<AppState>((set, get) => {
           ...rest,
           recurrence: null,
           id: newEventId(now),
-          title: e.title ? `${e.title} (2)` : "",
+          // Within what a title takes, or the server would refuse the copy (task 209).
+          title: e.title ? `${e.title.slice(0, MAX_TEXT - COPY.length)}${COPY}` : "",
           created: now,
           updated: now,
         });
@@ -1620,6 +1764,9 @@ export const useApp = create<AppState>((set, get) => {
       if (copies.length === 0) return [];
       commit([...s.data.events, ...copies]);
       const newIds = copies.map((c) => c.id);
+      // A copy of an event without a title is kept for what it holds, as that one was.
+      draftProps.clear();
+      for (const k of Object.keys(copies[0]?.props ?? {})) draftProps.add(k);
       set({
         selectedIds: newIds,
         selectedId: newIds.length === 1 ? (newIds[0] ?? null) : null,
@@ -1725,58 +1872,102 @@ export const useApp = create<AppState>((set, get) => {
           ? "Escritorio"
           : "Navegador";
       const token = await login(url, user, password, device);
+      const next = { url: url.trim().replace(/\/+$/, ""), user };
+      // Another account takes this one's place: its calendars that could not be sent yet (the device's own, joined to
+      // it in a first sync that failed) go to it now, while its session is still here, because they leave the device.
+      const leaving = heldAccount !== "" && heldAccount !== serverKey(next);
+      if (leaving && pending().externals) await pushAccount("externals");
+      if (leaving && pending().prefs) await pushAccount("prefs");
+      const unsent = leaving && !!(pending().externals || pending().prefs);
+      // Nor do its undo steps reach the next account.
+      const was = get().settings.server;
+      if (was && serverKey(was) !== serverKey(next)) set({ past: [], future: [] });
       getHost().storage.set(SERVER_TOKEN_KEY, token);
       stopFollowing();
-      get().setSettings({ server: { url: url.trim().replace(/\/+$/, ""), user } });
+      get().setSettings({ server: next });
       set({ remote: { status: "connecting" } });
       await get().loadServer();
+      if (unsent) get().showToast("account.unsent");
     },
 
     disconnectServer: async () => {
+      catchUpAccount();
       const cfg = get().settings.server;
       const token = getHost().storage.get(SERVER_TOKEN_KEY);
       // What is still queued is sent first if it can be (otherwise it waits for the next login).
-      await server.writer?.flush();
+      const send = async () => {
+        await server.writer?.flush();
+        const p = pending();
+        if (p.externals) await pushAccount("externals");
+        if (p.prefs) await pushAccount("prefs");
+      };
+      await atMost(LOGOUT_WAIT_MS, send());
+      const unsent = pending();
       stopFollowing();
-      if (cfg && token) {
-        await new Remote(cfg.url, token).logout();
-        void forgetSnapshot(serverKey(cfg));
-      }
       getHost().storage.set(SERVER_TOKEN_KEY, "");
+      // The account's external calendars leave the device with it (task 209): the next account, or this device on
+      // its own, starts without them. A change to them (or to the account's preferences) that could not be sent goes
+      // too, said: logging out without a connection must still leave nothing of the account here. The device's own,
+      // which no account ever had (its first sync did not come to answer, or could not send them), stay.
+      const lost = unsent.prefs || (unsent.externals && heldAccount !== "");
+      if (heldAccount) forgetAccountExternals(unsent.own);
+      else setPending({});
+      if (cfg) void forgetSnapshot(serverKey(cfg));
       get().setSettings({ server: null });
       set({ remote: { status: "off" } });
       // Back to the sample.
       set({ source: "sample" });
       get().resetData();
+      if (lost) get().showToast("account.unsent");
+      // Its session on the server ends last: nothing here waits for it.
+      if (cfg && token) await atMost(LOGOUT_WAIT_MS, new Remote(cfg.url, token).logout());
     },
 
     loadServer: async () => {
       const cfg = get().settings.server;
       const token = getHost().storage.get(SERVER_TOKEN_KEY);
+      // Logged out by a version of the app that left the account's calendars on the device (task 209).
+      if (!token && heldAccount) {
+        const some = get().settings.externals.length > 0;
+        forgetAccountExternals();
+        if (some) get().showToast("account.forgotten");
+      }
       if (!cfg || !token) return;
       const remote = new Remote(cfg.url, token);
       const key = serverKey(cfg);
+      leaveOtherAccount(key);
+      const waiting = await savedOutbox(key);
+      // Logged out, or in as another account, while the queue was read.
+      if (getHost().storage.get(SERVER_TOKEN_KEY) !== token) return;
       const label = `${cfg.user} · ${remote.url}`;
       // Changes go through the server (when it lets this account write: otherwise its calendars come
       // read-only); what was not sent yet is kept on the device and shown on top of the server's rows.
       const writer = new ServerWriter(
         {
-          remote: () => server.remote,
+          // Only its own account's connection: after a logout with a send still on its way, never the next one's.
+          remote: () => (server.remote === remote ? remote : null),
           version: () => server.version,
           save: (o) => saveOutbox(key, o),
           sent: () => server.snap && show(server.snap),
-          rejected: (why, e) => {
+          rejected: (why, e, refused) => {
             console.error("server write failed", e);
+            // What never happened can not be undone: its undo would write over the other device's edit.
+            const ids = new Set(refused.map((c) => (c.op === "remove" ? c.id : c.row.id)));
+            const isRefused = (id: string) => ids.has(id) || ids.has(aliasOf(id) ?? id);
+            const kept = (st: Step) => !st.some((r) => isRefused((r.before ?? r.after)?.id ?? ""));
+            set((s) => ({ past: s.past.filter(kept), future: s.future.filter(kept) }));
             get().showToast(why === "conflict" ? "vault.conflict" : "vault.saveFailed");
+            if (server.snap) show(server.snap);
             void remote.snapshot().then(reload).catch(fail);
           },
         },
-        await savedOutbox(key),
+        waiting,
       );
       server.remote = remote;
+      server.key = key;
       server.writer = writer;
       const show = (snap: RemoteSnapshot) => {
-        if (server.writer !== writer) return; // logged out or connected again meanwhile
+        if (!following(remote)) return;
         server.version = snap.version;
         server.snap = snap;
         const rows = writer.over(snap.rows, snap.version);
@@ -1792,10 +1983,12 @@ export const useApp = create<AppState>((set, get) => {
         );
       };
       const reload = (snap: RemoteSnapshot) => {
+        if (!following(remote)) return;
         show(snap);
         void saveSnapshot(key, snap);
       };
       const fail = (e: unknown) => {
+        if (!following(remote)) return;
         if (e instanceof RemoteError && e.kind === "unauthorized") {
           stopFollowing();
           set({ remote: { status: "login" } });
@@ -1817,15 +2010,16 @@ export const useApp = create<AppState>((set, get) => {
         // Then the account's calendars, downloaded by the server (the app's start could not yet).
         void syncAccount(remote, key)
           .catch((e) => console.warn("account", e))
-          .then(() => get().loadExternal());
+          .then(() => {
+            if (following(remote)) void get().loadExternal();
+          });
       } catch (e) {
         fail(e);
-        if (e instanceof RemoteError && e.kind === "unauthorized") return;
       }
-      if (server.stop) return;
+      if (!following(remote) || server.stop) return;
       /** New rows, or a new snapshot when the server says so (definitions changed, too far behind). */
       const apply = async (c: RemoteChanges) => {
-        if (c.version <= server.version) return;
+        if (!following(remote) || c.version <= server.version) return;
         if (c.full || !server.snap) return reload(await remote.snapshot());
         const snap: RemoteSnapshot = {
           ...server.snap,
@@ -1834,17 +2028,21 @@ export const useApp = create<AppState>((set, get) => {
         };
         show(snap);
         clearTimeout(server.saveTimer);
-        server.saveTimer = setTimeout(() => void saveSnapshot(key, snap), 2000);
+        server.saveTimer = setTimeout(() => {
+          if (following(remote)) void saveSnapshot(key, snap);
+        }, 2000);
       };
       let behind = false;
       server.stop = remote.follow(
         (c) => {
+          if (!following(remote)) return;
           // A version skipped (the connection dropped between two) is caught up from the log.
           if (c.version > server.version + 1 && !c.full) {
             void remote.changes(server.version).then(apply).catch(fail);
           } else void apply(c).catch(fail);
         },
         (live, error) => {
+          if (!following(remote)) return;
           if (error?.kind === "unauthorized") return fail(error);
           if (live) {
             set({ remote: { status: "live" } });
@@ -1866,12 +2064,18 @@ export const useApp = create<AppState>((set, get) => {
 
     loadExternal: async (only, o = {}) => {
       const fresh = o.fresh ?? !!only;
+      // Never the calendars of an account another tab took off the device.
+      catchUpAccount();
       const list = get().settings.externals.filter((c) => !only || c.id === only);
       await Promise.all(
         list.map(async (c) => {
           const tz = get().settings.tz;
           const status = (st: ExternalStatus) =>
             setExternal({ status: { ...get().external.status, [c.id]: st } });
+          const stillThere = () => {
+            catchUpAccount();
+            return get().settings.externals.some((x) => x.id === c.id && x.url === c.url);
+          };
           const show = (text: string, at: number) => {
             const r = readFeed(c, text, tz);
             setExternal({ byCal: { ...get().external.byCal, [c.id]: r.events } });
@@ -1886,6 +2090,8 @@ export const useApp = create<AppState>((set, get) => {
           let shown: ExternalStatus | null = null;
           if (!get().external.byCal[c.id]) {
             const cached = await cachedFeed(c.id);
+            // The calendar may have been removed meanwhile (taken away, or its account logged out).
+            if (!stillThere()) return;
             if (cached) {
               try {
                 shown = show(cached.text, cached.at);
@@ -1897,7 +2103,7 @@ export const useApp = create<AppState>((set, get) => {
           // With a server it downloads the calendar (the device only talks to it); without a connection
           // to it, the last copy stays.
           const viaServer = get().source === "server";
-          if (viaServer && !server.remote) return;
+          if (viaServer && !(server.remote && following(server.remote))) return;
           status({ ...(shown ?? get().external.status[c.id] ?? {}), state: "loading" });
           try {
             let text: string;
@@ -1909,11 +2115,11 @@ export const useApp = create<AppState>((set, get) => {
               at = r.at;
             } else text = await downloadFeed(c.url);
             // The calendar may have been removed or changed meanwhile.
-            const now = get().settings.externals.find((x) => x.id === c.id);
-            if (!now || now.url !== c.url) return;
+            if (!stillThere()) return;
             status(show(text, at));
             void saveFeed(c.id, text, at);
           } catch (e) {
+            if (!stillThere()) return;
             const message = e instanceof Error ? e.message : String(e);
             const prev = shown ?? get().external.status[c.id];
             status({ ...prev, state: "error", message });
@@ -1922,7 +2128,9 @@ export const useApp = create<AppState>((set, get) => {
       );
     },
 
+    // Each of the three starts from the calendars of the account here now, never from a list another tab left behind.
     addExternal: (c) => {
+      catchUpAccount();
       const id = newExternalId();
       get().setSettings({ externals: [...get().settings.externals, { ...c, id }] });
       setExternal({});
@@ -1931,6 +2139,7 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     updateExternal: (id, patch) => {
+      catchUpAccount();
       const s = get();
       const before = s.settings.externals.find((c) => c.id === id);
       if (!before) return;
@@ -1946,6 +2155,7 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     removeExternal: (id) => {
+      catchUpAccount();
       const s = get();
       s.setSettings({ externals: s.settings.externals.filter((c) => c.id !== id) });
       const { [id]: _a, ...byCal } = get().external.byCal;
@@ -1960,7 +2170,8 @@ export const useApp = create<AppState>((set, get) => {
 
 /**
  * A new event without a title goes away when its detail closes (Escape, a click elsewhere, the close button,
- * another selection) or when its title is left empty: it never was more than a highlighted range.
+ * another selection) or when its title is left empty: it never was more than a highlighted range. One with something
+ * else written in it stays (`discardDraft`).
  */
 useApp.subscribe((s, prev) => {
   const id = prev.newEventId;

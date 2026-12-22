@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { COLUMN_TYPES } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -882,6 +883,304 @@ describe("a collection's columns, as Notion's properties (task 40)", () => {
         .status,
     ).toBe(404);
     store.remove(row.entity.id, { actor: "user" });
+  });
+
+  it("a change of kind that would empty values says how many first; done, its Undo brings back the kind and every value (task 209)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Contactos" })).body
+      .id as string;
+    const col = async (name: string, kind: string) =>
+      (await call(t, "POST", `/api/data/types/${type}/fields`, { name, type: kind })).body
+        .id as string;
+    const correo = await col("Correo", "email");
+    const telefono = await col("Teléfono", "phone");
+    const title = store.schema().types[type]?.titleField as string;
+    const row = (name: string, mail: string | null, phone: string | null) =>
+      store.create(
+        type,
+        {
+          [title]: { value: name, label: L },
+          ...(mail ? { [correo]: { value: mail, label: L } } : {}),
+          ...(phone ? { [telefono]: { value: phone, label: L } } : {}),
+        },
+        { actor: "user" },
+      ).entity.id;
+    const rows = [
+      row("Bea", "ejemplo.bea@example.org", "611222333"),
+      row("Luis", "ejemplo.luis@example.org", "+34 611 222 444"),
+      row("Sin correo", null, "611 000 111"),
+    ];
+    const values = (f: string) => rows.map((id) => store.get(id)?.entity.values[f] ?? null);
+    const kind = (f: string) => store.schema().types[type]?.fields.find((x) => x.id === f)?.type;
+    const before = { correo: values(correo), telefono: values(telefono) };
+    // Asked first: how many would be emptied, and nothing changes.
+    const asked = await call(t, "PUT", `/api/data/types/${type}/fields/${correo}`, { type: "url" });
+    expect(asked).toEqual({ status: 409, body: { error: "would-empty", count: 2 } });
+    expect(kind(correo)).toBe("email");
+    expect(
+      (await call(t, "PUT", `/api/data/types/${type}/fields/${telefono}`, { type: "email" })).body,
+    ).toEqual({ error: "would-empty", count: 3 });
+    // To a text nothing is lost: nothing is asked.
+    const toText = await call(t, "PUT", `/api/data/types/${type}/fields/${telefono}`, {
+      type: "text",
+    });
+    expect(toText.status).toBe(200);
+    expect(values(telefono)).toEqual(before.telefono);
+    // Said yes: the kind changes, the values that do not fit are empty, and the answer names its Undo.
+    const done = await call(t, "PUT", `/api/data/types/${type}/fields/${correo}`, {
+      type: "url",
+      empty: 2,
+    });
+    expect(done.status).toBe(200);
+    expect(typeof done.body.undo).toBe("number");
+    expect(done.body.emptied).toBe(2);
+    expect(kind(correo)).toBe("url");
+    expect(values(correo)).toEqual([null, null, null]);
+    // Undo: the kind it had and every value.
+    const undo = (field: string, seq: unknown) =>
+      call(t, "POST", `/api/data/types/${type}/fields/${field}/restore`, { undo: seq });
+    expect((await undo(telefono, done.body.undo)).status).toBe(404); // another column's change
+    expect((await undo(correo, done.body.undo)).status).toBe(200);
+    expect(kind(correo)).toBe("email");
+    expect(values(correo)).toEqual(before.correo);
+    expect((await undo(correo, done.body.undo)).status).toBe(409); // once
+  });
+
+  it("the report's steps: «Correo» to «Enlace» and «Teléfono» to «Correo» empty nothing without the count, and both Undos bring every value back after the old kinds were put again (task 209)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Agenda de contactos" })).body
+      .id as string;
+    const col = async (name: string, kind: string) =>
+      (await call(t, "POST", `/api/data/types/${type}/fields`, { name, type: kind })).body
+        .id as string;
+    const correo = await col("Correo", "email");
+    const telefono = await col("Teléfono", "phone");
+    const made = await call(t, "POST", `/api/data/types/${type}/rows`, {
+      values: { [correo]: "ejemplo.bea@example.org", [telefono]: "611222333" },
+    });
+    expect(made.status).toBe(200);
+    const now = async () => {
+      const got = await call(t, "GET", `/api/data/types/${type}/rows`);
+      const v = (got.body.rows as { values: Record<string, unknown> }[])[0]?.values ?? {};
+      const kind = (f: string) => store.schema().types[type]?.fields.find((x) => x.id === f)?.type;
+      return [kind(correo), v[correo] ?? null, kind(telefono), v[telefono] ?? null];
+    };
+    const put = (field: string, body: object) =>
+      call(t, "PUT", `/api/data/types/${type}/fields/${field}`, body);
+    const first = ["email", "ejemplo.bea@example.org", "phone", "611222333"];
+    // As the report did it, with no count said: refused with it, and read again all is there.
+    const ask = { status: 409, body: { error: "would-empty", count: 1 } };
+    expect(await put(correo, { type: "url" })).toEqual(ask);
+    expect(await put(telefono, { type: "email" })).toEqual(ask);
+    // Nor with a «yes» that says no number, or another one.
+    expect(await put(correo, { type: "url", empty: true })).toEqual(ask);
+    expect(await put(correo, { type: "url", empty: 2 })).toEqual(ask);
+    expect(await now()).toEqual(first);
+    // Said with it: emptied, as told.
+    const link = await put(correo, { type: "url", empty: 1 });
+    const mail = await put(telefono, { type: "email", empty: 1 });
+    expect([link.body.emptied, mail.body.emptied]).toEqual([1, 1]);
+    expect(await now()).toEqual(["url", null, "email", null]);
+    // The kinds of before put again by hand hold nothing to empty and bring no value back; each Undo, the last
+    // first, does.
+    const mailBack = await put(telefono, { type: "phone" });
+    const linkBack = await put(correo, { type: "email" });
+    expect([mailBack.status, linkBack.status]).toEqual([200, 200]);
+    expect(await now()).toEqual(["email", null, "phone", null]);
+    for (const [field, op] of [
+      [correo, linkBack],
+      [telefono, mailBack],
+      [telefono, mail],
+      [correo, link],
+    ] as const)
+      expect(
+        (
+          await call(t, "POST", `/api/data/types/${type}/fields/${field}/restore`, {
+            undo: op.body.undo,
+          })
+        ).status,
+      ).toBe(200);
+    expect(await now()).toEqual(first);
+  });
+
+  it("no change of kind empties a value without its count, from every kind to every other, and none that leaves values is refused for nothing (task 209)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    // Per kind, values that other kinds take and values that they do not.
+    const samples: Record<string, (string | number | boolean | string[])[]> = {
+      text: [
+        "https://ejemplo.example.com",
+        "ejemplo.ana@example.org",
+        "611222333",
+        "a las 5",
+        "12",
+      ],
+      longtext: ["primera línea\nsegunda línea", "x".repeat(10_001), "ejemplo.luis@example.org"],
+      number: [12, 0],
+      select: ["o_uno"],
+      multiselect: [["o_uno", "o_dos"]],
+      date: ["2026-12-24"],
+      datetime: ["2026-12-24T08:30:00.000Z"],
+      checkbox: [true, false],
+      url: ["https://ejemplo.example.com/a"],
+      email: ["ejemplo.bea@example.org"],
+      phone: ["+34 611 222 444", "611222333"],
+    };
+    const kinds = Object.keys(samples);
+    expect([...kinds].sort()).toEqual([...COLUMN_TYPES].sort());
+    const texts = ["text", "longtext", "url", "email", "phone"];
+    const seen: Record<string, number> = { kept: 0, asked: 0, refused: 0 };
+    for (const from of kinds) {
+      const type = (await call(t, "POST", "/api/data/types", { name: `Pruebas ${from}` })).body
+        .id as string;
+      const title = store.schema().types[type]?.titleField as string;
+      const f = (
+        await call(t, "POST", `/api/data/types/${type}/fields`, {
+          name: "Dato",
+          type: from,
+          ...(from.endsWith("select") ? { options: [{ name: "Uno" }, { name: "Dos" }] } : {}),
+        })
+      ).body.id as string;
+      const ids = (samples[from] ?? []).map(
+        (value, i) =>
+          store.create(
+            type,
+            { [title]: { value: `Fila ${i}`, label: L }, [f]: { value, label: L } },
+            { actor: "user" },
+          ).entity.id,
+      );
+      const values = () => ids.map((id) => store.get(id)?.entity.values[f] ?? null);
+      const kind = () => store.schema().types[type]?.fields.find((x) => x.id === f)?.type;
+      const before = values();
+      const path = `/api/data/types/${type}/fields/${f}`;
+      const takeBack = async (undo: unknown, why: string) => {
+        expect((await call(t, "POST", `${path}/restore`, { undo })).status, why).toBe(200);
+        expect([kind(), values()], why).toEqual([from, before]);
+      };
+      for (const to of kinds.filter((k) => k !== from)) {
+        const why = `${from} -> ${to}`;
+        const r = await call(t, "PUT", path, { type: to });
+        if (r.status === 200) {
+          // Done with nothing asked: only among texts, and every value is there, its text the same.
+          expect(texts.includes(from) && texts.includes(to), why).toBe(true);
+          expect(r.body.emptied, why).toBeUndefined();
+          expect(values(), why).toEqual(before);
+          seen.kept = (seen.kept ?? 0) + 1;
+          await takeBack(r.body.undo, why);
+          continue;
+        }
+        expect(r.status, why).toBe(409);
+        expect([kind(), values()], why).toEqual([from, before]);
+        if (r.body.error === "in-use") {
+          // Not among texts: never with values, whatever number is said.
+          expect(texts.includes(from) && texts.includes(to), why).toBe(false);
+          expect((await call(t, "PUT", path, { type: to, empty: ids.length })).status, why).toBe(
+            409,
+          );
+          expect([kind(), values()], why).toEqual([from, before]);
+          seen.refused = (seen.refused ?? 0) + 1;
+          continue;
+        }
+        expect(r.body.error, why).toBe("would-empty");
+        const done = await call(t, "PUT", path, { type: to, empty: r.body.count });
+        expect(done.status, why).toBe(200);
+        // It empties as many as it said, the rest as they were.
+        const left = values();
+        expect(left.filter((v) => v === null).length, why).toBe(r.body.count);
+        expect(done.body.emptied, why).toBe(r.body.count);
+        expect(
+          left.every((v, i) => v === null || v === before[i]),
+          why,
+        ).toBe(true);
+        seen.asked = (seen.asked ?? 0) + 1;
+        await takeBack(done.body.undo, why);
+      }
+    }
+    // The 110 pairs: 20 among texts, 7 of them losing nothing (any to a long text, and a link, a mail or a phone to a
+    // text; a long text past a text's limit is asked).
+    expect(seen).toEqual({ kept: 7, asked: 13, refused: 90 });
+  });
+
+  it("a change of kind counts the trash's values, is asked again when the count changed, and its Undo is refused once a value was written since, never for another column's change (task 209)", async () => {
+    const t = await token();
+    const store = host.store(1);
+    const type = (await call(t, "POST", "/api/data/types", { name: "Proveedores" })).body
+      .id as string;
+    const web = (
+      await call(t, "POST", `/api/data/types/${type}/fields`, { name: "Web", type: "text" })
+    ).body.id as string;
+    const notas = (
+      await call(t, "POST", `/api/data/types/${type}/fields`, { name: "Notas", type: "text" })
+    ).body.id as string;
+    const title = store.schema().types[type]?.titleField as string;
+    const row = (name: string, site: string | null) =>
+      store.create(
+        type,
+        {
+          [title]: { value: name, label: L },
+          ...(site ? { [web]: { value: site, label: L } } : {}),
+        },
+        { actor: "user" },
+      ).entity.id;
+    const put = (body: object) => call(t, "PUT", `/api/data/types/${type}/fields/${web}`, body);
+    const value = (id: string) => store.get(id)?.entity.values[web] ?? null;
+    const a = row("Imprenta Sur", "https://ejemplo.example.com");
+    // Its only value that is no address is in the trash: asked all the same (restored, it would come back empty).
+    const gone = row("Papelería Norte", "papeleria norte");
+    store.remove(gone, { actor: "user" });
+    expect((await put({ type: "url" })).body).toEqual({ error: "would-empty", count: 1 });
+    // The same out of the texts: a number only the trash holds still keeps the column a number.
+    const pedidos = (
+      await call(t, "POST", `/api/data/types/${type}/fields`, { name: "Pedidos", type: "number" })
+    ).body.id as string;
+    const old = row("Ferretería Oeste", null);
+    store.update(old, { [pedidos]: { value: 12, label: L } }, { actor: "user" });
+    store.remove(old, { actor: "user" });
+    expect(
+      (await call(t, "PUT", `/api/data/types/${type}/fields/${pedidos}`, { type: "text" })).body,
+    ).toEqual({ error: "in-use" });
+    // A value written between the question and the yes: asked again, with the new number.
+    const b = row("Taller Este", "taller este");
+    expect((await put({ type: "url", empty: 1 })).body).toEqual({ error: "would-empty", count: 2 });
+    const done = await put({ type: "url", empty: 2 });
+    expect(done.body.emptied).toBe(2);
+    expect([value(a), value(b), value(gone)]).toEqual(["https://ejemplo.example.com", null, null]);
+    // Its Undo reads that operation alone, never the collection's whole log.
+    const log = vi.spyOn(store, "log");
+    const undo = () =>
+      call(t, "POST", `/api/data/types/${type}/fields/${web}/restore`, { undo: done.body.undo });
+    // Another column written, renamed, added or of another kind meanwhile is no reason to refuse it (below, it is
+    // done); a value of this one is: B written again...
+    const other = (path: string, method: string, body: object) =>
+      call(t, method, `/api/data/types/${type}/fields${path}`, body);
+    expect((await other(`/${notas}`, "PUT", { name: "Apuntes" })).status).toBe(200);
+    expect((await other(`/${notas}`, "PUT", { type: "longtext" })).status).toBe(200);
+    expect((await other("", "POST", { name: "Ciudad", type: "text" })).status).toBe(200);
+    store.update(b, { [notas]: { value: "Llamar el lunes", label: L } }, { actor: "user" });
+    store.update(
+      b,
+      { [web]: { value: "https://taller.example.com", label: L } },
+      { actor: "user" },
+    );
+    expect((await undo()).body).toEqual({ error: "changed" });
+    expect(value(b)).toBe("https://taller.example.com");
+    // ...or a record made since with a value: refused, nothing overwritten nor emptied.
+    store.update(b, { [web]: { value: null, label: L } }, { actor: "user" });
+    const c = row("Gráficas Oeste", "https://graficas.example.com");
+    expect((await undo()).body).toEqual({ error: "changed" });
+    expect(value(c)).toBe("https://graficas.example.com");
+    // As the change left it again: taken back, with every value.
+    store.update(c, { [web]: { value: null, label: L } }, { actor: "user" });
+    expect((await undo()).status).toBe(200);
+    expect([value(a), value(b), value(gone)]).toEqual([
+      "https://ejemplo.example.com",
+      "taller este",
+      "papeleria norte",
+    ]);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("a column is put beside another and duplicated with its values (task 76), in the log, and goes with Undo", {

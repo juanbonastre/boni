@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteSnapshot } from "./remote.ts";
 
 vi.mock("./idb.ts", () => ({
-  kvStore: () => ({ get: async () => null, put: async () => {}, delete: async () => {} }),
+  kvStore: () => ({
+    get: async () => null,
+    put: async () => {},
+    delete: async () => {},
+    clear: async () => {},
+  }),
 }));
 const { useApp } = await import("./store.ts");
 const app = () => useApp.getState();

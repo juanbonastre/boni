@@ -1,5 +1,6 @@
 import {
   branch,
+  convertValue,
   type Entity,
   type FieldDef,
   type FieldType,
@@ -205,9 +206,12 @@ export interface DataRow {
 
 export class DataError extends Error {
   code: string;
-  constructor(code: string) {
+  /** What the answer says besides its code (how many values a change would empty). */
+  detail: Record<string, unknown> | undefined;
+  constructor(code: string, detail?: Record<string, unknown>) {
     super(code);
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -969,9 +973,33 @@ export function addColumn(
 }
 
 /**
+ * The records of a collection's branch with a value in `field`, those in the trash too: a change of kind converts
+ * them all (the store's `change_field_type`), so a trashed record restored later comes back as it left them.
+ */
+const usedAll = (store: UserStore, type: string, field: string) =>
+  store
+    .list(type, { deep: true, includeDeleted: true, body: false })
+    .map((e) => e.entity)
+    .filter((e) => !isEmptyValue(e.values[field]));
+
+const isEmptyValue = (v: unknown) =>
+  v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
+
+/** How many values of `f` a change to `to` would leave empty (not valid in the new kind), the trash's included. */
+function emptiedBy(store: UserStore, type: string, f: FieldDef, to: FieldType): number {
+  const next = { ...f, type: to } as FieldDef;
+  return usedAll(store, type, f.id).filter((e) => !convertValue(f, next, e.values[f.id] ?? null).ok)
+    .length;
+}
+
+/**
  * A column changed (Notion's column menu): its name, its kind or a list's options. Its kind changes freely while it
  * holds nothing; with values, only among kinds of text (they keep them); an option still in use is not taken out.
- * Undone like any change.
+ * A change of kind that would leave values empty (not valid in the new kind) is refused with how many
+ * («would-empty», `count`) unless the body says that same number, `empty: n`, whoever asks (the app, the assistant,
+ * the MCP, a flow): another number by now, a value written meanwhile, is asked again with the new one. Undone like any
+ * change: `undo` is the change of kind's operation, which `restoreColumn` takes back with every value it emptied;
+ * `emptied` says how many it did (task 209).
  */
 export function changeColumn(
   store: UserStore,
@@ -979,7 +1007,7 @@ export function changeColumn(
   field: string,
   body: unknown,
   device?: Who,
-): void {
+): { undo?: number; emptied?: number } {
   const def = columnOwner(store, type);
   const f = columnOf(def, field);
   // A mother's field is changed at the mother (her daughters follow).
@@ -987,6 +1015,7 @@ export function changeColumn(
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const l = editLabel(device, def.sensitivity);
   const ops: SchemaOp[] = [];
+  let emptied: number | undefined;
   if (b.name !== undefined) {
     const name = nameOf(b.name);
     if (!name) throw new DataError("bad-body");
@@ -1000,7 +1029,10 @@ export function changeColumn(
       throw new DataError("bad-body");
     // Only texts keep their values in another kind of text; anything else changes while the column is empty.
     const keeps = TEXTS.has(f.type) && TEXTS.has(to);
-    if (!keeps && used(store, type, f.id).length) throw new DataError("in-use");
+    if (!keeps && usedAll(store, type, f.id).length) throw new DataError("in-use");
+    const count = keeps ? emptiedBy(store, type, f, to) : 0;
+    if (count && b.empty !== count) throw new DataError("would-empty", { count });
+    emptied = count;
     ops.push({
       op: "change_field_type",
       type,
@@ -1024,11 +1056,16 @@ export function changeColumn(
       throw new DataError("in-use");
     ops.push({ op: "set_options", type, field: f.id, options: next });
   }
+  let undo: number | undefined;
   try {
-    for (const op of ops) store.applySchema(op, meta(device));
+    for (const op of ops) {
+      const seq = store.applySchema(op, meta(device));
+      if (op.op === "change_field_type") undo = seq;
+    }
   } catch {
     throw new DataError("bad-body");
   }
+  return undo === undefined ? {} : { undo, ...(emptied ? { emptied } : {}) };
 }
 
 /** A column out (Notion's «Eliminar»): archived, its values kept, back with `restoreColumn` (Undo). */
@@ -1039,13 +1076,41 @@ export function removeColumn(store: UserStore, type: string, field: string, devi
   store.applySchema({ op: "archive_field", type, field: f.id, archived: true }, meta(device));
 }
 
-/** A column taken out, back with its values. */
+/**
+ * A column taken out, back with its values. With `undo` (the operation `changeColumn` answered), its change of kind
+ * taken back instead: the kind it had and every value that change emptied (the store keeps them in its log).
+ */
 export function restoreColumn(
   store: UserStore,
   type: string,
   field: string,
   device?: string,
+  undo?: unknown,
 ): void {
+  if (undo !== undefined) {
+    if (typeof undo !== "number" || !Number.isInteger(undo)) throw new DataError("bad-body");
+    columnOwner(store, type);
+    // That operation alone (each change of kind holds every value it changed: the whole log is not read).
+    const op = store.logPage(undo - 1, 1)[0];
+    const after = (op?.after as { op?: SchemaOp } | null)?.op;
+    if (
+      op?.seq !== undo ||
+      op.target !== type ||
+      op.kind !== "schema" ||
+      op.undoes !== null ||
+      after?.op !== "change_field_type" ||
+      after.field !== field
+    )
+      throw new DataError("not-found");
+    try {
+      store.undo(undo, meta(device));
+    } catch {
+      // Undone already, or the column changed since: its kind again, its name, or a value of it written, which taking
+      // the change back would overwrite or empty (the store refuses it).
+      throw new DataError("changed");
+    }
+    return;
+  }
   const def = columnOwner(store, type);
   const f = def.fields.find((x) => x.id === field && x.archived);
   if (!f) throw new DataError("not-found");

@@ -29,12 +29,13 @@ import {
   type FieldDef,
   type FieldType,
   label,
+  MAX_TEXT,
   rolesOf,
   type Schema,
   type SchemaOp,
   type TypeDef,
 } from "@boni/entities";
-import { BODY, type UserStore, type Writes } from "@boni/store";
+import { BODY, StoreError, type UserStore, type Writes } from "@boni/store";
 import { ghostRows } from "./data.ts";
 import { timed } from "./perf.ts";
 
@@ -71,7 +72,9 @@ export interface Changes {
 /** What a write through the server came to. */
 export type ApplyResult =
   | { ok: true; version: number; aliases: Record<string, string> }
-  | { ok: false; conflict: string[] };
+  | { ok: false; conflict: string[] }
+  /** A value the store refuses (over a limit, of the wrong kind): nothing of the request was written. */
+  | { ok: false; invalid: string };
 
 /** The calendars of an account in Boni: each type and the definition the apps read. */
 export const CALENDAR_DEFS = "calendar/defs";
@@ -1176,10 +1179,16 @@ export class StoreCalendar implements CalendarSource {
       placed === this.placed && this.seenStore >= 0 ? this.defsKey : JSON.stringify(placed);
     this.titles.clear();
     const first = this.seenStore < 0;
-    const full = !first && defsKey !== this.defsKey;
+    const redefined = !first && defsKey !== this.defsKey;
     const ghostKey = this.store.journal.pendingKey();
     const ghostsChanged = ghostKey !== this.ghostKey;
-    if (!first && !full && storeVersion === this.seenStore && !ghostsChanged) return;
+    if (!first && !redefined && storeVersion === this.seenStore && !ghostsChanged) return;
+    const ch = first || redefined ? null : this.store.changesSince(this.seenStore);
+    // A schema change (a field renamed, an option added, a column a new event brought) can change every row: read
+    // them all again, and tell the devices the ones that did (task 209: it was read as a first look, which tells
+    // nobody, and an event that added a column stayed out of the account's other tabs until the next change).
+    const reread = !ch || ch.schemaChanged;
+    const old = this.rows;
     const was = new Map(this.placed.map((p) => [p.def.id, p.def.columns]));
     this.placed = placed;
     let upserts: Row[] = [];
@@ -1187,16 +1196,19 @@ export class StoreCalendar implements CalendarSource {
     const who = new Map<string, string | null>();
     /**
      * The rows a change of the definitions leaves as they were, in a calendar whose columns are all still there (a
-     * property added, a name, a colour, a list's options): what a device has waiting for them is no conflict.
+     * property added, a name, a colour, a list's options), or a change of the schema that only renames their options
+     * or takes them out: what a device has waiting for them is no conflict.
      */
     const asBefore = new Set<string>();
-    if (first || full) {
+    if (reread) {
       const next = new Map<string, Row>();
       this.entityOf.clear();
       this.rowIdOf.clear();
       const taken = new Set<string>();
       for (const p of placed) {
-        const calm = !!was.get(p.def.id)?.every((c) => p.def.columns.some((x) => sameColumn(c, x)));
+        const calm =
+          !redefined ||
+          !!was.get(p.def.id)?.every((c) => p.def.columns.some((x) => sameColumn(c, x)));
         for (const e of this.entitiesOf(p, taken)) {
           const row = this.rowOf(e, p);
           if (calm && this.unchanged(p, e.type, this.rows.get(row.id), row)) asBefore.add(row.id);
@@ -1208,8 +1220,9 @@ export class StoreCalendar implements CalendarSource {
       removes = [...this.rows.keys()].filter((id) => !next.has(id));
       upserts = [...next.values()];
       this.rows = next;
+      for (const s of ch?.entities ?? [])
+        who.set(s.entity.id, this.store.lastChange(s.entity.id)?.device ?? null);
     } else {
-      const ch = this.store.changesSince(this.seenStore);
       for (const s of ch.entities) {
         const was = this.rowIdOf.get(s.entity.id);
         const p = s.entity.deleted === undefined ? this.placedOf(s.entity) : undefined;
@@ -1234,17 +1247,10 @@ export class StoreCalendar implements CalendarSource {
         upserts.push(row);
         who.set(row.id, this.store.lastChange(s.entity.id)?.device ?? null);
       }
-      // A schema change (a field renamed, an option added) can change every row: read them all again.
-      if (ch.schemaChanged) {
-        this.seenStore = -1;
-        this.defsKey = defsKey;
-        this.poll();
-        return;
-      }
     }
     this.seenStore = storeVersion;
     this.defsKey = defsKey;
-    if (first || full || ghostsChanged) {
+    if (reread || ghostsChanged) {
       // The pending proposals drawn as rows (only when they changed: the key is one cheap query a second).
       const next = new Map<string, Row>();
       const schema = this.store.schema();
@@ -1269,18 +1275,27 @@ export class StoreCalendar implements CalendarSource {
       this.ghostIds = new Set(next.keys());
       this.ghostKey = ghostKey;
     }
-    const changed = first || full || upserts.length > 0 || removes.length > 0;
+    if (ch && reread) {
+      // Only what came out different: any new field or option in Boni is a schema change, and the devices must not
+      // take the whole calendar again for one that is not theirs (A-15).
+      upserts = upserts.filter((r) => !same(old.get(r.id), r));
+      removes = removes.filter((id) => !this.rows.has(id));
+    }
+    const changed = first || redefined || upserts.length > 0 || removes.length > 0;
     if (!changed) return;
     // Versions start from the clock: a device that had an earlier run's version takes a new snapshot, never
     // stuck "ahead".
     this.version = first ? Math.max(Date.now(), this.version + 1) : this.version + 1;
     if (first) return;
-    for (const r of full ? [...this.rows.values()].filter((x) => !asBefore.has(x.id)) : upserts)
-      this.changedAt.set(r.id, { version: this.version, by: who.get(r.id) ?? null });
-    for (const id of removes) this.changedAt.set(id, { version: this.version, by: null });
-    this.log.push({ version: this.version, upserts, removes, full });
+    // New definitions change every row but those; a schema change alone only the ones that came out different.
+    for (const r of redefined ? this.rows.values() : upserts)
+      if (!asBefore.has(r.id))
+        this.changedAt.set(r.id, { version: this.version, by: who.get(r.id) ?? null });
+    for (const id of removes)
+      if (!this.rows.has(id)) this.changedAt.set(id, { version: this.version, by: null });
+    this.log.push({ version: this.version, upserts, removes, full: redefined });
     if (this.log.length > KEEP) this.log.shift();
-    const c: Changes = full
+    const c: Changes = redefined
       ? { version: this.version, full: true, upserts: [], removes: [] }
       : { version: this.version, upserts, removes };
     for (const l of this.listeners) l(c);
@@ -1630,8 +1645,11 @@ export class StoreCalendar implements CalendarSource {
       const shown = to.late && this.fieldsOf(p, type).find((x) => x.field.id === f.id)?.prop;
       if (shown && isSet(after.values[shown])) continue;
       const said = this.chosen(type, f, to.col, next, before?.values[shown || prop]);
-      // What the field cannot keep (an address with no http) is left out alone: the rest of the write is kept.
-      if (said === undefined || !this.takes(type, f, said, device)) continue;
+      if (said === undefined) continue;
+      // What the field cannot keep (an address with no http) is left out alone: the rest of the write is kept. Not a
+      // text over its limit: the store refuses it and the device says so, never a text gone without a word (task 209).
+      const long = f.type === "text" && typeof said === "string" && said.length > MAX_TEXT;
+      if (!long && !this.takes(type, f, said, device)) continue;
       const value = this.fromProp(type, f, said, device);
       if (value === undefined) continue;
       writes[f.id] = { value, label: this.labelFor(type, f, device) };
@@ -1693,12 +1711,52 @@ export class StoreCalendar implements CalendarSource {
     // one moved before the server answered was made twice).
     const last = new Map<string, RowChange>();
     for (const c of changes) last.set(idOf(c), c);
-    const batch = [...last.values()];
+    // A removal of what is already gone (another tab or device of the account sent it first, task 209) asks for what
+    // is already true: it is taken and does nothing, never a conflict that would refuse the rest of the request.
+    const gone = (c: RowChange): boolean => {
+      if (c.op !== "remove") return false;
+      const id = idOf(c);
+      if (this.rows.has(id) || isProposalId(id)) return false;
+      const e = this.store.get(id)?.entity;
+      return !e || e.deleted !== undefined;
+    };
+    const batch = [...last.values()].filter((c) => !gone(c));
     const conflict = batch.map(idOf).filter((id) => {
       const c = this.changedAt.get(id);
       return !!c && c.version > base && c.by !== device;
     });
     if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
+    // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
+    // written before it, and the device is told why (a client error, never a server failure).
+    let touched: string[];
+    try {
+      touched = this.store.batch(() => this.write(batch, idOf, aliases, device));
+    } catch (e) {
+      if (e instanceof StoreError && e.code === "invalid") return { ok: false, invalid: e.message };
+      throw e;
+    }
+    this.poll();
+    // What this device just wrote is not a conflict for its next write.
+    for (const id of touched) {
+      const c = this.changedAt.get(id);
+      if (c) c.by = device;
+    }
+    for (const c of batch)
+      if (c.op === "upsert" && aliases[c.row.id] && !this.madeFrom.has(c.row.id)) {
+        this.madeFrom.set(c.row.id, aliases[c.row.id] as string);
+        if (this.madeFrom.size > 1000)
+          this.madeFrom.delete(this.madeFrom.keys().next().value as string);
+      }
+    return { ok: true, version: this.version, aliases };
+  }
+
+  /** Writes a request's changes (one per record) to the store; the ids of the rows it touched. */
+  private write(
+    batch: readonly RowChange[],
+    idOf: (c: RowChange) => string,
+    aliases: Record<string, string>,
+    device: string,
+  ): string[] {
     const meta = { actor: "user" as const, device };
     const touched: string[] = [];
     for (const c of batch) {
@@ -1707,16 +1765,27 @@ export class StoreCalendar implements CalendarSource {
       if (isProposalId(id)) continue;
       if (c.op === "remove") {
         const eid = this.entityOf.get(id);
-        if (eid) this.store.remove(eid, meta);
-        // This device's own too: taken back at once («Deshacer»), it is no conflict.
-        touched.push(id);
+        if (eid) {
+          this.store.remove(eid, meta);
+          // The device's own too: its undo, sent after with the version it had, is no conflict with it (task 209).
+          touched.push(id);
+        }
         continue;
       }
       const p = this.placed.find((x) => x.def.id === c.row.collectionId);
       if (!p) continue;
       const row = id === c.row.id ? c.row : { ...c.row, id };
-      const eid = this.entityOf.get(id);
-      const before = eid ? (this.rows.get(id) ?? null) : null;
+      let eid = this.entityOf.get(id);
+      let before = eid ? (this.rows.get(id) ?? null) : null;
+      const trashed = eid ? undefined : this.store.get(id)?.entity;
+      const was = trashed?.deleted === undefined ? undefined : this.placedOf(trashed);
+      if (trashed && was) {
+        // A removal undone after it was sent: the record itself comes back (its text, its links, its history), never
+        // a copy of what the calendar shows of it.
+        this.store.restore(id, meta);
+        eid = id;
+        before = this.rowOf(trashed, was);
+      }
       if (eid && before && before.collectionId !== row.collectionId) {
         // Moved to another calendar: the same record (docs/clases.md §2.5: its id and its history stay; what both
         // share stays), in the collection it belongs in there (within one branch it may stay: only its field
@@ -1750,19 +1819,10 @@ export class StoreCalendar implements CalendarSource {
         this.whereWrite(p, home, null, writes, device);
         const made = this.store.create(home, writes, meta);
         aliases[c.row.id] = made.entity.id;
-        this.madeFrom.set(c.row.id, made.entity.id);
-        if (this.madeFrom.size > 1000)
-          this.madeFrom.delete(this.madeFrom.keys().next().value as string);
         touched.push(made.entity.id);
       }
     }
-    this.poll();
-    // What this device just wrote is not a conflict for its next write.
-    for (const id of touched) {
-      const c = this.changedAt.get(id);
-      if (c) c.by = device;
-    }
-    return { ok: true, version: this.version, aliases };
+    return touched;
   }
 
   async setReminders(
@@ -1876,7 +1936,9 @@ export class StoreCalendar implements CalendarSource {
     });
     if (more.length === 0) return 0;
     const rows = reconcileRows(model, snap.rows, events, [...events, ...more]);
-    await this.apply(this.version, diffRows(snap.rows, rows), "server", "server");
+    const r = await this.apply(this.version, diffRows(snap.rows, rows), "server", "server");
+    // A value the store refuses is said (and logged by the caller), as when it surfaced as the store's own error.
+    if (!r.ok && "invalid" in r) throw new StoreError("invalid", r.invalid);
     return more.length;
   }
 

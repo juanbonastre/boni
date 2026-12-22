@@ -3576,6 +3576,28 @@ th.row-tools .add-col:hover {
   font-weight: 700;
   line-height: 1.2;
 }
+/* A page whose last change is not saved (task 209): said under its name; the block past a limit marked, its length at
+   its corner, always shown (not on hover: it is why the page is not saved). */
+.doc-unsaved {
+  margin: -6px 0 10px;
+  padding: 0 2px;
+  color: var(--bad);
+  font-size: 13px;
+}
+.blk.over-limit {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+.blk-over {
+  position: absolute;
+  right: 4px;
+  bottom: -18px;
+  z-index: 3;
+  color: var(--bad);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .doc-title::placeholder,
 .blk-input::placeholder {
   color: var(--muted);

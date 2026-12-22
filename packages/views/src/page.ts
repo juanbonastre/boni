@@ -446,6 +446,63 @@ const text = (v: unknown, max: number, empty = false) =>
 
 export const emptyPage = (): PageSpec => ({ version: 1, blocks: [] });
 
+/** A limit of PAGE_LIMITS a page passes: which, where (a block's id, none for the page), its maximum and its length. */
+export interface PageLimitPassed {
+  limit: keyof typeof PAGE_LIMITS;
+  block?: string;
+  max: number;
+  length: number;
+}
+
+/** The longest text of a block of this kind, as `pageErrors` holds it (none: it has no text of its own). */
+export function textLimit(type: unknown): number | undefined {
+  if (type === "heading") return PAGE_LIMITS.heading;
+  if (type === "code") return PAGE_LIMITS.code;
+  return typeof type === "string" && TEXT_LIMITED.has(type) ? PAGE_LIMITS.text : undefined;
+}
+const TEXT_LIMITED = new Set(["text", "bullet", "numbered", "quote", "todo", "toggle", "callout"]);
+
+/**
+ * The limits of PAGE_LIMITS a page passes, block by block (empty when within them all): what the app checks before
+ * sending a page, so one the server would refuse stays where it is written and says which limit is passed where
+ * (task 209). The rest of `pageErrors` (a page's shape) is the editor's to keep, not the writer's.
+ */
+export function pageLimits(
+  spec: { blocks: readonly unknown[] },
+  title?: string,
+): PageLimitPassed[] {
+  const out: PageLimitPassed[] = [];
+  if (title !== undefined && title.length > PAGE_LIMITS.title)
+    out.push({ limit: "title", max: PAGE_LIMITS.title, length: title.length });
+  if (spec.blocks.length > PAGE_LIMITS.blocks)
+    out.push({ limit: "blocks", max: PAGE_LIMITS.blocks, length: spec.blocks.length });
+  for (const b of spec.blocks) {
+    if (!isObj(b)) continue;
+    const block = typeof b.id === "string" ? b.id : undefined;
+    const max = textLimit(b.type);
+    if (max !== undefined && typeof b.text === "string" && b.text.length > max)
+      out.push({
+        limit: b.type === "heading" ? "heading" : b.type === "code" ? "code" : "text",
+        ...(block ? { block } : {}),
+        max,
+        length: b.text.length,
+      });
+    if (
+      b.type === "action" &&
+      b.shortcut !== undefined &&
+      typeof b.label === "string" &&
+      b.label.length > PAGE_LIMITS.label
+    )
+      out.push({
+        limit: "label",
+        ...(block ? { block } : {}),
+        max: PAGE_LIMITS.label,
+        length: b.label.length,
+      });
+  }
+  return out;
+}
+
 /** Problems of a page's spec (empty when it is fine): closed, every block of the catalogue, within limits. */
 export function pageErrors(spec: unknown): string[] {
   if (

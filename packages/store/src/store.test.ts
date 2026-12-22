@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { label, type TypeDef } from "@boni/entities";
+import { label, type SchemaOp, type TypeDef } from "@boni/entities";
 import { clock, measure, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
 import { open, openFile, seal, sealFile, type WrappedKeys, wrappedKeyProvider } from "./keys.ts";
@@ -994,6 +994,71 @@ describe("the store", () => {
     expect(store.schema().types.t_libro?.fields.find((f) => f.id === "f_nota")?.type).toBe("text");
     expect(store.get(a.entity.id)?.entity.values.f_nota).toBe("12,5");
     expect(store.get(b.entity.id)?.entity.values.f_nota).toBe("sin número");
+  });
+
+  it("taking back a change of kind never overwrites a value written since, nor waits on another field; a run takes back its own, and its redo keeps the rule (task 209)", () => {
+    const { store } = fresh();
+    const note = (value: string | null) => ({ f_nota: { value, label: OWNER } });
+    const make = (title: string, value: string | null, by = me) =>
+      store.create("t_libro", { f_titulo: { value: title, label: OWNER }, ...note(value) }, by)
+        .entity.id;
+    const value = (id: string) => store.get(id)?.entity.values.f_nota;
+    const kind = () => store.schema().types.t_libro?.fields.find((f) => f.id === "f_nota")?.type;
+    const toNumber = { op: "change_field_type", type: "t_libro", field: "f_nota", to: "number" };
+    const a = make("A", "sin número");
+    const b = make("B", "12,5");
+    const empty = make("C", null);
+    // The run changes the kind, then writes and makes with it.
+    store.applySchema(toNumber as SchemaOp, agent("r4"));
+    store.update(empty, { f_nota: { value: 7, label: OWNER } }, agent("r4"));
+    const own = store.create(
+      "t_libro",
+      { f_titulo: { value: "D", label: OWNER }, f_nota: { value: 8, label: OWNER } },
+      agent("r4"),
+    ).entity.id;
+    // Another field's change is not in its way; a value of this one is, each of the three kinds of record.
+    store.applySchema(
+      {
+        op: "rename_field",
+        type: "t_libro",
+        field: "f_paginas",
+        key: "hojas",
+        name: "Hojas",
+        label: OWNER,
+      },
+      me,
+    );
+    for (const id of [a, b]) {
+      const was = value(id) ?? null;
+      store.update(id, { f_nota: { value: 99, label: OWNER } }, me);
+      expect(() => store.undoRun("r4", me)).toThrow(/changed since/);
+      expect([kind(), value(id)]).toEqual(["number", 99]);
+      store.update(id, { f_nota: { value: was, label: OWNER } }, me);
+    }
+    const later = store.create(
+      "t_libro",
+      { f_titulo: { value: "E", label: OWNER }, f_nota: { value: 5, label: OWNER } },
+      me,
+    ).entity.id;
+    try {
+      store.undoRun("r4", me);
+      expect.unreachable();
+    } catch (e) {
+      // It says which record, for the app to name it.
+      expect([(e as StoreError).code, (e as StoreError).target]).toEqual(["conflict", later]);
+    }
+    store.update(later, { f_nota: { value: null, label: OWNER } }, me);
+    // Taken back by another run, whose own undo (a redo) keeps the same rule over what it put back.
+    store.undoRun("r4", agent("r5"));
+    expect([kind(), value(a), value(b)]).toEqual(["text", "sin número", "12,5"]);
+    expect(value(empty)).toBeUndefined();
+    expect(store.get(own)?.entity.deleted).toBeDefined();
+    store.update(a, note("escrito después"), me);
+    expect(() => store.undoRun("r5", me)).toThrow(/changed since/);
+    expect(value(a)).toBe("escrito después");
+    store.update(a, note("sin número"), me);
+    store.undoRun("r5", me);
+    expect([kind(), value(b), value(empty), value(own)]).toEqual(["number", 12.5, 7, 8]);
   });
 
   it("a removed field keeps its values, so undoing the removal gives them back", () => {

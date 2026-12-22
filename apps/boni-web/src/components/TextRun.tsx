@@ -9,7 +9,7 @@
  * core/textKeys.ts's; paste is always plain text, made blocks when it has several lines. The text is the Markdown a
  * person writes, painted formatted (runFormat.ts, task 2f): what is saved is what was typed.
  */
-import { blocksToMarkdown, markdownToBlocks } from "@boni/views";
+import { blocksToMarkdown, markdownToBlocks, type PageLimitPassed } from "@boni/views";
 import type { Node as PMNode, Slice } from "prosemirror-model";
 import {
   EditorState,
@@ -187,7 +187,12 @@ interface Live {
   /** The open page is this one (a block of it can be pointed at). */
   onPage: boolean;
   pageTitles: ReadonlyMap<string, string>;
+  /** The page's blocks past a limit of PAGE_LIMITS, so it is not saved (task 209): each marked, with its length. */
+  over: readonly PageLimitPassed[];
 }
+
+/** No block past a limit (one array, so the run is not drawn again for an equal empty one). */
+const NONE_OVER: readonly PageLimitPassed[] = [];
 
 /** The mentions opened so far (Ctrl+click): each its own request to the menu. */
 let mentionAsks = 0;
@@ -227,6 +232,7 @@ class RunCore {
       l.locale,
       l.onPage,
       l.pageTitles,
+      l.over,
       this.menu,
       this.caretId,
     ];
@@ -339,7 +345,7 @@ class RunCore {
             const to = (e as FocusEvent).relatedTarget;
             if (!(to instanceof Element && to.closest(".doc-run"))) {
               this.readScreen();
-              void flushPage();
+              flushPage();
               void flushRowBody();
             }
             setTimeout(() => this.selectionChanged(), 0);
@@ -891,6 +897,7 @@ class BlockView implements NodeView {
   private marker: HTMLElement | null = null;
   private markerFor = "";
   private who: HTMLElement | null = null;
+  private overMark: HTMLElement | null = null;
   /** What it was last drawn from (`draw`). */
   private seen: { block: Block | null; stamp: object | null; own: string } = {
     block: null,
@@ -902,6 +909,7 @@ class BlockView implements NodeView {
     indent: -1,
     who: "",
     whoText: "",
+    over: "",
     point: "",
     t: null as T | null,
     kind: "",
@@ -1113,11 +1121,12 @@ class BlockView implements NodeView {
     const focusWho = live.marks?.focus ?? null;
     const lit = mark && (!focusWho || focusWho === mark.by) ? mark : null;
     const menuOpen = core.menu?.id === id;
+    const over = live.over.find((o) => o.block === id);
     const cls = `blk blk-${kind}${ctx.selected.has(id) ? " selected" : ""}${menuOpen ? " menu-open" : ""}${
       drag?.id === id ? " dragging" : ""
     }${target ? ` drop-${target}` : ""}${lit ? " by-who" : ""}${core.caretId === id ? " caret" : ""}${
       isText(b) && !b.text ? " empty" : ""
-    }`;
+    }${over ? " over-limit" : ""}`;
     const d = this.drawn;
     if (cls !== d.cls) {
       this.dom.className = cls;
@@ -1149,6 +1158,28 @@ class BlockView implements NodeView {
       }
       d.who = who;
       d.whoText = whoText;
+    }
+    // Past a limit, so the page is not saved (task 209): how long it is, at its corner.
+    const overText = over
+      ? live.t("page.over.count", {
+          n: over.length.toLocaleString(live.locale),
+          max: over.max.toLocaleString(live.locale),
+        })
+      : "";
+    if (overText !== d.over) {
+      if (overText && !this.overMark) {
+        this.overMark = el("span", "blk-over");
+        this.overMark.contentEditable = "false";
+        this.dom.prepend(this.overMark);
+      }
+      if (this.overMark) {
+        if (overText) this.overMark.textContent = overText;
+        else {
+          this.overMark.remove();
+          this.overMark = null;
+        }
+      }
+      d.over = overText;
     }
     if (b.type === "numbered" && this.marker) {
       const n = `${ctx.numbers.get(id) ?? 1}.`;
@@ -1297,6 +1328,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
   const onPage = useStore((s) => s.page?.id === ctx.page.id);
   const pages = useStore((s) => s.pages);
   const focus = useStore((s) => s.pageFocus);
+  const over = useStore((s) => s.pageHeld[ctx.page.id] ?? NONE_OVER);
   const pageTitles = useRef<{ from: unknown; map: Map<string, string> }>({
     from: null,
     map: new Map(),
@@ -1304,7 +1336,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
   if (pageTitles.current.from !== pages)
     pageTitles.current = { from: pages, map: new Map((pages ?? []).map((p) => [p.id, p.title])) };
   const blocks = ids.map((id) => ctx.byId.get(id)).filter((b): b is Block => !!b);
-  const live: Live = { ctx, t, marks, locale, onPage, pageTitles: pageTitles.current.map };
+  const live: Live = { ctx, t, marks, locale, onPage, pageTitles: pageTitles.current.map, over };
 
   useLayoutEffect(() => {
     if (!host.current) return;

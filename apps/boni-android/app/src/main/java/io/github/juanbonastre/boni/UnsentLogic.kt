@@ -8,7 +8,9 @@ import org.json.JSONObject
  * main process keeps it (apps/boni-desktop/unsent.cjs: the same file, the same rules): the page writes the list as it
  * hides (`boniAndroid.keepUnsent`), every answer the app sees takes out the fields its request carried, even with the
  * page gone, and the queue worker sends what is left with the app closed (task 109): the pages made here first, then
- * what was typed, field by field. Pure, so it is unit-tested; the shell and the worker do the I/O.
+ * what was typed, field by field. A page's save goes with the version it was made on, and one the server refuses
+ * stays kept for the page, which merges it or says it (task 209). Pure, so it is unit-tested; the shell and the worker
+ * do the I/O.
  */
 object UnsentLogic {
     /** The paths whose writes the page keeps until they are answered: a page and a row (PUT). */
@@ -69,7 +71,10 @@ object UnsentLogic {
         return out
     }
 
-    /** `w` without the fields `gone`; null when nothing of it is left. */
+    /**
+     * `w` without the fields `gone`; null when nothing of it is left. A page's `base` and `sent` (task 209) are no
+     * fields of its own: they stay while any is left, and go with the last.
+     */
     fun without(w: JSONObject, gone: List<String>): JSONObject? {
         if (gone.isEmpty()) return w
         val out = JSONObject(w.toString())
@@ -84,7 +89,10 @@ object UnsentLogic {
         return if (fieldsOf(out).isEmpty()) null else out
     }
 
-    /** `later` over `earlier`, one level down: a page's patch, a row's values (its body is the later one's if it has one). */
+    /**
+     * `later` over `earlier`, one level down: a page's patch, a row's values (its body is the later one's if it has
+     * one). A page's `base` and `sent` are the earlier's unless the later says its own (core/unsent.ts `merged`).
+     */
     fun joined(earlier: JSONObject, later: JSONObject): JSONObject {
         val out = JSONObject(earlier.toString())
         for (k in later.keys()) out.put(k, later.get(k))
@@ -107,7 +115,9 @@ object UnsentLogic {
 
     /**
      * What the page sends for a kept write (store.ts `sendNewPage` and `sendWrite`): a page made here is created with
-     * its id; a page's write is its patch; a row's, its values and its text. Null for anything else.
+     * its id; a page's write is its patch, with the version of the server's copy it was made on when it says one
+     * (task 209: changed elsewhere since, the server refuses it instead of writing over that change); a row's, its
+     * values and its text. Null for anything else.
      */
     fun requestOf(w: JSONObject): Request? {
         val id = w.opt("id") as? String ?: return null
@@ -119,7 +129,10 @@ object UnsentLogic {
                 Request("POST", "api/pages", JSONObject().put("id", id).put("title", "").put("parent", parent))
             }
             "page" -> w.optJSONObject("patch")?.takeIf { kept("PUT", path) && path.startsWith("api/pages/") }
-                ?.let { Request("PUT", path, it) }
+                ?.let { patch ->
+                    val base = w.optJSONObject("base")?.opt("version").takeIf { it is Int || it is Long }
+                    Request("PUT", path, if (base == null) patch else JSONObject(patch.toString()).put("base", base))
+                }
             "row" -> w.optJSONObject("values")?.takeIf { kept("PUT", path) && path.startsWith("api/data/rows/") }
                 ?.let { v -> Request("PUT", path, JSONObject().put("values", v).also { if (w.has("body")) it.put("body", w.get("body")) }) }
             else -> null
@@ -130,6 +143,14 @@ object UnsentLogic {
     class Ticket(val path: String?, val made: String?, val at: Long, val fields: List<String>)
 
     /**
+     * Whether an answer with `status` took a kept write (unsent.cjs `took`: its fields leave the list): any below 500,
+     * but for a page's save only a written one (2xx) or a page gone (404). A page's save refused (stale: made on an
+     * older version; or refused as it is) stays kept, for the page to merge it or say it (task 209).
+     */
+    fun took(ticket: Ticket?, status: Int): Boolean =
+        if (ticket?.path?.startsWith("api/pages/") == true) status in 200..299 || status == 404 else status < 500
+
+    /**
      * The answers this process saw (unsent.cjs `createUnsent`): each path's, field by field, the moment the last
      * request carrying that field left (what was written of it before then is on the server); and the pages made here
      * whose create was answered, each one's id on the server (itself, or a server's own before task 109).
@@ -137,6 +158,9 @@ object UnsentLogic {
     class Book(private val now: () -> Long = System::currentTimeMillis) {
         private val answers = HashMap<String, HashMap<String, Long>>()
         private val made = HashMap<String, String>()
+
+        /** The page's saves the server refused to the worker, by path: which one each was (`which`). */
+        private val refused = HashMap<String, String>()
 
         /** A request is leaving: a ticket, or null if it is not a kept write. */
         @Synchronized
@@ -167,6 +191,19 @@ object UnsentLogic {
         /** Whether the server has made page `id`, made here. */
         @Synchronized
         fun isMade(id: String) = made.containsKey(id)
+
+        /** The server refused `w` as it is: sent again it would be refused again (task 209). */
+        @Synchronized
+        fun refuse(w: JSONObject) {
+            refused[w.optString("path")] = which(w)
+        }
+
+        /** Whether the server refused `w` and nothing of it changed since. */
+        @Synchronized
+        fun isRefused(w: JSONObject) = refused[w.optString("path")] == which(w)
+
+        /** A kept write as it stands: typed in again it has another `at`; merged by the page, another base. */
+        private fun which(w: JSONObject) = "${w.optLong("at")} ${w.optJSONObject("base")?.opt("version")}"
 
         /** What of `list` the server has not answered yet; the same objects where nothing changed. */
         @Synchronized
@@ -251,9 +288,13 @@ object UnsentLogic {
      * runs after each answer, for the caller to write the list again (`book.left`).
      *
      * Only an answer takes something out, as on the desktop: a page made here only with the page in it; a write, once
-     * the server answered it (a refusal too, as the page does: sent again it would be refused again). No connection
-     * or a session gone (401) stops it all; a failing server (5xx), a timeout (408) or too many requests (429) keep that
-     * one, and the others go on (D-68). A page the server refuses is left for the page, which says so.
+     * the server took it (`took`: a note's refused goes too, as the page does: sent again it would be refused again).
+     * No connection or a session gone (401) stops it all; a failing server (5xx), a timeout (408) or too many requests
+     * (429) keep that one, and the others go on (D-68). A page the server refuses is left for the page, which says so.
+     *
+     * A page's save the server refuses (stale: 409; as it is: 400, 403) is left for the page too, kept: it merges it
+     * with what changed elsewhere, or says it is not saved (task 209). It asks for no later try, and this process does
+     * not send it again until it changes.
      */
     fun flush(
         list: List<JSONObject>,
@@ -273,6 +314,7 @@ object UnsentLogic {
             val kind = w.optString("kind")
             val id = w.optString("id")
             if (kind == "page" && id in waiting) continue
+            if (book.isRefused(w)) continue
             val r = requestOf(w) ?: continue
             val ticket = book.sending(r.method, r.path, r.body)
             val answer = send(r)
@@ -287,8 +329,10 @@ object UnsentLogic {
                 retry = true
                 continue
             }
+            val took = took(ticket, status)
+            if (!took) book.refuse(w)
             val ok = if (kind == "new-page") status in 200..299 && book.answered(ticket, true, answer.body)
-            else book.answered(ticket, true, answer.body)
+            else book.answered(ticket, took, answer.body)
             if (kind == "new-page" && !ok) waiting.add(id) // refused: the page sees why when it opens
             count++
             answered()

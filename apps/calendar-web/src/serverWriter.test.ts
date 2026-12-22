@@ -159,6 +159,161 @@ describe("ServerWriter", () => {
     expect(w.over(withNote, 10)).toBe(withNote); // the note's row replaces the draft, never both
   });
 
+  it("a refused change in the middle of the queue is the only one dropped: the others are sent, in order", async () => {
+    const stale = { op: "remove", collectionId: "docencia", id: "01JEJEMPLO0BORRADA" } as const;
+    let online = false;
+    // The server refuses any request that carries the stale removal (another tab already sent it).
+    const { remote, sent } = fakeServer((_, changes) =>
+      !online
+        ? new RemoteError("network", "Failed to fetch")
+        : changes.some((c) => c.op === "remove" && c.id === stale.id)
+          ? new RemoteError("conflict", stale.id)
+          : { version: 9, aliases: {} },
+    );
+    const { w, saved, rejected } = writer(remote);
+    await w.apply([up(row("ev-antes", "Antes"))]);
+    await w.apply([stale]);
+    await w.apply([up(row("ev-nuevo", "Nuevo"))]);
+    await w.apply([up(row("ev-despues", "Después"))]);
+    online = true;
+    const from = sent.length;
+    await w.flush();
+    expect(rejected).toEqual(["conflict"]);
+    expect(w.outbox).toEqual([]);
+    expect(saved.at(-1)).toEqual([]);
+    // The first request carries all four; then each batch on its own, in the order they were made.
+    expect(sent[from]?.changes).toHaveLength(4);
+    expect(sent.slice(from + 1).map((s) => s.changes)).toEqual([
+      [up(row("ev-antes", "Antes"))],
+      [stale],
+      [up(row("ev-nuevo", "Nuevo"))],
+      [up(row("ev-despues", "Después"))],
+    ]);
+    // The kept ones show over the server's rows until its stream brings them.
+    expect(w.over([], 7).map((r) => r.id)).toEqual(["ev-antes", "ev-nuevo", "ev-despues"]);
+
+    // Once past the refused one, the queue goes in one request again.
+    online = false;
+    await w.apply([up(row("ev-1", "Uno"))]);
+    await w.apply([up(row("ev-2", "Dos"))]);
+    online = true;
+    await w.flush();
+    expect(sent.at(-1)?.changes).toHaveLength(2);
+  });
+
+  it("a refused change does not get in with a later one of the same record: that one goes as old and is refused too", async () => {
+    // Another device changed «a» at version 8; this one, at 7, has changed it already, and changes it again at 9.
+    let online = false;
+    const { remote, sent } = fakeServer((base, changes) =>
+      !online
+        ? new RemoteError("network", "Failed to fetch")
+        : base < 8 && changes.some((c) => c.op === "upsert" && c.row.id === "a.md")
+          ? new RemoteError("conflict", "a.md")
+          : { version: 10, aliases: {} },
+    );
+    const at = { version: 7 };
+    const rejected: string[] = [];
+    const saved: Outbox[][] = [];
+    const w = new ServerWriter({
+      remote: () => remote,
+      version: () => at.version,
+      save: async (o) => {
+        saved.push(structuredClone(o));
+      },
+      sent: () => {},
+      rejected: (why) => rejected.push(why),
+    });
+    await w.apply([up(row("a.md", "Mío"))]);
+    at.version = 9;
+    await w.apply([up(row("b.md", "Otra"))]);
+    await w.apply([up(row("a.md", "Mío, otra vez"))]);
+    online = true;
+    const from = sent.length;
+    await w.flush();
+    expect(sent.slice(from + 1).map((s) => [s.base, s.changes.length])).toEqual([
+      [7, 1],
+      [9, 1],
+      [7, 1],
+    ]);
+    expect(rejected).toEqual(["conflict", "conflict"]);
+    // Nothing of «a» stays on top of the server's copy, and what waits is on the device with that version.
+    expect(w.over([], 9).map((r) => r.id)).toEqual(["b.md"]);
+    expect(
+      saved.some((o) =>
+        o.some(
+          (b) =>
+            b.base === 7 &&
+            b.changes[0]?.op === "upsert" &&
+            b.changes[0].row.values.title === "Mío, otra vez",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("changes queued while the refused one was on its way go as old too, though they leave in one request with newer ones", async () => {
+    // «a» goes alone and is refused (another device changed it at 8); before that answer came, two more changes
+    // were queued at 9, and only the second is of «a».
+    let refuse = () => {};
+    const answer = new Promise<void>((go) => {
+      refuse = go;
+    });
+    const sent: { base: number; ids: string[] }[] = [];
+    const remote = {
+      apply: async (base: number, changes: RowChange[]) => {
+        const ids = changes.map((c) => (c.op === "remove" ? c.id : c.row.id));
+        sent.push({ base, ids });
+        if (sent.length === 1) await answer;
+        if (base < 8 && ids.includes("a.md")) throw new RemoteError("conflict", "a.md");
+        return { version: 10, aliases: {} };
+      },
+    } as unknown as Remote;
+    const at = { version: 7 };
+    const rejected: string[] = [];
+    const w = new ServerWriter({
+      remote: () => remote,
+      version: () => at.version,
+      save: async () => {},
+      sent: () => {},
+      rejected: (why) => rejected.push(why),
+    });
+    await w.apply([up(row("a.md", "Mío"))]);
+    at.version = 9;
+    await w.apply([up(row("b.md", "Otra"))]);
+    await w.apply([up(row("a.md", "Mío, otra vez"))]);
+    refuse();
+    await w.flush();
+    expect(sent).toEqual([
+      { base: 7, ids: ["a.md"] },
+      { base: 7, ids: ["b.md", "a.md"] },
+      { base: 9, ids: ["b.md"] },
+      { base: 7, ids: ["a.md"] },
+    ]);
+    expect(rejected).toEqual(["conflict", "conflict"]);
+    expect(w.over([], 9).map((r) => r.id)).toEqual(["b.md"]);
+  });
+
+  it("a batch over a limit of the server is dropped alone and said as a failure", async () => {
+    let online = false;
+    const { remote, sent } = fakeServer((_, changes) =>
+      !online
+        ? new RemoteError("network", "Failed to fetch")
+        : changes.some((c) => c.op === "upsert" && String(c.row.values.title).length > 20)
+          ? new RemoteError("server", "title: text too long", 400)
+          : { version: 9, aliases: {} },
+    );
+    const { w, rejected } = writer(remote);
+    await w.apply([up(row("ev-largo", "x".repeat(21)))]);
+    await w.apply([up(row("ev-bien", "Bien"))]);
+    online = true;
+    const from = sent.length;
+    await w.flush();
+    // Refused together, then each on its own.
+    expect(sent.slice(from).map((s) => s.changes.length)).toEqual([2, 1, 1]);
+    expect(rejected).toEqual(["failed"]);
+    expect(w.outbox).toEqual([]);
+    expect(w.over([], 7).map((r) => r.id)).toEqual(["ev-bien"]);
+  });
+
   it("drops a batch the server refuses and says why", async () => {
     const { remote } = fakeServer(() => new RemoteError("conflict", "a.md"));
     const { w, rejected } = writer(remote);

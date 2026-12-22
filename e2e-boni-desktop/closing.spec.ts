@@ -512,6 +512,41 @@ test("a new page whose create the server took but never answered (Boni quit with
   await expect(pageText(w).first()).toHaveText("Escrito sin respuesta");
 });
 
+test("a page another device changed, typed on and Boni quit at once: the save refused as stale stays kept, and the next start joins both (task 209)", async () => {
+  let w = await main();
+  const title = "Página de dos equipos";
+  await newPage(w, title, "Primera línea");
+  await w.keyboard.press("Enter");
+  await w.keyboard.type("Segunda línea");
+  await expect.poll(() => onServer(title)).toEqual(["Primera línea\nSegunda línea"]);
+  const id = (await serverPages()).find((p) => p.title === title)?.id as string;
+  type Spec = { blocks: { text?: string }[] };
+  const { page } = await fromServer<{ page: { spec: Spec } }>(`/api/pages/${id}`);
+  // The other device writes the second line; this window, still on the page as it was, goes on in the first.
+  const blocks = page.spec.blocks.map((b) =>
+    b.text === "Segunda línea" ? { ...b, text: "Segunda línea del otro equipo" } : b,
+  );
+  const put = await fetch(`${SERVER}/api/pages/${id}`, {
+    method: "PUT",
+    headers: serverAuth as Record<string, string>,
+    body: JSON.stringify({ spec: { ...page.spec, blocks } }),
+  });
+  expect(put.status).toBe(200);
+  await pageText(w).first().click();
+  await w.keyboard.press("End");
+  await w.keyboard.type(" de este");
+  await close("quit");
+  // Its answer came with the window gone: refused, so it is still here.
+  expect(unsentText()).toContain("Primera línea de este");
+  w = await main();
+  await expect.poll(unsentText, { timeout: 20_000 }).toBe("");
+  const both = "Primera línea de este\nSegunda línea del otro equipo";
+  await expect.poll(() => onServer(title), { timeout: 20_000 }).toEqual([both]);
+  await inTree(w).getByRole("button", { name: title, exact: true }).click();
+  await expect(pageText(w).first()).toHaveText("Primera línea de este");
+  await expect(pageText(w).nth(1)).toHaveText("Segunda línea del otro equipo");
+});
+
 test("a note's property and text typed with the server gone: kept on the device, said once, on the server once it is back", async () => {
   let w = await main();
   await openNote(w);

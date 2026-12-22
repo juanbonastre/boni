@@ -65,6 +65,9 @@ export const saveFeed = (id: string, text: string, at: number): Promise<void> =>
 
 export const forgetFeed = (id: string): Promise<void> => feeds.delete(id);
 
+/** Forgets the copy of every calendar on this device (they were an account's that left it). */
+export const forgetAllFeeds = (): Promise<void> => feeds.clear();
+
 /** Downloads a feed through the host (the desktop shell or Obsidian: no browser CORS rules). */
 export async function downloadFeed(url: string): Promise<string> {
   const fetchText = getHost().fetchText;

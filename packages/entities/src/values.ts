@@ -10,7 +10,8 @@ export type ValueResult = { ok: true; value: Value } | { ok: false; error: strin
 const ok = (value: Value): ValueResult => ({ ok: true, value });
 const bad = (error: string): ValueResult => ({ ok: false, error });
 
-const MAX_TEXT = 10_000;
+/** The longest text a `text` field takes (a title, a place); apps that edit one say this limit at the field. */
+export const MAX_TEXT = 10_000;
 const MAX_LONGTEXT = 1_000_000;
 
 function isDate(s: string): boolean {

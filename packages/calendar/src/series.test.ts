@@ -219,6 +219,45 @@ describe("editSeries: changes", () => {
     expect(out[3]?.props.extra).toBe("x"); // untouched keys survive
     expect(out.map((e) => e.done)).toEqual([false, false, true, false, false]);
   });
+
+  it("following and all change only notes of that series, never other series or loose events", () => {
+    const other = makeSeries(
+      base({ id: "b0", title: "Tutoría", location: "Aula 2" }),
+      { ...weekly, count: 4 },
+      "s2",
+      ctx(),
+    );
+    const loose = [
+      base({ id: "l1", title: "Dentista", location: "Centro" }),
+      base({
+        id: "l2",
+        title: "Cena",
+        location: "Casa",
+        when: { kind: "allday", startDay: monday + 20, endDay: monday + 20 },
+      }),
+    ];
+    const events = [...loose, ...all(), ...other];
+    const target = events.filter((e) => e.series?.id === "s1")[2] as CalEvent;
+    const moved = {
+      kind: "timed" as const,
+      tz,
+      start: fromLocal(dayOf(target), 11 * 60, tz),
+      end: fromLocal(dayOf(target), 12 * 60, tz),
+    };
+    for (const scope of ["following", "all"] as const) {
+      const out = editSeries(
+        events,
+        target.id,
+        scope,
+        { patch: { title: "X", location: "Aula 9", when: moved, props: { room: "B" } } },
+        ctx(),
+      );
+      const outside = out.filter((e) => e.series?.id !== "s1");
+      expect(outside).toEqual(events.filter((e) => e.series?.id !== "s1"));
+      const inSeries = out.filter((e) => e.series?.id === "s1");
+      expect(inSeries.filter((e) => e.title === "X")).toHaveLength(scope === "all" ? 5 : 3);
+    }
+  });
 });
 
 describe("editSeries: deletions", () => {

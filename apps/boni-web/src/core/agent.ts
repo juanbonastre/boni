@@ -2916,6 +2916,11 @@ export interface PageInfo {
 }
 export interface Page extends PageInfo {
   spec: PageSpec;
+  /**
+   * Its version on the server: what a save names as its base. None from a server before task 209, and for a page this
+   * version of the app cannot read, shown empty: nothing is saved over what it holds.
+   */
+  version?: number;
 }
 
 function parsePageInfo(v: unknown): PageInfo | null {
@@ -2939,8 +2944,22 @@ function parsePage(b: unknown): Page | null {
   if (!i || !isObj(v)) return null;
   // Blocks of a kind that is no more are left out (packages/views `withoutRetired`), never the whole page.
   const raw = withoutRetired(v.spec);
-  const spec = pageErrors(raw).length ? emptyPage() : (raw as PageSpec);
-  return { ...i, spec };
+  if (pageErrors(raw).length) return { ...i, spec: emptyPage() };
+  return {
+    ...i,
+    spec: raw as PageSpec,
+    ...(typeof v.version === "number" && Number.isInteger(v.version) ? { version: v.version } : {}),
+  };
+}
+
+/**
+ * The page as it is now, when a save was refused for being made on an older version («stale», task 209). Null when it
+ * holds what this version of the app cannot read: the save is held, as any refused, never merged with an empty page.
+ */
+export function stalePage(e: unknown): Page | null {
+  if (!(e instanceof ApiError) || e.status !== 409 || e.code !== "stale") return null;
+  const page = parsePage(e.body);
+  return page?.version === undefined ? null : page;
 }
 
 /** Rows as a collection's table lists them: each checked, the titles relations point to, the system columns. */
@@ -4044,6 +4063,8 @@ export class AgentApi {
       parent?: string | null;
       position?: number;
       spec?: PageSpec;
+      /** The version the change was made on: refused as «stale» when the page changed since (task 209). */
+      base?: number;
     },
   ) =>
     parsePage((await this.call("PUT", `/${encodeURIComponent(id)}`, input, "api/pages")) as never);
@@ -4265,22 +4286,34 @@ export class AgentApi {
     const b = await this.call("POST", `/${encodeURIComponent(type)}/fields`, col, "api/data/types");
     return isObj(b) && typeof b.id === "string" ? b.id : "";
   };
-  /** A column changed: its name, its kind or a list's options (each by its id when kept). */
+  /**
+   * A column changed: its name, its kind or a list's options (each by its id when kept). A change of kind answers its
+   * operation, for `restoreColumn` to take back, and how many values it emptied; `empty`: how many values not valid in
+   * the new kind may be left empty, the number shown (without it, or another number by now, the server refuses with
+   * how many, «would-empty»).
+   */
   changeColumn = async (
     type: string,
     field: string,
     change: {
       name?: string;
       type?: string;
+      empty?: number;
       options?: { id?: string; name: string; color?: string }[];
     },
-  ) =>
-    void (await this.call(
+  ): Promise<{ undo?: number; emptied?: number }> => {
+    const b = await this.call(
       "PUT",
       `/${encodeURIComponent(type)}/fields/${encodeURIComponent(field)}`,
       change,
       "api/data/types",
-    ));
+    );
+    if (!isObj(b)) return {};
+    return {
+      ...(typeof b.undo === "number" ? { undo: b.undo } : {}),
+      ...(typeof b.emptied === "number" ? { emptied: b.emptied } : {}),
+    };
+  };
   /** A column out (its values kept), and back. */
   removeColumn = async (type: string, field: string) =>
     void (await this.call(
@@ -4289,11 +4322,12 @@ export class AgentApi {
       undefined,
       "api/data/types",
     ));
-  restoreColumn = async (type: string, field: string) =>
+  /** `undo`: a change of its kind taken back instead (the operation `changeColumn` answered), with its values. */
+  restoreColumn = async (type: string, field: string, undo?: number) =>
     void (await this.call(
       "POST",
       `/${encodeURIComponent(type)}/fields/${encodeURIComponent(field)}/restore`,
-      {},
+      undo === undefined ? {} : { undo },
       "api/data/types",
     ));
   /** A collection out of the tree (only when nothing is left in it). */

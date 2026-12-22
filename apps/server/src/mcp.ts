@@ -551,7 +551,7 @@ const ACTION_TOOLS: readonly {
     name: "change_property",
     action: "schema.update_field",
     description:
-      "Changes a property of a collection (field: its key): its name, its kind (with values, only among kinds of text) or a list's options (comma-separated; one still in use stays).",
+      "Changes a property of a collection (field: its key): its name, its kind (with values, only among kinds of text) or a list's options (comma-separated; one still in use stays). A kind that would empty values is refused with how many (would-empty-3): ask the owner, then call it again with that number in empty; undo of its run brings them back.",
     required: ["type", "field"],
   },
   {
@@ -728,7 +728,9 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
           args,
           said,
         );
-        return { ...(plain(out) as Record<string, unknown>), run: c.run };
+        // One that answers with a key alone (a collection's, a property's) says it as such.
+        const did = plain(out);
+        return { ...(typeof did === "string" ? { key: did } : (did as object)), run: c.run };
       } catch (e) {
         if (e instanceof ToolError) throw new ToolFail(e.message);
         throw e;

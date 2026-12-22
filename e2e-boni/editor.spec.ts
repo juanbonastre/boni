@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { openApp, recorded } from "./fixtures.ts";
+import { emit, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -609,4 +609,466 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   under(opened, 6000, "clock", "opening 3000 paragraphs");
   under(usual, 100, "clock", "the usual letter");
   under(worst, 250, "clock", "the worst letter");
+});
+
+/** A page of two lines, kept as the server keeps it across tabs and reloads (task 209). */
+const NOTES = {
+  id: "apuntes",
+  title: "Apuntes",
+  spec: {
+    version: 1 as const,
+    blocks: [
+      { id: "k3m9x2qa", type: "text", text: "Primera línea" },
+      { id: "w7p4n8zd", type: "text", text: "Segunda línea" },
+    ],
+  },
+};
+
+/** The page above, opened from the sidebar. */
+const clickNotes = (page: Page) =>
+  page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Apuntes", exact: true })
+    .click();
+
+/** The app with the page above, opened. `slowMs`: how long the server takes to give it. */
+async function openNotes(page: Page, slowMs?: number) {
+  await openApp(page, "/?still", {
+    pages: [NOTES],
+    sharedPages: true,
+    ...(slowMs ? { slow: { path: "api/pages/apuntes", ms: slowMs, method: "GET" } } : {}),
+  });
+  await clickNotes(page);
+  const timeout = 5000 + (slowMs ?? 0);
+  await expect(page.locator(".doc-title")).toHaveValue("Apuntes", { timeout });
+  await expect(lines(page)).toHaveCount(2);
+}
+
+/** What the server keeps of the page: its lines (one server for the tabs of a context). */
+const onServer = (page: Page) =>
+  page.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem("boni-e2e-pages") ?? "[]") as {
+      id: string;
+      spec: { blocks: { text?: string }[] };
+    }[];
+    return list.find((p) => p.id === "apuntes")?.spec.blocks.map((b) => b.text) ?? null;
+  });
+
+/** Text typed at the end of one line, at a person's pace. */
+async function typeAtEnd(page: Page, line: number, text: string) {
+  await page.bringToFront();
+  await lines(page).nth(line).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(text, { delay: 10 });
+}
+
+const puts = async (page: Page) =>
+  (await recorded(page)).requests.filter((r) => r.startsWith("PUT api/pages/apuntes "));
+
+test("a text past its limit stays as written, said not saved with its block marked, and saves once shortened (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  const over = 5000 - "Primera línea".length + 1;
+  await page.keyboard.insertText("a".repeat(over));
+  // Not sent (the server would refuse it, and its copy came back over what was written): said, and where.
+  await expect(page.locator(".doc-unsaved")).toHaveText(
+    "Sin guardar: un texto pasa de 5000 caracteres",
+  );
+  await expect(page.locator(".blk.over-limit .blk-over")).toHaveText("5001 de 5000");
+  await expect(lines(page).first()).toHaveText(`Primera línea${"a".repeat(over)}`);
+  expect(await puts(page)).toEqual([]);
+  // One character less: it goes, and the state goes with it.
+  await page.keyboard.press("Backspace");
+  await expect.poll(async () => (await puts(page)).length).toBe(1);
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect(page.locator(".blk.over-limit")).toHaveCount(0);
+  await page.reload();
+  await clickNotes(page);
+  await expect(lines(page).first()).toHaveText(`Primera línea${"a".repeat(over - 1)}`);
+});
+
+test("a paragraph of 300 characters made a heading is kept, said over a heading's limit, and saves once shortened (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("a".repeat(300 - "Primera línea".length));
+  await expect.poll(async () => (await puts(page)).length).toBe(1);
+  // The paragraph takes several lines on the screen: `Home` alone would stay in the last one.
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("## ");
+  await expect(page.locator(".blk.over-limit .blk-over")).toHaveText("300 de 200");
+  await expect(page.locator(".doc-unsaved")).toContainText("Sin guardar");
+  await expect(lines(page).first()).toHaveText(/^Primera líneaa{287}$/);
+  expect(await puts(page)).toHaveLength(1);
+  for (let i = 0; i < 100; i++) await page.keyboard.press("Delete");
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect.poll(async () => (await onServer(page))[0]).toMatch(/^a{200}$/);
+});
+
+test("a text over its limit in an open tab is not taken by another one opened meanwhile (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("a".repeat(5001 - "Primera línea".length));
+  await expect(page.locator(".doc-unsaved")).toContainText("Sin guardar");
+  // The first tab, hidden now, says it is still there: its text is its own to send.
+  const other = await page.context().newPage();
+  await openNotes(other);
+  expect(await values(other)).toEqual(["Primera línea", "Segunda línea"]);
+  await expect(other.locator(".doc-unsaved")).toHaveCount(0);
+  await page.bringToFront();
+  await page.keyboard.press("Backspace");
+  await expect.poll(async () => (await onServer(page))?.[0]?.length).toBe(5000);
+  await expect(page.getByText("Página combinada con otros cambios")).toHaveCount(0);
+});
+
+test("the same page edited in two tabs keeps both: the later save merges with the earlier by block (task 209)", async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  await openNotes(page);
+  await openNotes(other);
+  // One tab writes the first line and saves.
+  await page.bringToFront();
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" de aquí", { delay: 10 });
+  await expect.poll(async () => (await puts(page)).length).toBe(1);
+  // The other, opened before that save, writes the second: its save is made on the older version, so it merges.
+  await other.bringToFront();
+  await lines(other).nth(1).click();
+  await other.keyboard.press("End");
+  await other.keyboard.type(" de allí", { delay: 10 });
+  await expect(other.getByText("Página combinada con otros cambios")).toBeVisible();
+  await expect
+    .poll(() => values(other))
+    .toEqual(["Primera línea de aquí", "Segunda línea de allí"]);
+  // Both are on the server: each tab, reloaded, has both lines.
+  for (const tab of [page, other]) {
+    await tab.reload();
+    await clickNotes(tab);
+    await expect
+      .poll(() => values(tab))
+      .toEqual(["Primera línea de aquí", "Segunda línea de allí"]);
+  }
+});
+
+test("Ctrl+Z after a merge never takes the other window's text off the server; what is typed after it is undone alone (task 209)", async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  await openNotes(page);
+  await openNotes(other);
+  await typeAtEnd(other, 1, " de allí");
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea", "Segunda línea de allí"]);
+  await typeAtEnd(page, 0, " de aquí");
+  await expect(page.getByText("Página combinada con otros cambios")).toBeVisible();
+  const both = ["Primera línea de aquí", "Segunda línea de allí"];
+  await expect.poll(() => values(page)).toEqual(both);
+  // The steps from before the merge know nothing of the other window's line: they are gone.
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  expect(await values(page)).toEqual(both);
+  // Going on where the caret was, at once: one step of its own, and Undo takes that alone.
+  await page.keyboard.type(" y más", { delay: 10 });
+  await expect
+    .poll(() => onServer(page))
+    .toEqual(["Primera línea de aquí y más", "Segunda línea de allí"]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => values(page)).toEqual(both);
+  await expect.poll(() => onServer(page)).toEqual(both);
+});
+
+test("Ctrl+Z on a page opened again after another window changed it does not take that change off the server (task 209)", async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  await openNotes(page);
+  await openNotes(other);
+  await typeAtEnd(page, 0, " de aquí");
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea de aquí", "Segunda línea"]);
+  await other.bringToFront();
+  await clickNotes(other);
+  await expect.poll(() => values(other)).toEqual(["Primera línea de aquí", "Segunda línea"]);
+  await typeAtEnd(other, 1, " de allí");
+  const both = ["Primera línea de aquí", "Segunda línea de allí"];
+  await expect.poll(() => onServer(page)).toEqual(both);
+  // Opened again, it shows the other window's line; its steps are from before it.
+  await page.bringToFront();
+  await clickNotes(page);
+  await expect.poll(() => values(page)).toEqual(both);
+  await lines(page).first().click();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("End");
+  await page.keyboard.type(".", { delay: 10 });
+  await expect
+    .poll(() => onServer(page))
+    .toEqual(["Primera línea de aquí.", "Segunda línea de allí"]);
+});
+
+test("typed while the page is read again and another window changed it: both stay (task 209)", async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  await openNotes(page, 400);
+  await openNotes(other);
+  await typeAtEnd(other, 1, " de allí");
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea", "Segunda línea de allí"]);
+  // The page is asked for again (as after a reconnection), and its answer comes in the middle of the writing.
+  await page.bringToFront();
+  await clickNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" de aquí", { delay: 100 });
+  const both = ["Primera línea de aquí", "Segunda línea de allí"];
+  await expect.poll(() => onServer(page)).toEqual(both);
+  await expect.poll(() => values(page)).toEqual(both);
+});
+
+test("typed and saved while the page is read again: the older copy that comes after does not take it off the screen (task 209)", async ({
+  page,
+}) => {
+  // Long enough for a save on a loaded machine to be answered first.
+  await openNotes(page, 8000);
+  const read = async (what: "requests" | "answered") =>
+    (await recorded(page))[what].filter((r) => r === "GET api/pages/apuntes").length;
+  const asked = await read("requests");
+  await expect.poll(() => read("answered"), { timeout: 20_000 }).toBe(asked);
+  await clickNotes(page);
+  await expect.poll(() => read("requests")).toBe(asked + 1);
+  await typeAtEnd(page, 0, " de aquí");
+  const mine = ["Primera línea de aquí", "Segunda línea"];
+  await expect.poll(() => onServer(page)).toEqual(mine);
+  // The copy asked for before the save comes now; going on from it makes no merge with this window's own text.
+  expect(await read("answered")).toBe(asked);
+  await expect.poll(() => read("answered"), { timeout: 20_000 }).toBe(asked + 1);
+  await typeAtEnd(page, 0, " y más");
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea de aquí y más", "Segunda línea"]);
+  await expect.poll(() => values(page)).toEqual(["Primera línea de aquí y más", "Segunda línea"]);
+  await expect(page.getByText("Página combinada con otros cambios")).toHaveCount(0);
+});
+
+test("typed on the device's copy as the app opens, before the server's comes, when another window changed the page: both stay (task 209)", async ({
+  page,
+}) => {
+  const other = await page.context().newPage();
+  await openNotes(page, 1500);
+  await openNotes(other);
+  await typeAtEnd(other, 1, " de allí");
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea", "Segunda línea de allí"]);
+  await page.bringToFront();
+  await page.reload();
+  // The window opens on the last page as this device has it: the other window's line is not in it yet.
+  await expect.poll(() => values(page)).toEqual(["Primera línea", "Segunda línea"]);
+  await typeAtEnd(page, 0, " de aquí");
+  const both = ["Primera línea de aquí", "Segunda línea de allí"];
+  await expect.poll(() => onServer(page), { timeout: 10_000 }).toEqual(both);
+  await expect.poll(() => values(page)).toEqual(both);
+});
+
+test("a reload while a text is over its limit: what was typed is still there, said not saved, and saves once shortened (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  const over = 5000 - "Primera línea".length + 1;
+  await page.keyboard.insertText("a".repeat(over));
+  await expect(page.locator(".doc-unsaved")).toBeVisible();
+  // The last thing typed, elsewhere, reloaded before its pause: kept too.
+  await typeAtEnd(page, 1, " y su final");
+  await page.reload();
+  await clickNotes(page);
+  await expect(lines(page).first()).toHaveText(`Primera línea${"a".repeat(over)}`);
+  await expect(lines(page).nth(1)).toHaveText("Segunda línea y su final");
+  await expect(page.locator(".doc-unsaved")).toHaveText(
+    "Sin guardar: un texto pasa de 5000 caracteres",
+  );
+  await expect(page.locator(".blk.over-limit .blk-over")).toHaveText("5001 de 5000");
+  expect(await onServer(page)).toEqual(null);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await expect
+    .poll(() => onServer(page))
+    .toEqual([`Primera línea${"a".repeat(over - 1)}`, "Segunda línea y su final"]);
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+});
+
+test("a save the server refuses leaves the name and the text as written, said not saved; the next change saves them (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await page.evaluate(() => {
+    (window as unknown as { __refusePages?: boolean }).__refusePages = true;
+  });
+  await page.locator(".doc-title").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" de marzo", { delay: 10 });
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await expect(page.locator(".blk.over-limit")).toHaveCount(0);
+  await expect(page.locator(".doc-title")).toHaveValue("Apuntes de marzo");
+  await page.evaluate(() => {
+    (window as unknown as { __refusePages?: boolean }).__refusePages = false;
+  });
+  await typeAtEnd(page, 0, " nueva");
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea nueva", "Segunda línea"]);
+  expect((await puts(page)).at(-1)).toContain('"title":"Apuntes de marzo"');
+});
+
+test("past a limit, Esc leaves the text as written with its block selected, Tab goes where it went, and Ctrl+Z brings it back within and saves it (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  /** What takes the keyboard after the page's name. */
+  const afterName = async () => {
+    await page.locator(".doc-title").focus();
+    await page.keyboard.press("Tab");
+    return page.evaluate(() => document.activeElement?.outerHTML.slice(0, 60));
+  };
+  const next = await afterName();
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  const over = 5000 - "Primera línea".length + 1;
+  await page.keyboard.insertText("a".repeat(over));
+  await expect(page.locator(".blk.over-limit .blk-over")).toHaveText("5001 de 5000");
+  // Esc keeps what was typed, as in any block of a page; the marks stay with it.
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(1);
+  await expect(lines(page).first()).toHaveText(`Primera línea${"a".repeat(over)}`);
+  await expect(page.locator(".doc-unsaved")).toBeVisible();
+  // The marks are read, never in the keyboard's way.
+  expect(await afterName()).toBe(next);
+  // Undo takes the writing back whole: within its limit, so it is saved and nothing is said.
+  await lines(page).first().click();
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => values(page)).toEqual(["Primera línea", "Segunda línea"]);
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect(page.locator(".blk-over")).toHaveCount(0);
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea", "Segunda línea"]);
+});
+
+test("shortened with no connection, a text past its limit is said over it no more; it is kept, and saved once there is one (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  await lines(page).first().click();
+  await page.keyboard.press("End");
+  const over = 5000 - "Primera línea".length + 1;
+  await page.keyboard.insertText("a".repeat(over));
+  await expect(page.locator(".doc-unsaved")).toBeVisible();
+  const offline = (on: boolean) =>
+    page.evaluate((v) => {
+      (window as unknown as { __offline: boolean }).__offline = v;
+    }, on);
+  await offline(true);
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".toast")).toContainText("Sin conexión");
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect(page.locator(".blk-over")).toHaveCount(0);
+  expect(await onServer(page)).toBeNull();
+  await offline(false);
+  await emit(page, { type: "tick", minute: 1 });
+  await expect
+    .poll(() => onServer(page))
+    .toEqual([`Primera línea${"a".repeat(over - 1)}`, "Segunda línea"]);
+});
+
+test("a page the server refuses, reloaded: what was written is there, still said not saved, and is saved once it takes it (task 209)", async ({
+  page,
+}) => {
+  await openNotes(page);
+  // Refused from now on, also after the reload.
+  const refuse = (on: boolean) =>
+    page.evaluate((v) => {
+      (window as unknown as { __refusePages: boolean }).__refusePages = v;
+    }, on);
+  await page.addInitScript(() => {
+    (window as unknown as { __refusePages: boolean }).__refusePages = true;
+  });
+  await refuse(true);
+  await typeAtEnd(page, 0, " nueva");
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await page.reload();
+  await expect.poll(() => values(page)).toEqual(["Primera línea nueva", "Segunda línea"]);
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await refuse(false);
+  await typeAtEnd(page, 1, " y más");
+  await expect(page.locator(".doc-unsaved")).toHaveCount(0);
+  await expect.poll(() => onServer(page)).toEqual(["Primera línea nueva", "Segunda línea y más"]);
+});
+
+test.describe("on a phone, in English", () => {
+  test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+
+  test("a text past its limit, a save refused and a merge are said within the screen, in English (task 209)", async ({
+    page,
+  }) => {
+    const other = await page.context().newPage();
+    for (const p of [page, other]) {
+      await openApp(p, "/?still", { language: "en", pages: [NOTES], sharedPages: true });
+      await p
+        .locator(".m-tabs")
+        .getByRole("button", { name: /^Pages/ })
+        .tap();
+      await p.locator(".m-item-main", { hasText: "Apuntes" }).tap();
+      await expect(lines(p)).toHaveCount(2);
+    }
+    /** Whole within the screen's width, its words not cut. */
+    const within = async (selector: string) => {
+      const el = page.locator(selector);
+      const b = await el.boundingBox();
+      expect(b && b.x >= 0 && b.x + b.width <= 412, selector).toBe(true);
+      expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth || !e.clientWidth)).toBe(true);
+    };
+    const atEnd = async (p: Page, line: number, t: string) => {
+      await p.bringToFront();
+      await lines(p).nth(line).tap();
+      await p.keyboard.press("End");
+      await p.keyboard.insertText(t);
+    };
+    await atEnd(page, 1, "a".repeat(5000 - "Segunda línea".length + 1));
+    const said = page.locator(".doc-unsaved");
+    await expect(said).toHaveText("Not saved: a text is over 5,000 characters");
+    await expect(page.locator(".blk-over")).toHaveText("5,001 of 5,000");
+    await page.locator(".blk-over").scrollIntoViewIfNeeded();
+    await within(".blk-over");
+    await page.screenshot({ path: `${SHOTS}/editor-over-limit-phone.png` });
+    await said.scrollIntoViewIfNeeded();
+    await within(".doc-unsaved");
+    await page.screenshot({ path: `${SHOTS}/editor-not-saved-phone.png` });
+    // Back within it, but refused.
+    const refuse = (on: boolean) =>
+      page.evaluate((v) => {
+        (window as unknown as { __refusePages: boolean }).__refusePages = v;
+      }, on);
+    await refuse(true);
+    await lines(page).nth(1).tap();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText("Second line");
+    await expect(said).toHaveText("Not saved");
+    await within(".doc-unsaved");
+    await expect(page.locator(".blk-over")).toHaveCount(0);
+    // The other device's line, joined with this one's once the server takes it.
+    await atEnd(other, 0, " de allí");
+    await expect.poll(() => onServer(page)).toEqual(["Primera línea de allí", "Segunda línea"]);
+    await refuse(false);
+    await atEnd(page, 1, ", here");
+    await expect(page.locator(".toast")).toContainText("Page merged with other changes");
+    await within(".toast");
+    await page.screenshot({ path: `${SHOTS}/editor-merged-phone.png` });
+    await expect(said).toHaveCount(0);
+    const both = ["Primera línea de allí", "Second line, here"];
+    await expect.poll(() => values(page)).toEqual(both);
+    await expect.poll(() => onServer(page)).toEqual(both);
+  });
 });

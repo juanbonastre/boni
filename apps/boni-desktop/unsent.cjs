@@ -15,6 +15,17 @@ const QUIT_WAIT_MS = 1000;
 /** The paths whose writes the page keeps until they are answered: a page and a row. */
 const KEPT = /^api\/(pages|data\/rows)\/[^/?]+$/;
 const kept = (method, apiPath) => method === "PUT" && KEPT.test(apiPath);
+/**
+ * Whether an answer with `status` took a kept write (its fields leave the list): any below 500 (a server failing did
+ * not), but for a page's save only a written one (2xx) or a page gone (404). A page's save refused (stale: made on an
+ * older version; or refused as it is) stays kept: the page merges it and sends it again, or keeps it for the next
+ * change (task 209), and a window closed in between must still find it on the next start.
+ */
+const took = (ticket, status) =>
+  !ticket || ticket.made || !ticket.path.startsWith("api/pages/")
+    ? status < 500
+    : (status >= 200 && status < 300) || status === 404;
+
 /** The id a create of a page made here carries (task 109), or null. */
 const madeHere = (method, apiPath, body) =>
   method === "POST" && apiPath === "api/pages" && body && typeof body.id === "string"
@@ -205,4 +216,4 @@ function createUnsent(dir, now = Date.now) {
   };
 }
 
-module.exports = { createUnsent, FILE, QUIT_WAIT_MS };
+module.exports = { createUnsent, FILE, QUIT_WAIT_MS, took };

@@ -25,11 +25,12 @@ import {
   setDoneValues,
   toLocal,
 } from "@boni/calendar";
+import { MAX_TEXT } from "@boni/entities";
 import { Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
 import { findInApp, onKeys } from "../host.ts";
-import { type Key, t } from "../i18n.ts";
+import { formatNumber, type Key, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
@@ -757,37 +758,40 @@ export function Palette() {
     return needle ? list.filter((c) => c.label.toLowerCase().includes(needle)) : list;
   }, [q]);
 
-  const createItem: Command | null = parsed?.title
-    ? {
-        id: "create",
-        label: `${t("palette.create")}: ${parsed.title}`,
-        run: () => {
-          const s = useApp.getState();
-          const tz = s.settings.tz;
-          const when =
-            parsed.allDay || parsed.start === null
-              ? { kind: "allday" as const, startDay: parsed.day, endDay: parsed.day }
-              : {
-                  kind: "timed" as const,
-                  start: fromLocal(parsed.day, parsed.start, tz),
-                  end: fromLocal(
-                    parsed.day,
-                    parsed.end ?? parsed.start + s.settings.defaultDuration,
+  // A title over what an event's takes makes no event: said under the box, where it can be shortened (task 209).
+  const over = (parsed?.title.length ?? 0) > MAX_TEXT;
+  const createItem: Command | null =
+    parsed?.title && !over
+      ? {
+          id: "create",
+          label: `${t("palette.create")}: ${parsed.title}`,
+          run: () => {
+            const s = useApp.getState();
+            const tz = s.settings.tz;
+            const when =
+              parsed.allDay || parsed.start === null
+                ? { kind: "allday" as const, startDay: parsed.day, endDay: parsed.day }
+                : {
+                    kind: "timed" as const,
+                    start: fromLocal(parsed.day, parsed.start, tz),
+                    end: fromLocal(
+                      parsed.day,
+                      parsed.end ?? parsed.start + s.settings.defaultDuration,
+                      tz,
+                    ),
                     tz,
-                  ),
-                  tz,
-                };
-          const id = s.addEvent({
-            title: parsed.title,
-            when,
-            ...(parsed.calendarId ? { calendarId: parsed.calendarId } : {}),
-          });
-          s.set({ newEventId: null });
-          s.goTo(parsed.day);
-          s.select(id, true);
-        },
-      }
-    : null;
+                  };
+            const id = s.addEvent({
+              title: parsed.title,
+              when,
+              ...(parsed.calendarId ? { calendarId: parsed.calendarId } : {}),
+            });
+            s.set({ newEventId: null });
+            s.goTo(parsed.day);
+            s.select(id, true);
+          },
+        }
+      : null;
   const needle = q.trim().toLowerCase();
   const gotoItem: Command | null = parsed?.hasDate
     ? {
@@ -861,10 +865,17 @@ export function Palette() {
               setSel((s) => Math.max(0, s - 1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(items[sel]);
+              if (!over) run(items[sel]);
             }
           }}
         />
+        {over && (
+          <div className="palette-preview">
+            <span className="field-limit" role="alert">
+              {t("field.maxLength", { n: formatNumber(MAX_TEXT) })}
+            </span>
+          </div>
+        )}
         {parsed && createItem && (
           <div className="palette-preview">
             {[

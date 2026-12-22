@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { nowMs } from "./clock.ts";
 import { ContextMenu, useContextMenuTrigger } from "./components/ContextMenu.tsx";
 import { EventDetail } from "./components/EventDetail.tsx";
+import { overLimitField } from "./components/fields.tsx";
 import { HelpModal, Palette, SchemaEditor, SettingsModal } from "./components/Modals.tsx";
 import { MonthView } from "./components/MonthView.tsx";
 import { ScopeModal } from "./components/RecurrenceModals.tsx";
@@ -85,14 +86,38 @@ function useClickAway() {
       const active = ((appRoot()?.getRootNode() ?? document) as Document | ShadowRoot)
         ?.activeElement as HTMLElement | null | undefined;
       if (active?.closest(".detail") && !el?.closest(".detail")) active.blur();
+      if (heldByField(e)) return;
       const s = useApp.getState();
       if (!s.popoverId) return;
       if (el?.closest(".popover, .menu, .ev, .bar, .mchip, .scrim, .toast")) return;
       s.set({ popoverId: null });
     };
+    // What a press outside brings after it (its click, a double one, the menu) is held as the press is.
+    const after = ["click", "dblclick", "contextmenu"] as const;
     window.addEventListener("pointerdown", onDown, true);
-    return () => window.removeEventListener("pointerdown", onDown, true);
+    for (const type of after) window.addEventListener(type, heldByField, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      for (const type of after) window.removeEventListener(type, heldByField, true);
+    };
   }, []);
+}
+
+/**
+ * A press outside the detail while a field of it is over its limit does nothing but go back to that field: its text
+ * can not be saved, and closing the detail or opening another event would lose it (task 209). The detail's own
+ * buttons (the cross, «Eliminar») are the way out without it.
+ */
+function heldByField(e: Event): boolean {
+  const field = overLimitField();
+  const el = eventTarget(e);
+  if (!field || el?.closest(".detail, .menu, .scrim")) return false;
+  // Another app's, sharing the window: the detail stays, and the press is that app's.
+  if (el && !appRoot()?.contains(el)) return true;
+  e.preventDefault();
+  e.stopPropagation();
+  field.focus({ preventScroll: true });
+  return true;
 }
 
 function useShortcuts() {
@@ -100,6 +125,14 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState();
       const mod = e.ctrlKey || e.metaKey;
+      // A text over its limit holds the detail (`heldByField`): no shortcut closes it or leaves it for something else.
+      const held = s.scopePrompt ? null : overLimitField();
+      if (held) {
+        if (mod && ["k", ","].includes(e.key.toLowerCase())) e.preventDefault();
+        if (e.key === "Escape" && getHost().keys === "root") e.preventDefault();
+        if (e.key === "Escape") held.focus({ preventScroll: true });
+        return;
+      }
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         s.set({ paletteOpen: true });
@@ -310,6 +343,9 @@ function useNotifications() {
         soon();
     });
     notify.onOpen?.((eventId) => {
+      // Not over a text past its limit: opening another event would lose it.
+      const held = overLimitField();
+      if (held) return held.focus({ preventScroll: true });
       // An occurrence of a series is "<master>~<day>": the master tells the calendar, the id the day.
       const s = useApp.getState();
       const [masterId = eventId, occ] = eventId.split("~");

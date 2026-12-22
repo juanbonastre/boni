@@ -4,13 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Row } from "@boni/calendar";
-import { label } from "@boni/entities";
-import type { UserStore } from "@boni/store";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dayToIso, type Row, systemTimeZone, todayIn } from "@boni/calendar";
+import { label, MAX_TEXT } from "@boni/entities";
+import { openUserStore, StoreError, type UserStore } from "@boni/store";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
-import { calendarDefs } from "./calendarStore.ts";
+import { type Changes, calendarDefs, StoreCalendar } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { makeServer } from "./http.ts";
@@ -192,6 +192,289 @@ describe("writing through the server", () => {
     expect((await snapshot(token)).rows.some((x) => x.id === id)).toBe(false);
     expect(store.get(id)?.entity.deleted).toBeDefined();
   });
+});
+
+describe("a request the server cannot take whole", () => {
+  const newRow = (model: Row, id: string, title: string): Row => ({
+    ...model,
+    id,
+    values: { title, date: "2026-10-26", startTime: "09:00", endTime: "10:00" },
+  });
+
+  it("a removal of what another device already removed is taken, and the new event sent with it is made", async () => {
+    const tab = await session("pestaña");
+    const other = await session("otra-pestaña");
+    const snap = await snapshot(tab);
+    const model = snap.rows.find((r) => r.id === lessonId) as Row;
+    const made = await apply(tab, snap.version, [
+      { op: "upsert", row: newRow(model, "ev-mdpqz1-a7k2c", "Para borrar") },
+    ]);
+    const gone = made.body.aliases?.["ev-mdpqz1-a7k2c"] as string;
+    const old = await snapshot(tab);
+    // The other tab sends the removal first.
+    expect(
+      (await apply(other, old.version, [{ op: "remove", collectionId: "docencia", id: gone }]))
+        .status,
+    ).toBe(200);
+    // This one, with the version it had, sends the same removal and a new event.
+    const r = await apply(tab, old.version, [
+      { op: "remove", collectionId: "docencia", id: gone },
+      { op: "upsert", row: newRow(model, "ev-mdpqz2-b8m3d", "Recién creado") },
+    ]);
+    expect(r.status).toBe(200);
+    const fresh = r.body.aliases?.["ev-mdpqz2-b8m3d"] as string;
+    expect(values(fresh)).toMatchObject({ f_title: "Recién creado" });
+    expect(store.get(gone)?.entity.deleted).toBeDefined();
+  });
+
+  it("a removal undone before it was heard back, each sent on its own with the version it had: the record comes back whole", async () => {
+    const tab = await session("portátil");
+    const snap = await snapshot(tab);
+    const model = snap.rows.find((r) => r.id === lessonId) as Row;
+    const made = await apply(tab, snap.version, [
+      { op: "upsert", row: newRow(model, "ev-mdpqz6-f2r7h", "Borrado sin querer") },
+    ]);
+    const id = made.body.aliases?.["ev-mdpqz6-f2r7h"] as string;
+    store.update(
+      id,
+      { $body: { value: "Escrito en Boni", label: label("user", "personal", []) } },
+      { actor: "user" },
+    );
+    const old = await snapshot(tab);
+    const row = old.rows.find((r) => r.id === id) as Row;
+    const removed = await apply(tab, old.version, [{ op: "remove", collectionId: "docencia", id }]);
+    expect(removed.status).toBe(200);
+    expect(store.get(id)?.entity.deleted).toBeDefined();
+    const undone = await apply(tab, old.version, [{ op: "upsert", row }]);
+    expect(undone.status).toBe(200);
+    // The same record, out of the trash; no copy of it.
+    expect(undone.body.aliases).toEqual({});
+    expect(store.get(id)?.entity.deleted).toBeUndefined();
+    expect(store.get(id)?.entity.body).toBe("Escrito en Boni");
+    const now = await snapshot(tab);
+    expect(
+      now.rows.filter((r) => r.values.title === "Borrado sin querer").map((r) => r.id),
+    ).toEqual([id]);
+    // For another device it is a change of its own: an edit made before it heard is a conflict.
+    const other = await session("móvil");
+    expect(
+      (
+        await apply(other, old.version, [
+          { op: "upsert", row: { ...row, values: { ...row.values, location: "Aula 4" } } },
+        ])
+      ).status,
+    ).toBe(409);
+  });
+
+  it("a value over a limit is a client error with its reason, and nothing of the request is written", async () => {
+    const token = await session();
+    const snap = await snapshot(token);
+    const model = snap.rows.find((r) => r.id === lessonId) as Row;
+    const before = snap.rows.length;
+    const r = await apply(token, snap.version, [
+      { op: "upsert", row: newRow(model, "ev-mdpqz3-c9n4e", "Correcto") },
+      { op: "upsert", row: { ...model, values: { ...model.values, location: "Aula 7" } } },
+      { op: "upsert", row: newRow(model, "ev-mdpqz4-d0p5f", "x".repeat(MAX_TEXT + 1)) },
+    ]);
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({
+      error: "invalid",
+      message: expect.stringContaining("too long"),
+    });
+    const after = await snapshot(token);
+    expect(after.rows).toHaveLength(before);
+    expect(values(lessonId).f_location).not.toBe("Aula 7");
+    // The limit itself is taken.
+    const ok = await apply(token, after.version, [
+      { op: "upsert", row: newRow(model, "ev-mdpqz5-e1q6g", "x".repeat(MAX_TEXT)) },
+    ]);
+    expect(ok.status).toBe(200);
+  });
+});
+
+describe("the server topping up a series", () => {
+  it("says a value the store refuses, as its own error, instead of passing over it", async () => {
+    const own = openUserStore(":memory:");
+    const day = dayToIso(todayIn(systemTimeZone()) - 7);
+    seed(
+      own,
+      [
+        {
+          key: "docencia",
+          name: "Docencia",
+          folder: "agenda/docencia/",
+          calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
+        },
+      ],
+      {
+        [`agenda/docencia/${day} Tutoría semanal.md`]: `---\ntitle: "Tutoría semanal"\ndate: "${day}"\nstartTime: "09:00"\nendTime: "09:30"\nseries: "s-tutoria"\nseries_rule: "FREQ=WEEKLY"\ncompleted:\n---\n`,
+      },
+    );
+    const cal = new StoreCalendar(own, { write: true, pollMs: 60_000 });
+    const create = vi.spyOn(own, "create").mockImplementation(() => {
+      throw new StoreError("invalid", "f_title: text too long");
+    });
+    try {
+      await expect(cal.topUpSeries()).rejects.toThrow("text too long");
+    } finally {
+      create.mockRestore();
+      cal.close();
+      own.close();
+    }
+  });
+});
+
+describe("a write that changes the schema (a new event that brings a column)", () => {
+  /** One calendar with two entries and nothing in a column «tema», which a write adds; what the devices hear. */
+  async function withTwo(
+    check: (o: {
+      own: UserStore;
+      cal: StoreCalendar;
+      heard: Changes[];
+      snap: Awaited<ReturnType<StoreCalendar["snapshot"]>>;
+      row: (title: string) => Row;
+    }) => Promise<void>,
+  ) {
+    const own = openUserStore(":memory:");
+    const entry = (title: string, start: string) =>
+      `---\ntitle: "${title}"\ndate: "2026-10-26"\nstartTime: "${start}"\nendTime: "20:00"\ncompleted:\n---\n`;
+    seed(
+      own,
+      [
+        {
+          key: "docencia",
+          name: "Docencia",
+          folder: "agenda/docencia/",
+          calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
+        },
+      ],
+      {
+        "agenda/docencia/2026-10-26 Seminario.md": entry("Seminario", "09:00"),
+        "agenda/docencia/2026-10-26 Tutoría.md": entry("Tutoría", "11:00"),
+      },
+    );
+    const cal = new StoreCalendar(own, { write: true, pollMs: 60_000 });
+    try {
+      const snap = await cal.snapshot();
+      const heard: Changes[] = [];
+      cal.subscribe((c) => heard.push(c));
+      const row = (title: string) => snap.rows.find((r) => r.values.title === title) as Row;
+      await check({ own, cal, heard, snap, row });
+    } finally {
+      cal.close();
+      own.close();
+    }
+  }
+
+  it("is told to the other tabs and devices that follow the calendar, not only to who wrote it", () =>
+    withTwo(async ({ cal, heard, snap, row }) => {
+      const made = { ...row("Seminario"), id: "ev-mdpqz6-f2r7h" };
+      const r = await cal.apply(
+        snap.version,
+        [{ op: "upsert", row: { ...made, values: { ...made.values, tema: "Acentos" } } }],
+        "portatil",
+      );
+      expect(r.ok).toBe(true);
+      const now = await cal.snapshot();
+      expect(now.version).toBe(snap.version + 1);
+      expect(now.rows).toHaveLength(3);
+      // Only the new entry is told: the other rows came out the same.
+      const mine = now.rows.filter((x) => !snap.rows.some((y) => y.id === x.id));
+      expect(mine[0]?.values).toMatchObject({ title: "Seminario", tema: "Acentos" });
+      expect(heard).toEqual([{ version: now.version, upserts: mine, removes: [] }]);
+      expect(cal.changes(snap.version)).toEqual(heard[0]);
+    }));
+
+  it("a schema change that touches no entry of the calendar is told to nobody and read once, not on every look (A-15)", () =>
+    withTwo(async ({ own, cal, heard, snap, row }) => {
+      const type = own.get(row("Seminario").id)?.entity.type as string;
+      const read = vi.spyOn(own, "entities");
+      const l = label("user", "personal", []);
+      own.applySchema(
+        {
+          op: "add_field",
+          type,
+          field: { id: "f_nuevo", key: "nuevo", name: "Nuevo", type: "text", label: l },
+        },
+        { actor: "user" },
+      );
+      cal.changed();
+      const reads = read.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+      for (let i = 0; i < 5; i++) cal.changed();
+      expect(read.mock.calls.length).toBe(reads);
+      expect(heard).toEqual([]);
+      expect((await cal.snapshot()).version).toBe(snap.version);
+      read.mockRestore();
+    }));
+
+  it("is a conflict for another device's older edit of that entry, and of no other", () =>
+    withTwo(async ({ cal, snap, row }) => {
+      const edit = (title: string, values: Row["values"], device: string) => {
+        const was = row(title);
+        const next = { ...was, values: { ...was.values, ...values } };
+        return cal.apply(snap.version, [{ op: "upsert", row: next }], device);
+      };
+      expect((await edit("Seminario", { tema: "Acentos" }, "portatil")).ok).toBe(true);
+      expect(await edit("Seminario", { location: "Aula 7" }, "movil")).toEqual({
+        ok: false,
+        conflict: [row("Seminario").id],
+      });
+      expect((await edit("Tutoría", { location: "Aula 7" }, "movil")).ok).toBe(true);
+      // Nor for the device that wrote it.
+      expect((await edit("Seminario", { location: "Aula 2" }, "portatil")).ok).toBe(true);
+    }));
+
+  it("an option renamed in Boni is told in the entries that have it, and an older edit of one of them never brings the old name back", () =>
+    withTwo(async ({ own, cal, heard, row }) => {
+      const l = label("user", "personal", []);
+      const type = own.get(row("Seminario").id)?.entity.type as string;
+      const options = (name: string) => [{ id: "o_tema", name, label: l }];
+      own.applySchema(
+        {
+          op: "add_field",
+          type,
+          field: {
+            id: "f_tema",
+            key: "tema",
+            name: "tema",
+            type: "select",
+            options: options("Tildes"),
+            label: l,
+          },
+        },
+        { actor: "user" },
+      );
+      own.update(row("Seminario").id, { f_tema: { value: "o_tema", label: l } }, { actor: "user" });
+      const old = await cal.snapshot();
+      const was = (title: string) => old.rows.find((r) => r.values.title === title) as Row;
+      expect(was("Seminario").values.tema).toBe("Tildes");
+      heard.length = 0;
+      own.applySchema(
+        { op: "set_options", type, field: "f_tema", options: options("Acentos") },
+        { actor: "user" },
+      );
+      cal.changed();
+      expect(heard).toHaveLength(1);
+      expect(heard[0]?.upserts.map((r) => [r.values.title, r.values.tema])).toEqual([
+        ["Seminario", "Acentos"],
+      ]);
+      const edit = (title: string) =>
+        cal.apply(
+          old.version,
+          [
+            {
+              op: "upsert",
+              row: { ...was(title), values: { ...was(title).values, location: "Aula 7" } },
+            },
+          ],
+          "movil",
+        );
+      for (const title of ["Seminario", "Tutoría"]) expect((await edit(title)).ok).toBe(true);
+      expect(own.get(was("Seminario").id)?.entity.values.f_tema).toBe("o_tema");
+      const field = own.schema().types[type]?.fields.find((f) => f.id === "f_tema");
+      expect(field?.options?.map((o) => o.name)).toEqual(["Acentos"]);
+    }));
 });
 
 describe("a calendar's reminders", () => {
