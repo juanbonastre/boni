@@ -721,6 +721,7 @@ export function Blocks({ page }: { page: Page }) {
       .filter((g) => inRun(g[0] as Block))
       .map((g) => g.map((b) => b.id)),
     caretInText()?.id,
+    new Set(visible.map((b) => b.id)),
   );
   useLayoutEffect(() => {
     drawnRuns.current = runs;

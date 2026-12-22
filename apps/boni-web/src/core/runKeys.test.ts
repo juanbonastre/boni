@@ -18,6 +18,12 @@ describe("the keys of a page's runs of text (problem 24)", () => {
     expect(keys(keyRuns(one, [["x"]]))).toEqual(["run-a"]);
   });
 
+  it("task 211 · a «/» line that became a number hands its key to no one: the line after it is another editor", () => {
+    const line = keyRuns([], [["a"]]);
+    expect(keys(keyRuns(line, [["x"]], undefined, new Set(["a", "x"])))).toEqual(["run-x"]);
+    expect(keys(keyRuns(line, [["x"]], undefined, new Set(["x"])))).toEqual(["run-a"]);
+  });
+
   it("a run split in two: one part keeps the key, the other gets its own; joined again, one key", () => {
     const split = keyRuns(one, [["a"], ["b", "c"]]);
     expect(keys(split)).toEqual(["run-a+", "run-a"]);

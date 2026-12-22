@@ -12,12 +12,14 @@ export interface KeyedRun {
  * (`before`) that shares most blocks with it, each key given once. A run whose blocks are all new (its whole text
  * written over) keeps the key of the run that was in its place, when none of that one's blocks is left. `caret`: the
  * block being written in; its run takes the key first, however few blocks it has, so the next letter goes where the
- * last one did.
+ * last one did. `page`: every block of the page; a run whose block is still there as another kind (a «/» line that
+ * became a chart or a number) hands its key to no one, and the line after it gets an editor of its own.
  */
 export function keyRuns(
   before: readonly KeyedRun[],
   next: readonly (readonly string[])[],
   caret?: string,
+  page: ReadonlySet<string> = new Set(),
 ) {
   const was = new Map<string, number>();
   before.forEach((r, i) => {
@@ -51,7 +53,7 @@ export function keyRuns(
   for (const s of shares) give(s.run, s.old);
   if (before.length === next.length)
     next.forEach((_, i) => {
-      if (!left.has(i)) give(i, i);
+      if (!left.has(i) && !before[i]?.ids.some((id) => page.has(id))) give(i, i);
     });
   const used = new Set([...before.map((r) => r.key), ...taken]);
   return next.map((ids, i): KeyedRun => {
