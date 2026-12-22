@@ -53,6 +53,7 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
+import { useDialogFocus } from "./dialogFocus.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, MenuSep } from "./Popover.tsx";
 
@@ -712,16 +713,6 @@ function Closer() {
   return null;
 }
 
-/** The focus given back where it was when a dialog closes. */
-function useFocusBack() {
-  useLayoutEffect(() => {
-    const was = document.activeElement as HTMLElement | null;
-    return () => {
-      if (was?.isConnected) was.focus({ preventScroll: true });
-    };
-  }, []);
-}
-
 /**
  * Keys a dialog takes for itself while the focus is in it (and nothing else: Boni's own shortcuts go on working, and
  * a box of Boni's opened over it, its search, keeps its own Esc).
@@ -753,10 +744,9 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
   const { file, failed, again } = useResolved(item.shown.file, item.shown.name);
   const close = useRef<HTMLButtonElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const self = useRef<HTMLDivElement>(null);
+  const self = useDialogFocus<HTMLDivElement>();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const url = file && file !== "gone" && !unpainted.has(item.shown.file) ? file.url : null;
-  useFocusBack();
   useEffect(() => close.current?.focus({ preventScroll: true }), []);
   const go = (by: number) => {
     const next = list[(at + by + list.length) % list.length];
@@ -893,8 +883,7 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
   const began = useRef(box);
   const stage = useRef<HTMLDivElement>(null);
   const ok = useRef<HTMLButtonElement>(null);
-  const self = useRef<HTMLDivElement>(null);
-  useFocusBack();
+  const self = useDialogFocus<HTMLDivElement>();
   useEffect(() => ok.current?.focus({ preventScroll: true }), []);
   const opened = (i: HTMLImageElement) => {
     if (!i.naturalWidth || !i.naturalHeight) return;

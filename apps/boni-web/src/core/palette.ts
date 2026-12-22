@@ -16,6 +16,15 @@ export const PALETTE: { name: string; hex: string }[] = [
   { name: "slate", hex: "#94a3b8" },
 ];
 
+/**
+ * How a kept colour is painted: the palette's by its token (`--tone-<name>`, styles.css), which has a tone of its own in
+ * the light theme; any other as it is. Charts go on keeping the palette's hex, whatever the theme.
+ */
+export function toneOf(color: string | null | undefined): string | null {
+  const own = PALETTE.find((c) => c.hex === color?.toLowerCase());
+  return own ? `var(--tone-${own.name})` : (color ?? null);
+}
+
 /** Periods offered by a chart's period control (the editor has every kind, with their numbers). */
 export const QUICK_PERIODS = [
   { kind: "this_month" },

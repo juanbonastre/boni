@@ -11,6 +11,7 @@ import {
   type Automation,
   actionOf,
   BONI_CATEGORY,
+  BONI_TRIGGERS,
   BONI_TYPES,
   boniSpec,
   CATALOGUE,
@@ -38,7 +39,7 @@ import {
   specOf,
   WRITE_ACTIONS,
 } from "@boni/automations";
-import type { T } from "../i18n.ts";
+import { type T, translator } from "../i18n.ts";
 import { BESIDE_CATALOGUE } from "./adding.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
@@ -223,8 +224,8 @@ export function ruleWords(t: T, rule: Readonly<Record<string, ParamValue>>): str
 
 /**
  * How the card's summary says each value of `step` (AU-63, `summaryOf` of panel.ts): a choice by its word, a
- * collection by its name, a citation by its field's name (`fieldNames`; its key where the draft does not know it), any other
- * expression as written, a number with its parameter's name («Límite 10»), a text as it is, a toggle on by its
+ * collection by its name, a citation by its field's name (`fieldNames`; its key where the draft does not know it), alone
+ * or inside a text, code as written, a number with its parameter's name («Límite 10»), a text as it is, a toggle on by its
  * parameter's name, a list and a row's fields by how many, conditions by how many. A toggle off says nothing.
  */
 export function summaryWords(
@@ -238,10 +239,19 @@ export function summaryWords(
   return (p, v) => {
     if (isExpr(v)) {
       const parts = parseExpression(v.expr);
-      const only = parts.length === 1 ? parts[0] : undefined;
-      return only?.kind === "cite"
-        ? (cited?.(only.cite) ?? only.cite.path.join("."))
-        : v.expr.trim();
+      // Text with citations in it is read as text, each by its field's name; only code is shown as written.
+      return parts.some((x) => x.kind === "code")
+        ? v.expr.trim()
+        : parts
+            .map((x) =>
+              x.kind === "cite"
+                ? (cited?.(x.cite) ?? x.cite.path.join("."))
+                : x.kind === "text"
+                  ? x.text
+                  : "",
+            )
+            .join("")
+            .trim();
     }
     switch (p.control) {
       case "picker":
@@ -429,6 +439,29 @@ export function fieldNames(t: T, fields: readonly ConditionField[]): Record<stri
   for (const f of fields) out[f.key] = fieldName(t, f);
   return out;
 }
+
+/**
+ * A step's name as it is shown. A flow of before gives its steps their ids for names («notify») and Boni's triggers
+ * are named in Spanish: both are said by their type, in the app's language. Only said: citations go by the stored name.
+ */
+export function stepName(t: T, step: Pick<Step, "id" | "name" | "type">): string {
+  const key = KEY.step(step.type);
+  const own =
+    step.name === step.id || (isBoniType(step.type) && step.name === translator("es")(key));
+  return own ? t(key) : step.name;
+}
+
+/** The name of a step of `doc`, by its id; the id of one that is not there. */
+export function stepIn(t: T, doc: Automation, id: string): string {
+  const step = doc.steps.find((s) => s.id === id);
+  return step ? stepName(t, step) : id;
+}
+
+/** The figures «El gasto llega al aviso» brings, by their names: the server gives them, so no test tells their shape. */
+export const triggerNames = (t: T, type: string): Record<string, string> =>
+  type === BONI_TRIGGERS.spending
+    ? Object.fromEntries(["spent", "budget", "notice"].map((k) => [k, t(`flows.inputName.${k}`)]))
+    : {};
 
 /**
  * The names of a step's options by field and by id, for the fields that are a choice: a row's value is said by its

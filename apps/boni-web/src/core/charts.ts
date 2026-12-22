@@ -1,5 +1,6 @@
 import { ApiError, type BoniApi, NotConfiguredError, OfflineError, TimeoutError } from "./api.ts";
 import type { ChartData } from "./contract.ts";
+import { formatLanguage } from "./format.ts";
 import { readJson, type TextStore } from "./storage.ts";
 
 /** What a chart card or widget shows: fresh data, the last saved data (offline), or nothing yet. */
@@ -36,6 +37,8 @@ export class ChartRepository {
   private readonly now: () => number;
   private fresh = new Map<string, { generation: number; at: number; state: ChartState }>();
   private inFlight = new Map<string, { generation: number; job: Promise<ChartState> }>();
+  /** The answers kept on the device in this run, by file. */
+  private written = new Set<string>();
   /** How many requests were actually sent (for tests). */
   requests = 0;
 
@@ -82,7 +85,8 @@ export class ChartRepository {
     if (!api) return { ...base, data: await this.cached(chartId, drill), error: "not-configured" };
     this.requests++;
     try {
-      const data = await api.chartData(chartId, drill);
+      const data = await api.chartData(chartId, drill, formatLanguage());
+      this.written.add(key);
       await this.store.write(key, JSON.stringify(data));
       return { ...base, data, error: null };
     } catch (e) {
@@ -94,6 +98,14 @@ export class ChartRepository {
         return { ...base, data, offline: e.status >= 500, error: e.message };
       throw e;
     }
+  }
+
+  /** The account left: what the device keeps of its charts goes (`ids`: those it had). */
+  async forgetAll(ids: readonly string[]) {
+    this.fresh.clear();
+    const files = new Set([...this.written, ...ids.map((id) => cacheName(id))]);
+    this.written.clear();
+    await Promise.all([...files].map((f) => this.store.remove(f).catch(() => undefined)));
   }
 
   /** Forget fresh answers (the server changed, a chart was edited). */

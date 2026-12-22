@@ -1,0 +1,302 @@
+import { expect, type Page, test } from "@playwright/test";
+import { CARD_DETAILED } from "./agent-scenarios.ts";
+import { inBrowser, openApp, openInTree, PAGE_FROM_HOME } from "./fixtures.ts";
+
+/**
+ * Boni with the keyboard alone (task 221): a dialog takes, keeps and gives back the focus, the sidebar's tree is one
+ * stop of Tab with the arrows inside, nothing leaves the focus on nothing; and the top bar and Boni's window fit a
+ * narrow window.
+ */
+const LONG = "Presupuesto y papeles de la reforma de la cocina con todas las medidas "
+  .repeat(2)
+  .trim();
+const page1 = (id: string, title: string, parent: string | null = null) => ({
+  ...PAGE_FROM_HOME,
+  id,
+  title,
+  parent,
+  spec: { version: 1 as const, blocks: [] },
+});
+const PAGES = [page1("casa", "Casa"), page1("obra", "Obra", "casa"), page1("viaje", "Viaje")];
+const INBOX = { agent: { "GET api/agent/proposals": [{ proposals: [CARD_DETAILED] }] } };
+
+/** What has the focus, as a screen reader would name it. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return "nothing";
+    return el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
+  });
+const inside = (page: Page, box: string) =>
+  page.evaluate((b) => !!document.activeElement?.closest(b), box);
+test("problem 140 · «Buscar» keeps Tab inside, Esc closes it from a result and the focus goes back", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await page.locator(".foot-btn").focus();
+  await page.keyboard.press("Control+k");
+  const find = page.getByRole("dialog", { name: "Buscar" });
+  await expect(find.getByRole("textbox")).toBeFocused();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await inside(page, ".find-box")).toBe(true);
+  }
+  await find.getByRole("option", { name: "Viaje" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  expect(await focused(page)).toBe("Ajustes");
+});
+
+test("problems 232 and 265 · «Ajustes» takes the focus, keeps it through «Entrar» and gives it back", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { legacy: true, pages: PAGES });
+  await page.locator(".foot-btn").focus();
+  await page.keyboard.press("Enter");
+  const modal = page.getByRole("dialog", { name: "Ajustes" });
+  await expect(modal).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  expect(await inside(page, ".modal")).toBe(true);
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("Cerrar");
+  await modal.getByLabel("Usuario").fill("ejemplo");
+  await modal.getByLabel("Contraseña").fill("una-contrasena-larga");
+  await modal.getByRole("button", { name: "Entrar" }).press("Enter");
+  await expect(modal).toContainText("Conectado como ejemplo · portatil");
+  await expect.poll(() => inside(page, ".modal")).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  expect(await focused(page)).toBe("Ajustes");
+});
+
+test.describe("on the phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("problem 261 · a sheet takes the focus and keeps Tab; Esc in «¿En qué colección?» goes back to «Crear»", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still");
+    await page.locator(".m-fab").tap();
+    const create = page.getByRole("dialog", { name: "Crear" });
+    const where = page.getByRole("dialog", { name: "¿En qué colección?" });
+    await expect(create).toBeFocused();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await inside(page, ".m-bottom-sheet")).toBe(true);
+    }
+    await create.getByRole("button", { name: "En una colección…" }).tap();
+    await expect(where).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(create).toBeVisible();
+    await create.getByRole("button", { name: "En una colección…" }).tap();
+    await where.getByRole("button", { name: "Cerrar" }).tap();
+    await expect(page.locator(".m-bottom-sheet")).toHaveCount(0);
+    await expect(page.locator(".m-fab")).toBeFocused();
+  });
+  test("problem 261 · the browser's Back goes from «¿En qué colección?» to «Crear», and then closes it", async ({
+    page,
+  }) => {
+    await inBrowser(page);
+    await page.goto("about:blank");
+    await openApp(page, "/?still");
+    await page.locator(".m-fab").tap();
+    const create = page.getByRole("dialog", { name: "Crear" });
+    await create.getByRole("button", { name: "En una colección…" }).tap();
+    await expect
+      .poll(() => page.evaluate(() => (history.state as { boniBack?: number } | null)?.boniBack))
+      .toBe(2);
+    await page.goBack();
+    await expect(create).toBeVisible();
+    await page.goBack();
+    await expect(create).toHaveCount(0);
+    await expect(page.locator(".m-fab")).toBeVisible();
+  });
+});
+
+test("problems 143 and 264 · «Páginas» is one stop of Tab: the arrows go through it and fold it, F2 renames, Supr deletes with «Deshacer»", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  const pages = page.getByRole("list", { name: "Páginas" });
+  await expect(pages.locator(".chart-row.active")).toHaveText("Casa");
+  await expect(pages.locator("button[tabindex='0']")).toHaveCount(3);
+  for (let i = 0; i < 30 && !(await inside(page, "[aria-label='Páginas']")); i++)
+    await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("Casa");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Obra");
+  // Its own buttons are the next stops, and then what follows the tree.
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("Más opciones: Obra");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("Papelera");
+  await pages.getByRole("button", { name: "Obra", exact: true }).focus();
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused(page)).toBe("Casa");
+  await page.keyboard.press("ArrowLeft");
+  await expect(pages.getByRole("button", { name: "Obra", exact: true })).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  expect(await focused(page)).toBe("Obra");
+  await page.keyboard.press("End");
+  expect(await focused(page)).toBe("Boni");
+  await page.keyboard.press("ArrowRight");
+  await expect(pages.locator(".page-toggle.open")).toHaveCount(2);
+  await page.keyboard.press("ArrowLeft");
+  await expect(pages.locator(".page-toggle.open")).toHaveCount(1);
+  await page.keyboard.press("Home");
+  expect(await focused(page)).toBe("Casa");
+
+  // Problem 263: the name kept or not, the focus is the row's again.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("F2");
+  await expect(page.locator(".tree-rename")).toBeFocused();
+  await page.keyboard.type("Reforma", { delay: 20 });
+  await page.keyboard.press("Enter");
+  await expect.poll(() => focused(page)).toBe("Reforma");
+  await page.keyboard.press("F2");
+  await expect(page.locator(".tree-rename")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focused(page)).toBe("Reforma");
+
+  await page.keyboard.press("Delete");
+  await expect(page.locator(".toast")).toContainText("Deshacer");
+  await expect(pages.getByRole("button", { name: "Reforma", exact: true })).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("Viaje");
+  await page.locator(".toast button").click();
+  await expect(pages.getByRole("button", { name: "Reforma", exact: true })).toBeVisible();
+});
+
+test("problem 264 · «Saltar al contenido» is the first stop and goes over the sidebar", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    pages: PAGES,
+    slow: { path: "api/pages/casa", ms: 1500, method: "GET" },
+  });
+  const skip = page.getByRole("button", { name: "Saltar al contenido" });
+  await expect(skip).toBeAttached();
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  // Pressed while the page still loads, it is where the page then shows: Tab goes on from there.
+  await expect(page.locator(".page-loading")).toBeVisible();
+  await expect(page.locator(".doc-title")).toBeVisible();
+  await page.keyboard.press("Tab");
+  expect(await inside(page, "main > :not(.topbar)")).toBe(true);
+});
+
+test("problem 142 · the right button's menu on a page takes the focus and gives it back", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await page.locator(".page-row", { hasText: "Viaje" }).click({ button: "right" });
+  const menu = page.getByRole("dialog", { name: "Más opciones: Viaje" });
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Añadir subpágina");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe("Viaje");
+});
+
+test("problem 142 · the right button's menus of a view and of a row take the arrows too, up and down, and Enter does it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await openInTree(page, "Libros");
+  const view = page.locator(".db-view-tab").first();
+  await view.focus();
+  await view.click({ button: "right" });
+  await page.keyboard.press("ArrowDown");
+  expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  expect(await focused(page)).toBe("Cambiar nombre");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pop-box")).toHaveCount(0);
+  const row = page.locator(".db-table tbody tr", { hasText: "Rayuela" });
+  await row.locator(".db-cell").first().focus();
+  await row.locator(".db-cell").first().click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: "Opciones de la fila" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pop-box")).toHaveCount(0);
+  // The last of the menu: deleted, with its «Deshacer».
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toBeVisible();
+});
+
+test("problem 262 · hidden from the keyboard, the sidebar leaves the focus on the button that shows it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await page.getByRole("button", { name: "Ocultar la barra lateral ([)" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Mostrar la barra lateral ([)" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Ocultar la barra lateral ([)" })).toBeFocused();
+});
+
+test("problems 282 and 283 · at 800 px with the Bandeja open the sidebar comes over the page, and Boni's window leaves some of it in view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  await openApp(page, "/?still", { pages: PAGES, ...INBOX });
+  await page.locator(".inbox-btn").click();
+  const side = page.locator(".sidebar");
+  await expect(side).toHaveCount(0);
+  await page.getByRole("button", { name: "Mostrar la barra lateral ([)" }).click();
+  await expect(side).toBeVisible();
+  await expect(page.locator(".inbox-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(side).toHaveCount(0);
+  await expect(page.locator(".inbox-panel")).toBeVisible();
+  await page.keyboard.press("[");
+  await side.getByRole("button", { name: "Viaje", exact: true }).click();
+  await expect(side).toHaveCount(0);
+  await expect(page.locator(".crumb.current")).toHaveText("Viaje");
+
+  await page.keyboard.press("Control+e");
+  await expect
+    .poll(() => page.locator(".boni-window").evaluate((el) => el.getBoundingClientRect().left))
+    .toBeGreaterThan(80);
+  // The panel gone, the sidebar has its place again where it fits.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.locator(".inbox-btn").click();
+  await expect(page.locator(".sidebar:not(.over)")).toBeVisible();
+});
+
+test("problem 283 · Boni's button and its window stay beside a block's panel, never over it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await page.locator(".sidebar").getByRole("button", { name: "Viaje", exact: true }).click();
+  await page.locator(".doc-tail").click();
+  await page.keyboard.type("/Cifra", { delay: 20 });
+  await page.locator(".slash-menu").getByRole("menuitem", { name: "Cifra", exact: true }).click();
+  const panel = page.locator(".side-panel");
+  await expect(panel).toBeVisible();
+  const gap = async (what: string) => {
+    const it = await page.locator(what).boundingBox();
+    const side = await panel.boundingBox();
+    return it && side ? side.x - (it.x + it.width) : -1;
+  };
+  await expect.poll(() => gap(".boni-circle")).toBeGreaterThan(0);
+  await page.locator(".boni-circle").click();
+  await expect.poll(() => gap(".boni-window")).toBeGreaterThan(0);
+});
+
+test("problem 102 · a page's long name is cut, and «Bandeja» keeps its size", async ({ page }) => {
+  await openApp(page, "/?still", { pages: [page1("larga", LONG)], ...INBOX });
+  const button = page.locator(".inbox-btn");
+  await expect(button).toHaveText("Bandeja (1)");
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(page.locator(".crumb.current")).toBeVisible();
+    expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect((await button.locator("svg").boundingBox())?.width).toBe(14);
+  }
+});

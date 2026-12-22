@@ -59,6 +59,7 @@ export function runEditor(view: RunView, places: EditorState["places"]): EditorS
 export interface TreeLine {
   step: string;
   name: string;
+  type: string;
   state: string;
   rowsIn: number;
   rowsOut: number;
@@ -115,14 +116,15 @@ export function treeLines(
   records: Readonly<Record<string, Recorded>>,
   opts: { ran?: readonly string[]; pins?: Readonly<Record<string, unknown>> } = {},
 ): TreeLine[] {
-  const names = new Map(doc.steps.map((s) => [s.id, s.name]));
+  const steps = new Map(doc.steps.map((s) => [s.id, s]));
   return treeOrder(doc, records, opts.ran).flatMap((id) => {
     const r = records[id];
     if (!r || r.state === "queued") return [];
     return [
       {
         step: id,
-        name: names.get(id) ?? id,
+        name: steps.get(id)?.name ?? id,
+        type: steps.get(id)?.type ?? "",
         state: r.state,
         rowsIn: sum(r.in),
         rowsOut: sum(r.out),

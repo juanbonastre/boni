@@ -5,9 +5,16 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { createConversation, fakePlanner, type ModelProvider, ScriptedProvider } from "@boni/agent";
+import {
+  createConversation,
+  fakePlanner,
+  type ModelProvider,
+  ProviderError,
+  ScriptedProvider,
+} from "@boni/agent";
 import { type Cell, NOTIFY_TYPE } from "@boni/automations";
 import { clock, TIMED, under } from "@boni/pace";
+import { languageOf, setLanguage } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
@@ -329,6 +336,9 @@ describe("«Modelos»", () => {
   });
 });
 
+/** The notice of a month with 10 € of budget, as its language writes money. */
+const told = (spent: string) => `Los modelos llevan ${spent}\u00a0€ de 10,00\u00a0€ este mes.`;
+
 /**
  * «Aviso del presupuesto» (docs/sistema.md §4.2, D-53): the notice of the month's spending as a flow of Boni. Each test
  * has a server of its own, wired as main.ts wires «Modelos», with models that are counted and cost nothing: what is
@@ -458,10 +468,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       version: 1,
       trigger: { spending: "warn" },
       // The month's spending and the budget, each a text, are what its trigger gives.
-      inputs: [
-        { id: "spent", what: "text" },
-        { id: "budget", what: "text" },
-      ],
+      inputs: [{ id: "notice", what: "text" }],
     });
     expect(f?.plan).toEqual(BUDGET_PLAN);
     expect(checkFlow(s.store(), s.host.tools, f as never, { modules: [], mailType: null })).toEqual(
@@ -501,11 +508,8 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect([s.told, s.runs()]).toEqual([[], []]);
     s.spend(4); // 8.10 €: past it
     expect(await s.check()).toBe(false);
-    // The text as before; told by the flow's step, it carries what any literal of a plan Boni wrote carries (the
-    // model's label: `Agent` gives it to a preset flow's literals), where the code's own notice said «own».
-    expect(s.told).toEqual([
-      { text: "Los modelos llevan 8.10 € de 10 € este mes.", integrity: "model" },
-    ]);
+    // The whole sentence is the code's («own»), in the person's language and format (problem 134).
+    expect(s.told).toEqual([{ text: told("8,10"), integrity: "own" }]);
     const [run] = s.runs();
     expect(run).toMatchObject({
       origin: "background",
@@ -536,10 +540,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect(s.runs()).toHaveLength(1);
     s.spend(9.5); // 8.55 € of November
     expect(await s.check()).toBe(false);
-    expect(s.told.map((n) => n.text)).toEqual([
-      "Los modelos llevan 8.10 € de 10 € este mes.",
-      "Los modelos llevan 8.55 € de 10 € este mes.",
-    ]);
+    expect(s.told.map((n) => n.text)).toEqual([told("8,10"), told("8,55")]);
     expect(s.runs()).toHaveLength(2);
     expect(s.store().journal.flowRuns(BUDGET_FLOW).runs).toBe(2);
   });
@@ -568,8 +569,8 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       flow: BUDGET_FLOW,
       flowVersion: 1,
       owner: `flow:${BUDGET_FLOW}`,
-      inputs: ["spent", "budget"],
-      steps: [{ id: "notify", title: "Avisar", decision: "allow", uses: ["spent", "budget"] }],
+      inputs: ["notice"],
+      steps: [{ id: "notify", title: "Avisar", decision: "allow", uses: ["notice"] }],
       models: [],
       proposals: [],
       changes: [],
@@ -587,12 +588,22 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       trigger: { spending: "warn" },
       runs: 1,
       preset: 1,
-      inputs: [
-        { id: "spent", what: "text" },
-        { id: "budget", what: "text" },
-      ],
-      nodes: [{ id: "notify", what: "notify", title: "Avisar", deps: ["spent", "budget"] }],
+      inputs: [{ id: "notice", what: "text" }],
+      nodes: [{ id: "notify", what: "notify", title: "Avisar", deps: ["notice"] }],
     });
+  });
+
+  it("problem 134 · with the app in English it is told in English, with its money, and no new version is made", async () => {
+    const s = serverOf();
+    expect(setLanguage(s.store(), "en")).toBe(true);
+    s.spend(9); // 8.10 €
+    await s.check();
+    expect(s.told.map((n) => n.text)).toEqual([
+      "The models have spent €8.10 of €10.00 this month.",
+    ]);
+    expect(s.store().journal.flowVersions(BUDGET_FLOW)).toHaveLength(1);
+    expect(setLanguage(s.store(), "fr")).toBe(false);
+    expect(languageOf(s.store())).toBe("en");
   });
 
   it("off, nothing is told and nothing runs, and the cap stops background work all the same; turned on, it tells then", async () => {
@@ -623,7 +634,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     s.store().journal.setFlowEnabled(BUDGET_FLOW, true);
     expect(await s.check()).toBe(true);
     expect(await s.check()).toBe(true);
-    expect(s.told.map((n) => n.text)).toEqual(["Los modelos llevan 10.80 € de 10 € este mes."]);
+    expect(s.told.map((n) => n.text)).toEqual([told("10,80")]);
     expect(s.runs()).toHaveLength(1);
   });
 
@@ -657,7 +668,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     });
     const cap = [false, false, false, true];
     expect([on.out, off.out, changed.out]).toEqual([cap, cap, cap]);
-    expect(on.told).toEqual(["Los modelos llevan 8.10 € de 10 € este mes."]);
+    expect(on.told).toEqual([told("8,10")]);
     expect(off.told).toEqual([]);
     // His text, with the figure the trigger gives.
     expect(changed.told).toEqual(["Gasto en IA: 8.10"]);
@@ -692,9 +703,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect(await t.check()).toBe(true);
     expect(t.model.requests).toHaveLength(0);
     expect(t.runs().map((r) => r.status)).toEqual(["stopped:P13-month-budget"]);
-    expect(t.told).toEqual([
-      { text: "Los modelos llevan 10.80 € de 10 € este mes.", integrity: "own" },
-    ]);
+    expect(t.told).toEqual([{ text: told("10,80"), integrity: "own" }]);
     expect(await t.check()).toBe(true);
     expect(await t.check()).toBe(true);
     expect([t.runs().length, t.told.length]).toEqual([1, 1]);
@@ -731,7 +740,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
         steps: {
           r: { decision: "allow" },
           notify: {
-            would: [{ tool: "notify", text: "Los modelos llevan 8.10 € de 10 € este mes." }],
+            would: [{ tool: "notify", text: told("8,10") }],
           },
         },
       },
@@ -813,7 +822,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     // Read again at 30 s (11 $: 9.90 €, past the warning) and at 60 s (17 $: 15.30 €, past the budget): twice, not
     // on every call and not never.
     expect(read).toHaveBeenCalledTimes(2);
-    expect(s.told.map((n) => n.text)).toEqual(["Los modelos llevan 9.90 € de 10 € este mes."]);
+    expect(s.told.map((n) => n.text)).toEqual([told("9,90")]);
     expect(answers.indexOf(true)).toBe(11);
     expect(answers.slice(11)).toEqual([true, true, true]);
   });
@@ -826,9 +835,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect(s.store().journal.flow(BUDGET_FLOW)?.enabled).toBe(true);
     s.spend(9);
     expect(await s.check()).toBe(false);
-    expect(s.told).toEqual([
-      { text: "Los modelos llevan 8.10 € de 10 € este mes.", integrity: "own" },
-    ]);
+    expect(s.told).toEqual([{ text: told("8,10"), integrity: "own" }]);
     expect(s.runs()).toEqual([]);
     // Told by code, with no run: it is not on the map (docs/sistema.md §4.4), whose notices are the runs' own.
     expect(onMap(s)).toEqual([0, 0]);
@@ -853,9 +860,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect(await s.check()).toBe(false);
     expect(await s.check()).toBe(false);
     broken.mockRestore();
-    expect(s.told).toEqual([
-      { text: "Los modelos llevan 8.10 € de 10 € este mes.", integrity: "own" },
-    ]);
+    expect(s.told).toEqual([{ text: told("8,10"), integrity: "own" }]);
     expect(s.runs()).toEqual([]);
     expect(warn.mock.calls.some((c) => String(c[0]).includes("not kept"))).toBe(true);
   });
@@ -884,7 +889,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect(view.steps.notify?.would).toEqual([
       expect.objectContaining({
         tool: "notify",
-        text: "Los modelos llevan 2.70 € de 10 € este mes.",
+        text: told("2,70"),
       }),
     ]);
     // Figures a request brings are not the trigger's: the month's own are what it would tell.
@@ -892,7 +897,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       body: { inputs: { spent: "0.01", budget: "999" } },
     });
     expect((forged.json as typeof view).steps.notify?.would.map((w) => w.text)).toEqual([
-      "Los modelos llevan 2.70 € de 10 € este mes.",
+      told("2,70"),
     ]);
     // Its spending starts it, never a hand: «Ejecutar» is refused.
     expect(await s.ask("POST /api/agent/flows/:id/run")).toEqual({
@@ -1009,15 +1014,19 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       // It says which run told it, so the app opens that run from the notice.
       expect(s.told).toEqual([
         {
-          text: "Los modelos llevan 8.10 € de 10 € este mes.",
+          text: told("8,10"),
           integrity: "own",
           about: { automation: BUDGET_FLOW, run: run?.id },
         },
       ]);
       expect(run).toMatchObject({ state: "done", version: 1, startedBy: "schedule", device: null });
-      expect(toldBy(s, run?.id ?? "")).toEqual(["Los modelos llevan 8.10 € de 10 € este mes."]);
+      expect(toldBy(s, run?.id ?? "")).toEqual([told("8,10")]);
       // Its trigger's row is the code's figures, nothing else.
-      expect(JSON.parse(run?.fields ?? "{}")).toEqual({ spent: "8.10", budget: "10" });
+      expect(JSON.parse(run?.fields ?? "{}")).toEqual({
+        spent: "8.10",
+        budget: "10",
+        notice: told("8,10"),
+      });
       // The engine of before ran nothing, and no model was asked anything.
       expect(s.runs()).toEqual([]);
       expect(s.model.requests).toHaveLength(0);
@@ -1030,10 +1039,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       s.clock.now = Date.UTC(2026, 10, 3, 9);
       s.spend(9.5);
       expect(await s.check()).toBe(false);
-      expect(s.told.map((n) => n.text)).toEqual([
-        "Los modelos llevan 8.10 € de 10 € este mes.",
-        "Los modelos llevan 8.55 € de 10 € este mes.",
-      ]);
+      expect(s.told.map((n) => n.text)).toEqual([told("8,10"), told("8,55")]);
       expect(autoRuns(s)).toHaveLength(2);
       expect(s.runs()).toEqual([]);
     });
@@ -1053,7 +1059,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       expect(log.mock.calls.filter((c) => String(c[0]).includes("is off"))).toHaveLength(1);
       expect(setEnabled(s.store(), BUDGET_FLOW, true, OWNER)).toEqual({ enabled: true });
       expect(await s.check()).toBe(false);
-      expect(s.told.map((n) => n.text)).toEqual(["Los modelos llevan 8.10 € de 10 € este mes."]);
+      expect(s.told.map((n) => n.text)).toEqual([told("8,10")]);
       expect(autoRuns(s)).toHaveLength(1);
     });
 
@@ -1066,7 +1072,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       expect(s.store().journal.flowConversion(BUDGET_FLOW)?.state).toBe("reverted");
       s.spend(9);
       expect(await s.check()).toBe(false);
-      expect(s.told.map((n) => n.text)).toEqual(["Los modelos llevan 8.10 € de 10 € este mes."]);
+      expect(s.told.map((n) => n.text)).toEqual([told("8,10")]);
       expect(s.runs()).toHaveLength(1);
       expect(autoRuns(s)).toEqual([]);
     });
@@ -1077,11 +1083,18 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       s.models.keepFlowCurrent(1);
       /** What a deploy brings: Boni's code with another text, saved as flows.ts saves it, then kept as models.ts does. */
       const deploy = (lit: string) => {
-        const plan = structuredClone(BUDGET_PLAN) as {
-          steps: { args: { text: { args: { lit?: string }[] } } }[];
+        // The text of before, with the figures apart: a version made with it still says them as it did.
+        const args = [
+          { lit },
+          { ref: "$spent" },
+          { lit: " € de " },
+          { ref: "$budget" },
+          { lit: " € este mes." },
+        ];
+        const plan = {
+          version: 1,
+          steps: [{ ...BUDGET_PLAN.steps[0], args: { text: { fn: "concat", args } } }],
         };
-        const first = plan.steps[0]?.args.text.args[0];
-        if (first) first.lit = lit;
         const f = { id: BUDGET_FLOW, name: "Aviso del presupuesto", trigger: BUDGET_TRIGGER, plan };
         ensureFlow(s.store(), { ...f, by: "preset" }, s.clock.now);
         keepBoniFlows(s.store(), [{ id: BUDGET_FLOW, boni: "budgetNotice" }], s.clock.now);
@@ -1130,7 +1143,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
         steps: Record<string, { would: { text: string | null }[] }>;
       };
       const was = before.steps.notify?.would.map((w) => w.text);
-      expect(was).toEqual(["Los modelos llevan 2.70 € de 10 € este mes."]);
+      expect(was).toEqual([told("2,70")]);
       wire(s);
       s.models.keepFlowCurrent(1);
       const tried = async (fields: Record<string, string>) => {
@@ -1174,9 +1187,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       s.spend(9);
       expect(await s.check()).toBe(false);
       expect(await s.check()).toBe(false);
-      expect(s.told).toEqual([
-        { text: "Los modelos llevan 8.10 € de 10 € este mes.", integrity: "own" },
-      ]);
+      expect(s.told).toEqual([{ text: told("8,10"), integrity: "own" }]);
       expect(log.mock.calls.some((c) => String(c[0]).includes("told by code"))).toBe(true);
       expect(s.runs()).toEqual([]);
     });
@@ -1674,6 +1685,51 @@ describe("«Modelos» without uses (§5.16)", () => {
     expect(t.models.evaluateModel(1, A)).toBe("started");
     await t.models.idle();
     expect(t.models.evaluationOf(1, A)?.parts.agent?.at).toBe(t.clock.now);
+  });
+
+  it("an evaluation that reaches no model is a failed one: no «0 de 23», the result before it stays, the gate stays shut, and the next that connects puts it right", async () => {
+    const t = fresh();
+    t.load(A, B);
+    t.evaluated(A, ["agent", "reading"], 3);
+    const before = t.models.evaluationOf(1, A)?.parts;
+    const make = vi
+      .spyOn(t.models as unknown as { make: () => ModelProvider }, "make")
+      .mockReturnValue({
+        id: "openrouter",
+        privacy: "external-api",
+        complete: () => Promise.reject(new ProviderError("network")),
+      });
+    const row = (id: string) => t.models.listView(1).models.find((x) => x.id === id);
+    for (const id of [A, B]) {
+      expect(t.models.evaluateModel(1, id)).toBe("started");
+      await t.models.idle();
+      expect(row(id)?.failed).toBe("network");
+    }
+    expect(t.models.evaluationOf(1, A)?.parts).toEqual(before);
+    expect(row(A)?.evaluation).toMatchObject({ right: 16, total: 20 });
+    // Never evaluated for real: no count, and offered nowhere.
+    expect(row(B)?.evaluation).toBeNull();
+    expect(t.models.choices(1, "agent").models.map((x) => x.id)).not.toContain(B);
+    make.mockRestore();
+    t.models.evaluateModel(1, B);
+    await t.models.idle();
+    expect(row(B)).toMatchObject({ failed: null, evaluation: { total: 23 } });
+  });
+
+  it("a model says every row it answers: the server's own with nothing chosen, and the one a tag takes", () => {
+    const t = fresh();
+    t.load(A);
+    t.evaluated(A, ["agent", "reading"]);
+    const rows = (id: string) => t.models.listView(1).models.find((x) => x.id === id)?.uses.rows;
+    expect([rows(SERVER_AGENT), rows(SERVER_READING), rows(A)]).toEqual([
+      ["agent"],
+      ["reading"],
+      [],
+    ]);
+    const tag = (t.models.addTag(1, "Barato") as { id: string }).id;
+    t.models.tagModel(1, A, [tag], false);
+    t.models.setAccountRow(1, "agent", tag);
+    expect([rows(SERVER_AGENT), rows(A)]).toEqual([[], ["agent"]]);
   });
 
   it("AU-237 · a tag renamed keeps every step that names it, and no tag exists that the person did not write", async () => {

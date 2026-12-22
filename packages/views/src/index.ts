@@ -10,6 +10,7 @@ export * from "./buttons.ts";
 export * from "./catalogue.ts";
 export * from "./chart.ts";
 export * from "./chartStyle.ts";
+export { type ChartLang, chartLang } from "./chartWords.ts";
 export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
 export { filterErrors, liveRules, matchesFilters } from "./filter.ts";
@@ -77,6 +78,7 @@ export {
 } from "./page.ts";
 export * from "./pageValues.ts";
 export { pyRound, pySum } from "./pyround.ts";
+export * from "./recordSays.ts";
 export * from "./tableRows.ts";
 export {
   automationRowTarget,

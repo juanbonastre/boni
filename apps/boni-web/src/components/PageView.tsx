@@ -40,7 +40,7 @@ import {
   setWidth,
   type Where,
 } from "../core/grid.ts";
-import { PALETTE } from "../core/palette.ts";
+import { PALETTE, toneOf } from "../core/palette.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type KeyedRun, keyRuns } from "../core/runKeys.ts";
 import {
@@ -1243,6 +1243,7 @@ function BlockRow({
           x={point.x}
           y={point.y}
           label={`${t("block.menu")}: ${name}`}
+          focusBack
           onClose={() => setPoint(null)}
         >
           {(close) => <BlockMenu block={block} page={page} close={close} />}
@@ -1740,7 +1741,7 @@ function useBlockItems(query: string): SlashItem[] {
         (s): SlashItem => ({
           group: charts,
           label: s.title,
-          color: s.color ?? ACCENT,
+          color: toneOf(s.color) ?? ACCENT,
           choice: { kind: "chart", chart: s.id },
         }),
       ),

@@ -1,13 +1,17 @@
-import { FileText, MessageCircle, RotateCcw, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Database, FileText, MessageCircle, RotateCcw, Search, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { whenWords } from "../automations/runWords.ts";
-import type { Found as FoundRow, PageInfo, TrashItem } from "../core/agent.ts";
+import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
+import { fits, recordFits, sameTogether } from "../core/findOrder.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
+import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
+import { phoneLayout } from "../host.ts";
 import {
   agentApi,
   closeTrash,
+  loadDataTypes,
   moreTrash,
   newPage,
   openCollection,
@@ -17,35 +21,22 @@ import {
   openTitled,
   restoreFromTrash,
   showAutomation,
+  showTab,
   toggleInbox,
   useStore,
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { FIND_PLACES } from "./findPlaces.ts";
+import { fold, pathOf, wordsOf } from "./findWords.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { TrashColumns } from "./TrashColumns.tsx";
 
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
-/** The words typed, folded: a page is found when its title has every one of them, anywhere and in any order. */
-const wordsOf = (q: string) => fold(q).split(/\s+/).filter(Boolean);
-
+/** So many are listed at most. */
+const MAX_SHOWN = 80;
+const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");
 /** How long typing pauses before the records are asked for (a person types a word in ~200–300 ms). */
 export const FIND_PAUSE_MS = 150;
-
-/** Where a page is: the names of the pages above it. */
-function pathOf(p: PageInfo, pages: PageInfo[], untitled: string): string {
-  const names: string[] = [];
-  const seen = new Set([p.id]);
-  for (let at = p.parent; at && !seen.has(at); ) {
-    seen.add(at);
-    const q = pages.find((x) => x.id === at);
-    if (!q) break;
-    names.unshift(q.title || untitled);
-    at = q.parent;
-  }
-  return names.join(" / ");
-}
 
 /**
  * The actions «Buscar» offers (docs/sistema.md §4.1, F10): each by its name in the list of actions, run as its own
@@ -53,7 +44,7 @@ function pathOf(p: PageInfo, pages: PageInfo[], untitled: string): string {
  */
 export const FIND_ACTIONS: readonly { name: string; run: () => void }[] = [
   { name: "pages.create", run: () => void newPage() },
-  { name: "inbox.pending", run: () => toggleInbox(true) },
+  { name: "inbox.pending", run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)) },
   // What Boni remembers is a note of «Memoria», written where the owner writes it.
   { name: "memory.save", run: () => openCollection("memory") },
   // «Nueva automatización»: the empty canvas, as «Nueva» of «Automatizaciones» opens it (AU-61).
@@ -61,22 +52,37 @@ export const FIND_ACTIONS: readonly { name: string; run: () => void }[] = [
   { name: "connectors.mail_view", run: () => openSettings(true, "mail") },
   { name: "extensions.enable", run: () => openSettings(true, "extensions") },
 ];
-type Found = { action: (typeof FIND_ACTIONS)[number] } | { page: PageInfo } | { row: FoundRow };
+/** One thing found: its name and, beside it (under it on the phone), what tells it from another. */
+interface Found {
+  key: string;
+  icon: ReactNode;
+  name: string;
+  beside?: string;
+  /** The action of the list it is, when it is one. */
+  action?: string;
+  run: () => void;
+  /** How well it fits (core/findOrder.ts). */
+  fit: number;
+}
 
 /**
- * Ctrl+K, as Notion's search: a box over the window, the actions, the pages and the records of every collection that
- * match what is typed (every word anywhere in the title, accents and case aside; task 169), arrows and Enter to run or
- * open one, Esc to close. The pages come at once, from this device; the records from the server's index after a pause
- * in the typing, those with the words in their title first, then those with them in their text, the wait shown where
- * they will appear.
+ * Ctrl+K, as Notion's search: a box over the window (the whole screen on the phone), the actions, Boni's screens, the
+ * collections, the pages and the records that match what is typed (every word anywhere in the name, accents and case
+ * aside; tasks 169 and 221), the best first, arrows and Enter to run or open one, Esc to close. The records come from the
+ * server's index after a pause in the typing, the wait shown where they will appear; the rest at once, from this
+ * device. Records of one name are told apart by their day.
  */
 export function QuickFind() {
   useBackLayer();
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const pages = useStore((s) => s.pages) ?? [];
+  const types = useStore((s) => s.dataTypes);
   const icons = useActionIcons();
+  const phone = phoneLayout();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The one Enter opens: the first, until another is chosen; that one stays chosen as the records come among them.
+  const [chosen, setChosen] = useState<string | null>(null);
   // The records found for `q`; `q` differs from what is typed while they are being asked for.
   const [records, setRecords] = useState<{
     q: string;
@@ -95,7 +101,11 @@ export function QuickFind() {
       });
   const asked = useRef(0);
   const list = useRef<HTMLDivElement>(null);
+  const focus = useDialogFocus<HTMLDivElement>(() => openFind(false));
   const typed = query.trim();
+  useEffect(() => {
+    if (!types) void loadDataTypes();
+  }, []);
   useEffect(() => {
     const n = ++asked.current;
     if (!typed) return;
@@ -104,42 +114,85 @@ export function QuickFind() {
   }, [typed]);
   const searching = !!typed && records.q !== typed;
   const failed = typed ? records.failed : undefined;
-  const found = useMemo(() => {
+  const found = useMemo((): Found[] => {
     const words = wordsOf(typed);
     const all = [...pages].sort((a, b) => a.position - b.position);
-    // What can be done, while typing: the pages are what an empty box shows.
-    const q = words.join(" ");
-    const actions: Found[] = q
-      ? FIND_ACTIONS.filter((a) => fold(t(`find.action.${a.name}`)).includes(q)).map((action) => ({
-          action,
-        }))
-      : [];
-    const has = (title: string) => {
-      const f = fold(title);
-      return words.every((w) => f.includes(w));
-    };
-    const shown = words.length ? all.filter((p) => has(p.title || t("page.untitled"))) : all;
+    const pageOf = (p: (typeof all)[number], fit: number): Found => ({
+      key: p.id,
+      icon: p.icon || <FileText size={15} strokeWidth={1.8} />,
+      name: p.title,
+      beside: pathOf(p, pages, t("page.untitled")),
+      run: () => void openPage(p.id),
+      fit,
+    });
+    // An empty box shows the pages, in their order.
+    if (!words.length) return all.slice(0, MAX_SHOWN).map((p) => pageOf(p, 0));
+    // The text of an action is looked for as it is typed («nueva pág»).
+    const actions = FIND_ACTIONS.flatMap((a): Found[] => {
+      const name = t(`find.action.${a.name}`);
+      const fit = fits(fold(name), [words.join(" ")]);
+      if (fit === null) return [];
+      const base = { key: a.name, name, action: a.name, run: a.run, fit };
+      return [{ ...base, icon: <ActionIcon name={icons[a.name]} size={15} /> }];
+    });
+    const places = FIND_PLACES.flatMap((p): Found[] => {
+      const name = t(p.name);
+      const also = p.also && t(p.also);
+      const fit = fits(fold(name), words) ?? (also ? fits(fold(also), words) : null);
+      if (fit === null) return [];
+      const base = { key: p.name, name, beside: also, run: p.run, fit };
+      return [{ ...base, icon: <p.icon size={15} strokeWidth={1.8} /> }];
+    });
+    // Boni's own records have no list on the phone; «Mis datos» and «Automatizaciones» are screens, above.
+    const collections = (types ?? []).flatMap((d): Found[] => {
+      const fit = d.editable || (d.system && phone) ? null : fits(fold(d.name), words);
+      if (fit === null) return [];
+      const icon = d.icon || <Database size={15} strokeWidth={1.8} />;
+      const mother = types?.find((x) => x.id === d.parent)?.name;
+      const beside = join([t("find.collection"), mother]);
+      return [{ key: d.id, icon, name: d.name, beside, run: () => openCollection(d.id), fit }];
+    });
+    const shown = all.flatMap((p): Found[] => {
+      const fit = fits(fold(p.title || t("page.untitled")), words);
+      return fit === null ? [] : [pageOf(p, fit)];
+    });
     // The records of the last answer while the next is coming, so the list does not jump; a page already listed is
     // not listed twice.
-    const listed = new Set(shown.map((p) => p.id));
-    const rows = words.length ? records.rows.filter((r) => !listed.has(r.id)) : [];
-    return [
-      ...actions,
-      ...shown.map((page) => ({ page })),
-      ...rows.filter((r) => r.inTitle).map((row) => ({ row })),
-      ...rows.filter((r) => !r.inTitle).map((row) => ({ row })),
-    ].slice(0, 80);
-  }, [typed, pages, records, t]);
-  useEffect(() => setActive(0), [query]);
+    const listed = new Set(shown.map((p) => p.key));
+    const rows = sameTogether(records.rows.filter((r) => !listed.has(r.id))).map((r): Found => {
+      const page = r.type === "page" ? pages.find((x) => x.id === r.id) : undefined;
+      const fit = recordFits(r, fold(r.title), words);
+      if (page) return pageOf(page, fit);
+      const line = lineOf(r.title, r.says, lang);
+      const { amount, words: said, date } = r.says ?? {};
+      // Its day before the rest: what does not fit is cut at its end. A code's line is its name already.
+      const more = line.title === r.title ? [amount && moneyText(amount, lang), said] : [];
+      return {
+        key: r.id,
+        icon: r.icon || <FileText size={15} strokeWidth={1.8} />,
+        name: line.title,
+        beside: join([r.collection, date && dayText(date, lang), ...more]),
+        run: () => void openTitled(r),
+        fit,
+      };
+    });
+    return [...actions, ...places, ...shown, ...collections, ...rows]
+      .sort((a, b) => a.fit - b.fit)
+      .slice(0, MAX_SHOWN);
+  }, [typed, pages, types, records, t, lang, icons, phone]);
+  const active = Math.max(
+    0,
+    found.findIndex((f) => f.key === chosen),
+  );
+  const choose = (i: number) => setChosen(found[i]?.key ?? null);
+  useEffect(() => setChosen(null), [query]);
   useEffect(() => {
     list.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
   const go = (f: Found | undefined) => {
     if (!f) return;
     openFind(false);
-    if ("action" in f) f.action.run();
-    else if ("row" in f) void openTitled(f.row);
-    else void openPage(f.page.id);
+    f.run();
   };
   return (
     <div
@@ -148,7 +201,13 @@ export function QuickFind() {
         if (e.target === e.currentTarget) openFind(false);
       }}
     >
-      <div className="find-box" role="dialog" aria-label={t("find.title")}>
+      <div
+        className="find-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("find.title")}
+        ref={focus}
+      >
         <div className="find-input">
           <Search size={16} strokeWidth={1.8} />
           <input
@@ -163,90 +222,48 @@ export function QuickFind() {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 const n = found.length || 1;
-                setActive((a) => (a + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                choose((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 go(found[active]);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                openFind(false);
               }
             }}
           />
+          {phone && (
+            <button
+              type="button"
+              className="m-icon"
+              onClick={() => openFind(false)}
+              title={t("settings.close")}
+              aria-label={t("settings.close")}
+            >
+              <X size={22} strokeWidth={1.8} />
+            </button>
+          )}
         </div>
         <div className="find-list" ref={list} role="listbox" aria-label={t("nav.pages")}>
           {found.length === 0 && !searching && !failed && (
             <p className="find-none">{t("find.none")}</p>
           )}
-          {found.map((f, i) => {
-            if ("action" in f) {
-              return (
-                <button
-                  key={f.action.name}
-                  type="button"
-                  role="option"
-                  aria-selected={i === active}
-                  data-i={i}
-                  data-boni-action={f.action.name}
-                  className={`find-row${i === active ? " active" : ""}`}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => go(f)}
-                >
-                  <span className="find-icon">
-                    <ActionIcon name={icons[f.action.name]} size={15} />
-                  </span>
-                  <span className="find-name">{t(`find.action.${f.action.name}`)}</span>
-                </button>
-              );
-            }
-            if ("row" in f) {
-              const r = f.row;
-              const page = r.type === "page" ? pages.find((x) => x.id === r.id) : undefined;
-              const path = page ? pathOf(page, pages, t("page.untitled")) : r.collection;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="option"
-                  aria-selected={i === active}
-                  data-i={i}
-                  className={`find-row${i === active ? " active" : ""}`}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => go(f)}
-                >
-                  <span className="find-icon">
-                    {r.icon || <FileText size={15} strokeWidth={1.8} />}
-                  </span>
-                  <span className={`find-name${r.title ? "" : " untitled"}`}>
-                    {r.title || t("page.untitled")}
-                  </span>
-                  {path && <span className="find-path">{path}</span>}
-                </button>
-              );
-            }
-            const p = f.page;
-            const path = pathOf(p, pages, t("page.untitled"));
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="option"
-                aria-selected={i === active}
-                data-i={i}
-                className={`find-row${i === active ? " active" : ""}`}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => go(f)}
-              >
-                <span className="find-icon">
-                  {p.icon || <FileText size={15} strokeWidth={1.8} />}
-                </span>
-                <span className={`find-name${p.title ? "" : " untitled"}`}>
-                  {p.title || t("page.untitled")}
-                </span>
-                {path && <span className="find-path">{path}</span>}
-              </button>
-            );
-          })}
+          {found.map((f, i) => (
+            <button
+              key={f.key}
+              type="button"
+              role="option"
+              aria-selected={i === active}
+              data-i={i}
+              data-boni-action={f.action}
+              className={`find-row${i === active ? " active" : ""}`}
+              onMouseEnter={() => choose(i)}
+              onClick={() => go(f)}
+            >
+              <span className="find-icon">{f.icon}</span>
+              <span className={`find-name${f.name ? "" : " untitled"}`}>
+                {f.name || t("page.untitled")}
+              </span>
+              {f.beside && <span className="find-path">{f.beside}</span>}
+            </button>
+          ))}
           {searching && !failed && (
             <div
               className="find-loading"
@@ -289,23 +306,14 @@ function TrashWhere({ item }: { item: TrashItem }) {
 
 /** Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore. */
 export function TrashDialog() {
+  useBackLayer();
   const t = useStore((s) => s.t);
   const trash = useStore((s) => s.trash) ?? [];
   const more = useStore((s) => s.trashNext != null);
-  const focus = useDialogFocus<HTMLDivElement>();
+  // Esc closes only this, not what is open under it (the conversation, a collection).
+  const focus = useDialogFocus<HTMLDivElement>(closeTrash);
   // Not «empty» until the deleted columns are known too.
   const noColumns = useStore((s) => s.trashColumns?.length === 0);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Only this: Esc must not also leave what is open under it (the conversation, a collection).
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      closeTrash();
-    };
-    window.addEventListener("keydown", esc, true);
-    return () => window.removeEventListener("keydown", esc, true);
-  }, []);
   return (
     <div
       className="find-scrim"
@@ -313,7 +321,13 @@ export function TrashDialog() {
         if (e.target === e.currentTarget) closeTrash();
       }}
     >
-      <div className="find-box" role="dialog" aria-label={t("page.trash")} ref={focus}>
+      <div
+        className="find-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("page.trash")}
+        ref={focus}
+      >
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
           <button

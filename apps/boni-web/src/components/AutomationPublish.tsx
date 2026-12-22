@@ -33,6 +33,7 @@ import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
 import { useCollectionNames } from "./AutomationCanvas.tsx";
 import { TrialFields, triggerFields } from "./AutomationTest.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 
 /** A modal of the editor: Esc and a click outside close it. */
 export function Modal({
@@ -50,6 +51,7 @@ export function Modal({
 }) {
   const t = useStore((s) => s.t);
   useBackLayer();
+  const focus = useDialogFocus<HTMLDivElement>();
   // Esc closes it and nothing else: taken before the app's own Esc, which would leave the editor or go back a page
   // (App.tsx `useShortcuts` listens on the window, before a listener of the window's in the bubble). A popover open
   // closes first, on its own, also one opened with the mouse, whose button keeps the focus.
@@ -71,6 +73,7 @@ export function Modal({
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
+        ref={focus}
         className={`modal auto-modal ${className}`}
         role="dialog"
         aria-modal="true"

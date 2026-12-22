@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import * as M from "../core/chartMath.ts";
 import { type ChartState, emptyState } from "../core/charts.ts";
 import type { ChartData } from "../core/contract.ts";
+import { toneOf } from "../core/palette.ts";
 import { charts, setChartDrill, showChart, useStore } from "../store.ts";
 import { CardControls } from "./CardControls.tsx";
 import { ACCENT, Chart, seriesColors } from "./Chart.tsx";
@@ -147,7 +148,7 @@ export function ChartCardContent({
             <ChevronLeft size={16} strokeWidth={1.8} />
           </button>
         )}
-        <span className="card-dot" style={{ background: color ?? ACCENT }} />
+        <span className="card-dot" style={{ background: toneOf(color) ?? ACCENT }} />
         <div className="card-titles">
           {onTitle ? (
             <button type="button" className="card-title link" onClick={onTitle}>
@@ -225,7 +226,7 @@ function Legend({
   compact: boolean;
 }) {
   if (data.series.length < 2 || ["donut", "number", "table"].includes(data.kind)) return null;
-  const colors = seriesColors(data, color ?? ACCENT);
+  const colors = seriesColors(data, toneOf(color) ?? ACCENT);
   return (
     <div className={`legend${compact ? " compact" : ""}`}>
       {data.series.map((s, i) => (

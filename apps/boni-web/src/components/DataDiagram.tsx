@@ -47,6 +47,7 @@ import {
   type Layout,
   layoutOf,
 } from "../core/diagram.ts";
+import { number } from "../core/format.ts";
 import {
   addRelation,
   deleteRows,
@@ -112,7 +113,7 @@ const CardView = memo(function CardView({ data }: NodeProps<CardNode>) {
         <span className="dg-level" title={t(`ai.level.${card.level}`)}>
           {LEVEL_ICONS[card.level]}
         </span>
-        <span className="dg-count">{card.count.toLocaleString()}</span>
+        <span className="dg-count">{number(card.count)}</span>
       </div>
       {!card.related && (
         <ul className="dg-fields">
@@ -521,7 +522,13 @@ function Canvas({
           </ReactFlow>
         </div>
         {menu && menuType && (
-          <PointMenu x={menu.x} y={menu.y} label={t("data.menu")} onClose={() => setMenu(null)}>
+          <PointMenu
+            x={menu.x}
+            y={menu.y}
+            label={t("data.menu")}
+            focusBack
+            onClose={() => setMenu(null)}
+          >
             {(close) => {
               const parent = parentOf(menuType.id);
               const own = !menuType.system && !menuType.readOnly;
@@ -643,7 +650,7 @@ function CollectionPanel({
                   ? w.on
                     ? t("data.flowOn")
                     : t("data.flowOff")
-                  : t("data.times", { n: w.n.toLocaleString(), days })}
+                  : t("data.times", { n: number(w.n), days })}
               </span>
             </li>
           ))}
@@ -670,7 +677,7 @@ function CollectionPanel({
           ×
         </button>
       </div>
-      <p className="muted">{t("data.records", { n: type.count.toLocaleString() })}</p>
+      <p className="muted">{t("data.records", { n: number(type.count) })}</p>
       {!type.system && (
         <div className="data-panel-level">
           <span className="flow-setting-name">{t("data.level")}</span>

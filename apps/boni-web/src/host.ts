@@ -18,8 +18,12 @@ import type { Lang } from "./i18n.ts";
  * anything else answers in seconds. Cut sooner, a slow answer looked like "no connection" (decided 2026-10-23).
  * The same in apps/boni-desktop/paths.cjs and apps/boni-android's Net.kt.
  */
-/** Below this width (CSS px) the app uses its phone layout (MobileApp), as Boni Calendar. */
-export const PHONE_QUERY = "(max-width: 639px)";
+/**
+ * The app uses its phone layout (MobileApp) below this width (CSS px), as Boni Calendar, and on a phone held sideways
+ * (328): a touch screen that short. The screen's own height, which a tablet's keyboard does not change. The rules of
+ * styles.css for the phone say the same (core/phoneQuery.test.ts).
+ */
+export const PHONE_QUERY = "(max-width: 639px), (max-device-height: 500px) and (pointer: coarse)";
 /** Whether the phone's layout is the one in use now. */
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
@@ -185,6 +189,8 @@ export interface Host {
   onEvent(cb: (e: ShellEvent) => void): () => void;
   desktop: DesktopHost | null;
   phone: PhoneHost | null;
+  /** The page's own server is the only one it can reach (a browser): its address is not asked for. */
+  ownServer?: boolean;
   /** The host holds a live connection to the server (desktop, Android): without it, "offline" means nothing. */
   live: boolean;
   /**
@@ -369,6 +375,18 @@ function safeSet(key: string, value: string | null) {
   }
 }
 
+/** The names of the small files kept (`TextStore`). */
+function storedNames(): string[] {
+  const head = `${PREFIX}store:`;
+  try {
+    return Object.keys(localStorage).flatMap((k) =>
+      k.startsWith(head) ? k.slice(head.length) : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** Each open tab's mark: the last time it said it is there. */
 const TAB_KEY = `${PREFIX}tab:`;
 /** Written by a tab that asks which others are still open: each answers with its mark. */
@@ -487,8 +505,8 @@ export function browserHost(): Host {
   const listeners = new Set<(e: ShellEvent) => void>();
   const unsent = sharedUnsent();
   const embed = typeof window === "undefined" ? undefined : window.boniEmbed;
-  // In Boni Calendar's peek the page is served by Boni's server: its address is this page's.
-  const defaults = embed ? { ...DEFAULTS, serverUrl: location.origin } : DEFAULTS;
+  // Every request goes to the server that serves this page: its address is this page's, whatever was kept before.
+  const serverUrl = typeof location === "undefined" ? "" : location.origin;
   embed?.onNote((id) => {
     for (const l of listeners) l({ type: "navigate", screen: id ? `note:${id}` : "blank" });
   });
@@ -502,15 +520,29 @@ export function browserHost(): Host {
     } catch {
       saved = {};
     }
-    return { ...defaults, ...saved, hasToken: Boolean(safeGet(TOKEN_KEY)) };
+    return { ...DEFAULTS, ...saved, serverUrl, hasToken: Boolean(safeGet(TOKEN_KEY)) };
   };
   const write = (next: Partial<ClientSettings>) => {
     const { hasToken: _h, ...current } = read();
     safeSet(SETTINGS_KEY, JSON.stringify({ ...current, ...next }));
     const s = read();
-    for (const l of listeners) l({ type: "settings", settings: s });
+    told(s);
     return s;
   };
+  // Another tab signed out or in, or found the session over: this one is told at once (problem 230).
+  const sessionOf = (s: ClientSettings) =>
+    JSON.stringify([s.serverUrl, s.user, s.hasToken, s.sessionEnded]);
+  let session = sessionOf(read());
+  const told = (s: ClientSettings) => {
+    session = sessionOf(s);
+    for (const l of listeners) l({ type: "settings", settings: s });
+  };
+  if (typeof window !== "undefined")
+    window.addEventListener("storage", (e) => {
+      if (e.key !== TOKEN_KEY && e.key !== SETTINGS_KEY && e.key !== null) return;
+      const s = read();
+      if (sessionOf(s) !== session) told(s);
+    });
   return {
     transport: {
       async request(method, path, body): Promise<TransportAnswer> {
@@ -616,6 +648,7 @@ export function browserHost(): Host {
         name === "unsent.json" ? unsent.read() : safeGet(`${PREFIX}store:${name}`),
       write: async (name, text) => safeSet(`${PREFIX}store:${name}`, text),
       remove: async (name) => safeSet(`${PREFIX}store:${name}`, null),
+      names: async () => storedNames(),
     },
     keepUnsent: unsent.keep,
     getSettings: async () => read(),
@@ -643,7 +676,6 @@ export function browserHost(): Host {
         return {
           ok: true,
           settings: write({
-            serverUrl: form.serverUrl,
             user: j.user,
             device: j.device,
             sessionEnded: false,
@@ -679,6 +711,7 @@ export function browserHost(): Host {
     },
     desktop: null,
     phone: null,
+    ownServer: true,
     live: false,
     ...(embed
       ? {

@@ -12,7 +12,11 @@ import { ACCOUNTS, CATS, F, MOV, moneyEngine } from "./money-records.ts";
  */
 
 // The spending is money (the collection's role «Importe»), so its numbers are read in euros (problem 112).
-const nf = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
+const nf = new Intl.NumberFormat("es-ES", {
+  style: "currency",
+  currency: "EUR",
+  useGrouping: "always",
+});
 // What a year of the invented movements adds up to, by category (money-records.ts).
 const TOTAL = { all: -183 - 2120 - 366, cafe: -183, super: -2120 };
 
@@ -449,7 +453,7 @@ test("on a phone, a period's two days fit the screen and its table is the server
       )?.value;
     })
     .toBe(`${daysBefore(today, 1)}/${today}`);
-  await expect(table.locator("tbody tr[data-row]")).toHaveCount(
+  await expect(table.locator(".m-group .m-item")).toHaveCount(
     (
       moneyEngine(
         "rows",

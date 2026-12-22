@@ -154,7 +154,7 @@ test("AU-232 · «Modelos» is one list and no use is named in it", async ({ pag
   // A model opened: its route, tags, evaluation with its cases by part, where it is used and its month.
   await flash.locator(".models-item-main").click();
   const panel = page.locator(".models-panel");
-  await expect(panel.locator("h2")).toHaveText("deepseek-v4.1-flash");
+  await expect(panel.locator("h3").first()).toHaveText("deepseek-v4.1-flash");
   await expect(panel).toContainText("deepseek/deepseek-v4.1-flash · OpenRouter");
   await expect(panel.locator(".models-tag")).toHaveText("Barato");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("22 de 24");
@@ -203,7 +203,9 @@ test.describe("on the phone", () => {
     await page.locator(".modal").getByRole("tab", { name: "Modelos" }).tap();
     await rows(page).first().waitFor();
     await expect(rows(page)).toHaveCount(4);
-    await expect(page.locator(".models-head")).toHaveText("Solo lectura en este dispositivo");
+    await expect(page.locator(".models-head .muted")).toHaveText(
+      "Solo lectura en este dispositivo",
+    );
     // Nothing that writes: no «Añadir modelo», no «Cambiar», no order, no budget, no keys to put.
     const modal = page.locator(".modal");
     await expect(modal.getByRole("button", { name: "Añadir modelo" })).toHaveCount(0);
@@ -211,7 +213,7 @@ test.describe("on the phone", () => {
     await expect(modal.locator(".models-grip, .models-move")).toHaveCount(0);
     await rows(page).first().locator(".models-item-main").tap();
     const panel = page.locator(".models-panel");
-    await expect(panel.locator("h2")).toHaveText("deepseek-v4.1-flash");
+    await expect(panel.locator("h3").first()).toHaveText("deepseek-v4.1-flash");
     await expect(
       panel.getByRole("button", { name: /^(Evaluar|Quitar|Añadir etiqueta)$/ }),
     ).toHaveCount(0);
@@ -219,7 +221,7 @@ test.describe("on the phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );
-    await panel.getByRole("button", { name: "Cerrar" }).tap();
+    await panel.getByRole("button", { name: "Volver" }).tap();
     await expect(rows(page)).toHaveCount(4);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
@@ -253,7 +255,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await openModels(page);
   await page.getByRole("button", { name: "Añadir modelo" }).click();
   const panel = page.locator(".models-panel");
-  await expect(panel.locator("h2")).toHaveText("Añadir modelo");
+  await expect(panel.locator("h3").first()).toHaveText("Añadir modelo");
   // The finder of before: OpenRouter's catalogue, cheapest first, then the decision models.
   await expect(panel.locator(".models-option .models-name")).toHaveText([
     "Ejemplo: sin esquema",
@@ -271,7 +273,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await expect(compare.locator(".decide-error")).toHaveText("Ya está en la lista.");
   await compare.getByRole("button", { name: "Añadir" }).click();
   // It opens where the list was: «Sin evaluar», used nowhere.
-  await expect(panel.locator("h2")).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("Sin evaluar");
   await expect(panel.getByRole("region", { name: "Se usa en" })).toContainText("Ningún sitio");
   await page.keyboard.press("Escape");
@@ -608,7 +610,7 @@ test("AU-242 · what the chat's chip offers is read again when «Modelos» chang
   await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
   await panel.getByRole("button", { name: /^Anthropic: Claude Opus 5\.5/ }).click();
   await panel.locator(".models-compare").getByRole("button", { name: "Añadir" }).click();
-  await expect(panel.locator("h2")).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
   const asked = () => requests(page, "GET api/agent/models/choices");
   await expect.poll(asked).toHaveLength(2);
   await page.keyboard.press("Escape");
@@ -647,7 +649,7 @@ test("AU-242 AU-243 · on a shared device the chip has no «Añadir modelo» and
   await expect(menu.getByRole("button", { name: "Añadir modelo" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await openModels(page);
-  await expect(page.locator(".models-head")).toHaveText("Solo lectura en este dispositivo");
+  await expect(page.locator(".models-head .muted")).toHaveText("Solo lectura en este dispositivo");
   await expect(page.locator(".modal").getByRole("button", { name: /^Cambiar/ })).toHaveCount(0);
   await expect(page.locator(".models-items .models-move")).toHaveCount(0);
 });
@@ -2305,7 +2307,7 @@ test("«Aviso del presupuesto» is one of Boni's flows (D-53): started by the mo
   expect(await trigger.locator(".fl-name").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
     true,
   );
-  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto"]);
+  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto", "Aviso"]);
   await expect(trigger).not.toContainText("$");
   await expect(canvas.locator(".fl-node")).toHaveCount(2);
   const tell = canvas.locator(".fl-node", {
@@ -2322,24 +2324,22 @@ test("«Aviso del presupuesto» is one of Boni's flows (D-53): started by the mo
   await expect(panel.locator(".flow-args li")).toHaveText([
     /^Gasto del mes\s*texto$/,
     /^Presupuesto\s*texto$/,
+    /^Aviso\s*texto$/,
   ]);
   await expect(panel.locator("select")).toHaveCount(0);
-  // «Avisar»: its text is the flow's, in parts he can change; what comes in is the two figures.
+  // «Avisar»: its text is the notice the trigger brings, said by its name, never as code (problem 134).
   await tell.locator(".fl-name").click();
   await expect(panel.locator("h3")).toHaveText("Avisar");
   const comesIn = panel.getByRole("region", { name: "Entra" });
-  await expect(comesIn.locator("li")).toHaveText([
-    /^Gasto del mes\s*texto$/,
-    /^Presupuesto\s*texto$/,
-  ]);
-  await expect(panel.locator(".expr-arg input.expr-input").first()).toHaveValue(
-    "Los modelos llevan ",
-  );
+  await expect(comesIn.locator("li")).toHaveText([/^Aviso\s*texto$/]);
+  await expect(panel).not.toContainText("$");
   await page.screenshot({ path: `${SHOTS}/flow-budget.png` });
   // «Probar»: nothing reaches a device; the step says what it would tell, with the month's figures.
   await page.getByRole("button", { name: "Probar", exact: true }).click();
   await expect(page.locator(".flow-test-bar")).toContainText("sin escribir nada");
-  await expect(tell).toContainText("Haría: Avisar «Los modelos llevan 8.55 € de 10 € este mes.»");
+  await expect(tell).toContainText(
+    "Haría: Avisar «Los modelos llevan 8,55 € de 10,00 € este mes.»",
+  );
   // Without its «Avisar» the checklist says so, and it can be neither saved nor tried (the checklist was asked
   // once for the flow as it came; the change asks again).
   await expect
@@ -2441,7 +2441,7 @@ test("the month's run of «Aviso del presupuesto» is that flow's in the Registr
       has: page.locator(".mp-name", { hasText: new RegExp(`^${name}$`) }),
     });
   await expect(stage.locator(".mp-trig .mp-name")).toHaveText("El gasto llega al aviso");
-  await expect(stage.locator(".mp-trig")).toContainText("Gasto del mes · Presupuesto");
+  await expect(stage.locator(".mp-trig")).toContainText("Aviso");
   await expect(stage.locator(".mp-trig")).toHaveClass(/run-ran/);
   const steps = stage.locator(".mp-step:not(.mp-trig)");
   await expect(steps).toHaveCount(1);
@@ -2730,11 +2730,12 @@ test("his own version of «Aviso del presupuesto», whose text takes neither fig
   await openFlow(page, "Aviso del presupuesto");
   await expect(page.locator(".flow-whose")).toHaveText("Tu versión");
   const trigger = page.locator(".flow-editor .flow-canvas .fl-node.source");
-  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto"]);
+  await expect(trigger.locator(".fl-input")).toHaveText(["Gasto del mes", "Presupuesto", "Aviso"]);
   await trigger.locator(".fl-name").click();
   await expect(page.locator(".flow-step-panel .flow-args li")).toHaveText([
     /^Gasto del mes\s*texto$/,
     /^Presupuesto\s*texto$/,
+    /^Aviso\s*texto$/,
   ]);
 });
 

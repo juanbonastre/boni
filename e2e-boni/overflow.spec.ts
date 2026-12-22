@@ -15,7 +15,6 @@ import {
   FLOW_DETAIL,
   FLOWS,
   GUIDE,
-  MAIL,
   MAIL_SUGGESTED,
   MAP,
   MODELS_CATALOGUE,
@@ -496,6 +495,8 @@ for (const language of ["es", "en"] as const) {
     // The app's sidebar open, then folded (`[`): the Bandeja takes its room in a narrow window.
     for (const sidebar of ["open", "folded"]) {
       if (sidebar === "folded") {
+        // Folded with room for it: in a narrow window beside the Bandeja `[` brings it over the page.
+        await page.setViewportSize({ width: 1440, height: 800 });
         await page.locator(".topbar").click({ position: { x: 2, y: 2 } });
         await page.keyboard.press("[");
       }
@@ -599,7 +600,7 @@ for (const language of ["es", "en"] as const) {
       await page
         .locator(".db-table tbody tr")
         .first()
-        .getByText(/Leer correo/)
+        .getByText(/Leer correo|Read mail/)
         .click();
       await page.locator(".flow-editor .fl-node").first().waitFor();
       issues.push(...(await audit(page, `${width} flow page`)));

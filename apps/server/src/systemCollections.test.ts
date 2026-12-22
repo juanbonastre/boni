@@ -44,6 +44,42 @@ describe("Boni's own records", () => {
     store.close();
   });
 
+  it("problem 299 · every state of a run has its name from the start, never the journal's word", () => {
+    const store = openUserStore(":memory:");
+    const at = Date.UTC(2026, 10, 3, 12);
+    const read = () => systemCollections(store, { now: at + 60_000, usdToEur: 0.9, tz: "UTC" });
+    const names = () => {
+      const options = read().types.t_sys_runs?.fields.find((f) => f.id === "f_estado")?.options;
+      return new Map(options?.map((o) => [o.id, o.name]));
+    };
+    const before = names();
+    const states = ["done", "stopped:x", "proposed", "waiting", "running", "otra-cosa"];
+    for (const [i, status] of states.entries()) {
+      store.journal.startRun({
+        id: `r_${i}`,
+        turn: null,
+        origin: "other",
+        device: null,
+        started: at + i,
+      });
+      if (status !== "running") store.journal.finishRun(`r_${i}`, status, null, at + i);
+    }
+    const ids = read()
+      .rows("t_sys_runs")
+      .map((r) => String(r.values.f_estado));
+    expect(ids.map((x) => names().get(x))).toEqual([
+      "Hecha",
+      "Parada",
+      "Propuesta",
+      "Esperando",
+      "En marcha",
+      "Otra",
+    ]);
+    // An app that read the options before those runs knows all of them but the last.
+    expect(ids.filter((x) => !before.has(x))).toHaveLength(1);
+    store.close();
+  });
+
   it("are counted without being made, and made again only when something new is recorded (task 43)", () => {
     const store = openUserStore(":memory:");
     const at = Date.UTC(2026, 10, 3, 12);

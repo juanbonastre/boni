@@ -94,6 +94,7 @@ import {
   namer,
   rowsWords,
   said,
+  stepName,
   summaryWords,
 } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
@@ -304,8 +305,8 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
         {renaming ? (
           <RenameBox step={step} />
         ) : (
-          <span className="auto-card-name" title={step.name}>
-            {step.name}
+          <span className="auto-card-name" title={stepName(t, step)}>
+            {stepName(t, step)}
           </span>
         )}
         {summary && (
@@ -408,12 +409,12 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
 /** The name, edited on the card (AU-86): Intro keeps it, Esc leaves it as it was; empty, nothing changes. */
 function RenameBox({ step }: { step: Step }) {
   const acts = useActs();
-  const [text, setText] = useState(step.name);
+  const [text, setText] = useState(stepName(acts.t, step));
   const done = useRef(false);
   const end = (name: string | null) => {
     if (done.current) return;
     done.current = true;
-    acts.endRename(step.id, name);
+    acts.endRename(step.id, name === stepName(acts.t, step) ? null : name);
   };
   return (
     <input
@@ -688,7 +689,7 @@ function Canvas({
     return {
       id: step.id,
       type: "step",
-      ariaLabel: step.name,
+      ariaLabel: stepName(t, step),
       domAttributes: { "aria-roledescription": t("auto.oneStep") },
       position: at,
       selected,
@@ -1205,7 +1206,13 @@ function Canvas({
         )}
       </div>
       {menu && menuStep && (
-        <PointMenu x={menu.x} y={menu.y} label={t("auto.stepMenu")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("auto.stepMenu")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => (
             <>
               <MenuRow

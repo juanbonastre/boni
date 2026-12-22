@@ -49,6 +49,25 @@ export class OfflineQueue {
     return this.serial.run(async () => this.save([...(await this.items()), item]));
   }
 
+  /** Out of the queue: another account's are not this one's to send. Those that `kept` did not keep stay. */
+  takeAll(kept: (items: QueuedAction[]) => Promise<void>) {
+    return this.serial.run(async () => {
+      const items = await this.items();
+      if (!items.length) return;
+      await kept(items);
+      await this.save([]);
+    });
+  }
+
+  /** Back in the queue, before what it has since; one already there is not put twice. */
+  putBack(items: QueuedAction[]) {
+    return this.serial.run(async () => {
+      const now = await this.items();
+      const here = new Set(now.map((i) => i.request.client_id));
+      await this.save([...items.filter((i) => !here.has(i.request.client_id)), ...now]);
+    });
+  }
+
   dismiss(clientId: string) {
     return this.serial.run(async () =>
       this.save((await this.items()).filter((i) => i.request.client_id !== clientId)),

@@ -30,6 +30,7 @@ import {
   closedToAi,
   type OpMeta,
   StoreError,
+  titleColumn,
   type UserStore,
   type Zone,
 } from "@boni/store";
@@ -964,7 +965,7 @@ export function createCollection(store: UserStore, body: unknown, device?: strin
     ...(mother ? { parent: mother.id } : {}),
     fields: mother
       ? []
-      : [{ id: "f_titulo", key: "titulo", name: "Título", type: "text", label: l }],
+      : [{ id: "f_titulo", key: "titulo", name: titleColumn(store), type: "text", label: l }],
     titleField: mother ? mother.titleField : "f_titulo",
     sensitivity: mother?.sensitivity ?? "personal",
     schemaVersion: 1,

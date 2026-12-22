@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fromLocal } from "@boni/calendar";
+import { chartLang } from "@boni/views";
 import { login, logout, sessionUser } from "../auth.ts";
 import type { Db } from "../db.ts";
 import { clientAddress, type LoginGuard } from "../limits.ts";
@@ -283,7 +284,7 @@ export async function serveV1(
       case "POST /api/v1/charts/preview": {
         const b = await body(req);
         const drill = b.drill === undefined || b.drill === null ? null : str(b, "drill");
-        return send(res, 200, svc.compute(c, specOf(b.spec), drill));
+        return send(res, 200, svc.compute(c, specOf(b.spec), drill, chartLang(b.lang)));
       }
       case "PUT /api/v1/charts/order":
         svc.orderCharts(c, ids(await body(req)));
@@ -300,7 +301,16 @@ export async function serveV1(
       case "POST /api/v1/charts/restore":
         return send(res, 200, svc.restoreChart(c, deletedChartOf(await body(req))));
       case "GET /api/v1/charts/:id/data":
-        return send(res, 200, svc.chartData(c, id, url.searchParams.get("drill")));
+        return send(
+          res,
+          200,
+          svc.chartData(
+            c,
+            id,
+            url.searchParams.get("drill"),
+            chartLang(url.searchParams.get("lang")),
+          ),
+        );
       case "GET /api/v1/shortcuts":
         return send(res, 200, { shortcuts: svc.store.shortcuts(c.account) });
       case "POST /api/v1/shortcuts":

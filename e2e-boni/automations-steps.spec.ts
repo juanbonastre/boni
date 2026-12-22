@@ -1907,7 +1907,8 @@ test.describe("testing", () => {
     await expect(salida(page).locator("tr[data-would=update]")).toHaveCount(3);
     const wrote = await page.evaluate(() =>
       ((window as unknown as { __bodies?: string[] }).__bodies ?? []).filter((b) =>
-        /^(POST|PUT|PATCH|DELETE) api\/data/.test(b),
+        // The app says its language as it opens (task 221): no write of the test's.
+        /^(POST|PUT|PATCH|DELETE) api\/data(?!\/language)/.test(b),
       ),
     );
     expect(wrote).toEqual([]);

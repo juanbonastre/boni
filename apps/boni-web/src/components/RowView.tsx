@@ -29,6 +29,7 @@ import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor, intoPage } from "./PageView.tsx";
 import { RelatedSection } from "./Related.tsx";
+import { RowChip } from "./RowChip.tsx";
 
 /**
  * A row of a collection opened as a page, as Notion's: its title big, its properties one per line (the
@@ -138,6 +139,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
             onClick={() => setPropHidden(type.id, f.id, true)}
           >
             <EyeOff size={14} strokeWidth={1.8} />
+            {mobile && <span>{t("row.hide")}</span>}
           </button>
         </div>
       ))}
@@ -173,6 +175,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                   onClick={() => setPropHidden(type.id, f.id, false)}
                 >
                   <Eye size={14} strokeWidth={1.8} />
+                  {mobile && <span>{t("row.show")}</span>}
                 </button>
               </div>
             ))}
@@ -259,7 +262,13 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                             title={f.name}
                             onClick={() => openProps(f.id)}
                           >
-                            {text}
+                            <RowChip
+                              type={type}
+                              field={f}
+                              value={row.values[f.id]}
+                              text={text}
+                              lang={locale.slice(0, 2)}
+                            />
                           </button>,
                         ]
                       : [];

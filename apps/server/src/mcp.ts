@@ -34,6 +34,7 @@ import {
   MAX_FILE_BYTES,
   type Seen,
   type StoredEntity,
+  titleColumn,
   type UserStore,
   type Writes,
 } from "@boni/store";
@@ -1365,7 +1366,10 @@ const TOOLS: Tool[] = [
       };
       // Inside another, the title is its mother's.
       if (!mother)
-        field(optStr(a.title_property, "title_property", 80)?.trim() || "Título", "text");
+        field(
+          optStr(a.title_property, "title_property", 80)?.trim() || titleColumn(c.store),
+          "text",
+        );
       const props = Array.isArray(a.properties) ? (a.properties as Args[]) : [];
       if (props.length > 60) throw new ToolFail("properties: at most 60");
       for (const p of props) {

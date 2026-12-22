@@ -11,6 +11,7 @@ import {
 } from "@boni/calendar";
 import { rolesOf } from "@boni/entities";
 import { exportChunks, releaseSent } from "@boni/export";
+import { setLanguage } from "@boni/store";
 import { automationRowTarget, dataRowTarget, flowRowTarget } from "@boni/views";
 import { readAccount, saveExternals, savePrefs, validExternals, validPrefs } from "./account.ts";
 import { argNames, ROUTE_ACTIONS, ROUTE_RUNS, routeDecision, runAction } from "./actions.ts";
@@ -92,6 +93,7 @@ import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import {
+  copyPage,
   createPage,
   getPage,
   listPages,
@@ -810,6 +812,11 @@ export function makeApp(opts: ServerOptions): App {
               : { day: null, items: [] },
           );
         }
+        // The app's language: what Boni writes on its own is in it (packages/store language.ts).
+        if (route === "PUT /api/data/language")
+          return setLanguage(store, (await bodyOf(req)).language)
+            ? send(res, 200, {})
+            : send(res, 400, { error: "bad-request" });
         // Who reads and writes each collection (F6): the flows that name it, and who did in the last 30 days.
         if (route === "GET /api/data/usage")
           return send(res, 200, usageOf(store, { now: now(), tz: opts.tz ?? "Europe/Madrid" }));
@@ -1224,6 +1231,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
         if (route === "POST /api/pages/:id/restore")
           return send(res, 200, { page: restorePage(store, id, s.device) });
+        if (route === "POST /api/pages/:id/copy")
+          return send(res, 200, { ids: copyPage(store, id, s.device) });
         if (route === "DELETE /api/pages/:id") {
           removePage(store, id, s.device);
           return send(res, 200, {});

@@ -215,20 +215,20 @@ describe("the inbox's card for a proposal", () => {
 
   it("says what the calendar already has of a proposal, own or external, and what it overlaps (task 51)", () => {
     const store = env();
-    const ucam = {
+    const campus = {
       title: "Clase IPM",
       start: "17:00",
       end: "18:00",
-      external: "ext:ucam:u1",
-      calendar: "UCAM",
+      external: "ext:campus:u1",
+      calendar: "Campus",
     };
     const ctx = () =>
       inboxContext(store, {
         external: (day) =>
           day === "2026-10-28"
-            ? [ucam]
+            ? [campus]
             : day === "2026-10-30"
-              ? [{ ...ucam, title: "Claustro", start: "09:00", end: "10:00" }]
+              ? [{ ...campus, title: "Claustro", start: "09:00", end: "10:00" }]
               : [],
       });
     const card = (id: string, o: Parameters<typeof proposalAt>[2]) =>
@@ -278,8 +278,8 @@ describe("the inbox's card for a proposal", () => {
         title: "Clase IPM",
         start: "17:00",
         end: "18:00",
-        calendar: "UCAM",
-        external: "ext:ucam:u1",
+        calendar: "Campus",
+        external: "ext:campus:u1",
         done: null,
       },
       same: null,

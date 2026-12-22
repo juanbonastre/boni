@@ -152,9 +152,9 @@ describe("rows of an agenda-like collection", () => {
   });
 
   it("carry the link to an external calendar's event from its column, and write it back or clear it (task 50)", () => {
-    const linkedRow = row("agenda", "a9", { ...classRow.values, link: " ext:ucam:u1 " });
+    const linkedRow = row("agenda", "a9", { ...classRow.values, link: " ext:campus:u1 " });
     const ev = rowToEvent(model, linkedRow);
-    expect(ev?.external).toBe("ext:ucam:u1");
+    expect(ev?.external).toBe("ext:campus:u1");
     expect(ev?.props.link).toBeUndefined(); // mapped, so not a prop
     expect(rowToEvent(model, classRow)?.external).toBeUndefined();
     expect(
@@ -163,9 +163,9 @@ describe("rows of an agenda-like collection", () => {
     expect(
       eventToRow(model, classRow, {
         ...(rowToEvent(model, classRow) as CalEvent),
-        external: "ext:ucam:u2",
+        external: "ext:campus:u2",
       }).values.link,
-    ).toBe("ext:ucam:u2");
+    ).toBe("ext:campus:u2");
   });
 
   it("read the task column the way the vault does: empty = event, false = open, true = done", () => {

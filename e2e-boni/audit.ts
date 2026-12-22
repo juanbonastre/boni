@@ -123,8 +123,8 @@ export const MODELS_TEXT = {
     activity: "Activity log",
     openAudit: "Audit",
     runs: /^Runs/,
-    usoIa: "Uso de la IA",
-    actividad: "Actividad",
+    usoIa: "AI usage",
+    actividad: "Activity",
   },
 };
 

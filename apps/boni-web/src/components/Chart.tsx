@@ -10,6 +10,7 @@ import {
 } from "react";
 import * as M from "../core/chartMath.ts";
 import type { ChartData, ChartPoint, ChartSeries } from "../core/contract.ts";
+import { toneOf } from "../core/palette.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
 import { useChartAnim } from "./useChartAnim.ts";
@@ -307,7 +308,7 @@ function SvgChart({
     return () => window.removeEventListener("pointerdown", away, true);
   }, [hover]);
   const { series, entry } = useChartAnim(data);
-  const colors = seriesColors(data, color ?? ACCENT);
+  const colors = seriesColors(data, toneOf(color) ?? ACCENT);
   const unit = data.unit ?? "EUR";
 
   const local = (e: React.PointerEvent | React.MouseEvent) => {
@@ -1365,7 +1366,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
   });
   const hp = hi != null ? points[hi]! : null;
   const title = hp
-    ? `${hp.label} · ${M.number((hp.value / total) * 100)} %`
+    ? `${hp.label} · ${M.share((hp.value / total) * 100)}`
     : c.t("chart.totalCenter");
   const value = M.formatAuto(hp ? hp.value : total, c.unit);
   const inner = (d.radius - d.thickness / 2) * 1.7;
@@ -1384,7 +1385,7 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     const sizeV = valueSize(c);
     for (let i = 0; i < rows; i++) {
       const p = points[i]!;
-      const pct = `${M.number((p.value / total) * 100)} %`;
+      const pct = M.share((p.value / total) * 100);
       const v = M.formatAuto(p.value, c.unit);
       const pw = textWidth(pct, sizeA);
       const vw = textWidth(v, sizeV, 600);
@@ -1497,7 +1498,7 @@ function NumberTile({ data, compact }: { data: ChartData; compact: boolean }) {
 // ---------- table: the exact values ----------
 function ChartTable({ data, color, compact = false, onSelect }: ChartProps) {
   const t = useStore((s) => s.t);
-  const colors = seriesColors(data, color ?? ACCENT);
+  const colors = seriesColors(data, toneOf(color) ?? ACCENT);
   const main = data.series[0]?.points ?? [];
   const unit = data.unit ?? "EUR";
   return (

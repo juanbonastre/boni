@@ -82,6 +82,7 @@ export function serverRegistry(): ToolRegistry {
 /** A route that changes something, and the actions it runs: the same code as the action's (its area's module). */
 export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/pages": ["pages.create"],
+  "POST /api/pages/:id/copy": ["pages.create"],
   // The editor saves the whole page: what «/» adds, a table's view, its name, icon and place.
   "PUT /api/pages/:id": ["pages.update", "pages.add_block", "pages.set_view", "pages.set_value"],
   "DELETE /api/pages/:id": ["pages.delete"],
@@ -284,6 +285,8 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
 export const ROUTE_MODULES: Readonly<Record<string, string>> = {
   "POST /api/pages":
     "it answers with the whole page the editor opens, not the action's id and name",
+  "POST /api/pages/:id/copy":
+    "it makes the copy of a page and of all the pages under it in one step, which no action does",
   "PUT /api/pages/:id":
     "the editor saves the whole page at once: four actions (name, blocks, a view, a value) in one write",
   "DELETE /api/pages/:id":
@@ -539,6 +542,7 @@ export const NOT_ACTIONS: Readonly<Record<string, string>> = {
     "the conversation itself: its name, its pin and the model that answers in it",
   "POST /api/collections/link-column":
     "made with «Enlazar» when the owner accepts a card linked to an external event (inbox.accept, task 50)",
+  "PUT /api/data/language": "the app's own language, chosen in its «Ajustes»",
   "PUT /api/account/prefs":
     "how Boni Calendar shows itself on his devices (a screen's own, docs/sistema.md §4.7)",
   // Boni's first screens (v1, the transition): their charts, shortcuts and widgets are how the money screen is laid

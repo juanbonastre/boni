@@ -43,6 +43,7 @@ import {
   namedRow,
   type SaidNames,
   said,
+  triggerNames,
 } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { carriesField, cellText, draggedOf } from "./AutomationRows.tsx";
@@ -97,6 +98,7 @@ export function citeNames(
     const row = seen?.first ?? seen?.item;
     names[step.name] = {
       ...Object.fromEntries(Object.keys(row?.json ?? {}).map((k) => [k, k])),
+      ...triggerNames(t, step.type),
       ...fieldNames(t, fields),
     };
     choices[step.name] = choiceNames(fields);

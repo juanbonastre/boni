@@ -112,10 +112,11 @@ export class BoniApi {
     parseScreen(await this.call("GET", `screens/${encodeURIComponent(id)}`));
   charts = async (): Promise<ChartSpec[]> =>
     ((await this.call<{ charts: unknown[] }>("GET", "charts")).charts ?? []).map(parseSpec);
-  chartData = (id: string, drill?: string | null) =>
+  /** `lang`: of the months and of what the server words; Spanish when not said. */
+  chartData = (id: string, drill?: string | null, lang?: string) =>
     this.call<ChartData>(
       "GET",
-      `charts/${encodeURIComponent(id)}/data${q({ drill: drill ?? undefined })}`,
+      `charts/${encodeURIComponent(id)}/data${q({ drill: drill ?? undefined, lang: lang === "en" ? lang : undefined })}`,
     );
   catalog = () => this.call<ChartCatalog>("GET", "charts/catalog");
   createChart = async (spec: ChartSpec) => parseSpec(await this.call("POST", "charts", spec));
@@ -129,8 +130,12 @@ export class BoniApi {
     ((await this.call<{ charts: unknown[] }>("PUT", "charts/order", { ids })).charts ?? []).map(
       parseSpec,
     );
-  preview = (spec: ChartSpec, drill?: string | null) =>
-    this.call<ChartData>("POST", "charts/preview", { spec, drill: drill ?? null });
+  preview = (spec: ChartSpec, drill?: string | null, lang?: string) =>
+    this.call<ChartData>("POST", "charts/preview", {
+      spec,
+      drill: drill ?? null,
+      ...(lang === "en" ? { lang } : {}),
+    });
   widgets = async () => (await this.call<{ widgets: Widget[] }>("GET", "widgets")).widgets ?? [];
   addWidget = (chartId: string, size: string) =>
     this.call<Widget>("POST", "widgets", { chart_id: chartId, size });

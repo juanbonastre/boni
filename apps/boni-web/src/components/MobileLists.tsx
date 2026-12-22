@@ -1,24 +1,39 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
-import { Check, ChevronRight, Database, FileText, Search, Trash2, Workflow } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { DataRow } from "../core/agent.ts";
+import { type DatabaseView, filterRulesOf } from "@boni/views";
 import {
-  deleteRow,
-  editCell,
+  ChevronRight,
+  Database,
+  FileText,
+  ListFilter,
+  Search,
+  Trash2,
+  Workflow,
+  X,
+} from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import type { DataRow } from "../core/agent.ts";
+import { foundRows, phoneSections } from "../core/phoneList.ts";
+import { sortRows } from "../core/rowOrder.ts";
+import {
+  listFilters,
+  listSearches,
   loadDataTypes,
+  loadRest,
   loadRows,
+  loadTrash,
   openCollection,
   openFind,
   openPage,
-  openRow,
   showFlows,
-  toast,
   useStore,
+  useViews,
   watchRows,
 } from "../store.ts";
-import { RowsLeftLine } from "./DatabaseBlock.tsx";
+import { filterRows, RowsLeftLine } from "./DatabaseBlock.tsx";
+import { ViewBar } from "./DatabaseHead.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
-import { BottomSheet, LargeTitle, SwipeRow, shape, Tick, titleOf, useDay } from "./MobileParts.tsx";
+import { doneOf, LargeTitle } from "./MobileParts.tsx";
+import { PhoneRows } from "./PhoneRows.tsx";
 import { TableFiles } from "./TableFiles.tsx";
 
 /** «Páginas»: the search, the owner's pages and his collections, as grouped lists with what each holds. */
@@ -96,43 +111,94 @@ export function MobileLibrary() {
         </section>
       )}
       {failed && <LoadFailed failed={failed} again={loadDataTypes} />}
-      {/* Boni's own: «Flujos», to look at the map and run a flow (it is edited on the computer; docs/sistema.md §4.4). */}
+      {/* Boni's own: «Automatizaciones», to look at the map and run one (it is edited on the computer; docs/sistema.md
+          §4.4), its pages, and the trash (252). */}
       <section>
         <h2 className="m-label">{t("map.group.boni")}</h2>
         <ul className="m-group">
-          <li className="m-item">
-            <button type="button" className="m-item-main row" onClick={() => showFlows()}>
-              <span className="m-item-icon">
-                <Workflow size={20} strokeWidth={1.8} />
-              </span>
-              <span className="m-item-title">{t("nav.flows")}</span>
-              <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
-            </button>
-          </li>
+          <Place icon={<Workflow size={20} strokeWidth={1.8} />} open={() => showFlows()}>
+            {t("nav.flows")}
+          </Place>
+          {(pages ?? [])
+            .filter((p) => p.template)
+            .map((p) => (
+              <Place
+                key={p.id}
+                icon={p.icon || <FileText size={20} strokeWidth={1.8} />}
+                open={() => void openPage(p.id)}
+              >
+                {p.title || t("page.untitled")}
+              </Place>
+            ))}
+          <Place icon={<Trash2 size={20} strokeWidth={1.8} />} open={() => void loadTrash()}>
+            {t("page.trash")}
+          </Place>
         </ul>
       </section>
     </main>
   );
 }
 
+function Place({ icon, open, children }: { icon: ReactNode; open: () => void; children: string }) {
+  return (
+    <li className="m-item">
+      <button type="button" className="m-item-main row" onClick={open}>
+        <span className="m-item-icon">{icon}</span>
+        <span className="m-item-title">{children}</span>
+        <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
+      </button>
+    </li>
+  );
+}
+
+type Filter = "todo" | "done" | "all";
+const TABLE: DatabaseView = { layout: "table" };
+const NO_ROWS: DataRow[] = [];
+const NO_TITLES = {};
+const NO_FOCUS = { what: null, n: 0 } as const;
+
 /**
- * A collection as a list for a thumb: two lines (its title; its date and its first choice), its box to tick, chips
- * to see what is to do, done or all (with a done box), a swipe for done or delete (Undo in the toast) and a long
- * press for its menu.
+ * A collection as a list for a thumb (PhoneRows.tsx): its search, its filter, its saved views when it has several (each
+ * with its filter and its order), chips to see what is to do, done or all (with a done box) unless the view says so itself.
+ * Without an order of the view's own it opens at today, or goes by title (core/phoneList.ts).
  */
 export function MobileList({ type }: { type: string }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
-  const rows = useStore((s) => s.rows[type]?.rows);
-  const left = useStore((s) => s.rows[type]?.left);
-  const day = useDay();
-  const [filter, setFilter] = useState<"todo" | "done" | "all">("todo");
-  const [menu, setMenu] = useState<DataRow | null>(null);
+  const data = useStore((s) => s.rows[type]);
+  const { view, onView, control: views } = useViews(type, TABLE);
+  const [filtering, setFiltering] = useState(false);
+  const chosen = !!view.sort || !!view.filter?.length;
+  const [filter, setFilter] = useState(() => (listFilters.get(type) ?? "todo") as Filter);
+  const [query, setQuery] = useState(() => listSearches.get(type) ?? "");
   useEffect(() => {
     const stop = watchRows(type);
     void loadRows(type);
     return stop;
   }, [type]);
+  const rows = data?.rows ?? NO_ROWS;
+  const titles = data?.titles ?? NO_TITLES;
+  const left = data?.left;
+  const looking = !!query.trim();
+  // A search looks in every row, not only in the first ones here.
+  const rest = looking && !!left?.next && !left.loading;
+  useEffect(() => {
+    if (rest) void loadRest(type);
+  }, [rest, type]);
+  const done = def && doneOf(def);
+  const boxed = !!done && !filterRulesOf(view.filter ?? []).some((r) => r.field === done.id);
+  const show = boxed ? filter : "all";
+  const sections = useMemo(() => {
+    if (!def) return [];
+    const kept = filterRows(rows, def, view.filter).filter(
+      (r) => show === "all" || !done || (r.values[done.id] === true) === (show === "done"),
+    );
+    const found = foundRows(def, kept, titles, query, lang);
+    return view.sort
+      ? [{ key: "all" as const, rows: sortRows(found, def, view) }]
+      : phoneSections(def, found, { lang, todo: show === "todo" });
+  }, [def, rows, titles, view.filter, view.sort, done, show, query, lang]);
   const failed = useStore((s) =>
     s.dataTypes ? (s.rows[type] ? null : s.notLoaded[`rows:${type}`]) : s.notLoaded.types,
   );
@@ -146,7 +212,7 @@ export function MobileList({ type }: { type: string }) {
         />
       </main>
     );
-  if (!def || !rows)
+  if (!def || !data)
     return (
       <main className="m-scroll">
         <div
@@ -157,44 +223,72 @@ export function MobileList({ type }: { type: string }) {
         />
       </main>
     );
-  const { date, done, choice } = shape(def);
-  const isDone = (r: DataRow) => !!done && r.values[done.id] === true;
-  const shown = rows
-    .filter((r) => !done || filter === "all" || isDone(r) === (filter === "done"))
-    .sort((a, b) => {
-      const x = String(date ? (a.values[date.id] ?? "") : "");
-      const y = String(date ? (b.values[date.id] ?? "") : "");
-      // What is still to do, the soonest first (undated last); anything else, the newest first.
-      if (done && filter === "todo") return (x || "~").localeCompare(y || "~");
-      return y.localeCompare(x);
-    });
-  const sub = (r: DataRow) =>
-    [
-      date && typeof r.values[date.id] === "string" && r.values[date.id]
-        ? day(String(r.values[date.id]))
-        : "",
-      choice ? (choice.options?.find((o) => o.id === r.values[choice.id])?.name ?? "") : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  // Done or not, at once, with Undo in the notice (a swipe is easy to make by mistake).
-  const toggle = (r: DataRow) => {
-    if (!done) return;
-    const was = isDone(r);
-    void editCell(type, r.id, done.id, !was);
-    toast(
-      t(was ? "today.undone" : "today.done", { title: titleOf(def, r) || t("page.untitled") }),
-      {
-        label: t("toast.undo"),
-        run: () => void editCell(type, r.id, done.id, was),
-      },
-    );
+  const search = (q: string) => {
+    listSearches.set(type, q);
+    setQuery(q);
   };
+  const none = sections.every((s) => !s.rows.length);
   return (
     <main className="m-scroll m-screen">
       <LargeTitle title={def.name} />
       <TableFiles type={type} />
-      {done && (
+      {(rows.length > 0 || looking) && (
+        <div className="m-searchrow">
+          <div className="m-searchbar">
+            <Search size={18} strokeWidth={1.8} aria-hidden="true" />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={query}
+              placeholder={t("list.search")}
+              aria-label={t("list.search")}
+              onChange={(e) => search(e.target.value)}
+              // «Buscar» of the keyboard puts it away: what was found is already there.
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {query && (
+              <button
+                type="button"
+                className="m-icon"
+                aria-label={t("list.clear")}
+                onClick={() => search("")}
+              >
+                <X size={18} strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`m-icon m-filter${chosen ? " on" : ""}`}
+            aria-label={t("db.opt.filter")}
+            aria-expanded={filtering}
+            onClick={() => setFiltering(!filtering)}
+          >
+            <ListFilter size={20} strokeWidth={1.8} />
+          </button>
+        </div>
+      )}
+      {/* The view's filter and order, as on the computer: they are the view's, there too. */}
+      {filtering && (
+        <ViewBar type={def} view={view} onView={onView} focus={NO_FOCUS} onDone={() => undefined} />
+      )}
+      {views.list.length > 1 && (
+        <div className="m-chips" role="tablist" aria-label={t("db.views")}>
+          {views.list.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={v.id === views.active}
+              className={`m-chip${v.id === views.active ? " on" : ""}`}
+              onClick={() => views.onSwitch(v.id)}
+            >
+              {v.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {boxed && (
         <div className="m-chips" role="tablist" aria-label={t("list.filter")}>
           {(["todo", "done", "all"] as const).map((f) => (
             <button
@@ -203,110 +297,30 @@ export function MobileList({ type }: { type: string }) {
               role="tab"
               aria-selected={filter === f}
               className={`m-chip${filter === f ? " on" : ""}`}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                listFilters.set(type, f);
+                setFilter(f);
+              }}
             >
               {t(`list.filter.${f}`)}
             </button>
           ))}
         </div>
       )}
-      {shown.length === 0 ? (
-        <p className="m-hint">{t("mobile.rowsEmpty")}</p>
+      {none ? (
+        <p className="m-hint">{t(looking ? "find.none" : "mobile.rowsEmpty")}</p>
       ) : (
-        <ul className="m-group">
-          {shown.map((r) => (
-            <SwipeRow
-              key={r.id}
-              actions={[
-                ...(done
-                  ? [
-                      {
-                        label: isDone(r) ? t("list.undone") : t("list.done"),
-                        kind: "good" as const,
-                        run: () => toggle(r),
-                      },
-                    ]
-                  : []),
-                {
-                  label: t("list.delete"),
-                  kind: "bad" as const,
-                  run: () => void deleteRow(type, r.id),
-                },
-              ]}
-              onLong={() => setMenu(r)}
-            >
-              {done && (
-                <Tick
-                  on={isDone(r)}
-                  label={isDone(r) ? t("list.undone") : t("list.done")}
-                  toggle={() => toggle(r)}
-                />
-              )}
-              <button
-                type="button"
-                className="m-item-main"
-                onClick={() => void openRow(type, r.id)}
-              >
-                <span className={`m-item-title${isDone(r) ? " done" : ""}`}>
-                  {titleOf(def, r) || t("page.untitled")}
-                </span>
-                {sub(r) && <span className="m-item-sub">{sub(r)}</span>}
-              </button>
-            </SwipeRow>
-          ))}
-        </ul>
+        <PhoneRows def={def} sections={sections} titles={titles} hide={view.hide} />
       )}
-      {left && <RowsLeftLine here={rows.length} left={left} looked={!!done && filter !== "all"} />}
-      {shown.length > 0 && <p className="m-hint small">{t("list.gestures")}</p>}
-      {menu && (
-        <BottomSheet title={titleOf(def, menu) || t("page.untitled")} close={() => setMenu(null)}>
-          <ul className="m-group">
-            <li className="m-item">
-              <button
-                type="button"
-                className="m-item-main row"
-                onClick={() => {
-                  setMenu(null);
-                  void openRow(type, menu.id);
-                }}
-              >
-                <FileText size={20} strokeWidth={1.8} />
-                <span className="m-item-title">{t("list.open")}</span>
-              </button>
-            </li>
-            {done && (
-              <li className="m-item">
-                <button
-                  type="button"
-                  className="m-item-main row"
-                  onClick={() => {
-                    setMenu(null);
-                    toggle(menu);
-                  }}
-                >
-                  <Check size={20} strokeWidth={1.8} />
-                  <span className="m-item-title">
-                    {isDone(menu) ? t("list.undone") : t("list.done")}
-                  </span>
-                </button>
-              </li>
-            )}
-            <li className="m-item">
-              <button
-                type="button"
-                className="m-item-main row bad"
-                onClick={() => {
-                  setMenu(null);
-                  void deleteRow(type, menu.id);
-                }}
-              >
-                <Trash2 size={20} strokeWidth={1.8} />
-                <span className="m-item-title">{t("list.delete")}</span>
-              </button>
-            </li>
-          </ul>
-        </BottomSheet>
+      {left && (
+        <RowsLeftLine
+          here={rows.length}
+          left={left}
+          looked={looking || show !== "all" || !!view.filter?.length}
+          onRest={() => void loadRest(type)}
+        />
       )}
+      {!none && <p className="m-hint small">{t("list.gestures")}</p>}
     </main>
   );
 }

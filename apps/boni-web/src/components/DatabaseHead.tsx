@@ -201,7 +201,13 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
         )}
       </PopButton>
       {menu && (
-        <PointMenu x={menu.x} y={menu.y} label={t("db.views")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("db.views")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => (
             <>
               <MenuRow

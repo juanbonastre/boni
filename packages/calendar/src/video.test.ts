@@ -47,8 +47,8 @@ describe("an event's links and its video call (task 49)", () => {
   it("a record linked to an external event has that event's call and links too (task 50)", () => {
     const own = { location: "", description: "Mi nota" };
     const linked = {
-      id: "ext:ucam:u1",
-      calendarId: "ucam",
+      id: "ext:campus:u1",
+      calendarId: "campus",
       title: "Clase IPM",
       location: "https://zoom.us/j/123456",
       description: "Apuntes: https://example.org/apuntes",

@@ -1,5 +1,5 @@
 import type { Entity, TypeDef } from "../packages/entities/src/index.ts";
-import { blockRows, computeBlock, tableRows } from "../packages/views/src/index.ts";
+import { blockRows, chartLang, computeBlock, tableRows } from "../packages/views/src/index.ts";
 
 /**
  * Movements and their categories shaped like the owner's (apps/server/src/seed.test-util.ts, e2e/server-data.ts): ids as
@@ -168,6 +168,8 @@ export function moneyEngine(
       results: Object.fromEntries(
         blocks.map((b) => {
           const out = computeBlock(b as never, types, rows, {
+            // The words of the chart, in the app's language as it asks (problem 298).
+            lang: chartLang((body as { lang?: unknown } | null)?.lang),
             today,
             zone: "Europe/Madrid",
             titleOf,

@@ -183,7 +183,8 @@ test("on a phone, a file over 5 MB is told the collection whose «+» takes it, 
   const chooser = page.waitForEvent("filechooser");
   await page.locator(".m-fab").click();
   await (await chooser).setFiles([big]);
-  await expect(page.locator(".m-screen .m-item-title").first()).toContainText("vídeo.mp4");
+  // By title, as a collection without a day (task 221, 139).
+  await expect(page.locator(".m-screen .m-item-title", { hasText: "vídeo.mp4" })).toBeVisible();
   await expect(page.locator(".db-upload")).toHaveCount(0);
   expect(await uploads(page)).toEqual([`upload vídeo.mp4 ${big.buffer.length} &into=t_archivo`]);
 });

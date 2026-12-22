@@ -158,7 +158,7 @@ const givenNames = (trigger: Record<string, unknown>): string[] =>
   trigger.schedule && typeof trigger.schedule === "object"
     ? ["today"]
     : trigger.spending === "warn"
-      ? ["spent", "budget"]
+      ? ["spent", "budget", "notice"]
       : formNames(trigger);
 
 /** The names a manual trigger's form asks for. */
@@ -944,7 +944,13 @@ function Canvas({
         <Controls showInteractive={false} />
       </ReactFlow>
       {menu && (
-        <PointMenu x={menu.x} y={menu.y} label={t("flows.nodeMenu")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("flows.nodeMenu")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => (
             <>
               <MenuRow

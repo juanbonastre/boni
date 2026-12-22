@@ -339,6 +339,58 @@ describe("what «Buscar» (Ctrl+K) finds among the records and pages (task 169)"
     expect(() => foundRows(store, "x".repeat(201))).toThrow(DataError);
   });
 
+  it("says of each record what tells it from another: its amount, a word of it and its day (task 221, 279)", () => {
+    const { store } = fresh();
+    const cat = { id: "t_cat", key: "cat", name: "Categorías", titleField: "f_c" };
+    const text = { type: "text", label: "personal" };
+    const base = { sensitivity: "personal", schemaVersion: 1 };
+    const types = [
+      { ...cat, ...base, fields: [{ id: "f_c", key: "nombre", name: "Nombre", ...text }] },
+      {
+        ...base,
+        id: "t_mov",
+        key: "mov",
+        name: "Movimientos",
+        titleField: "f_t",
+        roles: { date: "f_d", amount: "f_a" },
+        fields: [
+          { id: "f_t", key: "titulo", name: "Título", ...text },
+          { id: "f_d", key: "dia", name: "Día", type: "date" },
+          { id: "f_a", key: "importe", name: "Importe", type: "number" },
+          {
+            id: "f_r",
+            key: "categoria",
+            name: "Categoría",
+            type: "relation",
+            relation: { target: "t_cat", many: false },
+          },
+        ],
+      },
+    ];
+    const meta = { actor: "import" as const, device: "seed" };
+    for (const def of types)
+      store.applySchema(
+        { op: "create_type", type: def } as never,
+        { ...meta, actor: "user" } as never,
+      );
+    const label = { integrity: "user", sensitivity: "normal", sources: [] } as never;
+    const make = (type: string, values: Record<string, unknown>) =>
+      store.create(
+        type,
+        Object.fromEntries(
+          Object.entries(values).map(([k, value]) => [k, { value, label }]),
+        ) as never,
+        meta,
+      ).entity.id;
+    const coffee = make("t_cat", { f_c: "bebida/cafe" });
+    make("t_mov", { f_t: "2025-12-27-03-303", f_d: "2025-12-27", f_a: -2.4, f_r: coffee });
+    expect(foundRows(store, "2025-12-27-03").rows[0]?.says).toEqual({
+      amount: { amount: -2.4, currency: "EUR" },
+      words: "bebida/cafe",
+      date: "2025-12-27",
+    });
+  });
+
   it("is quick with the owner's volume, asked as a person types (A-15, T-11)", {
     ...TIMED,
     timeout: 120_000,

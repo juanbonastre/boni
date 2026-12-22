@@ -51,10 +51,11 @@ import {
   testLost,
   unsaved,
 } from "../automations/state.ts";
-import { DO, localeOf, said } from "../automations/words.ts";
+import { DO, localeOf, said, stepIn } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { ownName } from "../core/ownNames.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -791,7 +792,7 @@ export function AutomationPage({
             id={state.id}
             run={runs?.run}
             places={state.places}
-            names={(step) => state.draft.steps.find((x) => x.id === step)?.name}
+            names={(step) => stepIn(t, state.draft, step)}
             onEditor={(f) => {
               apply(f);
               showAutomation(state.id);
@@ -806,7 +807,10 @@ export function AutomationPage({
             onRestore={(n, doc) => void openRestore(n, doc)}
           />
         ) : (
-          <section className="auto-canvas" aria-label={state.draft.name}>
+          <section
+            className="auto-canvas"
+            aria-label={origin.boni ? ownName(t, state.draft.name, "auto") : state.draft.name}
+          >
             <PhoneContext.Provider value={phone}>
               <TesterContext.Provider value={tester}>
                 <KeptContext.Provider value={published?.names ?? null}>
@@ -917,7 +921,8 @@ function Header({
   tab: "editor" | "runs" | null;
 }) {
   const t = useStore((s) => s.t);
-  const name = state?.draft.name ?? "";
+  const kept = state?.draft.name ?? "";
+  const name = boni ? ownName(t, kept, "auto") : kept;
   // The text in the box: a name is never empty, so an empty box changes nothing and goes back on leaving it.
   const [text, setText] = useState(name);
   const editing = useRef(false);

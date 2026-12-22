@@ -80,6 +80,26 @@ describe("signing out in the browser", () => {
   });
 });
 
+describe("the server's address in the browser (problem 231)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+  it("is the page's own, whatever was typed or kept before, and it is not asked for", async () => {
+    localStorage.setItem("boni:settings", '{"serverUrl":"http://127.0.0.1:9"}');
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ token: "llave-de-ejemplo", user: "elena", device: "navegador" }),
+    );
+    const h = browserHost();
+    expect(h.ownServer).toBe(true);
+    const form = { serverUrl: "http://127.0.0.1:9", user: "elena", password: "x", device: "n" };
+    expect(await h.login(form)).toMatchObject({
+      ok: true,
+      settings: { serverUrl: location.origin, hasToken: true, user: "elena" },
+    });
+  });
+});
+
 it("problem 251 · a phone or an address is handed over only when it is one, with nothing else in it", () => {
   expect(contactLink("phone", " +34 600 11 22 33 ")).toBe("tel:+34600112233");
   expect(contactLink("email", "ejemplo.uno@example.com")).toBe("mailto:ejemplo.uno@example.com");

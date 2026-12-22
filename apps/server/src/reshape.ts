@@ -14,6 +14,7 @@ import {
   BODY,
   levelRank,
   type OpMeta,
+  titleColumn,
   type UserStore,
   type Writes,
 } from "@boni/store";
@@ -558,7 +559,7 @@ class Reshape {
         const { from: _from, ...own } = f;
         return c.fields?.hidden?.includes(id) ? { ...own, hidden: true } : own;
       });
-      // The title: the source's (copied), else the mother's, else a «Título» of her own.
+      // The title: the source's (copied), else the mother's, else one of her own.
       let titleField =
         source && fields.some((f) => f.id === source.titleField) ? source.titleField : undefined;
       if (!titleField && motherDef) titleField = motherDef.titleField;
@@ -567,7 +568,7 @@ class Reshape {
         fields.unshift({
           id: titleField,
           key: "titulo",
-          name: "Título",
+          name: titleColumn(this.store),
           type: "text",
           label: this.l,
         });

@@ -27,7 +27,8 @@ import { numberText, parseNumber } from "../core/answers.ts";
 import { buttonFlows, catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
-import { PALETTE } from "../core/palette.ts";
+import { blockTitle } from "../core/ownNames.ts";
+import { PALETTE, toneOf } from "../core/palette.ts";
 import { formOf, shortcutValues } from "../core/shortcuts.ts";
 import { phoneLayout } from "../host.ts";
 import { catText, type T } from "../i18n.ts";
@@ -170,14 +171,14 @@ export function BlockPanel({ id }: { id: string }) {
           <Choice
             label={catText(t, "Ancho")}
             value={block.at?.w ?? 12}
-            options={WIDTHS}
+            options={WIDTHS.map((o) => ({ ...o, label: catText(t, o.label) }))}
             onChange={(w) => setPageBlocks(setWidth(blocks, id, Number(w)))}
           />
           {kind?.h && (
             <Choice
               label={catText(t, "Altura")}
               value={block.at?.h ?? kind.h}
-              options={HEIGHTS}
+              options={HEIGHTS.map((o) => ({ ...o, label: catText(t, o.label) }))}
               onChange={(h) => setPageBlocks(setHeight(blocks, id, h as "s" | "m" | "l"))}
             />
           )}
@@ -312,7 +313,8 @@ function SettingControl({
       />
     );
   if (s.type === "text") {
-    const text = String(value ?? "");
+    const kept = String(value ?? "");
+    const text = s.key === "title" ? blockTitle(t, kept, String(block.collection ?? "")) : kept;
     const max = s.max ?? 200;
     if (max > 200)
       return (
@@ -371,7 +373,7 @@ function SettingControl({
               type="button"
               role="radio"
               className={`swatch big${value === c.name ? " on" : ""}`}
-              style={{ background: c.hex }}
+              style={{ background: toneOf(c.hex) ?? c.hex }}
               aria-label={t(`color.${c.name}`)}
               title={t(`color.${c.name}`)}
               aria-checked={value === c.name}

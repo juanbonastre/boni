@@ -17,7 +17,7 @@ import {
   type SelectOption,
   type TypeDef,
 } from "@boni/entities";
-import type { FlowRow, UserStore } from "@boni/store";
+import { type FlowRow, languageOf, type UserStore } from "@boni/store";
 import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
 import { BONI_AUTHOR, boniOf } from "./automations/boni.ts";
 import { boniWaiting } from "./automations/convert.ts";
@@ -33,7 +33,7 @@ const L = label("own", "personal", []);
 const opt = (id: string, name: string): SelectOption => ({ id, name, label: L });
 const field = (id: string, name: string, type: FieldType, more: Partial<FieldDef> = {}) =>
   ({ id, key: id.slice(2), name, type, label: L, ...more }) as FieldDef;
-const NEW_NAME = "Nuevo flujo";
+const NEW_NAME = { es: "Nuevo flujo", en: "New flow" };
 const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
 /** What starts a flow, as its «Disparador» says it: the collection a record arrives at, its schedule, or by hand. */
@@ -334,7 +334,7 @@ export function restoreFlowRow(store: UserStore, row: string): void {
 export function createFlowRow(store: UserStore, values: unknown, now: number): string {
   const v = (values && typeof values === "object" ? values : {}) as Record<string, unknown>;
   const given = typeof v[F.title] === "string" ? (v[F.title] as string).trim().slice(0, 80) : "";
-  const made = createFlow(store, { name: given || NEW_NAME }, now);
+  const made = createFlow(store, { name: given || NEW_NAME[languageOf(store)] }, now);
   if (!made) throw new DataError("bad-body");
   return F.row + made.id;
 }

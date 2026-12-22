@@ -1729,7 +1729,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
           slashSlot,
         )}
       {menu && menuBlock && menu.kind === "point" && (
-        <PointMenu x={menu.x} y={menu.y} label={menuName} onClose={close}>
+        <PointMenu x={menu.x} y={menu.y} label={menuName} focusBack onClose={close}>
           {(done) => ctx.menus.block(menuBlock, done)}
         </PointMenu>
       )}
