@@ -4,11 +4,16 @@
  */
 import {
   assignRole,
+  type CalendarView,
+  type Collection,
+  calendarDefs,
   candidateColumns,
+  civilFromDays,
   columnOfRole,
   formatMinute,
   fromLocal,
   isRequired,
+  NAME_MAX,
   occurrenceDays,
   occurrenceId,
   PALETTE,
@@ -22,7 +27,8 @@ import {
 } from "@boni/calendar";
 import { Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { onKeys } from "../host.ts";
+import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
+import { findInApp, onKeys } from "../host.ts";
 import { type Key, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
@@ -51,8 +57,14 @@ function Modal({
     };
     return onKeys(key, true);
   }, [onClose]);
+  // The press closes it before the field being typed in is left: left first, so that its text is saved.
+  const onDown = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return;
+    findInApp(".modal :focus")?.blur();
+    onClose();
+  };
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" onMouseDown={onDown}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
@@ -284,12 +296,21 @@ const TYPES: PropertyType[] = [
 const COLOR_CHOICES = Object.values(PALETTE);
 
 export function SchemaEditor({ calendarId }: { calendarId: string }) {
-  const calendars = useApp((s) => s.data.calendars);
+  const collections = useApp((s) => s.collections);
+  const views = useApp((s) => s.views);
+  const edits = useApp((s) => s.edits);
+  // The calendars as the server has them, with the changes on their way on top: only here (task 210).
+  const shown = useMemo(
+    () => withEdits({ collections, views }, edits),
+    [collections, views, edits],
+  );
+  const calendars = useMemo(() => calendarDefs(shown.collections, shown.views), [shown]);
   const update = useApp((s) => s.updateCalendar);
   const setSchema = useApp((s) => s.setSchema);
   const source = useApp((s) => s.source);
-  // A change of the definition waits for the calendar the server sends back: the controls say «Guardando…».
-  const [busy, setBusy] = useState(0);
+  // A split waits for the calendars the server sends back; so does any other change (`edits`): its part of the screen
+  // says «Guardando…» and stays in use (a name saved by clicking the next control never loses that click).
+  const [splitting, setSplitting] = useState(0);
   const close = () => useApp.getState().set({ schemaCalendarId: null });
   // What was opened: a calendar (whole, or one a split made), or a node above some (the definition, or a value
   // split again: the group row's id). A node's properties are read through a calendar under it.
@@ -312,17 +333,17 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   const children = node
     ? calendars.filter((c) => c.path?.length === nodeDepth + 1 && c.path[nodeDepth]?.id === node.id)
     : [];
-  const run = async (p: Promise<void>) => {
-    setBusy((b) => b + 1);
-    try {
-      await p;
-    } finally {
-      setBusy((b) => b - 1);
-    }
+  const split = async (field: string | null) => {
+    // The properties follow the node (its id) whatever it makes next.
+    useApp.getState().set({ schemaCalendarId: nodeId });
+    setSplitting((n) => n + 1);
+    await useApp.getState().setSplit(nodeId, field);
+    setSplitting((n) => n - 1);
   };
-  const saving = busy > 0 ? <small className="muted">{t("schema.saving")}</small> : null;
-  const setColor = (id: string, color: string) =>
-    void run(useApp.getState().setCalendarColor(id, color));
+  const saving = (part: (e: DefinitionEdit) => unknown, also = false) =>
+    (also || edits.some((e) => part(e.edit))) && (
+      <small className="muted">{t("schema.saving")}</small>
+    );
   // A calendar of the server can be taken away (its records stay in Boni; «+ Añadir calendario» brings it back);
   // a split one goes whole, with every calendar it makes.
   const remove = () => {
@@ -338,7 +359,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
           className={`swatch pick ${c === color ? "on" : ""}`}
           data-boni-action="calendars.color"
           style={{ "--c": c } as React.CSSProperties}
-          onClick={() => setColor(id, c)}
+          onClick={() => void useApp.getState().setCalendarColor(id, c)}
           aria-label={who ? `${who}: ${c}` : c}
         />
       ))}
@@ -351,12 +372,8 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
         aria-label={t("schema.splitBy")}
         data-boni-action="calendars.split"
         value={splitField ?? ""}
-        disabled={busy > 0}
-        onChange={(e) => {
-          // The properties follow the node (its id) whatever it makes next.
-          useApp.getState().set({ schemaCalendarId: nodeId });
-          void run(useApp.getState().setSplit(nodeId, e.target.value || null));
-        }}
+        disabled={splitting > 0 || edits.length > 0}
+        onChange={(e) => void split(e.target.value || null)}
       >
         <option value="">{t("schema.splitNone")}</option>
         {choices.map((c) => (
@@ -365,7 +382,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
           </option>
         ))}
       </select>
-      {saving}
+      {saving((e) => e.color, splitting > 0)}
     </Field>
   );
   const members = node && children.length > 0 && (
@@ -404,27 +421,38 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
     );
   }
   const schema = cal.schema;
+  const view = shown.views.find((v) => v.id === cal.id);
+  const coll = shown.collections.find((c) => c.id === view?.collectionId);
   const patch = (id: string, p: Partial<PropertyDef>) =>
     setSchema(
       cal.id,
       schema.map((d) => (d.id === id ? { ...d, ...p } : d)),
     );
-  const nextId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const nextId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  // The server knows a property by its name too: a new one never starts with another's. A relation needs its target's
+  // records, which a calendar of the server does not have: not offered there.
+  const newName = (base: string, taken: string[]) =>
+    source === "server" ? freeName(base, taken) : base;
+  const types = source === "server" ? TYPES.filter((ty) => ty !== "project") : TYPES;
   return (
     <Modal title={t("schema.title", { name })} onClose={close} wide>
       <p className="muted">{t("schema.subtitle")}</p>
       {!node && (
         <Field label={t("schema.calendarName")}>
           <DraftInput
+            maxLength={NAME_MAX}
             value={cal.name}
             onCommit={(v) => v.trim() && update(cal.id, { name: v.trim() })}
           />
+          {saving((e) => e.name)}
         </Field>
       )}
       {!node && <Field label={t("schema.color")}>{swatches(cal.id, cal.color)}</Field>}
       {splitBy}
       {members}
-      <ViewMapping calendarId={cal.id} />
+      {view && coll && (
+        <ViewMapping view={view} coll={coll} saving={saving((e) => e.external !== undefined)} />
+      )}
       {source === "server" && (
         <div className="schema-remove">
           <button
@@ -437,37 +465,46 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
           </button>
         </div>
       )}
-      <h3 className="schema-head">{t("schema.props")}</h3>
+      <h3 className="schema-head">
+        {t("schema.props")} {saving((e) => e.set || e.remove)}
+      </h3>
       <div className="schema-list">
         {schema.map((d) => (
           <div key={d.id} className="schema-row">
             <div className="schema-main">
-              <DraftInput
-                value={d.name}
-                onCommit={(v) => v.trim() && patch(d.id, { name: v.trim() })}
-              />
-              <select
-                className="select"
-                value={d.type}
-                onChange={(e) => {
-                  const type = e.target.value as PropertyType;
-                  patch(d.id, {
-                    type,
-                    options:
-                      type === "select" || type === "multiselect" ? (d.options ?? []) : undefined,
-                  });
-                }}
-              >
-                {TYPES.map((ty) => (
-                  <option key={ty} value={ty}>
-                    {t(`prop.type.${ty}` as Key)}
-                  </option>
-                ))}
-              </select>
+              {/* What the collection has is changed in Boni: here it is shown, and only taken out (task 210). */}
+              <fieldset className="schema-own" disabled={d.field}>
+                <DraftInput
+                  maxLength={NAME_MAX}
+                  value={d.name}
+                  onCommit={(v) => v.trim() && patch(d.id, { name: v.trim() })}
+                />
+                <select
+                  className="select"
+                  aria-label={`${t("schema.type")}: ${d.name}`}
+                  data-boni-action="calendars.edit"
+                  value={d.type}
+                  onChange={(e) => {
+                    const type = e.target.value as PropertyType;
+                    patch(d.id, {
+                      type,
+                      options:
+                        type === "select" || type === "multiselect" ? (d.options ?? []) : undefined,
+                    });
+                  }}
+                >
+                  {types.map((ty) => (
+                    <option key={ty} value={ty}>
+                      {t(`prop.type.${ty}` as Key)}
+                    </option>
+                  ))}
+                </select>
+              </fieldset>
               <button
                 type="button"
                 className="icon-btn"
                 title={t("schema.remove")}
+                data-boni-action="calendars.edit"
                 onClick={() =>
                   setSchema(
                     cal.id,
@@ -479,10 +516,13 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
               </button>
             </div>
             {(d.type === "select" || d.type === "multiselect") && (
-              <OptionsEditor
-                options={d.options ?? []}
-                onChange={(options) => patch(d.id, { options })}
-              />
+              <fieldset className="schema-own" disabled={d.field}>
+                <OptionsEditor
+                  options={d.options ?? []}
+                  newName={newName}
+                  onChange={(options) => patch(d.id, { options })}
+                />
+              </fieldset>
             )}
           </div>
         ))}
@@ -490,8 +530,20 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       <button
         type="button"
         className="btn add"
+        data-boni-action="calendars.edit"
         onClick={() =>
-          setSchema(cal.id, [...schema, { id: nextId(), name: t("event.untitled"), type: "text" }])
+          setSchema(cal.id, [
+            ...schema,
+            {
+              id: nextId(),
+              name: newName(
+                t("event.untitled"),
+                // Also those the calendar reads for itself, which the list does not show.
+                (coll?.columns ?? schema).map((c) => c.name),
+              ),
+              type: "text",
+            },
+          ])
         }
       >
         <Plus size={14} /> {t("schema.add")}
@@ -500,17 +552,29 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   );
 }
 
-/** Which column of each row plays which role in the calendar (date, times, tasks). */
-function ViewMapping({ calendarId }: { calendarId: string }) {
-  const view = useApp((s) => s.views.find((v) => v.id === calendarId));
-  const coll = useApp((s) => s.collections.find((c) => c.id === view?.collectionId));
+/**
+ * Which column of each row plays which role in the calendar (date, times, tasks). With a server the day, the times and
+ * the tasks are the collection's roles, which Boni sets on its page (D-64): shown here, and only the link to external
+ * events is the calendar's to choose.
+ */
+function ViewMapping({
+  view,
+  coll,
+  saving,
+}: {
+  view: CalendarView;
+  coll: Collection;
+  saving: ReactNode;
+}) {
+  const ofServer = useApp((s) => s.source === "server");
   const setMapping = useApp((s) => s.setMapping);
-  if (!view || !coll) return null;
   const m = view.mapping;
   const taskCol = coll.columns.find((c) => c.id === m.task?.column);
   return (
     <>
-      <h3 className="schema-head">{t("schema.view")}</h3>
+      <h3 className="schema-head">
+        {t("schema.view")} {saving}
+      </h3>
       <p className="muted">{t("schema.viewHint")}</p>
       {rolesOf(m).map((role) => (
         <Field key={role} label={t(`schema.map.${role}` as Key)}>
@@ -518,6 +582,7 @@ function ViewMapping({ calendarId }: { calendarId: string }) {
             className="select"
             aria-label={t(`schema.map.${role}` as Key)}
             value={columnOfRole(m, role) ?? ""}
+            disabled={ofServer && role !== "external"}
             onChange={(e) =>
               setMapping(view.id, assignRole(m, coll, role, e.target.value || undefined))
             }
@@ -535,7 +600,7 @@ function ViewMapping({ calendarId }: { calendarId: string }) {
           </select>
         </Field>
       ))}
-      {taskCol?.type === "select" && m.task && (
+      {!ofServer && taskCol?.type === "select" && m.task && (
         <Field label={t("schema.map.doneWhen")}>
           <ChoicePicker
             multi
@@ -561,15 +626,18 @@ function ViewMapping({ calendarId }: { calendarId: string }) {
 
 function OptionsEditor({
   options,
+  newName,
   onChange,
 }: {
   options: SelectOption[];
+  newName: (base: string, taken: string[]) => string;
   onChange: (o: SelectOption[]) => void;
 }) {
   return (
     <div className="options">
       {options.map((o, i) => (
-        <span key={o.id} className="option-edit" style={{ "--c": o.color } as React.CSSProperties}>
+        // By its place: the server gives a new option its word as id, and a name being typed must not be lost.
+        <span key={i} className="option-edit" style={{ "--c": o.color } as React.CSSProperties}>
           <button
             type="button"
             className="swatch sm pick"
@@ -581,6 +649,7 @@ function OptionsEditor({
             }}
           />
           <DraftInput
+            maxLength={NAME_MAX}
             value={o.label}
             onCommit={(v) =>
               onChange(options.map((x, j) => (j === i ? { ...x, label: v || x.label } : x)))
@@ -602,8 +671,11 @@ function OptionsEditor({
           onChange([
             ...options,
             {
-              id: `o${Date.now().toString(36)}`,
-              label: t("prop.addOption"),
+              id: `o-${Date.now().toString(36)}`,
+              label: newName(
+                t("prop.addOption"),
+                options.map((o) => o.label),
+              ),
               color: COLOR_CHOICES[options.length % COLOR_CHOICES.length] ?? "#94a3b8",
             },
           ])
@@ -629,6 +701,15 @@ export function Palette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const app = useApp();
   useEffect(() => inputRef.current?.focus(), []);
+  // Wherever the focus is: Tab takes it out of the text box.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      useApp.getState().set({ paletteOpen: false });
+    };
+    return onKeys(key, true);
+  }, []);
 
   const parsed = useMemo(
     () =>
@@ -637,9 +718,10 @@ export function Palette() {
             today: app.today(),
             calendars: app.data.calendars.filter((c) => !c.readOnly),
             defaultDuration: app.settings.defaultDuration,
+            locale: app.settings.locale,
           })
         : null,
-    [q, app.data.calendars, app.settings.defaultDuration, app.today],
+    [q, app.data.calendars, app.settings.defaultDuration, app.settings.locale, app.today],
   );
 
   const commands: Command[] = useMemo(() => {
@@ -710,7 +792,7 @@ export function Palette() {
   const gotoItem: Command | null = parsed?.hasDate
     ? {
         id: "goto",
-        label: `${t("cmd.gotoDate")} ${dayLabel(parsed.day)}`,
+        label: `${t("cmd.gotoDate")} ${dayLabel(parsed.day, app.today())}`,
         run: () => useApp.getState().goTo(parsed.day),
       }
     : null;
@@ -780,9 +862,6 @@ export function Palette() {
             } else if (e.key === "Enter") {
               e.preventDefault();
               run(items[sel]);
-            } else if (e.key === "Escape") {
-              e.stopPropagation();
-              close();
             }
           }}
         />
@@ -792,7 +871,7 @@ export function Palette() {
               parsed.allDay || parsed.start === null
                 ? t("event.allDay")
                 : `${formatMinute(parsed.start, app.settings.h24)}–${formatMinute(parsed.end ?? parsed.start, app.settings.h24)}`,
-              dayLabel(parsed.day),
+              dayLabel(parsed.day, app.today()),
               calName ? t("palette.createdIn", { calendar: calName }) : null,
             ]
               .filter(Boolean)
@@ -823,12 +902,14 @@ export function Palette() {
   );
 }
 
-function dayLabel(day: number): string {
+/** "mié, 17 sept"; given `today`, with the year when it is not today's. */
+function dayLabel(day: number, today = day): string {
   const d = new Date(day * 86_400_000);
   return new Intl.DateTimeFormat(locale(), {
     weekday: "short",
     day: "numeric",
     month: "short",
+    ...(civilFromDays(day).y === civilFromDays(today).y ? {} : { year: "numeric" }),
     timeZone: "UTC",
   }).format(d);
 }

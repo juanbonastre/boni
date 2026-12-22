@@ -9,7 +9,7 @@ import { label, newId } from "@boni/entities";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
-import { addCalendar, calendarDefs } from "./calendarStore.ts";
+import { addCalendar, CALENDAR_DEFS, calendarDefs } from "./calendarStore.ts";
 import { notesInTree } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
@@ -18,8 +18,8 @@ import { LoginGuard } from "./limits.ts";
 
 /**
  * The routes that run their action itself (`ROUTE_RUNS`, docs/sistema.md §4.1, task 95): Boni Calendar's «Añadir
- * calendario», «Separar por», its colour and «Quitar», and a collection's notes in the tree, over HTTP as the apps
- * call them (by ids), on a collection shaped like the owner's. Each answers what it always did, and without the list of
+ * calendario», «Separar por», its colour, its properties and «Quitar», and a collection's notes in the tree, over HTTP
+ * as the apps call them (by ids), on a collection shaped like the owner's. Each answers what it always did, and without the list of
  * actions the policy refuses each one (P0).
  */
 const SIGN_IN = "una contraseña larga de ejemplo";
@@ -34,14 +34,14 @@ let db: Db;
 let host: AgentHost;
 const apps: { app: App; server: Server; base: string }[] = [];
 
-async function start(actions?: ToolRegistry): Promise<string> {
+async function start(actions?: ToolRegistry, write = true): Promise<string> {
   const app = makeApp({
     db,
     key: randomBytes(32),
     feeds: new Feeds(async () => ""),
     guard: new LoginGuard({ perUser: 50, perAddress: 100, windowMs: 60_000, perMinute: 100 }),
     agent: host,
-    write: true,
+    write,
     ...(actions ? { actions } : {}),
   });
   const server = serve(app, "tailnet");
@@ -178,16 +178,19 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
       status: 404,
       body: { error: "no-such-calendar" },
     });
+    // With the version whose snapshot has the change: what the screen waits for, also when it came before the answer.
+    const version = expect.any(Number);
     expect(await call("POST", "/api/collections/split", { id, field: F.tipo })).toEqual({
       status: 200,
-      body: {},
+      body: { version },
     });
     expect(mine().length).toBe(2);
     const first = mine()[0]?.def.id as string;
-    expect(await call("POST", "/api/collections/color", { id: first, color: "#22aa55" })).toEqual({
-      status: 200,
-      body: {},
-    });
+    const coloured = await call("POST", "/api/collections/color", { id: first, color: "#22aa55" });
+    expect(coloured).toEqual({ status: 200, body: { version } });
+    expect((await call("GET", "/api/snapshot", undefined)).body.version).toBe(
+      coloured.body.version,
+    );
     expect(mine()[0]?.def.color).toBe("#22aa55");
     expect(await call("POST", "/api/collections/color", { id: first, color: "verde" })).toEqual({
       status: 404,
@@ -204,6 +207,84 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
       status: 404,
       body: { error: "no-such-calendar" },
     });
+  });
+
+  it("the properties of a calendar are saved, or refused with the reason, over a server that writes (task 210)", async () => {
+    const base = await start();
+    const call = await signedIn(base);
+    const path = "/api/collections/definition";
+    const snapshot = async () =>
+      (await call("GET", "/api/snapshot", undefined)).body as unknown as {
+        version: number;
+        collections: { id: string; name: string; columns: { id: string; field?: boolean }[] }[];
+        rows: { id: string; collectionId: string; values: Record<string, unknown> }[];
+      };
+    const agenda = async () => {
+      const s = await snapshot();
+      return { version: s.version, ...s.collections.find((c) => c.id === "agenda") };
+    };
+    const store = host.store(1);
+    const defs = store.setting(CALENDAR_DEFS);
+    const id = "agenda";
+    const was = await agenda();
+    const saved = await call("POST", path, {
+      id,
+      name: "Mi agenda",
+      set: [{ id: "p-mxxqx0v40t9", name: "Aula", type: "text" }],
+    });
+    // The version it answers is the one whose snapshot has the change.
+    expect(saved.status).toBe(200);
+    const now = await agenda();
+    expect(saved.body).toEqual({ version: now.version });
+    expect(now.version).toBeGreaterThan(was.version);
+    expect(now.name).toBe("Mi agenda");
+    expect(now.columns).toContainEqual({ id: "p-mxxqx0v40t9", name: "Aula", type: "text" });
+
+    // An event with a value in it: the column Boni shows is called «Aula».
+    const row = {
+      id: "ev-nuevo",
+      collectionId: id,
+      values: { Nombre: "Clase inventada", Día: "2026-10-22", "p-mxxqx0v40t9": "B-12" },
+      created: 0,
+      updated: 0,
+    };
+    const wrote = await call("POST", "/api/apply", {
+      base: now.version,
+      changes: [{ op: "upsert", row }],
+    });
+    expect(wrote.status).toBe(200);
+    const fields = () => store.schema().types[AGENDA]?.fields.map((f) => f.name);
+    expect(fields()).toEqual(["Nombre", "Día", "Tipo", "Aula"]);
+    // The column has its field now, and the devices know: it is changed in Boni.
+    const aula = async () => (await agenda()).columns?.find((c) => c.id === "p-mxxqx0v40t9");
+    expect(await aula()).toEqual({ id: "p-mxxqx0v40t9", name: "Aula", type: "text", field: true });
+    expect(await call("POST", path, { id, set: [{ id: "p-mxxqx0v40t9", name: "Sala" }] })).toEqual({
+      status: 400,
+      body: { error: "of-collection" },
+    });
+
+    // Taken out: gone from the calendar; its column and its value are still Boni's.
+    expect((await call("POST", path, { id, remove: ["p-mxxqx0v40t9"] })).status).toBe(200);
+    expect((await agenda()).columns?.some((c) => c.id === "p-mxxqx0v40t9")).toBe(false);
+    expect(fields()).toContain("Aula");
+    expect(JSON.stringify(store.list(AGENDA))).toContain("B-12");
+
+    const refused = async (body: unknown, status: number, error: string) =>
+      expect(await call("POST", path, body)).toEqual({ status, body: { error } });
+    await refused({ id, remove: ["Día"] }, 400, "in-use");
+    await refused({ id, name: " " }, 400, "bad-name");
+    await refused({ id }, 400, "bad-edit");
+    await refused({ id: "nada", name: "Otra" }, 404, "no-such-calendar");
+    await refused({ name: "Otra" }, 400, "bad-request");
+    expect((await agenda()).name).toBe("Mi agenda");
+
+    const reader = await signedIn(await start(undefined, false));
+    expect(await reader("POST", path, { id, name: "Otra" })).toEqual({
+      status: 403,
+      body: { error: "read-only" },
+    });
+    expect((await agenda()).name).toBe("Mi agenda");
+    store.setSetting(CALENDAR_DEFS, defs);
   });
 
   it("a collection's notes in the tree, by its id", async () => {
@@ -276,6 +357,9 @@ describe("the routes that run their action itself (ROUTE_RUNS, task 95)", () => 
     expect(await call("POST", "/api/collections/add", { type: VIAJE })).toEqual(refused);
     expect(await call("POST", "/api/collections/split", { id: "x", field: null })).toEqual(refused);
     expect(await call("POST", "/api/collections/color", { id: "x", color: "#22aa55" })).toEqual(
+      refused,
+    );
+    expect(await call("POST", "/api/collections/definition", { id: "x", name: "Y" })).toEqual(
       refused,
     );
     expect(await call("POST", "/api/collections/remove", { id: "x" })).toEqual(refused);

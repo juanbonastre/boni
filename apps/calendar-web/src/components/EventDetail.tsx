@@ -6,6 +6,7 @@ import {
   type CalEvent,
   candidatesFor,
   civilFromDays,
+  endAtMinute,
   eventDurationMinutes,
   externalCalendarOf,
   formatDuration,
@@ -22,6 +23,7 @@ import {
   type PropValue,
   type Recurrence,
   resolveOccurrence,
+  startAtMinute,
   suggestLink,
   toLocal,
   videoLink,
@@ -67,7 +69,7 @@ import { appRect, appRoot, findInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
 import { notesBridge } from "../notesBridge.ts";
 import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
-import { useApp } from "../store.ts";
+import { firstId, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 import { ChoicePicker, DateField, DraftInput, TimeInput } from "./fields.tsx";
 import { Menu } from "./Menu.tsx";
@@ -76,19 +78,36 @@ import { EventReminders } from "./Reminders.tsx";
 
 const DETAIL_W = 340;
 
+/** The event the detail shows: the selected one in the panel, the popover's own otherwise. */
+const shownId = (s: { detailMode: string; selectedId: string | null; popoverId: string | null }) =>
+  s.detailMode === "panel" ? s.selectedId : s.popoverId;
+
 export function EventDetail() {
-  const popoverId = useApp((s) => s.popoverId);
-  const selectedId = useApp((s) => s.selectedId);
   const mode = useApp((s) => s.detailMode);
-  const id = mode === "panel" ? selectedId : popoverId;
+  const id = useApp(shownId);
   const stored = useApp((s) => s.data.events);
   const ev = useMemo(() => (id ? resolveOccurrence(stored, id) : null), [stored, id]);
   const drag = useApp((s) => s.drag);
+  // Another event is about to show here: what is being typed is saved first (leaving a field saves it), in its event.
+  useEffect(
+    () =>
+      useApp.subscribe((s, prev) => {
+        const [id, was] = [shownId(s), shownId(prev)];
+        if (id !== was && firstId(id) !== firstId(was)) findInApp(".detail :focus")?.blur();
+      }),
+    [],
+  );
+  // The window going (closed, reloaded) leaves the field too: what is typed in it is saved, to be sent when it opens.
+  useEffect(() => {
+    const onHide = () => findInApp(".detail :focus")?.blur();
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, []);
   if (!ev || (drag && drag.kind !== "create" && drag.id === ev.id && mode === "popover"))
     return null;
   return mode === "panel" ? (
     <aside className="detail-panel">
-      <DetailBody ev={ev} />
+      <DetailBody key={firstId(ev.id)} ev={ev} />
     </aside>
   ) : (
     <Popover ev={ev} />
@@ -163,7 +182,7 @@ function Popover({ ev }: { ev: CalEvent }) {
       className={`popover ${hidden ? "is-hidden" : ""}`}
       style={{ width: compact ? undefined : DETAIL_W }}
     >
-      <DetailBody ev={ev} />
+      <DetailBody key={firstId(ev.id)} ev={ev} />
     </div>
   );
 }
@@ -197,11 +216,14 @@ function DetailBody({ ev }: { ev: CalEvent }) {
   const isNew = app.newEventId === ev.id;
   const close = () => app.clearSelection();
   const tasks = app.supportsTasks(ev.calendarId);
+  // Only where it can be kept; an external event's own is shown, read only.
+  const describes = app.supportsDescription(ev.calendarId) || !!ev.description;
   const locked = app.isLocked(ev.id);
   // A proposal of Boni's inbox (plan b2): shown as it would be, decided in Boni.
   const proposal = isProposalId(ev.id);
-  const update = (patch: Partial<CalEvent>) => app.editEvents([ev.id], patch);
-  const setProp = (id: string, v: PropValue) => update({ props: { ...ev.props, [id]: v } });
+  const update = (patch: Partial<CalEvent>, over?: boolean) => app.editEvents([ev.id], patch, over);
+  const setProp = (id: string, v: PropValue, over?: boolean) =>
+    update({ props: { ...ev.props, [id]: v } }, over);
   const h24 = app.settings.h24;
   const fmt = useCallback((m: number) => formatMinute(m, h24), [h24]);
   // Its links (task 49): the video call as the button above, every http(s) address as a pill by its host.
@@ -310,8 +332,9 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             value={ev.title}
             placeholder={t("event.title")}
             autoFocus={isNew}
-            onCommit={(v) => {
-              update({ title: v });
+            escKeeps={isNew}
+            onCommit={(v, over) => {
+              update({ title: v }, over);
               if (isNew) app.set({ newEventId: null });
             }}
           />
@@ -401,7 +424,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
               key={p.id}
               def={p}
               value={ev.props[p.id] ?? null}
-              onChange={(v) => setProp(p.id, v)}
+              onChange={(v, over) => setProp(p.id, v, over)}
             />
           ))}
           <div className="prop-row">
@@ -413,25 +436,27 @@ function DetailBody({ ev }: { ev: CalEvent }) {
               <DraftInput
                 value={ev.location}
                 placeholder={t("event.empty")}
-                onCommit={(v) => update({ location: v })}
+                onCommit={(v, over) => update({ location: v }, over)}
               />
             </div>
           </div>
           <EventReminders ev={ev} locked={locked} />
-          <div className="prop-row top">
-            <span className="prop-icon">
-              <AlignLeft size={15} strokeWidth={1.8} />
-            </span>
-            <span className="prop-name">{t("event.description")}</span>
-            <div className="prop-value">
-              <DraftInput
-                multiline
-                value={ev.description}
-                placeholder={t("event.empty")}
-                onCommit={(v) => update({ description: v })}
-              />
+          {describes && (
+            <div className="prop-row top">
+              <span className="prop-icon">
+                <AlignLeft size={15} strokeWidth={1.8} />
+              </span>
+              <span className="prop-name">{t("event.description")}</span>
+              <div className="prop-value">
+                <DraftInput
+                  multiline
+                  value={ev.description}
+                  placeholder={t("event.empty")}
+                  onCommit={(v, over) => update({ description: v }, over)}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </fieldset>
 
@@ -652,7 +677,8 @@ const fromIso = (s: string) => {
 
 function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
   const settings = useApp((s) => s.settings);
-  const update = (when: When) => useApp.getState().editEvents([ev.id], { when });
+  const update = (when: When, over?: boolean) =>
+    useApp.getState().editEvents([ev.id], { when }, over);
   const w = ev.when;
   const dateLabel = (day: number) => {
     const { y, m, d } = civilFromDays(day);
@@ -717,15 +743,13 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
   const b = toLocal(w.end, w.tz);
   const dur = eventDurationMinutes(ev);
   const crosses = b.day !== a.day;
-  const setStart = (min: number) => {
-    const start = fromLocal(a.day, min, w.tz);
-    update({ kind: "timed", start, end: start + (w.end - w.start), tz: w.tz });
+  const setStart = (min: number, over: boolean) => {
+    const next = startAtMinute(w, min);
+    if (next.start !== w.start) update(next, over);
   };
-  const setEnd = (min: number) => {
-    let end = fromLocal(b.day, min, w.tz);
-    if (end <= w.start) end = fromLocal(a.day + 1, min, w.tz);
-    if (end <= w.start) end = w.start + 15 * 60_000;
-    update({ kind: "timed", start: w.start, end, tz: w.tz });
+  const setEnd = (min: number, over: boolean) => {
+    const end = endAtMinute(w, min);
+    if (end !== w.end) update({ kind: "timed", start: w.start, end, tz: w.tz }, over);
   };
   const setDay = (day: number) => {
     const start = fromLocal(day, a.minute, w.tz);
@@ -786,7 +810,7 @@ function PropEditor({
 }: {
   def: PropertyDef;
   value: PropValue;
-  onChange: (v: PropValue) => void;
+  onChange: (v: PropValue, over?: boolean) => void;
 }) {
   const projects = useApp((s) => s.data.projects);
   const locale = useApp((s) => s.settings.locale);
@@ -798,7 +822,7 @@ function PropEditor({
           type="number"
           value={value === null ? "" : String(value)}
           placeholder={t("event.empty")}
-          onCommit={(v) => onChange(v === "" ? null : Number(v))}
+          onCommit={(v, over) => onChange(v === "" ? null : Number(v), over)}
         />
       );
       break;
@@ -868,7 +892,7 @@ function PropEditor({
           type="url"
           value={typeof value === "string" ? value : ""}
           placeholder={t("event.empty")}
-          onCommit={(v) => onChange(v || null)}
+          onCommit={(v, over) => onChange(v || null, over)}
         />
       );
       break;
@@ -877,7 +901,7 @@ function PropEditor({
         <DraftInput
           value={typeof value === "string" ? value : ""}
           placeholder={t("event.empty")}
-          onCommit={(v) => onChange(v || null)}
+          onCommit={(v, over) => onChange(v || null, over)}
         />
       );
   }

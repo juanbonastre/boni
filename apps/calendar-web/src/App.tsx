@@ -430,7 +430,7 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                useApp.getState().undo();
+                useApp.getState().undo(toast.undo);
                 useApp.getState().clearToast();
               }}
             >

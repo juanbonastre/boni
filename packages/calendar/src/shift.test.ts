@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   allDaySpan,
   daysFromCivil,
+  endAtMinute,
   fromLocal,
   resizeAllDay,
   shiftWhenByDays,
+  startAtMinute,
   toLocal,
   whenEndDay,
   whenStartDay,
@@ -61,5 +63,137 @@ describe("day helpers", () => {
     expect(resizeAllDay(w, "start", 8)).toEqual({ kind: "allday", startDay: 8, endDay: 12 });
     expect(resizeAllDay(w, "start", 20)).toEqual({ kind: "allday", startDay: 12, endDay: 12 });
     expect(allDaySpan(9, 4)).toEqual({ kind: "allday", startDay: 4, endDay: 9 });
+  });
+});
+
+describe("startAtMinute", () => {
+  const day = daysFromCivil(2026, 12, 23);
+  const event = (start: number, minutes: number, zone = tz) => ({
+    kind: "timed" as const,
+    start,
+    end: start + minutes * 60_000,
+    tz: zone,
+  });
+
+  it("moves the event to the typed time of its day, with its duration", () => {
+    const night = event(fromLocal(day, 1320, tz), 480);
+    for (const minute of [0, 435, 1200, 1439]) {
+      expect(startAtMinute(night, minute)).toEqual(event(fromLocal(day, minute, tz), 480));
+    }
+  });
+  it("reads 24:00 as the midnight that ends the day, however often it is typed", () => {
+    const once = startAtMinute(event(fromLocal(day, 600, tz), 60), 1440);
+    expect(once).toEqual(event(fromLocal(day + 1, 0, tz), 60));
+    expect(startAtMinute(startAtMinute(once, 1440), 1440)).toEqual(once);
+  });
+  it("also where a clock change skips midnight", () => {
+    const zone = "Africa/Cairo"; // 24 April 2026 begins at 01:00
+    const eve = event(fromLocal(daysFromCivil(2026, 4, 23), 600, zone), 60, zone);
+    const once = startAtMinute(eve, 1440);
+    expect(once.start).toBeGreaterThan(eve.start);
+    expect(startAtMinute(once, 1440)).toEqual(once);
+  });
+});
+
+describe("endAtMinute", () => {
+  const day = daysFromCivil(2026, 12, 23);
+  const at = (d: number, h: number, m = 0, zone = tz) => fromLocal(d, h * 60 + m, zone);
+  const timed = (start: number, end: number, zone = tz) => ({
+    kind: "timed" as const,
+    start,
+    end,
+    tz: zone,
+  });
+  /** The event with its end typed as each time in turn, one correction after another. */
+  const typed = (when: ReturnType<typeof timed>, ...hours: number[]) => {
+    const w = { ...when };
+    for (const h of hours) w.end = endAtMinute(w, h * 60);
+    return w;
+  };
+
+  it("takes back the added day when a wrong end is corrected", () => {
+    const wrong = typed(timed(at(day, 10), at(day, 11)), 9);
+    expect(wrong.end).toBe(at(day + 1, 9));
+    expect(typed(wrong, 11).end).toBe(at(day, 11));
+    expect(typed(wrong, 8, 23, 9, 11).end).toBe(at(day, 11));
+  });
+  it("works in the event's zone, not in the machine's", () => {
+    const zone = "America/New_York";
+    const wrong = typed(timed(at(day, 22, 0, zone), at(day, 23, 0, zone), zone), 21);
+    expect(wrong.end).toBe(at(day + 1, 21, 0, zone));
+    expect(typed(wrong, 23).end).toBe(at(day, 23, 0, zone));
+  });
+  it("keeps a night shift across midnight, or ends it the same day", () => {
+    const night = timed(at(day, 22), at(day + 1, 6));
+    expect(typed(night, 7).end).toBe(at(day + 1, 7));
+    expect(typed(night, 23).end).toBe(at(day, 23));
+  });
+  it("keeps the end's day of an event longer than a day", () => {
+    const trip = timed(at(day, 10), at(day + 2, 18));
+    expect(typed(trip, 20).end).toBe(at(day + 2, 20));
+    expect(typed(trip, 9).end).toBe(at(day + 2, 9));
+    expect(typed(trip, 0).end).toBe(at(day + 2, 0));
+  });
+  it("reads 24:00 as the midnight that ends the day, however often it is typed", () => {
+    const short = timed(at(day, 10), at(day, 11));
+    expect(typed(short, 24).end).toBe(at(day + 1, 0));
+    expect(typed(short, 24, 24, 24).end).toBe(at(day + 1, 0));
+    expect(typed(short, 24, 11).end).toBe(at(day, 11));
+    const trip = timed(at(day, 10), at(day + 2, 18));
+    expect(typed(trip, 24).end).toBe(at(day + 3, 0));
+    expect(typed(trip, 24, 24, 24).end).toBe(at(day + 3, 0));
+    const fromMidnight = timed(at(day, 0), at(day, 1));
+    expect(typed(fromMidnight, 24, 24).end).toBe(at(day + 1, 0));
+  });
+  it("changes nothing when the end's own time is typed", () => {
+    for (const end of [at(day, 11), at(day + 1, 9), at(day + 1, 10), at(day + 3, 11)]) {
+      const when = timed(at(day, 10), end);
+      expect(endAtMinute(when, toLocal(end, tz).minute)).toBe(end);
+    }
+  });
+  it("lasts a day when the start's time is typed, and can be corrected", () => {
+    const whole = typed(timed(at(day, 10), at(day, 11)), 10);
+    expect(whole.end - whole.start).toBe(24 * 3_600_000);
+    expect(typed(whole, 11).end).toBe(at(day, 11));
+  });
+  it("never ends at or before the start, even from a broken event", () => {
+    const start = at(day, 10);
+    for (const end of [start, start - 3_600_000]) {
+      for (let minute = 0; minute <= 1440; minute += 15) {
+        expect(endAtMinute(timed(start, end), minute)).toBeGreaterThan(start);
+      }
+    }
+  });
+
+  describe.each([
+    ["March", daysFromCivil(2026, 3, 29), 23],
+    ["October", daysFromCivil(2026, 10, 25), 25],
+  ])("across the clock change of %s", (_month, sunday, hours) => {
+    it("lands on the typed wall-clock time and comes back", () => {
+      const night = timed(at(sunday - 1, 22), at(sunday - 1, 23));
+      const long = typed(night, 7);
+      expect(toLocal(long.end, tz)).toEqual({ day: sunday, minute: 7 * 60 });
+      expect(long.end - long.start).toBe((hours - 24 + 9) * 3_600_000);
+      expect(typed(long, 23).end).toBe(night.end);
+    });
+    it("counts a day by the clock as a day", () => {
+      const start = at(sunday - 1, 10);
+      const whole = typed(timed(start, at(sunday - 1, 11)), 10);
+      expect(toLocal(whole.end, tz)).toEqual({ day: sunday, minute: 600 });
+      expect(whole.end - start).toBe(hours * 3_600_000);
+      expect(typed(whole, 11).end).toBe(at(sunday - 1, 11));
+    });
+    it("keeps the day of a longer event", () => {
+      const trip = timed(at(sunday - 2, 10), at(sunday, 1));
+      expect(toLocal(typed(trip, 9).end, tz)).toEqual({ day: sunday, minute: 540 });
+      expect(typed(trip, 24, 24).end).toBe(at(sunday + 1, 0));
+    });
+  });
+  it("takes the first of the two times of October's repeated hour", () => {
+    const start = Date.UTC(2026, 9, 25, 0, 15); // 02:15, summer time
+    const half = endAtMinute(timed(start, start + 5 * 3_600_000), 150);
+    expect(half - start).toBe(15 * 60_000);
+    // 02:10 has passed once and comes again 55 minutes later.
+    expect(endAtMinute(timed(start, half), 130) - start).toBe(55 * 60_000);
   });
 });

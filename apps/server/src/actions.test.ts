@@ -228,6 +228,7 @@ describe("the actions inside: routes and tools through the policy, Undo and icon
       [
         "calendars.add",
         "calendars.color",
+        "calendars.edit",
         "calendars.reminders",
         "calendars.remove",
         "calendars.split",

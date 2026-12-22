@@ -30,6 +30,8 @@ export interface Column {
   options?: SelectOption[];
   /** `relation` only: id of the collection the value points into. */
   target?: string;
+  /** Set by the server, never kept in a definition: the collection has a field of this name (changed in Boni, not here). */
+  field?: boolean;
 }
 
 export interface Collection {
@@ -160,6 +162,14 @@ export function makeModel(
 export function supportsTasks(model: Model, calendarId: string): boolean {
   return !!model.views.get(calendarId)?.mapping.task;
 }
+
+/** Whether events of this calendar can keep a description (the view maps a column, or the note's body, to it). */
+export function supportsDescription(model: Model, calendarId: string): boolean {
+  return !!model.views.get(calendarId)?.mapping.description;
+}
+
+/** The longest name of a calendar, a property or an option: its field takes no more, and the server keeps no more. */
+export const NAME_MAX = 80;
 
 /** Column ids the mapping consumes; the rest are the event's free `props`. */
 export function mappedColumns(m: CalendarMapping): Set<string> {

@@ -15,6 +15,7 @@ import {
   type Row,
   reconcileRows,
   rowToEvent,
+  supportsDescription,
   supportsTasks,
   validateModel,
 } from "./index.ts";
@@ -398,6 +399,88 @@ describe("events back to rows", () => {
     });
     expect(ev?.isTask).toBe(false);
     expect(ev?.props).toMatchObject({ completed: true }); // an unmapped column is just a property
+  });
+});
+
+describe("the description", () => {
+  // The three places a calendar can have for it: a column, the note's body, none (as the server's definitions).
+  const shaped = (description: string | undefined) =>
+    makeModel(
+      [{ ...agenda, columns: [...agenda.columns, { id: "text", name: "Texto", type: "text" }] }],
+      [{ ...agendaView, mapping: { ...agendaView.mapping, description } }],
+      { defaultTz: TZ },
+    );
+  const column = shaped("text");
+  const body = shaped("$body");
+  const none = shaped(undefined);
+  /** `r` after `patch`, as an edit in the app does it (with a new `updated`). */
+  const edit = (m: typeof none, r: Row, patch: Partial<CalEvent>) => {
+    const events = makeProjector(m).project([r]);
+    const next = events.map((e) => ({ ...e, ...patch, updated: stamp + 1 }));
+    return reconcileRows(m, [r], events, next)[0];
+  };
+
+  it("is supported with a column or the note's body to keep it, and nowhere else", () => {
+    expect(supportsDescription(column, "agenda")).toBe(true);
+    expect(supportsDescription(body, "agenda")).toBe(true);
+    expect(supportsDescription(none, "agenda")).toBe(false);
+    expect(supportsDescription(column, "ext:otro")).toBe(false);
+  });
+
+  it("is written to its column or to the note's body", () => {
+    expect(edit(column, classRow, { description: "Llevar fotos." })).toMatchObject({
+      values: { text: "Llevar fotos." },
+      updated: stamp + 1,
+    });
+    expect(edit(body, classRow, { description: "Llevar fotos." })).toMatchObject({
+      body: "Llevar fotos.",
+      updated: stamp + 1,
+    });
+  });
+
+  it("a note's body no calendar shows goes with the event to another one; one shown is its description there", () => {
+    const two = (from?: string, to?: string) => {
+      const view = (id: string, description?: string) => ({
+        ...agendaView,
+        id,
+        collectionId: id,
+        mapping: { ...agendaView.mapping, description },
+      });
+      const columns = [...agenda.columns, { id: "text", name: "Texto", type: "text" as const }];
+      return makeModel(
+        [
+          { ...agenda, columns },
+          { ...agenda, id: "otra", columns },
+        ],
+        [view("agenda", from), view("otra", to)],
+        { defaultTz: TZ },
+      );
+    };
+    const noted: Row = { ...classRow, body: "La página de la nota." };
+    const move = (m: typeof none) =>
+      eventToRow(m, noted, { ...(rowToEvent(m, noted) as CalEvent), calendarId: "otra" });
+    expect(move(two()).body).toBe(noted.body);
+    expect(move(two(undefined, "$body")).body).toBe(noted.body);
+    expect(move(two("$body", "$body")).body).toBe(noted.body);
+    const shown = move(two("$body", "text"));
+    expect(shown.values.text).toBe(noted.body);
+    expect(shown.body).toBeUndefined();
+  });
+
+  it("changes no row, nor the note's body, where the calendar cannot keep it", () => {
+    const noted: Row = { ...classRow, body: "La página de la nota." };
+    const ev = rowToEvent(none, noted) as CalEvent;
+    expect(ev.description).toBe("");
+    expect(eventToRow(none, noted, { ...ev, description: "Llevar fotos." })).toEqual(
+      eventToRow(none, noted, ev),
+    );
+    expect(edit(none, noted, { description: "Llevar fotos." })).toBe(noted);
+    // Nor a row whose empty columns writing would complete (no end, no zone).
+    const sparse = row("agenda", "a5", { title: "X", date: "2026-10-20", startTime: "18:00" });
+    expect(edit(none, sparse, { description: "Llevar fotos." })).toBe(sparse);
+    // With something it can keep, the edit is one.
+    const both = edit(none, noted, { description: "Llevar fotos.", title: "Otra" });
+    expect(both).toMatchObject({ values: { title: "Otra" }, body: "La página de la nota." });
   });
 });
 

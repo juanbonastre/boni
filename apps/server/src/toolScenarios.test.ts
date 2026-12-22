@@ -69,6 +69,8 @@ const CAL_TEST =
   "«pon Viajes como calendario, sepáralo por Tipo, en verde y con aviso un día antes»: done in his turn, taking it away is his card, and Undo of the run takes each back";
 const CAL_MCP_TEST =
   "an assistant by the MCP: the calendars, a tab and the tree, and its `undo` takes them back";
+const CAL_EDIT_TEST =
+  "«llámalo Escapadas y añádele la propiedad Hotel»: done in his turn, a property of the collection is not renamed there, and Undo of the run takes each back";
 const TAB_TEST = "a collection's tab and its notes in the tree, in his turn, with Undo";
 const EXT_TEST =
   "«desactiva la extensión del correo»: his touch on the card, never alone or in a flow, and Undo switches it back";
@@ -92,6 +94,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     { file: CAL_ACTIONS, test: CAL_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },
   ],
+  "calendars.edit": [{ file: CAL_ACTIONS, test: CAL_EDIT_TEST }],
   "calendars.reminders": [
     { file: CAL_ACTIONS, test: CAL_TEST },
     { file: CAL_ACTIONS, test: CAL_MCP_TEST },

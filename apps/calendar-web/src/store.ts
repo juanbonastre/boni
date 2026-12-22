@@ -51,6 +51,7 @@ import {
   setSeriesRule as setSeriesRuleOn,
   startOfMonth,
   startOfWeek,
+  supportsDescription,
   supportsTasks,
   systemTimeZone,
   todayIn,
@@ -60,6 +61,13 @@ import {
 } from "@boni/calendar";
 import { create } from "zustand";
 import { nowMs } from "./clock.ts";
+import {
+  type DefinitionEdit,
+  type PendingEdit,
+  sameForms,
+  schemaEdit,
+  withEdits,
+} from "./definitionEdits.ts";
 import {
   cachedFeed,
   downloadFeed,
@@ -74,6 +82,7 @@ import {
   readFeed,
   saveFeed,
 } from "./external.ts";
+import { idNow, type Step, stepOf, takeBack } from "./history.ts";
 import { appRoot, getHost } from "./host.ts";
 import { setLocale } from "./i18n.ts";
 import { notesBridge } from "./notesBridge.ts";
@@ -163,7 +172,8 @@ export interface Toast {
   id: number;
   text: string;
   params?: Record<string, string | number>;
-  undo?: boolean;
+  /** The step its «Deshacer» takes back. */
+  undo?: Step;
 }
 
 const SETTINGS_KEY = "boni-calendar:settings";
@@ -259,8 +269,9 @@ export interface AppState {
   detailMode: "popover" | "panel";
   drag: DragState | null;
   nav: { seq: number; day: CivilDay; animate: boolean };
-  past: Row[][];
-  future: Row[][];
+  /** What each edit of the user changed (`history.ts`), the last one last; `future`: what undo took back, the same. */
+  past: Step[];
+  future: Step[];
   toast: Toast | null;
   settingsOpen: boolean;
   /** A part of Settings to show when it opens ("external": the external calendars, to add one). */
@@ -268,6 +279,8 @@ export interface AppState {
   paletteOpen: boolean;
   helpOpen: boolean;
   schemaCalendarId: string | null;
+  /** The changes of definitions on their way to the server: only the properties screen shows them. */
+  edits: PendingEdit[];
   /**
    * The event just created. While it has no title it is a draft: the grid shows only its range, highlighted,
    * and it is dropped (with its undo history) when its detail closes without a title.
@@ -289,12 +302,24 @@ export interface AppState {
   compact: boolean;
   setCompact: (compact: boolean) => void;
   toggleCalendar: (id: string) => void;
-  updateCalendar: (id: string, patch: Partial<CalendarDef>) => void;
-  setSchema: (id: string, schema: PropertyDef[]) => void;
-  /** Which columns a calendar reads (date, times, task...). Ignored when the result would be invalid. */
-  setMapping: (id: string, mapping: CalendarMapping) => void;
+  /**
+   * A calendar's name, colour and properties, resolved when they are saved: with a server, once its snapshot has them
+   * (or it refused them and what it has is shown again).
+   */
+  updateCalendar: (
+    id: string,
+    patch: Partial<Pick<CalendarDef, "name" | "color" | "schema">>,
+  ) => Promise<void>;
+  setSchema: (id: string, schema: PropertyDef[]) => Promise<void>;
+  /**
+   * Which columns a calendar reads (date, times, task...). Ignored when the result would be invalid. With a server only
+   * the link to external events is the calendar's: its day, times and tasks are its collection's roles (D-64).
+   */
+  setMapping: (id: string, mapping: CalendarMapping) => Promise<void>;
   /** Whether events of this calendar can be tasks (it maps a task column). */
   supportsTasks: (calendarId: string) => boolean;
+  /** Whether events of this calendar can keep a description (it maps a column, or the note's body, to it). */
+  supportsDescription: (calendarId: string) => boolean;
   /** Whether events of this calendar can repeat (a recurrence column, or series kept as separate notes). */
   supportsRecurrence: (calendarId: string) => boolean;
   /** Whether repeating an event creates one note per occurrence (the calendar maps a series). */
@@ -339,8 +364,11 @@ export interface AppState {
   unlinkEvent: (id: string) => void;
   updateEvent: (id: string, patch: Partial<CalEvent>, scope?: Scope) => void;
   updateEvents: (ids: string[], patch: Partial<CalEvent>, scope?: Scope) => void;
-  /** Like updateEvents, but asks "this / following / all" first when a recurring event is involved. */
-  editEvents: (ids: string[], patch: Partial<CalEvent>) => void;
+  /**
+   * Like updateEvents, but asks "this / following / all" first when a recurring event is involved. `over`: it replaces
+   * a value that changed elsewhere while the user typed: once saved, a toast says so and can bring that value back.
+   */
+  editEvents: (ids: string[], patch: Partial<CalEvent>, over?: boolean) => void;
   /** A calendar's default reminders (none when it has none), own or external. */
   remindersOf: (calendarId: string) => ReminderDefaults;
   /** Sets a calendar's default reminders: in its definition (vault or server), or in the account for an external one. */
@@ -375,7 +403,8 @@ export interface AppState {
   setDrag: (d: DragState | null) => void;
   commitDrag: (scope?: Scope) => void;
   finishDrag: () => void;
-  undo: () => void;
+  /** Takes back the last edit that still changes something (or only `step`), leaving what came from elsewhere since. */
+  undo: (step?: Step) => void;
   redo: () => void;
   showToast: (text: string, undo?: boolean, params?: Record<string, string | number>) => void;
   clearToast: () => void;
@@ -460,23 +489,24 @@ function withExternal(
 /**
  * Whoever changed a definition on the server waits for the calendar the server sends back (its stream brings a new
  * snapshot): the properties editor shows «Guardando…» meanwhile (decided 2026-11-03: it took seconds with no sign).
- * Resolved by `applyLoad`, or after `ms` if nothing comes.
+ * Resolved by `applyLoad` once it has `version` (at once when it came before the answer), or after `ms` if nothing comes.
  */
-let loadWaiters: (() => void)[] = [];
-export function nextLoad(ms = 12_000): Promise<void> {
+let loadWaiters: { version: number; done: () => void }[] = [];
+export function nextLoad(version: number, ms = 12_000): Promise<void> {
   return new Promise((resolve) => {
+    if (!(server.version < version)) return resolve();
     const done = () => {
       clearTimeout(timer);
       resolve();
     };
     const timer = setTimeout(done, ms);
-    loadWaiters.push(done);
+    loadWaiters.push({ version, done });
   });
 }
 function loadArrived(): void {
-  const waiting = loadWaiters;
-  loadWaiters = [];
-  for (const w of waiting) w();
+  const here = loadWaiters.filter((w) => w.version <= server.version);
+  loadWaiters = loadWaiters.filter((w) => !here.includes(w));
+  for (const w of here) w.done();
 }
 
 /** The projector can be kept when no view changed in a way that affects how rows read or write. */
@@ -537,8 +567,6 @@ export function expandedCache(
 }
 
 let toastSeq = 0;
-/** Length of the undo history when the current new event was made (a discarded draft goes back to it). */
-let draftMark = 0;
 
 /** The live connection to the server (one per app). `snap` holds the server's rows as it sent them. */
 const server: {
@@ -548,14 +576,42 @@ const server: {
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   remote: Remote | null;
   writer: ServerWriter | null;
-} = { version: 0, snap: null, stop: null, saveTimer: undefined, remote: null, writer: null };
+  /** Reads the snapshot again over the same connection (`loadServer` makes another, the stream stays with the first). */
+  refresh: (() => Promise<void>) | null;
+} = {
+  version: 0,
+  snap: null,
+  stop: null,
+  saveTimer: undefined,
+  remote: null,
+  writer: null,
+  refresh: null,
+};
+/** The last request sent with a change of a definition: the next one goes after it. */
+let lastEdit: Promise<unknown> = Promise.resolve();
+/** What the server says of a change of a definition it refuses, when there is more to say than that it was not saved. */
+const REFUSED: Record<string, string> = {
+  "name-taken": "schema.nameTaken",
+  "of-collection": "schema.ofCollection",
+};
 function stopFollowing() {
+  lastEdit = Promise.resolve();
+  useApp.setState({ edits: [] });
   server.stop?.();
   server.stop = null;
   server.snap = null;
   server.version = 0;
   server.remote = null;
   server.writer = null;
+  server.refresh = null;
+}
+/**
+ * The id this device first knew an event by: a new one's temporary id also after the server gave it its own, so what
+ * shows the event sees one and the same through the change.
+ */
+export function firstId(id: string | null): string | null {
+  for (const [before, now] of aliases) if (now === id) return firstId(before);
+  return id;
 }
 const serverKey = (c: { url: string; user: string }) => `${c.url}|${c.user}`;
 /** The column an event's own reminders go to, added to its calendar the first time one has them. */
@@ -613,13 +669,13 @@ export const useApp = create<AppState>((set, get) => {
   const own = (events: readonly CalEvent[]): CalEvent[] =>
     events.filter((e) => !isExternalEvent(e) && !isProposalId(e.id));
 
-  /** Stores new rows (and tells the provider what changed). `history: false` for undo and redo. */
-  const setRows = (rows: Row[], history = true) => {
+  /** Stores new rows (and tells the provider what changed), as an edit of the user unless `history` says otherwise. */
+  const setRows = (rows: Row[], history?: Partial<Pick<AppState, "past" | "future">>) => {
     const s = get();
     set({
       rows,
       data: merge({ ...s.data, events: s.projector.project(rows) }),
-      ...(history ? { past: [...s.past.slice(-99), s.rows], future: [] } : {}),
+      ...(history ?? { past: [...s.past.slice(-99), stepOf(s.rows, rows)], future: [] }),
     });
     void s.provider.apply(diffRows(s.rows, rows)).catch(writeFailed);
   };
@@ -627,14 +683,29 @@ export const useApp = create<AppState>((set, get) => {
   /** A write did not happen: say so and show what the server really has. */
   const writeFailed = (e: unknown) => {
     console.error("write failed", e);
-    get().showToast("vault.saveFailed");
-    if (get().source === "server") void get().loadServer();
+    const why = e instanceof RemoteError && e.reason ? REFUSED[e.reason] : undefined;
+    get().showToast(why ?? "vault.saveFailed");
+    if (get().source === "server") void (server.refresh ?? get().loadServer)();
   };
 
-  /** Applies an edited event list as row changes, with undo history. */
-  const commit = (next: CalEvent[]) => {
+  /** Applies an edited event list as row changes, with undo history. False, and no undo step, when no row changes. */
+  const commit = (next: CalEvent[]): boolean => {
     const s = get();
-    setRows(reconcileRows(s.projector.model, s.rows, own(s.data.events), own(next)));
+    const rows = reconcileRows(s.projector.model, s.rows, own(s.data.events), own(next));
+    if (diffRows(s.rows, rows).length === 0) return false;
+    setRows(rows);
+    return true;
+  };
+
+  const aliasOf = (id: string) => aliases.get(id);
+  /** The last of `steps` that still changes something, taken back; `left`: the ones before it. */
+  const lastBack = (steps: Step[]) => {
+    const s = get();
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const r = takeBack(steps[i] ?? [], s.rows, s.projector.model, aliasOf);
+      if (r.done.length) return { ...r, left: steps.slice(0, i) };
+    }
+    return null;
   };
 
   /** Replaces collections, views or accounts; the derived data follows. */
@@ -659,6 +730,33 @@ export const useApp = create<AppState>((set, get) => {
         keep ? { ...s.data, calendars: d.data.calendars, accounts: next.accounts } : d.data,
       ),
     });
+  };
+
+  /**
+   * A change of a calendar's definition, saved by the server: sent after the ones before it, shown in the properties
+   * screen meanwhile (`edits`) and done when a snapshot has it. Refused, without a connection or with no answer in
+   * time, that screen shows the server's definitions again.
+   */
+  const saveDefinition = async (calendar: string, edit: DefinitionEdit): Promise<void> => {
+    const remote = server.remote;
+    if (!remote) return writeFailed(new Error("no connection to the server"));
+    const mine: PendingEdit = { calendar, edit };
+    set((s) => ({ edits: [...s.edits, mine] }));
+    const { color } = edit;
+    const answer = lastEdit
+      .catch(() => {})
+      .then(() =>
+        color === undefined
+          ? remote.editDefinition(calendar, edit)
+          : remote.setColor(calendar, color),
+      );
+    lastEdit = answer;
+    try {
+      await nextLoad((await answer).version);
+    } catch (e) {
+      if (server.remote === remote) writeFailed(e);
+    }
+    set((s) => ({ edits: s.edits.filter((x) => x !== mine) }));
   };
 
   /**
@@ -730,7 +828,10 @@ export const useApp = create<AppState>((set, get) => {
       ...d,
       source,
       provider: provider(),
-      ...(s.source === source ? {} : { past: [], future: [] }),
+      // Values in the form of the definitions of before: Ctrl+Z would write them so.
+      ...(s.source === source && (keep || sameForms(s, { collections, views }))
+        ? {}
+        : { past: [], future: [] }),
       selectedIds,
       selectedId: selectedIds.length === 1 ? (selectedIds[0] ?? null) : null,
       anchorId: s.anchorId && ids.has(now(s.anchorId)) ? now(s.anchorId) : null,
@@ -940,6 +1041,7 @@ export const useApp = create<AppState>((set, get) => {
     paletteOpen: false,
     helpOpen: false,
     schemaCalendarId: null,
+    edits: [],
     newEventId: null,
     ctxMenu: null,
     win: {
@@ -1037,11 +1139,24 @@ export const useApp = create<AppState>((set, get) => {
       persistUi();
     },
 
-    updateCalendar: (id, patch) => {
-      const { name, schema, id: _id, ...viewPatch } = patch;
+    updateCalendar: async (id, patch) => {
+      const { name, schema, ...viewPatch } = patch;
       const s = get();
       const view = s.views.find((v) => v.id === id);
       if (!view) return;
+      if (s.source === "server") {
+        // What changed is told from what the screen shows: the edits on their way are sent already.
+        const { collections, views } = withEdits(s, s.edits);
+        const cal = calendarDefs(collections, views).find((c) => c.id === id);
+        const { color } = patch;
+        if (color !== undefined && color !== cal?.color) await saveDefinition(id, { color });
+        const edit: DefinitionEdit = {
+          ...(name !== undefined && name !== cal?.name ? { name } : {}),
+          ...(schema && cal ? schemaEdit(cal.schema, schema) : {}),
+        };
+        if (Object.keys(edit).length) await saveDefinition(id, edit);
+        return;
+      }
       let collections = s.collections;
       if (name !== undefined || schema) {
         collections = collections.map((c) => {
@@ -1058,8 +1173,11 @@ export const useApp = create<AppState>((set, get) => {
 
     setSchema: (id, schema) => get().updateCalendar(id, { schema }),
 
-    setMapping: (id, mapping) => {
+    setMapping: async (id, mapping) => {
       const s = get();
+      if (s.source === "server") {
+        return saveDefinition(id, { external: mapping.external ?? null });
+      }
       const views = s.views.map((v) => (v.id === id ? { ...v, mapping } : v));
       const errors = validateModel(s.collections, views).filter((i) => i.severity === "error");
       if (errors.length > 0) return console.warn("mapping rejected", errors);
@@ -1067,6 +1185,8 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     supportsTasks: (calendarId) => supportsTasks(get().projector.model, calendarId),
+
+    supportsDescription: (calendarId) => supportsDescription(get().projector.model, calendarId),
 
     supportsRecurrence: (calendarId) => {
       const m = get().views.find((v) => v.id === calendarId)?.mapping;
@@ -1102,7 +1222,7 @@ export const useApp = create<AppState>((set, get) => {
           ...own(s.data.events),
           ...more,
         ]),
-        false,
+        {},
       );
       return more.length;
     },
@@ -1228,7 +1348,6 @@ export const useApp = create<AppState>((set, get) => {
         created: now,
         updated: now,
       };
-      draftMark = s.past.length;
       commit([...s.data.events, ev]);
       set({ selectedId: id, selectedIds: [id], anchorId: id, popoverId: id, newEventId: id });
       return id;
@@ -1238,15 +1357,16 @@ export const useApp = create<AppState>((set, get) => {
       const s = get();
       const ev = s.data.events.find((e) => e.id === id);
       if (!ev || ev.title) return;
+      // Its steps go too, whatever id each knew it by.
+      const has = (x: string) => s.rows.some((r) => r.id === x);
+      const past = s.past.map((step) =>
+        step.filter((r) => idNow((r.before ?? r.after)?.id ?? "", has, aliasOf) !== id),
+      );
       setRows(
         s.rows.filter((r) => r.id !== id),
-        false,
+        { past: past.filter((step) => step.length > 0), future: [] },
       );
-      set({
-        past: s.past.slice(0, Math.min(draftMark, s.past.length)),
-        future: [],
-        ...(s.newEventId === id ? { newEventId: null } : {}),
-      });
+      if (s.newEventId === id) set({ newEventId: null });
     },
 
     // The window only moves when a view gets near its edge, and then by a wide margin, so scrolling
@@ -1351,23 +1471,13 @@ export const useApp = create<AppState>((set, get) => {
     setSplit: async (calendarId, field) => {
       if (get().source !== "server" || !server.remote) return;
       try {
-        await server.remote.setSplit(calendarId, field);
-        await nextLoad();
+        await nextLoad((await server.remote.setSplit(calendarId, field)).version);
       } catch (e) {
         writeFailed(e);
       }
     },
 
-    setCalendarColor: async (calendarId, color) => {
-      get().updateCalendar(calendarId, { color });
-      if (get().source !== "server" || !server.remote) return;
-      try {
-        await server.remote.setColor(calendarId, color);
-        await nextLoad();
-      } catch (e) {
-        writeFailed(e);
-      }
-    },
+    setCalendarColor: (calendarId, color) => get().updateCalendar(calendarId, { color }),
 
     setCalendarReminders: async (calendarId, d) => {
       if (isExternalCalendar(calendarId)) {
@@ -1414,7 +1524,7 @@ export const useApp = create<AppState>((set, get) => {
       get().editEvents([id], { reminders: list });
     },
 
-    editEvents: (ids, patch) => {
+    editEvents: (ids, patch, over) => {
       const first = ids[0] ? get().getEvent(ids[0]) : null;
       // A series kept as notes: the rule is handled by creating or replacing the later notes.
       if (
@@ -1427,7 +1537,11 @@ export const useApp = create<AppState>((set, get) => {
       }
       // Changing the repetition rule itself always applies to the whole series.
       if ("recurrence" in patch) return get().updateEvents(ids, patch, "all");
-      get().askScope(ids, "edit", (scope) => get().updateEvents(ids, patch, scope));
+      get().askScope(ids, "edit", (scope) => {
+        const { past } = get();
+        get().updateEvents(ids, patch, scope);
+        if (over && get().past !== past) get().showToast("event.changedElsewhere", true);
+      });
     },
 
     deleteEvent: (id) => get().removeEvents([id]),
@@ -1436,7 +1550,7 @@ export const useApp = create<AppState>((set, get) => {
       const ids = all.filter((id) => !get().isLocked(id));
       if (ids.length === 0) return;
       const now = nowMs();
-      commit(
+      const changed = commit(
         applyEdits(
           get().data.events,
           ids.map((id) => ({ id, change: { remove: true } })),
@@ -1446,8 +1560,8 @@ export const useApp = create<AppState>((set, get) => {
         ),
       );
       get().clearSelection();
-      if (ids.length === 1) get().showToast("event.deleted", true);
-      else get().showToast("events.deleted", true, { n: ids.length });
+      if (ids.length === 1) get().showToast("event.deleted", changed);
+      else get().showToast("events.deleted", changed, { n: ids.length });
     },
 
     removeEvents: (all) => {
@@ -1558,32 +1672,27 @@ export const useApp = create<AppState>((set, get) => {
       );
     },
 
-    undo: () => {
+    undo: (step) => {
       const s = get();
-      const prev = s.past[s.past.length - 1];
-      if (!prev) return;
-      setRows(prev, false);
-      set({
-        past: s.past.slice(0, -1),
-        future: [s.rows, ...s.future],
-        popoverId: null,
-        selectedId: null,
-        selectedIds: [],
-        anchorId: null,
+      if (step && !s.past.includes(step)) return;
+      const r = lastBack(step ? [step] : s.past);
+      if (!r) return;
+      setRows(r.rows, {
+        past: step ? s.past.filter((x) => x !== step) : r.left,
+        future: [...s.future, r.done],
       });
+      set({ popoverId: null, selectedId: null, selectedIds: [], anchorId: null });
     },
 
     redo: () => {
       const s = get();
-      const next = s.future[0];
-      if (!next) return;
-      setRows(next, false);
-      set({ past: [...s.past, s.rows], future: s.future.slice(1) });
+      const r = lastBack(s.future);
+      if (r) setRows(r.rows, { past: [...s.past, r.done], future: r.left });
     },
 
     showToast: (text, undo, params) => {
       const id = ++toastSeq;
-      set({ toast: { id, text, undo, params } });
+      set({ toast: { id, text, undo: undo ? get().past.at(-1) : undefined, params } });
       setTimeout(() => {
         if (get().toast?.id === id) set({ toast: null });
       }, 5000);
@@ -1696,6 +1805,7 @@ export const useApp = create<AppState>((set, get) => {
           });
         }
       };
+      server.refresh = () => remote.snapshot().then(reload).catch(fail);
       // The last copy first: the calendar opens at once, also without a connection.
       if (get().source !== "server" || get().rows.length === 0) {
         const cached = await savedSnapshot(key);

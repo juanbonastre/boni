@@ -1,8 +1,10 @@
 import {
   codeLabel,
+  deepLabel,
   fieldByName,
   fieldName,
   leaf,
+  neutralize,
   plain,
   type ReadStore,
   ToolError,
@@ -12,6 +14,7 @@ import {
   type Val,
 } from "@boni/agent";
 import { formatReminderDefaults, parseReminderDefaults } from "@boni/calendar";
+import { editCalendar, readCalendarEdit } from "./calendarEdit.ts";
 import {
   addCalendar,
   CALENDAR_DEFS,
@@ -28,7 +31,7 @@ import type { DataService } from "./dataActions.ts";
 
 /**
  * The actions of the area «Calendarios» (docs/sistema.md §4.1, F10): which of the owner's collections show as calendars in
- * Boni Calendar, each one's colour, its split by a field (D-24) and its reminders. The planner, a flow and an
+ * Boni Calendar, each one's colour, name and properties, its split by a field (D-24) and its reminders. The planner, a flow and an
  * assistant run the same code as Boni Calendar's routes (calendarStore.ts), on the store's calendar definitions; the
  * run keeps what each changed (runUndo.ts), so Undo of the run takes it back. A calendar of a collection closed to the
  * models is not there for them. Taking a calendar away is the owner's card (P5); its records stay.
@@ -224,6 +227,46 @@ export function withCalendarActions(r: ToolRegistry): ToolRegistry {
       const ok = setCalendarColor(s.store, id, color);
       if (!ok) throw new ToolError("no-such-calendar");
       return leaf({ calendar: id, color }, code);
+    },
+  });
+  r.register({
+    name: "calendars.edit",
+    keeps,
+    names,
+    icon: "Settings2",
+    undo: ["run"],
+    effect: "write",
+    area: "calendars",
+    service: "data",
+    title: "Propiedades del calendario",
+    describe:
+      'Change a calendar\'s name and the properties its events show: changes {"name", "set": [{"id": a property\'s id, or a new one ("p-" and letters or digits), "name", "type": text | number | select | multiselect | checkbox | date | url, "options": [{"label", "color"}]}], "remove": [ids], "external": id of the property that links to an external event, or null}, only what changes. One the collection has (by its name) is only added or taken out here, its values kept: its name, type and options are changed in the collection',
+    args: {
+      calendar,
+      changes: { role: "definition", required: true, describe: "what changes" },
+    },
+    run(c, a) {
+      const s = serviceOf(c.service);
+      const id = str(a.calendar);
+      const edit = readCalendarEdit(a.changes ? plain(a.changes) : null);
+      if (!edit || !a.changes) throw new ToolError("bad-edit");
+      const visible = calendarDefs(s.store).some(
+        (p) =>
+          (p.def.id === id || p.path?.some((n) => n.id === id)) && !!c.store.schema().types[p.type],
+      );
+      if (!visible) throw new ToolError("no-such-calendar");
+      const l = deepLabel(a.changes);
+      // A name a model or someone outside wrote is painted as text, never as markup.
+      if (l.integrity === "model" || l.integrity === "external") {
+        if (edit.name) edit.name = neutralize(edit.name);
+        for (const p of edit.set ?? []) {
+          if (p.name) p.name = neutralize(p.name);
+          for (const o of p.options ?? []) o.label = neutralize(o.label);
+        }
+      }
+      const done = editCalendar(s.store, id, edit);
+      if (done !== "ok") throw new ToolError(done);
+      return leaf({ calendar: id }, code);
     },
   });
   r.register({

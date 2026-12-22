@@ -61,6 +61,11 @@ export function daysInMonth(y: number, m: number): number {
   return daysFromCivil(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) - daysFromCivil(y, m, 1);
 }
 
+/** Whether the date exists (31 February does not); `daysFromCivil` would roll it over to another day. */
+export function isCivilDate(y: number, m: number, d: number): boolean {
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+}
+
 export function startOfMonth(day: CivilDay): CivilDay {
   const { y, m } = civilFromDays(day);
   return daysFromCivil(y, m, 1);

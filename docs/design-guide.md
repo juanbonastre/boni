@@ -91,8 +91,8 @@ slate `#94a3b8`.
   swatch, eye (and a properties gear on hover), search and new-event buttons on top, settings at the bottom.
 - Event detail header: (open note in Obsidian, only for events that have a note), more, expand, close. The detail is a popover anchored to the event; the expand button turns it into a right side panel. Fields in order:
   title, date and times, repeat, calendar, type (Event / Task) and done (only when the calendar maps a task column),
-  calendar properties, location, description, read-only id and timestamps. When the location or the description
-  carries a video call's link (Zoom, Meet, Teams, Webex, Jitsi, Whereby), one «Unirse» button sits under the head,
+  calendar properties, location, description (only when the calendar maps one, or an external event brings it),
+  read-only id and timestamps. When the location or the description carries a video call's link (Zoom, Meet, Teams, Webex, Jitsi, Whereby), one «Unirse» button sits under the head,
   outside the fields a read-only calendar locks, and every http(s) link of the event is a pill by its host in a
   «Enlaces» row before the id; both open through the host (the system's browser), never painted as HTML. In the
   day's grid the event's block carries a camera pill from ten minutes before its start until its end, as Notion
@@ -110,7 +110,8 @@ slate `#94a3b8`.
 - Day headers show the weekday and the number; when a column is too narrow for both (a side panel, a pane of
   another app) only the number stays.
 - Command palette (`Ctrl+K`): commands, event search, "go to date" and natural-language quick create
-  ("clase FUP manana 10-12 #docencia").
+  ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a
+  date that does not exist stays in the title; the preview gives the year of a day that is not in this one.
 - Toasts at the bottom centre with an Undo action. A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
   its box. Layout makes room instead: a row that pairs a label with a control (settings, properties) puts the control under
@@ -152,6 +153,12 @@ slate `#94a3b8`.
   what is being typed). Closing the detail without a title (`Esc`, a click elsewhere, the close button, another
   selection) drops it with no undo step; with a title it becomes an ordinary
   event (and, with a server, an entry of its collection). So untitled entries are never made, and notes are never renamed.
+- **Typing in a detail's field** (title, place, description, times, properties): Enter (not in a text of several lines)
+  or leaving the field saves, `Esc` discards what was typed and closes the detail (a new event's first title is kept, as
+  the event would go with it). A change of the event from another device does not replace what is being typed; if that
+  very field changed, saving over it says «También cambió en otro sitio», with «Deshacer» to bring the other value back.
+  A text typed in one event is saved in it and never shows in the next one opened. Closing or reloading the window with
+  a text being typed saves it too, as if its field were left.
 - **Selection:** click selects one and opens its detail; `Shift`+click adds the range from the anchor in chronological
   order; `Ctrl`+click (also with `Shift`) adds or removes one event. Dragging one selected event moves all of them. Click on empty space
   or `Esc` clears. While `Ctrl`/`Shift` is held the popover lets clicks through, except while typing in a field (`Shift`
@@ -193,7 +200,14 @@ slate `#94a3b8`.
   swatches row: a calendar's own, or one per calendar a split made (a colour by a field without splitting was built
   and taken out the same day, 2026-11-03: there is to be one way, «Separar por» and the swatches). While the server
   sends the calendar back after a change of the split or of a colour (seconds on the NAS), the select is disabled
-  and «Guardando…» shows beside it. Under a finger (the phone's drawer), the row buttons are always visible and
+  and «Guardando…» shows beside it; the name and the properties say it beside what is saving and stay in use (a name saved
+  by clicking the next control never loses that click). Until it is saved only this screen shows a change; the sidebar and
+  the events follow when it is. One the server refuses or does not answer goes back to what it has, with a toast («Nombre
+  repetido», «Se cambia en Boni», «No se pudo guardar: se ha recargado»). With a server, what is the collection's is shown disabled, as it is
+  changed on its page in Boni: the day, the times and the tasks of «Vista de calendario», and the name, the type and the
+  options of a property it has a column for (that one can still be taken out). There a name takes 80 characters (its field
+  takes no more); Enter, `Tab` or a click elsewhere, also outside the dialog, saves it, and `Esc` closes the dialog without
+  what was being typed. These changes have no Undo: `Ctrl+Z` is the events'. Under a finger (the phone's drawer), the row buttons are always visible and
   36 px wide, the rows 40 px tall.
 - **External calendars** (Settings → External calendars, or "Add external calendar" under the sidebar's calendars):
   other services' calendars (Google Calendar...) by their iCal address, read-only, in their own sidebar group with
@@ -212,7 +226,8 @@ slate `#94a3b8`.
   account: every device shows the same, changes reach the others live, and the server downloads the calendars (the hint
   under External calendars says so). Theme, density and timezone stay per device. The first time a device joins, its own
   external calendars join the account's, with a toast saying how many.
-- Every edit is optimistic and undoable; one gesture is one undo step.
+- Every edit is optimistic and undoable; one gesture is one undo step. In Boni Calendar undo and redo change only what
+  that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there.
 - **What is typed in Boni is never lost by closing it** (task 100, D-65): a page's text and name, a note's text,
   title and properties, and the draft to Boni are there when the app opens again, however quickly it was closed (the
   window, «Salir», the system's log-out). A title or a property being typed is saved as the window goes, as if it

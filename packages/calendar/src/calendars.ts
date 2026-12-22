@@ -33,7 +33,13 @@ export function columnToProperty(c: Column): PropertyDef {
       : PROPERTY_TYPES.has(c.type)
         ? (c.type as PropertyType)
         : "text";
-  return { id: c.id, name: c.name, type, ...(c.options ? { options: c.options } : {}) };
+  return {
+    id: c.id,
+    name: c.name,
+    type,
+    ...(c.options ? { options: c.options } : {}),
+    ...(c.field ? { field: true } : {}),
+  };
 }
 
 /** What the UI calls a calendar: the view plus its collection's name and unmapped columns. */

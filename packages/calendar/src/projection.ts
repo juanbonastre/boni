@@ -252,7 +252,12 @@ export function eventToRow(model: Model, prev: Row | null, ev: CalEvent): Row {
     created: ev.created,
     updated: ev.updated,
   };
-  const body = m.description === "$body" ? ev.description : sameCollection ? prev?.body : undefined;
+  // A row's body the event does not show as its description is not the event's to change: it goes with it, also to
+  // another calendar.
+  const shown =
+    prev && model.views.get(prev.collectionId)?.mapping.description === "$body" ? "" : prev?.body;
+  const body =
+    m.description === "$body" ? ev.description || shown : sameCollection ? prev?.body : shown;
   if (body) row.body = body;
   return row;
 }
@@ -294,11 +299,19 @@ export function makeProjector(model: Model): Projector {
   };
 }
 
+/** Whether an edit writes nothing: what it changed has no place in the calendar's mapping (only `updated` differs). */
+function writesNothing(model: Model, row: Row, was: CalEvent, now: Row): boolean {
+  // Against the row the event gave before the edit, not `row`: writing also completes columns the row left empty.
+  const plain = (r: Row) => JSON.stringify({ ...r, updated: 0 });
+  return plain(eventToRow(model, row, was)) === plain(now);
+}
+
 /**
  * Applies an edited event list back onto the rows. `prevEvents` is what `project(prevRows)`
  * returned and `nextEvents` the same list after an edit (events that were not touched must be the
- * same objects). Unchanged rows stay the same objects, changed events produce new rows, removed
- * events drop their row and new events add one. Rows that never became events are kept.
+ * same objects). Unchanged rows stay the same objects (also when the edit only changed what the calendar cannot
+ * keep), changed events produce new rows, removed events drop their row and new events add one. Rows that never
+ * became events are kept.
  */
 export function reconcileRows(
   model: Model,
@@ -319,7 +332,8 @@ export function reconcileRows(
     }
     const now = after.get(row.id);
     if (!now) continue;
-    out.push(now === was ? row : eventToRow(model, row, now));
+    const next = now === was ? row : eventToRow(model, row, now);
+    out.push(next === row || writesNothing(model, row, was, next) ? row : next);
   }
   for (const ev of nextEvents) {
     if (!seen.has(ev.id)) out.push(eventToRow(model, null, ev));

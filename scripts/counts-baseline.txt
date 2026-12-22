@@ -104,7 +104,6 @@ date-math packages/agent/src/tools.ts 2 eda9aa1a
 date-math packages/automations/src/people.ts 1 92fd9f78
 date-math packages/calendar/src/codec.ts 1 c5518c66
 date-math packages/calendar/src/ical.ts 1 02b96e54
-date-math packages/calendar/src/quick.ts 2 eebb859e
 date-math packages/calendar/src/reminders.ts 1 8753961e
 date-math packages/export/src/export.ts 1 53b23c9b
 date-math packages/export/src/zip.ts 7 a1901a41

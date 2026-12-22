@@ -159,6 +159,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/collections/remove": ["calendars.remove"],
   "POST /api/collections/split": ["calendars.split"],
   "POST /api/collections/color": ["calendars.color"],
+  "POST /api/collections/definition": ["calendars.edit"],
   "PUT /api/collections/reminders": ["calendars.reminders"],
   // Boni's first screens (v1): a movement written from the money screen.
   "POST /api/v1/actions": ["entities.create"],
@@ -252,6 +253,7 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/collections/remove": "calendars.remove",
   "POST /api/collections/split": "calendars.split",
   "POST /api/collections/color": "calendars.color",
+  "POST /api/collections/definition": "calendars.edit",
   "PUT /api/data/types/:type/tree": "schema.set_tree",
   "PUT /api/data/types/:type/roles": "schema.set_roles",
   "POST /api/agent/automations": "automations.create",
@@ -625,6 +627,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "calendars.remove": { why: "taking a calendar away is the owner's card, in his app (P5)" },
   "calendars.split": "calendars_split",
   "calendars.color": "calendars_color",
+  "calendars.edit": {
+    why: "a calendar's properties are arranged on its screen; an assistant changes the collection's own with change_property",
+  },
   "calendars.reminders": "calendars_reminders",
   "automations.read": "automations_describe",
   "automations.test": "automations_test",
