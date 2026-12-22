@@ -586,6 +586,18 @@ export function shownFields(columns: readonly Column[], fields: readonly FieldDe
   return out;
 }
 
+/** The colours an option of Boni's may have by name (data.ts, OPTION_COLORS), as the calendar paints them. */
+const OPTION_HEX: Readonly<Record<string, string>> = {
+  gray: "#9b9a97",
+  brown: "#a27763",
+  orange: "#d9730d",
+  yellow: "#cb912f",
+  green: "#448361",
+  blue: "#337ea9",
+  purple: "#9065b0",
+  pink: "#c14c8a",
+  red: "#d44c47",
+};
 /**
  * Which columns have a field of their name in the collection (`field`): those are changed in Boni, never in the
  * calendar (task 210). A property the calendar added (its id is `p-…`) shows its field's type and options as Boni has
@@ -601,7 +613,7 @@ function withFields(schema: Schema, p: Placed): Placed {
     const options = (f.options ?? []).map((o) => ({
       id: o.name,
       label: o.name,
-      color: o.color ?? "#94a3b8",
+      color: OPTION_HEX[o.color ?? ""] ?? o.color ?? "#94a3b8",
     }));
     return { id: c.id, name: c.name, type, ...(isChoice(type) ? { options } : {}), field: true };
   });
@@ -1223,7 +1235,8 @@ export class StoreCalendar implements CalendarSource {
       const kept = sorted(now.values[prop]);
       const old = sorted(values[prop]).filter((w) => !kept.includes(w));
       if (old.length === 0 || field.options?.some((o) => old.includes(o.name))) return false;
-      values[prop] = now.values[prop] ?? null;
+      if (now.values[prop] === undefined) delete values[prop];
+      else values[prop] = now.values[prop];
     }
     // Its `updated` too: a value changed in the record itself is a change.
     return same({ ...was, values }, now);

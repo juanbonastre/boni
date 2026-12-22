@@ -191,7 +191,7 @@ test("a button's panel: what it does, the flow it starts and where each input co
   const button = page.locator(".blk").filter({ hasText: "Resumir" });
   await button.hover();
   await button.getByRole("button", { name: /^Mover o modificar/ }).click();
-  await page.getByRole("menuitemradio", { name: "Modificar…" }).click();
+  await page.getByRole("menuitem", { name: "Modificar…" }).click();
   const panel = page.locator(".side-panel");
   await expect(panel.locator("h2")).toHaveText("Botón");
   await expect(panel.getByRole("combobox", { name: "Hace" })).toHaveValue("flow");

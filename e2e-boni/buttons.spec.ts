@@ -26,7 +26,7 @@ test("a button's panel: the first pages' shortcut becomes its own data, changed 
   const cafe = page.locator(".doc-actions .blk").filter({ hasText: "Café" });
   await cafe.hover();
   await cafe.getByRole("button", { name: /^Mover o modificar/ }).click();
-  await page.getByRole("menuitemradio", { name: "Modificar…" }).click();
+  await page.getByRole("menuitem", { name: "Modificar…" }).click();
   const panel = page.locator(".side-panel");
   await expect(panel.locator("h2")).toHaveText("Botón");
   await expect(panel.getByRole("textbox", { name: "Nombre", exact: true })).toHaveValue("Café");

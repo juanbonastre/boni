@@ -10,7 +10,6 @@ import {
   type FilterGroup,
   type FilterItem,
   flowRowTarget,
-  instantMs,
   isFilterGroup,
   isoWeekday,
   liveRules,
@@ -70,13 +69,20 @@ import {
 } from "../core/agent.ts";
 import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
+import { useBackLayer } from "../core/back.ts";
 import { cellText, keepsTyped, problemText, readCell, withCentury } from "../core/cellInput.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
+import { fold } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { mothersFor } from "../core/mothers.ts";
+import { newRowValues } from "../core/newRow.ts";
+import { optionColor } from "../core/optionColor.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
+import { fieldsInOrder } from "../core/viewColumns.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -87,6 +93,8 @@ import {
   decideGhost,
   deleteRows,
   editCell,
+  forgetRowLeft,
+  knowTitles,
   loadDataTypes,
   loadRest,
   loadRows,
@@ -98,6 +106,7 @@ import {
   openProposal,
   openRow,
   resetColumnWidth,
+  rowJustLeft,
   setChosenRows,
   setColumnWidth,
   setNotesInTree,
@@ -123,9 +132,14 @@ import {
 } from "./DatabaseHead.tsx";
 import { DataDiagram } from "./DataDiagram.tsx";
 import { FlowMap } from "./FlowMap.tsx";
+import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
+import { useReorder } from "./reorder.ts";
+import { SortEditor, sortWords } from "./SortEditor.tsx";
+import { SideScroll, StickyHead } from "./StickyHead.tsx";
 import { TableFiles, useFileDrop } from "./TableFiles.tsx";
+import { ViewProps, withColumnAt } from "./ViewProps.tsx";
 
 /**
  * A collection of the user's as a Notion database (plan PR 19): its name, the layouts (table, board, list,
@@ -143,27 +157,6 @@ const LAYOUTS: Layouts = [
   // The collection with her daughters and what a relation joins to it, and who reads and writes each (F6).
   { id: "diagram", icon: <Network size={14} strokeWidth={1.8} /> },
 ];
-
-/** Notion's option colours, by name (the core keeps a colour name or none). */
-const OPTION_COLORS: Record<string, string> = {
-  gray: "var(--opt-gray)",
-  brown: "var(--opt-brown)",
-  orange: "var(--opt-orange)",
-  yellow: "var(--opt-yellow)",
-  green: "var(--opt-green)",
-  blue: "var(--opt-blue)",
-  purple: "var(--opt-purple)",
-  pink: "var(--opt-pink)",
-  red: "var(--opt-red)",
-};
-const CYCLE = ["blue", "green", "purple", "orange", "pink", "yellow", "red", "brown", "gray"];
-const optionColor = (f: DataField, id: string) => {
-  const i = f.options?.findIndex((o) => o.id === id) ?? 0;
-  const o = f.options?.[i];
-  return (
-    OPTION_COLORS[o?.color ?? ""] ?? OPTION_COLORS[CYCLE[Math.max(0, i) % CYCLE.length] ?? "gray"]
-  );
-};
 
 /**
  * The controls of the page a table is on (D-59): a rule may take its value from one of them (`from`). Only a page's
@@ -259,19 +252,28 @@ export function DatabaseBlock({
     });
     return () => cancelAnimationFrame(frame);
   }, [fresh]);
-  if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
-  const q = (query ?? "").trim().toLocaleLowerCase();
-  const found = (data?.rows ?? []).filter(
-    (r) =>
-      !q ||
-      String(type ? (r.values[type.titleField] ?? "") : "")
-        .toLocaleLowerCase()
-        .includes(q),
-  );
+  const q = fold((query ?? "").trim());
+  const found =
+    q && type
+      ? (data?.rows ?? []).filter((r) => rowText(type, r, data?.titles ?? {}).includes(q))
+      : (data?.rows ?? []);
   // A rule from a control takes what it holds now; one holding nothing filters nothing (D-59).
   const own = view.filter && controls ? rulesWithValues(view.filter, controls) : view.filter;
   const rules = boni ? [...(own ?? []), ...boni.rules] : own;
-  const sorted = sortRows(filterRows(found, type, rules), type, view);
+  const kept = sortRows(filterRows(found, type, rules), type, view);
+  // What was just added stays in sight, first, until the view asks for something else (task 219): a rule that says no
+  // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
+  const asks = JSON.stringify([source, view.filter, view.sort, view.layout, q, ask]);
+  const [added, setAdded] = useState<{ asks: string; ids: string[] }>({ asks, ids: [] });
+  const news = (added.asks === asks ? added.ids : []).flatMap(
+    (id) => found.find((r) => r.id === id) ?? [],
+  );
+  const sorted = news.length ? [...news, ...kept.filter((r) => !news.includes(r))] : kept;
+  // Back from a row's page, that row is loaded, however far down it was, and has the focus (task 219).
+  const left = useRef(rowJustLeft());
+  const at = left.current ? sorted.findIndex((r) => r.id === left.current) : -1;
+  // One hundreds of rows down (opened from a search, say) would draw them all.
+  const leftAt = at < 500 ? at : -1;
   // A table grouped by a column (task 76): every row, each group showing its first ones.
   const groupBy =
     view.layout === "table"
@@ -280,9 +282,13 @@ export function DatabaseBlock({
   const rows =
     view.layout === "calendar" || view.layout === "board" || groupBy
       ? sorted
-      : sorted.slice(0, limit);
+      : sorted.slice(0, Math.max(limit, leftAt + 1));
   const more = sorted.length - rows.length;
-  const shown = type?.fields.filter((f) => !view.hide?.includes(f.id)) ?? [];
+  const shown = type
+    ? fieldsInOrder(type.fields, type.titleField, view.order).filter(
+        (f) => !view.hide?.includes(f.id),
+      )
+    : [];
   const titleField = type?.fields.find((f) => f.id === type.titleField);
   // Boni's own records have no diagram: they are not the user's data (F6); «Mis datos» is all of it, and «Flujos»'
   // diagram is Boni's map (docs/sistema.md §4.4).
@@ -305,12 +311,33 @@ export function DatabaseBlock({
     adding.current = true;
     // Where rows are files, a new one is a file chosen (task 213): never an empty row nobody can fill.
     try {
-      const row = (await newFiles(source, values)) ? null : await addRow(source, values);
-      if (row) setFresh(row.id);
+      if (await newFiles(source, values)) return;
+      // It takes what the filter asks for (109): «estado es Bloqueada» makes a blocked one.
+      const start = type ? newRowValues(type, rules, deviceToday()) : {};
+      const row = await addRow(source, { ...start, ...values }, server ? table : undefined);
+      if (!row) return;
+      setAdded((cur) => ({ asks, ids: [row.id, ...(cur.asks === asks ? cur.ids : [])] }));
+      setFresh(row.id);
     } finally {
       adding.current = false;
     }
   };
+  const ready = !!type && !!data;
+  useEffect(() => {
+    if (!ready || table) return;
+    forgetRowLeft();
+    const id = left.current;
+    const place = id && section.current?.querySelector(`[data-row="${CSS.escape(id)}"]`);
+    const title = place
+      ? place.querySelector<HTMLElement>(".db-title-open, .db-card-title .db-cell")
+      : null;
+    if (title && (!document.activeElement || document.activeElement === document.body))
+      focusBack(title);
+    // From here on what is drawn is what «Cargar más» says.
+    left.current = null;
+    if (leftAt >= limit) setLimit(leftAt + 1);
+  }, [ready, table]);
+  if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
   const newWord = flows ? t("auto.new") : t("db.new");
   return (
     <PageControls.Provider value={controls ?? NO_CONTROLS}>
@@ -561,12 +588,24 @@ export function DatabaseBlock({
           view.layout === "table" &&
           picked.size > 0 &&
           createPortal(
-            <SelectionInfo type={type} rows={rows} picked={picked} onPick={setPicked} />,
+            <SelectionInfo type={type} rows={sorted} picked={picked} onPick={setPicked} />,
             document.body,
           )}
       </section>
     </PageControls.Provider>
   );
+}
+
+/** A row's values as «Buscar» reads them: what its cells show, without capitals or accents. Kept while it is the same. */
+const rowTexts = new WeakMap<DataRow, { type: DataType; titles: object; text: string }>();
+function rowText(type: DataType, row: DataRow, titles: Record<string, string>): string {
+  const known = rowTexts.get(row);
+  if (known?.type === type && known.titles === titles) return known.text;
+  const text = fold(
+    type.fields.map((f) => shownText(f, row.values[f.id] ?? null, titles)).join("\n"),
+  );
+  rowTexts.set(row, { type, titles, text });
+  return text;
 }
 
 /**
@@ -748,31 +787,35 @@ export function FilterEditor({
               className="input"
               aria-label={t("db.filterField")}
               aria-invalid={bad?.(place(i)) || undefined}
-              value={r.field}
+              value={f ? r.field : ""}
               onChange={(e) => {
                 const nf = fields.find((x) => x.id === e.target.value);
                 if (nf) set({ field: nf.id, op: opsFor(nf)[0] ?? "is", value: undefined });
               }}
             >
+              {/* Its column was deleted: said, and the rule can be taken out or given another. */}
+              {!f && <option value="">{t("db.colGone")}</option>}
               {fields.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}
                 </option>
               ))}
             </select>
-            <select
-              className="input"
-              aria-label={t("db.filterOp")}
-              value={r.op}
-              onChange={(e) => set({ op: e.target.value as DatabaseFilter["op"] })}
-            >
-              {!ops.includes(r.op) && <option value={r.op}>{t(`db.ops.${r.op}`)}</option>}
-              {ops.map((o) => (
-                <option key={o} value={o}>
-                  {t(`db.ops.${o}`)}
-                </option>
-              ))}
-            </select>
+            {f && (
+              <select
+                className="input"
+                aria-label={t("db.filterOp")}
+                value={r.op}
+                onChange={(e) => set({ op: e.target.value as DatabaseFilter["op"] })}
+              >
+                {!ops.includes(r.op) && <option value={r.op}>{t(`db.ops.${r.op}`)}</option>}
+                {ops.map((o) => (
+                  <option key={o} value={o}>
+                    {t(`db.ops.${o}`)}
+                  </option>
+                ))}
+              </select>
+            )}
             {!NO_VALUE.has(r.op) && f && fit.length > 0 && (
               <select
                 className="input"
@@ -996,7 +1039,7 @@ export function filterText(
   controls: readonly ControlBlock[] = [],
 ): string {
   const f = type.fields.find((x) => x.id === r.field);
-  if (!f) return t("db.gone");
+  if (!f) return t("db.colGone");
   // A rule from a control is said by the control's name, «Categoría es «Categoría»».
   const from = r.from !== undefined ? controls.find((c) => c.id === r.from) : undefined;
   if (r.from !== undefined)
@@ -1120,36 +1163,6 @@ export function RecordValue({
   );
 }
 
-/** The rows in the view's order; date-times by their instant, whatever offset each was written with. */
-export function sortRows(
-  rows: DataRow[],
-  type: DataType | undefined,
-  view: DatabaseView,
-): DataRow[] {
-  const s = view.sort;
-  if (!type || !s) return rows;
-  const f = type.fields.find((x) => x.id === s.field);
-  if (!f) return rows;
-  const key = (r: DataRow) => {
-    const v = r.values[f.id];
-    if (typeof v === "number") return v;
-    if (v && typeof v === "object" && !Array.isArray(v)) return v.amount;
-    if (f.type === "select" && typeof v === "string")
-      return f.options?.findIndex((o) => o.id === v) ?? 0;
-    const at = f.type === "datetime" ? instantMs(v) : null;
-    if (at !== null) return new Date(at).toISOString();
-    return String(v ?? "").toLowerCase();
-  };
-  // Each row's key once: a table holds thousands, and reading a date's instant in every comparison froze it.
-  return rows
-    .map((r) => [key(r), r] as const)
-    .sort(([x], [y]) => {
-      const c = x < y ? -1 : x > y ? 1 : 0;
-      return s.desc ? -c : c;
-    })
-    .map(([, r]) => r);
-}
-
 type OptionsPanel =
   | "main"
   | "layout"
@@ -1198,7 +1211,6 @@ function ViewOptions({
     (x) => x.id !== type.id && x.fields.some((f) => f.type === "date" || f.type === "datetime"),
   );
   const rules = view.filter ?? [];
-  const sortField = type.fields.find((f) => f.id === view.sort?.field);
   const chosen = (id: string | undefined, list: DataField[]) =>
     (list.find((f) => f.id === id) ?? list[0])?.name ?? "";
   const count = (n: number) => (n ? String(n) : "");
@@ -1262,7 +1274,7 @@ function ViewOptions({
             />
             <NextRow
               label={LABEL.sort}
-              value={sortField ? `${sortField.name} ${view.sort?.desc ? "↓" : "↑"}` : ""}
+              value={sortWords(type, view, true)}
               onClick={() => setPanel("sort")}
             />
             {(view.layout === "board" || view.layout === "table") && groupFields.length > 0 && (
@@ -1350,50 +1362,8 @@ function ViewOptions({
         ) : (
           <div className="menu-list scroll" role="menu">
             {head}
-            {panel === "props" &&
-              props.map((f) => {
-                const hidden = view.hide?.includes(f.id) ?? false;
-                return (
-                  <MenuRow
-                    key={f.id}
-                    label={f.name}
-                    on={!hidden}
-                    onClick={() =>
-                      onView({
-                        ...view,
-                        hide: hidden
-                          ? (view.hide ?? []).filter((x) => x !== f.id)
-                          : [...(view.hide ?? []), f.id],
-                      })
-                    }
-                  />
-                );
-              })}
-            {panel === "sort" && (
-              <>
-                <MenuRow
-                  label={t("db.noSort")}
-                  on={!view.sort}
-                  onClick={() => onView({ ...view, sort: undefined })}
-                />
-                {type.fields.map((f) => (
-                  <MenuRow
-                    key={f.id}
-                    label={`${f.name}${view.sort?.field === f.id ? (view.sort.desc ? " ↓" : " ↑") : ""}`}
-                    on={view.sort?.field === f.id}
-                    onClick={() =>
-                      onView({
-                        ...view,
-                        sort: {
-                          field: f.id,
-                          ...(view.sort?.field === f.id && !view.sort.desc ? { desc: true } : {}),
-                        },
-                      })
-                    }
-                  />
-                ))}
-              </>
-            )}
+            {panel === "props" && <ViewProps type={type} view={view} onView={onView} />}
+            {panel === "sort" && <SortEditor type={type} view={view} onView={onView} />}
             {panel === "group" && view.layout === "table" && (
               <MenuRow
                 label={t("db.opt.noGroup")}
@@ -1427,6 +1397,7 @@ function ViewOptions({
                     key={x.id}
                     label={x.name}
                     on={on}
+                    apart
                     onClick={() =>
                       onView({
                         ...view,
@@ -1446,6 +1417,7 @@ function ViewOptions({
                     key={c}
                     label={t(`sys.${c}`)}
                     on={on}
+                    apart
                     onClick={() =>
                       onView({
                         ...view,
@@ -1618,6 +1590,7 @@ function TableView({
   // Each column as wide as its kind of value, or as the user left it: its edge dragged (moved here without React, kept
   // when let go), a double click on it back to the usual width.
   const table = useRef<HTMLTableElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const cols: { key: string; base: number; name: string; title?: boolean }[] = [
     ...ordered.map((f) => ({
       key: f.id,
@@ -1629,6 +1602,14 @@ function TableView({
     ...sys.map((c) => ({ key: `_sys.${c}`, base: 160, name: t(`sys.${c}`) })),
   ];
   const width = (key: string, base: number) => widths?.[key] ?? base;
+  // Numbers one under another (110): to the right, with as many decimals as the one of the column that has most.
+  const numeric = new Set(ordered.filter((f) => NUMERIC.has(f.type)).map((f) => f.id));
+  const decimals = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const f of fields)
+      if (f.type === "number") out[f.id] = decimalsOf(kept.map((r) => r.values[f.id]));
+    return out;
+  }, [kept, fields.map((f) => f.id).join(",")]);
   // Boni's own tables are read only: no boxes, no menu, no tools (their rows have nothing to be done with); in
   // «Mis datos», a row is a collection or a page, opened and deleted as one.
   const pickable = !lookOnly && (!type.system || !!type.editable);
@@ -1649,6 +1630,7 @@ function TableView({
   const stick = (i: number, own?: string) => {
     const cls = [
       own,
+      numeric.has(cols[i]?.key ?? "") && "num",
       i <= pinAt && "pinned",
       i === pinAt && "pin-edge",
       wraps.has(cols[i]?.key ?? "") && "wrap",
@@ -1707,15 +1689,19 @@ function TableView({
     e.preventDefault();
     e.stopPropagation();
     const el = table.current;
-    const col = el?.querySelector<HTMLTableColElement>(`col[data-key="${CSS.escape(key)}"]`);
-    if (!el || !col) return;
+    // The table's own column, and the one of the head that stays at the top when it shows.
+    const both = [...(el?.closest(".db-table-box")?.querySelectorAll<HTMLElement>("table") ?? [])];
+    const cols = both.flatMap((x) => [
+      ...x.querySelectorAll<HTMLElement>(`col[data-key="${CSS.escape(key)}"]`),
+    ]);
+    if (!el || !cols.length) return;
     const x0 = e.clientX;
     let now = from;
     el.classList.add("resizing");
     const move = (ev: PointerEvent) => {
       now = Math.max(48, Math.min(1600, Math.round(from + ev.clientX - x0)));
-      col.style.width = `${now}px`;
-      el.style.width = `${total - from + now}px`;
+      for (const col of cols) col.style.width = `${now}px`;
+      for (const x of both) x.style.width = `${total - from + now}px`;
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -1763,11 +1749,12 @@ function TableView({
   // Rows gone (deleted, filtered out) leave the selection.
   useEffect(() => {
     setPicked((cur) => {
-      const here = new Set(rows.map((r) => r.id));
+      if (!cur.size) return cur;
+      const here = new Set(kept.map((r) => r.id));
       const next = new Set([...cur].filter((id) => here.has(id)));
       return next.size === cur.size ? cur : next;
     });
-  }, [rows]);
+  }, [kept]);
   const remove = (ids: string[]) => {
     setPicked(new Set());
     // Files a page shows are asked about first: kept, they are chosen again.
@@ -1775,9 +1762,9 @@ function TableView({
   };
   // Starting to edit a cell lets go of them: a later Supr would delete rows no longer in mind (problem 25).
   const letGo = () => setPicked((cur) => (cur.size ? new Set() : cur));
-  const rename = (id: string) => {
+  const rename = (id: string, typed?: string) => {
     letGo();
-    setRenaming(id);
+    setRenaming({ id, typed });
   };
   // Esc lets go of them (before it goes up a level, App's); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
   // with the focus in this table, sends them to the trash: never while a cell is being written or a menu, a dialog
@@ -1876,13 +1863,14 @@ function TableView({
     el.addEventListener("focusin", seen);
     return () => el.removeEventListener("focusin", seen);
   }, [pinnedWidth]);
-  const all = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  // Every row the view keeps, loaded or not (167): what «Seleccionar todas» says.
+  const all = kept.length > 0 && kept.every((r) => picked.has(r.id));
   const some = picked.size > 0;
   // The right button: the row's menu (a row not chosen is chosen alone first, as in a file manager).
   const [menu, setMenu] = useState<{ x: number; y: number; row: DataRow } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; typed?: string } | null>(null);
   useLayoutEffect(() => {
-    if (fresh) setRenaming(fresh);
+    if (fresh) setRenaming({ id: fresh });
   }, [fresh]);
   // A column's menu (task 40): a click on its name opens it under the name, the right button where the pointer is.
   const [colMenu, setColMenu] = useState<{
@@ -1891,6 +1879,12 @@ function TableView({
     field: DataField;
     panel?: "calc";
   } | null>(null);
+  /** The columns a column's menu can put it in the place of, on each side. */
+  const besideOf = (id: string) => {
+    const ids = ordered.filter((f) => f.id !== type.titleField).map((f) => f.id);
+    const i = ids.indexOf(id);
+    return i < 0 ? {} : { left: ids[i - 1], right: ids[i + 1] };
+  };
   const fieldOf = (key: string) => (pickable ? ordered.find((f) => f.id === key) : undefined);
   // A column put beside another opens its own menu once it is in the table, to be named (Notion's).
   const [named, setNamed] = useState<string | null>(null);
@@ -1903,11 +1897,21 @@ function TableView({
     setColMenu({ x: r.left, y: r.bottom + 4, field });
     setNamed(null);
   });
+  // A column dragged by its name takes another's place (172); the title and Boni's own stay where they are.
+  const movable = (key: string) => key !== type.titleField && ordered.some((f) => f.id === key);
+  const drag = useReorder(
+    cols.map((c) => c.key),
+    (id, to) => movable(to) && onView(withColumnAt(type, view, id, to)),
+  );
   const head = (key: string, base: number, name: string, i: number, title?: boolean) => (
     <th
       key={key}
       data-key={key}
-      {...stick(i, title ? "is-title" : key.startsWith("_sys.") ? "sys-col" : undefined)}
+      {...stick(
+        i,
+        [title ? "is-title" : key.startsWith("_sys.") ? "sys-col" : "", drag.mark(key)].join(" "),
+      )}
+      {...(movable(key) ? drag.place(key) : {})}
       onContextMenu={(e) => {
         const field = fieldOf(key);
         if (!field) return;
@@ -1919,6 +1923,7 @@ function TableView({
         <button
           type="button"
           className="th-name th-button"
+          {...(movable(key) ? drag.grab(key) : {})}
           onClick={(e) => {
             const field = fieldOf(key);
             const r = e.currentTarget.getBoundingClientRect();
@@ -1992,23 +1997,29 @@ function TableView({
               if (f.id !== type.titleField && (e.target as Element).closest(".db-cell, .db-check"))
                 letGo();
             }}
+            // The same when it is written over or opened with F2; the cell itself keeps the key.
+            onKeyDownCapture={(e) => {
+              if ((isTyping(e) || e.key === "F2") && (e.target as Element).matches(".db-cell"))
+                letGo();
+            }}
           >
             {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
             {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale)}</span>
+              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
             ) : type.system && !type.editable ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale)}</span>
+              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
             ) : f.id === type.titleField ? (
               <TitleCell
                 type={lookOnly ? readOnlyOf(type) : type}
                 field={f}
                 row={r}
-                renaming={renaming === r.id}
-                onRename={(yes) => (yes ? rename(r.id) : setRenaming(null))}
+                renaming={renaming?.id === r.id}
+                typed={renaming?.typed}
+                onRename={(yes, typed) => (yes ? rename(r.id, typed) : setRenaming(null))}
                 onChoose={(e) => choose(r.id, e)}
               />
             ) : (
-              <Cell type={type} field={f} row={r} titles={titles} />
+              <Cell type={type} field={f} row={r} titles={titles} decimals={decimals[f.id]} />
             )}
           </td>
         ))}
@@ -2062,186 +2073,202 @@ function TableView({
       </tr>
     );
   };
+  const heads = (own: boolean) => (
+    <>
+      <colgroup>
+        {pickable && <col style={{ width: SEL }} />}
+        {cols.map((c) => (
+          <col key={c.key} data-key={c.key} style={{ width: width(c.key, c.base) }} />
+        ))}
+        {pickable && <col style={{ width: tools }} />}
+      </colgroup>
+      <thead>
+        <tr>
+          {pickable && (
+            <th className={selCls} {...selStick}>
+              {rows.length > 0 && (
+                <input
+                  type="checkbox"
+                  className="db-check"
+                  aria-label={t("db.selectAll")}
+                  checked={all}
+                  ref={(el) => {
+                    if (el) el.indeterminate = some && !all;
+                  }}
+                  onChange={() => setPicked(all ? new Set() : new Set(kept.map((r) => r.id)))}
+                />
+              )}
+            </th>
+          )}
+          {cols.map((c, i) => head(c.key, c.base, c.name, i, c.title))}
+          {pickable && (
+            <th className="row-tools" aria-label={t("db.actions")}>
+              {own && columnsEditable(type) && <AddColumn type={type} />}
+            </th>
+          )}
+        </tr>
+      </thead>
+    </>
+  );
   return (
-    <div className="db-table-wrap">
-      <table
-        ref={table}
-        tabIndex={-1}
-        data-boni-action="entities.query"
-        className={`db-table fixed${some ? " has-picked" : ""}`}
-        style={{ width: total }}
-      >
-        <colgroup>
-          {pickable && <col style={{ width: SEL }} />}
-          {cols.map((c) => (
-            <col key={c.key} data-key={c.key} style={{ width: width(c.key, c.base) }} />
-          ))}
-          {pickable && <col style={{ width: tools }} />}
-        </colgroup>
-        <thead>
-          <tr>
-            {pickable && (
-              <th className={selCls} {...selStick}>
-                {rows.length > 0 && (
-                  <input
-                    type="checkbox"
-                    className="db-check"
-                    aria-label={t("db.selectAll")}
-                    checked={all}
-                    ref={(el) => {
-                      if (el) el.indeterminate = some && !all;
-                    }}
-                    onChange={() => setPicked(all ? new Set() : new Set(rows.map((r) => r.id)))}
-                  />
-                )}
-              </th>
-            )}
-            {cols.map((c, i) => head(c.key, c.base, c.name, i, c.title))}
-            {pickable && (
-              <th className="row-tools" aria-label={t("db.actions")}>
-                {columnsEditable(type) && <AddColumn type={type} />}
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {/* Pending proposals first, dashed: read only, accepted or rejected here (decided 2026-10-22). */}
-          {ghosts.map((r) => (
-            <tr key={r.id} className="ghost-row" {...pointRow(t, type, r)}>
-              {pickable && <td className={selCls} {...selStick} />}
-              {ordered.map((f, i) => (
-                <td key={f.id} {...stick(i, f.id === type.titleField ? "is-title" : undefined)}>
-                  <div className="ghost-cell">
-                    {f.id === type.titleField ? (
-                      <button
-                        type="button"
-                        className="ghost-text ghost-open"
-                        title={t("inbox.open")}
-                        onClick={() => void openProposal(r.ghost as string)}
-                      >
-                        {ghostText(f, r.values[f.id], locale) || t("page.untitled")}
-                      </button>
-                    ) : (
-                      <span className="ghost-text">{ghostText(f, r.values[f.id], locale)}</span>
-                    )}
-                    {f.id === type.titleField && (
-                      <>
-                        <span className="ghost-tag">{t("ghost.proposed")}</span>
+    <div className="db-table-box">
+      <StickyHead wrap={wrap} width={total}>
+        {() => (
+          <table className="db-table fixed" style={{ width: total }}>
+            {heads(false)}
+          </table>
+        )}
+      </StickyHead>
+      <div className={`db-table-wrap${pickable ? "" : " no-boxes"}`} ref={wrap}>
+        <table
+          ref={table}
+          tabIndex={-1}
+          onKeyDown={(e) => gridKeys(e, rename)}
+          data-boni-action="entities.query"
+          className={`db-table fixed${some ? " has-picked" : ""}`}
+          style={{ width: total }}
+        >
+          {heads(true)}
+          <tbody>
+            {/* Pending proposals first, dashed: read only, accepted or rejected here (decided 2026-10-22). */}
+            {ghosts.map((r) => (
+              <tr key={r.id} className="ghost-row" {...pointRow(t, type, r)}>
+                {pickable && <td className={selCls} {...selStick} />}
+                {ordered.map((f, i) => (
+                  <td key={f.id} {...stick(i, f.id === type.titleField ? "is-title" : undefined)}>
+                    <div className="ghost-cell">
+                      {f.id === type.titleField ? (
                         <button
                           type="button"
-                          className="icon-btn tiny"
-                          title={t("inbox.accept")}
-                          aria-label={`${t("inbox.accept")}: ${titleOf(type, r)}`}
-                          onClick={() => void decideGhost(type.id, r.ghost as string, true)}
+                          className="ghost-text ghost-open"
+                          title={t("inbox.open")}
+                          onClick={() => void openProposal(r.ghost as string)}
                         >
-                          <Check size={13} strokeWidth={2} />
+                          {ghostText(f, r.values[f.id], locale) || t("page.untitled")}
                         </button>
-                        <button
-                          type="button"
-                          className="icon-btn tiny"
-                          title={t("inbox.reject")}
-                          aria-label={`${t("inbox.reject")}: ${titleOf(type, r)}`}
-                          onClick={() => void decideGhost(type.id, r.ghost as string, false)}
-                        >
-                          <X size={13} strokeWidth={2} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              ))}
-              {mixed && <td />}
-              {sys.map((c) => (
-                <td key={c} className="sys-col" />
-              ))}
-              {pickable && <td className="row-tools" />}
-            </tr>
-          ))}
-          {groups
-            ? groups.map((g) => {
-                const shut = closed.has(g.key);
-                const max = shownIn[g.key] ?? 50;
-                return (
-                  <Fragment key={`g-${g.key}`}>
-                    <tr className="db-group-row">
-                      <td colSpan={span}>
-                        <button
-                          type="button"
-                          className="db-group-head"
-                          aria-expanded={!shut}
-                          onClick={() =>
-                            setClosed((cur) => {
-                              const next = new Set(cur);
-                              if (next.has(g.key)) next.delete(g.key);
-                              else next.add(g.key);
-                              return next;
-                            })
-                          }
-                        >
-                          <ChevronRight size={14} strokeWidth={2} className="db-group-chev" />
-                          {groupLabel(g.key)}
-                          <span className="db-group-n">{g.rows.length}</span>
-                        </button>
-                      </td>
-                    </tr>
-                    {!shut && g.rows.slice(0, max).map(rowLine)}
-                    {!shut && g.rows.length > max && (
-                      <tr className="db-group-more">
+                      ) : (
+                        <span className="ghost-text">{ghostText(f, r.values[f.id], locale)}</span>
+                      )}
+                      {f.id === type.titleField && (
+                        <>
+                          <span className="ghost-tag">{t("ghost.proposed")}</span>
+                          <button
+                            type="button"
+                            className="icon-btn tiny"
+                            title={t("inbox.accept")}
+                            aria-label={`${t("inbox.accept")}: ${titleOf(type, r)}`}
+                            onClick={() => void decideGhost(type.id, r.ghost as string, true)}
+                          >
+                            <Check size={13} strokeWidth={2} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn tiny"
+                            title={t("inbox.reject")}
+                            aria-label={`${t("inbox.reject")}: ${titleOf(type, r)}`}
+                            onClick={() => void decideGhost(type.id, r.ghost as string, false)}
+                          >
+                            <X size={13} strokeWidth={2} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                ))}
+                {mixed && <td />}
+                {sys.map((c) => (
+                  <td key={c} className="sys-col" />
+                ))}
+                {pickable && <td className="row-tools" />}
+              </tr>
+            ))}
+            {groups
+              ? groups.map((g) => {
+                  const shut = closed.has(g.key);
+                  const max = shownIn[g.key] ?? 50;
+                  return (
+                    <Fragment key={`g-${g.key}`}>
+                      <tr className="db-group-row">
                         <td colSpan={span}>
                           <button
                             type="button"
-                            className="db-add-row"
-                            onClick={() => setShownIn((m) => ({ ...m, [g.key]: max + 100 }))}
+                            className="db-group-head"
+                            aria-expanded={!shut}
+                            onClick={() =>
+                              setClosed((cur) => {
+                                const next = new Set(cur);
+                                if (next.has(g.key)) next.delete(g.key);
+                                else next.add(g.key);
+                                return next;
+                              })
+                            }
                           >
-                            {t("db.loadMore", { n: g.rows.length - max })}
+                            <ChevronRight size={14} strokeWidth={2} className="db-group-chev" />
+                            {groupLabel(g.key)}
+                            <span className="db-group-n">{g.rows.length}</span>
                           </button>
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })
-            : rows.map(rowLine)}
-        </tbody>
-        {calcs.length > 0 && (
-          <tfoot>
-            <tr className="db-calc-row">
-              {pickable && <td className={selCls} {...selStick} />}
-              {cols.map((c, i) => {
-                const f = fieldOf(c.key);
-                const calc = view.calc?.[c.key];
-                return (
-                  <td key={c.key} {...stick(i)}>
-                    {f && (
-                      <button
-                        type="button"
-                        className={`db-calc${calc ? " on" : ""}`}
-                        data-boni-action="schema.set_view"
-                        onClick={(e) => {
-                          const r = e.currentTarget.getBoundingClientRect();
-                          setColMenu({ x: r.left, y: r.bottom + 4, field: f, panel: "calc" });
-                        }}
-                      >
-                        <span className="db-calc-name">
-                          {calc ? t(`db.calc.short.${calc}`) : t("db.col.calc")}
-                        </span>
-                        {calc && <span className="db-calc-value">{results[c.key] ?? "—"}</span>}
-                      </button>
-                    )}
-                  </td>
-                );
-              })}
-              {pickable && <td className="row-tools" />}
-            </tr>
-          </tfoot>
+                      {!shut && g.rows.slice(0, max).map(rowLine)}
+                      {!shut && g.rows.length > max && (
+                        <tr className="db-group-more">
+                          <td colSpan={span}>
+                            <button
+                              type="button"
+                              className="db-add-row"
+                              onClick={() => setShownIn((m) => ({ ...m, [g.key]: max + 100 }))}
+                            >
+                              {t("db.loadMore", { n: g.rows.length - max })}
+                            </button>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              : rows.map(rowLine)}
+          </tbody>
+          {calcs.length > 0 && (
+            <tfoot>
+              <tr className="db-calc-row">
+                {pickable && <td className={selCls} {...selStick} />}
+                {cols.map((c, i) => {
+                  const f = fieldOf(c.key);
+                  const calc = view.calc?.[c.key];
+                  return (
+                    <td key={c.key} {...stick(i)}>
+                      {f && (
+                        <button
+                          type="button"
+                          className={`db-calc${calc ? " on" : ""}`}
+                          data-boni-action="schema.set_view"
+                          onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setColMenu({ x: r.left, y: r.bottom + 4, field: f, panel: "calc" });
+                          }}
+                        >
+                          <span className="db-calc-name">
+                            {calc ? t(`db.calc.short.${calc}`) : t("db.col.calc")}
+                          </span>
+                          {calc && <span className="db-calc-value">{results[c.key] ?? "—"}</span>}
+                        </button>
+                      )}
+                    </td>
+                  );
+                })}
+                {pickable && <td className="row-tools" />}
+              </tr>
+            </tfoot>
+          )}
+        </table>
+        {onAdd && (
+          <button type="button" className="db-add-row" onClick={onAdd}>
+            <Plus size={14} strokeWidth={1.8} />
+            {addWord ?? t("db.new")}
+          </button>
         )}
-      </table>
-      {onAdd && (
-        <button type="button" className="db-add-row" onClick={onAdd}>
-          <Plus size={14} strokeWidth={1.8} />
-          {addWord ?? t("db.new")}
-        </button>
-      )}
+      </div>
+      <SideScroll wrap={wrap} width={total} />
       {colMenu && (
         <ColumnMenu
           type={type}
@@ -2250,6 +2277,8 @@ function TableView({
           onView={onView}
           onFilter={onFilter}
           onInserted={setNamed}
+          onMove={(to) => onView(withColumnAt(type, view, colMenu.field.id, to))}
+          beside={besideOf(colMenu.field.id)}
           start={colMenu.panel}
           x={colMenu.x}
           y={colMenu.y}
@@ -2478,6 +2507,7 @@ function TitleCell({
   field,
   row,
   renaming,
+  typed,
   onRename,
   onChoose,
 }: {
@@ -2485,7 +2515,9 @@ function TitleCell({
   field: DataField;
   row: DataRow;
   renaming: boolean;
-  onRename: (yes: boolean) => void;
+  /** What was typed over the title, which starts its new name. */
+  typed?: string;
+  onRename: (yes: boolean, typed?: string) => void;
   onChoose: (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
 }) {
   const t = useStore((s) => s.t);
@@ -2511,6 +2543,7 @@ function TitleCell({
         field={named}
         value={row.values[field.id] ?? null}
         startEditing
+        typed={typed}
         onDone={() => onRename(false)}
         onSave={(v, from) => void editCell(type.id, row.id, field.id, v, from)}
       />
@@ -2521,6 +2554,13 @@ function TitleCell({
       type="button"
       className="db-cell db-title-open"
       title={t("db.titleHint")}
+      aria-label={`${field.name}: ${title || t("page.untitled")}`}
+      onKeyDown={(e) => {
+        if (!isTyping(e) || !fieldEditable(type, field.id, row)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onRename(true, e.key);
+      }}
       onClick={(e) => {
         // With Ctrl or Shift, a title chooses its row (as in a file manager) instead of opening it.
         if (e.ctrlKey || e.metaKey || e.shiftKey) return onChoose(e);
@@ -2571,7 +2611,12 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
 }
 
 /** A ghost row's value as text (it is not edited): an option by its name, a check as ✓. */
-export function ghostText(f: DataField, v: DataValue | undefined, locale: string): string {
+export function ghostText(
+  f: DataField,
+  v: DataValue | undefined,
+  locale: string,
+  decimals = 0,
+): string {
   if (v === null || v === undefined) return "";
   if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
     return new Intl.DateTimeFormat(locale, {
@@ -2590,7 +2635,7 @@ export function ghostText(f: DataField, v: DataValue | undefined, locale: string
     }).format(new Date(v));
   if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? String(v);
   if (f.type === "checkbox") return v === true ? "✓" : "";
-  if (typeof v === "number") return numberText(v, locale === "en-GB" ? "en" : "es");
+  if (typeof v === "number") return numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
   return typeof v === "string" ? v : "";
 }
 
@@ -2622,6 +2667,7 @@ export function Cell({
   field,
   row,
   titles,
+  decimals,
   onSave,
   onProblem,
 }: {
@@ -2629,6 +2675,8 @@ export function Cell({
   field: DataField;
   row: DataRow;
   titles: Record<string, string>;
+  /** How many decimals its column's numbers show. */
+  decimals?: number;
   /** `from`: the value its editor started from. */
   onSave?: (v: DataValue, from?: DataValue) => void;
   /** What was typed and not taken, told instead of said in a toast (`TextCell`). */
@@ -2642,7 +2690,7 @@ export function Cell({
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
   // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
   if (!fieldEditable(type, field.id, row))
-    return <span className="db-ro">{ghostText(field, value, locale)}</span>;
+    return <span className="db-ro">{ghostText(field, value, locale, decimals)}</span>;
   switch (field.type) {
     case "checkbox":
       return (
@@ -2678,8 +2726,10 @@ export function Cell({
       return (
         <RelationPicker
           field={field}
+          row={row.id}
           picked={ids}
           titles={titles}
+          onNamed={(named) => knowTitles(type.id, named)}
           onPick={(next) =>
             save(field.relation?.many ? (next.length ? next : null) : (next[0] ?? null))
           }
@@ -2694,7 +2744,7 @@ export function Cell({
           type="button"
           className="db-file"
           title={t("db.openFile")}
-          aria-label={`${t("db.openFile")}: ${name}`}
+          aria-label={`${field.name}: ${t("db.openFile")}, ${name}`}
           onClick={(e) => {
             e.stopPropagation();
             void openFile(value, name);
@@ -2709,7 +2759,14 @@ export function Cell({
       return <span className="db-ro">{Array.isArray(value) ? value.join(", ") : ""}</span>;
     default:
       return (
-        <TextCell row={row.id} field={field} value={value} onSave={save} onProblem={onProblem} />
+        <TextCell
+          row={row.id}
+          field={field}
+          value={value}
+          decimals={decimals}
+          onSave={save}
+          onProblem={onProblem}
+        />
       );
   }
 }
@@ -2766,8 +2823,10 @@ function TextCell({
   row,
   field,
   value: now,
+  decimals,
   onSave: save,
   startEditing,
+  typed: typedOver,
   onDone,
   onProblem,
 }: {
@@ -2776,8 +2835,11 @@ function TextCell({
   field: DataField;
   value: DataValue;
   onSave: (v: DataValue, from?: DataValue) => void;
+  decimals?: number;
   /** Written at once (a title renamed by a double click), and told when it is left. */
   startEditing?: boolean;
+  /** Written at once with this in place of its value: the letter typed over a title. */
+  typed?: string;
   onDone?: () => void;
   /**
    * Told why what was typed was not taken, instead of a toast (`open`: it is still in its field, which says it); null
@@ -2791,8 +2853,10 @@ function TextCell({
     () => startEditing || (!!onProblem && unreadOf(row, field.id) !== undefined),
   );
   const value = useStarted(now, editing);
+  // A value being written is the first thing Back leaves (`androidBack`).
+  useBackLayer(editing);
   const onSave = (v: DataValue) => save(v, value);
-  const shown = showValue(field, value, localeOf(lang));
+  const shown = showValue(field, value, localeOf(lang), decimals);
   const raw = cellText(field, value, lang);
   const draft = useDraft(row, field);
   const whyOf = (typed: string | undefined): string | null => {
@@ -2803,27 +2867,33 @@ function TextCell({
   const first = () => unreadOf(row, field.id) ?? draft ?? raw;
   const lined = (opens: string) =>
     field.type === "longtext" || (field.type === "text" && /\n/.test(raw + opens));
-  const [text, setText] = useState(first);
+  const [text, setText] = useState(() => typedOver ?? first());
   const [lines, setLines] = useState(() => lined(first()));
   const [problem, setProblem] = useState(() => whyOf(unreadOf(row, field.id)));
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const errorId = useId();
   /** Something was typed, though it may read as before (a year «26» over the year 26). */
-  const typed = useRef(false);
+  const typed = useRef(typedOver !== undefined);
   const left = useRef(false);
-  const open = () => {
+  /** `over`: the letter typed on the value, which it replaces. */
+  const open = (over?: string) => {
     const opens = first();
-    setText(opens);
+    setText(over ?? opens);
     setLines(lined(opens));
-    setProblem(whyOf(unreadOf(row, field.id)));
-    typed.current = false;
+    setProblem(over ? null : whyOf(unreadOf(row, field.id)));
+    typed.current = over !== undefined;
     left.current = false;
     setEditing(true);
   };
   // At once: a key pressed right after the click is the field's, never the screen's (an Esc would leave the place).
   useLayoutEffect(() => {
     if (!editing) return;
-    if (!startEditing) return ref.current?.focus();
+    if (!startEditing || typedOver !== undefined) {
+      const el = ref.current;
+      el?.focus();
+      if (typed.current && el && !INPUT_TYPES[field.type]) el.setSelectionRange(99, 99);
+      return;
+    }
     // A rename starts with the whole name chosen, as a file's (typing replaces it), once the menu that asked is gone.
     const frame = requestAnimationFrame(() => ref.current?.select());
     return () => cancelAnimationFrame(frame);
@@ -2847,8 +2917,23 @@ function TextCell({
   useLayoutEffect(() => () => gone.current(), []);
   if (!editing)
     return (
-      <button type="button" className="db-cell" onClick={open}>
-        {shown || <span className="db-empty"> </span>}
+      <button
+        type="button"
+        className="db-cell"
+        aria-label={cellName(t, field, shown)}
+        onClick={() => open()}
+        onKeyDown={(e) => {
+          if (e.key === "F2") return open();
+          if (!isTyping(e)) return;
+          // The screen's own keys («[») are not for here.
+          e.stopPropagation();
+          // A day is the browser's field, which takes the key itself once it has the focus.
+          if (INPUT_TYPES[field.type]) return open();
+          e.preventDefault();
+          open(e.key);
+        }}
+      >
+        {shown || <Blank />}
       </button>
     );
   const leave = () => {
@@ -2933,6 +3018,18 @@ function TextCell({
   );
 }
 
+/** Where an empty value says so («Vacío»): the phone's «Propiedades», with nothing else to show where to tap (327). */
+export const SaysEmpty = createContext(false);
+function Blank() {
+  const t = useStore((s) => s.t);
+  const says = useContext(SaysEmpty);
+  return <span className="db-empty">{says ? t("db.emptyWord") : "\u00a0"}</span>;
+}
+
+/** What a screen reader hears of a cell: its column and its value, or that it has none (268). */
+const cellName = (t: T, field: DataField, value: string) =>
+  `${field.name}: ${value || t("db.emptyValue")}`;
+
 const localeOf = (lang: string) => (lang === "en" ? "en-GB" : "es-ES");
 
 // Formatters made once: building one per cell (toLocaleDateString does) cost most of a table's render.
@@ -2964,7 +3061,33 @@ const dateFmt = (locale: string, o: Intl.DateTimeFormatOptions) => {
   return f;
 };
 
-function showValue(field: DataField, value: DataValue, locale: string): string {
+const NUMERIC = new Set(["number", "money", "duration"]);
+/** A number without the dust of binary sums (57,56999999999999 is 57,57). */
+const tidy = (n: number) => Number(n.toPrecision(15));
+/** The most decimals among a column's numbers, up to four: a longer one shows its own. */
+export const decimalsOf = (values: readonly (DataValue | undefined)[]): number =>
+  values.reduce<number>((most, v) => {
+    if (typeof v !== "number") return most;
+    const n = numberText(tidy(v), "en").split(".")[1]?.length ?? 0;
+    return n > most ? Math.min(n, 4) : most;
+  }, 0);
+
+/** A value as the search reads it: an option by its name, a relation by its records' titles. */
+function shownText(f: DataField, v: DataValue, titles: Record<string, string>): string {
+  if (f.type === "file" || f.type === "checkbox") return "";
+  const ids = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+  if (f.type === "select" || f.type === "multiselect")
+    return ids.map((id) => f.options?.find((o) => o.id === id)?.name ?? "").join(" ");
+  if (f.relation) return ids.map((id) => titles[id] ?? "").join(" ");
+  return showValue(f, v, "es-ES");
+}
+
+export function showValue(
+  field: DataField,
+  value: DataValue,
+  locale: string,
+  decimals = 0,
+): string {
   if (value == null) return "";
   if (typeof value === "object" && !Array.isArray(value))
     return moneyFmt(value.currency, locale).format(value.amount);
@@ -2978,7 +3101,8 @@ function showValue(field: DataField, value: DataValue, locale: string): string {
   }
   if (field.type === "duration" && typeof value === "number") return durationText(value);
   // Its decimal sign is the language's, as it is typed («2,5»): «1.234» would read back as a thousand.
-  if (typeof value === "number") return numberText(value, locale === "en-GB" ? "en" : "es");
+  if (typeof value === "number")
+    return numberText(tidy(value), locale === "en-GB" ? "en" : "es", decimals);
   if (Array.isArray(value)) return value.join(", ");
   return String(value);
 }
@@ -2991,16 +3115,23 @@ function showValue(field: DataField, value: DataValue, locale: string): string {
  */
 function RelationPicker({
   field,
+  row,
   picked,
   titles,
+  onNamed,
   onPick,
 }: {
   field: DataField;
+  /** The row whose relation it is. */
+  row: string;
   picked: string[];
   titles: Record<string, string>;
+  /** The title of the one chosen, for whatever shows the row next: its titles came with it, before this one (249). */
+  onNamed?: (titles: Record<string, string>) => void;
   onPick: (ids: string[]) => void;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const target = field.relation?.target ?? "";
   const many = !!field.relation?.many;
   const titleField = useStore((s) => s.dataTypes?.find((x) => x.id === target)?.titleField ?? "");
@@ -3012,11 +3143,19 @@ function RelationPicker({
     if (!target) return setRows([]);
     try {
       const r = await agentApi.dataRows(target);
-      const list = r.rows.map((x) => {
-        const v = x.values[titleField];
-        return { id: x.id, title: typeof v === "string" ? v : "" };
-      });
-      setRows(list);
+      // «Padre», in «Mis datos»: only what the row can go inside.
+      const fit =
+        target === SYS.data.id && field.id === SYS.data.mother
+          ? mothersFor(row, r.rows, useStore.getState().dataTypes ?? [])
+          : null;
+      const list = r.rows
+        .filter((x) => !fit || fit.has(x.id))
+        .map((x) => {
+          const v = x.values[titleField];
+          return { id: x.id, title: typeof v === "string" ? v : "" };
+        });
+      const by = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
+      setRows(list.sort((a, b) => by.compare(a.title, b.title)));
       setKnown((k) => ({
         ...k,
         ...Object.fromEntries(list.filter((x) => x.title).map((x) => [x.id, x.title])),
@@ -3025,16 +3164,28 @@ function RelationPicker({
       setRows([]);
     }
   };
-  const needle = q.trim().toLowerCase();
-  const shown = (rows ?? [])
-    .filter((r) => !needle || r.title.toLowerCase().includes(needle))
-    .slice(0, 50);
+  const needle = fold(q.trim());
+  const shown = (rows ?? []).filter((r) => !needle || fold(r.title).includes(needle)).slice(0, 50);
+  const pick = (r: { id: string; title: string }, close: () => void) => {
+    if (!many) close();
+    if (r.title) onNamed?.({ [r.id]: r.title });
+    onPick(
+      many
+        ? picked.includes(r.id)
+          ? picked.filter((x) => x !== r.id)
+          : [...picked, r.id]
+        : [r.id],
+    );
+  };
   return (
     <PopButton
       className="db-cell"
       title={field.name}
+      name={cellName(t, field, picked.map(titleOf).join(", "))}
+      onTyped={setQ}
       align="start"
       width={260}
+      sheet
       onOpenChange={(open) => {
         if (open) {
           setQ("");
@@ -3042,11 +3193,7 @@ function RelationPicker({
         }
       }}
       label={
-        picked.length ? (
-          <span className="db-rel">{picked.map(titleOf).join(", ")}</span>
-        ) : (
-          <span className="db-empty"> </span>
-        )
+        picked.length ? <span className="db-rel">{picked.map(titleOf).join(", ")}</span> : <Blank />
       }
     >
       {(close) => (
@@ -3057,6 +3204,15 @@ function RelationPicker({
             onChange={(e) => setQ(e.target.value)}
             placeholder={t("db.findRow")}
             aria-label={t("db.findRow")}
+            // As in a list's values: the one written, or else the first found.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !needle || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              const first = shown.find((r) => fold(r.title) === needle) ?? shown[0];
+              if (!first) return;
+              setQ("");
+              pick(first, close);
+            }}
             // biome-ignore lint/a11y/noAutofocus: the picker opens to type a title
             autoFocus
           />
@@ -3079,16 +3235,8 @@ function RelationPicker({
                 key={r.id}
                 label={r.title || t("page.untitled")}
                 on={picked.includes(r.id)}
-                onClick={() => {
-                  if (!many) close();
-                  onPick(
-                    many
-                      ? picked.includes(r.id)
-                        ? picked.filter((x) => x !== r.id)
-                        : [...picked, r.id]
-                      : [r.id],
-                  );
-                }}
+                apart={many}
+                onClick={() => pick(r, close)}
               />
             ))
           )}
@@ -3150,16 +3298,17 @@ function OptionPicker({
     <PopButton
       className="db-cell"
       title={field.name}
+      name={cellName(
+        t,
+        field,
+        picked.map((id) => field.options?.find((x) => x.id === id)?.name ?? id).join(", "),
+      )}
+      onTyped={columnsEditable(type) ? setQ : undefined}
       align="start"
       width={220}
+      sheet
       onOpenChange={() => setQ("")}
-      label={
-        pills.length ? (
-          <span className="db-pills">{pills}</span>
-        ) : (
-          <span className="db-empty">{" "}</span>
-        )
-      }
+      label={pills.length ? <span className="db-pills">{pills}</span> : <Blank />}
     >
       {(close) => (
         <div className="menu-list scroll" role="menu">
@@ -3203,6 +3352,7 @@ function OptionPicker({
               key={o.id}
               label={o.name}
               on={picked.includes(o.id)}
+              apart={many}
               icon={
                 <span className="db-dot" style={{ ["--c" as string]: optionColor(field, o.id) }} />
               }
@@ -3295,6 +3445,7 @@ function BoardView({
             {inCol.slice(0, max).map((r) => (
               <div
                 key={r.id}
+                data-row={r.id}
                 className={`db-card${dragging === r.id ? " dragging" : ""}${cards.open === r.id ? " menu-open" : ""}`}
                 {...pointRow(t, type, r)}
                 // A card moves to another column only when its value is one a person changes.
@@ -3345,6 +3496,9 @@ function BoardView({
   );
 }
 
+const blank = (v: DataValue | undefined) =>
+  v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
 /** A card's content: its title (edited in place; renamed from its menu) and the properties that have a value. */
 function CardBody({
   type,
@@ -3353,6 +3507,7 @@ function CardBody({
   titles,
   renaming,
   onRenamed,
+  columns = false,
 }: {
   type: DataType;
   row: DataRow;
@@ -3360,6 +3515,8 @@ function CardBody({
   titles: Record<string, string>;
   renaming?: boolean;
   onRenamed?: () => void;
+  /** In a list, each value under the one of the row above: one with none keeps its place. */
+  columns?: boolean;
 }) {
   const title = type.fields.find((f) => f.id === type.titleField);
   return (
@@ -3382,13 +3539,10 @@ function CardBody({
         </div>
       )}
       {fields
-        .filter((f) => {
-          const v = row.values[f.id];
-          return v != null && v !== "" && !(Array.isArray(v) && v.length === 0);
-        })
+        .filter((f) => columns || !blank(row.values[f.id]))
         .map((f) => (
           <div key={f.id} className="db-card-prop" title={f.name}>
-            <Cell type={type} field={f} row={row} titles={titles} />
+            {!blank(row.values[f.id]) && <Cell type={type} field={f} row={row} titles={titles} />}
           </div>
         ))}
     </>
@@ -3396,6 +3550,11 @@ function CardBody({
 }
 
 // ---------------------------------------------------------------- list and gallery
+
+/** The least a list keeps for its titles, in px, and each value's column. */
+const LIST_TITLE = 220;
+const listWidth = (f: DataField) =>
+  f.type === "checkbox" ? 40 : f.type === "datetime" ? 180 : Math.min(widthOf(f, false), 150);
 
 function CardsView({
   type,
@@ -3414,16 +3573,44 @@ function CardsView({
 }) {
   const t = useStore((s) => s.t);
   const cards = useCardMenu(type, fresh);
-  if (!rows.length) return <p className="db-hint">{t("db.empty")}</p>;
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  const some = rows.length > 0;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (gallery || !el) return;
+    setRoom(el.clientWidth);
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [gallery, some]);
+  if (!some) return <p className="db-hint">{t("db.empty")}</p>;
+  // A list's values in columns (175, 176): the ones a row has, each as wide as its kind needs, as many as fit beside
+  // the title in the view's order; the rest wait for a wider window instead of being cut.
+  const inList: DataField[] = [];
+  let left = room - LIST_TITLE;
+  for (const f of gallery ? [] : fields) {
+    if (rows.every((r) => blank(r.values[f.id]))) continue;
+    left -= listWidth(f);
+    if (left < 0) break;
+    inList.push(f);
+  }
+  const grid = gallery
+    ? { "--cards": rows.length }
+    : {
+        "--columns": `minmax(0, 1fr) ${inList.map((f) => `${listWidth(f)}px`).join(" ")}`,
+      };
   return (
     <div
+      ref={box}
       className={gallery ? "db-gallery" : "db-list"}
-      // How many cards, for a collection's own page to be as wide as them (styles.css).
-      style={gallery ? ({ "--cards": rows.length } as React.CSSProperties) : undefined}
+      // A gallery: how many cards, for a collection's own page to be as wide as them (styles.css).
+      style={grid as React.CSSProperties}
     >
       {rows.map((r) => (
         <div
           key={r.id}
+          data-row={r.id}
           className={`${gallery ? "db-card" : "db-list-row"}${cards.open === r.id ? " menu-open" : ""}`}
           {...pointRow(t, type, r)}
           onContextMenu={cards.onMenu(r)}
@@ -3431,7 +3618,8 @@ function CardsView({
           <CardBody
             type={type}
             row={r}
-            fields={fields}
+            fields={gallery ? fields : inList}
+            columns={!gallery}
             titles={titles}
             renaming={cards.renaming === r.id}
             onRenamed={cards.done}

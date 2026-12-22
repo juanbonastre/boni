@@ -63,8 +63,8 @@ async function books(page: Page, language: "es" | "en" = "es") {
   const add = page.getByRole("dialog", { name: /Nueva columna|New column/ });
   await add.getByRole("textbox").fill("Nota");
   await add
-    .getByRole("menuitemradio", { name: "Texto", exact: true })
-    .or(add.getByRole("menuitemradio", { name: "Text", exact: true }))
+    .getByRole("menuitem", { name: "Texto", exact: true })
+    .or(add.getByRole("menuitem", { name: "Text", exact: true }))
     .click();
   await expect(page.locator(".db-table th", { hasText: "Nota" })).toBeVisible();
   await expect(page.locator(".db-table th", { hasText: "Movil" })).toBeVisible();
@@ -194,7 +194,10 @@ test("problem 21 · a text over the limit is not sent and stays in its cell with
   await expect(c.locator("input")).toHaveValue(long);
   await c.locator("input").press("Escape");
   await expect(c).toHaveText("");
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   const title = page.locator(".row-doc .doc-title");
   await expect(title).toHaveValue("Rayuela");
   await title.fill(long);

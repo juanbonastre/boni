@@ -10275,7 +10275,7 @@
     },
     "drill": null,
     "result": {
-      "error": "Ponle un titulo; No se puede agrupar por importe; Ultimos meses: entre 1 y 60"
+      "error": "Falta el título; No se puede agrupar por importe; Últimos meses: entre 1 y 60"
     }
   },
   {
@@ -10297,7 +10297,7 @@
     },
     "drill": null,
     "result": {
-      "error": "Este tipo de grafica no admite separar en series; Comparar con otro periodo no se puede combinar con separar en series; El anillo no admite comparar"
+      "error": "Este tipo de gráfica no admite separar en series; Comparar con otro periodo no se puede combinar con separar en series; El anillo no admite comparar"
     }
   },
   {
@@ -10357,7 +10357,7 @@
     },
     "drill": null,
     "result": {
-      "error": "Este tipo de grafica no admite separar en series; Las series y el eje no pueden ser el mismo campo; Ultimos dias: entre 1 y 731; Filtro de date: solo mayor o igual / menor o igual; Filtro de merchant: operacion no valida; Filtro de account: falta el valor"
+      "error": "Este tipo de gráfica no admite separar en series; Las series y el eje no pueden ser el mismo campo; Últimos días: entre 1 y 731; Filtro de date: solo mayor o igual / menor o igual; Filtro de merchant: operación no válida; Filtro de account: falta el valor"
     }
   },
   {
@@ -10372,7 +10372,7 @@
     },
     "drill": null,
     "result": {
-      "error": "Elige que va en el eje (agrupar por)"
+      "error": "Elige qué va en el eje (agrupar por)"
     }
   }
 ]

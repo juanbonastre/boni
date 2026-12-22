@@ -95,7 +95,7 @@ async function openCanvas(page: Page, name: string) {
 }
 async function more(page: Page, item: string) {
   await head(page).getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: item, exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 const menuItems = async (page: Page) => {
   await head(page).getByRole("button", { name: "Más" }).click();
@@ -368,8 +368,9 @@ test.describe("the header and «Publicar»", () => {
             .evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]),
           `what scrolls at ${w}`,
         ).toEqual([0, 0]);
+        // At 800 the sidebar folds by itself (problem 176), and one line may be enough again.
+        if (w === 900) expect(await height()).toBeGreaterThan(oneLine);
       }
-      expect(await height()).toBeGreaterThan(oneLine);
       expect(await box.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
       await expect(page.locator(".auto-canvas")).toBeInViewport({ ratio: 1 });
     });
@@ -1502,7 +1503,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     await openCanvas(page, TESTED.name);
     await head(page).getByRole("button", { name: "Más" }).click();
     const pressed = clock();
-    await page.getByRole("menuitemradio", { name: "Versiones", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Versiones", exact: true }).click();
     await expect(versionItems(page)).toHaveCount(200);
     await expect(versionCanvas(page, 200).locator(".auto-card")).toHaveCount(TESTED.steps.length);
     const opening = clock() - pressed;
@@ -1532,7 +1533,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     await expect(listState(page, PUBLISHED.name)).toHaveCount(1);
     await expect(listState(page, "Resumen <b>semanal</b>")).toHaveCount(0);
     await listMore(page).click();
-    await page.getByRole("menuitemradio", { name: "Eliminadas", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Eliminadas", exact: true }).click();
     const items = deletedScreen(page).locator(".auto-deleted-item");
     await expect(items.locator(".auto-deleted-name")).toHaveText([
       "Resumen <b>semanal</b>",
@@ -1563,7 +1564,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     });
     await openList(page);
     await listMore(page).click();
-    await page.getByRole("menuitemradio", { name: "Eliminadas", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Eliminadas", exact: true }).click();
     const items = deletedScreen(page).locator(".auto-deleted-item");
     await expect(items.locator(".auto-deleted-name")).toHaveText([NEVER.name]);
     await items.first().getByRole("button", { name: "Recuperar" }).click();
@@ -1585,7 +1586,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     await expect(listState(page, PUBLISHED.name)).toHaveCount(1);
     await listMore(page).click();
     const pressed = clock();
-    await page.getByRole("menuitemradio", { name: "Eliminadas", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Eliminadas", exact: true }).click();
     await expect(deletedScreen(page).locator(".auto-deleted-item")).toHaveCount(200);
     const opening = clock() - pressed;
     await expect(deletedScreen(page).locator(".auto-deleted-name").first()).toHaveText(

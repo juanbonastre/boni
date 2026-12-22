@@ -4,8 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { deviceZone, instantOf } from "../core/clock.ts";
+import { sortRows } from "../core/rowOrder.ts";
 import { groupRows } from "../core/tableCalc.ts";
-import { filterRows, sortRows } from "./DatabaseBlock.tsx";
+import { filterRows } from "./DatabaseBlock.tsx";
 
 const tareas = {
   id: "t_01m6tareas",

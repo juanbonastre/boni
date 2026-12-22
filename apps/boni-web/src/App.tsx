@@ -1,5 +1,5 @@
 import { MoreHorizontal, PanelLeft, WifiOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { AllPagesView } from "./components/AllPages.tsx";
 import { AuditView } from "./components/Audit.tsx";
 import { useConversionNotice } from "./components/AutomationConversion.tsx";
@@ -13,6 +13,7 @@ import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.t
 import { useEnterFlip } from "./components/motion.ts";
 import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
+import { useStepUndo } from "./components/pageUndo.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
@@ -36,6 +37,7 @@ import {
   dismissRejected,
   dismissToast,
   duplicatePage,
+  foldSidebar,
   goBack,
   newPage,
   openCollection,
@@ -65,6 +67,7 @@ export function App() {
   // Narrower than 640 px (a phone, the Android app): its own layout, made for the phone (MobileApp).
   const mobile = usePhoneLayout();
   useShortcuts(mobile);
+  useStepUndo();
   // The conversion's one notice (AU-225), on the phone too.
   useConversionNotice();
   useAskAboutCorrections();
@@ -83,6 +86,9 @@ export function App() {
   const docked = useStore(
     (s) => s.boniWindow === "right" && s.panel == null && !s.inboxOpen && s.view.kind !== "chat",
   );
+  // Narrower still, it folds by itself (its button opens it) and comes back with the room (176).
+  const tight = useMedia("(max-width: 860px)");
+  useLayoutEffect(() => foldSidebar(tight && !mobile), [tight, mobile]);
   const showSidebar = sidebarOpen && !(narrow && (panelOpen || inboxOpen || docked));
   // What the main area shows rises into place, again when another page takes its place (4b «Motion», I-14).
   // A new page is shown at once with the id it is made with; a server before task 109 answers another: the same

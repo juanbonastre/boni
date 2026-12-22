@@ -7,7 +7,7 @@ import { bodyOf, CORS, header, SAFE, send, tokenOf } from "../reply.ts";
 import type { Listener } from "../routes.ts";
 import { API_VERSION, Invalid, normalizeSpec, VERSION } from "./contract.ts";
 import { type Caller, NotFound, Unavailable, type V1Service } from "./service.ts";
-import type { Shortcut, Widget } from "./store.ts";
+import type { DeletedChart, Shortcut, Widget } from "./store.ts";
 
 /**
  * The Boni API v1 (the first Boni's app.py and api/, in the archived repo boni-pruebas), served by this server so the Boni
@@ -113,6 +113,34 @@ function specOf(raw: unknown) {
     if (e instanceof Invalid) throw new BadRequest(e.message);
     throw e;
   }
+}
+
+/** What deleting a chart answered, sent back to take it back. */
+function deletedChartOf(b: Record<string, unknown>): DeletedChart {
+  const place = (v: unknown, what: string) => {
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)
+      throw new BadRequest(`${what}: no es un número de orden`);
+    return v;
+  };
+  const chart = specOf(b.chart);
+  if (!chart.id || chart.id.length > 200) throw new BadRequest("chart: le falta su id");
+  const widgets = b.widgets === undefined ? [] : b.widgets;
+  if (!Array.isArray(widgets) || widgets.length > 200)
+    throw new BadRequest("widgets: tiene que ser una lista");
+  return {
+    chart,
+    position: place(b.position, "position"),
+    widgets: widgets.map((w) => {
+      if (!isObj(w)) throw new BadRequest("widgets: tiene que ser una lista de objetos");
+      const { size } = widgetOf({ ...w, chart_id: chart.id });
+      return {
+        device: str(w, "device"),
+        id: str(w, "id"),
+        size,
+        position: place(w.position, "widgets"),
+      };
+    }),
+  };
 }
 
 export interface V1Http {
@@ -266,8 +294,9 @@ export async function serveV1(
       case "PUT /api/v1/charts/:id":
         return send(res, 200, svc.updateChart(c, id, specOf(await body(req))));
       case "DELETE /api/v1/charts/:id":
-        svc.deleteChart(c, id);
-        return empty(res);
+        return send(res, 200, svc.deleteChart(c, id));
+      case "POST /api/v1/charts/restore":
+        return send(res, 200, svc.restoreChart(c, deletedChartOf(await body(req))));
       case "GET /api/v1/charts/:id/data":
         return send(res, 200, svc.chartData(c, id, url.searchParams.get("drill")));
       case "GET /api/v1/shortcuts":

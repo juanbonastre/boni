@@ -18,6 +18,8 @@ import {
   PageControls,
 } from "./DatabaseBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { useReorder } from "./reorder.ts";
+import { SortEditor, sortWords } from "./SortEditor.tsx";
 
 /** The layouts a view may take, each with its icon and, where a collection names it its own way («Mapa»), its name. */
 export type Layouts = { id: DatabaseView["layout"]; icon: ReactNode; name?: string }[];
@@ -107,17 +109,23 @@ export interface ViewsControl {
   onRename: (id: string, name: string) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
+  /** The view `id` in the place of `to`. */
+  onMove: (id: string, to: string) => void;
 }
 
 /**
  * The views as tabs (Notion's): a click opens one, a double click renames it in place (Enter or leaving keeps the
- * name, Escape does not), the right button opens its menu (rename, duplicate, delete: never the last one); «+»
- * chooses the new one's layout.
+ * name, Escape does not), a drag puts it in another's place, the right button opens its menu (rename, move, duplicate,
+ * delete: never the last one); «+» chooses the new one's layout.
  */
 export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Layouts }) {
   const t = useStore((s) => s.t);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const drag = useReorder(
+    views.list.map((v) => v.id),
+    views.onMove,
+  );
   const iconOf = (l: DatabaseView["layout"]) => layouts.find((x) => x.id === l)?.icon;
   return (
     <div
@@ -148,7 +156,9 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
             // Its name even where only its icon shows (a narrow window).
             aria-label={v.name}
             title={v.name}
-            className={`db-view-tab${v.id === views.active ? " on" : ""}`}
+            className={`db-view-tab${v.id === views.active ? " on" : ""} ${drag.mark(v.id)}`}
+            {...drag.grab(v.id)}
+            {...drag.place(v.id)}
             onClick={() => views.onSwitch(v.id)}
             onDoubleClick={() => setRenaming(v.id)}
             onContextMenu={(e) => {
@@ -208,6 +218,23 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
                   close();
                 }}
               />
+              {(["left", "right"] as const).map((side) => {
+                const at = views.list.findIndex((v) => v.id === menu.id);
+                const to = views.list[at + (side === "left" ? -1 : 1)];
+                return (
+                  at >= 0 &&
+                  to && (
+                    <MenuRow
+                      key={side}
+                      label={t(`db.view.${side}`)}
+                      onClick={() => {
+                        views.onMove(menu.id, to.id);
+                        close();
+                      }}
+                    />
+                  )
+                );
+              })}
               {views.list.length > 1 && (
                 <>
                   <MenuSep />
@@ -261,53 +288,11 @@ export function ViewBar({
   const done = (open: boolean) => {
     if (!open) onDone();
   };
-  const field = type.fields.find((f) => f.id === view.sort?.field);
   const setRules = (next: FilterItem[]) =>
     onView({ ...view, filter: next.length ? next : undefined });
   const sortEditor = (close: () => void) => (
     <div className="menu-list scroll" role="menu">
-      {view.sort && (
-        <>
-          <MenuRow
-            label={t("db.sortAsc")}
-            on={!view.sort.desc}
-            onClick={() => view.sort && onView({ ...view, sort: { field: view.sort.field } })}
-          />
-          <MenuRow
-            label={t("db.sortDesc")}
-            on={!!view.sort.desc}
-            onClick={() =>
-              view.sort && onView({ ...view, sort: { field: view.sort.field, desc: true } })
-            }
-          />
-          <MenuSep />
-        </>
-      )}
-      {type.fields.map((f) => (
-        <MenuRow
-          key={f.id}
-          label={f.name}
-          on={view.sort?.field === f.id}
-          onClick={() =>
-            onView({
-              ...view,
-              sort: { field: f.id, ...(view.sort?.desc ? { desc: true } : {}) },
-            })
-          }
-        />
-      ))}
-      {view.sort && (
-        <>
-          <MenuSep />
-          <MenuRow
-            label={t("db.sortRemove")}
-            onClick={() => {
-              onView({ ...view, sort: undefined });
-              close();
-            }}
-          />
-        </>
-      )}
+      <SortEditor type={type} view={view} onView={onView} onDone={close} />
     </div>
   );
   return (
@@ -329,7 +314,7 @@ export function ViewBar({
                 ) : (
                   <ArrowUp size={13} strokeWidth={2} />
                 )}
-                <span>{field?.name ?? t("db.opt.sort")}</span>
+                <span>{sortWords(type, view) || t("db.opt.sort")}</span>
               </>
             }
           >

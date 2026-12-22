@@ -276,6 +276,8 @@ const CONFLICTS = new Set([
   "not-empty",
   "in-use",
   "locked",
+  "option-taken",
+  "plays-role",
   "would-empty",
   "changed",
   "stale",
