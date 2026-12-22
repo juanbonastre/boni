@@ -105,8 +105,18 @@ export function codeOnly(src) {
     } else if (c === "`") {
       i++;
       template();
+    } else if (c === "/" && (src[i - 1] === "<" || (src[i + 1] === ">" && prev === "}"))) {
+      // A JSX tag that closes: `</b>`, `n={1} />`.
+      prev = "/";
+      i++;
     } else if (c === "/") {
-      if (prev === "" || "(,=:[!&|?{};+-*%<>~^".includes(prev)) {
+      if (
+        prev === "" ||
+        "(,=:[!&|?{};+-*%<>~^".includes(prev) ||
+        /(?<![\w$.])(?:return|typeof|case|void|throw|await|yield)\s*$/.test(
+          src.slice(Math.max(0, i - 20), i),
+        )
+      ) {
         let j = i + 1;
         let inClass = false;
         while (j < n && src[j] !== "\n") {
@@ -783,23 +793,23 @@ export const BIOME = "node_modules/.bin/biome";
  * `node_modules`, with the Biome of the clone it was made from), else this checkout's.
  */
 export const biomePath = (env = process.env) => env.BONI_COUNTS_BIOME || join(ROOT, BIOME);
-/** Over this size Biome skips a file (its `files.maxSize`) and its GitLab report does not say so. */
-const BIOME_MAX_BYTES = 1024 * 1024;
 
 /**
- * Biome's arguments for the three rules over `files`. The GitLab reporter: a documented format of another tool
- * (GitLab's Code Quality report), so its shape does not follow Biome's patch releases, as the `json` reporter's may;
- * each finding gives its rule (`check_name`), its path relative to the working folder and its first line.
+ * Biome's arguments for the three rules over `files`. The `json` reporter is the one that says how many files Biome looked
+ * at, so a file it skips (over its size limit, or left out by `biome.json`) is noticed. Its shape may change with
+ * Biome, whose version is pinned: `parseBiome` refuses a shape it does not know.
  * `--max-diagnostics=none`: the default prints twenty and drops the rest.
  */
 export const biomeArgs = (files) => [
   "lint",
   ...A11Y_RULES.map((r) => `--only=${r.slice("lint/".length)}`),
-  "--reporter=gitlab",
+  "--reporter=json",
   "--max-diagnostics=none",
   "--colors=off",
   ...files,
 ];
+
+const NO_FILES = JSON.stringify({ summary: { changed: 0, unchanged: 0 }, diagnostics: [] });
 
 /**
  * Biome run over `files` from `cwd`: `{ status, signal, stdout, stderr, error }` once it ends. Started at once and
@@ -808,7 +818,7 @@ export const biomeArgs = (files) => [
 export function runBiome(files, { cwd = ROOT, bin = biomePath() } = {}) {
   return new Promise((done) => {
     if (!files.length) {
-      done({ status: 0, signal: null, stdout: "[]", stderr: "", error: null });
+      done({ status: 0, signal: null, stdout: NO_FILES, stderr: "", error: null });
       return;
     }
     const out = [];
@@ -840,9 +850,9 @@ export function runBiome(files, { cwd = ROOT, bin = biomePath() } = {}) {
 /**
  * Biome's findings read: `Map<file, found[]>`, kind `a11y`, each with its `line` and `rule`. Throws when the run did
  * not work, so that a broken run never reads as zero findings (which would ask to lower the baseline). Biome exits 1
- * both when it found something and when it could not run (it then prints `[]`, as for «no files were processed»), so
- * the output decides: exit 0 or 1, a JSON array, every entry one of the three rules on one of the `files` with a line,
- * and exit 1 only with a finding.
+ * both when it found something and when it could not run, so the output decides: exit 0 or 1, a JSON report, as many
+ * files looked at as `files`, every entry one of the three rules on one of them with a line, and exit 1 only with a
+ * finding.
  */
 export function parseBiome({ status, signal, stdout, stderr, error }, files) {
   const tail = () => (stderr ?? "").trim().split("\n").slice(-6).join(" ").slice(0, 400);
@@ -854,21 +864,21 @@ export function parseBiome({ status, signal, stdout, stderr, error }, files) {
   try {
     report = JSON.parse(stdout);
   } catch {
-    throw new Error(`Biome's output is not its GitLab report: «${stdout.slice(0, 80)}» ${tail()}`);
+    throw new Error(`Biome's output is not its JSON report: «${stdout.slice(0, 80)}» ${tail()}`);
   }
-  if (!Array.isArray(report))
-    throw new Error("Biome's GitLab report is not a list: did --reporter=gitlab change?");
-  if (status === 1 && report.length === 0)
-    throw new Error(`Biome failed and reported nothing: ${tail()}`);
+  const { summary, diagnostics } = report ?? {};
+  const looked = (summary?.changed ?? Number.NaN) + (summary?.unchanged ?? Number.NaN);
+  if (!Array.isArray(diagnostics) || !Number.isInteger(looked))
+    throw new Error("Biome's JSON report has another shape: did --reporter=json change?");
   const listed = new Set(files);
   const byFile = new Map();
-  for (const d of report) {
-    const rule = d?.check_name;
+  for (const d of diagnostics) {
+    const rule = d?.category;
     const file = d?.location?.path;
-    const line = d?.location?.lines?.begin;
+    const line = d?.location?.start?.line;
     if (!A11Y_RULES.includes(rule))
       throw new Error(
-        `Biome reported «${rule}», not one of the three rules: ${d?.description ?? ""}`,
+        `Biome reported «${rule}» on ${file}, not one of the three rules: ${d?.message ?? ""}`,
       );
     if (!listed.has(file) || !Number.isInteger(line) || line < 1)
       throw new Error(
@@ -876,38 +886,49 @@ export function parseBiome({ status, signal, stdout, stderr, error }, files) {
       );
     byFile.set(file, [...(byFile.get(file) ?? []), { kind: "a11y", line, rule }]);
   }
+  if (looked !== files.length)
+    throw new Error(
+      `Biome looked at ${looked} of ${files.length} files: one is left out by biome.json, or too large`,
+    );
+  if (status === 1 && diagnostics.length === 0)
+    throw new Error(`Biome failed and reported nothing: ${tail()}`);
   return byFile;
 }
 
 /**
- * The suppression comments of a file that silence one of the three rules: `biome-ignore`, `biome-ignore-all` or
- * `biome-ignore-start` naming the rule, the group `lint/a11y` or the whole `lint`. Each counts as one finding, so
- * that silencing never lowers the count. Read from the source as it is (comments are what it looks for).
+ * The suppression comments of a file that silence one of the three rules, one finding per rule named; a
+ * comment may name several rules. Not seen: several findings of the same rule on the one line it silences. `wide` marks one that may hide any number of
+ * findings: `-all` or `-start`, the group `lint/a11y`, or the whole `lint`. Read from the source as it is (comments
+ * are what it looks for).
  */
-const A11Y_SUPPRESSION =
-  /biome-ignore(?:-all|-start)?[ \t]+(lint(?:\/a11y(?:\/(?:noStaticElementInteractions|useKeyWithClickEvents|useSemanticElements))?)?)(?![\w/])/g;
 export function a11ySuppressions(source) {
   const at = lines(source);
-  return [...source.matchAll(A11Y_SUPPRESSION)].map((m) => ({
-    kind: "a11y",
-    line: at.lineOf(m.index),
-    rule: `biome-ignore ${m[1]}`,
-  }));
+  const found = [];
+  for (const m of source.matchAll(/biome-ignore(-all|-start)?[^\S\n]+([^\n:]*)/g))
+    for (const written of m[2].split(/[\s,]+/)) {
+      const name = written.replace(/\(.*/, ""); // `lint/a11y/rule(value)` is still that rule
+      const group = name === "lint" || name === "lint/a11y";
+      if (!group && !A11Y_RULES.includes(name)) continue;
+      const rule = `biome-ignore${m[1] ?? ""} ${name}`;
+      found.push({ kind: "a11y", line: at.lineOf(m.index), rule, wide: group || !!m[1] });
+    }
+  return found;
 }
 
 /**
  * The `a11y` count of each file: Biome's findings (`parseBiome`) plus its suppression comments. `files`:
- * `[{ file, source }]` of the `.tsx` and `.jsx` files. Throws on a file so large that Biome skips it: its findings
- * would vanish in silence.
+ * `[{ file, source }]` of the `.tsx` and `.jsx` files. Throws on a wide suppression: what it hides cannot be counted.
  */
 export function a11yFindings(fromBiome, files) {
   const byFile = new Map();
   for (const { file, source } of files) {
-    if (Buffer.byteLength(source) > BIOME_MAX_BYTES)
-      throw new Error(`${file} is over 1 MB, which Biome skips: split it`);
-    const found = [...(fromBiome.get(file) ?? []), ...a11ySuppressions(source)].sort(
-      (a, b) => a.line - b.line,
-    );
+    const silenced = a11ySuppressions(source);
+    const wide = silenced.find((f) => f.wide);
+    if (wide)
+      throw new Error(
+        `${file}:${wide.line} «${wide.rule}» hides findings that cannot be counted: name each rule, on its line`,
+      );
+    const found = [...(fromBiome.get(file) ?? []), ...silenced].sort((a, b) => a.line - b.line);
     if (found.length) byFile.set(file, found);
   }
   return byFile;
@@ -932,8 +953,8 @@ export const dateMathFile = (file) =>
 const UNITS = "FullYear|Month|Date|Day|Hours|Minutes|Seconds|Milliseconds";
 /**
  * One occurrence each (decided 2026-12-22, task 212): a UTC or local getter or setter of a date's parts,
- * `getTimezoneOffset`, `Date.UTC(`, a day's length in milliseconds written by hand, and a day cut out of
- * `toISOString()`. `new Date(` with two arguments or more is found apart (it needs its parentheses). Not counted:
+ * `getTimezoneOffset`, `Date.UTC(`, and a day cut out of `toISOString()`. Found apart, because a pattern is not enough:
+ * `new Date(` with two arguments or more, and a day's length in milliseconds written by hand (`dayByHand`). Not counted:
  * `new Date()`, `new Date(x)`, `Date.now()`, `Date.parse`, `.getTime()`, `.toISOString()` alone, `Intl.DateTimeFormat`,
  * and hours or minutes written by hand (mostly durations and timeouts).
  */
@@ -945,16 +966,39 @@ const DATE_MATH = [
   ],
   [/(?<![\w$.])Date\s*\.\s*UTC\s*\(/g, "Date.UTC"],
   [
-    /(?<![\w$.])(?:86_?400_?000|24\s*\*\s*(?:60\s*\*\s*(?:60\s*\*\s*1_?000|60_?000)|3_?600\s*\*\s*1_?000|3_?600_?000)|1_?000\s*\*\s*60\s*\*\s*60\s*\*\s*24)(?![\w.])/g,
-    "a day in ms by hand",
-  ],
-  [
-    /\.toISOString\s*\(\s*\)\s*\.\s*(?:(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)|split\s*\(\s*(["'`])\s\1\s*\)\s*\[\s*0\s*\])/g,
+    /\.toISOString\s*\(\s*\)\s*\??\.\s*(?:(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)|split\s*\(\s*(["'`])\s\1(?!\s*\)\s*\[\s*1\s*\]))/g,
     "a day cut from toISOString()",
   ],
 ];
 
-/** Whether the parentheses that open at `open` hold a comma outside any nested bracket. */
+const DAY_MS = 86_400_000;
+const NUMBER = "\\d[\\d_]*(?:\\.\\d+)?(?:[eE]\\d+)?";
+/** Numbers multiplied one after another, or one alone; an hour by its constant may stand at either end (`24 * MS_HOUR`). */
+const PRODUCT = new RegExp(
+  `(?<![\\w$.])(?:((?:[\\w$.]*[_.])?HOURS?(?:_MS)?)\\s*\\*\\s*)?(${NUMBER}(?:\\s*\\*\\s*${NUMBER})*)(?:\\s*\\*\\s*((?:[\\w$.]*[_.])?HOURS?(?:_MS)?)\\b)?(?![\\w.])`,
+  "g",
+);
+
+/**
+ * Whether a product written in the code holds a day in milliseconds: factors next to each other that make one, or the
+ * whole a number of days up to a leap year (a longer number alone may be an instant).
+ */
+function dayByHand([, before, numbers, after]) {
+  const factors = numbers.split("*").map((x) => Number(x.replaceAll("_", "")));
+  if (before) factors.unshift(DAY_MS / 24);
+  if (after) factors.push(DAY_MS / 24);
+  for (let from = 0; from < factors.length; from++) {
+    let run = 1;
+    for (let to = from; to < factors.length; to++) {
+      run *= factors[to];
+      if (run === DAY_MS) return true;
+    }
+  }
+  const n = factors.reduce((x, y) => x * y, 1);
+  return n > 0 && n <= 366 * DAY_MS && n % DAY_MS === 0;
+}
+
+/** Whether the parentheses that open at `open` hold two arguments: a comma outside any nested bracket, not trailing. */
 function topLevelComma(code, open) {
   let d = 0;
   for (let k = open; k < code.length; k++) {
@@ -962,14 +1006,17 @@ function topLevelComma(code, open) {
     if (c === "(" || c === "[" || c === "{") d++;
     else if (c === ")" || c === "]" || c === "}") {
       if (--d === 0) return false;
-    } else if (c === "," && d === 1) return true;
+    } else if (c === "," && d === 1) return !/^\s*\)/.test(code.slice(k + 1));
   }
   return false;
 }
 
 /**
  * The date arithmetic of one source: `[{ kind: "date-math", line, col, rule }]`, read from its code without strings
- * and comments (`codeOnly`), so a pattern written in a string or a comment is not counted.
+ * and comments (`codeOnly`), so a pattern written in a string or a comment is not counted. Text of JSX is read as
+ * code: after an apostrophe or `//` in it, the rest of that line is not seen (the apps' texts live in `i18n.ts`, I-02).
+ * Not seen either: a day made with other names or a division (`24 * 60 * MINUTE`, `/ 1000 / 60 / 60 / 24`), or cut with a
+ * regular expression.
  */
 export function dateMath(source) {
   const code = codeOnly(source);
@@ -983,6 +1030,7 @@ export function dateMath(source) {
       if (m[1] && source[m.index + m[0].indexOf(m[1]) + 1] !== "T") continue;
       add(m.index, rule);
     }
+  for (const m of code.matchAll(PRODUCT)) if (dayByHand(m)) add(m.index, "a day in ms by hand");
   for (const m of code.matchAll(/(?<![\w$.])new\s+Date\s*\(/g))
     if (topLevelComma(code, m.index + m[0].length - 1)) add(m.index, "new Date(a, b, …)");
   return found.sort((a, b) => a.line - b.line || a.col - b.col);
@@ -1033,7 +1081,7 @@ const HEADER = `# Counts that may only go down (docs/principios.md, T-16, T-17, 
 # inside \`pnpm lint\` (so \`make check\` and CI); \`node scripts/counts.mjs --write\` lowers them when they fell. Nothing
 # raises them: a rule added is named in a test, the owner's data and secrets only leave the repo, a test alone is made
 # to hold under load or bounds its time with TIMED, an a11y finding (three Biome rules biome.json keeps off, a
-# suppression comment naming them included) becomes a real button or gets its role and key handler, and date math
+# suppression comment naming them included) becomes the real element, and date math
 # outside packages/calendar/src/time.ts moves into a helper there. One line per count, with
 # a stamp, so that two PRs that change the same count conflict in git instead of merging into a wrong number.
 `;
@@ -1129,7 +1177,7 @@ const ADVICE = {
     "A test marked alone(reason) runs alone in every make check: make it hold on a loaded machine and take the mark off, or, if it bounds a time, mark it TIMED and check the bound with under() (docs/agents/tests.md, rule 2).",
   quote:
     "A sentence of the owner's quoted, or a decision dated in his name: write the reason in a neutral voice («Decided 2026-11-17: …»), without his words (AGENTS.md).",
-  a11y: "An element that answers a click is a real <button> (or the semantic element its role names, such as <a> or <li>), or it takes a role, a tabIndex and a key handler (onKeyDown) beside the click; a biome-ignore comment naming these rules counts as the finding it silences (decided 2026-12-22, task 212).",
+  a11y: "Use the element that already does it: a <button> (or <a>) for what answers a click, a <fieldset>, <ul> or <input> for what a role would name; a role with a tabIndex and a key handler only changes one finding for another. A biome-ignore comment naming one of these rules counts as the finding it silences (decided 2026-12-22, task 212).",
   "date-math":
     "Civil-day and wall-clock computation goes through packages/calendar/src/time.ts (MS_DAY, daysFromCivil, civilFromDays, toLocal, fromLocal, todayIn, addMonths…): use its helper, or add the missing one there (AGENTS.md, decided 2026-12-22, task 212).",
 };

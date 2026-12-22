@@ -155,6 +155,27 @@ test("T-27 · the eight rows and the five entries of the review are written wher
       `${f} lacks rows of «What can go wrong», in order (T-27)`,
     );
   }
+  // What makes a missing table or section count: the verdict itself, not only the labels.
+  const words = (f) => read(f).replace(/\s+/g, " ");
+  const verdicts = [
+    [
+      ".claude/agents/conformance-reviewer.md",
+      "lacking an entry, gets one row `missing` per entry",
+    ],
+    [".claude/agents/conformance-reviewer.md", "or no table, is `missing`"],
+    ["docs/agents/conformance.md", "gets a row `missing` for each entry lacking"],
+    ["docs/agents/conformance.md", "carries no table: the eight rows are `missing`"],
+  ];
+  for (const [f, verdict] of verdicts)
+    assert.ok(words(f).includes(verdict), `${f} no longer says «${verdict}» (T-27)`);
+  assert.deepEqual(
+    lacking(
+      read("docs/agents/conformance.md"),
+      WHAT_CAN_GO_WRONG.map((l) => `| ${l} | |`),
+    ),
+    [],
+    "docs/agents/conformance.md lacks rows of the table «What can go wrong», in order (T-27)",
+  );
   // The skill holds the template a builder copies: each label as a row of the table, in order.
   const skill = read(".claude/skills/change-cycle/SKILL.md");
   assert.deepEqual(

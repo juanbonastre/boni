@@ -32,7 +32,14 @@ import {
   structureProblems,
   unexplained,
 } from "./clean-repo.mjs";
-import { biomePath, commitProblems, fold, hashOf, pullRequestProblems } from "./counts.mjs";
+import {
+  biomePath,
+  commitProblems,
+  fold,
+  hashOf,
+  privatePath,
+  pullRequestProblems,
+} from "./counts.mjs";
 
 const TMP = mkdtempSync(join(tmpdir(), "boni-clean-"));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -152,12 +159,13 @@ test("T-22 · the copy's counts run with the Biome and the private hashes of the
   // A stand-in for the copy's own script: it says what it was given.
   writeFileSync(
     join(copy, "scripts/counts.mjs"),
-    "console.log(JSON.stringify([process.env.BONI_COUNTS_BIOME, process.cwd(), process.argv[2]]));",
+    "console.log(JSON.stringify([process.env.BONI_COUNTS_BIOME, process.env.BONI_COUNTS_PRIVATE, process.cwd(), process.argv[2]]));",
   );
   const r = runCounts(copy, { args: ["--report"] });
-  const [biome, cwd, arg] = JSON.parse(r.stdout);
+  const [biome, hidden, cwd, arg] = JSON.parse(r.stdout);
   assert.ok(existsSync(biome), `${biome} is there`);
   assert.equal(biome, biomePath({ BONI_COUNTS_BIOME: biome }), "and the script takes it");
+  assert.equal(hidden, privatePath(), "the private hashes' place is this clone's, not the copy's");
   assert.equal(cwd, realpathSync(copy));
   assert.equal(arg, "--report");
 });

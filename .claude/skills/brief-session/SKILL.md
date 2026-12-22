@@ -34,11 +34,11 @@ A coordinating session never reads code: it briefs and checks results.
 
 The brief is the thread's first message, and says one thing more: where it runs (`docs/agents/project.md`).
 
-- **Local** (the owner's computer, its own worktree) for anything that builds, runs the whole suites or pushes code.
-  It reads the task's note through the owner's MCP server, so the brief names the task and does not copy it.
-- **Cloud** for reading, research, a design proposal, a change of documents only, the conformance review. It cannot
-  reach the task's note: the brief carries the criterion of done and what the thread needs, with nothing personal
-  (the brief is kept outside the owner's notes). It is told to stop and say what is missing, never to guess it.
+- **Cloud**, the default, for any task, code included (decided 2026-12-22).
+- **Local** (the owner's computer, its own worktree) only for work that needs the owner's machines.
+- A thread reads the task's note if Boni's tools are in its tool list. For one that may not have them, the brief
+  carries the criterion of done and what the thread needs, with nothing personal (the brief is kept outside the
+  owner's notes). It is told to stop and say what is missing, never to guess it.
 
 ## Mistakes already made
 

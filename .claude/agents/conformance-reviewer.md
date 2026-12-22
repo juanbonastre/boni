@@ -47,8 +47,8 @@ A table with one row per point of the design. A point is a sentence or a bullet 
   entry that says «no aplica» with no reason or with one the phase's criterion of done contradicts, and a `Límites`
   with no number nor who decides it. That `missing` is a fault of the design. What the section says is compared with
   the change like any other point.
-- **«What can go wrong»** (T-27): a change to a screen (`apps/boni-web/src`, `apps/calendar-web/src`, an Android app's
-  UI) carries this table in the PR, eight rows in this order:
+- **«What can go wrong»** (T-27): a change to a screen (`apps/boni-web/src`, `apps/calendar-web/src`, a desktop app's
+  own windows, notices and menus, an Android app's UI) carries this table in the PR, eight rows in this order:
   `The server refuses it`, `Over a limit`, `No network`, `Another tab changed it`,
   `Reloaded halfway`, `Esc and Tab`, `Undo`, `Mobile and English`.
   Each row names a test (file and title) or says «does not apply» with what in the diff makes the case impossible

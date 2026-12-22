@@ -11,5 +11,7 @@ first command.
   hooksPath, a stamp made by hand (T-14, T-15).
 - First command in a fresh clone or worktree: `make setup` (it installs the git hooks). Where it fails, nothing is
   committed.
-- A cloud thread changes documents only (`docs/`, `changelog/`, a root `*.md`), until `docs/agents/project.md` says
-  the whole check runs there.
+- The cloud is the default for any task, code included (decided 2026-12-22); a local thread is only for work that needs
+  the owner's machines. A cloud thread puts Node 24 first on PATH before `make setup`.
+- A thread uses the owner's notes if Boni's tools are in its tool list; if they are not, its report says so and carries
+  what the task's note needs.

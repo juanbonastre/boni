@@ -50,7 +50,7 @@ import {
   testCalls,
   writeBaselineText,
 } from "./counts.mjs";
-import { ROOT, trackedFiles } from "./map.mjs";
+import { ROOT } from "./map.mjs";
 
 const at = (src) => testCalls(src).map((c) => [c.kind, c.title]);
 
@@ -525,21 +525,23 @@ test("T-26 · Biome's own run finds the three rules that biome.json keeps off, b
 test("T-26 · a Biome run that did not work throws, and never reads as zero findings", async () => {
   const files = ["a.tsx"];
   const finding = (over = {}) => ({
-    check_name: A11Y_RULES[0],
-    location: { path: "a.tsx", lines: { begin: 3 } },
+    category: A11Y_RULES[0],
+    location: { path: "a.tsx", start: { line: 3 } },
     ...over,
   });
+  const report = (diagnostics, unchanged = 1) =>
+    JSON.stringify({ summary: { changed: 0, unchanged }, diagnostics });
   const ran = (over) => ({
     status: 0,
     signal: null,
-    stdout: "[]",
+    stdout: report([]),
     stderr: "",
     error: null,
     ...over,
   });
-  assert.equal(parseBiome(ran(), files).size, 0, "exit 0 and an empty list: no findings");
+  assert.equal(parseBiome(ran(), files).size, 0, "exit 0 and nothing reported: no findings");
   assert.equal(
-    parseBiome(ran({ status: 1, stdout: JSON.stringify([finding()]) }), files).get("a.tsx").length,
+    parseBiome(ran({ status: 1, stdout: report([finding()]) }), files).get("a.tsx").length,
     1,
   );
   const broken = [
@@ -547,13 +549,12 @@ test("T-26 · a Biome run that did not work throws, and never reads as zero find
     [{ status: null, signal: "SIGKILL" }, /stopped \(exit SIGKILL\)/],
     [{ status: 2 }, /stopped \(exit 2\)/],
     [{ status: 1, stderr: "the configuration is wrong" }, /reported nothing: the configuration/],
-    [{ stdout: "" }, /not its GitLab report/],
-    [{ stdout: "{}" }, /not a list/],
-    [{ status: 1, stdout: JSON.stringify([finding({ check_name: "parse" })]) }, /«parse»/],
-    [
-      { status: 1, stdout: JSON.stringify([finding({ location: { path: "b.tsx" } })]) },
-      /known file/,
-    ],
+    [{ stdout: "" }, /not its JSON report/],
+    [{ stdout: "{}" }, /another shape/],
+    [{ stdout: "[]" }, /another shape/],
+    [{ stdout: report([], 0) }, /looked at 0 of 1 files/],
+    [{ status: 1, stdout: report([finding({ category: "parse" })]) }, /«parse»/],
+    [{ status: 1, stdout: report([finding({ location: { path: "b.tsx" } })]) }, /known file/],
   ];
   for (const [over, says] of broken) assert.throws(() => parseBiome(ran(over), files), says);
   // With a program that is not there: the same, from the real call.
@@ -565,7 +566,7 @@ test("T-26 · when Biome fails the check fails, and no line of a11y falls or is 
   const dir = mkdtempSync(join(tmpdir(), "counts-bin-"));
   try {
     const bin = join(dir, "biome");
-    writeFileSync(bin, "#!/bin/sh\necho '[]'\necho 'it broke' >&2\nexit 1\n");
+    writeFileSync(bin, "#!/bin/sh\necho 'it broke' >&2\nexit 1\n");
     chmodSync(bin, 0o755);
     const m = await measure({ bin });
     const problems = checkRepo(m);
@@ -582,38 +583,61 @@ test("T-26 · when Biome fails the check fails, and no line of a11y falls or is 
   }
 });
 
-test("T-26 · a comment that silences one of the three rules counts as the finding it silences", () => {
+test("T-26 · a file that Biome skips fails: too large, or left out by the configuration", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "counts-skip-"));
+  try {
+    const config = {
+      files: { includes: ["**", "!out.tsx"] },
+      overrides: [{ includes: ["off.tsx"], linter: { enabled: false } }],
+    };
+    writeFileSync(join(dir, "biome.json"), JSON.stringify(config));
+    writeFileSync(join(dir, "seen.tsx"), "export {};\n");
+    writeFileSync(join(dir, "out.tsx"), BROKEN);
+    writeFileSync(join(dir, "off.tsx"), BROKEN);
+    writeFileSync(join(dir, "large.tsx"), `${BROKEN}\n${"// long\n".repeat(150_000)}`);
+    const run = async (files) => parseBiome(await runBiome(files, { cwd: dir }), files);
+    assert.equal((await run(["seen.tsx"])).size, 0);
+    await assert.rejects(run(["seen.tsx", "out.tsx"]), /looked at 1 of 2 files/);
+    await assert.rejects(run(["seen.tsx", "off.tsx"]), /looked at 1 of 2 files/);
+    await assert.rejects(run(["seen.tsx", "large.tsx"]), /«lint» on large\.tsx/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("T-26 · a comment that silences one of the three rules counts as the finding it silences; one that may hide several fails", () => {
   const ignore = ["biome", "ignore"].join("-");
   const source = [
     `// ${ignore} lint/a11y/useSemanticElements: a reason`,
-    `/* ${ignore}-all lint/a11y: a reason */`,
-    `{/* ${ignore}-start lint: a reason */}`,
+    `// ${ignore} lint/suspicious/noExplicitAny lint/a11y/useKeyWithClickEvents: two rules, one of them ours`,
+    `// ${ignore} lint/a11y/useSemanticElements lint/a11y/noStaticElementInteractions: two of ours`,
     `// ${ignore} lint/a11y/noAutofocus: another rule`,
-    `// ${ignore} lint/suspicious/noExplicitAny: another group`,
+    `// ${ignore} lint/suspicious/noExplicitAny: another group, and lint/a11y only in the reason`,
     `// ${ignore}-end lint/a11y/useSemanticElements: it closes, it silences nothing`,
   ].join("\n");
   assert.deepEqual(
-    a11ySuppressions(source).map((f) => f.line),
-    [1, 2, 3],
+    a11ySuppressions(source).map((f) => [f.line, f.wide]),
+    [1, 2, 3, 3].map((line) => [line, false]),
   );
   const fromBiome = new Map([["a.tsx", [{ kind: "a11y", line: 9, rule: A11Y_RULES[1] }]]]);
   const byFile = a11yFindings(fromBiome, [
     { file: "a.tsx", source },
     { file: "b.tsx", source: "export {};" },
   ]);
-  assert.deepEqual([...tally(byFile)], [["a11y a.tsx", 4]]);
-});
-
-test("T-26 · a file that Biome would skip in silence fails: too large, or left out by the configuration", () => {
-  const source = "x".repeat(1024 * 1024 + 1);
-  assert.throws(() => a11yFindings(new Map(), [{ file: "a.tsx", source }]), /a\.tsx is over 1 MB/);
-  const config = JSON.parse(readFileSync(join(ROOT, "biome.json"), "utf8"));
-  assert.equal(config.linter.enabled, true);
-  assert.equal(config.files.maxSize, undefined, "Biome's own limit, the one counts.mjs knows");
-  for (const o of config.overrides ?? [])
-    assert.notEqual(o.linter?.enabled, false, "an override with the linter off hides its files");
-  const nested = trackedFiles(".").filter((f) => /\/biome\.jsonc?$/.test(f));
-  assert.deepEqual(nested, [], "a nested configuration may turn the linter off for its folder");
+  assert.deepEqual([...tally(byFile)], [["a11y a.tsx", 5]]);
+  const wide = [
+    `/* ${ignore}-all lint/a11y/useSemanticElements: a reason */`,
+    `{/* ${ignore}-start lint/a11y/useSemanticElements: a reason */}`,
+    `// ${ignore} lint/a11y: a reason`,
+    `/* ${ignore}-all lint(x): a reason */`,
+    `// ${ignore} lint/suspicious/noExplicitAny lint: a reason`,
+  ];
+  for (const line of wide)
+    assert.throws(
+      () => a11yFindings(new Map(), [{ file: "a.tsx", source: `export {};\n${line}` }]),
+      /a\.tsx:2 «.*» hides findings that cannot be counted/,
+      line,
+    );
 });
 
 test("T-26 · date math by hand is found in code, one per occurrence; reading the clock or an instant is not", () => {
@@ -629,7 +653,12 @@ test("T-26 · date math by hand is found in code, one per occurrence; reading th
     ["new Date(f(a, b), 1)", "new Date(a, b, …)"],
     ["x.toISOString().slice(0, 10)", "a day cut from toISOString()"],
     ["x\n  .toISOString()\n  .slice(0, 10)", "a day cut from toISOString()"],
+    ["x?.toISOString()?.slice(0, 10)", "a day cut from toISOString()"],
     ['x.toISOString().split("T")[0]', "a day cut from toISOString()"],
+    ['const [day] = x.toISOString().split("T");', "a day cut from toISOString()"],
+    ["<b>on</b> {d.getDay()}", "local getter or setter"],
+    ["{a ? <X n={1} /> : d.getDay()}", "local getter or setter"],
+    ["if (a) return /`/.test(b) && d.getDay();", "local getter or setter"],
     ...[
       "86_400_000",
       "86400000",
@@ -639,6 +668,18 @@ test("T-26 · date math by hand is found in code, one per occurrence; reading th
       "24 * 3600 * 1000",
       "24 * 3600_000",
       "1000 * 60 * 60 * 24",
+      "60 * 60 * 24 * 1000",
+      "86_400 * 1000",
+      "1440 * 60_000",
+      "864e5",
+      "24 * 60 * 60 * 1e3",
+      "n * 24 * 3_600_000",
+      "604_800_000",
+      "24 * HOUR",
+      "MS_HOUR * 24",
+      "2 * 365 * 86_400_000",
+      "365.25 * 24 * 60 * 60 * 1000",
+      "0.5 * 24 * 3_600_000",
     ].map((day) => [`const D = ${day};`, "a day in ms by hand"]),
   ];
   for (const [src, rule] of counted) assert.deepEqual(found(src), [rule], src);
@@ -646,13 +687,17 @@ test("T-26 · date math by hand is found in code, one per occurrence; reading th
     "new Date()",
     "new Date(ms)",
     "new Date(f(a, b))",
+    "new Date(\n  f(a, b),\n)",
     "new Date([a, b][0])",
     "Date.now() + d.getTime()",
     "x.toISOString()",
     "x.toISOString().slice(0, 16)",
     'x.toISOString().split(":")[0]',
+    'x.toISOString().split("T")[1]',
     "setMonth(3)",
     "const HOUR = 3_600_000;",
+    "const n = 12 * HOUR + 24 * 60 + 0 * 1000;",
+    "const at = 1_767_225_600_000;",
     "const n = 186_400_000 + 86_400_000.5;",
     '// d.getUTCDate() and "86_400_000"',
     'const s = "Date.UTC(2026, 0, 1)";',

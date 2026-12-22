@@ -31,8 +31,8 @@ it whole).
    `make check` (T-15).
 7. Open the PR with its whole body (what it extends, what was verified and what not), then at once
    `gh pr merge --auto --squash` and the app's Auto-fix, without asking. Never poll CI; never rerun a failed run.
-   A PR that changes a screen (what a person sees or does: `apps/boni-web/src`, `apps/calendar-web/src`, an Android
-   app's UI) carries the section «What can go wrong» with these eight rows, in this order (T-27; what each row asks:
+   A PR that changes a screen (what a person sees or does: `apps/boni-web/src`, `apps/calendar-web/src`, a desktop
+   app's own windows, notices and menus, an Android app's UI) carries the section «What can go wrong» with these eight rows, in this order (T-27; what each row asks:
    `docs/agents/conformance.md`). Each row answers for each screen by name: the test that makes that failure happen
    and checks what the person sees or keeps (file and title; one that runs in CI), or «does not apply» and what in
    the diff makes it impossible («unchanged» is no reason: name the existing test). A case that applies with no test:
@@ -63,8 +63,8 @@ The same order (`docs/agents/project.md` says where each kind of thread runs and
 - Step 7: a thread watches its own PR with auto-fix already on. It still turns on auto-merge. Where
   `gh pr merge --auto --squash` is refused (a cloud thread), it says so in its report and merges nothing by hand.
   Once the PR is merged or closed it stops watching it.
-- A cloud thread has no session hook: the commands it refuses (T-14, T-15, T-18) are not run there either. It changes
-  documents only, and its `make check` does not look for the private kinds of `scripts/counts.mjs`: it reads its
+- A cloud thread has no session hook: the commands it refuses (T-14, T-15, T-18) are not run there either. Its
+  `make check` does not look for the private kinds of `scripts/counts.mjs`: it reads its
   own diff for anything personal before the push.
 
 ## Mistakes already made

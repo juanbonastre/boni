@@ -90,8 +90,8 @@ owner's goes to the queue.
 
 ### «What can go wrong», in every PR that changes a screen
 
-A PR that changes a screen (what a person sees or does: `apps/boni-web/src`, `apps/calendar-web/src`, an Android
-app's UI) carries in its body a section «What can go wrong» with this table: exactly these eight rows, in this order,
+A PR that changes a screen (what a person sees or does: `apps/boni-web/src`, `apps/calendar-web/src`, a desktop
+app's own windows, notices and menus, an Android app's UI) carries in its body a section «What can go wrong» with this table: exactly these eight rows, in this order,
 with these labels.
 
 | What can go wrong | Test, or «does not apply» and why |
