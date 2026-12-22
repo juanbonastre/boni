@@ -261,6 +261,26 @@ test("problems 282 and 283 · at 800 px with the Bandeja open the sidebar comes 
   await expect(page.locator(".sidebar:not(.over)")).toBeVisible();
 });
 
+test("problem 283 · Boni's button and its window stay beside a block's panel, never over it", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: PAGES });
+  await page.locator(".sidebar").getByRole("button", { name: "Viaje", exact: true }).click();
+  await page.locator(".doc-tail").click();
+  await page.keyboard.type("/Cifra", { delay: 20 });
+  await page.locator(".slash-menu").getByRole("menuitem", { name: "Cifra", exact: true }).click();
+  const panel = page.locator(".side-panel");
+  await expect(panel).toBeVisible();
+  const gap = async (what: string) => {
+    const it = await page.locator(what).boundingBox();
+    const side = await panel.boundingBox();
+    return it && side ? side.x - (it.x + it.width) : -1;
+  };
+  await expect.poll(() => gap(".boni-circle")).toBeGreaterThan(0);
+  await page.locator(".boni-circle").click();
+  await expect.poll(() => gap(".boni-window")).toBeGreaterThan(0);
+});
+
 test("problem 102 · a page's long name is cut, and «Bandeja» keeps its size", async ({ page }) => {
   await openApp(page, "/?still", { pages: [page1("larga", LONG)], ...INBOX });
   const button = page.locator(".inbox-btn");

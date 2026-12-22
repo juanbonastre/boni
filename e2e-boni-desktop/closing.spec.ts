@@ -788,12 +788,12 @@ async function phone(browser: Browser) {
 }
 
 async function phoneLogin(p: Page) {
-  await p.getByRole("button", { name: "Configurar servidor" }).tap();
+  // In a browser the server is the one that serves the page: its address is not asked for (task 221).
+  await p.locator(".empty-state").getByRole("button", { name: "Entrar" }).tap();
   const form = p.locator(".server-form");
-  await form.locator("input").nth(0).fill(SERVER);
-  await form.locator("input").nth(1).fill("ejemplo");
-  await form.locator('input[type="password"]').fill(PASSWORD);
-  await form.locator("input").nth(3).fill("movil-ejemplo");
+  await form.getByLabel("Usuario").fill("ejemplo");
+  await form.getByLabel("Contraseña").fill(PASSWORD);
+  await form.getByLabel("Nombre de este equipo").fill("movil-ejemplo");
   await form.locator("button[type=submit]").tap();
   await expect(p.locator(".modal")).toContainText("ejemplo");
   await p.keyboard.press("Escape");

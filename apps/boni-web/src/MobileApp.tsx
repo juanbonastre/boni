@@ -159,7 +159,7 @@ export function MobileApp() {
         </>
       )}
       {panel && (
-        <div style={{ display: panelAway ? "none" : "contents" }}>
+        <div className="panel-keep" hidden={panelAway}>
           <Sheet />
         </div>
       )}

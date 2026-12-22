@@ -12593,11 +12593,18 @@ body.dragging-image * {
   flex: 1;
   min-height: 0;
 }
+/* What holds the panel, only to keep it out of sight with what is typed in it while nobody is signed in: no box. */
+.panel-keep {
+  display: contents;
+}
+.panel-keep[hidden] {
+  display: none;
+}
 /* With a panel on the right (the Bandeja, a record), the circle and the window stay beside it, never over its cards. */
-.app:has(> .side-panel:not(.boni-docked)) .boni-circle {
+.app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-circle {
   right: calc(min(380px, 60vw) + 20px);
 }
-.app:has(> .side-panel:not(.boni-docked)) .boni-window {
+.app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-window {
   --boni-right-min: calc(min(380px, 60vw) + 20px);
   /* Narrower where there is little room: some of the page stays in view on its left, 8 px at the least (283). */
   --boni-free: calc(100vw - var(--boni-right-min) - 8px);

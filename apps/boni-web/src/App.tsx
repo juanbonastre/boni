@@ -132,7 +132,7 @@ export function App() {
       </main>
       <ScreenLight />
       {panelOpen && (
-        <div style={{ display: panelAway ? "none" : "contents" }}>
+        <div className="panel-keep" hidden={panelAway}>
           <SidePanel />
         </div>
       )}
