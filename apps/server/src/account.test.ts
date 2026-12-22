@@ -4,6 +4,7 @@ import { createServer as createHttp, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EXTERNAL_LIMITS } from "@boni/calendar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -122,6 +123,25 @@ describe("the account on the server", () => {
     const k = randomBytes(32);
     expect(decrypt(k, encrypt(k, "hola"))).toBe("hola");
     expect(() => decrypt(randomBytes(32), encrypt(k, "hola"))).toThrow();
+  });
+
+  it("takes external calendars up to the limits the apps say, and none over them", async () => {
+    const t = await session();
+    const cal = { id: "ext-a", name: "a", url: SECRET_URL, color: "#fff" };
+    const url = (n: number) => `https://example.com/${"x".repeat(n - 20)}`;
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ ...cal, id: `ext-${i}` }));
+    const { calendars, name, url: address } = EXTERNAL_LIMITS;
+    const put = async (externals: unknown) =>
+      (await call(t, "PUT", "/api/account/externals", { externals })).status;
+    const { externals: had } = (await (await call(t, "GET", "/api/account")).json()) as {
+      externals: unknown[];
+    };
+    expect(await put([{ ...cal, name: "n".repeat(name), url: url(address) }])).toBe(200);
+    expect(await put(list(calendars))).toBe(200);
+    expect(await put([{ ...cal, name: "n".repeat(name + 1) }])).toBe(400);
+    expect(await put([{ ...cal, url: url(address + 1) }])).toBe(400);
+    expect(await put(list(calendars + 1))).toBe(400);
+    expect(await put(had)).toBe(200);
   });
 
   it("refuses what is not a list of calendars or plain preferences", async () => {

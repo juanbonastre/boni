@@ -7,6 +7,8 @@ import {
   resizeAllDay,
   shiftWhenByDays,
   startAtMinute,
+  timedSpan,
+  timesBack,
   toLocal,
   whenEndDay,
   whenStartDay,
@@ -34,6 +36,72 @@ describe("shiftWhenByDays", () => {
     if (moved.kind !== "timed") throw new Error("timed expected");
     expect(toLocal(moved.start, tz)).toEqual({ day: day + 4, minute: 600 });
     expect(toLocal(moved.end, tz)).toEqual({ day: day + 4, minute: 660 });
+  });
+});
+
+describe("timedSpan: the hour March skips (28 March 2027, 2:00 to 3:00)", () => {
+  const day = daysFromCivil(2027, 3, 28);
+  const span = (fromDay: number, from: number, toDay: number, to: number) => {
+    const w = timedSpan({ day: fromDay, minute: from }, { day: toDay, minute: to }, tz);
+    return [toLocal(w.start, tz), toLocal(w.end, tz), (w.end - w.start) / 60_000];
+  };
+  const at = (d: number, minute: number) => ({ day: d, minute });
+  it("keeps the length when it starts, ends or is whole in it", () => {
+    expect(span(day, 150, day, 210)).toEqual([at(day, 210), at(day, 270), 60]);
+    expect(span(day, 120, day, 180)).toEqual([at(day, 180), at(day, 240), 60]);
+    expect(span(day, 135, day, 150)).toEqual([at(day, 195), at(day, 210), 15]);
+    expect(span(day, 90, day, 150)).toEqual([at(day, 90), at(day, 210), 60]);
+  });
+  it("only touches those: across the change, and on any other day, both ends are what the clock says", () => {
+    expect(span(day, 60, day, 240)).toEqual([at(day, 60), at(day, 240), 120]);
+    expect(span(day - 1, 150, day - 1, 210)).toEqual([at(day - 1, 150), at(day - 1, 210), 60]);
+    const autumn = daysFromCivil(2027, 10, 31);
+    expect(span(autumn, 60, autumn, 240)).toEqual([at(autumn, 60), at(autumn, 240), 240]);
+  });
+  it("keeps it west of Greenwich too, where the skipped hour is read one earlier", () => {
+    const ny = "America/New_York";
+    const d = daysFromCivil(2027, 3, 14);
+    const w = timedSpan({ day: d, minute: 150 }, { day: d, minute: 210 }, ny);
+    expect([toLocal(w.start, ny), (w.end - w.start) / 60_000]).toEqual([at(d, 90), 60]);
+  });
+  it("an event moved by days onto it keeps its length", () => {
+    const when = timedSpan(at(day - 1, 150), at(day - 1, 210), tz);
+    const moved = shiftWhenByDays(when, 1);
+    expect(moved.kind === "timed" && moved.end - moved.start).toBe(60 * 60_000);
+  });
+});
+
+describe("timesBack: the hours of an event that was made all day", () => {
+  const day = daysFromCivil(2027, 5, 10);
+  const at = (d: number, minute: number) => ({ day: d, minute });
+  const allday = (startDay: number, endDay: number) => ({
+    kind: "allday" as const,
+    startDay,
+    endDay,
+  });
+  const read = (w: ReturnType<typeof timesBack>) => w && [toLocal(w.start, tz), toLocal(w.end, tz)];
+  const oneDay = timedSpan(at(day, 975), at(day, 1065), tz);
+  it("comes back on the day it is on now, and over the days it was stretched to", () => {
+    expect(timesBack(oneDay, allday(day, day))).toBe(oneDay);
+    expect(read(timesBack(oneDay, allday(day + 3, day + 3)))).toEqual([
+      at(day + 3, 975),
+      at(day + 3, 1065),
+    ]);
+    expect(read(timesBack(oneDay, allday(day, day + 2)))).toEqual([
+      at(day, 975),
+      at(day + 2, 1065),
+    ]);
+  });
+  it("one that ended at midnight or after it does so again", () => {
+    const toMidnight = timedSpan(at(day, 1320), at(day + 1, 0), tz);
+    expect(read(timesBack(toMidnight, allday(day + 1, day + 1)))).toEqual([
+      at(day + 1, 1320),
+      at(day + 2, 0),
+    ]);
+  });
+  it("is nothing when the days left no room for them", () => {
+    const overnight = timedSpan(at(day, 1320), at(day + 1, 120), tz);
+    expect(timesBack(overnight, allday(day, day))).toBeNull();
   });
 });
 

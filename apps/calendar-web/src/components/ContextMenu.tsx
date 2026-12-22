@@ -1,4 +1,4 @@
-import { fromLocal, PALETTE } from "@boni/calendar";
+import { PALETTE, timedSpan } from "@boni/calendar";
 import {
   Bell,
   CalendarDays,
@@ -316,12 +316,7 @@ function SlotItems({
           onClick={run(() => {
             const dur = app.settings.defaultDuration;
             const id = app.addEvent({
-              when: {
-                kind: "timed",
-                start: fromLocal(day, minute, tz),
-                end: fromLocal(day, Math.min(1440, minute + dur), tz),
-                tz,
-              },
+              when: timedSpan({ day, minute }, { day, minute: Math.min(1440, minute + dur) }, tz),
             });
             app.select(id, true);
           })}

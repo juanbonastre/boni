@@ -284,6 +284,25 @@ select,
   align-items: baseline;
   gap: 8px;
 }
+.title-box {
+  min-width: 0;
+}
+/* Where the month and the year do not fit, the year wraps out of sight and the buttons keep their place. */
+.title-box .title {
+  flex-wrap: wrap;
+  height: 1.3em;
+  line-height: 1.3;
+  overflow: hidden;
+}
+/* Under the month: what is shown is the sample, and nothing done in it is kept. */
+.title-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
 .title-year {
   color: var(--muted);
   font-weight: 500;
@@ -377,6 +396,10 @@ select,
   min-width: 190px;
   max-height: 260px;
   overflow: auto;
+}
+/* Few and always the same: all of them in sight. */
+.reminders-picker .choice-menu {
+  max-height: none;
 }
 .choice-btn {
   display: flex;
@@ -1878,6 +1901,16 @@ textarea.field-input {
   color: var(--accent);
   font-weight: 600;
 }
+.toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toast .toast-close {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
 
 .date-field {
   position: relative;
@@ -2241,6 +2274,18 @@ textarea.field-input {
 .field-input[aria-invalid="true"] {
   border-color: var(--danger, #e5484d);
 }
+/* A field with a limit (a title, a place): past it, the limit shows under the field. */
+.field-limited {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.field-limit {
+  padding: 2px 6px 0;
+  font-size: 12px;
+  color: var(--danger, #e5484d);
+}
 .ext-actions {
   display: flex;
   justify-content: flex-end;
@@ -2290,6 +2335,11 @@ textarea.field-input {
   position: absolute;
   inset: 0;
   z-index: 90;
+}
+.app.compact .title-note {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: normal;
 }
 .app.compact .title {
   font-size: 18px;

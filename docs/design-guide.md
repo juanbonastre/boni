@@ -112,11 +112,14 @@ slate `#94a3b8`.
 - Command palette (`Ctrl+K`): commands, event search, "go to date" and natural-language quick create
   ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a
   date that does not exist stays in the title; the preview gives the year of a day that is not in this one.
-- Toasts at the bottom centre with an Undo action. A floating selection bar appears with two or more selected events.
+- Toasts at the bottom centre with an Undo action. In Boni Calendar the one whose step is already taken back
+  (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
   its box. Layout makes room instead: a row that pairs a label with a control (settings, properties) puts the control under
   the label when both do not fit, and a control that still does not fit cuts its label with an ellipsis. Menus align to stay
-  inside their popover. One rule in `styles.css`, guarded by `e2e/overflow.spec.ts` on every surface, in both languages
+  inside their popover; in Boni Calendar one that would be cut by it opens over the app instead, whole: under its
+  control, or over it when it fits only there (task 216, `useMenuPlace`). A long list (calendars, options) scrolls inside
+  its menu; the reminders, few and always the same, show all at once. One rule in `styles.css`, guarded by `e2e/overflow.spec.ts` on every surface, in both languages
   and at a narrow window.
 
 ## 4. Interaction rules
@@ -130,7 +133,9 @@ slate `#94a3b8`.
   the sidebar is as it was.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
   `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo, `Delete` delete selection, `Ctrl+A` select visible, `[` sidebar, `Ctrl+,`
-  settings, `?` help, `Esc` closes or cancels.
+  settings, `?` help, `Esc` closes or cancels. After typing in an event's detail or in the palette,
+  or a press inside them, `Delete` and `Backspace` do nothing outside a field (one key too many never deletes the event,
+  task 216); a click on the event, or a key that moves on (`Esc`, `Tab`, an arrow, a shortcut with `Ctrl`), gives them back.
 - **Dragging:** drag on empty space to create (default 15-minute snap, setting), drag a card to move, drag its top or
   bottom edge to resize. Edges follow the pointer in both axes, so dragging into the next or previous day's column
   makes an event cross midnight. All-day events move and resize by whole days, in the all-day row and in the month.
@@ -217,6 +222,9 @@ slate `#94a3b8`.
   desktop window hides in the tray); a calendar's context menu has «Actualizar» and the state of its copy (task 60).
   The address of a private calendar is a secret: it stays on the device or in the account,
   encrypted. A repetition the app cannot repeat (e.g. "second Tuesday") shows once and Settings says how many.
+  An account takes 50 of them, with names of 200 characters and addresses of 2000: the form says the limit that is
+  passed, under its field, and does not save; when the server refuses the list all the same, a toast says that the
+  calendars are only on this device (task 216).
 - **Data from a server** (Settings → Data; without a server, the invented sample): address, user,
   password; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
@@ -226,6 +234,15 @@ slate `#94a3b8`.
   account: every device shows the same, changes reach the others live, and the server downloads the calendars (the hint
   under External calendars says so). Theme, density and timezone stay per device. The first time a device joins, its own
   external calendars join the account's, with a toast saying how many.
+  Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
+- **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
+  sitio») with «Conservar», which makes it again with what was typed in it (of a repetition, that occurrence, as an event of its own), and a cross
+  to let it go. It waits for one of
+  the two; another toast shows first and gives it its place back (task 216).
+- **«Todo el día» unticked** gives the event the last hours it had, on the day it is on now; the device
+  remembers them until the app is closed (then, or with none, 9:00 and the default length; task 216).
+- **An event over the hour that spring's clock change skips** is moved by that hour and keeps its length: 2:30 to
+  3:30 is, in Spain, 3:30 to 4:30 that day, in the grid, in quick create and in its preview (task 216).
 - Every edit is optimistic and undoable; one gesture is one undo step. In Boni Calendar undo and redo change only what
   that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there.
 - **What is typed in Boni is never lost by closing it** (task 100, D-65): a page's text and name, a note's text,

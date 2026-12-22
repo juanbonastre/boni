@@ -7,6 +7,12 @@ import {
 } from "./collections.ts";
 import type { CalendarDef, Project, PropertyDef, PropertyType } from "./model.ts";
 
+/**
+ * What an account takes of external calendars: how many, and the longest name and address. The form that adds one says
+ * it, and the server refuses a list over it whole.
+ */
+export const EXTERNAL_LIMITS = { calendars: 50, name: 200, url: 2000 };
+
 /** The collection that holds the projects a `relation` column points to. */
 export const PROJECTS_COLLECTION = "projects";
 

@@ -11,6 +11,7 @@ const es = {
   "view.custom": "Personalizada…",
   "view.customN": "Número de días",
   "nav.today": "Hoy",
+  "sample.notSaved": "Ejemplo: no se guarda",
   "nav.prev": "Anterior",
   "nav.next": "Siguiente",
   "nav.backToToday": "Volver a hoy",
@@ -91,6 +92,9 @@ const es = {
   "external.joined": "Calendarios externos de este dispositivo añadidos a tu cuenta: {n}",
   "external.where.server":
     "Se guardan cifrados en tu cuenta del servidor: aparecen en todos tus dispositivos y los descarga el servidor.",
+  "external.notSaved":
+    "Tu cuenta no ha guardado los calendarios externos: solo están en este dispositivo",
+  "external.max": "Máximo {n} calendarios externos",
   "external.name": "Nombre",
   "external.namePlaceholder": "Festivos, Trabajo…",
   "external.url": "Dirección iCal",
@@ -145,6 +149,7 @@ const es = {
   "event.unlink": "Quitar enlace",
   "event.description": "Descripción",
   "event.empty": "Vacío",
+  "field.maxLength": "Máximo {n} caracteres",
   "event.id": "ID",
   "event.created": "Creado",
   "event.updated": "Última edición",
@@ -161,6 +166,9 @@ const es = {
   "event.deleted": "Evento eliminado",
   "event.undo": "Deshacer",
   "event.changedElsewhere": "También cambió en otro sitio",
+  "event.deletedElsewhere": "«{title}» se borró en otro sitio",
+  "event.deletedElsewhere.untitled": "El evento se borró en otro sitio",
+  "event.keep": "Conservar",
   "events.deleted": "{n} eventos eliminados",
   "events.deleted.one": "1 evento eliminado",
   "sel.count": "{n} seleccionados",
@@ -237,7 +245,8 @@ const es = {
   "settings.density.compact": "Compacta",
   "settings.density.comfortable": "Cómoda",
   "settings.reset": "Restablecer datos de ejemplo",
-  "settings.resetHint": "Vuelve a generar los eventos de ejemplo y descarta tus cambios.",
+  "settings.resetHint":
+    "Vuelve a generar los eventos de ejemplo. Tus cambios no se guardan: también se pierden al recargar.",
   "palette.placeholder": "Escribe un comando o un evento: «clase FUP mañana 10-12 #docencia»",
   "palette.create": "Crear evento",
   "palette.commands": "Comandos",
@@ -337,6 +346,7 @@ const en: Record<Key, string> = {
   "view.custom": "Custom…",
   "view.customN": "Number of days",
   "nav.today": "Today",
+  "sample.notSaved": "Sample: nothing is saved",
   "nav.prev": "Previous",
   "nav.next": "Next",
   "nav.backToToday": "Back to today",
@@ -417,6 +427,9 @@ const en: Record<Key, string> = {
   "external.joined": "External calendars of this device added to your account: {n}",
   "external.where.server":
     "Kept encrypted in your server account: they show on all your devices and the server downloads them.",
+  "external.notSaved":
+    "Your account did not save the external calendars: they are only on this device",
+  "external.max": "Maximum {n} external calendars",
   "external.name": "Name",
   "external.namePlaceholder": "Holidays, Work…",
   "external.url": "iCal address",
@@ -471,6 +484,7 @@ const en: Record<Key, string> = {
   "event.unlink": "Unlink",
   "event.description": "Description",
   "event.empty": "Empty",
+  "field.maxLength": "Maximum {n} characters",
   "event.id": "ID",
   "event.created": "Created",
   "event.updated": "Last edited",
@@ -487,6 +501,9 @@ const en: Record<Key, string> = {
   "event.deleted": "Event deleted",
   "event.undo": "Undo",
   "event.changedElsewhere": "It also changed elsewhere",
+  "event.deletedElsewhere": "“{title}” was deleted elsewhere",
+  "event.deletedElsewhere.untitled": "The event was deleted elsewhere",
+  "event.keep": "Keep",
   "events.deleted": "{n} events deleted",
   "events.deleted.one": "1 event deleted",
   "sel.count": "{n} selected",
@@ -563,7 +580,8 @@ const en: Record<Key, string> = {
   "settings.density.compact": "Compact",
   "settings.density.comfortable": "Comfortable",
   "settings.reset": "Reset sample data",
-  "settings.resetHint": "Regenerates the sample events and discards your changes.",
+  "settings.resetHint":
+    "Regenerates the sample events. Your changes are not saved: a reload loses them too.",
   "palette.placeholder": "Type a command or an event: “FUP class tomorrow 10-12 #teaching”",
   "palette.create": "Create event",
   "palette.commands": "Commands",
@@ -662,6 +680,10 @@ export function setLocale(l: Locale): void {
   if (root) root.lang = l;
   else document.documentElement.lang = l;
 }
+
+/** A number as the app's language writes it (10.000 / 10,000). */
+export const formatNumber = (n: number): string =>
+  n.toLocaleString(current === "es" ? "es-ES" : "en-US");
 
 export function t(
   key: Key,
