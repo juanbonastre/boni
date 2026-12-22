@@ -92,16 +92,30 @@ describe("form logic", () => {
   });
   it("client checks and the payload", () => {
     let v = F.initialValues(form, "2026-10-12");
-    expect(Object.keys(F.clientErrors(form, v))).toEqual(["amount"]);
+    expect(Object.keys(F.clientErrors(form, v, "es"))).toEqual(["amount"]);
     v = { ...v, amount: "abc" };
-    expect(F.clientErrors(form, v).amount).toBe("not-a-number");
+    expect(F.clientErrors(form, v, "es").amount).toBe("not-a-number");
     v = { ...v, amount: "0" };
-    expect(F.clientErrors(form, v).amount).toBe("too-low");
+    expect(F.clientErrors(form, v, "es").amount).toBe("too-low");
     v = { ...v, amount: "12,50", invited: ["ejemplo-persona"] };
-    expect(F.clientErrors(form, v)).toEqual({});
-    const p = F.payload(form, v);
+    expect(F.clientErrors(form, v, "es")).toEqual({});
+    const p = F.payload(form, v, "es");
     expect(p.amount).toBe(12.5);
     expect("invited" in p).toBe(false); // hidden: not sent
+  });
+  it("problem 31 · an amount in a form is read by the language's rules, as a cell's", () => {
+    expect(F.parseAmount("2.500", "es")).toBe(2500);
+    expect(F.parseAmount("2,500", "en")).toBe(2500);
+    expect(F.parseAmount("12,", "es")).toBe(12);
+    expect(F.parseAmount("1.23.4", "es")).toBeNull();
+  });
+  it("task 211 · an amount pasted with its sign or with spaces between its thousands is read", () => {
+    expect(F.parseAmount("45,90 €", "es")).toBe(45.9);
+    expect(F.parseAmount("€1,250.50", "en")).toBe(1250.5);
+    for (const space of [" ", "\u00a0", "\u202f"])
+      expect(F.parseAmount(`1${space}250,50`, "es")).toBe(1250.5);
+    expect(F.parseAmount("45,90 $", "es")).toBeNull();
+    expect(F.parseAmount("45.90 US$", "es", "USD")).toBe(45.9);
   });
   it("options are matched without accents or case", () => {
     const people = [
@@ -308,22 +322,22 @@ describe("shortcuts", () => {
       category: "bebida/cafe",
       shared: true,
     };
-    expect(S.summary(form, values, options)).toEqual([
+    expect(S.summary(form, values, options, "es")).toEqual([
       "1,60 €",
       "bebida/cafe",
       "Pagué yo por otros",
       "Gasto",
       "Efectivo",
     ]);
-    expect(S.suggestedLabel(form, { ...values, concept: "Café" }, options)).toBe("Café");
-    expect(S.suggestedLabel(form, values, options)).toBe("1,60 € · bebida/cafe");
+    expect(S.suggestedLabel(form, { ...values, concept: "Café" }, options, "es")).toBe("Café");
+    expect(S.suggestedLabel(form, values, options, "es")).toBe("1,60 € · bebida/cafe");
   });
 
   it("saved directly only when every required field has a value (the date is today's)", () => {
-    expect(S.canSaveDirectly(form, { amount: 1.6, category: "bebida/cafe" }, "2026-10-18")).toBe(
-      true,
-    );
-    expect(S.canSaveDirectly(form, { amount: 1.6 }, "2026-10-18")).toBe(false);
+    expect(
+      S.canSaveDirectly(form, { amount: 1.6, category: "bebida/cafe" }, "2026-10-18", "es"),
+    ).toBe(true);
+    expect(S.canSaveDirectly(form, { amount: 1.6 }, "2026-10-18", "es")).toBe(false);
     expect(S.filledValues(form, { amount: 1.6 }, "2026-10-18").date).toBe("2026-10-18");
   });
 });

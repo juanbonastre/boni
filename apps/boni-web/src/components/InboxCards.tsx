@@ -1,3 +1,14 @@
+// By its path: the calendar's rule for a start that moves, and nothing else of its package.
+import {
+  END_PARTS,
+  endsBeforeStart,
+  hasLength,
+  moveEnd,
+  START_PARTS,
+  WHEN_PARTS,
+  type WhenPart,
+  type WhenParts,
+} from "@boni/calendar";
 import { markdownToBlocks } from "@boni/views";
 import {
   BellRing,
@@ -11,7 +22,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { abilityLine } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
@@ -28,7 +39,10 @@ import type {
 } from "../core/agent.ts";
 import { textOf } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
+import { deviceZone } from "../core/clock.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
 import {
   acceptProposal,
@@ -220,25 +234,86 @@ const KIND_KEY = {
 } as const;
 /**
  * The fields of a collection's day, start and end, by their roles (docs/clases.md §6); none without them: a date
- * field that only records the past (a book's «Terminado») is no day to correct.
+ * field that only records the past (a book's «Terminado») is no day to correct. In the order of `WHEN_PARTS`.
  */
 function whenFields(x: DataType): (DataField | undefined)[] {
   const r = x.roles ?? {};
-  const byId = (id: string | undefined) => (id ? x.fields.find((f) => f.id === id) : undefined);
-  return [byId(r.date), byId(r.time), byId(r.endTime)];
+  return WHEN_PARTS.map((part) => (r[part] ? x.fields.find((f) => f.id === r[part]) : undefined));
 }
+/** The part of the when a field of a collection plays, or undefined. */
+const partOf = (x: DataType, f: DataField) => WHEN_PARTS.find((part) => x.roles?.[part] === f.id);
+/** The when's parts among values by field key. */
+const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
+  Object.fromEntries(
+    whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
+  );
+/** A proposal's values as its card shows them, and the last start and end the proposal gave or the person set. */
+interface Corrected {
+  values: Record<string, DataValue>;
+  /** What an end is moved from: never one this card worked out, which may have been cut at midnight. */
+  when?: WhenParts;
+}
+/**
+ * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
+ * one that would leave the end before the start is null (the card keeps what it had and says so).
+ */
+function corrected(x: DataType, now: Corrected, f: DataField, v: DataValue): Corrected | null {
+  const values = { ...now.values, [f.key as string]: v };
+  const part = partOf(x, f);
+  if (!part) return { ...now, values };
+  const tz = deviceZone();
+  const was = now.when ?? partsOf(x, now.values);
+  const starts = START_PARTS.includes(part);
+  const lasts = starts && hasLength(was, tz);
+  if (lasts) {
+    const endDay = !!whenFields(x)[WHEN_PARTS.indexOf("endDate")]?.key;
+    const moved = { ...was, ...moveEnd(was, partsOf(x, values), { tz, endDay }) };
+    whenFields(x).forEach((g, i) => {
+      const end = WHEN_PARTS[i] as WhenPart;
+      if (g?.key && END_PARTS.includes(end)) values[g.key] = (moved[end] ?? null) as DataValue;
+    });
+  }
+  const next = { values, when: lasts ? was : partsOf(x, values) };
+  if (!endsBeforeStart(partsOf(x, values), tz)) return next;
+  // Proposed already so: its start may be corrected in steps; the card goes on saying it, and it is not accepted.
+  return starts && endsBeforeStart(partsOf(x, now.values), tz) ? next : null;
+}
+
+/** A correction not taken: why, whether its field is open and says it itself, and whether it was the end's order. */
+interface Refused {
+  why: string;
+  open: boolean;
+  order?: boolean;
+}
+
+/** The corrections still not taken once `f` was: a start or an end that is taken settles their order. */
+const takenIn = (x: DataType, refused: Record<string, Refused>, f: DataField) =>
+  Object.fromEntries(
+    Object.entries(refused).filter(([id, r]) => id !== f.id && !(r.order && partOf(x, f))),
+  );
 
 function useCorrection(p: Proposal) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
   const c = p.card;
-  const [edit, setEdit] = useState<{
-    title: string;
-    collection: string;
-    /** The proposal's other values by field key, as the owner leaves them. */
-    values: Record<string, DataValue>;
-    open: boolean;
-  } | null>(null);
+  // Its values by field key, as the owner leaves them.
+  const [edit, setEdit] = useState<
+    | (Corrected & {
+        title: string;
+        collection: string;
+        open: boolean;
+        /** The fields whose last correction was not taken. */
+        refused: Record<string, Refused>;
+      })
+    | null
+  >(null);
+  const box = useRef<HTMLDivElement>(null);
+  const row = `proposal:${p.id}`;
+  // Put away, nothing half typed in it waits for the next time.
+  const correcting = !!edit;
+  useEffect(() => {
+    if (!correcting) forgetUnread(row);
+  }, [correcting]);
   const can = c?.action === "create" && !!c.collectionId;
   // The proposal's values by field key, and the titles of what its relations point to (for the cells).
   const proposed = useMemo(() => {
@@ -269,6 +344,7 @@ function useCorrection(p: Proposal) {
       collection: c?.collectionId ?? "",
       values: { ...proposed.values },
       open: false,
+      refused: {},
     });
   };
   const edits = () => {
@@ -281,9 +357,19 @@ function useCorrection(p: Proposal) {
     for (const [k, v] of Object.entries(edit.values))
       if (JSON.stringify(v ?? null) !== JSON.stringify(proposed.values[k] ?? null))
         values[k] = v ?? null;
+    // With a start he moved goes the end the card shows, also one left as it was proposed: it is his, not to be moved.
+    const to = (types ?? []).find((x) => x.id === edit.collection);
+    const when = to ? whenFields(to) : [];
+    const key = (part: WhenPart) => when[WHEN_PARTS.indexOf(part)]?.key;
+    if (START_PARTS.some((part) => (key(part) ?? "") in values))
+      for (const part of END_PARTS) {
+        const k = key(part);
+        if (k && edit.values[k] != null) values[k] = edit.values[k] as DataValue;
+      }
     if (Object.keys(values).length) out.values = values;
     return out.title || out.collection || out.values ? out : undefined;
   };
+  useAskBeforeLeaving(!!edits());
   const options = [
     ...(types ?? []).filter((x) => x.zone === undefined && x.level !== "private" && !x.readOnly),
   ].sort((a, b) => a.name.localeCompare(b.name));
@@ -318,40 +404,109 @@ function useCorrection(p: Proposal) {
         values[g.key] = values[f.key] as DataValue;
         delete values[f.key];
       });
-    setEdit({ ...edit, collection: id, values });
+    // The end goes on being moved from the start and end he set, in the parts both collections have.
+    let when = edit.when;
+    if (when && from && to) {
+      const has = (x: DataType, i: number) => !!whenFields(x)[i]?.key;
+      const [was, at] = [when, partsOf(to, values)];
+      when = Object.fromEntries(
+        WHEN_PARTS.map((part, i) => [
+          part,
+          has(to, i) ? (has(from, i) ? was[part] : at[part]) : null,
+        ]),
+      );
+    }
+    setEdit({ ...edit, collection: id, values, when, refused: {} });
   };
   // The chosen collection's day and hours, always in view; its other properties (its title is the line above)
   // folded under «Propiedades»; each with its own cell to change it.
   const chosen = edit ? (types ?? []).find((x) => x.id === edit.collection) : undefined;
   const when = chosen ? whenFields(chosen).filter((f): f is DataField => !!f?.key) : [];
+  // Proposed (or moved to a collection with no end day) with its end before its start: said beside its end.
+  const inverted =
+    edit && chosen && endsBeforeStart(partsOf(chosen, edit.values), deviceZone())
+      ? when.find((f) => ["endTime", "endDate", "end"].includes(partOf(chosen, f) ?? ""))?.id
+      : undefined;
   const props = chosen
     ? chosen.fields.filter(
         (f) => f.id !== chosen.titleField && !!f.key && f.type !== "file" && !when.includes(f),
       )
     : [];
-  const cell = (f: DataField) =>
-    chosen && (
-      <div key={f.id} className="inbox-prop">
+  const cell = (f: DataField) => {
+    const refusal = edit?.refused[f.id];
+    return !chosen ? null : (
+      <div key={f.id} className="inbox-prop" data-field={f.id}>
         <span className="inbox-prop-name">{f.name}</span>
         <div className="inbox-prop-value">
           <Cell
             type={chosen}
             field={f}
             row={{
-              id: `proposal:${p.id}`,
+              id: row,
               values: { [f.id]: edit?.values[f.key as string] ?? null },
               updated: 0,
             }}
             titles={proposed.titles}
-            onSave={(v) =>
-              edit && setEdit({ ...edit, values: { ...edit.values, [f.key as string]: v } })
+            onSave={(v) => {
+              setEdit((e) => {
+                if (!e) return e;
+                const next = corrected(chosen, e, f, v);
+                const why = { why: t("inbox.endBeforeStart"), open: false, order: true };
+                return next
+                  ? { ...e, ...next, refused: takenIn(chosen, e.refused, f) }
+                  : { ...e, refused: { ...e.refused, [f.id]: why } };
+              });
+            }}
+            onProblem={(why, open) =>
+              setEdit((e) => {
+                if (!e) return e;
+                const { [f.id]: _gone, ...others } = e.refused;
+                return {
+                  ...e,
+                  refused: why === null ? others : { ...others, [f.id]: { why, open } },
+                };
+              })
             }
           />
+          {/* Its open field says why itself. */}
+          {(refusal ? !refusal.open : inverted === f.id) && (
+            <div className="field-error" role="alert">
+              {refusal?.why ?? t("inbox.endBeforeStart")}
+            </div>
+          )}
         </div>
       </div>
     );
+  };
+  /**
+   * Whether it can be decided as the card shows it. With a correction not taken it is not: pressed right after typing
+   * it, «Aceptar» would take the proposal without it. Its field gets the focus, with why in view (task 211).
+   */
+  const ready = () => {
+    const field = Object.keys(edit?.refused ?? {})[0];
+    if (!edit || !field) return true;
+    if (props.some((f) => f.id === field)) setEdit({ ...edit, open: true });
+    requestAnimationFrame(() => toField(field));
+    return false;
+  };
+  const toField = (field: string) =>
+    box.current
+      ?.querySelector<HTMLElement>(`[data-field="${CSS.escape(field)}"] :is(.db-input, .db-cell)`)
+      ?.focus();
+  // The press on «Aceptar» that left the field may never arrive: the line that says why moves the button from under it.
+  const notTaken = Object.keys(edit?.refused ?? {})[0];
+  useEffect(() => {
+    if (!notTaken) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      const card = box.current?.closest(".inbox-card, .proposal-page");
+      if (at?.matches('.decide-btn:not([data-boni-action="inbox.reject"])') && card?.contains(at))
+        toField(notTaken);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [notTaken]);
   const form = edit && (
-    <div className="inbox-correct">
+    <div className="inbox-correct" ref={box}>
       <label className="inbox-correct-row">
         <span>{t("inbox.correctTitle")}</span>
         <input
@@ -414,7 +569,7 @@ function useCorrection(p: Proposal) {
       <Pencil size={14} strokeWidth={1.8} />
     </button>
   );
-  return { form, button, edits };
+  return { form, button, edits, ready };
 }
 
 export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }) {
@@ -763,13 +918,14 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       <div className="inbox-actions">
         <DecideButtons
           id={p.id}
-          accept={() => void acceptProposal(p.id, edits())}
+          accept={() => fix.ready() && void acceptProposal(p.id, edits())}
           {...(link ? { acceptLabel: t("inbox.link") } : {})}
           {...(same
             ? {
                 same: {
                   label: t("inbox.sameYes"),
                   run: () =>
+                    fix.ready() &&
                     void acceptProposal(
                       p.id,
                       { ...(edits() ?? {}), ...same.as },
@@ -779,7 +935,9 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
               }
             : {})}
           {...(c?.canMarkDone
-            ? { done: () => void acceptProposal(p.id, edits(), { done: true }) }
+            ? {
+                done: () => fix.ready() && void acceptProposal(p.id, edits(), { done: true }),
+              }
             : {})}
           reject={() => void rejectProposal(p.id)}
         />
@@ -1455,6 +1613,7 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
   const same = sameOf(c);
   const link = c?.calendar?.already?.external ?? null;
   const decide = async (how: "accept" | "done" | "reject" | "same") => {
+    if (how !== "reject" && !fix.ready()) return;
     const e = fix.edits();
     await (how === "reject"
       ? rejectProposal(id)

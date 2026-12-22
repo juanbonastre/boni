@@ -10,9 +10,15 @@ export type ValueResult = { ok: true; value: Value } | { ok: false; error: strin
 const ok = (value: Value): ValueResult => ({ ok: true, value });
 const bad = (error: string): ValueResult => ({ ok: false, error });
 
-/** The longest text a `text` field takes (a title, a place); apps that edit one say this limit at the field. */
+/** The longest text of a field, in characters: the app says it before sending (its cells, a row's title). */
 export const MAX_TEXT = 10_000;
-const MAX_LONGTEXT = 1_000_000;
+export const MAX_LONGTEXT = 1_000_000;
+
+/** What of a field its values are checked against: the server's whole definition, or the app's shorter one. */
+export type CheckedField = Pick<FieldDef, "type"> & {
+  options?: { id: string }[];
+  relation?: { many?: boolean };
+};
 
 function isDate(s: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -66,7 +72,7 @@ const isMoney = (v: unknown): v is Money =>
   /^[A-Z]{3}$/.test((v as Money).currency);
 
 /** `raw` checked (and normalised: trimmed text, sorted unique lists) for `field`. `null` always fits. */
-export function checkValue(field: FieldDef, raw: unknown): ValueResult {
+export function checkValue(field: CheckedField, raw: unknown): ValueResult {
   if (raw === null || raw === undefined) return ok(null);
   const optionIds = new Set((field.options ?? []).map((o) => o.id));
   switch (field.type) {

@@ -176,7 +176,7 @@ class UnsentLogicTest {
 
     @Test
     fun aFailingServerATimeoutOrTooManyRequestsKeepThatOneAndTheOthersGo() {
-        for (status in listOf(500, 503, 408, 429)) {
+        for (status in listOf(500, 503, 403, 408, 429)) {
             val book = UnsentLogic.Book { 100 }
             val list = listOf(page("p1", 1, "Uno"), page("p2", 2, "Dos"))
             val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, "") else ok(r) }
@@ -186,13 +186,47 @@ class UnsentLogicTest {
     }
 
     @Test
-    fun aRefusedWriteGoesAsThePageLetsIt() {
-        // Sent again it would be refused again (a note deleted elsewhere): the page takes it out too.
-        val book = UnsentLogic.Book { 100 }
-        val list = listOf(page("p1", 1, "Uno"))
-        val out = UnsentLogic.flush(list, book, { false }, Server { HttpAnswer(404, """{"error":"not_found"}""") }::send)
-        assertEquals(UnsentLogic.Flushed(1, false), out)
-        assertEquals(0, book.left(list).size)
+    fun aRefusedWriteWaitsForThePageWhichSaysIt() {
+        // Task 211: nothing typed goes without a word (a note deleted elsewhere, one bad value among several); the
+        // others go, and no later run is asked for it.
+        for (status in listOf(400, 404, 409, 410)) {
+            val book = UnsentLogic.Book { 100 }
+            val list = listOf(page("p1", 1, "Uno"), page("p2", 2, "Dos"))
+            val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, "{}") else ok(r) }
+            assertEquals(UnsentLogic.Flushed(1, false), UnsentLogic.flush(list, book, { false }, server::send))
+            assertSameList(list.take(1), book.left(list))
+        }
+    }
+
+    @Test
+    fun onlyAnAnswerThatTookAWriteTakesItOut() {
+        assertTrue(listOf(200, 201, 204).all { UnsentLogic.taken(it) })
+        assertFalse(listOf(400, 401, 403, 404, 408, 409, 410, 429, 500, 503).any { UnsentLogic.taken(it) })
+        assertEquals(listOf(401, 403, 408, 429, 500), listOf(400, 401, 403, 404, 408, 409, 410, 429, 500).filter { UnsentLogic.later(it) })
+    }
+
+    @Test
+    fun problem22TwoWritesOfARowKeepWhatEachFieldHadFirst() {
+        val first = row("r1", 10, JSONObject().put("a", "B").put("b", "1")).put("was", JSONObject("""{"a":["A"],"b":["0"]}"""))
+        val second = row("r1", 20, JSONObject().put("a", "C")).put("was", JSONObject("""{"a":["B"]}"""))
+        val both = UnsentLogic.joined(first, second)
+        assertBody("""{"a":["A","B"],"b":["0"]}""", both.getJSONObject("was"))
+        // One written over anything stays so.
+        val third = UnsentLogic.joined(both, row("r1", 30, JSONObject().put("a", "D")))
+        assertBody("""{"b":["0"]}""", third.getJSONObject("was"))
+    }
+
+    @Test
+    fun problem10TheLaterWriteSaysWhetherItIsInTheTrash() {
+        val gone = page("p1", 10, "Uno").put("gone", true)
+        assertFalse(UnsentLogic.joined(gone, page("p1", 20, "Dos")).has("gone"))
+        assertTrue(UnsentLogic.joined(page("p1", 5, "Un"), gone).getBoolean("gone"))
+    }
+
+    @Test
+    fun whatAnotherAccountTypedIsNotSentAsThisOnes() {
+        val list = listOf(page("p1", 1, "Uno").put("by", "ejemplo.uno"), page("p2", 2, "Dos").put("by", "ejemplo.dos"), page("p3", 3, "Tres"))
+        assertSameList(listOf(list[0], list[2]), UnsentLogic.ofAccount(list, "ejemplo.uno"))
     }
 
     @Test
@@ -219,6 +253,23 @@ class UnsentLogicTest {
         val server = Server(::ok)
         assertEquals(UnsentLogic.Flushed(1, false), UnsentLogic.flush(list, book, { false }, server::send))
         assertEquals(listOf("api/pages/p2"), server.sent.map { it.path })
+    }
+
+    @Test
+    fun problem10And22WhatCannotBeWrittenAsItIsWaitsForThePage() {
+        // Task 211: one known to be in the trash is not sent; a 410 and a 409 leave what was typed kept.
+        val book = UnsentLogic.Book { 100 }
+        val was = JSONObject("""{"nota":["A"]}""")
+        val list = listOf(
+            page("p1", 50, "Uno").put("gone", true),
+            page("p2", 50, "Dos"),
+            row("r1", 50, JSONObject().put("nota", "B")).put("was", was),
+        )
+        val server = Server { r -> HttpAnswer(if (r.path == "api/pages/p2") 410 else 409, "{}") }
+        assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(list, book, { false }, server::send))
+        assertEquals(listOf("api/pages/p2", "api/data/rows/r1"), server.sent.map { it.path })
+        assertBody("""{"values":{"nota":"B"},"was":{"nota":["A"]}}""", server.sent[1].body)
+        assertSameList(list, book.left(list))
     }
 
     @Test
@@ -283,28 +334,13 @@ class UnsentLogicTest {
     }
 
     @Test
-    fun aPagesSaveIsTakenOnlyWhenWrittenOrItsPageIsGoneTheRestByAnyAnswerButAFailingServers() {
-        // The desktop's cases (unsent.test.cjs, `took`), for the page's own requests (Shell.request).
-        val book = UnsentLogic.Book { 10 }
-        val save = book.sending("PUT", "api/pages/p1", JSONObject().put("title", "Uno").put("base", 3))
-        for (status in listOf(200, 204, 404)) assertTrue("page $status", UnsentLogic.took(save, status))
-        for (status in listOf(304, 400, 401, 403, 409, 413, 429, 500, 503)) assertFalse("page $status", UnsentLogic.took(save, status))
-        val note = book.sending("PUT", "api/data/rows/r1", JSONObject().put("values", JSONObject().put("a", 1)))
-        val create = book.sending("POST", "api/pages", JSONObject().put("id", ID).put("title", ""))
-        for (t in listOf(note, create, null)) {
-            for (status in listOf(200, 400, 409)) assertTrue("$status", UnsentLogic.took(t, status))
-            assertFalse(UnsentLogic.took(t, 500))
-        }
-    }
-
-    @Test
     fun aPagesSaveTheServerRefusesStaysKeptWholeWithNoLaterTryAndTheOthersGo() {
-        for (status in listOf(409, 400, 403)) {
+        for (status in listOf(409, 400, 413)) {
             val book = UnsentLogic.Book { 100 }
             val list = listOf(based("p1", 1, "Uno", 3, "title:1a2b3c"), page("p2", 2, "Dos"), row("r1", 3, JSONObject().put("a", 1)))
             val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, """{"error":"stale"}""") else ok(r) }
             // No later try: the run ends as one that sent everything, with no run of its own after it (`laterIn`).
-            assertEquals("$status", UnsentLogic.Flushed(3, false), UnsentLogic.flush(list, book, { false }, server::send))
+            assertEquals("$status", UnsentLogic.Flushed(2, false), UnsentLogic.flush(list, book, { false }, server::send))
             assertEquals(listOf("api/pages/p1", "api/pages/p2", "api/data/rows/r1"), server.sent.map { it.path })
             // Its text, its base and its marks, for the app to merge it with when it opens.
             assertSameList(list.take(1), book.left(list))
@@ -316,7 +352,7 @@ class UnsentLogicTest {
         val book = UnsentLogic.Book { 100 }
         val server = Server { HttpAnswer(409, """{"error":"stale"}""") }
         val stale = based("p1", 1, "Uno", 3)
-        repeat(3) { assertEquals(it == 0, UnsentLogic.flush(listOf(stale), book, { false }, server::send).answered == 1) }
+        repeat(3) { assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(listOf(stale), book, { false }, server::send)) }
         assertEquals(1, server.sent.size)
         assertTrue(book.isRefused(stale))
         // Typed in again, or merged by the page on the version there is now: another save.
@@ -329,12 +365,12 @@ class UnsentLogicTest {
     }
 
     @Test
-    fun aNotesWriteTheServerRefusesGoesAsBefore() {
+    fun aNotesWriteTheServerRefusesWaitsForThePageToo() {
         val book = UnsentLogic.Book { 100 }
         val list = listOf(row("r1", 1, JSONObject().put("a", 1)))
-        assertEquals(UnsentLogic.Flushed(1, false), UnsentLogic.flush(list, book, { false }, Server { HttpAnswer(400, "") }::send))
-        assertEquals(0, book.left(list).size)
-        assertFalse(book.isRefused(list[0]))
+        assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(list, book, { false }, Server { HttpAnswer(400, "") }::send))
+        assertSameList(list, book.left(list))
+        assertTrue(book.isRefused(list[0]))
     }
 
     @Test

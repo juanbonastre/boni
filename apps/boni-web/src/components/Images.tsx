@@ -4,6 +4,7 @@
  * viewer passes from one to the next) and cropped without touching its file. What each gesture does to the blocks is
  * core/images.ts; here is the screen. Every gesture is one step of Undo and is saved at once (D-65, task 100).
  */
+
 import { type Crop, type FileShown, ROW_MAX } from "@boni/views";
 import { ChevronLeft, ChevronRight, Crop as CropIcon, Paperclip, X } from "lucide-react";
 import {
@@ -17,6 +18,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Page } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
 import {
   cropped,
   type ImageAt,
@@ -40,6 +42,7 @@ import {
   flushRowBody,
   openFile,
   setPageBlocks,
+  setPageFocus,
   toast,
   useEditing,
   useStore,
@@ -157,7 +160,8 @@ export function ImageMenu({
   const at = { block: block.id, index: 0 };
   const done = (next: Block[] | null) => {
     close();
-    put(next);
+    // The keys go back to the page (Ctrl+Z).
+    if (put(next)) setPageFocus({ blocks: true });
   };
   return (
     <>
@@ -601,6 +605,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
     const next = list[(at + by + list.length) % list.length];
     if (next && list.length > 1) viewImage(next.at);
   };
+  useBackLayer();
   useKeys(self, {
     Escape: () => showImage(null),
     ArrowLeft: () => go(-1),
@@ -723,6 +728,7 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
       y: Math.min(100 - b.h, Math.max(0, b.y + dy * by)),
     }));
   };
+  useBackLayer();
   useKeys(self, {
     Escape: done,
     Enter: save,

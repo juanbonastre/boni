@@ -15,17 +15,6 @@ const QUIT_WAIT_MS = 1000;
 /** The paths whose writes the page keeps until they are answered: a page and a row. */
 const KEPT = /^api\/(pages|data\/rows)\/[^/?]+$/;
 const kept = (method, apiPath) => method === "PUT" && KEPT.test(apiPath);
-/**
- * Whether an answer with `status` took a kept write (its fields leave the list): any below 500 (a server failing did
- * not), but for a page's save only a written one (2xx) or a page gone (404). A page's save refused (stale: made on an
- * older version; or refused as it is) stays kept: the page merges it and sends it again, or keeps it for the next
- * change (task 209), and a window closed in between must still find it on the next start.
- */
-const took = (ticket, status) =>
-  !ticket || ticket.made || !ticket.path.startsWith("api/pages/")
-    ? status < 500
-    : (status >= 200 && status < 300) || status === 404;
-
 /** The id a create of a page made here carries (task 109), or null. */
 const madeHere = (method, apiPath, body) =>
   method === "POST" && apiPath === "api/pages" && body && typeof body.id === "string"
@@ -40,6 +29,14 @@ const pageIdOf = (text) => {
     return null;
   }
 };
+
+/**
+ * Whether the server took a write, by its answer. Any other leaves it kept: the session over (401), a timeout, too
+ * many requests or a failing server, to go later; a refusal (changed elsewhere, in the trash, a bad value), for the
+ * page to say it and take it out itself (`dropped`), or to merge a page's save made on an older version and send it
+ * again (task 209), now or at the next start if its window has gone (task 211).
+ */
+const taken = (status) => status >= 200 && status < 300;
 
 const parse = (text) => {
   try {
@@ -83,12 +80,40 @@ const without = (w, gone) => {
   return fieldsOf(out).length ? out : null;
 };
 
-/** `later` over `earlier`, one level down: a page's patch, a row's values (its body is the later one's if it has one). */
+/**
+ * What each field of `a` then `b` is known to have had (`wasOf` in core/unsent.ts, the same rule): what `a` knew, what
+ * `a` wrote and what `b` knew. A field either writes over anything stays so.
+ */
+const wasOf = (a, b) => {
+  const out = {};
+  for (const f of Object.keys({ ...a.values, ...b.values })) {
+    const inA = f in (a.values ?? {});
+    const inB = f in (b.values ?? {});
+    const x = inA ? a.was?.[f] : [];
+    const y = inB ? b.was?.[f] : [];
+    if (!Array.isArray(x) || !Array.isArray(y)) continue;
+    const all = [...x, ...(inA && inB ? [a.values[f]] : []), ...y];
+    const said = all.map((v) => JSON.stringify(v));
+    out[f] = all.filter((_, i) => said.indexOf(said[i]) === i).slice(-20);
+  }
+  return out;
+};
+
+/**
+ * `later` over `earlier`, one level down: a page's patch, a row's values with what they had (its body is the later
+ * one's if it has one). In the trash (`gone`) only if the later one says so: restored since, it goes.
+ */
 const joined = (earlier, later) => {
   const out = { ...earlier, ...later };
   for (const k of ["patch", "values"])
     if (earlier[k] && later[k] && typeof earlier[k] === "object" && typeof later[k] === "object")
       out[k] = { ...earlier[k], ...later[k] };
+  if (earlier.was || later.was) {
+    const was = wasOf(earlier, later);
+    if (Object.keys(was).length) out.was = was;
+    else delete out.was;
+  }
+  if (!later.gone) delete out.gone;
   return out;
 };
 
@@ -146,6 +171,12 @@ function createUnsent(dir, now = Date.now) {
     return out;
   };
   const left = (list) => madeOut(list).map(rest).filter(Boolean);
+  /** What was written of these fields before `at` is settled: the server has it, or the page let go of it. */
+  const settled = (apiPath, fields, at) => {
+    const got = answers.get(apiPath) ?? new Map();
+    answers.set(apiPath, got);
+    for (const f of fields) got.set(f, Math.max(got.get(f) ?? 0, at));
+  };
   return {
     /**
      * A request is leaving: a ticket to give back with its answer, or null if it is not a kept write. `body`: what
@@ -162,8 +193,8 @@ function createUnsent(dir, now = Date.now) {
       return { path: apiPath, at: now(), fields: carriedBy(apiPath, body) };
     },
     /**
-     * Its answer: `reached` when the server took it (any status below 500), false when it could not be reached or
-     * failed. `text`: what it answered (a create's says the page's id).
+     * Its answer: `reached` when the server took it (`taken`), false when it could not be reached, failed or
+     * refused it. `text`: what it answered (a create's says the page's id).
      */
     answered(ticket, reached, text) {
       if (!ticket) return;
@@ -178,9 +209,7 @@ function createUnsent(dir, now = Date.now) {
         const next = left(list);
         if (JSON.stringify(next) !== JSON.stringify(list)) write(next);
       } else if (reached && ticket.fields.length) {
-        const got = answers.get(ticket.path) ?? new Map();
-        answers.set(ticket.path, got);
-        for (const f of ticket.fields) got.set(f, Math.max(got.get(f) ?? 0, ticket.at));
+        settled(ticket.path, ticket.fields, ticket.at);
         const list = read();
         const next = left(list);
         if (JSON.stringify(next) !== JSON.stringify(list)) write(next);
@@ -189,13 +218,18 @@ function createUnsent(dir, now = Date.now) {
     },
     /**
      * A window's list, kept with the other window's (the main one and the note's peek keep theirs apart): each page's
-     * or row's write, the later one's fields over the earlier's, but for what was answered since it was written.
+     * or row's write, the later one's fields over the earlier's, but for what was answered since it was written. One
+     * marked `dropped` (refused by the server, held in the page's notice or let go of by the person, task 211) takes
+     * out what was written of its fields until then, or with none (a page made here) its whole write.
      */
     keep(text) {
       const list = read();
       for (const w of parse(text)) {
         const i = list.findIndex((x) => x.path === w.path);
-        if (i < 0) list.push(w);
+        if (w.dropped && fieldsOf(w).length) settled(w.path, fieldsOf(w), w.at);
+        else if (w.dropped) {
+          if (i >= 0 && list[i].at <= w.at) list.splice(i, 1);
+        } else if (i < 0) list.push(w);
         else list[i] = w.at >= list[i].at ? joined(list[i], w) : joined(w, list[i]);
       }
       write(left(list));
@@ -216,4 +250,4 @@ function createUnsent(dir, now = Date.now) {
   };
 }
 
-module.exports = { createUnsent, FILE, QUIT_WAIT_MS, took };
+module.exports = { createUnsent, taken, FILE, QUIT_WAIT_MS };

@@ -59,6 +59,8 @@ class QueueWorkerTest {
         assertFalse(out.retry) // nor a run of its own later
         assertTrue(QueueWorker.idle(book, "[$stale]", null))
         assertTrue(QueueWorker.idle(book, null, null))
+        // Nor what is in the trash (task 211).
+        assertTrue(QueueWorker.idle(UnsentLogic.Book { 10 }, """[{"path":"api/pages/p2","at":1,"id":"p2","kind":"page","patch":{},"gone":true}]""", null))
         // Another write kept, the same one changed since, or a capture waiting: the backstop stays.
         assertFalse(QueueWorker.idle(book, "[$stale,$note]", null))
         assertFalse(QueueWorker.idle(book, "[${stale.replace("\"at\":1", "\"at\":2")}]", null))

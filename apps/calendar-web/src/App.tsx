@@ -2,8 +2,8 @@
  * The calendar app's shell: the top bar, the sidebar and the grid or the month, the dialogs and menus, the phone
  * layout, and the work done at start (reading the data, external calendars, reminders).
  */
-import { fromLocal, toLocal } from "@boni/calendar";
-import { Plus } from "lucide-react";
+import { timedSpan, toLocal } from "@boni/calendar";
+import { Plus, X } from "lucide-react";
 import { useEffect } from "react";
 import { nowMs } from "./clock.ts";
 import { ContextMenu, useContextMenuTrigger } from "./components/ContextMenu.tsx";
@@ -17,7 +17,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
-import { appRoot, eventTarget, getHost, onKeys, releaseFocus } from "./host.ts";
+import { appRoot, eventTarget, findInApp, getHost, onKeys, releaseFocus } from "./host.ts";
 import { t } from "./i18n.ts";
 import { noticesFor } from "./notifications.ts";
 import { COMPACT_WIDTH, SERVER_TOKEN_KEY, useApp } from "./store.ts";
@@ -120,8 +120,39 @@ function heldByField(e: Event): boolean {
   return true;
 }
 
+/** Keys of who is still typing, or one press too many of who has just stopped: the typing is not over. */
+const STILL_TYPING = [
+  "Backspace",
+  "Delete",
+  "Enter",
+  "Home",
+  "End",
+  "Shift",
+  "Control",
+  "Alt",
+  "Meta",
+  "AltGraph",
+  "CapsLock",
+];
+
 function useShortcuts() {
   useEffect(() => {
+    /**
+     * The last thing done was typing in a field or a press in an event's detail: a delete key is then for the text,
+     * also one too many after Enter left the field, and not for the event selected behind it. A press outside, or a key
+     * that moves on (Esc, Tab, an arrow, a shortcut with Ctrl), gives it back to the selection. The Esc that only
+     * closes a menu of the detail does not.
+     */
+    let onText = false;
+    const onPress = (e: PointerEvent) => {
+      onText = !!eventTarget(e)?.closest(".detail, .palette");
+    };
+    const onAnyKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && findInApp(".detail .menu")) return;
+      if (isTyping(e)) onText = e.key !== "Escape";
+      else if ((e.key.length > 1 || e.ctrlKey || e.metaKey) && !STILL_TYPING.includes(e.key))
+        onText = false;
+    };
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState();
       const mod = e.ctrlKey || e.metaKey;
@@ -192,10 +223,16 @@ function useShortcuts() {
       else if (k === "[") s.toggleSidebar();
       else if ((k === "Delete" || k === "Backspace") && s.selectedIds.length > 0) {
         e.preventDefault();
-        s.removeEvents(s.selectedIds);
+        if (!onText) s.removeEvents(s.selectedIds);
       } else return;
     };
-    return onKeys(onKey);
+    window.addEventListener("pointerdown", onPress, true);
+    // Before a dialog's own Esc, which goes no further.
+    const off = [onKeys(onAnyKey, true), onKeys(onKey)];
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      for (const f of off) f();
+    };
   }, []);
 }
 
@@ -279,12 +316,7 @@ function newEventNow() {
   const start = Math.min(23 * 60, Math.ceil(now.minute / 60) * 60);
   const end = Math.min(1440, start + s.settings.defaultDuration);
   const id = s.addEvent({
-    when: {
-      kind: "timed",
-      start: fromLocal(now.day, start, tz),
-      end: fromLocal(now.day, end, tz),
-      tz,
-    },
+    when: timedSpan({ day: now.day, minute: start }, { day: now.day, minute: end }, tz),
   });
   s.goTo(now.day);
   s.select(id, true);
@@ -428,6 +460,7 @@ export function App() {
   const helpOpen = useApp((s) => s.helpOpen);
   const schemaId = useApp((s) => s.schemaCalendarId);
   const toast = useApp((s) => s.toast);
+  const lost = useApp((s) => s.lost);
   const locale = useApp((s) => s.settings.locale);
   void locale; // re-render everything when the language changes
 
@@ -473,6 +506,27 @@ export function App() {
               {t("event.undo")}
             </button>
           )}
+        </div>
+      )}
+      {/* No other notice takes its place for good: what was typed is nowhere else. */}
+      {!toast && lost && (
+        <div className="toast" role="status">
+          <span className="toast-text">
+            {lost.ev.title
+              ? t("event.deletedElsewhere", { title: lost.ev.title })
+              : t("event.deletedElsewhere.untitled")}
+          </span>
+          <button type="button" onClick={() => useApp.getState().keepLost()}>
+            {t("event.keep")}
+          </button>
+          <button
+            type="button"
+            className="toast-close"
+            title={t("event.close")}
+            onClick={() => useApp.getState().forgetLost()}
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
     </div>

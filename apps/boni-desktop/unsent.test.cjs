@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createUnsent, FILE, QUIT_WAIT_MS, took } = require("./unsent.cjs");
+const { createUnsent, taken, FILE, QUIT_WAIT_MS } = require("./unsent.cjs");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "boni-unsent-"));
 const listIn = (dir) => {
@@ -157,22 +157,6 @@ test("a request from another part of the app to the same note takes out only the
   assert.equal(listIn(dir), null);
 });
 
-test("which answers took a kept write: a page's save only written or its page gone; the rest, any but a failing server (task 209)", () => {
-  const u = createUnsent(folder(), () => 10);
-  const save = u.sending("PUT", "api/pages/p1", { title: "Uno", base: 3 });
-  for (const status of [200, 204, 404]) assert.equal(took(save, status), true, `page ${status}`);
-  // Stale, refused as it is, the session gone, too many requests, a server failing: the page still has to send it.
-  for (const status of [304, 400, 401, 409, 413, 429, 500, 503])
-    assert.equal(took(save, status), false, `page ${status}`);
-  // A note's write, a create (its answer says whether it made the page) and what is not kept go as before.
-  const note = u.sending("PUT", "api/data/rows/r1", { values: { lugar: "Sala 2" } });
-  const create = u.sending("POST", "api/pages", { id: ID, title: "" });
-  for (const t of [note, create, null]) {
-    for (const status of [200, 400, 409]) assert.equal(took(t, status), true, `${status}`);
-    assert.equal(took(t, 500), false);
-  }
-});
-
 test("a page's save refused as stale with the window gone stays kept, with its base and marks, for the next start (task 209)", () => {
   const dir = folder();
   let clock = 100;
@@ -182,11 +166,11 @@ test("a page's save refused as stale with the window gone stays kept, with its b
   const stale = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 3 });
   u.keep(JSON.stringify([kept]));
   clock = 130;
-  u.answered(stale, took(stale, 409), '{"error":"stale"}');
+  u.answered(stale, taken(409), '{"error":"stale"}');
   assert.deepEqual(listIn(dir), [kept]);
   // Sent again and written: nothing of it is left (its base is no field of its own).
   const again = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 4 });
-  u.answered(again, took(again, 200), "{}");
+  u.answered(again, taken(200), "{}");
   assert.equal(listIn(dir), null);
 });
 
@@ -223,4 +207,73 @@ test(`quitting waits for the answers in flight, ${QUIT_WAIT_MS} ms at most`, asy
   t.mock.timers.tick(1);
   await flush();
   assert.ok(never.done, "an answer that never comes is waited more than 200 ms");
+});
+
+test("problem 10: what was typed in something in the trash stays kept until it goes or is let go (task 211)", () => {
+  const dir = folder();
+  let now = 20;
+  const u = createUnsent(dir, () => now);
+  u.keep(JSON.stringify([page("p1", 10, "Uno"), row("r1", 10, { nota: "A" })]));
+  const ticket = u.sending("PUT", "api/pages/p1", { title: "Uno" });
+  // Refused (410): the page keeps it again, marked, later than the request.
+  u.answered(ticket, true, '{"error":"deleted"}');
+  now = 30;
+  u.keep(JSON.stringify([{ ...page("p1", 25, "Uno"), gone: true }]));
+  assert.deepEqual(
+    listIn(dir).map((w) => [w.path, w.gone]),
+    [
+      ["api/data/rows/r1", undefined],
+      ["api/pages/p1", true],
+    ],
+  );
+  u.keep(JSON.stringify([{ path: "api/pages/p1", id: "p1", kind: "page", at: 30, dropped: true }]));
+  assert.deepEqual(listIn(dir), [row("r1", 10, { nota: "A" })]);
+});
+
+test("only an answer that took a write takes it out: not a session over nor a refusal (task 211)", () => {
+  assert.ok([200, 201, 204].every(taken));
+  assert.ok(![400, 401, 403, 404, 408, 409, 410, 429, 500, 503].some(taken));
+});
+
+test("what the page settles itself leaves the list, field by field, and an older list does not bring it back (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 20);
+  const before = JSON.stringify([row("r1", 10, { a: "1", b: "2" }, "Texto")]);
+  u.keep(before);
+  // Refused, or held in the page's notice: that field alone.
+  u.keep(JSON.stringify([{ ...row("r1", 20, { a: null }), dropped: true }]));
+  assert.deepEqual(listIn(dir), [row("r1", 10, { b: "2" }, "Texto")]);
+  u.keep(before);
+  assert.deepEqual(listIn(dir), [row("r1", 10, { b: "2" }, "Texto")]);
+  // Typed again since: kept.
+  u.keep(JSON.stringify([row("r1", 30, { a: "3" })]));
+  assert.deepEqual(listIn(dir), [row("r1", 30, { b: "2", a: "3" }, "Texto")]);
+});
+
+test("problem 22: two windows' writes of a row keep what each field had first (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 50);
+  const cell = (at, values, was) => ({ ...row("r1", at, values), was });
+  u.keep(JSON.stringify([cell(10, { a: "B", b: "1" }, { a: ["A"], b: ["0"] })]));
+  u.keep(JSON.stringify([cell(20, { a: "C" }, { a: ["B"] })]));
+  assert.deepEqual(listIn(dir), [cell(20, { a: "C", b: "1" }, { a: ["A", "B"], b: ["0"] })]);
+  // An older list, kept later, is still the earlier one.
+  u.keep(JSON.stringify([cell(5, { c: "2" }, { c: ["1"] })]));
+  assert.deepEqual(listIn(dir), [
+    cell(20, { a: "C", b: "1", c: "2" }, { a: ["A", "B"], b: ["0"], c: ["1"] }),
+  ]);
+  // One written over anything stays so.
+  u.keep(JSON.stringify([row("r1", 30, { a: "D" })]));
+  assert.deepEqual(listIn(dir)[0].was, { b: ["0"], c: ["1"] });
+});
+
+test("problem 10: restored since, a write in the list is no longer in the trash (task 211)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 50);
+  u.keep(JSON.stringify([{ ...page("p1", 10, "Uno"), gone: true }]));
+  // An older list does not take the mark out; the page's later one does.
+  u.keep(JSON.stringify([page("p1", 5, "Un")]));
+  assert.equal(listIn(dir)[0].gone, true);
+  u.keep(JSON.stringify([page("p1", 10, "Uno")]));
+  assert.deepEqual(listIn(dir), [page("p1", 10, "Uno")]);
 });

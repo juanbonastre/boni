@@ -17,6 +17,7 @@ import {
   markCorrected,
   ROLES,
   type Role,
+  restoreConversation,
   runnableNames,
   ToolError,
   type ToolRegistry,
@@ -119,6 +120,7 @@ import { originFacts, pendingFacts, recordOrigin } from "./origin.ts";
 import { type ChatEdit, chatTurnOf, chatView, createChat, updateChat } from "./pageChat.ts";
 import { acceptEdits, intoOf, linkOf, mergeInto } from "./proposalEdits.ts";
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
+import { acceptProblem } from "./proposalTimes.ts";
 import { bodyOf, CORS, SAFE, send } from "./reply.ts";
 import { mailWhat, proposalsByRun, type RunInfo, runInfo } from "./runInfo.ts";
 import { keep as keepForRun, keptInTheWay, undoable, undoKept } from "./runUndo.ts";
@@ -180,6 +182,7 @@ import type { TurnsService } from "./turnActions.ts";
  *   PUT  /api/agent/conversations/:id        { title?, model?, pinned? } -> { conversation } (model: one of
  *                                               /planners; pinned: on top of the list, on every device)
  *   DELETE /api/agent/conversations/:id      to the trash, with its turns
+ *   POST /api/agent/conversations/:id/restore back from it, with them
  *   GET  /api/agent/planners                 -> { planners } the models a conversation may plan with
  *   GET  /api/agent/live/:id?after=n         -> { events, done } what a turn did since event n, while it runs
  *   POST /api/agent/live/:id/stop            -> { stopping } «Parar»: before its next step, or where it waits
@@ -477,6 +480,9 @@ export class AgentHost {
             zone: this.tz,
             device: "turn",
           }),
+        // No proposal is accepted with its end before its start, whoever wrote it or accepts it (problem 26).
+        acceptCheck: (tool, args, into) =>
+          acceptProblem(this.store(account), tool, args, into, this.tz),
         // A turn's plan on the new engine (AU-143), unless the way back is on.
         ...(this.turnEngine
           ? {
@@ -1274,6 +1280,10 @@ async function serveConversations(
     case "DELETE /api/agent/conversations/:id":
       if (!deleteConversation(store, id, who.device)) return send(res, 404, { error: "not-found" });
       return send(res, 200, {});
+    case "POST /api/agent/conversations/:id/restore":
+      if (!restoreConversation(store, id, who.device))
+        return send(res, 404, { error: "not-found" });
+      return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {
       const after = Number(new URL(req.url ?? "", "http://x").searchParams.get("after") ?? 0) || 0;
       const r = liveId(id) ? host.liveRead(who.account, id, after) : null;
@@ -2006,7 +2016,7 @@ export async function acceptCorrected(
     );
     if (changed) return changed;
   }
-  const edits = asked && p ? acceptEdits(store, p, asked) : {};
+  const edits = asked && p ? acceptEdits(store, p, asked, host.tz) : {};
   if ("error" in edits) return { error: edits.error };
   // A task's time the procedure set alone goes with it; what the owner made of a suggested time judges it.
   const timed = p ? timeOnAccept(store, p, edits) : edits;

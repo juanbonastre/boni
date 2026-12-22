@@ -25,6 +25,7 @@ import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
+import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
 import { KeyboardBar } from "./components/KeyboardBar.tsx";
@@ -39,7 +40,9 @@ import { RowView } from "./components/RowView.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
+import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
+import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
 import { emptyState } from "./core/charts.ts";
 import type { ChartSpec, FormComponent, Screen, Shortcut } from "./core/contract.ts";
@@ -108,6 +111,7 @@ export function MobileApp() {
       ) : (
         <>
           <MobileTop openMenu={setMenu} />
+          <StaleNotice />
           {tab === "home" ? (
             <MobileHome />
           ) : tab === "pages" ? (
@@ -148,6 +152,7 @@ export function MobileApp() {
       {panel && <Sheet />}
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
+      <FileUseDialog />
       {/* A page asks it itself (a file dropped in it); anywhere else, «Subir un archivo». */}
       {fileChoice && view.kind !== "page" && <FileChoiceSheet />}
       {menu && <ActionSheet menu={menu} close={() => setMenu(null)} />}
@@ -590,6 +595,7 @@ function Sheet() {
 function ScreenSheet({ screen }: { screen: Screen }) {
   const t = useStore((s) => s.t);
   const panel = useStore((s) => s.panel);
+  const lang = useStore((s) => s.settings.language);
   const options = useStore((s) => s.options);
   const initial = panel?.kind === "screen" ? panel.values : undefined;
   const keepAsShortcut = (form: FormComponent, values: Values) => {
@@ -597,7 +603,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
     openShortcutEditor(
       {
         id: "",
-        label: suggestedLabel(form, kept, options),
+        label: suggestedLabel(form, kept, options, lang),
         screen: screen.id,
         values: kept,
         mode: "open",
@@ -808,6 +814,7 @@ function ChartEditorSheet({ spec, isNew }: { spec: ChartSpec; isNew: boolean }) 
 /** A menu from the bottom (a shortcut's or a chart's): big rows, Cancel at the end. */
 function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   const t = useStore((s) => s.t);
+  useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {

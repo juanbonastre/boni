@@ -1,5 +1,37 @@
+/** What moving, stretching or retyping an event does to its times, by days and by the clock of its zone. */
 import type { When } from "./model.ts";
-import { type CivilDay, fromLocal, MS_DAY, MS_HOUR, MS_MIN, toLocal } from "./time.ts";
+import {
+  type CivilDay,
+  fromLocal,
+  type LocalTime,
+  MS_DAY,
+  MS_HOUR,
+  MS_MIN,
+  toLocal,
+} from "./time.ts";
+
+type TimedWhen = Extract<When, { kind: "timed" }>;
+
+/**
+ * The span between two times read on the clock of `tz`. An hour that spring's clock change skips is moved by
+ * `fromLocal` (later east of Greenwich, earlier west of it), one end at a time: when either end falls in it, the span
+ * keeps the length the clock said (in Madrid 2:30–3:30 is 3:30–4:30 that night, never 3:30–3:30).
+ */
+export function timedSpan(from: LocalTime, to: LocalTime, tz: string): TimedWhen {
+  const at = (t: LocalTime) => {
+    const ms = fromLocal(t.day, t.minute, tz);
+    const read = toLocal(ms, tz);
+    return { ms, exists: read.day * 1440 + read.minute === t.day * 1440 + t.minute };
+  };
+  const [start, end] = [at(from), at(to)];
+  const minutes = (to.day - from.day) * 1440 + (to.minute - from.minute);
+  return {
+    kind: "timed",
+    start: start.ms,
+    end: start.exists && end.exists ? end.ms : start.ms + minutes * MS_MIN,
+    tz,
+  };
+}
 
 /** Moves an event by whole days keeping its wall-clock times (so DST never shifts the hour). */
 export function shiftWhenByDays(when: When, dayDelta: number): When {
@@ -9,12 +41,11 @@ export function shiftWhenByDays(when: When, dayDelta: number): When {
   }
   const a = toLocal(when.start, when.tz);
   const b = toLocal(when.end, when.tz);
-  return {
-    kind: "timed",
-    start: fromLocal(a.day + dayDelta, a.minute, when.tz),
-    end: fromLocal(b.day + dayDelta, b.minute, when.tz),
-    tz: when.tz,
-  };
+  return timedSpan(
+    { day: a.day + dayDelta, minute: a.minute },
+    { day: b.day + dayDelta, minute: b.minute },
+    when.tz,
+  );
 }
 
 /** First local day of an event. */
@@ -49,7 +80,26 @@ export function allDaySpan(a: CivilDay, b: CivilDay): When {
   return { kind: "allday", startDay: Math.min(a, b), endDay: Math.max(a, b) };
 }
 
-type TimedWhen = Extract<When, { kind: "timed" }>;
+/**
+ * An event that was `times` and is all day now (`days`, maybe moved or stretched since), back with its hours: they
+ * start on its first day and end on its last. Null when that would end before it starts.
+ */
+export function timesBack(
+  times: TimedWhen,
+  days: Extract<When, { kind: "allday" }>,
+): TimedWhen | null {
+  const last = whenEndDay(times);
+  // The same instants: an hour that autumn's clock change repeats is not read again.
+  if (whenStartDay(times) === days.startDay && last === days.endDay) return times;
+  const { minute } = toLocal(times.start, times.tz);
+  const end = toLocal(times.end, times.tz);
+  const back = timedSpan(
+    { day: days.startDay, minute },
+    { day: days.endDay + (end.day - last), minute: end.minute },
+    times.tz,
+  );
+  return back.end > back.start ? back : null;
+}
 
 /**
  * The first instant after the start whose wall-clock time in the event's zone is `minute`. An hour that autumn's

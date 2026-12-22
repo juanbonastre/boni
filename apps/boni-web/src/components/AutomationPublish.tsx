@@ -6,6 +6,7 @@
  * asks the server and keeps what it answers; the words come from automations/publishing.ts. Every name of a step or a
  * collection is painted as plain text (A-01).
  */
+
 import {
   AUTOMATION_LIMITS,
   type Automation,
@@ -27,6 +28,7 @@ import {
 } from "../automations/publishing.ts";
 import { change, type EditorState } from "../automations/state.ts";
 import { amountOf, DO, localeOf } from "../automations/words.ts";
+import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
 import { useCollectionNames } from "./AutomationCanvas.tsx";
 import { TrialFields, triggerFields } from "./AutomationTest.tsx";
@@ -46,6 +48,7 @@ export function Modal({
   className?: string;
 }) {
   const t = useStore((s) => s.t);
+  useBackLayer();
   // Esc closes it and nothing else: taken before the app's own Esc, which would leave the editor or go back a page
   // (App.tsx `useShortcuts` listens on the window, before a listener of the window's in the bubble). A popover open
   // closes first, on its own, also one opened with the mouse, whose button keeps the focus.

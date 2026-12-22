@@ -1,9 +1,9 @@
 /** Settings → External calendars: subscriptions by iCal address, read-only, added, edited and removed. */
-import { PALETTE } from "@boni/calendar";
+import { EXTERNAL_LIMITS, PALETTE } from "@boni/calendar";
 import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ExternalCal, ExternalStatus } from "../external.ts";
-import { t } from "../i18n.ts";
+import { formatNumber, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { NetworkHint } from "./NetworkHint.tsx";
 
@@ -26,6 +26,20 @@ function Row({
       </div>
       <div className="setting-control">{children}</div>
     </div>
+  );
+}
+
+/** A field that says its limit under it once what is typed passes it. */
+function Limited({ over, max, children }: { over: boolean; max: number; children: ReactNode }) {
+  return (
+    <span className="field-limited">
+      {children}
+      {over && (
+        <span className="field-limit" role="alert">
+          {t("field.maxLength", { n: formatNumber(max) })}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -65,7 +79,12 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
   const address = url.trim().replace(/^webcal:\/\//i, "https://");
-  const valid = name.trim() !== "" && /^https?:\/\/\S+$/i.test(address);
+  // What the account takes (the server refuses the whole list over it), also without one: it may join one later.
+  const longName = name.trim().length > EXTERNAL_LIMITS.name;
+  const longUrl = address.length > EXTERNAL_LIMITS.url;
+  const full = !initial && externals.length >= EXTERNAL_LIMITS.calendars;
+  const valid =
+    name.trim() !== "" && /^https?:\/\/\S+$/i.test(address) && !(longName || longUrl || full);
   const save = () => {
     if (!valid) return;
     const app = useApp.getState();
@@ -76,25 +95,31 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
   return (
     <div className="ext-form">
       <Row label={t("external.name")}>
-        <input
-          ref={nameRef}
-          className="field-input"
-          value={name}
-          placeholder={t("external.namePlaceholder")}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-        />
+        <Limited over={longName} max={EXTERNAL_LIMITS.name}>
+          <input
+            ref={nameRef}
+            className="field-input"
+            value={name}
+            aria-invalid={longName || undefined}
+            placeholder={t("external.namePlaceholder")}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+          />
+        </Limited>
       </Row>
       <Row label={t("external.url")} hint={t("external.urlHint")}>
-        <input
-          className="field-input"
-          value={url}
-          placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-        />
+        <Limited over={longUrl} max={EXTERNAL_LIMITS.url}>
+          <input
+            className="field-input"
+            value={url}
+            aria-invalid={longUrl || undefined}
+            placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+          />
+        </Limited>
       </Row>
       <Row label={t("external.color")}>
         <div className="swatches">
@@ -110,6 +135,11 @@ function ExternalForm({ initial, onDone }: { initial?: ExternalCal; onDone: () =
           ))}
         </div>
       </Row>
+      {full && (
+        <p className="field-limit" role="alert">
+          {t("external.max", { n: EXTERNAL_LIMITS.calendars })}
+        </p>
+      )}
       <div className="ext-actions">
         <button type="button" className="btn" onClick={onDone}>
           {t("external.cancel")}

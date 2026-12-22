@@ -1,0 +1,131 @@
+/**
+ * «Papelera»: everything the user deleted that can come back (task 211, problems 9 and 15): his collections' rows (a
+ * note, a row, a file), his pages and his conversations with Boni, the latest first and a page at a time. A deleted
+ * record keeps its row in the store with its trash mark, so listing them is a query by collection over the index that
+ * holds that mark (`entities_type`), each cut at the page's size: never a read of every record. Each kind comes back by
+ * its own route (a row's, a page's, a conversation's). And in how many pages a file is used, asked before it goes.
+ */
+import { CONVERSATION } from "@boni/agent";
+import type { UserStore } from "@boni/store";
+import { DataError, userTypes } from "./data.ts";
+
+export interface TrashItem {
+  kind: "row" | "page" | "conversation";
+  id: string;
+  title: string;
+  /** Its own icon (a page's) or its collection's. */
+  icon?: string;
+  /** A row's collection: its id and its name. */
+  type?: string;
+  collection?: string;
+  /** When it was deleted (epoch ms). */
+  deleted: number;
+  /** A file whose contents are no longer kept (files.ts `sweep`): its row comes back without them. */
+  lost?: true;
+}
+
+export const TRASH_PAGE = 50;
+/** How many files one question about their uses takes (a table's selection). */
+const MAX_USES = 2000;
+const USES_AT_ONCE = 100;
+
+/** Where a page of the trash ends: the last one's instant and id (several go in one instant). */
+function cursorOf(before: string | null): { deleted: number; id: string } | null {
+  if (before === null) return null;
+  const m = /^(\d{1,16})\.([A-Za-z0-9_-]{1,80})$/.exec(before);
+  if (!m) throw new DataError("bad-request");
+  return { deleted: Number(m[1]), id: m[2] as string };
+}
+
+/**
+ * The trash from `before` (a page's `next`; null: the start). `rows`: the collections' rows too, which only a personal
+ * device reads (as `/api/data/`); any device of the account sees its pages and its conversations.
+ */
+export function trashOf(
+  store: UserStore,
+  o: { rows: boolean; before?: string | null; limit?: number },
+): { items: TrashItem[]; next: string | null } {
+  const at = cursorOf(o.before ?? null);
+  const limit = o.limit ?? TRASH_PAGE;
+  const types = store.schema().types;
+  const mine = o.rows ? userTypes(store) : [];
+  const kinds = [types.page, types[CONVERSATION], ...mine].flatMap((t) => (t ? [t] : []));
+  const found = kinds.flatMap((t) => {
+    // A page's own icon, or the file a row holds; a collection that holds none has neither.
+    const mark =
+      t.id === "page" ? "f_icon" : t.fields.find((f) => f.type === "file" && !f.archived)?.id;
+    return store
+      .readQuery(
+        `SELECT id, deleted, json_extract(vals, ?) AS title, json_extract(vals, ?) AS mark
+         FROM entities WHERE type = ? AND deleted ${at ? "<= ? AND (deleted < ? OR id < ?)" : "IS NOT NULL"}
+         ORDER BY deleted DESC, id DESC LIMIT ?`,
+        [
+          `$."${t.titleField}"`,
+          `$."${mark ?? ""}"`,
+          t.id,
+          ...(at ? [at.deleted, at.deleted, at.id] : []),
+          limit + 1,
+        ],
+      )
+      .map((r) => ({ t, r }));
+  });
+  found.sort(
+    (a, b) =>
+      Number(b.r.deleted) - Number(a.r.deleted) || (String(a.r.id) < String(b.r.id) ? 1 : -1),
+  );
+  const items = found.slice(0, limit).map(({ t, r }): TrashItem => {
+    const row = t.id !== "page" && t.id !== CONVERSATION;
+    const mark = typeof r.mark === "string" ? r.mark : "";
+    const icon = t.id === "page" ? mark : row ? t.icon : "";
+    return {
+      kind: t.id === "page" ? "page" : row ? "row" : "conversation",
+      id: String(r.id),
+      title: typeof r.title === "string" ? r.title : "",
+      ...(icon ? { icon } : {}),
+      ...(row ? { type: t.id, collection: t.name } : {}),
+      deleted: Number(r.deleted),
+      ...(row && mark && !store.fileInfo(mark) ? { lost: true as const } : {}),
+    };
+  });
+  const last = items.at(-1);
+  return { items, next: found.length > limit && last ? `${last.deleted}.${last.id}` : null };
+}
+
+/**
+ * In how many of the user's pages (his own and his rows' texts) any of these rows is shown as a file, those rows aside:
+ * what is said before they are deleted. Found through the search index, which holds every text (A-15): a page names the
+ * file by its row's id.
+ */
+export function fileUses(store: UserStore, ids: unknown): { pages: number } {
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_USES ||
+    !ids.every((x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(x))
+  )
+    throw new DataError("bad-request");
+  const going = [...new Set(ids as string[])];
+  const gone = new Set(going);
+  const shown = new Set(["page", ...userTypes(store).map((t) => t.id)]);
+  const pages = new Set<string>();
+  for (let i = 0; i < going.length; i += USES_AT_ONCE) {
+    const some = going.slice(i, i + USES_AT_ONCE);
+    // Each id by its longest run of letters and digits, which is one word of the index (`e_…`: its ULID).
+    const words = some.map((id) => {
+      const runs = id.match(/[A-Za-z0-9]+/g) ?? [];
+      return `"${runs.reduce((a, b) => (b.length > a.length ? b : a), "")}"`;
+    });
+    for (const r of store.readQuery(
+      `SELECT e.id, e.type, json_extract(e.vals, '$."f_spec"') AS spec, e.body
+       FROM entities_fts f JOIN entities e ON e.id = f.entity
+       WHERE entities_fts MATCH ? AND e.deleted IS NULL`,
+      [`text : (${words.join(" OR ")})`],
+    )) {
+      const at = String(r.id);
+      if (gone.has(at) || pages.has(at) || !shown.has(String(r.type))) continue;
+      const text = String((r.type === "page" ? r.spec : r.body) ?? "");
+      const named = (id: string) => (r.type === "page" ? `"file":"${id}"` : `](boni:${id})`);
+      if (some.some((id) => text.includes(named(id)))) pages.add(at);
+    }
+  }
+  return { pages: pages.size };
+}

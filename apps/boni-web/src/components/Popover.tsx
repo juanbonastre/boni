@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useBackLayer } from "../core/back.ts";
 
 /**
  * A button that opens a small floating box (a menu or a few controls), calendar style. The box is placed under the
@@ -71,6 +72,7 @@ export function PopButton({
     return () => ro.disconnect();
   }, [open]);
 
+  useBackLayer(open);
   useEffect(() => {
     if (!open) return;
     const outside = (e: MouseEvent) => {
@@ -171,6 +173,7 @@ export function AnchoredBox({
     if (box.current) ro.observe(box.current);
     return () => ro.disconnect();
   }, [anchor, align]);
+  useBackLayer();
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -246,6 +249,7 @@ export function PointMenu({
       top: Math.round(Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 4))),
     });
   }, [x, y]);
+  useBackLayer();
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       if (box.current?.contains(e.target as Node)) return;

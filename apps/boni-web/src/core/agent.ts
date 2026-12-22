@@ -2937,6 +2937,35 @@ function parsePageInfo(v: unknown): PageInfo | null {
   };
 }
 
+/** Something in «Papelera»: a row of a collection (a note, a file), a page or a conversation. */
+export interface TrashItem {
+  kind: "row" | "page" | "conversation";
+  id: string;
+  title: string;
+  icon: string;
+  /** A row's collection: its id and its name. */
+  type: string;
+  collection: string;
+  deleted: number;
+  /** A file whose contents are no longer kept. */
+  lost: boolean;
+}
+function parseTrashItem(v: unknown): TrashItem | null {
+  if (!isObj(v)) return null;
+  const id = str(v.id, 80);
+  if (!id || (v.kind !== "row" && v.kind !== "page" && v.kind !== "conversation")) return null;
+  return {
+    kind: v.kind,
+    id,
+    title: typeof v.title === "string" ? v.title.slice(0, 300) : "",
+    icon: str(v.icon, 16) ?? "",
+    type: str(v.type, 80) ?? "",
+    collection: str(v.collection, 200) ?? "",
+    deleted: typeof v.deleted === "number" ? v.deleted : 0,
+    lost: v.lost === true,
+  };
+}
+
 /** A page with its blocks, checked again here: a block off the catalogue is never painted. */
 function parsePage(b: unknown): Page | null {
   const v = isObj(b) ? b.page : null;
@@ -2985,6 +3014,33 @@ function rowList(b: unknown) {
     }
   return { rows, titles, columns };
 }
+
+/** The store's version an answer with rows was read at (task 211); none from a server before it. */
+const versionIn = (b: unknown) =>
+  isObj(b) && typeof b.version === "number" && Number.isInteger(b.version) ? b.version : undefined;
+
+/** What changed in some collections since a version: each one's rows made or changed, and the ids that left it. */
+export interface RowChanges {
+  version: number;
+  /** Too much, or a collection itself changed: read them again. */
+  full: boolean;
+  types: Record<string, ReturnType<typeof rowList> & { gone: string[] }>;
+}
+
+/** The server refused a row's write because these fields changed since they were read, and the row as it is now. */
+export function changedIn(e: unknown): { fields: string[]; row: DataRow } | null {
+  if (!(e instanceof ApiError) || e.status !== 409 || e.code !== "changed" || !isObj(e.body))
+    return null;
+  const row = parseRow(e.body.row);
+  const fields = Array.isArray(e.body.fields)
+    ? e.body.fields.filter((x): x is string => typeof x === "string")
+    : [];
+  return row && fields.length ? { fields, row } : null;
+}
+
+/** The server answered that what was written to is in the trash, or is not there (a server before task 211). */
+export const isGone = (e: unknown) =>
+  e instanceof ApiError && (e.status === 410 || (e.status === 404 && e.code === "not-found"));
 
 /** A collection of the user's as a database (plan PR 19): its fields, and its rows. */
 export interface DataField {
@@ -3532,8 +3588,11 @@ export class AgentApi {
     path: string,
     body?: unknown,
     prefix = "api/agent/",
+    /** Asked by the app itself every few seconds: no line at the top for it (I-15). */
+    quiet = false,
   ): Promise<unknown> {
-    const r = await tracked(this.transport.request(method, `${prefix}${path}`, body));
+    const asked = this.transport.request(method, `${prefix}${path}`, body);
+    const r = await (quiet ? asked : tracked(asked));
     if (!r.ok) {
       if (r.offline) throw offlineError(r);
       throw new NotConfiguredError("not configured");
@@ -3656,6 +3715,9 @@ export class AgentApi {
   }
   deleteConversation = async (id: string) =>
     void (await this.call("DELETE", `conversations/${encodeURIComponent(id)}`));
+  /** Back from the trash, with its turns. */
+  restoreConversation = async (id: string) =>
+    void (await this.call("POST", `conversations/${encodeURIComponent(id)}/restore`, {}));
   /** Each action's icon by its name, from its definition (docs/sistema.md §4.1). */
   async actionIcons(): Promise<Record<string, string>> {
     const b = await this.call("GET", "actions");
@@ -4068,16 +4130,27 @@ export class AgentApi {
     },
   ) =>
     parsePage((await this.call("PUT", `/${encodeURIComponent(id)}`, input, "api/pages")) as never);
-  trash = async (): Promise<(PageInfo & { deleted: number })[]> => {
-    const b = await this.call("GET", "", undefined, "api/pages-trash");
-    return isObj(b) && Array.isArray(b.pages)
-      ? b.pages.flatMap((x) => {
-          const i = parsePageInfo(x);
-          return i && isObj(x)
-            ? [{ ...i, deleted: typeof x.deleted === "number" ? x.deleted : 0 }]
-            : [];
-        })
-      : [];
+  /** «Papelera» (apps/server/src/trash.ts): what was deleted, the latest first, a page at a time from `before`. */
+  trash = async (before?: string): Promise<{ items: TrashItem[]; next: string | null }> => {
+    const b = await this.call(
+      "GET",
+      before ? `?before=${queryValue(before)}` : "",
+      undefined,
+      "api/pages-trash/all",
+    );
+    if (!isObj(b)) return { items: [], next: null };
+    return {
+      items: (Array.isArray(b.items) ? b.items : []).flatMap((x) => {
+        const i = parseTrashItem(x);
+        return i ? [i] : [];
+      }),
+      next: str(b.next, 120),
+    };
+  };
+  /** In how many pages any of these files (their rows) is shown: asked before they are deleted. */
+  fileUses = async (ids: string[]): Promise<number> => {
+    const b = await this.call("POST", "/uses", { ids }, "api/data/files");
+    return isObj(b) && typeof b.pages === "number" ? b.pages : 0;
   };
   restorePage = async (id: string) =>
     void (await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/pages"));
@@ -4181,7 +4254,7 @@ export class AgentApi {
     const { rows, titles, columns } = rowList(b);
     const ghosts = ghostList(b);
     const total = isObj(b) && typeof b.total === "number" ? b.total : rows.length;
-    return { rows, titles, ghosts, columns, total };
+    return { rows, titles, ghosts, columns, total, version: versionIn(b) };
   };
   /** The tree (docs/clases.md §2.7): every collection with its mother, and the records with a note it shows. */
   tree = async (): Promise<Tree> => {
@@ -4395,7 +4468,36 @@ export class AgentApi {
     );
     const { rows, titles, columns } = rowList(b);
     const ghosts = ghostList(b);
-    return { rows, titles, ghosts, columns };
+    return { rows, titles, ghosts, columns, version: versionIn(b) };
+  };
+  /** What changed in some collections after `since`, a version an answer with their rows said (task 211). */
+  dataChanges = async (types: readonly string[], since: number): Promise<RowChanges | null> => {
+    const b = await this.call(
+      "GET",
+      `?since=${since}&types=${types.map(encodeURIComponent).join("%2C")}`,
+      undefined,
+      "api/data/changes",
+      true,
+    );
+    const version = versionIn(b);
+    if (!isObj(b) || version === undefined) return null;
+    const by = isObj(b.types) ? Object.entries(b.types) : [];
+    return {
+      version,
+      full: b.full === true,
+      types: Object.fromEntries(
+        by.map(([type, c]) => [
+          type,
+          {
+            ...rowList(c),
+            gone:
+              isObj(c) && Array.isArray(c.gone)
+                ? c.gone.filter((x): x is string => typeof x === "string")
+                : [],
+          },
+        ]),
+      ),
+    };
   };
   /**
    * «Eliminadas» (AU-191): the deleted rows of a collection that keeps them, the automations' (`?deleted=1` on the
@@ -4423,13 +4525,19 @@ export class AgentApi {
         }
       )?.row,
     );
-  updateRow = async (id: string, values: Record<string, DataValue>, body?: string) =>
+  /** `was`: each field's values this device knows it had; the server refuses the write over any other (`changedIn`). */
+  updateRow = async (
+    id: string,
+    values: Record<string, DataValue>,
+    body?: string,
+    was?: Record<string, DataValue[]>,
+  ) =>
     parseRow(
       (
         (await this.call(
           "PUT",
           `/${encodeURIComponent(id)}`,
-          { values, ...(body !== undefined ? { body } : {}) },
+          { values, ...(body !== undefined ? { body } : {}), ...(was ? { was } : {}) },
           "api/data/rows",
         )) as { row?: unknown }
       )?.row,

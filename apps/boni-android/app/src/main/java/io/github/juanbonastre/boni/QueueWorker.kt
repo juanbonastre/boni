@@ -257,11 +257,11 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
 
         /**
          * Whether nothing is left for this worker to send, from both files' texts: no capture waits, and nothing is
-         * kept but pages' saves the server refused, which wait for the app (task 209: the backstop would send them
-         * again, to be refused again, every 15 minutes).
+         * kept but what the server refused or has in the trash, which waits for the app (tasks 209 and 211: the backstop
+         * would send it again, to be refused again, every 15 minutes).
          */
         internal fun idle(book: UnsentLogic.Book, unsent: String?, queue: String?): Boolean =
-            UnsentLogic.parse(unsent).all { book.isRefused(it) } && !QueueLogic.waiting(queue)
+            UnsentLogic.parse(unsent).all { it.optBoolean("gone") || book.isRefused(it) } && !QueueLogic.waiting(queue)
 
         /** Nothing left to send (`idle`): the backstop goes. Under both files' locks, as their writers take them. */
         private fun settled(context: Context, shell: Shell) {

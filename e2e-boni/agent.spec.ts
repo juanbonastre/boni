@@ -2880,7 +2880,7 @@ test("Corregir: task or event is the collection's group, the day and hours are i
   await expect
     .poll(() => requests(page, "POST api/agent/proposals/c7/accept"))
     .toEqual([
-      'POST api/agent/proposals/c7/accept {"edits":{"collection":"t_tareas","values":{"dia":"2026-10-29","inicio":"18:00","fin":"18:00"}}}',
+      'POST api/agent/proposals/c7/accept {"edits":{"collection":"t_tareas","values":{"dia":"2026-10-29","inicio":"18:00","fin":"19:00"}}}',
     ]);
 });
 

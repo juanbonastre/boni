@@ -44,7 +44,7 @@ export interface PageSendDeps {
   update(id: string, body: PagePatch & { base?: number }): Promise<Page | null>;
   /** The page a refusal for being stale carries (null: it is not one, or holds what this version cannot read). */
   stale(e: unknown): Page | null;
-  /** The status of a refusal (null: no answer, or the server failed: the write stays as it is, to go later). */
+  /** The status of a refusal (null: no answer, the server failed or the page is in the trash: the write stays as it is). */
   refused(e: unknown): number | null;
   /** What this window shows of page `id` when it is the open one (null otherwise). */
   open(id: string): PageSide | null;
@@ -109,7 +109,7 @@ export function pageSender(d: PageSendDeps): PageSender {
   /**
    * What this window has of page `id` (made on `base`) joined with `theirs`, both changed from `from`: its kept write
    * from now on, made on `onto`, and shown. It goes also when `onto` holds it all already (its answer was
-   * lost): on the desktop only an answer takes it off the device.
+   * lost): on the desktop only an answer takes it off the device. In the trash (task 211), it still is.
    */
   function join(
     id: string,
@@ -124,7 +124,8 @@ export function pageSender(d: PageSendDeps): PageSender {
     const r = mergePages(from, here, theirs, d.newId);
     const patch = { title: r.page.title.trim(), icon: r.page.icon, spec: r.page.spec };
     // Newer than any save of it in flight, whose answer says nothing of what was joined.
-    d.put(merged(d.list(), { ...pageWrite(id, patch, d.now()), base: onto, sent }));
+    const gone = entry(id)?.gone ? { gone: true as const } : {};
+    d.put(merged(d.list(), { ...pageWrite(id, patch, d.now()), base: onto, sent, ...gone }));
     d.merged(id, r.page, r.merged);
     limited(id);
   }

@@ -28,7 +28,7 @@ import {
   type Where,
 } from "./calendarStore.ts";
 import { keyFrom } from "./data.ts";
-import { listPages } from "./pages.ts";
+import { listPages, removePage } from "./pages.ts";
 import { FOLDER_FIELD, HASH_FIELD, PATH_FIELD } from "./paths.ts";
 
 /** A record named by its title in a collection (an area for a calendar, say). */
@@ -1369,9 +1369,7 @@ class Reshape {
       const page = hits[0] as (typeof pages)[number];
       // Pages are Boni's own type: written as its code writes them (in the same run).
       const meta: OpMeta = { ...this.meta, actor: "system" };
-      for (const c of listPages(this.store).filter((x) => x.parent === page.id))
-        this.store.update(c.id, { f_parent: { value: page.parent ?? "", label: this.l } }, meta);
-      this.store.remove(page.id, meta);
+      removePage(this.store, page.id, { meta, label: this.l });
       gone.push(`«${title}»`);
     }
     if (gone.length) this.lines.push(`A la papelera: las páginas ${gone.join(", ")}.`);

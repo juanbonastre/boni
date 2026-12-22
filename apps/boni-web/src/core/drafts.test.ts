@@ -1,6 +1,6 @@
 /** (test) The message being written to each conversation (F9, task 85): kept apart, never lost, never another's. */
 import { describe, expect, it } from "vitest";
-import { type Drafts, draftIn, draftToNew, madeDraft, withDraft, withoutDraft } from "./drafts.ts";
+import { type Drafts, draftIn, draftToNew, madeDraft, withDraft } from "./drafts.ts";
 import type { Pointed } from "./pointing.ts";
 
 const chart: Pointed = {
@@ -23,16 +23,13 @@ describe("drafts (F9, task 85)", () => {
     expect(draftIn(drafts, "c2")).toBe(draftIn(drafts, "c3"));
   });
 
-  it("an empty draft is not kept, and a deleted conversation's goes with it", () => {
+  it("an empty draft is not kept", () => {
     let drafts = typed({}, "c1", "algo");
     drafts = typed(drafts, "c1", "");
     expect(drafts).toEqual({});
     // Its text sent, what was pointed at for the next message is still a draft.
     drafts = withDraft({}, "c1", () => ({ text: "", pointed: [chart] }));
     expect(Object.keys(drafts)).toEqual(["c1"]);
-    expect(withoutDraft(typed(drafts, "c2", "otra"), "c1")).toEqual({
-      c2: { text: "otra", pointed: [] },
-    });
   });
 
   it("what is typed while the server makes the conversation is that conversation's, not the next new one's", () => {

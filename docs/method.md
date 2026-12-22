@@ -68,6 +68,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-22 · project · AGENTS.md, CLAUDE.md, docs/agents/project.md, .claude/skills/brief-session/SKILL.md · up to four sessions at a time in the cloud and two builders on one computer, the next recommended thread starts without asking, and a cloud thread reaches the owner's notes by itself, over his private network, in a way only the project's settings and his notes describe (task 214)
 - 2026-12-22 · project · docs/agents/calendar.md · the calendar's rules name the route that saves a calendar's name and properties, and say that «Descripción» shows only where the mapping has a place for it; what the page said had become incomplete with task 210
 - 2026-12-22 · project · docs/agents/calendar.md · what the calendar's queue does when the server refuses one of several waiting changes, what a logout takes off the device, and that a write that changes the schema is told to every open device
+- 2026-12-22 · project · docs/agents/calendar.md · two times on a clock become an event through `timedSpan`, a toast's «Deshacer» goes with its step, and an event deleted elsewhere while it is open is kept in `lost` (task 216)
 
 ## Last audit
 

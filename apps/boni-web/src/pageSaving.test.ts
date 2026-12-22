@@ -28,6 +28,8 @@ function serverOf(...list: Page[]) {
     offline: false,
     /** The answer to a page's save (0: as it goes). */
     refuse: 0,
+    /** The page in the trash. */
+    trash: "",
     /** A page whose saves are never answered. */
     silent: "",
     puts: [] as { id: string; base?: number }[],
@@ -58,6 +60,8 @@ function serverOf(...list: Page[]) {
       if (!id) return answer(404, { error: "not-found" });
       const now = s.pages.get(id);
       if (!now) return answer(404, { error: "not-found" });
+      if (s.trash === id)
+        return init.method === "PUT" ? answer(410, { error: "deleted" }) : answer(404, {});
       if (init.method === "DELETE") {
         s.pages.delete(id);
         return answer(200, {});
@@ -319,7 +323,7 @@ describe("a page's saves in the app's windows (task 209)", () => {
       takeLaunch: async () => null,
     };
     const app = await openTab({ phone });
-    server.refuse = 403;
+    server.refuse = 413;
     app.type(0, "Orden del día: actas");
     await settle(PAUSE);
     expect(app.held()).toEqual({ [A]: [] });
@@ -364,6 +368,26 @@ describe("a page's saves in the app's windows (task 209)", () => {
     expect(tab.held()).toEqual({});
     expect(onDevice()).toEqual([]);
     expect(texts(server.pages.get(A))).toEqual(["Corto y bien", "Horarios: martes"]);
+  });
+
+  it("a page in the trash keeps what is typed in it; restored and changed elsewhere, opening it again joins both and saves them", async () => {
+    const server = serverOf(pageOf(A, "Acta", "Orden del día", "Horarios"));
+    const tab = await openTab();
+    server.trash = A;
+    tab.type(0, "Orden del día: actas");
+    await settle(PAUSE);
+    expect(onDevice()).toMatchObject([{ id: A, gone: true, base: { version: 1 } }]);
+    expect(tab.held()).toEqual({});
+    await settle(MINUTE);
+    expect(texts(server.pages.get(A))).toEqual(["Orden del día", "Horarios"]);
+    server.trash = "";
+    server.line(A, 1, "Horarios: martes");
+    await tab.store.openPage(A);
+    await settle(PAUSE);
+    expect(texts(server.pages.get(A))).toEqual(["Orden del día: actas", "Horarios: martes"]);
+    expect(texts(tab.page())).toEqual(["Orden del día: actas", "Horarios: martes"]);
+    expect(onDevice()).toEqual([]);
+    expect(tab.store.useStore.getState().held).toEqual([]);
   });
 
   it("7: with a page's save never answered, another page opens, is made, duplicated and deleted without waiting for it", async () => {

@@ -9,6 +9,7 @@ import {
   MS_MIN,
   resizeAllDay,
   shiftWhenByDays,
+  timedSpan,
   toLocal,
   videoLink,
   type When,
@@ -134,12 +135,8 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const timedWhen = (day: CivilDay, startMin: number, endMin: number, tz: string) => ({
-    kind: "timed" as const,
-    start: fromLocal(day, startMin, tz),
-    end: fromLocal(day, endMin, tz),
-    tz,
-  });
+  const timedWhen = (day: CivilDay, startMin: number, endMin: number, tz: string) =>
+    timedSpan({ day, minute: startMin }, { day, minute: endMin }, tz);
 
   /** Whether the pointer is over the all-day row (the strip above the hours). */
   const overAllDay = (clientX: number, clientY: number) =>
@@ -190,12 +187,7 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
       app.setDrag({
         kind: "create",
         id: NEW_ID,
-        when: {
-          kind: "timed",
-          start: fromLocal(sd, s - sd * 1440, tz),
-          end: fromLocal(ed, e - ed * 1440, tz),
-          tz,
-        },
+        when: timedSpan({ day: sd, minute: s - sd * 1440 }, { day: ed, minute: e - ed * 1440 }, tz),
       });
     } else if (g.type === "move" && overAllDay(clientX, clientY)) {
       // Dragged up onto the all-day row (decided 2026-11-02): all day, on the day under the pointer, for as many
@@ -252,11 +244,12 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
       if (g.edge === "end") {
         const t = Math.max(pointer, a.day * 1440 + a.minute + snap);
         const d = Math.floor(t / 1440);
-        endMs = fromLocal(d, t - d * 1440, g.tz);
+        // An hour the clock skips (March) is read as a later or an earlier one: never past the other edge.
+        endMs = Math.max(fromLocal(d, t - d * 1440, g.tz), startMs + snap * MS_MIN);
       } else {
         const t = Math.min(pointer, b.day * 1440 + b.minute - snap);
         const d = Math.floor(t / 1440);
-        startMs = fromLocal(d, t - d * 1440, g.tz);
+        startMs = Math.min(fromLocal(d, t - d * 1440, g.tz), endMs - snap * MS_MIN);
       }
       app.setDrag({
         kind: "resize",

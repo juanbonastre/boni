@@ -12,11 +12,12 @@
 import { type Automation, type Cell, isTrigger } from "@boni/automations";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   automationsClient,
   type Conversion,
   isRefused,
+  type Opened,
   type PublishView,
 } from "../automations/client.ts";
 import { triggerFor } from "../automations/panel.ts";
@@ -30,21 +31,28 @@ import { runRefusedWords } from "../automations/runWords.ts";
 import {
   askTest,
   change,
+  clashed,
   created,
   type EditorState,
   emptyEditor,
   openedEditor,
+  overwriting,
   owedPlaces,
   placesKept,
   publishAsked,
+  rebased,
+  refreshed,
+  sameDraft,
   saved,
   saveFailed,
   tested,
   testLost,
+  unsaved,
 } from "../automations/state.ts";
 import { DO, localeOf, said } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { phoneLayout } from "../host.ts";
 import {
   agentApi,
@@ -73,15 +81,19 @@ import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 const client = automationsClient(agentApi);
 /** What each editor left on its way to the server, by automation: opening it again waits for it. */
 const pending = new Map<string, Promise<void>>();
+/** What an editor left with «Cambiada en otro sitio» unanswered, by automation: opening it again asks the same. */
+const clashes = new Map<string, EditorState>();
 
 /**
  * What runs (AU-95): the switch and the version's number and, to compare the draft with, its document. Unknown when
- * it cannot be read (offline, a server before F14d): the header then says nothing of it.
+ * it cannot be read (offline, a server before F14d): the header then says nothing of it. `was`: what was read before; a
+ * version never changes, so the one that still runs is not asked again.
  */
-async function readPublished(id: string): Promise<Published | null> {
+async function readPublished(id: string, was?: Published | null): Promise<Published | null> {
   try {
     const v = await client.versions(id);
     if (v.running === null) return { running: null, enabled: v.enabled, doc: null };
+    if (was?.doc && was.running === v.running) return { ...was, enabled: v.enabled };
     const { automation, names } = await client.version(id, v.running);
     return { running: v.running, enabled: v.enabled, doc: automation, names };
   } catch {
@@ -132,6 +144,8 @@ export function AutomationPage({
   const [error, setError] = useState<string | null>(null);
   /** The version that runs and the switch (AU-95, AU-194): asked when it opens, and kept after each publish. */
   const [published, setPublished] = useState<Published | null>(null);
+  const publishedRef = useRef(published);
+  publishedRef.current = published;
   /**
    * «Publicar» open: what the server showed and the draft it was asked for or, with `version`, the document of the
    * version «Volver a esta» goes back to (AU-98).
@@ -166,13 +180,34 @@ export function AutomationPage({
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flight = useRef<Promise<void>>(Promise.resolve());
   const failures = useRef(0);
+  /** The drafts sent whose answer never arrived: the server may have one of them, which is no other tab's. */
+  const unanswered = useRef<Automation[]>([]);
+  /** Left with the clash unanswered: kept for when it is opened again, and said, since its editor no longer shows it. */
+  const leave = useCallback(() => {
+    const s = latest.current;
+    if (!s?.id || s.save !== "clash") return;
+    const at = s.id;
+    clashes.set(at, s);
+    toast(t("auto.save.clashLeft", { name: s.draft.name }), {
+      label: t(DO.open),
+      boniAction: "automations.read",
+      run: () => showAutomation(at),
+    });
+  }, [t]);
+  const leaving = useRef(leave);
+  leaving.current = leave;
+  /** The editor is off the screen: a save it still had on its way may be refused then. */
+  const away = useRef(false);
+  // Changed elsewhere too, and not decided: what is here is on no server. A browser asks before a reload takes it.
+  useAskBeforeLeaving(state?.save === "clash");
   const keep = useCallback((): Promise<void> => {
     if (pause.current) clearTimeout(pause.current);
     pause.current = null;
     flight.current = flight.current.then(async () => {
       for (;;) {
         const s = latest.current;
-        if (!s) return;
+        // A draft of another tab or device that this one has not seen: nothing goes over it until he says so.
+        if (!s || s.save === "clash") return;
         if (!s.owed.draft) {
           // The boxes, once the server has the steps they belong to (AU-05): never one request per pixel, since a
           // drag is one change when the box is dropped.
@@ -205,11 +240,32 @@ export function AutomationPage({
             // The address of an automation that exists: Back and a reload find it.
             showAutomation(made.id);
           } else {
-            const answer = await client.save(s.id, sent);
+            const answer = await client.save(s.id, sent, s.rev);
+            unanswered.current = [];
             apply((cur) => saved(cur, answer, sent));
           }
           failures.current = 0;
-        } catch (e) {
+        } catch (raw) {
+          let e = raw;
+          if (s.id && e instanceof ApiError && e.status === 409 && e.code === "stale") {
+            try {
+              const now = await client.open(s.id);
+              if ([sent, ...unanswered.current].some((d) => sameDraft(d, now.automation))) {
+                apply((cur) => rebased(cur, now.rev));
+                continue;
+              }
+              apply((cur) => clashed(cur, now.rev));
+              if (away.current) leaving.current();
+              return;
+            } catch (lost) {
+              // Not known what the server has: tried again like any save that did not arrive.
+              e = lost;
+            }
+          } else if (
+            !(e instanceof ApiError && e.status < 500) &&
+            !unanswered.current.includes(sent)
+          )
+            unanswered.current.push(sent);
           // What he changed stays on the screen; it is sent again in a moment, longer each time. Refused (a
           // shared device, an automation gone, a draft the server will not take), only with his next change.
           apply(saveFailed);
@@ -239,6 +295,7 @@ export function AutomationPage({
     void keep()
       .then(() => {
         if (gone) return;
+        leaving.current();
         latest.current = null;
         setState(null);
         return pending.get(id);
@@ -247,7 +304,10 @@ export function AutomationPage({
       .then(
         (o) => {
           if (gone || !o) return;
-          latest.current = openedEditor(o);
+          const left = clashes.get(id);
+          clashes.delete(id);
+          latest.current = left ? { ...left, testing: null, theirs: o.rev } : openedEditor(o);
+          unanswered.current = [];
           setState(latest.current);
           setPublished(null);
           setOrigin({ conversion: o.conversion, boni: o.boni, boniLast: null });
@@ -279,12 +339,86 @@ export function AutomationPage({
     };
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", hidden);
+    away.current = false;
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("pagehide", hidden);
+      away.current = true;
+      leaving.current();
       void keep();
     };
   }, [keep]);
+
+  /** The server's current version over what is shown (`refreshed`), and what runs. */
+  const arrived = useCallback(
+    (now: Opened) => {
+      unanswered.current = [];
+      apply((cur) => refreshed(cur, now));
+      setOrigin((o) => ({ ...o, conversion: now.conversion }));
+      void readPublished(now.id, publishedRef.current).then(
+        (p) => p && latest.current?.id === now.id && setPublished(p),
+      );
+    },
+    [apply],
+  );
+  /**
+   * The server's version shown; false when it is not. «Recargar» discards this one's edits; without `discard`, a change
+   * made while it was asked stays, and its save finds out.
+   */
+  const reload = async (discard: boolean): Promise<boolean> => {
+    const at = latest.current?.id;
+    if (!at) return false;
+    try {
+      const now = await client.open(at);
+      const cur = latest.current;
+      if (cur?.id !== at || (!discard && unsaved(cur))) return false;
+      arrived(now);
+      return true;
+    } catch (e) {
+      toast(errorText(t, e));
+      return false;
+    }
+  };
+  // Looked at again with nothing unsaved: the current version, since another tab or device may have changed it. A
+  // change made while it is asked stays, and its save finds out.
+  useEffect(() => {
+    let asking = false;
+    const look = async () => {
+      const s = latest.current;
+      if (document.visibilityState === "hidden" || asking || !s?.id || s.testing || unsaved(s))
+        return;
+      asking = true;
+      try {
+        const now = await client.open(s.id);
+        const cur = latest.current;
+        if (
+          cur?.id === s.id &&
+          cur.rev === s.rev &&
+          cur.draft === s.draft &&
+          cur.places === s.places &&
+          !cur.testing &&
+          !unsaved(cur)
+        )
+          arrived(now);
+      } catch {
+        // Offline or gone: what is shown stays, and the next save says it.
+      } finally {
+        asking = false;
+      }
+    };
+    const seen = () => void look();
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("focus", seen);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("focus", seen);
+    };
+  }, [arrived]);
+  /** Why what he asks cannot go on: his draft is not on the server. */
+  const notSaved = useCallback(
+    () => toast(t(latest.current?.save === "clash" ? "auto.save.clash" : "auto.save.failed")),
+    [t],
+  );
 
   /**
    * «Probar» and «Probar paso» (AU-64, AU-90, AU-91): what the draft owes goes first, since the server tests the
@@ -303,7 +437,7 @@ export function AutomationPage({
           const cur = latest.current;
           if (!cur?.id || cur.owed.draft) {
             apply(testLost);
-            toast(t("auto.save.failed"));
+            notSaved();
             return;
           }
           const request = {
@@ -367,7 +501,7 @@ export function AutomationPage({
         );
       },
     }),
-    [apply, keep, t],
+    [apply, keep, notSaved, t],
   );
 
   /** «Duplicar» (AU-62): the copy, named «<nombre> (copia)», opened once what is owed has arrived. */
@@ -375,6 +509,8 @@ export function AutomationPage({
     const s = latest.current;
     if (!s?.id) return;
     await keep();
+    // The copy takes this one's place on the screen: what the server lacks would be lost with it.
+    if (latest.current?.owed.draft) return notSaved();
     try {
       const copy = await client.duplicate(s.id, t("auto.copyName", { name: s.draft.name }));
       latest.current = openedEditor(copy);
@@ -396,6 +532,7 @@ export function AutomationPage({
       toast(errorText(t, e));
       return;
     }
+    latest.current = null;
     showFlows();
     void loadRows(SYS.flows.id);
     toast(t("auto.removed", { name: d.name }), {
@@ -417,12 +554,14 @@ export function AutomationPage({
     if (!s?.id) return;
     await keep();
     const cur = latest.current;
-    if (!cur?.id || cur.owed.draft) {
-      toast(t("auto.save.failed"));
-      return;
-    }
+    if (!cur?.id || cur.owed.draft) return notSaved();
     try {
       const view = await client.publishView(cur.id);
+      // The server's draft is one this screen has not shown (another tab or device): it is loaded, not published.
+      if (view.rev !== cur.rev) {
+        if (await reload(false)) toast(refusedWords(t, "stale"));
+        return;
+      }
       apply((x) => publishAsked(x, view.blocks));
       setPublishing({ view, draft: cur.draft });
     } catch (e) {
@@ -460,7 +599,8 @@ export function AutomationPage({
         // Another device changed the draft, or the server found what stops it: the screen is asked again.
         if (r.refused === "stale" || r.refused === "blocked") {
           setPublishing(null);
-          void (version !== undefined ? openRestore(version, sent) : openPublish());
+          if (version !== undefined) void openRestore(version, sent);
+          else if (r.refused === "blocked" || (await reload(false))) void openPublish();
         }
         return;
       }
@@ -584,8 +724,6 @@ export function AutomationPage({
       setRunning(false);
     }
   };
-  const publishedRef = useRef(published);
-  publishedRef.current = published;
   // «Ejecutar» of the list's row: once, when what runs is known.
   const started = useRef<number | undefined>(undefined);
   const start = runs?.start;
@@ -612,6 +750,11 @@ export function AutomationPage({
           published={published}
           onName={(name) => apply((s) => change(s, { draft: { ...s.draft, name } }))}
           onRetry={() => void keep()}
+          onReload={() => void reload(true)}
+          onOverwrite={() => {
+            apply(overwriting);
+            void keep();
+          }}
           onDuplicate={() => void duplicate()}
           onRemove={() => void remove()}
           onPublish={() => void openPublish()}
@@ -698,6 +841,7 @@ const SAVE_WORDS = {
   saving: "auto.save.saving",
   saved: "auto.save.saved",
   failed: "auto.save.failed",
+  clash: "auto.save.clash",
 } as const;
 
 /**
@@ -711,6 +855,8 @@ function Header({
   published,
   onName,
   onRetry,
+  onReload,
+  onOverwrite,
   onDuplicate,
   onRemove,
   onPublish,
@@ -729,6 +875,9 @@ function Header({
   published: Published | null;
   onName: (name: string) => void;
   onRetry: () => void;
+  /** «Cambiada en otro sitio»: the other version, or this one over it. */
+  onReload: () => void;
+  onOverwrite: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onPublish: () => void;
@@ -825,6 +974,20 @@ function Header({
               </button>
             </>
           )}
+          {save === "clash" &&
+            (
+              [
+                [DO.reload, "automations.read", onReload],
+                [DO.overwrite, "automations.edit", onOverwrite],
+              ] as const
+            ).map(([label, action, act]) => (
+              <Fragment key={label}>
+                {" · "}
+                <button type="button" className="link-btn" data-boni-action={action} onClick={act}>
+                  {t(label)}
+                </button>
+              </Fragment>
+            ))}
         </span>
       )}
       {pub && !phone && (

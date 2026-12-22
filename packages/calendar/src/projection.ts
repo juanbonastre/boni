@@ -20,6 +20,7 @@ import {
 } from "./collections.ts";
 import type { CalEvent, PropValue, When } from "./model.ts";
 import { formatReminders, parseReminders } from "./reminders.ts";
+import { timedSpan } from "./shift.ts";
 import { fromLocal, MS_MIN, toLocal } from "./time.ts";
 
 /** Length given to a timed row that has a start but no end. */
@@ -51,12 +52,12 @@ function readWhen(model: Model, view: CalendarView, v: Values): When | null {
       return { kind: "allday", startDay: day, endDay };
     }
     const endMin = w.endTime ? hhmmToMinute(v[w.endTime]) : null;
-    const start = fromLocal(day, startMin, tz);
-    const end =
-      endMin === null
-        ? start + DEFAULT_DURATION_MIN * MS_MIN
-        : Math.max(start, fromLocal(endDay, endMin, tz));
-    return { kind: "timed", start, end, tz };
+    if (endMin === null) {
+      const start = fromLocal(day, startMin, tz);
+      return { kind: "timed", start, end: start + DEFAULT_DURATION_MIN * MS_MIN, tz };
+    }
+    const span = timedSpan({ day, minute: startMin }, { day: endDay, minute: endMin }, tz);
+    return { ...span, end: Math.max(span.start, span.end) };
   }
 
   const sDay = isoToDay(v[w.start]);

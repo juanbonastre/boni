@@ -19,6 +19,7 @@ import {
   editOccurrence,
   editSeries,
   eventsInDays,
+  eventToRow,
   expandAll,
   extendSeries,
   type FirstDay,
@@ -57,6 +58,7 @@ import {
   todayIn,
   validateModel,
   type When,
+  whenStartDay,
   withSchema,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
@@ -178,6 +180,12 @@ export interface Toast {
   undo?: Step;
 }
 
+/** An event another tab or device deleted while its detail was open here, with what was being typed in it. */
+export interface LostEvent {
+  row: Row;
+  ev: CalEvent;
+}
+
 const SETTINGS_KEY = "boni-calendar:settings";
 /** The session token of this device on the server (device storage, never in settings or the vault). */
 export const SERVER_TOKEN_KEY = "boni-calendar:server-token";
@@ -275,6 +283,8 @@ export interface AppState {
   past: Step[];
   future: Step[];
   toast: Toast | null;
+  /** Offered back until the user answers (`keepLost`, `forgetLost`). */
+  lost: LostEvent | null;
   settingsOpen: boolean;
   /** A part of Settings to show when it opens ("external": the external calendars, to add one). */
   settingsFocus: "external" | "reminders" | null;
@@ -410,6 +420,11 @@ export interface AppState {
   redo: () => void;
   showToast: (text: string, undo?: boolean, params?: Record<string, string | number>) => void;
   clearToast: () => void;
+  /** The hours an event had when it was made all day on this device, or null. */
+  hoursOf: (ev: CalEvent) => TimedWhen | null;
+  /** Makes the lost event again, with what was typed in it. */
+  keepLost: () => void;
+  forgetLost: () => void;
   resetData: () => void;
   /** Logs this device in to a Boni Calendar Server and shows its calendar; throws on a bad login. */
   connectServer: (url: string, user: string, password: string) => Promise<void>;
@@ -531,6 +546,24 @@ function sameProjection(a: readonly CalendarView[], b: readonly CalendarView[]):
 const newEventId = (now: number): string =>
   `ev-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+type TimedWhen = Extract<When, { kind: "timed" }>;
+/**
+ * The hours of the events made all day on this device, by their first id: a row that is all day keeps none. Hours the
+ * event gets later, here or elsewhere, take their place (the subscriber at the end of this file).
+ */
+const hours = new Map<string, TimedWhen>();
+/** Keeps the hours of what an edit of `id` made all day (`next`, from `prev`). */
+function keepHours(prev: readonly CalEvent[], next: readonly CalEvent[], id: string): void {
+  const was = new Map(prev.map((e) => [e.id, e]));
+  // An occurrence cut out of its series is a new event: its hours were the occurrence's.
+  const source = resolveOccurrence(prev, id);
+  for (const e of next) {
+    if (e.when.kind !== "allday" || was.get(e.id) === e) continue;
+    const before = (was.get(e.id) ?? source)?.when;
+    if (before?.kind === "timed") hours.set(firstId(e.id) ?? e.id, before);
+  }
+}
+
 /** Applies a list of per-event changes (patches or removals) in one pass, honouring recurrence scope. */
 function applyEdits(
   events: CalEvent[],
@@ -542,10 +575,12 @@ function applyEdits(
   let out = events;
   const ctx: SeriesContext = { newId: () => newEventId(now), now, today };
   for (const it of items) {
+    const prev = out;
     // A note of a series kept as separate notes is a plain event with a `series`; anything else may be an occurrence.
     out = out.find((e) => e.id === it.id)?.series
       ? editSeries(out, it.id, scope, it.change, ctx)
       : editOccurrence(out, it.id, scope, it.change, ctx);
+    if (it.change.patch?.when?.kind === "allday") keepHours(prev, out, it.id);
   }
   return out;
 }
@@ -583,6 +618,9 @@ const draftFilled = (ev: CalEvent): boolean =>
       : v !== null && v !== undefined && v !== "" && v !== false;
   });
 
+/** The event a snapshot is taking away from the open detail, and what its field saves as it goes. */
+let losing: { id: string; typed: Partial<CalEvent> } | null = null;
+
 /** The live connection to the server (one per app). `snap` holds the server's rows as it sent them. */
 const server: {
   version: number;
@@ -595,9 +633,12 @@ const server: {
   writer: ServerWriter | null;
   /** Reads the snapshot again over the same connection (`loadServer` makes another, the stream stays with the first). */
   refresh: (() => Promise<void>) | null;
+  /** The ids of the rows it has ever sent, or been asked to make again: one that goes was deleted elsewhere. */
+  known: Set<string>;
 } = {
   version: 0,
   snap: null,
+  known: new Set(),
   stop: null,
   saveTimer: undefined,
   remote: null,
@@ -796,7 +837,8 @@ export const useApp = create<AppState>((set, get) => {
   /**
    * Shows what a read of the vault found. When nothing that matters changed this only refreshes the
    * counts; otherwise unchanged notes keep their row (and event) objects, a calendar keeps being
-   * visible or hidden as the user left it, and a selection survives if its event still exists.
+   * visible or hidden as the user left it, and a selection survives if its event still exists. An event that goes
+   * while its detail is open, and that the server had (`server.known`), was deleted elsewhere: it is offered back (`lost`).
    */
   const applyLoad = (
     r: { snapshot: CollectionSnapshot; notes: number; ignored: IgnoredNote[]; problems: string[] },
@@ -857,6 +899,18 @@ export const useApp = create<AppState>((set, get) => {
     // A new event is first known by a temporary id; once its note exists the row carries the path.
     const now = (id: string) => (ids.has(id) ? id : (aliases.get(id) ?? id));
     const selectedIds = s.selectedIds.map(now).filter((id) => ids.has(id));
+    const shown = s.detailMode === "panel" ? s.selectedId : s.popoverId;
+    const open = shown === null ? null : resolveOccurrence(s.data.events, shown);
+    const openRow = open && s.rows.find((r) => r.id === (open.seriesId ?? open.id));
+    const deleted =
+      open &&
+      openRow &&
+      server.known.has(openRow.id) &&
+      !s.isLocked(open.id) &&
+      views.some((v) => v.id === open.calendarId) &&
+      !resolveOccurrence(d.data.events, now(open.id));
+    // Closing the detail leaves its field, and leaving a field saves it (`editEvents`): into here.
+    losing = deleted ? { id: open.id, typed: {} } : null;
     set({
       ...snap,
       ...d,
@@ -873,6 +927,9 @@ export const useApp = create<AppState>((set, get) => {
       newEventId: s.newEventId ? now(s.newEventId) : null,
       loaded,
     });
+    if (losing && open && openRow)
+      set({ lost: { row: openRow, ev: { ...open, ...losing.typed } } });
+    losing = null;
     loadArrived();
   };
 
@@ -960,6 +1017,18 @@ export const useApp = create<AppState>((set, get) => {
   let externalsSent: Promise<void> = Promise.resolve();
   let prefsTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** The external calendars the server refused last: said once, also when they are tried again. */
+  let refused: ExternalCal[] | null = null;
+  /** Something of the account was not saved: kept to go with the next connection; calendars it refuses are said. */
+  const accountFailed = (what: "prefs" | "externals", e: unknown) => {
+    console.warn("account not saved yet", e);
+    if (what === "prefs" || !(e instanceof RemoteError)) return;
+    if (e.transient || e.kind === "unauthorized") return;
+    const { externals } = get().settings;
+    if (refused !== externals) get().showToast("external.notSaved");
+    refused = externals;
+  };
+
   /** Sends prefs or calendars to the account now, or marks them to be sent when there is a connection. */
   const pushAccount = (what: "prefs" | "externals"): Promise<void> => {
     if (get().source !== "server") return Promise.resolve();
@@ -977,7 +1046,7 @@ export const useApp = create<AppState>((set, get) => {
         const { own, ...p } = pending();
         setPending({ ...p, ...(own && what === "prefs" ? { own } : {}), [what]: false });
       },
-      (e) => console.warn("account not saved yet", e),
+      (e) => accountFailed(what, e),
     );
   };
 
@@ -1119,7 +1188,8 @@ export const useApp = create<AppState>((set, get) => {
         externalsSent = pushAccount("externals");
         await externalsSent;
         if (!following(remote)) return;
-        get().showToast("external.joined", false, { n: mine.length });
+        // Refused or not sent yet, they are not in the account (`accountFailed` says a refusal).
+        if (!pending().externals) get().showToast("external.joined", false, { n: mine.length });
       }
       if (acc.updated === 0) await pushAccount("prefs");
       return;
@@ -1163,6 +1233,7 @@ export const useApp = create<AppState>((set, get) => {
     past: [],
     future: [],
     toast: null,
+    lost: null,
     settingsOpen: false,
     settingsFocus: null,
     paletteOpen: false,
@@ -1494,9 +1565,13 @@ export const useApp = create<AppState>((set, get) => {
       }
       // Its steps go too, whatever id each knew it by.
       const has = (x: string) => s.rows.some((r) => r.id === x);
-      const past = s.past.map((step) =>
-        step.filter((r) => idNow((r.before ?? r.after)?.id ?? "", has, aliasOf) !== id),
-      );
+      const past = s.past.map((step) => {
+        const kept = step.filter(
+          (r) => idNow((r.before ?? r.after)?.id ?? "", has, aliasOf) !== id,
+        );
+        // The same step when none of it goes: a toast on screen may offer to take it back.
+        return kept.length === step.length ? step : kept;
+      });
       setRows(
         s.rows.filter((r) => r.id !== id),
         { past: past.filter((step) => step.length > 0), future: [] },
@@ -1667,7 +1742,42 @@ export const useApp = create<AppState>((set, get) => {
       get().editEvents([id], { reminders: list });
     },
 
+    hoursOf: (ev) => {
+      const of = (id: string | undefined) => hours.get(firstId(id ?? null) ?? "");
+      return of(ev.id) ?? of(ev.seriesId) ?? null;
+    },
+
+    keepLost: () => {
+      const s = get();
+      if (!s.lost) return;
+      const { row, ev } = s.lost;
+      set({ lost: null });
+      if (!s.views.some((v) => v.id === ev.calendarId)) return s.showToast("vault.saveFailed");
+      const now = nowMs();
+      // An occurrence comes back as an event of its own, as a copy of one does.
+      const { seriesId, occurrenceDay: _, exdates, recurrence, ...rest } = ev;
+      const single = seriesId === undefined;
+      const id = single && !s.rows.some((r) => r.id === row.id) ? row.id : newEventId(now);
+      // Refused by the server, it is offered again.
+      server.known.add(id);
+      const back: CalEvent = {
+        ...rest,
+        ...(single ? { recurrence, exdates } : {}),
+        id,
+        updated: now,
+      };
+      setRows([...s.rows, eventToRow(s.projector.model, { ...row, id }, back)]);
+      get().goTo(whenStartDay(back.when));
+      get().select(id, true);
+    },
+
+    forgetLost: () => set({ lost: null }),
+
     editEvents: (ids, patch, over) => {
+      if (losing && ids.includes(losing.id)) {
+        Object.assign(losing.typed, patch);
+        return;
+      }
       const first = ids[0] ? get().getEvent(ids[0]) : null;
       // A series kept as notes: the rule is handled by creating or replacing the later notes.
       if (
@@ -1858,6 +1968,7 @@ export const useApp = create<AppState>((set, get) => {
         provider: memoryProvider(snap),
         past: [],
         future: [],
+        lost: null,
         selectedId: null,
         selectedIds: [],
         anchorId: null,
@@ -1981,6 +2092,7 @@ export const useApp = create<AppState>((set, get) => {
           label,
           () => writer,
         );
+        for (const r of snap.rows) server.known.add(r.id);
       };
       const reload = (snap: RemoteSnapshot) => {
         if (!following(remote)) return;
@@ -2181,6 +2293,27 @@ useApp.subscribe((s, prev) => {
   if (s.newEventId === id && (open(s) || !open(prev))) return;
   const ev = s.data.events.find((e) => e.id === id);
   if (ev && !ev.title) s.discardDraft(id);
+});
+
+/** A toast goes with its «Deshacer»: once its step is taken back some other way, that button would do nothing. */
+useApp.subscribe((s, prev) => {
+  if (s.past !== prev.past && s.toast?.undo && !s.past.includes(s.toast.undo)) s.clearToast();
+});
+
+/** An event with hours kept (`hours`) that has others now: those are the ones to bring back. */
+useApp.subscribe((s, prev) => {
+  if (hours.size === 0 || s.data.events === prev.data.events) return;
+  const firstOf = new Map<string, string>();
+  for (const first of hours.keys()) {
+    let id = first;
+    for (let next = aliases.get(id); next !== undefined && next !== id; next = aliases.get(id))
+      id = next;
+    firstOf.set(id, first);
+  }
+  for (const e of s.data.events) {
+    const first = firstOf.get(e.id);
+    if (first !== undefined && e.when.kind === "timed") hours.set(first, e.when);
+  }
 });
 
 /** Coarse "what is on screen" published by the grid (rounded to whole days). */

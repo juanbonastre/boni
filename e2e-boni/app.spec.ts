@@ -571,7 +571,10 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
   await expect(related).toContainText("Ficciones, Pedro Páramo");
   expect(
     (await recorded(page)).requests.some((r) =>
-      r.startsWith('PUT api/data/rows/r1 {"values":{"f_relacionado":["r2","r3"]}}'),
+      // With what it had (task 211): the server never writes it over a newer change.
+      r.startsWith(
+        'PUT api/data/rows/r1 {"values":{"f_relacionado":["r2","r3"]},"was":{"f_relacionado":[["r2"]]}}',
+      ),
     ),
   ).toBe(true);
   // One property hidden with its eye (on hover); it waits under "1 oculta" and comes back the same way.

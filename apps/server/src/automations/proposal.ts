@@ -209,7 +209,7 @@ function viewOf(store: UserStore, a: AnyAsked, agents: ReadonlySet<string>): Ask
 }
 
 /** What a run asked, as it kept it (record.ts `keepAsked`): `offset` and `limit` page it. */
-function askedRows(store: UserStore, run: string, offset = 0, limit?: number): AnyAsked[] {
+export function askedRows(store: UserStore, run: string, offset = 0, limit?: number): AnyAsked[] {
   const step = store.journal.automationRunSteps(run).find((s) => s.step === ASKED_STEP);
   if (!step) return [];
   const total = (JSON.parse(step.record) as { asked: number }).asked;

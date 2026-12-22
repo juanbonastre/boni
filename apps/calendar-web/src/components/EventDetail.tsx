@@ -25,6 +25,7 @@ import {
   resolveOccurrence,
   startAtMinute,
   suggestLink,
+  timesBack,
   toLocal,
   videoLink,
   type When,
@@ -76,6 +77,7 @@ import { ChoicePicker, DateField, DraftInput, overLimitField, TimeInput } from "
 import { Menu } from "./Menu.tsx";
 import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
+import { placeMenus } from "./useMenuPlace.ts";
 
 const DETAIL_W = 340;
 
@@ -159,6 +161,7 @@ function Popover({ ev }: { ev: CalEvent }) {
     pop.style.left = `${Math.round(left - box.left)}px`;
     pop.style.top = `${Math.round(top - box.top)}px`;
     setHidden(offscreen);
+    placeMenus();
   }, [ev.id]);
 
   useLayoutEffect(() => {
@@ -732,6 +735,10 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
               type="checkbox"
               checked
               onChange={() => {
+                // Ticked by mistake: the hours it had come back.
+                const had = useApp.getState().hoursOf(ev);
+                const back = had && timesBack(had, w);
+                if (back) return update(back);
                 const start = fromLocal(w.startDay, 9 * 60, settings.tz);
                 update({
                   kind: "timed",

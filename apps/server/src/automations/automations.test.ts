@@ -565,6 +565,18 @@ describe("where an automation lives", () => {
     ]);
   });
 
+  it("AU-62 · problem 27 · a save that started from an older rev is refused and keeps nothing, one over the current rev is kept, and one that says none still saves", () => {
+    const { id, doc } = made();
+    const theirs = { ...doc, name: "La otra pestaña" };
+    expect(ok(keepDraft(store, id, theirs, HAND, 1)).rev).toBe(2);
+    const mine = { ...doc, name: "Esta pestaña" };
+    expect(keepDraft(store, id, mine, HAND, 1)).toEqual({ error: "stale" });
+    expect(ok(automationView(store, id))).toMatchObject({ rev: 2, automation: theirs });
+    // Told of it, over the one he was told of; an app from before says no rev.
+    expect(ok(keepDraft(store, id, mine, HAND, 2)).rev).toBe(3);
+    expect(ok(keepDraft(store, id, theirs, HAND)).rev).toBe(4);
+  });
+
   it("AU-62 · a draft that is not the format, has another's id or is over 200,000 characters is refused, and one with problems of validate is kept all the same", () => {
     const { id, doc } = made();
     expect(keepDraft(store, id, { ...doc, format: "uno" }, HAND)).toEqual({ error: "bad-request" });

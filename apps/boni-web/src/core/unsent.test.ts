@@ -6,6 +6,7 @@ import {
   answered,
   baseOf,
   blankBase,
+  carries,
   creating,
   FAILING_AFTER,
   FAILING_RETRY_MS,
@@ -14,17 +15,21 @@ import {
   made,
   merged,
   newPageWrite,
+  ofAccount,
   overPage,
   overRow,
   type PageBase,
   pageOver,
   pageWrite,
   parseUnsent,
+  partsOf,
+  refused,
   refusedPage,
   renamed,
   rowWrite,
   stillKept,
   type UnsentWrite,
+  withoutFields,
 } from "./unsent.ts";
 
 const page: Page = {
@@ -240,7 +245,7 @@ describe("a page's save past a limit, or refused (task 209)", () => {
   });
 
   it("refused, what is on the screen stays; only a page gone from the server is read again", () => {
-    for (const status of [400, 403, 409, 413, 422]) expect(refusedPage(status)).toBe("held");
+    for (const status of [400, 409, 413, 422]) expect(refusedPage(status)).toBe("held");
     expect(refusedPage(404)).toBe("gone");
   });
 });
@@ -270,6 +275,12 @@ describe("what a page's kept write was made on, and its saves with no answer (ta
     ]);
     const own = { ...pageWrite("p_01", { title: "Plan B" }, 20), base: base(5) } as UnsentWrite;
     expect(merged([kept()], own)[0]).toMatchObject({ base: { version: 5 } });
+    // In the trash (task 211) until something else is typed in it; its base stays, to be joined once it is back.
+    const gone = kept({ gone: true });
+    expect(merged([gone], pageWrite("p_01", { title: "Plan B" }, 20))).toEqual([
+      kept({ at: 20, patch: { spec: spec("Uno y dos"), title: "Plan B" } }),
+    ]);
+    expect(merged([kept()], gone)).toEqual([gone]);
     // The first write of a page takes its own; a row has none.
     expect(merged([], own)).toEqual([own]);
   });
@@ -313,5 +324,61 @@ describe("what a page's kept write was made on, and its saves with no answer (ta
     const { title, icon, spec } = page;
     expect(baseOf({ ...page, version: 4 })).toEqual({ version: 4, title, icon, spec });
     expect(baseOf(page)).toEqual({ version: 0, title, icon, spec });
+  });
+});
+
+describe("a write that says what each field had (task 211, problem 22)", () => {
+  const cell = (values: Record<string, string>, was: Record<string, string[]>, at: number) =>
+    rowWrite("r_01", values, undefined, at, was);
+  const wasOf = (list: readonly UnsentWrite[]) => (list[0]?.kind === "row" ? list[0].was : null);
+
+  it("a field changed twice knows what it had first and what was written between", () => {
+    let list = merged([], cell({ titulo: "B" }, { titulo: ["A"] }, 10));
+    list = merged(list, cell({ titulo: "C" }, { titulo: ["B"] }, 20));
+    list = merged(list, cell({ lugar: "Sala 2" }, { lugar: ["Sala 1"] }, 30));
+    expect(wasOf(list)).toEqual({ titulo: ["A", "B"], lugar: ["Sala 1"] });
+    // One kept by an app from before, which says nothing, is still written over anything.
+    const old = merged([rowWrite("r_01", { titulo: "B" }, undefined, 10)], list[0] as UnsentWrite);
+    expect(wasOf(old)).toEqual({ lugar: ["Sala 1"] });
+  });
+
+  it("the fields the server refused leave the write; the rest goes on", () => {
+    const w = cell({ titulo: "B", lugar: "Sala 2" }, { titulo: ["A"], lugar: ["Sala 1"] }, 10);
+    expect(withoutFields(w, ["titulo"])).toEqual(
+      cell({ lugar: "Sala 2" }, { lugar: ["Sala 1"] }, 10),
+    );
+    expect(withoutFields(w, ["titulo", "lugar"])).toBeNull();
+    expect(withoutFields({ ...w, body: "Uno" } as UnsentWrite, ["titulo", "lugar"])).toEqual(
+      rowWrite("r_01", {}, "Uno", 10),
+    );
+  });
+});
+
+describe("a write the server refuses (task 211)", () => {
+  it("only an answer about the write itself refuses it", () => {
+    expect([400, 404, 409, 410, 413, 422].every(refused)).toBe(true);
+    expect([200, 401, 403, 408, 429, 500, 503].some(refused)).toBe(false);
+  });
+
+  it("its parts go alone, each with what its field had", () => {
+    const w = rowWrite("r_01", { a: "1", b: "2" }, "Texto", 10, { a: ["0"] });
+    const [a, b, body] = partsOf(w) as [UnsentWrite, UnsentWrite, UnsentWrite];
+    expect([a, b, body]).toEqual([
+      rowWrite("r_01", { a: "1" }, undefined, 10, { a: ["0"] }),
+      rowWrite("r_01", { b: "2" }, undefined, 10),
+      rowWrite("r_01", {}, "Texto", 10),
+    ]);
+    expect(partsOf(pageWrite("p_01", { title: "Plan", icon: "📄" }, 10))).toHaveLength(2);
+    const typed = rowWrite("r_01", { b: "2" }, undefined, 10);
+    expect([a, b, body].map((x) => carries(typed, x))).toEqual([false, true, false]);
+  });
+
+  it("what another account typed on the device is put apart", () => {
+    const mine = pageWrite("p_01", { title: "Plan" }, 10);
+    const theirs = { ...pageWrite("p_02", { title: "Otra" }, 10), by: "ejemplo.dos" };
+    const list = [{ ...mine, by: "ejemplo.uno" }, theirs, newPageWrite("e_01", null, 5)];
+    const got = ofAccount(list, "ejemplo.uno");
+    expect(got.mine).toEqual([mine, newPageWrite("e_01", null, 5)]);
+    expect(got.others).toEqual([theirs]);
   });
 });

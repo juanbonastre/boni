@@ -578,8 +578,12 @@ class RunCore {
     if (e.isComposing || e.keyCode === 229) return false;
     // The «/» menu follows these (its own listener, after this one).
     if (this.slash && ["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) return true;
-    // Right after a click or an arrow the editor may not have read where the caret went yet.
-    this.readScreen();
+    // Right after a click or an arrow the editor may not have read where the caret went yet. Not for the Backspace the
+    // engine makes itself (a plain Event, no KeyboardEvent) to ask whether a deletion it found on the screen, a
+    // browser's or a phone's keyboard's, is ours to do: the screen already shows the text after it, so its caret is
+    // where the deletion ended, and a word deleted up to a line's start would pass for a Backspace pressed there. The
+    // engine's own selection is still where the caret was before it (task 211).
+    if (e.key !== "Backspace" || e instanceof KeyboardEvent) this.readScreen();
     const view = this.view;
     const sel = view.state.selection;
     const mod = e.ctrlKey || e.metaKey;

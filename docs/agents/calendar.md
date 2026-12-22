@@ -12,7 +12,10 @@ tests guard most of them.
   «Descripción» is offered only where the mapping has a place for it (`supportsDescription`), and an edit that changes
   no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
   the rows as they are now: what arrived from elsewhere since is never written, and a change the server refused leaves
-  no step (task 209).
+  no step (task 209). A toast's `undo` is such a step, and goes when the step leaves `past`. An event that a snapshot
+  takes away while its detail is open is kept in `lost`, with what its field held, until the user answers.
+- **Two times on a clock become an event through `timedSpan`** (`packages/calendar/src/shift.ts`), never through two
+  `fromLocal`: each end alone moves out of the hour March skips, and the event would be left with no length.
 - **A calendar is a view of a collection with a date** (`docs/clases.md`): nothing in the code names a user's
   collections or fields. Which collections show is the user's choice (D-23): the server offers every collection with
   a day and no calendar yet (`GET /api/collections/candidates`), «+ Añadir calendario» adds one

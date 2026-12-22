@@ -11,7 +11,6 @@ import {
   civilFromDays,
   columnOfRole,
   formatMinute,
-  fromLocal,
   isRequired,
   NAME_MAX,
   occurrenceDays,
@@ -23,7 +22,9 @@ import {
   rolesOf,
   type SelectOption,
   setDoneValues,
+  timedSpan,
   toLocal,
+  type When,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
 import { Plus, Trash2, X } from "lucide-react";
@@ -760,27 +761,24 @@ export function Palette() {
 
   // A title over what an event's takes makes no event: said under the box, where it can be shortened (task 209).
   const over = (parsed?.title.length ?? 0) > MAX_TEXT;
+  const tz = app.settings.tz;
+  /** When the event would be: what the preview says is what Enter makes. */
+  const when = useMemo((): When | null => {
+    if (!parsed) return null;
+    const { day, start, end, allDay } = parsed;
+    if (allDay || start === null) return { kind: "allday", startDay: day, endDay: day };
+    const to = end ?? start + app.settings.defaultDuration;
+    return timedSpan({ day, minute: start }, { day, minute: to }, tz);
+  }, [parsed, tz, app.settings.defaultDuration]);
+  const hour = (ms: number) => formatMinute(toLocal(ms, tz).minute, app.settings.h24);
+
   const createItem: Command | null =
-    parsed?.title && !over
+    parsed?.title && when && !over
       ? {
           id: "create",
           label: `${t("palette.create")}: ${parsed.title}`,
           run: () => {
             const s = useApp.getState();
-            const tz = s.settings.tz;
-            const when =
-              parsed.allDay || parsed.start === null
-                ? { kind: "allday" as const, startDay: parsed.day, endDay: parsed.day }
-                : {
-                    kind: "timed" as const,
-                    start: fromLocal(parsed.day, parsed.start, tz),
-                    end: fromLocal(
-                      parsed.day,
-                      parsed.end ?? parsed.start + s.settings.defaultDuration,
-                      tz,
-                    ),
-                    tz,
-                  };
             const id = s.addEvent({
               title: parsed.title,
               when,
@@ -876,12 +874,10 @@ export function Palette() {
             </span>
           </div>
         )}
-        {parsed && createItem && (
+        {parsed && when && createItem && (
           <div className="palette-preview">
             {[
-              parsed.allDay || parsed.start === null
-                ? t("event.allDay")
-                : `${formatMinute(parsed.start, app.settings.h24)}–${formatMinute(parsed.end ?? parsed.start, app.settings.h24)}`,
+              when.kind === "allday" ? t("event.allDay") : `${hour(when.start)}–${hour(when.end)}`,
               dayLabel(parsed.day, app.today()),
               calName ? t("palette.createdIn", { calendar: calName }) : null,
             ]
