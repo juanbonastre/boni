@@ -11,7 +11,9 @@ import {
   type Arrow,
   type Automation,
   type Cell,
+  diffAutomations,
   FORMAT,
+  isSame,
   type Problem,
   type RunLimit,
 } from "@boni/automations";
@@ -38,8 +40,11 @@ export interface Snapshot {
   places: Record<string, { x: number; y: number }>;
 }
 
-/** «Guardado» in the header (AU-62): one of three, each a key of i18n.ts. */
-export type SaveState = "saving" | "saved" | "failed";
+/**
+ * «Guardado» in the header (AU-62), each a key of i18n.ts. `clash`: the server has a draft this editor has not seen
+ * (another tab or device saved it), so nothing of here is sent until the owner chooses («Recargar», «Sobrescribir»).
+ */
+export type SaveState = "saving" | "saved" | "failed" | "clash";
 
 /** The one line of «Registro» (AU-64), as data: words.ts says it. */
 export type LogLine =
@@ -67,6 +72,8 @@ export interface EditorState extends Snapshot {
   /** What the server does not have yet: the draft, and the steps whose box moved. */
   owed: { draft: boolean; places: string[] };
   save: SaveState;
+  /** The `rev` the server has while `save` is `clash`: what «Sobrescribir» saves over. */
+  theirs: number | null;
   tests: Record<string, StepTest>;
   tested: Record<string, Record<string, Cell>>;
   /** A test is running: the whole automation (`step` null) or one step (AU-64, AU-73). */
@@ -112,6 +119,7 @@ const fresh = {
   future: [],
   owed: { draft: false, places: [] },
   save: "saved",
+  theirs: null,
   testing: null,
   last: null,
   asked: false,
@@ -177,12 +185,16 @@ export function change(
     past: joins ? state.past : [...state.past, { draft: state.draft, places: state.places }],
     future: [],
     owed,
-    save: owed.draft ? "saving" : state.save,
+    save: sending(state, owed),
     dropped: null,
     typing,
     problems: problemsKept(state, draft),
   };
 }
+
+/** «Guardando…» once a draft is owed; a clash stays one until it is chosen. */
+const sending = (state: EditorState, owed: EditorState["owed"]): SaveState =>
+  owed.draft && state.save !== "clash" ? "saving" : state.save;
 
 /** What is owed once the state holds `draft` and `places`; null when neither differs from what it holds now. */
 function owing(
@@ -229,7 +241,7 @@ function walked(
     draft: to.draft,
     places: to.places,
     owed,
-    save: owed.draft ? "saving" : state.save,
+    save: sending(state, owed),
     selected: state.selected.filter((id) => ids.has(id)),
     arrow: null,
     open: state.open && ids.has(state.open) ? state.open : null,
@@ -339,6 +351,55 @@ export function saved(
 /** A save did not arrive: «Sin guardar · Reintentar»; what is owed stays owed. */
 export function saveFailed(state: EditorState): EditorState {
   return { ...state, save: "failed" };
+}
+
+/** The two drafts say the same; an order of keys, steps or arrows is no difference. */
+export const sameDraft = (a: Automation, b: Automation): boolean => isSame(diffAutomations(a, b));
+
+/** The draft the server has is one this editor sent (its answer never arrived): the next save goes over it. */
+export const rebased = (state: EditorState, rev: number): EditorState => ({ ...state, rev });
+
+/** The server has a draft this editor has not seen, `theirs`: what is here stays, owed and not sent. */
+export function clashed(state: EditorState, theirs: number): EditorState {
+  return { ...state, save: "clash", theirs, owed: { ...state.owed, draft: true } };
+}
+
+/**
+ * «Sobrescribir»: this draft goes over the version he was told of, and no newer one; with every box, since the steps
+ * the other version lacks lost theirs.
+ */
+export function overwriting(state: EditorState): EditorState {
+  if (state.save !== "clash" || state.theirs === null) return state;
+  return {
+    ...state,
+    rev: state.theirs,
+    theirs: null,
+    save: "saving",
+    owed: { draft: true, places: Object.keys(state.places) },
+  };
+}
+
+/** Something here has not reached the server. */
+export const unsaved = (state: EditorState): boolean =>
+  state.owed.draft || state.owed.places.length > 0 || state.save !== "saved";
+
+/**
+ * What the server has now, over what the editor shows: the same draft moves only the boxes; another one replaces it,
+ * with nothing left to undo (Deshacer would take back the other tab's changes). What is open or selected stays while
+ * its step does.
+ */
+export function refreshed(state: EditorState, now: Opened): EditorState {
+  const next = openedEditor(now);
+  if (now.rev === state.rev && !unsaved(state))
+    return same(next.places, state.places) ? state : { ...state, places: next.places };
+  const ids = new Set(next.draft.steps.map((s) => s.id));
+  return {
+    ...next,
+    selected: state.selected.filter((s) => ids.has(s)),
+    open: state.open && ids.has(state.open) ? state.open : null,
+    ajustes: state.ajustes,
+    trial: state.trial,
+  };
 }
 
 /**

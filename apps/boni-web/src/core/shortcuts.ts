@@ -33,8 +33,12 @@ export const filledValues = (form: FormComponent, values: F.Values, today: strin
 });
 
 /** True when the shortcut can be saved as it is (every required field has a value). */
-export const canSaveDirectly = (form: FormComponent, values: F.Values, today: string) =>
-  Object.keys(F.clientErrors(form, filledValues(form, values, today))).length === 0;
+export const canSaveDirectly = (
+  form: FormComponent,
+  values: F.Values,
+  today: string,
+  lang: string,
+) => Object.keys(F.clientErrors(form, filledValues(form, values, today), lang)).length === 0;
 
 const label = (options: Option[] | null | undefined, value: Json) =>
   options?.find((o) => o.value === value)?.label ?? String(value);
@@ -59,6 +63,7 @@ export function summary(
   form: FormComponent,
   values: F.Values,
   options: Record<string, Option[]>,
+  lang: string,
 ): string[] {
   const parts: string[] = [];
   const fields = form.fields
@@ -70,7 +75,7 @@ export function summary(
     if (F.isEmpty(v)) continue;
     switch (f.type) {
       case "amount": {
-        const n = typeof v === "number" ? v : F.parseAmount(String(v));
+        const n = typeof v === "number" ? v : F.parseAmount(String(v), lang);
         if (n == null) break;
         parts.push((f.currency ?? "EUR") === "EUR" ? euros(n) : `${number(n)} ${f.currency}`);
         break;
@@ -101,8 +106,9 @@ export function suggestedLabel(
   form: FormComponent,
   values: F.Values,
   options: Record<string, Option[]>,
+  lang: string,
 ): string {
   const text = form.fields.find((f) => f.type === "text" && !F.isEmpty(values[f.id]));
   if (text) return String(values[text.id]).trim().slice(0, 60);
-  return summary(form, values, options).slice(0, 2).join(" · ").slice(0, 60);
+  return summary(form, values, options, lang).slice(0, 2).join(" · ").slice(0, 60);
 }

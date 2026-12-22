@@ -2,6 +2,7 @@ import type { DatabaseFilter } from "@boni/views";
 import { Eye, EyeOff, Lock, Plus, ShieldHalf, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { AI_LEVELS, type AiLevel, type DataType } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
 import { changeProtection, saveRule, toast, useStore } from "../store.ts";
 import { FilterEditor, filterText, opsFor } from "./DatabaseBlock.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
@@ -134,6 +135,7 @@ function UnlockDialog({
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const ok = typed.trim() === type.name.trim() && !busy;
+  useBackLayer();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -247,6 +249,7 @@ function RulesDialog({
   const [unlock, setUnlock] = useState<
     { kind: "save"; rule: Draft } | { kind: "remove"; id: string } | null
   >(null);
+  useBackLayer();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || unlock) return;

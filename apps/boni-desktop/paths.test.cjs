@@ -12,6 +12,8 @@ test("the page reaches only Boni's APIs through the shell", () => {
     "api/pages",
     "api/pages/e_01abc/restore",
     "api/pages-trash",
+    // «Papelera» whole, a page at a time (task 211).
+    "api/pages-trash/all?before=1766400000000.e_01abc",
     "api/data/types/t_nota/rows",
     "api/mail/guide",
     // A file dropped on Boni's window (A-24), its name escaped strictly (uploads.cjs).

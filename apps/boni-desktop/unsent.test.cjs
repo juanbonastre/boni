@@ -191,3 +191,24 @@ test(`quitting waits for the answers in flight, ${QUIT_WAIT_MS} ms at most`, asy
   await flush();
   assert.ok(never.done, "an answer that never comes is waited more than 200 ms");
 });
+
+test("problem 10: what was typed in something in the trash stays kept until it goes or is let go (task 211)", () => {
+  const dir = folder();
+  let now = 20;
+  const u = createUnsent(dir, () => now);
+  u.keep(JSON.stringify([page("p1", 10, "Uno"), row("r1", 10, { nota: "A" })]));
+  const ticket = u.sending("PUT", "api/pages/p1", { title: "Uno" });
+  // Refused (410): the page keeps it again, marked, later than the request.
+  u.answered(ticket, true, '{"error":"deleted"}');
+  now = 30;
+  u.keep(JSON.stringify([{ ...page("p1", 25, "Uno"), gone: true }]));
+  assert.deepEqual(
+    listIn(dir).map((w) => [w.path, w.gone]),
+    [
+      ["api/data/rows/r1", undefined],
+      ["api/pages/p1", true],
+    ],
+  );
+  u.keep(JSON.stringify([{ path: "api/pages/p1", id: "p1", kind: "page", at: 30, dropped: true }]));
+  assert.deepEqual(listIn(dir), [row("r1", 10, { nota: "A" })]);
+});

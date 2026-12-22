@@ -1,9 +1,41 @@
 import { type Json, plain, readStore, type Val } from "@boni/agent";
-import { type FieldDef, rolesOf } from "@boni/entities";
+import {
+  END_PARTS,
+  endsBeforeStart,
+  moveEnd,
+  START_PARTS,
+  systemTimeZone,
+  WHEN_PARTS,
+  type WhenPart,
+  type WhenParts,
+} from "@boni/calendar";
+import { type FieldDef, rolesOf, type Schema } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { taskDoneField } from "./calendarStore.ts";
 import { dueField } from "./mail.ts";
+
+/** What the server and the card say of a proposal whose end would be before its start: it is not accepted (problem 26). */
+export const END_BEFORE_START = "end-before-start";
+
+/** The key of each field that says when a record of a collection is, by the part its role gives it. */
+export function whenKeys(schema: Schema, type: string): Partial<Record<WhenPart, string>> {
+  const roles = rolesOf(schema, type);
+  const fields = schema.types[type]?.fields ?? [];
+  const out: Partial<Record<WhenPart, string>> = {};
+  for (const part of WHEN_PARTS) {
+    const key = roles[part] && fields.find((f) => f.id === roles[part])?.key;
+    if (key) out[part] = key;
+  }
+  return out;
+}
+
+/** The parts of a record's when among its values by field key. */
+export const whenParts = (
+  keys: Partial<Record<WhenPart, string>>,
+  values: Readonly<Record<string, unknown>>,
+): WhenParts =>
+  Object.fromEntries(Object.entries(keys).map(([part, key]) => [part, values[key] ?? null]));
 
 /**
  * The owner's corrections to a proposal before accepting it (decided 2026-10-23: from the inbox's card he may rename the
@@ -13,12 +45,14 @@ import { dueField } from "./mail.ts";
  * collection's options does not. Null fields: nothing to change. `done` ("Ya lo hice", decided 2026-10-23): the task
  * is made already marked done (its calendar's task column), and the reading counts as right. `values` (decided
  * 2026-11-02): any other property of the collection it goes to, by its field's key, checked against the field (an
- * option by its id, a relation by the id of a record of its target; null clears it).
+ * option by its id, a relation by the id of a record of its target; null clears it). A start moved with no end given
+ * takes its end with it, so it lasts the same, and an end before its start is refused (problem 26), both in `tz`.
  */
 export function acceptEdits(
   store: UserStore,
   p: ProposalRow,
   req: { title?: unknown; collection?: unknown; done?: unknown; values?: unknown },
+  tz: string = systemTimeZone(),
 ): { type?: string; values?: Record<string, Json | null> } | { error: string } {
   if (
     req.title === undefined &&
@@ -89,7 +123,7 @@ export function acceptEdits(
     const toRoles = rolesOf(schema, t.id);
     const keyOf = (def: typeof t, fid: string | undefined) =>
       fid ? def.fields.find((f) => f.id === fid)?.key : undefined;
-    for (const role of ["time", "endTime"] as const) {
+    for (const role of ["time", "endTime", "endDate"] as const) {
       const fromKey = old ? keyOf(old, fromRoles[role]) : undefined;
       const toKey = keyOf(t, toRoles[role]);
       if (fromKey && toKey && typeof vals[fromKey] === "string") out.values[toKey] = vals[fromKey];
@@ -100,6 +134,7 @@ export function acceptEdits(
       return { error: "bad-values" };
     const t = types.find((x) => x.key === (out.type ?? oldKey));
     if (!t) return { error: "bad-collection" };
+    const before = out.type === undefined ? { ...vals, ...out.values } : { ...out.values };
     for (const [k, v] of Object.entries(req.values as Record<string, unknown>)) {
       const f = t.fields.find((x) => x.key === k && !x.archived && !x.hidden);
       if (!f || f.id === t.titleField) return { error: "bad-values" };
@@ -107,6 +142,23 @@ export function acceptEdits(
       if (value === undefined) return { error: "bad-values" };
       out.values[k] = value;
     }
+    const given = req.values as Record<string, unknown>;
+    const keys = whenKeys(ro.schema(), t.id);
+    const has = (part: WhenPart) => {
+      const key = keys[part];
+      return key !== undefined && given[key] !== undefined;
+    };
+    const was = whenParts(keys, before);
+    if (START_PARTS.some(has) && !END_PARTS.some(has)) {
+      const now = whenParts(keys, { ...before, ...out.values });
+      const moved = moveEnd(was, now, { tz, endDay: keys.endDate !== undefined });
+      for (const [part, v] of Object.entries(moved)) {
+        const key = keys[part as WhenPart];
+        if (key) out.values[key] = v;
+      }
+    }
+    if (WHEN_PARTS.some(has) && endsBeforeStart(whenParts(keys, { ...before, ...out.values }), tz))
+      return { error: END_BEFORE_START };
   }
   if (req.done === true) {
     const key = out.type ?? oldKey;

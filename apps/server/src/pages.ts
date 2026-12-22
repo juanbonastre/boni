@@ -199,14 +199,53 @@ function below(store: UserStore, page: string, root: string): boolean {
   return false;
 }
 
-/** To the trash (Undo brings it back); its subpages move up to its parent. */
+/**
+ * The subpages a page in the trash had, and where its removal left each (the page above, and its position, which the
+ * move does not change): what `restorePage` takes back. Kept in the user's store by the page's id while the page is in
+ * the trash.
+ */
+interface Lifted {
+  to: string;
+  pages: { id: string; position: number }[];
+}
+const LIFTED = (id: string) => `pages/lifted/${id}`;
+function liftedBy(store: UserStore, id: string): Lifted | null {
+  const text = store.setting(LIFTED(id));
+  return text ? (JSON.parse(text) as Lifted) : null;
+}
+
+/** To the trash (Undo brings it back); its subpages move up to its parent until it is restored. */
 export function removePage(store: UserStore, id: string, device?: By): void {
   const by = writerOf(device);
   const p = getPage(store, id);
   if (!p) throw new PageError("not-found");
-  for (const c of listPages(store).filter((x) => x.parent === id))
-    store.update(c.id, { f_parent: val(by)(p.parent ?? "") }, by.meta);
-  store.remove(id, by.meta);
+  const to = p.parent ?? "";
+  store.batch(() => {
+    const subpages = listPages(store).filter((x) => x.parent === id);
+    for (const c of subpages) store.update(c.id, { f_parent: val(by)(to) }, by.meta);
+    const lifted: Lifted = { to, pages: subpages.map((c) => ({ id: c.id, position: c.position })) };
+    // Written even with none: a removal taken back by its run's Undo leaves its own behind.
+    store.setSetting(LIFTED(id), subpages.length ? JSON.stringify(lifted) : null);
+    store.remove(id, by.meta);
+  });
+}
+
+/**
+ * Whether a subpage is still where the removal of `from` left it: nobody moved it, but the page it went up to may have
+ * been removed after, which took it further up (followed through what each removal recorded).
+ */
+function whereLeft(store: UserStore, from: string, page: Page): boolean {
+  const seen = new Set<string>();
+  for (let at = from; !seen.has(at); ) {
+    seen.add(at);
+    const lifted = liftedBy(store, at);
+    const mine = lifted?.pages.find((x) => x.id === page.id);
+    if (!lifted || !mine || mine.position !== page.position) return false;
+    if (lifted.to === (page.parent ?? "")) return true;
+    if (!lifted.to || getPage(store, lifted.to)) return false;
+    at = lifted.to;
+  }
+  return false;
 }
 
 /** The trash: pages removed, the latest first (Notion's Trash; restore brings one back). */
@@ -220,12 +259,28 @@ export function listTrash(store: UserStore): (PageInfo & { deleted: number })[] 
     .slice(0, 200);
 }
 
-/** Undo of a removal: the page back from the trash (its subpages stay where they moved). */
+/**
+ * Undo of a removal: the page back from the trash, with the subpages that went up under it again, in their order. One
+ * moved since stays where it was put; one in the trash stays there, and comes back under this page.
+ */
 export function restorePage(store: UserStore, id: string, device?: string): Page {
   const e = store.get(id);
   if (!e || e.entity.type !== "page" || e.entity.deleted === undefined)
     throw new PageError("not-found");
-  store.restore(id, writerOf(device).meta);
+  const by = writerOf(device);
+  const put = (page: string, parent: string) =>
+    store.update(page, { f_parent: val(by)(parent) }, by.meta);
+  store.batch(() => {
+    store.restore(id, by.meta);
+    // The page above may have been moved under one of its subpages meanwhile: never inside itself.
+    const parent = getPage(store, id)?.parent;
+    if (parent && below(store, parent, id)) put(id, "");
+    for (const { id: c } of liftedBy(store, id)?.pages ?? []) {
+      const sub = store.get(c);
+      if (sub && whereLeft(store, id, toPage(sub.entity)) && !below(store, id, c)) put(c, id);
+    }
+    store.setSetting(LIFTED(id), null);
+  });
   return getPage(store, id) as Page;
 }
 

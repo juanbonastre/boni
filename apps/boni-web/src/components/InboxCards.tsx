@@ -1,3 +1,13 @@
+// By its path: the calendar's rule for a start that moves, and nothing else of its package.
+import {
+  END_PARTS,
+  endsBeforeStart,
+  moveEnd,
+  START_PARTS,
+  WHEN_PARTS,
+  type WhenPart,
+  type WhenParts,
+} from "@boni/calendar";
 import { markdownToBlocks } from "@boni/views";
 import {
   BellRing,
@@ -28,6 +38,7 @@ import type {
 } from "../core/agent.ts";
 import { textOf } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
+import { deviceZone } from "../core/clock.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { webmailOf } from "../core/webmail.ts";
 import {
@@ -220,12 +231,44 @@ const KIND_KEY = {
 } as const;
 /**
  * The fields of a collection's day, start and end, by their roles (docs/clases.md §6); none without them: a date
- * field that only records the past (a book's «Terminado») is no day to correct.
+ * field that only records the past (a book's «Terminado») is no day to correct. In the order of `WHEN_PARTS`.
  */
 function whenFields(x: DataType): (DataField | undefined)[] {
   const r = x.roles ?? {};
-  const byId = (id: string | undefined) => (id ? x.fields.find((f) => f.id === id) : undefined);
-  return [byId(r.date), byId(r.time), byId(r.endTime)];
+  return WHEN_PARTS.map((part) => (r[part] ? x.fields.find((f) => f.id === r[part]) : undefined));
+}
+/** The part of the when a field of a collection plays, or undefined. */
+const partOf = (x: DataType, f: DataField) => WHEN_PARTS.find((part) => x.roles?.[part] === f.id);
+/** The when's parts among values by field key. */
+const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
+  Object.fromEntries(
+    whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
+  );
+/**
+ * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
+ * one that would leave the end before the start is null (the card keeps what it had and says so).
+ */
+function corrected(
+  x: DataType,
+  values: Record<string, DataValue>,
+  f: DataField,
+  v: DataValue,
+): Record<string, DataValue> | null {
+  const next = { ...values, [f.key as string]: v };
+  const part = partOf(x, f);
+  if (!part) return next;
+  const tz = deviceZone();
+  if (START_PARTS.includes(part)) {
+    const endDay = !!whenFields(x)[WHEN_PARTS.indexOf("endDate")]?.key;
+    const moved = moveEnd(partsOf(x, values), partsOf(x, next), { tz, endDay });
+    whenFields(x).forEach((g, i) => {
+      const end = moved[WHEN_PARTS[i] as WhenPart];
+      if (g?.key && end !== undefined) next[g.key] = end;
+    });
+  }
+  if (!endsBeforeStart(partsOf(x, next), tz)) return next;
+  // Proposed already so: its start may be corrected in steps; the card goes on saying it, and it is not accepted.
+  return START_PARTS.includes(part) && endsBeforeStart(partsOf(x, values), tz) ? next : null;
 }
 
 function useCorrection(p: Proposal) {
@@ -238,6 +281,8 @@ function useCorrection(p: Proposal) {
     /** The proposal's other values by field key, as the owner leaves them. */
     values: Record<string, DataValue>;
     open: boolean;
+    /** The field whose last value was not taken: it left the end before the start. */
+    refused?: string;
   } | null>(null);
   const can = c?.action === "create" && !!c.collectionId;
   // The proposal's values by field key, and the titles of what its relations point to (for the cells).
@@ -281,6 +326,15 @@ function useCorrection(p: Proposal) {
     for (const [k, v] of Object.entries(edit.values))
       if (JSON.stringify(v ?? null) !== JSON.stringify(proposed.values[k] ?? null))
         values[k] = v ?? null;
+    // With a start he moved goes the end the card shows, also one left as it was proposed: it is his, not to be moved.
+    const to = (types ?? []).find((x) => x.id === edit.collection);
+    const when = to ? whenFields(to) : [];
+    const key = (part: WhenPart) => when[WHEN_PARTS.indexOf(part)]?.key;
+    if (START_PARTS.some((part) => (key(part) ?? "") in values))
+      for (const part of END_PARTS) {
+        const k = key(part);
+        if (k && edit.values[k] != null) values[k] = edit.values[k] as DataValue;
+      }
     if (Object.keys(values).length) out.values = values;
     return out.title || out.collection || out.values ? out : undefined;
   };
@@ -318,12 +372,17 @@ function useCorrection(p: Proposal) {
         values[g.key] = values[f.key] as DataValue;
         delete values[f.key];
       });
-    setEdit({ ...edit, collection: id, values });
+    setEdit({ ...edit, collection: id, values, refused: undefined });
   };
   // The chosen collection's day and hours, always in view; its other properties (its title is the line above)
   // folded under «Propiedades»; each with its own cell to change it.
   const chosen = edit ? (types ?? []).find((x) => x.id === edit.collection) : undefined;
   const when = chosen ? whenFields(chosen).filter((f): f is DataField => !!f?.key) : [];
+  // Proposed (or moved to a collection with no end day) with its end before its start: said beside its end.
+  const inverted =
+    edit && chosen && endsBeforeStart(partsOf(chosen, edit.values), deviceZone())
+      ? when.find((f) => ["endTime", "endDate", "end"].includes(partOf(chosen, f) ?? ""))?.id
+      : undefined;
   const props = chosen
     ? chosen.fields.filter(
         (f) => f.id !== chosen.titleField && !!f.key && f.type !== "file" && !when.includes(f),
@@ -343,10 +402,19 @@ function useCorrection(p: Proposal) {
               updated: 0,
             }}
             titles={proposed.titles}
-            onSave={(v) =>
-              edit && setEdit({ ...edit, values: { ...edit.values, [f.key as string]: v } })
-            }
+            onSave={(v) => {
+              if (!edit) return;
+              const values = corrected(chosen, edit.values, f, v);
+              setEdit(
+                values ? { ...edit, values, refused: undefined } : { ...edit, refused: f.id },
+              );
+            }}
           />
+          {(edit?.refused === f.id || inverted === f.id) && (
+            <div className="field-error" role="alert">
+              {t("inbox.endBeforeStart")}
+            </div>
+          )}
         </div>
       </div>
     );

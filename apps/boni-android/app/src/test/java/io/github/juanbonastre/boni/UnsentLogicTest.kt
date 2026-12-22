@@ -216,6 +216,23 @@ class UnsentLogicTest {
     }
 
     @Test
+    fun problem10And22WhatCannotBeWrittenAsItIsWaitsForThePage() {
+        // Task 211: one known to be in the trash is not sent; a 410 and a 409 leave what was typed kept.
+        val book = UnsentLogic.Book { 100 }
+        val was = JSONObject("""{"nota":["A"]}""")
+        val list = listOf(
+            page("p1", 50, "Uno").put("gone", true),
+            page("p2", 50, "Dos"),
+            row("r1", 50, JSONObject().put("nota", "B")).put("was", was),
+        )
+        val server = Server { r -> HttpAnswer(if (r.path == "api/pages/p2") 410 else 409, "{}") }
+        assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(list, book, { false }, server::send))
+        assertEquals(listOf("api/pages/p2", "api/data/rows/r1"), server.sent.map { it.path })
+        assertBody("""{"values":{"nota":"B"},"was":{"nota":["A"]}}""", server.sent[1].body)
+        assertSameList(list, book.left(list))
+    }
+
+    @Test
     fun withTheAppHiddenAWriteAsksForAJobBehindTheOneThereNeverInItsPlace() {
         // On a phone, a job asked for in place of the one onStop left, as the app was ended, left none.
         assertEquals(UnsentLogic.Ask.BEHIND, UnsentLogic.ask(foreground = false, due = true))

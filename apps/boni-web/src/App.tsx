@@ -7,6 +7,7 @@ import { BoniCircle, BoniWindow } from "./components/BoniWindow.tsx";
 import { ChartCard } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
 import { CollectionView } from "./components/Collections.tsx";
+import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FlowsView } from "./components/FlowsView.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
 import { useEnterFlip } from "./components/motion.ts";
@@ -19,6 +20,7 @@ import { SettingsModal } from "./components/SettingsModal.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidePanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
+import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
 import { focusAtEnd } from "./core/caret.ts";
 import { chipTitle, pointAttrs, pointKey, readRef } from "./core/pointing.ts";
@@ -94,6 +96,7 @@ export function App() {
       {showSidebar && <Sidebar />}
       <div className="main" data-enter={enter}>
         <TopBar />
+        <StaleNotice />
         <Content />
         <BoniLit />
       </div>
@@ -107,6 +110,7 @@ export function App() {
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
       {trashOpen && <TrashDialog />}
+      <FileUseDialog />
       {toast && (
         <div className="toast" role="status" key={toast.id}>
           <span>{toast.text}</span>

@@ -521,6 +521,12 @@ export interface AgentOptions {
     | { errors: string[] }
     | Promise<{ args: Record<string, Val> } | { errors: string[] }>;
   /**
+   * Why a proposal cannot be accepted as it would be saved, with the owner's corrections in its arguments (`into`: the
+   * record it goes into), as a code; null when it may. Asked on every acceptance, his or Boni's own; refused, the
+   * proposal goes on waiting. The server's: what a collection's fields mean together is not the core's (A-02).
+   */
+  acceptCheck?: (tool: string, args: Record<string, Json>, into: string | null) => string | null;
+  /**
    * What an action that declares a service gets (`ToolDef.service`; the server's pages, docs/sistema.md §4.1), made
    * for its run: what it writes carries the run, its audit action and the device, so Undo takes it back.
    */
@@ -4640,6 +4646,12 @@ export class Agent {
     const call = into ? "entities.update" : tool.name;
     if (into && !this.o.registry.get(call)) return empty("P0-unregistered-tool");
     if (into) changed = { ...(changed ?? {}), into };
+    const problem = this.o.acceptCheck?.(
+      tool.name,
+      Object.fromEntries(Object.entries(args).map(([k, v]) => [k, plain(v)])),
+      into,
+    );
+    if (problem) return empty(problem);
     const run = randomUUID();
     const origin: Origin = { kind: "accepted", trust };
     this.o.store.journal.startRun({

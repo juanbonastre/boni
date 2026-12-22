@@ -200,7 +200,9 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
   await page.keyboard.type("Los de abajo", { delay: 15 });
   await page.keyboard.press("Enter");
   await expect.poll(() => sent(page, "PUT api/data/rows/r3 ", "Los de abajo")).toBe(true);
-  // With several chosen, the menu deletes them all.
+  // Renaming let go of it (problem 25). With several chosen, the menu deletes them all.
+  await expect(chosen).toHaveCount(0);
+  await check(1).click();
   await check(0).click();
   await rows.nth(0).click({ button: "right", position: { x: 120, y: 10 } });
   await expect(menu.getByRole("menuitemradio")).toHaveText(["Borrar 2"]);

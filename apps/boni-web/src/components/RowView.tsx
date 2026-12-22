@@ -1,6 +1,8 @@
 import { ChevronRight, Eye, EyeOff, History } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { DataField, DataValue } from "../core/agent.ts";
 import type { HistoryMark } from "../core/blame.ts";
+import { problemText, readCell } from "../core/cellInput.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { editRowValue, setPropHidden, setRowHistory, toggleRowProps, useStore } from "../store.ts";
 import { Cell } from "./DatabaseBlock.tsx";
@@ -167,9 +169,12 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                   )}
                   <RowTitle
                     key={row.id}
+                    field={titleField}
                     value={title}
                     placeholder={t("page.untitled")}
-                    onSave={(v) => void editRowValue(type.id, row.id, type.titleField, v || null)}
+                    onSave={(v, from) =>
+                      void editRowValue(type.id, row.id, type.titleField, v, from)
+                    }
                   />
                 </div>
               )}
@@ -242,35 +247,84 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+/** The row's title, written in place: Enter or leaving saves, Esc goes back to the one before; one that cannot be saved
+ * (too long) stays as it was typed, with why under it. */
 function RowTitle({
+  field,
   value,
   placeholder,
   onSave,
 }: {
+  field: DataField;
   value: string;
   placeholder: string;
-  onSave: (v: string) => void;
+  /** `from`: the title its writing started from (task 211). */
+  onSave: (v: DataValue, from: DataValue) => void;
 }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const [text, setText] = useState(value);
+  const [problem, setProblem] = useState<string | null>(null);
+  const undone = useRef(false);
+  const errorId = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Changed elsewhere (task 211): the name it has now; one being written stays, and says what it started from.
+  const from = useRef(value);
+  useEffect(() => {
+    if (document.activeElement === ref.current && ref.current?.value !== from.current) return;
+    from.current = value;
+    setText(value);
+  }, [value]);
   useGrow(ref, text);
+  const commit = () => {
+    if (undone.current) {
+      undone.current = false;
+      return;
+    }
+    if (text === from.current) {
+      from.current = value;
+      return setText(value);
+    }
+    const read = readCell(field, text, { lang });
+    if (read.ok) onSave(read.value, from.current || null);
+    else setProblem(problemText(t, read.problem, field, lang));
+  };
   return (
-    <textarea
-      ref={ref}
-      className="doc-title"
-      rows={1}
-      value={text}
-      placeholder={placeholder}
-      aria-label={placeholder}
-      onChange={(e) => setText(e.target.value.replace(/\n/g, " "))}
-      onBlur={() => text !== value && onSave(text.trim())}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          (e.target as HTMLTextAreaElement).blur();
-        }
-      }}
-    />
+    <>
+      <textarea
+        ref={ref}
+        className="doc-title"
+        rows={1}
+        value={text}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? errorId : undefined}
+        onChange={(e) => {
+          setProblem(null);
+          setText(e.target.value.replace(/\n/g, " "));
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape" && text !== value) {
+            e.preventDefault();
+            from.current = value;
+            setText(value);
+            setProblem(null);
+            undone.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      {problem && (
+        <p id={errorId} className="field-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
   );
 }
 

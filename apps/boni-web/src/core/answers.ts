@@ -1,38 +1,89 @@
-// What the owner types or picks on a question's card (docs/conversacion.md §3.4) read as its answer, before it goes to the server.
+// What the owner types as a number or a duration, read as he writes it in his language: a question's card
+// (docs/conversacion.md §3.4) and a table's cell, before it goes to the server.
+
+/** Digits in groups of three («1.250», «12.500.000»); a group never starts with a zero («0.500» is not 500). */
+const GROUPED = /^[1-9]\d{0,2}([.,\s]\d{3})+$/;
 
 /**
  * A number as the owner writes it in his language: «12,5» and «1.250» in Spanish (a comma decimal, dots in thousands),
- * «12.5» and «1,250» in English. Spaces are allowed between groups. Null when it is not a number.
+ * «12.5» and «1,250» in English. With both, the last one is the decimal in either language. The other language's
+ * decimal alone is read as one («12.5» in Spanish) unless three digits follow it, which could be either. Spaces are
+ * allowed between groups. Null when it is not a number.
  */
 export function parseNumber(text: string, lang: string): number | null {
-  const x = text.replace(/[\s  ]/g, "");
+  const x = text.trim().replace(/^\u2212/, "-");
   const sign = /^[+-]/.test(x) ? x[0] : "";
-  const body = sign ? x.slice(1) : x;
-  if (!body || !/^[\d.,]+$/.test(body) || !/\d/.test(body)) return null;
-  const decimal = lang === "en" ? "." : ",";
-  const group = lang === "en" ? "," : ".";
-  const hasDecimal = body.includes(decimal);
-  const hasGroup = body.includes(group);
+  let body = (sign ? x.slice(1) : x).trim();
+  if (/\s/.test(body)) {
+    const m = /^([\d\s]+)([.,]\d+)?$/.exec(body);
+    if (!m?.[1] || !GROUPED.test(m[1])) return null;
+    body = body.replace(/\s/g, "");
+    // Its thousands are the spaces; what follows is a decimal, by the same rule as below.
+    if (m[2]) {
+      const own = m[2].startsWith(lang === "en" ? "." : ",");
+      return own || m[2].length !== 4 ? finite(sign + body.replace(",", ".")) : null;
+    }
+  }
+  if (!/^[\d.,]+$/.test(body) || !/\d/.test(body)) return null;
+  const last = Math.max(body.lastIndexOf("."), body.lastIndexOf(","));
+  if (last < 0) return finite(sign + body);
+  const both = body.includes(".") && body.includes(",");
+  const decimal = both ? body[last] : lang === "en" ? "." : ",";
   let whole = body;
   let frac = "";
-  if (hasDecimal) {
-    const parts = body.split(decimal);
-    if (parts.length !== 2) return null;
-    whole = parts[0] ?? "";
-    frac = parts[1] ?? "";
-    if (!/^\d+$/.test(frac)) return null;
-  } else if (hasGroup && !/^\d{1,3}(\.\d{3})+$|^\d{1,3}(,\d{3})+$/.test(body)) {
+  if (body[last] === decimal) {
+    whole = body.slice(0, last);
+    frac = body.slice(last + 1);
+    if (!frac) return null;
+  } else if (!GROUPED.test(body)) {
     // «12.5» in Spanish, «12,5» in English: the other way of writing a decimal, as people do.
-    const parts = body.split(group);
-    if (parts.length !== 2 || !parts[0] || !/^\d+$/.test(parts[1] ?? "")) return null;
-    whole = parts[0];
-    frac = parts[1] ?? "";
+    whole = body.slice(0, last);
+    frac = body.slice(last + 1);
+    if (!whole || !frac || frac.length === 3) return null;
   }
-  if (whole.includes(group)) {
-    if (!/^\d{1,3}([.,]\d{3})+$/.test(whole)) return null;
-    whole = whole.split(group).join("");
+  if (/[.,]/.test(whole)) {
+    if (!GROUPED.test(whole) || whole.includes(decimal ?? "") || (frac && !both)) return null;
+    whole = whole.replace(/[.,]/g, "");
   }
-  if (whole && !/^\d+$/.test(whole)) return null;
-  const n = Number(`${sign}${whole || "0"}${frac ? `.${frac}` : ""}`);
+  return finite(`${sign}${whole || "0"}${frac ? `.${frac}` : ""}`);
+}
+
+const finite = (s: string) => {
+  const n = Number(s);
   return Number.isFinite(n) && Math.abs(n) <= 1e15 ? n : null;
+};
+
+/** `n` as a cell shows it and opens it to edit: the language's decimal sign and no thousands, so it reads back the same. */
+export function numberText(n: number, lang: string): string {
+  const s = String(n);
+  const plain = s.includes("e")
+    ? new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: 20 }).format(n)
+    : s;
+  return lang === "en" ? plain : plain.replace(".", ",");
+}
+
+/** Minutes as a cell writes them. */
+export const durationText = (min: number) => `${Math.floor(min / 60)} h ${min % 60} min`;
+
+const HOURS = "(?:h|hr|hrs|horas?|hours?)";
+const MINUTES = "(?:m|min|mins|minutos?|minutes?)";
+
+/**
+ * A duration in minutes, as a cell writes it («1 h 30 min») and as people do: «90» (minutes), «1:30», «1h30», «2h»,
+ * «1h 15min», «45 min», «1,5h». Null when it is none of them (a bare «1,5» says no unit) or not whole minutes.
+ */
+export function parseDuration(text: string): number | null {
+  const x = text.trim().toLowerCase();
+  const whole = (n: number) => {
+    const r = Math.round(n);
+    return Math.abs(r - n) < 1e-6 && Number.isSafeInteger(r) ? r : null;
+  };
+  let m = new RegExp(`^(\\d+)\\s*${MINUTES}?$`).exec(x);
+  if (m) return whole(Number(m[1]));
+  m = new RegExp(`^(\\d+)(?:[.,](\\d+))?\\s*${HOURS}$`).exec(x);
+  if (m) return whole(Number(`${m[1]}.${m[2] ?? 0}`) * 60);
+  m =
+    /^(\d+):([0-5]\d)$/.exec(x) ??
+    new RegExp(`^(\\d+)\\s*${HOURS}\\s*([0-5]?\\d)\\s*${MINUTES}?$`).exec(x);
+  return m ? whole(Number(m[1]) * 60 + Number(m[2])) : null;
 }

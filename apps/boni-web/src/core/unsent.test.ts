@@ -20,6 +20,7 @@ import {
   rowWrite,
   stillKept,
   type UnsentWrite,
+  withoutFields,
 } from "./unsent.ts";
 
 const page: Page = {
@@ -210,5 +211,32 @@ describe("what was typed and has no answer yet (task 100)", () => {
         50,
       ),
     ).toEqual([rowWrite("r_01", { lugar: "Sala 2", hora: "10:00" }, undefined, 30)]);
+  });
+});
+
+describe("a write that says what each field had (task 211, problem 22)", () => {
+  const cell = (values: Record<string, string>, was: Record<string, string[]>, at: number) =>
+    rowWrite("r_01", values, undefined, at, was);
+  const wasOf = (list: readonly UnsentWrite[]) => (list[0]?.kind === "row" ? list[0].was : null);
+
+  it("a field changed twice knows what it had first and what was written between", () => {
+    let list = merged([], cell({ titulo: "B" }, { titulo: ["A"] }, 10));
+    list = merged(list, cell({ titulo: "C" }, { titulo: ["B"] }, 20));
+    list = merged(list, cell({ lugar: "Sala 2" }, { lugar: ["Sala 1"] }, 30));
+    expect(wasOf(list)).toEqual({ titulo: ["A", "B"], lugar: ["Sala 1"] });
+    // One kept by an app from before, which says nothing, is still written over anything.
+    const old = merged([rowWrite("r_01", { titulo: "B" }, undefined, 10)], list[0] as UnsentWrite);
+    expect(wasOf(old)).toEqual({ lugar: ["Sala 1"] });
+  });
+
+  it("the fields the server refused leave the write; the rest goes on", () => {
+    const w = cell({ titulo: "B", lugar: "Sala 2" }, { titulo: ["A"], lugar: ["Sala 1"] }, 10);
+    expect(withoutFields(w, ["titulo"])).toEqual(
+      cell({ lugar: "Sala 2" }, { lugar: ["Sala 1"] }, 10),
+    );
+    expect(withoutFields(w, ["titulo", "lugar"])).toBeNull();
+    expect(withoutFields({ ...w, body: "Uno" } as UnsentWrite, ["titulo", "lugar"])).toEqual(
+      rowWrite("r_01", {}, "Uno", 10),
+    );
   });
 });

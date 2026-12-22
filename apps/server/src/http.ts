@@ -40,6 +40,7 @@ import {
   addColumn,
   addFile,
   changeColumn,
+  changedRows,
   createCollection,
   createRow,
   DataError,
@@ -47,11 +48,13 @@ import {
   fileInline,
   flowRowOf,
   getRow,
+  inTrash,
   listRows,
   listTypes,
   moveCollection,
   moveRow,
   myDataRowOf,
+  RowChanged,
   removeColumn,
   removeRow,
   renameCollection,
@@ -104,6 +107,7 @@ import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
+import { fileUses, trashOf } from "./trash.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
@@ -449,7 +453,9 @@ export function makeApp(opts: ServerOptions): App {
                   ? 503
                   : r.error === "personal-device-only"
                     ? 403
-                    : 400;
+                    : r.error === "stale"
+                      ? 409
+                      : 400;
           return send(res, status, { error: r.error });
         }
         return send(res, 200, r.out ?? {});
@@ -473,7 +479,12 @@ export function makeApp(opts: ServerOptions): App {
         }
         case "PUT /api/agent/automations/:id/draft": {
           const b = await bodyOf(req);
-          return automation("automations.edit", { id, automation: b.automation });
+          // `rev`: the draft it started from; a newer one is not overwritten (409 `stale`).
+          return automation("automations.edit", {
+            id,
+            automation: b.automation,
+            ...(b.rev !== undefined ? { rev: b.rev } : {}),
+          });
         }
         case "PUT /api/agent/automations/:id/layout": {
           const b = await bodyOf(req);
@@ -906,7 +917,25 @@ export function makeApp(opts: ServerOptions): App {
           const out = listRows(store, type);
           const ids = out.rows.map((r) => r.id);
           recordUserRead(store, s.device, "data.rows", type, ids, false, now());
-          return send(res, 200, { ...out, columns: systemColumns(store, ids) });
+          return send(res, 200, {
+            ...out,
+            columns: systemColumns(store, ids),
+            // Where «GET /api/data/changes» goes on from.
+            version: store.version(),
+          });
+        }
+        // What changed since in the collections a screen shows (task 211): asked every few seconds while it is open.
+        if (route === "GET /api/data/changes") {
+          const since = Number(url.searchParams.get("since") || Number.NaN);
+          if (!Number.isInteger(since) || since < 0) return send(res, 400, { error: "since" });
+          const types = (url.searchParams.get("types") ?? "").split(",").filter(Boolean);
+          const got = changedRows(store, types.slice(0, 50), since);
+          const shown = Object.entries(got.types).map(([type, c]) => {
+            const ids = c.rows.map((r) => r.id);
+            if (ids.length) recordUserRead(store, s.device, "data.rows", type, ids, false, now());
+            return [type, { ...c, columns: systemColumns(store, ids) }];
+          });
+          return send(res, 200, { ...got, types: Object.fromEntries(shown) });
         }
         if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
           // «Nuevo» in «Flujos»: a flow by hand, off; its row back.
@@ -938,7 +967,9 @@ export function makeApp(opts: ServerOptions): App {
           return send(
             res,
             200,
-            route.endsWith("/rows") ? blockRowsOf(store, body, o) : computeBlocks(store, body, o),
+            route.endsWith("/rows")
+              ? { ...blockRowsOf(store, body, o), version: store.version() }
+              : computeBlocks(store, body, o),
           );
         }
         // The records a mention `[[Título]]` of a note names (task 110).
@@ -1024,10 +1055,10 @@ export function makeApp(opts: ServerOptions): App {
           }
         }
         if (route === "PUT /api/data/rows/:id") {
-          const b = (await bodyOf(req)) as { values?: unknown; body?: unknown };
-          return send(res, 200, {
-            row: updateRow(store, params.id ?? "", b.values, s.device, b.body),
-          });
+          const b = (await bodyOf(req)) as { values?: unknown; body?: unknown; was?: unknown };
+          const id = params.id ?? "";
+          if (inTrash(store, id)) return send(res, 410, { error: "deleted" });
+          return send(res, 200, { row: updateRow(store, id, b.values, s.device, b.body, b.was) });
         }
         if (route === "DELETE /api/data/rows/:id") {
           removeRow(store, params.id ?? "", s.device);
@@ -1059,6 +1090,9 @@ export function makeApp(opts: ServerOptions): App {
           );
           return "error" in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
         }
+        // How many pages show these files, asked before they are deleted (trash.ts).
+        if (route === "POST /api/data/files/uses")
+          return send(res, 200, fileUses(store, (await bodyOf(req)).ids));
         // A file dropped on Boni's window, streamed as it arrives (drops.ts, A-24); its name in the query.
         if (route === "POST /api/data/files/upload") {
           const r = await receiveDrop(store, req, url.searchParams.get("name"), s.device, now());
@@ -1088,6 +1122,8 @@ export function makeApp(opts: ServerOptions): App {
           return sendFileChunks(res, f.mime, f.size, store.fileChunks(sha));
         }
       } catch (e) {
+        if (e instanceof RowChanged)
+          return send(res, 409, { error: e.code, fields: e.fields, row: e.row });
         if (e instanceof DataError)
           return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
             error: e.code,
@@ -1115,6 +1151,16 @@ export function makeApp(opts: ServerOptions): App {
         return send(res, 200, { pages: listPages(store) });
       }
       if (route === "GET /api/pages-trash") return send(res, 200, { pages: listTrash(store) });
+      // «Papelera» whole (trash.ts): the rows too from a personal device, which is the one that reads them.
+      if (route === "GET /api/pages-trash/all") {
+        try {
+          const before = url.searchParams.get("before");
+          return send(res, 200, trashOf(store, { rows: s.trust === "personal", before }));
+        } catch (e) {
+          if (e instanceof DataError) return send(res, 400, { error: e.code });
+          throw e;
+        }
+      }
       if (route === "GET /api/pages/:id") {
         const p = getPage(store, id);
         return p ? send(res, 200, { page: p }) : send(res, 404, { error: "not-found" });
@@ -1125,6 +1171,8 @@ export function makeApp(opts: ServerOptions): App {
           const b = await bodyOf(req);
           return send(res, 200, { page: createPage(store, b, s.device, b.id) });
         }
+        if (route === "PUT /api/pages/:id" && inTrash(store, id))
+          return send(res, 410, { error: "deleted" });
         if (route === "PUT /api/pages/:id")
           return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
         if (route === "POST /api/pages/:id/restore")

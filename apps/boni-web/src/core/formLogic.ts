@@ -1,3 +1,5 @@
+import { parseNumber } from "./answers.ts";
+import { readDay } from "./cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "./contract.ts";
 
 /** Pure form logic: initial values, visibility, client-side checks, values sent to the server. */
@@ -52,41 +54,52 @@ export function isEmpty(v: Json | undefined): boolean {
   return typeof v === "string" && v.trim() === "";
 }
 
-/** An amount typed as "12,50" -> 12.5; null if it is not a number. */
-export function parseAmount(text: string): number | null {
-  const t = text.trim().replaceAll(" ", "").replace(",", ".");
-  if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
+/** An amount as typed, by the language's rules as a cell's («2.500» is 2500 in Spanish); null if it is not a number. */
+export const parseAmount = (text: string, lang: string): number | null =>
+  parseNumber(text.trim().replace(/(\d)[.,]$/, "$1"), lang);
 
-export type ErrorCode = "required" | "not-a-number" | "too-low" | "too-high";
+export type ErrorCode = "required" | "not-a-number" | "bad-date" | "too-low" | "too-high";
 
-/** Required fields and amounts, checked before sending (the server checks everything again). */
-export function clientErrors(form: FormComponent, values: Values): Record<string, ErrorCode> {
+/**
+ * Required fields, amounts and dates, checked before sending (the server checks everything again). `unreadable`: the
+ * date fields that hold something which is no date (their value is then empty).
+ */
+export function clientErrors(
+  form: FormComponent,
+  values: Values,
+  lang: string,
+  unreadable: readonly string[] = [],
+): Record<string, ErrorCode> {
   const errors: Record<string, ErrorCode> = {};
   for (const f of form.fields) {
     if (!isVisible(f, values)) continue;
     const v = values[f.id];
     if (f.required && isEmpty(v)) errors[f.id] = "required";
     if (f.type === "amount" && !isEmpty(v)) {
-      const n = typeof v === "number" ? v : parseAmount(String(v));
+      const n = typeof v === "number" ? v : parseAmount(String(v), lang);
       if (n === null) errors[f.id] = "not-a-number";
       else if (f.min != null && n < f.min) errors[f.id] = "too-low";
       else if (f.max != null && n > f.max) errors[f.id] = "too-high";
     }
+    if (
+      f.type === "date" &&
+      (unreadable.includes(f.id) || (!isEmpty(v) && readDay(String(v)) === null))
+    )
+      errors[f.id] = "bad-date";
   }
   return errors;
 }
 
-/** Values to send: hidden fields dropped, amounts as numbers. */
-export function payload(form: FormComponent, values: Values): Values {
+/** Values to send: hidden fields dropped, amounts as numbers, a year typed with two digits as this century's. */
+export function payload(form: FormComponent, values: Values, lang: string): Values {
   const out: Values = {};
   for (const f of form.fields) {
     if (!isVisible(f, values) || f.type === "unknown") continue;
     const v = values[f.id] ?? null;
-    out[f.id] =
-      f.type === "amount" && typeof v === "string" && !isEmpty(v) ? (parseAmount(v) ?? v) : v;
+    out[f.id] = v;
+    if (typeof v !== "string" || isEmpty(v)) continue;
+    if (f.type === "amount") out[f.id] = parseAmount(v, lang) ?? v;
+    else if (f.type === "date") out[f.id] = readDay(v) ?? v;
   }
   return out;
 }

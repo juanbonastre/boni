@@ -1539,6 +1539,11 @@ que un paso espere al dueño.
   tiene el último, y «Sin guardar · Reintentar» si no pudo (Boni reintenta solo, como hoy: D-55). Cada cambio sale
   tras una pausa corta y al salir del editor; no hay botón de guardar. «Duplicar» crea «<nombre> (copia)» con los
   mismos pasos y sitios y la abre. «Eliminar» la quita de la lista sin preguntar y su aviso lleva «Deshacer».
+  Un guardado no pisa un borrador que esta pestaña no ha visto (tarea 211, problema 27): lleva el `rev` del que
+  partió y, si el servidor tiene otro (la misma automatización en otra pestaña u otro dispositivo), lo rechaza (409
+  `stale`). Lo escrito aquí se queda en la pantalla y no sale; la cabecera dice «Cambiada en otro sitio · Recargar ·
+  Sobrescribir»: la otra versión, o esta encima de ella. Al volver a mirar una pestaña sin nada sin guardar, se lee
+  la de ahora. Lo sostienen `automations.test.ts`, `routes.test.ts` y `automations-two-tabs.spec.ts`.
   Hecho en C1: la cabecera, «Guardado» con sus tres estados, la pausa y la salida, «Duplicar» y «Eliminar» con su
   «Deshacer». Hecho en C2: en el lienzo, la copia tiene cada paso en el mismo sitio. Hecho en G: en la app de
   escritorio sobre el servidor real, la cabecera, «Guardado», «Duplicar» con los mismos sitios y «Eliminar» con su
@@ -1857,6 +1862,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   recibe el id y lee del almacén la versión que corre, y `runDeps` con una ejecución niega una automatización sin
   versión publicada. La versión guarda su documento con `version` igual a su número, y la huella se calcula con
   `version` a 0 para comparar un borrador con ella.
+  Desde la tarea 211, «Publicar» tampoco enseña un borrador que la pantalla no ha mostrado: lo carga y lo dice.
   Hecho en P1: la ruta que publica (`POST …/:id/publish`, acción `automations.publish`, tailnet) con su botón en la
   cabecera, y «Guardado» seguido de «· sin publicar», «· publicada la versión 4» o «· cambios sin publicar»
   (`publishWord`, con `diffAutomations` contra el documento de la versión que corre, `GET …/versions/:n`). La ruta que

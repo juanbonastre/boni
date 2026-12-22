@@ -178,13 +178,16 @@ function createUnsent(dir, now = Date.now) {
     },
     /**
      * A window's list, kept with the other window's (the main one and the note's peek keep theirs apart): each page's
-     * or row's write, the later one's fields over the earlier's, but for what was answered since it was written.
+     * or row's write, the later one's fields over the earlier's, but for what was answered since it was written. One
+     * marked `dropped` (the person let go of what was typed in something deleted, task 211) takes its write out.
      */
     keep(text) {
       const list = read();
       for (const w of parse(text)) {
         const i = list.findIndex((x) => x.path === w.path);
-        if (i < 0) list.push(w);
+        if (w.dropped) {
+          if (i >= 0 && list[i].at <= w.at) list.splice(i, 1);
+        } else if (i < 0) list.push(w);
         else list[i] = w.at >= list[i].at ? joined(list[i], w) : joined(w, list[i]);
       }
       write(left(list));

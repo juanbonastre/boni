@@ -121,7 +121,10 @@ object UnsentLogic {
             "page" -> w.optJSONObject("patch")?.takeIf { kept("PUT", path) && path.startsWith("api/pages/") }
                 ?.let { Request("PUT", path, it) }
             "row" -> w.optJSONObject("values")?.takeIf { kept("PUT", path) && path.startsWith("api/data/rows/") }
-                ?.let { v -> Request("PUT", path, JSONObject().put("values", v).also { if (w.has("body")) it.put("body", w.get("body")) }) }
+                ?.let { v -> Request("PUT", path, JSONObject().put("values", v).also { b ->
+                    // `was`: what each field is known to have had, so the server never writes over a newer change (task 211).
+                    for (k in listOf("body", "was")) if (w.has(k)) b.put(k, w.get(k))
+                }) }
             else -> null
         }
     }
@@ -253,7 +256,8 @@ object UnsentLogic {
      * Only an answer takes something out, as on the desktop: a page made here only with the page in it; a write, once
      * the server answered it (a refusal too, as the page does: sent again it would be refused again). No connection
      * or a session gone (401) stops it all; a failing server (5xx), a timeout (408) or too many requests (429) keep that
-     * one, and the others go on (D-68). A page the server refuses is left for the page, which says so.
+     * one, and the others go on (D-68). A page the server refuses is left for the page, which says so, and so is a
+     * write to something in the trash (410) or changed elsewhere (409), task 211.
      */
     fun flush(
         list: List<JSONObject>,
@@ -273,6 +277,8 @@ object UnsentLogic {
             val kind = w.optString("kind")
             val id = w.optString("id")
             if (kind == "page" && id in waiting) continue
+            // In the trash (task 211): it waits for the person's «Restaurar».
+            if (w.optBoolean("gone")) continue
             val r = requestOf(w) ?: continue
             val ticket = book.sending(r.method, r.path, r.body)
             val answer = send(r)
@@ -285,6 +291,11 @@ object UnsentLogic {
                 book.answered(ticket, false, "")
                 if (kind == "new-page") waiting.add(id)
                 retry = true
+                continue
+            }
+            // In the trash, or changed elsewhere since it was read (task 211): it stays kept for the page, which says so.
+            if (kind != "new-page" && (status == 409 || status == 410)) {
+                book.answered(ticket, false, "")
                 continue
             }
             val ok = if (kind == "new-page") status in 200..299 && book.answered(ticket, true, answer.body)

@@ -23,3 +23,4 @@ export * from "./text.ts";
 export * from "./time.ts";
 export * from "./validate.ts";
 export * from "./video.ts";
+export * from "./when.ts";

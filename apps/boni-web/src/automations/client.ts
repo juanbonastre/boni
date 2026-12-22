@@ -510,8 +510,11 @@ export interface AutomationsClient {
   open(id: string): Promise<Opened>;
   /** `POST automations`: the first step added to an empty canvas (AU-61). */
   create(draft: Automation): Promise<Opened>;
-  /** `PUT automations/:id/draft`: the whole draft; answers its `rev` and the steps whose test is now stale. */
-  save(id: string, draft: Automation): Promise<{ rev: number; stale: string[] }>;
+  /**
+   * `PUT automations/:id/draft`: the whole draft, over the `rev` it started from; answers its new `rev` and the steps
+   * whose test is now stale. Refused with 409 `stale` when the server has a newer draft (another tab or device).
+   */
+  save(id: string, draft: Automation, rev: number): Promise<{ rev: number; stale: string[] }>;
   /** `PUT automations/:id/layout`: the boxes that moved, no others. */
   place(id: string, places: readonly Place[]): Promise<void>;
   /** `POST automations/:id/duplicate`, with the copy's name already worded (i18n: «<name> (copia)»). */
@@ -761,8 +764,8 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
   return {
     open: async (id) => openedOf(await api.automations("GET", path(id))),
     create: async (draft) => openedOf(await api.automations("POST", "", { automation: draft })),
-    save: async (id, draft) => {
-      const r = await api.automations("PUT", path(id, "/draft"), { automation: draft });
+    save: async (id, draft, rev) => {
+      const r = await api.automations("PUT", path(id, "/draft"), { automation: draft, rev });
       const o = isObj(r) ? r : {};
       return {
         rev: typeof o.rev === "number" ? o.rev : 0,

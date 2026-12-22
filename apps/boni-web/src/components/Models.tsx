@@ -24,6 +24,7 @@ import {
   type ModelsView as View,
 } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
+import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { markParts, modelName, moved, nameOfId, used } from "../core/modelChoices.ts";
 import { evalFailText } from "../core/runText.ts";
@@ -634,6 +635,7 @@ function Panel({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {

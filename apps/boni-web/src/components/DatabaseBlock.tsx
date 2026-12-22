@@ -58,7 +58,9 @@ import {
   type DataValue,
   fieldEditable,
 } from "../core/agent.ts";
+import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
+import { cellText, keepsTyped, problemText, readCell, withCentury } from "../core/cellInput.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
 import { phoneLayout } from "../host.ts";
@@ -87,6 +89,7 @@ import {
   tableAsk,
   toast,
   useStore,
+  watchRows,
 } from "../store.ts";
 import { AddColumn, ColumnMenu, columnsEditable } from "./ColumnMenu.tsx";
 import { useRecordChoices } from "./ControlView.tsx";
@@ -201,6 +204,13 @@ export function DatabaseBlock({
   const also = view.layout === "calendar" ? (view.also ?? []) : [];
   // Boni's filter (F9, `screen.filter`): over the view's while its collection is on screen, never saved.
   const boni = useStore((s) => (s.boniFilter?.type === source ? s.boniFilter : null));
+  // What changes elsewhere shows while the table is open (task 211), its calendar's other collections' too.
+  useEffect(() => {
+    const stops = [source, ...also].map(watchRows);
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [source, also.join(",")]);
   useEffect(() => {
     if (!types) void loadDataTypes();
     if (!table) void loadRows(source);
@@ -1404,12 +1414,12 @@ function calcText(res: CalcResult, field: DataField, locale: string, t: T): stri
     case "days":
       return t("db.calc.days", { n: n(res.n, 0) });
     case "date":
-      return showValue(field, res.value);
+      return showValue(field, res.value, locale);
     default:
       return res.currency
-        ? showValue(field, { amount: res.n, currency: res.currency })
+        ? showValue(field, { amount: res.n, currency: res.currency }, locale)
         : field.type === "duration"
-          ? showValue(field, Math.round(res.n))
+          ? showValue(field, Math.round(res.n), locale)
           : n(res.n);
   }
 }
@@ -1542,7 +1552,7 @@ function TableView({
       );
     if (f.relation) return titles[key] ?? key;
     const numeric = f.type === "number" || f.type === "money" || f.type === "duration";
-    return showValue(f, numeric ? Number(key) : key);
+    return showValue(f, numeric ? Number(key) : key, locale);
   };
   // «Calcular» (task 76): each column's result over every row the view keeps, at the table's foot.
   const calcs = Object.keys(view.calc ?? {}).filter((k) => ordered.some((f) => f.id === k));
@@ -1581,11 +1591,19 @@ function TableView({
   };
   // Rows chosen (decided 2026-10-30): a row's box, or a click left of it; Ctrl adds or takes out, Shift a run.
   const anchor = useRef<string | null>(null);
+  // Choosing a row where nothing takes the focus (the margin, the right button) gives it to the table: the keys
+  // below act on the rows only from there. A frame later, once the browser has moved the focus for the click.
+  const focusTable = () =>
+    requestAnimationFrame(() => {
+      const el = table.current;
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    });
   const choose = (
     id: string,
     e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
     box = false,
-  ) =>
+  ) => {
+    focusTable();
     setPicked((cur) => {
       if (e.shiftKey && anchor.current) {
         const a = onScreen.findIndex((r) => r.id === anchor.current);
@@ -1604,6 +1622,7 @@ function TableView({
       }
       return new Set([id]);
     });
+  };
   // Rows gone (deleted, filtered out) leave the selection.
   useEffect(() => {
     setPicked((cur) => {
@@ -1613,11 +1632,19 @@ function TableView({
     });
   }, [rows]);
   const remove = (ids: string[]) => {
-    void deleteRows(type.id, ids);
     setPicked(new Set());
+    // Files a page shows are asked about first: kept, they are chosen again.
+    void deleteRows(type.id, ids).then((gone) => !gone && setPicked(new Set(ids)));
   };
-  // Esc lets go of them (before it goes up a level, App's), Supr sends them to the trash: never while a cell is
-  // being written or a menu, a dialog or the search is open (Esc is theirs then).
+  // Starting to edit a cell lets go of them: a later Supr would delete rows no longer in mind (problem 25).
+  const letGo = () => setPicked((cur) => (cur.size ? new Set() : cur));
+  const rename = (id: string) => {
+    letGo();
+    setRenaming(id);
+  };
+  // Esc lets go of them (before it goes up a level, App's); Supr or Retroceso alone (no Ctrl, Alt, Meta or Shift),
+  // with the focus in this table, sends them to the trash: never while a cell is being written or a menu, a dialog
+  // or the search is open (Esc is theirs then).
   useEffect(() => {
     if (!picked.size) return;
     const key = (e: KeyboardEvent) => {
@@ -1628,7 +1655,12 @@ function TableView({
       if (el?.closest(".boni-window, .boni-docked")) return;
       if (document.querySelector(".pop-box, .modal, .find-box")) return;
       if (e.key === "Escape") setPicked(new Set());
-      else if (e.key === "Delete" || e.key === "Backspace") remove([...picked]);
+      else if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) &&
+        table.current?.contains(el)
+      )
+        remove([...picked]);
       else return;
       e.preventDefault();
     };
@@ -1761,6 +1793,7 @@ function TableView({
             setPicked(new Set([r.id]));
             anchor.current = r.id;
           }
+          focusTable();
           setMenu({ x: e.clientX, y: e.clientY, row: r });
         }}
       >
@@ -1792,6 +1825,11 @@ function TableView({
             {...stick(i, f.id === type.titleField ? "is-title" : undefined)}
             // Where a record's values are written (F10): what Boni over the screen points at.
             data-boni-action="entities.update"
+            // A value's button or box pressed starts its edit (a title's is `rename`: a click on it opens the row).
+            onClickCapture={(e) => {
+              if (f.id !== type.titleField && (e.target as Element).closest(".db-cell, .db-check"))
+                letGo();
+            }}
           >
             {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
             {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
@@ -1804,7 +1842,7 @@ function TableView({
                 field={f}
                 row={r}
                 renaming={renaming === r.id}
-                onRename={(yes) => setRenaming(yes ? r.id : null)}
+                onRename={(yes) => (yes ? rename(r.id) : setRenaming(null))}
                 onChoose={(e) => choose(r.id, e)}
               />
             ) : (
@@ -1866,6 +1904,7 @@ function TableView({
     <div className="db-table-wrap">
       <table
         ref={table}
+        tabIndex={-1}
         data-boni-action="entities.query"
         className={`db-table fixed${some ? " has-picked" : ""}`}
         style={{ width: total }}
@@ -2061,7 +2100,7 @@ function TableView({
           type={type}
           row={menu.row}
           many={picked.size}
-          onRename={() => setRenaming(menu.row.id)}
+          onRename={() => rename(menu.row.id)}
           onDelete={() => remove(picked.size > 1 ? [...picked] : [menu.row.id])}
           onClose={() => setMenu(null)}
         />
@@ -2247,8 +2286,8 @@ function SelectionInfo({
         type="button"
         className="btn ghost small danger"
         onClick={() => {
-          void deleteRows(type.id, [...picked]);
           onPick(new Set());
+          void deleteRows(type.id, [...picked]).then((gone) => !gone && onPick(picked));
         }}
       >
         <Trash2 size={13} strokeWidth={1.8} />
@@ -2284,6 +2323,7 @@ function TitleCell({
   onChoose: (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const timer = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -2298,10 +2338,10 @@ function TitleCell({
         value={row.values[field.id] ?? null}
         startEditing
         onDone={() => onRename(false)}
-        onSave={(v) => void editCell(type.id, row.id, field.id, v)}
+        onSave={(v, from) => void editCell(type.id, row.id, field.id, v, from)}
       />
     );
-  const title = showValue(field, row.values[field.id] ?? null);
+  const title = showValue(field, row.values[field.id] ?? null, localeOf(lang));
   return (
     <button
       type="button"
@@ -2357,7 +2397,7 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
 }
 
 /** A ghost row's value as text (it is not edited): an option by its name, a check as ✓. */
-function ghostText(f: DataField, v: DataValue | undefined, locale: string): string {
+export function ghostText(f: DataField, v: DataValue | undefined, locale: string): string {
   if (v === null || v === undefined) return "";
   if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
     return new Intl.DateTimeFormat(locale, {
@@ -2376,7 +2416,8 @@ function ghostText(f: DataField, v: DataValue | undefined, locale: string): stri
     }).format(new Date(v));
   if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? String(v);
   if (f.type === "checkbox") return v === true ? "✓" : "";
-  return typeof v === "string" || typeof v === "number" ? String(v) : "";
+  if (typeof v === "number") return numberText(v, locale === "en-GB" ? "en" : "es");
+  return typeof v === "string" ? v : "";
 }
 
 const titleOf = (type: DataType, r: DataRow) => {
@@ -2413,12 +2454,21 @@ export function Cell({
   field: DataField;
   row: DataRow;
   titles: Record<string, string>;
-  onSave?: (v: DataValue) => void;
+  /** `from`: the value its editor started from. */
+  onSave?: (v: DataValue, from?: DataValue) => void;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const value = row.values[field.id] ?? null;
-  const save = onSave ?? ((v: DataValue) => void editCell(type.id, row.id, field.id, v));
+  const save =
+    onSave ??
+    ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
+  // What was typed over a value changed elsewhere (task 211): its editor opens with it.
+  const typed = useStore((s) => {
+    const h = s.held.find((x) => x.kind === "cell" && x.id === row.id && x.field === field.id);
+    return h?.kind === "cell" ? h.typed : undefined;
+  });
   // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
   if (!fieldEditable(type, field.id, row))
     return <span className="db-ro">{ghostText(field, value, locale)}</span>;
@@ -2485,51 +2535,82 @@ export function Cell({
     case "dates":
       return <span className="db-ro">{Array.isArray(value) ? value.join(", ") : ""}</span>;
     default:
-      return <TextCell field={field} value={value} onSave={save} />;
+      return (
+        <TextCell field={field} value={value} onSave={save} draft={draftText(field, typed, lang)} />
+      );
   }
 }
 
+/** Only a day and an hour have the browser's own field: it reads a number, a link or an e-mail by its own rules. */
 const INPUT_TYPES: Record<string, string> = {
-  number: "number",
-  money: "number",
   date: "date",
   time: "time",
-  duration: "number",
+  datetime: "datetime-local",
+};
+/** The phone's keyboard for the rest. */
+const INPUT_MODES: Record<string, "decimal" | "url" | "email" | "tel"> = {
+  number: "decimal",
+  money: "decimal",
   url: "url",
   email: "email",
   phone: "tel",
 };
 
-/** A text-like value: shown as text, a click makes it a field; Enter or leaving saves, Esc does not. */
+/** What was typed and not saved, as a text cell's editor takes it; a day with its hour only in the notice. */
+const draftText = (f: DataField, v: DataValue | undefined, lang: string): string | undefined =>
+  f.type === "datetime" || v === undefined || v === null || Array.isArray(v)
+    ? undefined
+    : cellText(f, v, lang);
+
+/** The value a cell's editor started from, held while it is written in: what changes elsewhere never moves it. */
+function useStarted(now: DataValue, editing: boolean): DataValue {
+  const held = useRef(now);
+  if (!editing) held.current = now;
+  return held.current;
+}
+
+/**
+ * A text-like value: shown as text, a click makes it a field; Enter or leaving saves, Esc does not. What does not
+ * read (core/cellInput.ts) is never saved: a number, a day or a duration goes back to the value before, said in a
+ * toast; a link, an e-mail, a phone or a text too long stays in its field with why under it.
+ */
 function TextCell({
   field,
-  value,
-  onSave,
+  value: now,
+  onSave: save,
   startEditing,
   onDone,
+  draft,
 }: {
   field: DataField;
   value: DataValue;
-  onSave: (v: DataValue) => void;
+  onSave: (v: DataValue, from?: DataValue) => void;
+  /** What its editor opens with instead of its value: typed before, and not saved. */
+  draft?: string;
   /** Written at once (a title renamed by a double click), and told when it is left. */
   startEditing?: boolean;
   onDone?: () => void;
 }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const [editing, setEditing] = useState(startEditing ?? false);
-  const shown = showValue(field, value);
-  const raw =
-    value && typeof value === "object" && !Array.isArray(value)
-      ? String(value.amount)
-      : field.type === "datetime" && typeof value === "string"
-        ? value.slice(0, 16)
-        : value == null
-          ? ""
-          : String(value);
+  const value = useStarted(now, editing);
+  const onSave = (v: DataValue) => save(v, value);
+  const [problem, setProblem] = useState<string | null>(null);
+  const shown = showValue(field, value, localeOf(lang));
+  const raw = cellText(field, value, lang);
   const [text, setText] = useState(raw);
   const ref = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  /** Something was typed, though it may read as before (a year «26» over the year 26). */
+  const typed = useRef(false);
+  const left = useRef(false);
   useEffect(() => {
     if (editing) {
-      setText(raw);
+      setText(draft ?? raw);
+      setProblem(null);
+      typed.current = false;
+      left.current = false;
       // A rename starts with the whole name chosen, as a file's (typing replaces it).
       requestAnimationFrame(() => (startEditing ? ref.current?.select() : ref.current?.focus()));
     }
@@ -2540,57 +2621,77 @@ function TextCell({
         {shown || <span className="db-empty">{" "}</span>}
       </button>
     );
-  const commit = () => {
+  const leave = () => {
+    left.current = true;
     setEditing(false);
     onDone?.();
-    if (text === raw) return;
-    const v = text.trim();
-    if (!v) return onSave(null);
-    if (field.type === "number" || field.type === "duration") {
-      const n = Number(v.replace(",", "."));
-      if (Number.isFinite(n)) onSave(field.type === "duration" ? Math.round(n) : n);
-    } else if (field.type === "money") {
-      const n = Number(v.replace(",", "."));
-      const currency =
-        value && typeof value === "object" && !Array.isArray(value) ? value.currency : "EUR";
-      if (Number.isFinite(n)) onSave({ amount: n, currency });
-    } else if (field.type === "datetime") onSave(new Date(v).toISOString());
-    else onSave(v);
+  };
+  const commit = () => {
+    if (left.current) return;
+    const unreadable = !!ref.current?.validity.badInput;
+    const same = text === raw && !(typed.current && withCentury(text) !== text);
+    if (same && !unreadable) return leave();
+    const read = readCell(field, text, { lang, unreadable, was: value });
+    if (read.ok) {
+      leave();
+      if (read.value !== value) onSave(read.value);
+      return;
+    }
+    const why = problemText(t, read.problem, field, lang);
+    if (keepsTyped(read.problem)) return setProblem(why);
+    leave();
+    toast(why);
   };
   return (
-    <input
-      ref={ref}
-      className="db-input"
-      type={field.type === "datetime" ? "datetime-local" : (INPUT_TYPES[field.type] ?? "text")}
-      aria-label={field.name}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        else if (e.key === "Escape") {
-          e.preventDefault();
-          setEditing(false);
-          onDone?.();
-        }
-      }}
-    />
+    <div className="db-edit">
+      <input
+        ref={ref}
+        className="db-input"
+        type={INPUT_TYPES[field.type] ?? "text"}
+        inputMode={INPUT_MODES[field.type]}
+        aria-label={field.name}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? errorId : undefined}
+        value={text}
+        onChange={(e) => {
+          typed.current = true;
+          setProblem(null);
+          setText(e.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") {
+            e.preventDefault();
+            leave();
+          }
+        }}
+      />
+      {problem && (
+        <span id={errorId} className="field-error" role="alert">
+          {problem}
+        </span>
+      )}
+    </div>
   );
 }
+
+const localeOf = (lang: string) => (lang === "en" ? "en-GB" : "es-ES");
 
 // Formatters made once: building one per cell (toLocaleDateString does) cost most of a table's render.
 const DATE_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" });
 const DATETIME_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
 const MONEY_FMT = new Map<string, Intl.NumberFormat>();
-const moneyFmt = (currency: string) => {
-  let f = MONEY_FMT.get(currency);
+const moneyFmt = (currency: string, locale: string) => {
+  const key = `${locale} ${currency}`;
+  let f = MONEY_FMT.get(key);
   if (!f) {
     try {
-      f = new Intl.NumberFormat("es-ES", { style: "currency", currency });
+      f = new Intl.NumberFormat(locale, { style: "currency", currency });
     } catch {
-      f = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+      f = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
     }
-    MONEY_FMT.set(currency, f);
+    MONEY_FMT.set(key, f);
   }
   return f;
 };
@@ -2606,10 +2707,10 @@ const dateFmt = (locale: string, o: Intl.DateTimeFormatOptions) => {
   return f;
 };
 
-function showValue(field: DataField, value: DataValue): string {
+function showValue(field: DataField, value: DataValue, locale: string): string {
   if (value == null) return "";
   if (typeof value === "object" && !Array.isArray(value))
-    return moneyFmt(value.currency).format(value.amount);
+    return moneyFmt(value.currency, locale).format(value.amount);
   if (field.type === "datetime" && typeof value === "string") {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? value : DATETIME_FMT.format(d);
@@ -2618,8 +2719,9 @@ function showValue(field: DataField, value: DataValue): string {
     const d = new Date(`${value}T12:00:00Z`);
     return Number.isNaN(d.getTime()) ? value : DATE_FMT.format(d);
   }
-  if (field.type === "duration" && typeof value === "number")
-    return `${Math.floor(value / 60)} h ${value % 60} min`;
+  if (field.type === "duration" && typeof value === "number") return durationText(value);
+  // Its decimal sign is the language's, as it is typed («2,5»): «1.234» would read back as a thousand.
+  if (typeof value === "number") return numberText(value, locale === "en-GB" ? "en" : "es");
   if (Array.isArray(value)) return value.join(", ");
   return String(value);
 }
@@ -2944,7 +3046,7 @@ function CardBody({
               value={row.values[title.id] ?? null}
               startEditing
               onDone={() => onRenamed?.()}
-              onSave={(v) => void editCell(type.id, row.id, title.id, v)}
+              onSave={(v, from) => void editCell(type.id, row.id, title.id, v, from)}
             />
           ) : (
             <Cell type={type} field={title} row={row} titles={titles} />

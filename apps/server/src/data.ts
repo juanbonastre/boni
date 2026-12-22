@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   branch,
+  checkValue,
   type Entity,
   type FieldDef,
   type FieldType,
@@ -210,6 +212,24 @@ export class DataError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * A row's fields changed since the app read them (task 211, problem 22): nothing of the write is made, and the answer
+ * (409 «changed») says which fields and the row as it is now, for the app to show it and keep what was typed.
+ */
+export class RowChanged extends DataError {
+  fields: string[];
+  row: DataRow;
+  constructor(fields: string[], row: DataRow) {
+    super("changed");
+    this.fields = fields;
+    this.row = row;
+  }
+}
+
+/** Whether something is in the trash: a write to it is answered apart (410 «deleted»), so an app offers «Restaurar». */
+export const inTrash = (store: UserStore, id: string) =>
+  store.get(id, { body: false })?.entity.deleted !== undefined;
 
 export const userTypes = (store: UserStore) =>
   Object.values(store.schema().types).filter((t) => !t.system && !t.archived);
@@ -424,6 +444,43 @@ export function listRows(
     truncated: all.length > ROW_LIMIT,
     ghosts: ghostRows(store, type),
   };
+}
+
+/** More operations than this since the app last asked: it reads the collection again instead (`changedRows`). */
+const CHANGES_LIMIT = 2000;
+
+/**
+ * What changed in some collections since the app last read them (task 211, problem 22): the rows made or changed, as
+ * `listRows` gives them, and the ids of those that left (to the trash, to another collection). Only the operations
+ * after `since` are read, never a collection. `full`: too many, or a collection itself changed: read them again.
+ */
+export function changedRows(
+  store: UserStore,
+  types: readonly string[],
+  since: number,
+): {
+  version: number;
+  full?: true;
+  types: Record<string, { rows: DataRow[]; titles: Record<string, string>; gone: string[] }>;
+} {
+  const version = store.version();
+  if (since === version) return { version, types: {} };
+  if (since > version || version - since > CHANGES_LIMIT) return { version, full: true, types: {} };
+  const ch = store.changesSince(since);
+  if (ch.schemaChanged) return { version, full: true, types: {} };
+  const out: ReturnType<typeof changedRows>["types"] = {};
+  const all = store.schema().types;
+  const entities = ch.entities.map((e) => e.entity);
+  for (const def of userTypes(store).filter((t) => types.includes(t.id))) {
+    // A mother's table has her daughters' rows (D-11).
+    const kinds = branch(store.schema(), def.id);
+    const here = entities.filter((e) => e.deleted === undefined && kinds.includes(e.type));
+    // Only of the user's records: what else changed (a page, Boni's own) says nothing here.
+    const gone = entities.filter((e) => !here.includes(e) && !all[e.type]?.system);
+    if (here.length || gone.length)
+      out[def.id] = { ...asShown(store, def, here), gone: gone.map((e) => e.id) };
+  }
+  return { version, types: out };
 }
 
 /** A row of «Mis datos» as the app takes it: its values, and what of it stays as it is (`dataRowFixed`). */
@@ -644,18 +701,58 @@ export function getRow(store: UserStore, id: string): DataRow & { type: string }
   };
 }
 
+/**
+ * The fields of a write whose value is neither one the app says it had (`was`: by field, every value it knows of,
+ * the one it started from and those it wrote itself since) nor already the one it writes. A field with no `was` is
+ * written as before.
+ */
+function changedSince(
+  def: TypeDef | undefined,
+  now: Record<string, Value>,
+  values: unknown,
+  was: unknown,
+): string[] {
+  const isMap = (x: unknown): x is Record<string, unknown> =>
+    typeof x === "object" && x !== null && !Array.isArray(x);
+  if (!isMap(was) || !isMap(values)) return [];
+  return Object.entries(values).flatMap(([fid, value]) => {
+    const known = Object.hasOwn(was, fid) ? was[fid] : undefined;
+    const f = def?.fields.find((x) => x.id === fid);
+    if (!Array.isArray(known) || !f) return [];
+    const kept = (v: unknown) => {
+      const c = checkValue(f, v ?? null);
+      return c.ok ? (c.value ?? null) : v;
+    };
+    // A mother's table shows a daughter's own title in the mother's title column (`asShown`).
+    const has = [
+      now[fid] ?? null,
+      ...(def && f.from && now[def.titleField] ? [now[def.titleField]] : []),
+    ];
+    const same = [...known, value].map(kept).some((v) => has.some((h) => isDeepStrictEqual(v, h)));
+    return same ? [] : [fid];
+  });
+}
+
 export function updateRow(
   store: UserStore,
   id: string,
   values: unknown,
   device?: string,
   body?: unknown,
+  was?: unknown,
 ) {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
     throw new DataError("not-found");
   try {
     const writes = writesOf(store, e.entity.type, values ?? {}, device);
+    const changed = changedSince(store.schema().types[e.entity.type], e.entity.values, values, was);
+    if (changed.length)
+      throw new RowChanged(changed, {
+        id,
+        values: e.entity.values,
+        updated: e.entity.updated,
+      });
     if (body !== undefined) {
       if (typeof body !== "string" || body.length > 200_000) throw new DataError("bad-body");
       const def = userTypes(store).find((t) => t.id === e.entity.type);

@@ -1,8 +1,10 @@
 // The phone's own pieces (docs/design-guide.md, «El móvil»): a large title, a sheet from below, a box to tick and a row that slides.
+
 import { Check, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DataRow, DataType } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
 
 /**
@@ -97,6 +99,7 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const t = useStore((s) => s.t);
+  useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {

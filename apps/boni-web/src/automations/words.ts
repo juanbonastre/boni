@@ -94,6 +94,9 @@ export const DO = {
   remove: "auto.do.remove",
   undo: "auto.do.undo",
   retrySave: "auto.do.retrySave",
+  /** «Cambiada en otro sitio»: the other version, or this one over it. */
+  reload: "auto.do.reload",
+  overwrite: "auto.do.overwrite",
   goToParam: "auto.do.goToParam",
   testBefore: "auto.do.testBefore",
   moreRows: "auto.do.moreRows",

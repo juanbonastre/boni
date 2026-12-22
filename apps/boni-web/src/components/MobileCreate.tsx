@@ -231,9 +231,10 @@ function ShortcutRow({
   const t = useStore((s) => s.t);
   const screens = useStore((s) => s.screens);
   const options = useStore((s) => s.options);
+  const lang = useStore((s) => s.settings.language);
   const form = formOf(screens[sc.screen]);
   // What it fills in, without repeating its name (a concept is often the name too).
-  const parts = form ? summary(form, sc.values, options).filter((x) => x !== sc.label) : [];
+  const parts = form ? summary(form, sc.values, options, lang).filter((x) => x !== sc.label) : [];
   const items: Menu = {
     title: sc.label,
     items: [

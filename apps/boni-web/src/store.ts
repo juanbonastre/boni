@@ -30,6 +30,7 @@ import {
   type AskAnswer,
   type AutoAccept,
   type ConversationSummary,
+  changedIn,
   type DataRow,
   type DataType,
   type DataUsage,
@@ -38,6 +39,7 @@ import {
   fieldEditable,
   type InboxRequest,
   type InstructionsCard,
+  isGone,
   type LearningCard,
   type LiveEvent,
   type MailAuthserv,
@@ -56,18 +58,21 @@ import {
   type Related,
   type Reply,
   type RequestAnswer,
+  type RowChanges,
   type RunDetail,
   type RunSummary,
   type ScreenRefs,
   type StepWords,
   type Titled,
   type TodayItem,
+  type TrashItem,
   type Tree,
   type TurnResult,
   type Visibility,
 } from "./core/agent.ts";
 import { ApiError, BoniApi, NotConfiguredError, OfflineError, TimeoutError } from "./core/api.ts";
 import type { SystemColumns } from "./core/audit.ts";
+import { backStep } from "./core/back.ts";
 import type { HistoryMark } from "./core/blame.ts";
 import {
   type Place,
@@ -100,7 +105,6 @@ import {
   draftToNew,
   madeDraft,
   withDraft,
-  withoutDraft,
 } from "./core/drafts.ts";
 import * as F from "./core/formLogic.ts";
 import {
@@ -135,6 +139,7 @@ import {
   rowWrite,
   stillKept,
   type UnsentWrite,
+  withoutFields,
 } from "./core/unsent.ts";
 import {
   dropped,
@@ -308,7 +313,18 @@ export interface Toast {
   action?: { label: string; run: () => void; boniAction?: string };
 }
 
-interface State {
+/**
+ * What was typed here and the server could not take because of a change made elsewhere (task 211), standing in the
+ * notice of `StaleNotice.tsx` until the person decides: a page or a row that is in the trash, or a cell whose value
+ * changed since it was read (`typed`: what was written in it; `now`: what it has).
+ */
+export type Held =
+  | { kind: "page" | "row"; path: string; id: string; title: string }
+  | { kind: "cell"; path: string; id: string; field: string; typed: DataValue; now: DataValue };
+
+export interface State {
+  /** What was typed and waits for the person's decision (task 211). */
+  held: Held[];
   ready: boolean;
   settings: ClientSettings;
   t: T;
@@ -381,8 +397,12 @@ interface State {
   pages: PageInfo[] | null;
   /** The open page with its blocks. */
   page: Page | null;
-  /** Where the caret goes next on the open page: a block (start or end of its text), or the title. */
-  pageFocus: { block: string; at: "start" | "end" | number } | { title: true } | null;
+  /** Where the caret goes next on the open page: a block (start or end of its text), the title, or its blocks (none). */
+  pageFocus:
+    | { block: string; at: "start" | "end" | number }
+    | { title: true }
+    | { blocks: true }
+    | null;
   /** A chart being created from a block of this page: saved, it takes that block's place. */
   chartForPage: { page: string; block: string } | null;
   /** The user's collections (as databases), and the rows loaded of each. */
@@ -432,8 +452,11 @@ interface State {
   activeViews: Record<string, string>;
   /** Ctrl+K: the quick find over the pages. */
   findOpen: boolean;
-  /** The pages in the trash, while its list is open. */
-  trash: (PageInfo & { deleted: number })[] | null;
+  /** What is in the trash, as far as it was read, while its list is open; `trashNext`: where the rest starts. */
+  trash: TrashItem[] | null;
+  trashNext: string | null;
+  /** Files about to be deleted that `pages` pages show, waiting for the owner's word (FileUseDialog.tsx). */
+  fileUse: { files: number; pages: number; answer: (remove: boolean) => void } | null;
   /** Proposals waiting in the inbox, and the agent's latest runs (the log). */
   inbox: Proposal[];
   /** Questions from background work waiting for the owner (decided 2026-10-24: one queue with the proposals). */
@@ -525,6 +548,7 @@ export function errorText(t: T, e: unknown): string {
 const ACTIVE_VIEWS = "boni:activeViews";
 
 export const useStore = create<State>(() => ({
+  held: [],
   ready: false,
   settings: {
     serverUrl: "",
@@ -585,6 +609,8 @@ export const useStore = create<State>(() => ({
   chartForPage: null,
   findOpen: false,
   trash: null,
+  trashNext: null,
+  fileUse: null,
   dataTypes: null,
   dataUsage: null,
   tree: null,
@@ -686,6 +712,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     ]);
   unsent = parseUnsent(kept);
   unsentKept = unsent.length > 0;
+  showGone();
   void readJson<{ items?: unknown }>(h.store, FILES.recent).then((r) => {
     const ok = (x: unknown): x is Recent => {
       const o = x as Partial<Record<string, unknown>> | null;
@@ -1063,37 +1090,45 @@ export const openSettings = (open = true, section: string | null = null) =>
 /**
  * The phone's Back (Esc): closes the top thing, one at a time: settings, the panel (asking first when something was
  * typed in it), the conversations' drawer, a record's History, a chart's detail, a chart on its own, then a step
- * back in the place, then Inicio. False when there was nothing to close.
+ * back in the place, then Inicio (the order is `backStep`'s). False when there was nothing to close.
  * Menus and lists that components open close on Esc before this runs; Android's button is Esc too (`androidBack`).
  */
 export function goBack(): boolean {
   const s = get();
-  if (s.settingsOpen) openSettings(false);
-  else if (s.discardAsk) keepEditing();
-  else if (s.panel) dismissPanel();
-  else if (s.chatList) toggleChatList(false);
-  else if (s.rowHistory) setRowHistory(false);
-  else if (s.tab === "inbox" && s.view.kind === "proposal") set({ view: { kind: "home" } });
-  else if (s.view.kind === "chart" && s.view.drill) setChartDrill(null);
-  else if (s.view.kind === "chart") showHome();
-  else if (s.view.kind === "inbox" || s.view.kind === "log") showChat();
-  // A flow's page goes back to «Flujos»; the map asked for from another place, back to it.
-  else if (s.view.kind === "flows" && s.view.flow) showFlows();
-  else if (s.view.kind === "flows" && s.view.map?.back)
-    set({ tab: s.view.map.back.tab, view: s.view.map.back.view });
-  // The phone's «Páginas» goes back a step at a time: a record to its collection, a collection or a page to the tree.
-  else if (s.tab === "pages" && s.view.kind === "row") {
-    void flushRowBody();
-    openCollection(s.view.type);
-  } else if (s.tab === "pages" && (s.view.kind === "collection" || s.view.kind === "page"))
-    set({ view: { kind: "home" } });
-  else if (s.view.kind === "row") {
-    // A record opened from another app (Boni Calendar's «Abrir en Boni»): Back goes back to that app.
-    void flushRowBody();
-    showChat();
-    return false;
-  } else if (s.tab !== "home") showTab("home");
-  else return false;
+  const step = backStep(s);
+  switch (step?.closes) {
+    case undefined:
+      return false;
+    case "settings":
+      openSettings(false);
+      break;
+    case "question":
+      keepEditing();
+      break;
+    case "panel":
+      dismissPanel();
+      break;
+    case "chatList":
+      toggleChatList(false);
+      break;
+    case "rowHistory":
+      setRowHistory(false);
+      break;
+    case "flow":
+      showFlows();
+      break;
+    case "row":
+      void flushRowBody();
+      openCollection((s.view as { type: string }).type);
+      break;
+    case "loneRow":
+      // A record opened from another app (Boni Calendar's «Abrir en Boni»): Back goes back to that app.
+      void flushRowBody();
+      showChat();
+      return false;
+    default:
+      set(step?.leaves ?? {});
+  }
   return true;
 }
 /**
@@ -1461,7 +1496,7 @@ export async function runShortcut(sc: Shortcut) {
     openScreen(sc.screen, sc.values, sc.id);
     return;
   }
-  if (!canSaveDirectly(form, sc.values, today())) {
+  if (!canSaveDirectly(form, sc.values, today(), get().settings.language)) {
     openScreen(sc.screen, sc.values, sc.id);
     toast(t("shortcut.incomplete"));
     return;
@@ -1469,7 +1504,7 @@ export async function runShortcut(sc: Shortcut) {
   const request = {
     action: form.submit.action,
     client_id: newId(),
-    values: F.payload(form, filledValues(form, sc.values, today())),
+    values: F.payload(form, filledValues(form, sc.values, today()), get().settings.language),
     created_at: nowIso(),
   };
   if (configured(get().settings)) {
@@ -1597,6 +1632,8 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
   if (code === "changed") return t("inbox.changed");
+  // A proposal that would end before it starts is not accepted (problem 26).
+  if (code === "end-before-start") return t("inbox.endBeforeStart");
   // A rehearsal's «Descartar» (§3.4): nothing of it was done.
   if (code === "not-saved") return t("agent.error.notSaved");
   // An earlier turn the planner asked to take back (C1) that could not be, as the edited message's say it.
@@ -2505,18 +2542,33 @@ export async function pinConversation(id: string, pinned: boolean) {
     toast(errorText(get().t, e));
   }
 }
-/** To the trash, with its turns. */
+/**
+ * To the trash, with its turns and Undo in the toast (task 211, problem 15). What was being written to it stays with
+ * the device's drafts, so it is there again when the conversation comes back, by the toast or from «Papelera».
+ */
 export async function removeConversation(id: string) {
+  const t = get().t;
   try {
     await agent.deleteConversation(id);
-    set((s) => ({
-      conversations: (s.conversations ?? []).filter((x) => x.id !== id),
-      chatDrafts: withoutDraft(s.chatDrafts, id),
-    }));
-    if (get().conversationId === id) newConversation();
-    toast(get().t("chats.deleted"));
+    set((s) => ({ conversations: (s.conversations ?? []).filter((x) => x.id !== id) }));
+    const open = get().conversationId === id;
+    if (open) newConversation();
+    toast(t("chats.deleted"), {
+      label: t("toast.undo"),
+      run: () =>
+        void agent
+          .restoreConversation(id)
+          .then(async () => {
+            await loadConversations();
+            // Open again, if it was and nothing else was opened since.
+            const s = get();
+            if (open && s.view.kind === "chat" && !s.conversationId && !s.chat.length)
+              await openConversation(id);
+          })
+          .catch((e) => toast(errorText(t, e))),
+    });
   } catch (e) {
-    toast(errorText(get().t, e));
+    toast(errorText(t, e));
   }
 }
 /** The model the open conversation plans with ("" for the account's); a new one is made to keep it. */
@@ -2679,7 +2731,7 @@ function decideFailed(id: string, code: string | { text: string }) {
 /** A shared device reads the inbox and decides nothing of a run (decision 15): the server's words for it. */
 const SHARED_REFUSALS = new Set(["accept-on-a-personal-device", "personal-device-only"]);
 /** What the server answers with a 400 and its code when accepting cannot be: said as `decideFailed` says it. */
-const DECIDE_CODES = new Set(["stale", "no-such-proposal", ...SHARED_REFUSALS]);
+const DECIDE_CODES = new Set(["stale", "no-such-proposal", "end-before-start", ...SHARED_REFUSALS]);
 /** Takes a card that can no longer be decided out of the list. */
 export function dismissProposal(id: string) {
   dropProposal(id);
@@ -3232,6 +3284,7 @@ export async function openPage(id: string, from?: View) {
     const v = get().view;
     if (!got || v.kind !== "page" || v.id !== id) return;
     const page = overPage(got, unsent);
+    void backAgain(id);
     set({ page });
     noteRecent({ kind: "page", id, title: page.title });
     await keep(FILES.lastPage, { page });
@@ -3421,8 +3474,9 @@ export async function flushPage() {
     if (p.patch.title !== undefined || p.patch.icon !== undefined)
       await keep(FILES.pages, { pages: get().pages });
   } catch (e) {
-    // Without a connection it is kept on this device and goes later: what is on the screen stays.
-    if (unreached(e)) return;
+    // Without a connection it is kept on this device and goes later: what is on the screen stays. In the trash
+    // (task 211), it stays too, with the notice that offers «Restaurar».
+    if (unreached(e) || isGone(e)) return;
     toast(get().t("page.error"));
     // What the server has is the truth again.
     if (get().page?.id === p.id) await openPage(p.id);
@@ -3643,23 +3697,69 @@ export async function movePage(id: string, target: string, where: "before" | "af
   }
 }
 
+/** «Papelera»: its first page of what was deleted. */
 export async function loadTrash() {
   try {
-    set({ trash: await agent.trash() });
+    const r = await agent.trash();
+    set({ trash: r.items, trashNext: r.next });
   } catch {
     toast(get().t("page.loadError"));
   }
 }
-export const closeTrash = () => set({ trash: null });
-
-export async function restoreFromTrash(id: string) {
+/** The next ones, after those already shown. */
+export async function moreTrash() {
+  const { trash, trashNext } = get();
+  if (!trash || !trashNext) return;
   try {
-    await agent.restorePage(id);
-    await Promise.all([loadPages(), loadTrash()]);
-    toast(get().t("page.restored"));
+    const r = await agent.trash(trashNext);
+    // Closed, or asked twice, meanwhile.
+    if (get().trash && get().trashNext === trashNext)
+      set({ trash: [...(get().trash ?? []), ...r.items], trashNext: r.next });
   } catch {
-    toast(get().t("page.error"));
+    toast(get().t("page.loadError"));
   }
+}
+export const closeTrash = () => set({ trash: null, trashNext: null });
+
+/** «Restaurar»: each kind back where it was, by the route of its own Undo, and out of the list. */
+export async function restoreFromTrash(item: TrashItem) {
+  const t = get().t;
+  try {
+    if (item.kind === "page") {
+      await agent.restorePage(item.id);
+      // Asked again: other pages may come back with it.
+      await Promise.all([loadPages(), loadTrash()]);
+      toast(t("page.restored"));
+      return;
+    }
+    if (item.kind === "row") {
+      await agent.restoreRow(item.id);
+      await Promise.all([reloadShown(item.type), loadTree()]);
+    } else {
+      await agent.restoreConversation(item.id);
+      await loadConversations();
+    }
+    set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
+    toast(t(item.kind === "row" ? "db.restored" : "chats.restored"));
+  } catch {
+    toast(t("page.error"));
+  }
+}
+
+/** A collection's rows read again wherever they are shown now: in its own table and in its mothers'. */
+async function reloadShown(type: string) {
+  const { dataTypes, rows, tables } = get();
+  const seen = new Set<string>();
+  for (let at: string | undefined = type; at && !seen.has(at); ) {
+    seen.add(at);
+    const id: string = at;
+    at = dataTypes?.find((x) => x.id === id)?.parent;
+  }
+  await Promise.all(
+    [...seen]
+      .filter((x) => rows[x] || Object.values(tables).some((y) => y.type === x))
+      .map((x) => loadRows(x)),
+  );
 }
 
 /** "/Página": a subpage made at once, linked from this block, and opened with the caret in its name. */
@@ -4069,7 +4169,7 @@ export async function renameNote(type: string, id: string, title: string) {
 
 /** A note of the tree to the trash (its toast's Undo brings it back). */
 export async function trashNote(type: string, id: string) {
-  await deleteRow(type, id);
+  if (!(await deleteRow(type, id))) return;
   forgetRecent(id);
   void loadTree();
 }
@@ -4641,8 +4741,9 @@ export async function decideGhost(type: string, proposal: string, accept: boolea
 
 export async function loadRows(type: string) {
   try {
-    const r = await agent.dataRows(type);
-    set({ rows: { ...get().rows, [type]: r } });
+    const { version, ...r } = await agent.dataRows(type);
+    readAt(type, version);
+    set({ rows: { ...get().rows, [type]: { ...r, rows: withTyped(r.rows) } } });
   } catch {
     toast(get().t("db.loadError"));
   }
@@ -4703,7 +4804,12 @@ export async function loadTableRows(
     loading: true,
   } as PageTable);
   try {
-    const r = await agent.tableRows({ id: key, source, filter: filter ?? [] }, controls);
+    const { version, ...got } = await agent.tableRows(
+      { id: key, source, filter: filter ?? [] },
+      controls,
+    );
+    readAt(source, version);
+    const r = { ...got, rows: withTyped(got.rows) };
     putTable(key, (t) => (t.ask === ask ? { ...t, ...r, loading: false, got: true } : t));
   } catch {
     putTable(key, (t) => (t.ask === ask ? { ...t, loading: false } : t));
@@ -4799,21 +4905,35 @@ const myDataError = (e: unknown) => {
         : t("db.saveError");
 };
 
-/** A cell changed in a view: at once here, then on the server (its answer is the truth). */
-export async function editCell(type: string, id: string, field: string, value: DataValue) {
+/**
+ * A cell changed in a view: at once here, then on the server (its answer is the truth). `from`: the value its editor
+ * started from, when it is not the one on the screen now; the server writes only over it (task 211), and a cell that
+ * changed elsewhere shows its new value with what was typed kept in the notice (`holdChanged`).
+ */
+export async function editCell(
+  type: string,
+  id: string,
+  field: string,
+  value: DataValue,
+  from?: DataValue,
+) {
   const def = get().dataTypes?.find((x) => x.id === type);
   if (readOnly(type) || (def && !fieldEditable(def, field))) return;
   const before = rowOf(type, id);
   if (!before) return;
+  const was = OWN(type)
+    ? undefined
+    : { [field]: [from !== undefined ? from : (before.values[field] ?? null)] };
   putRow(type, { ...before, values: { ...before.values, [field]: value } });
   try {
-    const saved = (await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now()))) as
+    const saved = (await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was))) as
       | DataRow
       | undefined;
-    if (saved) putRow(type, saved);
+    // What was typed meanwhile and is on its way stays on the screen.
+    if (saved) putRow(type, overRow(before.type ? { ...saved, type: before.type } : saved, unsent));
     if (type === MY_DATA) await afterMyData();
   } catch (e) {
-    if (unreached(e)) return;
+    if (unreached(e) || (isGone(e) && !OWN(type))) return;
     putRow(type, before);
     toast(OWN(type) ? myDataError(e) : get().t("db.saveError"));
   }
@@ -4863,9 +4983,53 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
   }
 }
 
-/** Several rows to the trash at once (a table's selection), with one Undo for all of them. */
-export async function deleteRows(type: string, ids: string[]) {
-  if (readOnly(type) || !ids.length) return;
+/** Whether a collection's rows, or its daughters', hold files. */
+function holdsFiles(type: string): boolean {
+  const all = get().dataTypes ?? [];
+  const under = (id: string | undefined, seen = 0): boolean =>
+    id === type || (!!id && seen < 20 && under(all.find((x) => x.id === id)?.parent, seen + 1));
+  return all.some((x) => x.fields.some((f) => f.type === "file") && under(x.id));
+}
+/**
+ * Files that pages show are asked about before they go (problem 9): how many pages, and the owner's word. True to go
+ * on: they are no files, no page shows them, or he said so.
+ */
+async function mayDeleteFiles(type: string, ids: string[]): Promise<boolean> {
+  if (!get().dataTypes) await loadDataTypes();
+  if (!holdsFiles(type)) return true;
+  let pages = 0;
+  try {
+    // What was just put in the open page or note counts too.
+    await Promise.all([flushPage(), flushRowBody()]);
+    pages = await agent.fileUses(ids);
+  } catch (e) {
+    // A server that does not count them yet deletes as it did; one out of reach would not delete either.
+    if (e instanceof ApiError && e.status === 404) return true;
+    toast(get().t("db.saveError"));
+    return false;
+  }
+  if (!pages) return true;
+  get().fileUse?.answer(false);
+  return new Promise((done) =>
+    set({
+      fileUse: {
+        files: ids.length,
+        pages,
+        answer: (remove) => {
+          set({ fileUse: null });
+          done(remove);
+        },
+      },
+    }),
+  );
+}
+
+/**
+ * Several rows to the trash at once (a table's selection), with one Undo for all of them. False when none went (the
+ * owner kept files his pages show, or it failed).
+ */
+export async function deleteRows(type: string, ids: string[]): Promise<boolean> {
+  if (readOnly(type) || !ids.length || !(await mayDeleteFiles(type, ids))) return false;
   const t = get().t;
   const gone: string[] = [];
   for (const id of ids) {
@@ -4877,7 +5041,7 @@ export async function deleteRows(type: string, ids: string[]) {
       break;
     }
   }
-  if (!gone.length) return;
+  if (!gone.length) return false;
   if (type === MY_DATA) {
     // A collection or a page went: forget it in «Recientes» too.
     for (const id of gone) forgetRecent(dataRowTarget(id) ?? id);
@@ -4895,6 +5059,7 @@ export async function deleteRows(type: string, ids: string[]) {
         })
         .catch(() => toast(t("db.saveError"))),
   });
+  return true;
 }
 
 export const deleteRow = (type: string, id: string) => deleteRows(type, [id]);
@@ -5026,6 +5191,7 @@ export async function openRow(type: string, id: string, known?: DataRow) {
   try {
     const got = known ?? (await agent.dataRow(id));
     const row = got && overRow(got, unsent);
+    if (got) void backAgain(id);
     const v = get().view;
     if (row && v.kind === "row" && v.id === id) {
       set({ row, rowDoc: rowDocOf(row) });
@@ -5113,15 +5279,24 @@ export function setPropHidden(type: string, field: string, hidden: boolean) {
 }
 
 /** A property of the open row changed: here, in the collection's loaded rows, then on the server. */
-export async function editRowValue(type: string, id: string, field: string, value: DataValue) {
+export async function editRowValue(
+  type: string,
+  id: string,
+  field: string,
+  value: DataValue,
+  /** The value it was changed from, when it is not the open row's (task 211). */
+  base?: DataValue,
+) {
   const row = get().row;
+  const from = base !== undefined ? base : row?.id === id ? (row.values[field] ?? null) : undefined;
   if (row?.id === id) set({ row: { ...row, values: { ...row.values, [field]: value } } });
-  if (rowOf(type, id)) await editCell(type, id, field, value);
+  if (rowOf(type, id)) await editCell(type, id, field, value, from);
   else {
     try {
-      await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now()));
+      const was = from !== undefined ? { [field]: [from] } : undefined;
+      await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was));
     } catch (e) {
-      if (!unreached(e)) toast(get().t("db.saveError"));
+      if (!unreached(e) && !isGone(e)) toast(get().t("db.saveError"));
     }
   }
 }
@@ -5200,7 +5375,7 @@ export async function flushRowBody() {
   try {
     await sendWrite(rowWrite(p.id, {}, p.body, Date.now()));
   } catch (e) {
-    if (!unreached(e)) toast(get().t("db.saveError"));
+    if (!unreached(e) && !isGone(e)) toast(get().t("db.saveError"));
   }
 }
 
@@ -5294,10 +5469,14 @@ async function sendWrite(w: UnsentWrite, fresh = true): Promise<unknown> {
     const r =
       all.kind === "page"
         ? await agent.updatePage(all.id, all.patch)
-        : await agent.updateRow(all.id, all.values, all.body);
+        : await agent.updateRow(all.id, all.values, all.body, all.was);
     settleUnsent(w.path, sent);
+    notHeld(all);
     return r;
   } catch (e) {
+    if (isGone(e) && holdGone(all)) throw e;
+    const changed = all.kind === "row" ? changedIn(e) : null;
+    if (changed) return holdChanged(all, changed, sent);
     if (unreached(e)) {
       const first = !unsentKept;
       keepUnsent();
@@ -5318,6 +5497,296 @@ function settleUnsent(path: string, sent: number, carried?: UnsentWrite) {
   // Another part of the app's answer says nothing of the kept write itself, which may still fail.
   if (!carried) failing.delete(path);
   if (unsentKept && JSON.stringify(unsent) !== before) keepUnsent();
+}
+
+// ---------- a tab that is behind (task 211): what was typed over something deleted or changed elsewhere ----------
+
+/** The notice says what is in the trash with something typed kept for it (`gone` in the list). */
+function showGone() {
+  const s = get();
+  const titleOf = (w: UnsentWrite) => {
+    const known = s.held.find((h) => h.kind !== "cell" && h.path === w.path);
+    if (known && known.kind !== "cell" && known.title) return known.title;
+    if (w.kind !== "row")
+      return (
+        (w.kind === "page" ? w.patch.title : "") ||
+        (s.page?.id === w.id ? s.page.title : s.pages?.find((p) => p.id === w.id)?.title) ||
+        ""
+      );
+    for (const def of s.dataTypes ?? []) {
+      const row = rowOf(def.id, w.id) ?? (s.row?.id === w.id ? s.row : undefined);
+      const title = row?.values[def.titleField];
+      if (typeof title === "string" && title) return title;
+    }
+    return s.recent.find((r) => r.id === w.id)?.title ?? "";
+  };
+  const gone = unsent.flatMap((w): Held[] =>
+    w.gone && w.kind !== "new-page"
+      ? [{ kind: w.kind, path: w.path, id: w.id, title: titleOf(w) }]
+      : [],
+  );
+  if (!gone.length && s.held.every((h) => h.kind === "cell")) return;
+  set({ held: [...gone, ...s.held.filter((h) => h.kind === "cell")] });
+}
+
+/**
+ * The server answered that what was written to is in the trash (problem 10): what was typed stays on the screen and
+ * kept, it is not sent again by itself, and the notice offers «Restaurar». False for a row that stands for something
+ * else (of «Mis datos», of «Automatizaciones»): refused as before.
+ */
+function holdGone(w: UnsentWrite): boolean {
+  if (w.kind === "row" && (dataRowTarget(w.id) ?? flowRowTarget(w.id) ?? automationRowTarget(w.id)))
+    return false;
+  // Later than the request the server just answered, or the desktop's list would take it as arrived (unsent.cjs).
+  unsent = unsent.map((x) =>
+    x.path === w.path ? { ...x, gone: true, at: Math.max(x.at, Date.now()) } : x,
+  );
+  failing.delete(w.path);
+  keepUnsent();
+  showGone();
+  return true;
+}
+
+/** The write goes again as any other: «Restaurar», or what it was for is back (restored in another tab). */
+function notGone(id: string): UnsentWrite | undefined {
+  unsent = unsent.map(
+    ({ gone, ...x }) => (gone && x.id !== id ? { ...x, gone } : x) as UnsentWrite,
+  );
+  showGone();
+  return unsent.find((x) => x.id === id);
+}
+
+/** A page or a row just read from the server had something typed kept while it was in the trash: it goes now. */
+async function backAgain(id: string) {
+  if (!unsent.some((w) => w.gone && w.id === id)) return;
+  const w = notGone(id);
+  if (w) await sendWrite(w, false).catch(() => undefined);
+}
+
+/**
+ * The server refused a row's write because some of its fields changed since they were read (problem 22): their new
+ * values show, what was typed in them waits in the notice (and in the cell's editor), and the rest of the write goes.
+ */
+async function holdChanged(
+  w: UnsentWrite,
+  changed: { fields: string[]; row: DataRow },
+  sent: number,
+): Promise<unknown> {
+  // Changed here again since the request left: that write says it, with what it knows.
+  const later = unsent.some((x) => x.path === w.path && x.at > sent);
+  if (later || w.kind !== "row") return changed.row;
+  unsent = unsent.flatMap((x) =>
+    x.path === w.path ? (withoutFields(x, changed.fields) ?? []) : x,
+  );
+  if (unsentKept) keepUnsent();
+  const cells = changed.fields.map(
+    (field): Held => ({
+      kind: "cell",
+      path: w.path,
+      id: w.id,
+      field,
+      typed: w.values[field] ?? null,
+      now: changed.row.values[field] ?? null,
+    }),
+  );
+  notHeld(w);
+  set({ held: [...get().held, ...cells] });
+  const row = overRow(changed.row, unsent);
+  for (const type of new Set([
+    ...Object.keys(get().rows),
+    ...Object.values(get().tables).map((t) => t.type),
+  ])) {
+    const here = rowOf(type, w.id);
+    if (here) putRow(type, here.type ? { ...row, type: here.type } : row);
+  }
+  const open = get().row;
+  if (open?.id === w.id)
+    set({
+      row: {
+        ...open,
+        values: {
+          ...open.values,
+          ...Object.fromEntries(changed.fields.map((f) => [f, changed.row.values[f] ?? null])),
+        },
+      },
+    });
+  const rest = unsent.find((x) => x.path === w.path);
+  return rest ? sendWrite(rest, false) : changed.row;
+}
+
+/** What a write that arrived (or a newer refusal) says of leaves the notice. */
+function notHeld(w: UnsentWrite) {
+  const held = get().held.filter(
+    (h) => h.path !== w.path || (h.kind === "cell" && !(w.kind === "row" && h.field in w.values)),
+  );
+  if (held.length !== get().held.length) set({ held });
+}
+
+/** The notice's «Restaurar»: back from the trash on the server, then what was typed is saved in it. */
+export async function restoreHeld(h: Held) {
+  if (h.kind === "cell") return;
+  const t = get().t;
+  const failed = () => toast(t(h.kind === "page" ? "page.error" : "db.saveError"));
+  try {
+    await (h.kind === "page" ? agent.restorePage(h.id) : agent.restoreRow(h.id));
+  } catch (e) {
+    // Not in the trash any more: restored in another tab.
+    if (!isGone(e)) return failed();
+  }
+  const w = notGone(h.id);
+  try {
+    if (w) await sendWrite(w, false);
+  } catch (e) {
+    if (!unreached(e)) return failed();
+  }
+  if (h.kind === "page") await loadPages();
+  else {
+    void loadTree();
+    for (const [type, r] of Object.entries(get().rows))
+      if (r.rows.some((x) => x.id === h.id)) void loadRows(type);
+  }
+  toast(t(h.kind === "page" ? "page.restored" : "db.restored"));
+}
+
+/** The notice's «Sobrescribir»: what was typed in a cell written over the value it was shown to have now. */
+export async function replaceHeld(h: Held) {
+  if (h.kind !== "cell") return;
+  set({ held: get().held.filter((x) => x !== h) });
+  const type =
+    Object.entries(get().rows).find(([, r]) => r.rows.some((x) => x.id === h.id))?.[0] ??
+    Object.values(get().tables).find((t) => t.rows.some((x) => x.id === h.id))?.type ??
+    "";
+  await editRowValue(type, h.id, h.field, h.typed, h.now);
+}
+
+/** The notice's «×»: what was typed is let go; a page or a row in the trash leaves the screen. */
+export function dropHeld(h: Held) {
+  set({ held: get().held.filter((x) => x !== h) });
+  if (h.kind === "cell") return;
+  unsent = unsent.filter((w) => w.path !== h.path);
+  // The desktop joins the lists its windows keep: what is let go is told to it (unsent.cjs).
+  if (hostRef.desktop)
+    hostRef.keepUnsent?.(
+      JSON.stringify([{ path: h.path, id: h.id, kind: h.kind, at: Date.now(), dropped: true }]),
+    );
+  keepUnsent();
+  const v = get().view;
+  if (h.kind === "page") {
+    if (get().page?.id === h.id) set({ page: null });
+    void loadPages().then(() => (v.kind === "page" && v.id === h.id ? openStart(v) : undefined));
+  } else {
+    for (const type of Object.keys(get().rows)) dropRows(type, [h.id]);
+    if (v.kind === "row" && v.id === h.id) showStart();
+  }
+}
+
+// ---------- an open table learns of what changes elsewhere (task 211, problem 22) ----------
+
+/** How often an open table asks what changed; the server answers from its log, never reading the collection (A-15). */
+const CHANGES_EVERY_MS = 4000;
+/** The collections on the screen (a page may show one several times), and the version each one's rows were read at. */
+const watched = new Map<string, number>();
+const readVersions = new Map<string, number>();
+let changesTimer: ReturnType<typeof setInterval> | null = null;
+let askingChanges = false;
+
+/** A collection's rows were read at `version`; with two reads (a page's two tables), the older one counts. */
+function readAt(type: string, version: number | undefined) {
+  if (version !== undefined)
+    readVersions.set(type, Math.min(readVersions.get(type) ?? version, version));
+}
+
+/** Rows as the server gave them, with what was typed here and has not reached it. */
+const withTyped = (rows: DataRow[]) => (unsent.length ? rows.map((r) => overRow(r, unsent)) : rows);
+
+const askNow = () => void askChanges();
+
+/**
+ * A collection's rows are on the screen: while they are and the window is seen, what changed elsewhere is asked every
+ * few seconds, and at once as the window comes back. The answer is how to stop (an effect's cleanup).
+ */
+export function watchRows(type: string): () => void {
+  if (!watched.has(type)) readVersions.delete(type);
+  watched.set(type, (watched.get(type) ?? 0) + 1);
+  if (!changesTimer) {
+    changesTimer = setInterval(askNow, CHANGES_EVERY_MS);
+    document.addEventListener("visibilitychange", askNow);
+    window.addEventListener("focus", askNow);
+  }
+  return () => {
+    const n = (watched.get(type) ?? 1) - 1;
+    if (n > 0) watched.set(type, n);
+    else watched.delete(type);
+    if (watched.size || !changesTimer) return;
+    clearInterval(changesTimer);
+    changesTimer = null;
+    document.removeEventListener("visibilitychange", askNow);
+    window.removeEventListener("focus", askNow);
+  };
+}
+
+/** A cell is being written in: nothing moves under it, what changed comes once it is left. */
+const typingInCell = () => document.activeElement?.matches(".db-input") ?? false;
+
+async function askChanges() {
+  if (askingChanges || document.visibilityState === "hidden" || typingInCell()) return;
+  if (!configured(get().settings)) return;
+  // A server from before says no version, and Boni's own collections have none: nothing is asked for them.
+  const types = [...watched.keys()].filter((x) => readVersions.has(x));
+  if (!types.length) return;
+  askingChanges = true;
+  try {
+    const since = Math.min(...types.map((x) => readVersions.get(x) as number));
+    const got = await agent.dataChanges(types, since);
+    if (!got || typingInCell()) return;
+    for (const type of types) if (watched.has(type)) readVersions.set(type, got.version);
+    if (got.full) {
+      await loadDataTypes();
+      for (const type of types) {
+        if (get().rows[type]) void loadRows(type);
+        else reloadTables(type);
+      }
+      return;
+    }
+    for (const [type, c] of Object.entries(got.types)) takeChanges(type, c);
+  } catch {
+    // No connection, or a server that failed: the next one asks for the same.
+  } finally {
+    askingChanges = false;
+  }
+}
+
+/** What changed in a collection put in its loaded rows; a page's tables of it are asked again, filtered there. */
+function takeChanges(type: string, c: RowChanges["types"][string]) {
+  // This tab's own writes come back too: it has them already.
+  const news = c.rows.filter((r) => {
+    const mine = rowOf(type, r.id);
+    return !mine || mine.updated < r.updated;
+  });
+  // A row with something typed kept for it stays on the screen: the notice says where it is.
+  const gone = c.gone.filter((id) => rowOf(type, id) && !unsent.some((w) => w.id === id));
+  if (!news.length && !gone.length) return;
+  const cur = get().rows[type];
+  if (cur) {
+    const by = new Map(withTyped(news).map((r) => [r.id, r]));
+    const had = new Set(cur.rows.map((r) => r.id));
+    set({
+      rows: {
+        ...get().rows,
+        [type]: {
+          ...cur,
+          rows: [
+            ...[...by.values()].filter((r) => !had.has(r.id)),
+            ...cur.rows.map((r) => by.get(r.id) ?? r),
+          ],
+          titles: { ...cur.titles, ...c.titles },
+          columns: { ...cur.columns, ...c.columns },
+        },
+      },
+    });
+  }
+  if (gone.length) dropRows(type, gone);
+  reloadTables(type);
 }
 
 /** Each kept write's 5xx answers in a row to its resends in this run (core/unsent.ts `failedAgain`). */
@@ -5358,6 +5827,7 @@ async function sendUnsent() {
     // Another window of the app (the peek) may have kept some too.
     for (const w of parseUnsent(await store.read(UNSENT_FILE).catch(() => null)))
       if (!unsent.some((x) => x.path === w.path && x.at >= w.at)) unsent = merged(unsent, w);
+    showGone();
     // The pages made here first: what was typed in them goes once they are.
     const paths = [
       ...unsent.filter((w) => w.kind === "new-page"),
@@ -5365,7 +5835,7 @@ async function sendUnsent() {
     ].map((w) => w.path);
     for (const path of paths) {
       const w = unsent.find((x) => x.path === path);
-      if (!w || (failing.get(path)?.next ?? 0) > Date.now()) continue;
+      if (!w || w.gone || (failing.get(path)?.next ?? 0) > Date.now()) continue;
       try {
         if (w.kind === "new-page") await sendNewPage(w, false);
         else await sendWrite(w, false);

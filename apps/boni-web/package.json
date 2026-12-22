@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@boni/automations": "workspace:*",
+    "@boni/calendar": "workspace:*",
     "@boni/entities": "workspace:*",
     "@boni/views": "workspace:*",
     "@codemirror/autocomplete": "6.20.4",

@@ -193,6 +193,9 @@ importers:
       '@boni/automations':
         specifier: workspace:*
         version: link:../../packages/automations
+      '@boni/calendar':
+        specifier: workspace:*
+        version: link:../../packages/calendar
       '@boni/entities':
         specifier: workspace:*
         version: link:../../packages/entities

@@ -27,9 +27,23 @@ export type UnsentWrite = {
   /** When it last changed here (epoch ms): an answer to a request that left after it means it arrived. */
   at: number;
   id: string;
+  /**
+   * The server answered that it is in the trash (task 211, problem 10): what was typed stays kept and is not sent
+   * again by itself, until «Restaurar» or something else typed in it.
+   */
+  gone?: true;
 } & (
   | { kind: "page"; patch: PagePatch }
-  | { kind: "row"; values: Record<string, DataValue>; body?: string }
+  | {
+      kind: "row";
+      values: Record<string, DataValue>;
+      body?: string;
+      /**
+       * Each field's values this device knows it had (task 211, problem 22): the one it was changed from and those
+       * written here since. The server writes the field only over one of them. None for a field: written as it is.
+       */
+      was?: Record<string, DataValue[]>;
+    }
   | { kind: "new-page"; parent: string | null }
 );
 
@@ -80,6 +94,7 @@ export const rowWrite = (
   values: Record<string, DataValue>,
   body: string | undefined,
   at: number,
+  was?: Record<string, DataValue[]>,
 ): UnsentWrite => ({
   path: `api/data/rows/${encodeURIComponent(id)}`,
   at,
@@ -87,7 +102,40 @@ export const rowWrite = (
   kind: "row",
   values,
   ...(body !== undefined ? { body } : {}),
+  ...(was && Object.keys(was).length ? { was } : {}),
 });
+
+type RowWrite = Extract<UnsentWrite, { kind: "row" }>;
+
+/**
+ * What each field of `a` then `b` is known to have had: what `a` knew, what `a` wrote (its request may have reached the
+ * server) and what `b` knew. A field `a` writes over anything stays so.
+ */
+function wasOf(a: RowWrite, b: RowWrite): Record<string, DataValue[]> {
+  const out: Record<string, DataValue[]> = {};
+  for (const f of Object.keys({ ...a.values, ...b.values })) {
+    const inA = f in a.values;
+    const x = inA ? a.was?.[f] : [];
+    const y = f in b.values ? b.was?.[f] : [];
+    if (!x || !y) continue;
+    const all = [...x, ...(inA && f in b.values ? [a.values[f] as DataValue] : []), ...y];
+    const said = all.map((v) => JSON.stringify(v));
+    out[f] = all.filter((_, i) => said.indexOf(said[i] as string) === i).slice(-20);
+  }
+  return out;
+}
+
+/** `was` for the fields `values` still has. */
+const wasFor = (was: RowWrite["was"], values: Record<string, DataValue>) =>
+  was && Object.fromEntries(Object.entries(was).filter(([f]) => f in values));
+
+/** A row's write without some fields (the server refused them); null when nothing of it is left. */
+export function withoutFields(w: UnsentWrite, fields: readonly string[]): UnsentWrite | null {
+  if (w.kind !== "row") return w;
+  const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => !fields.includes(f)));
+  if (!Object.keys(values).length && w.body === undefined) return null;
+  return rowWrite(w.id, values, w.body, w.at, wasFor(w.was, values));
+}
 
 /** The list with `w` in it: a page's or a row's earlier write takes the later one's fields over its own. */
 export function merged(list: readonly UnsentWrite[], w: UnsentWrite): UnsentWrite[] {
@@ -98,11 +146,7 @@ export function merged(list: readonly UnsentWrite[], w: UnsentWrite): UnsentWrit
     a.kind === "page" && w.kind === "page"
       ? { ...w, patch: { ...a.patch, ...w.patch } }
       : a.kind === "row" && w.kind === "row"
-        ? {
-            ...w,
-            values: { ...a.values, ...w.values },
-            ...((w.body ?? a.body) !== undefined ? { body: w.body ?? a.body } : {}),
-          }
+        ? rowWrite(w.id, { ...a.values, ...w.values }, w.body ?? a.body, w.at, wasOf(a, w))
         : w;
   return list.map((x, j) => (j === i ? next : x));
 }
@@ -140,7 +184,7 @@ export const stillKept = (
     const there = kept.find((k) => k.path === x.path && k.kind === x.kind);
     if (!there) return [];
     const left = only(x, there);
-    return left ? [left] : [];
+    return left ? [x.gone ? { ...left, gone: true } : left] : [];
   });
 
 /** `w` with only the fields `k` still holds; null when none is left. */
@@ -155,7 +199,7 @@ function only(w: UnsentWrite, k: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => f in k.values));
     const body = k.body === undefined ? undefined : w.body;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at);
+    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values));
   }
   return w;
 }
@@ -172,7 +216,7 @@ function without(w: UnsentWrite, c: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([k]) => !(k in c.values)));
     const body = c.body === undefined ? w.body : undefined;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at);
+    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values));
   }
   return w;
 }

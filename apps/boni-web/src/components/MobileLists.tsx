@@ -14,6 +14,7 @@ import {
   showFlows,
   toast,
   useStore,
+  watchRows,
 } from "../store.ts";
 import { BottomSheet, LargeTitle, SwipeRow, shape, Tick, titleOf, useDay } from "./MobileParts.tsx";
 
@@ -119,7 +120,9 @@ export function MobileList({ type }: { type: string }) {
   const [filter, setFilter] = useState<"todo" | "done" | "all">("todo");
   const [menu, setMenu] = useState<DataRow | null>(null);
   useEffect(() => {
+    const stop = watchRows(type);
     void loadRows(type);
+    return stop;
   }, [type]);
   if (!def || !rows)
     return (

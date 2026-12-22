@@ -1,9 +1,13 @@
-import { FileText, RotateCcw, Search, X } from "lucide-react";
+import { FileText, MessageCircle, RotateCcw, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Found as FoundRow, PageInfo } from "../core/agent.ts";
+import { whenWords } from "../automations/runWords.ts";
+import type { Found as FoundRow, PageInfo, TrashItem } from "../core/agent.ts";
+import { useBackLayer } from "../core/back.ts";
+import { deviceZone } from "../core/clock.ts";
 import {
   agentApi,
   closeTrash,
+  moreTrash,
   newPage,
   openCollection,
   openFind,
@@ -63,6 +67,7 @@ type Found = { action: (typeof FIND_ACTIONS)[number] } | { page: PageInfo } | { 
  * they will appear.
  */
 export function QuickFind() {
+  useBackLayer();
   const t = useStore((s) => s.t);
   const pages = useStore((s) => s.pages) ?? [];
   const icons = useActionIcons();
@@ -243,16 +248,40 @@ export function QuickFind() {
   );
 }
 
-/** Notion's Trash: the pages deleted, the latest first, each with Restore. */
+/** What is said of something in the trash: where it was (its collection, or what it is) and when it was deleted. */
+function TrashWhere({ item }: { item: TrashItem }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
+  const where =
+    item.kind === "row"
+      ? item.collection
+      : t(item.kind === "page" ? "page.trashPage" : "page.trashChat");
+  return (
+    <span className="find-path trash-where">
+      {[
+        where,
+        ...(item.lost ? [t("page.trashLost")] : []),
+        whenWords(t, lang, deviceZone(), item.deleted, Date.now()),
+      ].join(" · ")}
+    </span>
+  );
+}
+
+/** Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore. */
 export function TrashDialog() {
   const t = useStore((s) => s.t);
   const trash = useStore((s) => s.trash) ?? [];
+  const more = useStore((s) => s.trashNext != null);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeTrash();
+      if (e.key !== "Escape") return;
+      // Only this: Esc must not also leave what is open under it (the conversation, a collection).
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeTrash();
     };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
   }, []);
   return (
     <div
@@ -274,27 +303,37 @@ export function TrashDialog() {
             <X size={16} strokeWidth={1.8} />
           </button>
         </div>
-        <p className="find-help">{t("page.trashHelp")}</p>
         <div className="find-list">
           {trash.length === 0 && <p className="find-none">{t("page.trashEmpty")}</p>}
           {trash.map((p) => (
             <div key={p.id} className="find-row static">
               <span className="find-icon">
-                {p.icon || <FileText size={15} strokeWidth={1.8} />}
+                {p.icon ||
+                  (p.kind === "conversation" ? (
+                    <MessageCircle size={15} strokeWidth={1.8} />
+                  ) : (
+                    <FileText size={15} strokeWidth={1.8} />
+                  ))}
               </span>
               <span className={`find-name${p.title ? "" : " untitled"}`}>
-                {p.title || t("page.untitled")}
+                {p.title || t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
               </span>
+              <TrashWhere item={p} />
               <button
                 type="button"
                 className="btn ghost small"
-                onClick={() => void restoreFromTrash(p.id)}
+                onClick={() => void restoreFromTrash(p)}
               >
                 <RotateCcw size={14} strokeWidth={1.8} />
                 {t("page.restore")}
               </button>
             </div>
           ))}
+          {more && (
+            <button type="button" className="btn ghost small" onClick={() => void moreTrash()}>
+              {t("page.trashMore")}
+            </button>
+          )}
         </div>
       </div>
     </div>
