@@ -627,11 +627,20 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   await expect(cards).toHaveCount(3);
   const card = (name: string) =>
     cards.filter({ has: page.locator(".dg-name", { hasText: new RegExp(`^${name}$`) }) });
+  // Where it is once the diagram, which slides into place each time it is laid out, has stopped.
   const center = async (l: import("@playwright/test").Locator) => {
-    const b = await l.boundingBox();
-    if (!b) throw new Error("not on screen");
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    let at = { x: 0, y: 0 };
+    await expect(async () => {
+      const was = await l.boundingBox();
+      await page.waitForTimeout(100);
+      const b = await l.boundingBox();
+      if (!b) throw new Error("not on screen");
+      expect(b).toEqual(was);
+      at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    }).toPass();
+    return at;
   };
+  const arrows = canvas.locator(".react-flow__edge");
   const posts = (start: string) =>
     page.evaluate(
       (s) =>
@@ -641,6 +650,7 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
       start,
     );
   // An arrow from Tareas' dot left anywhere on Eventos (not on its small dot): Tareas points to Eventos.
+  const drawn = await arrows.count();
   await card("Tareas").hover();
   const from = await center(card("Tareas").locator(".react-flow__handle.source"));
   const onEventos = await center(card("Eventos").locator(".dg-name"));
@@ -655,15 +665,19 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
     .toEqual([
       'POST api/data/types/t_tareas/fields {"name":"Eventos","type":"relation","target":"t_eventos"}',
     ]);
+  // The new arrow is drawn: the diagram is laid out again with it.
+  await expect(arrows).toHaveCount(drawn + 1);
   // Left on the canvas: a new collection, which Eventos then points to.
-  const pane = await canvas.locator(".react-flow__pane").boundingBox();
-  if (!pane) throw new Error("no canvas");
   await card("Eventos").hover();
   const start = await center(card("Eventos").locator(".react-flow__handle.source"));
+  // Measured now: reaching a card may scroll the page.
+  const pane = await canvas.locator(".react-flow__pane").boundingBox();
+  if (!pane) throw new Error("no canvas");
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  // An empty corner of the canvas, on screen and outside Agenda's frame.
-  await page.mouse.move(pane.x + 16, pane.y + 16, { steps: 14 });
+  // An empty corner of the canvas, on screen and outside Agenda's frame; not within 40 px of its edge, where the
+  // diagram moves by itself while an arrow is drawn and brings the frame under the pointer.
+  await page.mouse.move(pane.x + 55, pane.y + 55, { steps: 14 });
   await page.mouse.up();
   const name = page.getByRole("textbox", { name: "Nombre de la colección" });
   await expect(name).toBeFocused();
