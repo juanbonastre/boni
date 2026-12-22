@@ -12,6 +12,9 @@ import {
   MAX_LONGTEXT,
   MAX_NAME,
   nameWith,
+  ROLE_TYPES,
+  ROLES,
+  rolesOf,
   type SchemaOp,
   type SelectOption,
   sameName,
@@ -977,8 +980,6 @@ export const COLUMN_TYPES: readonly FieldType[] = [
   "email",
   "phone",
 ];
-/** Kinds whose values are the same text: one changes into another keeping them. */
-const TEXTS: ReadonlySet<FieldType> = new Set(["text", "longtext", "url", "email", "phone"]);
 
 const columnOwner = (store: UserStore, type: string): TypeDef => {
   const def = userTypes(store).find((t) => t.id === type);
@@ -998,6 +999,18 @@ function nameOf(v: unknown): string {
 }
 const taken = (def: TypeDef, name: string, but?: string) =>
   def.fields.some((f) => !f.archived && f.id !== but && sameName(f.name, name));
+/** The colours an option may have, by name: the app's palette (its `--opt-…`). */
+const OPTION_COLORS: ReadonlySet<unknown> = new Set([
+  "gray",
+  "brown",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+  "red",
+]);
 /** A list's options as the user wrote them: names (and colours), each with its id; the same id when kept. */
 function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): SelectOption[] {
   if (!Array.isArray(raw) || raw.length > 200) throw new DataError("bad-body");
@@ -1007,28 +1020,69 @@ function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): Sele
     // One that keeps its name keeps it, whatever the rules of names were when it was given.
     const kept = old !== undefined && old.name === o.name;
     const name = kept ? old.name : nameOf(o?.name);
+    if (!name) throw new DataError("bad-body");
     const like = out.find((x) => sameName(x.name, name));
-    if (!name || (like && !(kept && was.some((x) => x.id === like.id && x.name === like.name))))
-      throw new DataError("bad-body");
+    if (like && !(kept && was.some((x) => x.id === like.id && x.name === like.name)))
+      throw new DataError("option-taken");
     let id = old?.id ?? `o_${keyFrom(name) || "x"}`;
     for (let n = 2; !old && (was.some((x) => x.id === id) || out.some((x) => x.id === id)); n++)
       id = `o_${keyFrom(name) || "x"}_${n}`;
     out.push({
       id,
       name,
-      ...(typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color)
-        ? { color: o.color }
-        : {}),
+      ...(OPTION_COLORS.has(o.color) ||
+      (typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color))
+        ? { color: o.color as string }
+        : o.color === undefined && old?.color
+          ? { color: old.color }
+          : {}),
       label: old && old.name === name ? old.label : l,
     });
   }
   return out;
 }
-const used = (store: UserStore, type: string, field: string) =>
-  store.entities(type, { deep: true }).filter((e) => {
-    const v = e.values[field];
-    return v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length);
+/** Whether the column has a role, in its collection or one of her daughters, that its new kind could not have. */
+function playsRole(store: UserStore, type: string, field: string, to: FieldType): boolean {
+  const schema = store.schema();
+  return branch(schema, type).some((t) => {
+    const roles = rolesOf(schema, t);
+    return ROLES.some((r) => roles[r] === field && !ROLE_TYPES[r].includes(to));
   });
+}
+/**
+ * The options of a column that becomes a list: those it has, or one for each value it holds (a text's names, comma-
+ * separated, when it becomes several), so its values stay. None when there are too many to be a list: they do not fit,
+ * and the change is asked about.
+ */
+function optionsHeld(
+  store: UserStore,
+  type: string,
+  f: FieldDef,
+  to: FieldType,
+  l: Label,
+): SelectOption[] {
+  if (f.options) return f.options;
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const asText = { ...f, type: "longtext" } as FieldDef;
+  for (const e of usedAll(store, type, f.id)) {
+    const r = convertValue(f, asText, e.values[f.id] ?? null);
+    const text = r.ok && typeof r.value === "string" ? r.value : "";
+    for (const part of to === "multiselect" ? text.split(/[,\n]/) : [text]) {
+      const name = part.trim();
+      if (!name || name.length > 80 || names.length > 100 || seen.has(name)) continue;
+      seen.add(name);
+      if (!names.some((n) => sameName(n, name))) names.push(name);
+    }
+  }
+  return names.length > 100
+    ? []
+    : optionsFrom(
+        names.map((name) => ({ name })),
+        [],
+        l,
+      );
+}
 
 /**
  * Where a new column goes when it is put beside another (Notion's «Insertar a la izquierda / a la derecha», task 76):
@@ -1146,20 +1200,26 @@ const isEmptyValue = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
 
 /** How many values of `f` a change to `to` would leave empty (not valid in the new kind), the trash's included. */
-function emptiedBy(store: UserStore, type: string, f: FieldDef, to: FieldType): number {
-  const next = { ...f, type: to } as FieldDef;
+function emptiedBy(
+  store: UserStore,
+  type: string,
+  f: FieldDef,
+  to: FieldType,
+  options?: SelectOption[],
+): number {
+  const next = { ...f, type: to, ...(options ? { options } : {}) } as FieldDef;
   return usedAll(store, type, f.id).filter((e) => !convertValue(f, next, e.values[f.id] ?? null).ok)
     .length;
 }
 
 /**
- * A column changed (Notion's column menu): its name, its kind or a list's options. Its kind changes freely while it
- * holds nothing; with values, only among kinds of text (they keep them); an option still in use is not taken out.
- * A change of kind that would leave values empty (not valid in the new kind) is refused with how many
- * («would-empty», `count`) unless the body says that same number, `empty: n`, whoever asks (the app, the assistant,
- * the MCP, a flow): another number by now, a value written meanwhile, is asked again with the new one. Undone like any
- * change: `undo` is the change of kind's operation, which `restoreColumn` takes back with every value it emptied;
- * `emptied` says how many it did (task 209).
+ * A column changed (Notion's column menu): its name, its kind or a list's options. Its values are converted to the new
+ * kind (task 219: a text's numbers to numbers, its words to a list's options). A change that would leave values empty,
+ * not valid in the new kind or of an option taken out, is refused with how many («would-empty», `count`) unless the
+ * body says that same number, `empty: n`, whoever asks (the app, the assistant, the MCP, a flow): another number by
+ * now, a value written meanwhile, is asked again with the new one. Undone like any change: `undo` is the operation of
+ * the change of kind or of options, which `restoreColumn` takes back with every value it emptied; `emptied` says how
+ * many it did (task 209).
  */
 export function changeColumn(
   store: UserStore,
@@ -1176,6 +1236,7 @@ export function changeColumn(
   const l = editLabel(device, def.sensitivity);
   const ops: SchemaOp[] = [];
   let emptied: number | undefined;
+  let said = false;
   if (b.name !== undefined) {
     const name = nameOf(b.name);
     if (!name) throw new DataError("bad-body");
@@ -1187,10 +1248,21 @@ export function changeColumn(
   if (to !== undefined && to !== f.type) {
     if (!COLUMN_TYPES.includes(to) || f.id === def.titleField || f.from)
       throw new DataError("bad-body");
-    // Only texts keep their values in another kind of text; anything else changes while the column is empty.
-    const keeps = TEXTS.has(f.type) && TEXTS.has(to);
-    if (!keeps && usedAll(store, type, f.id).length) throw new DataError("in-use");
-    const count = keeps ? emptiedBy(store, type, f, to) : 0;
+    // A kind the table does not make (a relation, a file) changes only while the column is empty.
+    if (!COLUMN_TYPES.includes(f.type) && usedAll(store, type, f.id).length)
+      throw new DataError("in-use");
+    // One its collection works by (its day, its amount) would take it out of the calendar or the accounts unseen.
+    if (playsRole(store, type, f.id, to) && usedAll(store, type, f.id).length)
+      throw new DataError("plays-role");
+    const list = to === "select" || to === "multiselect";
+    // Options said for a column that had none are the list it becomes: a text that is none of them does not fit.
+    said = list && !f.options && b.options !== undefined;
+    const options = said
+      ? optionsFrom(b.options, [], l)
+      : list
+        ? optionsHeld(store, type, f, to, l)
+        : undefined;
+    const count = emptiedBy(store, type, f, to, options);
     if (count && b.empty !== count) throw new DataError("would-empty", { count });
     emptied = count;
     ops.push({
@@ -1198,29 +1270,30 @@ export function changeColumn(
       type,
       field: f.id,
       to,
-      ...(to === "select" || to === "multiselect" ? { options: f.options ?? [] } : {}),
+      ...(options ? { options } : {}),
     });
   }
-  if (b.options !== undefined) {
+  if (b.options !== undefined && !said) {
     const kind = to ?? f.type;
     if (kind !== "select" && kind !== "multiselect") throw new DataError("bad-body");
     const next = optionsFrom(b.options, f.options ?? [], l);
     const gone = (f.options ?? []).filter((o) => !next.some((x) => x.id === o.id)).map((o) => o.id);
-    if (
-      gone.length &&
-      used(store, type, f.id).some((e) => {
-        const v = e.values[f.id];
-        return (Array.isArray(v) ? v : [v]).some((x) => gone.includes(String(x)));
-      })
-    )
-      throw new DataError("in-use");
+    const count = gone.length
+      ? usedAll(store, type, f.id).filter((e) => {
+          const v = e.values[f.id];
+          return (Array.isArray(v) ? v : [v]).some((x) => gone.includes(String(x)));
+        }).length
+      : 0;
+    if (count && b.empty !== count) throw new DataError("would-empty", { count });
+    emptied = (emptied ?? 0) + count;
     ops.push({ op: "set_options", type, field: f.id, options: next });
   }
   let undo: number | undefined;
   try {
     for (const op of ops) {
       const seq = store.applySchema(op, meta(device));
-      if (op.op === "change_field_type") undo = seq;
+      if (op.op === "change_field_type" || (op.op === "set_options" && undo === undefined))
+        undo = seq;
     }
   } catch {
     throw new DataError("bad-body");
@@ -1238,7 +1311,8 @@ export function removeColumn(store: UserStore, type: string, field: string, devi
 
 /**
  * A column taken out, back with its values. With `undo` (the operation `changeColumn` answered), its change of kind
- * taken back instead: the kind it had and every value that change emptied (the store keeps them in its log).
+ * or of options taken back instead: the kind and the options it had, and every value that change emptied (the store
+ * keeps them in its log).
  */
 export function restoreColumn(
   store: UserStore,
@@ -1258,7 +1332,7 @@ export function restoreColumn(
       op.target !== type ||
       op.kind !== "schema" ||
       op.undoes !== null ||
-      after?.op !== "change_field_type" ||
+      (after?.op !== "change_field_type" && after?.op !== "set_options") ||
       after.field !== field
     )
       throw new DataError("not-found");

@@ -1,12 +1,14 @@
 import { MAX_LONGTEXT } from "@boni/entities";
-import { ChevronRight, Eye, EyeOff, History } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight, ExternalLink, Eye, EyeOff, History, Mail, Phone } from "lucide-react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DataField, DataValue } from "../core/agent.ts";
+import { durationWords } from "../core/answers.ts";
 import type { HistoryMark } from "../core/blame.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
+import { contactLink, openContact, openUrl } from "../host.ts";
 import {
   editRowValue,
   setPageFocus,
@@ -16,8 +18,9 @@ import {
   toggleRowProps,
   useStore,
 } from "../store.ts";
-import { Cell, useDraft } from "./DatabaseBlock.tsx";
+import { Cell, SaysEmpty, showValue, useDraft } from "./DatabaseBlock.tsx";
 import { HistoryPanel, historyColor, whoLabel } from "./History.tsx";
+import { RowFile } from "./Images.tsx";
 import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor } from "./PageView.tsx";
@@ -41,6 +44,13 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   const history = useStore((s) => s.rowHistory);
   // On the phone the properties are chips under the title; a tap opens them all in a sheet (decided 2026-10-31).
   const [propsSheet, setPropsSheet] = useState(false);
+  /** The property the sheet was opened at, by its chip. */
+  const [propAt, setPropAt] = useState<string | null>(null);
+  const openProps = (at: string | null) => {
+    setPropAt(at);
+    setPropsSheet(true);
+  };
+  const fresh = useStore((s) => s.rowNew !== null && s.rowNew === s.row?.id);
   // With History open, each property in the colour of who changed it last (decided 2026-10-30).
   const marks = useStore((s) => s.historyMarks);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
@@ -79,12 +89,17 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   const propsList = (
     <div className="row-props">
       {visible.map((f) => (
-        <div key={f.id} className={`row-prop${markOf(f.id) ? " by-who" : ""}`} style={tint(f.id)}>
+        <div
+          key={f.id}
+          data-prop={f.id}
+          className={`row-prop${markOf(f.id) ? " by-who" : ""}`}
+          style={tint(f.id)}
+        >
           {markOf(f.id) && (
             <span className="blk-who">{whoLabel(t, markOf(f.id) as HistoryMark, locale)}</span>
           )}
           <span className="row-prop-name">{f.name}</span>
-          <div className="row-prop-value">
+          <PropValue check={mobile && f.type === "checkbox"}>
             <Cell
               type={type}
               field={f}
@@ -92,7 +107,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
               titles={related?.titles ?? {}}
               onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
             />
-          </div>
+          </PropValue>
+          {mobile && <ContactButton field={f} value={row.values[f.id]} />}
           <button
             type="button"
             className="icon-btn row-prop-eye"
@@ -119,7 +135,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
             hidden.map((f) => (
               <div key={f.id} className="row-prop row-prop-hidden">
                 <span className="row-prop-name">{f.name}</span>
-                <div className="row-prop-value">
+                <PropValue check={mobile && f.type === "checkbox"}>
                   <Cell
                     type={type}
                     field={f}
@@ -127,7 +143,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                     titles={related?.titles ?? {}}
                     onSave={(v) => void editRowValue(type.id, row.id, f.id, v)}
                   />
-                </div>
+                </PropValue>
                 <button
                   type="button"
                   className="icon-btn row-prop-eye"
@@ -190,18 +206,37 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                   />
                 </div>
               )}
+              {mobile &&
+                visible.map((f) => {
+                  const sha = row.values[f.id];
+                  return (
+                    f.type === "file" &&
+                    typeof sha === "string" && (
+                      <RowFile key={f.id} sha={sha} name={title || t("db.file")} />
+                    )
+                  );
+                })}
               {mobile && (
                 <div className="m-row-chips">
+                  {visible.map((f) => (
+                    <ContactButton key={f.id} field={f} value={row.values[f.id]} chip />
+                  ))}
                   {visible.flatMap((f) => {
-                    const text = chipText(f, row.values[f.id], related?.titles ?? {}, locale);
+                    const said = chipText(f, row.values[f.id], related?.titles ?? {}, locale);
+                    // A new one says which days it has to fill (327).
+                    const text =
+                      said ||
+                      (fresh && WHEN.has(f.type) && blank(row.values[f.id])
+                        ? `${f.name}: ${t("db.emptyWord")}`
+                        : "");
                     return text
                       ? [
                           <button
                             key={f.id}
                             type="button"
-                            className="m-chip"
+                            className={`m-chip${said ? "" : " ghost"}`}
                             title={f.name}
-                            onClick={() => setPropsSheet(true)}
+                            onClick={() => openProps(f.id)}
                           >
                             {text}
                           </button>,
@@ -213,7 +248,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                       type="button"
                       className="m-chip ghost"
                       aria-haspopup="dialog"
-                      onClick={() => setPropsSheet(true)}
+                      onClick={() => openProps(null)}
                     >
                       {t("row.props")}
                     </button>
@@ -260,7 +295,10 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
       )}
       {mobile && propsSheet && (
         <BottomSheet title={t("row.props")} close={() => setPropsSheet(false)}>
-          {propsList}
+          <SaysEmpty.Provider value>
+            {propAt && <PropShown field={propAt} />}
+            {propsList}
+          </SaysEmpty.Provider>
         </BottomSheet>
       )}
     </div>
@@ -280,6 +318,65 @@ function NoteTooLong({ id }: { id: string }) {
         max: MAX_LONGTEXT.toLocaleString(locale),
       })}
     </p>
+  );
+}
+
+const blank = (v: DataValue | undefined) => v === null || v === undefined || v === "";
+const WHEN = new Set(["date", "time", "datetime"]);
+
+/** Where a property's value is; a box to tick is ticked by a tap anywhere in it. */
+function PropValue({ check, children }: { check: boolean; children: ReactNode }) {
+  return check ? (
+    // biome-ignore lint/a11y/noLabelWithoutControl: its box is the cell inside it
+    <label className="row-prop-value">{children}</label>
+  ) : (
+    <div className="row-prop-value">{children}</div>
+  );
+}
+
+/** The sheet opens where the property of the chip tapped is. */
+function PropShown({ field }: { field: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const at = ref.current?.parentElement?.querySelector(`[data-prop="${CSS.escape(field)}"]`);
+    at?.scrollIntoView({ block: "nearest" });
+    at?.querySelector<HTMLElement>(".row-prop-value :is(button, input)")?.focus();
+  }, [field]);
+  return <span ref={ref} hidden />;
+}
+
+/** Calls, writes to or opens what a property holds (251): beside its value, and under the title as a chip. */
+function ContactButton({
+  field,
+  value,
+  chip = false,
+}: {
+  field: DataField;
+  value: DataValue | undefined;
+  chip?: boolean;
+}) {
+  const t = useStore((s) => s.t);
+  if (typeof value !== "string" || !value.trim()) return null;
+  const kind = field.type;
+  if (kind !== "phone" && kind !== "email" && kind !== "url") return null;
+  const link = kind === "url" ? null : contactLink(kind, value);
+  if (kind !== "url" && !link) return null;
+  const word = t(kind === "phone" ? "row.call" : kind === "email" ? "row.write" : "row.openWeb");
+  const Icon = kind === "phone" ? Phone : kind === "email" ? Mail : ExternalLink;
+  return (
+    <button
+      type="button"
+      className={chip ? "m-chip m-contact" : "m-icon m-contact"}
+      aria-label={`${word}: ${value}`}
+      onClick={() =>
+        void (link ? openContact(link) : openUrl(value.trim())).then(
+          (r) => r === "error" && toast(t("row.linkFailed")),
+        )
+      }
+    >
+      <Icon size={chip ? 15 : 20} strokeWidth={1.8} aria-hidden="true" />
+      {chip && word}
+    </button>
   );
 }
 
@@ -430,6 +527,9 @@ function useGrow(ref: React.RefObject<HTMLTextAreaElement | null>, value: string
   }, []);
 }
 
+/** Read badly as a chip, or with a place of their own: a mail or a number (its button), a file (seen or opened). */
+const OWN_PLACE = new Set(["text", "longtext", "url", "email", "phone", "file"]);
+
 /** A property's value as a chip says it: a day, an option's name, a related title, «Hecha»; nothing when empty. */
 function chipText(
   f: { type: string; name: string; options?: { id: string; name: string }[] },
@@ -439,7 +539,7 @@ function chipText(
 ): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "";
   // Free text (a time zone, an address, a long line) reads badly as a chip: it stays in «Propiedades».
-  if (f.type === "text" || f.type === "url" || f.type === "email" || f.type === "phone") return "";
+  if (OWN_PLACE.has(f.type)) return "";
   if (f.type === "checkbox") return v === true ? f.name : "";
   if (f.type === "date" && typeof v === "string")
     return new Intl.DateTimeFormat(locale, {
@@ -447,10 +547,24 @@ function chipText(
       month: "short",
       timeZone: "UTC",
     }).format(new Date(`${v.slice(0, 10)}T12:00:00Z`));
+  if (f.type === "datetime" && typeof v === "string") {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime())
+      ? ""
+      : new Intl.DateTimeFormat(locale, {
+          day: "numeric",
+          month: "short",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(d);
+  }
+  if (f.type === "duration" && typeof v === "number") return durationWords(v);
+  if (typeof v === "number" || (typeof v === "object" && !Array.isArray(v)))
+    return showValue(f as DataField, v as DataValue, locale);
   const one = (x: unknown) =>
     f.options?.find((o) => o.id === x)?.name ??
     titles[String(x)] ??
     (typeof x === "string" ? x : "");
   const text = (Array.isArray(v) ? v.map(one) : [one(v)]).filter(Boolean).join(", ");
-  return typeof v === "number" ? String(v) : text.length > 40 ? `${text.slice(0, 39)}…` : text;
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }

@@ -318,7 +318,7 @@ test.describe("the editor", () => {
     });
     await rows.getByText("Revisar gastos", { exact: true }).click();
     await head(page).getByRole("button", { name: "Más" }).click();
-    await page.getByRole("menuitemradio", { name: "Duplicar" }).click();
+    await page.getByRole("menuitem", { name: "Duplicar" }).click();
     // The copy, opened: its name, its own id, its trigger (no «Disparador»).
     await expect(nameBox(page)).toHaveValue("Revisar gastos (copia)");
     expect(
@@ -333,7 +333,7 @@ test.describe("the editor", () => {
     await rows.getByText("Revisar gastos", { exact: true }).click();
     await expect(nameBox(page)).toHaveValue("Revisar gastos");
     await head(page).getByRole("button", { name: "Más" }).click();
-    await page.getByRole("menuitemradio", { name: "Eliminar" }).click();
+    await page.getByRole("menuitem", { name: "Eliminar" }).click();
     await expect(page.locator(".topbar h1")).toHaveText("Automatizaciones");
     await expect(rows).toHaveCount(3);
     await expect(rows.getByText("Revisar gastos", { exact: true })).toHaveCount(0);
@@ -357,7 +357,7 @@ test.describe("the editor", () => {
       .toEqual(Object.fromEntries(CHAIN.places.map((p) => [p.step, { x: p.x, y: p.y }])));
     const was = await placesOf(page, CHAIN_IDS);
     await head(page).getByRole("button", { name: "Más" }).click();
-    await page.getByRole("menuitemradio", { name: "Duplicar" }).click();
+    await page.getByRole("menuitem", { name: "Duplicar" }).click();
     await expect(nameBox(page)).toHaveValue("Libros por leer (copia)");
     await expect(cards(page)).toHaveCount(4);
     await expect.poll(() => placesOf(page, CHAIN_IDS)).toEqual(was);
@@ -748,7 +748,7 @@ test.describe("the editor", () => {
     await openApp(page, "/?still", { automations: CANVAS, agent: BEFORE() });
     await openCanvas(page, "Libros por leer", 4);
     await card(page, "s_01jfiltrar").click({ button: "right" });
-    await page.getByRole("menuitemradio", { name: "Abrir" }).click();
+    await page.getByRole("menuitem", { name: "Abrir" }).click();
     await expect(view(page)).toHaveAttribute("data-step", "s_01jfiltrar");
     await expect(nameIn(page)).toHaveValue("Filtrar");
     await expect(page.locator(".auto-card.selected")).toHaveAttribute("data-step", "s_01jfiltrar");
@@ -769,7 +769,7 @@ test.describe("the editor", () => {
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
     await openCanvas(page, "Separar por estado", 4);
     await card(page, "s_01jsi").click({ button: "right" });
-    await page.getByRole("menuitemradio", { name: "Eliminar" }).click();
+    await page.getByRole("menuitem", { name: "Eliminar" }).click();
     await expect(cards(page)).toHaveCount(3);
     await expect.poll(() => arrowsSeen(page)).toEqual([]);
   });
@@ -811,7 +811,7 @@ test.describe("the editor", () => {
     await expect.poll(() => at(page, "s_01jbuscar")).toEqual(was);
     // Renamed.
     await card(page, "s_01jordenar").click({ button: "right" });
-    await page.getByRole("menuitemradio", { name: "Cambiar nombre" }).click();
+    await page.getByRole("menuitem", { name: "Cambiar nombre" }).click();
     const box = page.getByRole("textbox", { name: "Cambiar nombre" });
     await box.fill("Ordenar por título");
     await box.press("Enter");

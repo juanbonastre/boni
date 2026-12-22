@@ -242,7 +242,7 @@ describe("the Boni API v1", () => {
     ]);
     expect((await json("POST", "/api/v1/widgets", { chart_id: "no-existe" })).body.error).toEqual({
       code: "invalid",
-      message: "No existe la grafica no-existe",
+      message: "No existe la gráfica no-existe",
     });
     const order = await json("PUT", "/api/v1/charts/order", { ids: ["gasto-del-mes", "nada"] });
     expect(order.body.charts.map((c: { id: string }) => c.id)).toEqual([
@@ -258,9 +258,28 @@ describe("the Boni API v1", () => {
       title: "Gasto del mes",
       size: "small",
     });
-    expect((await json("DELETE", "/api/v1/charts/gasto-del-mes")).status).toBe(204);
+    const gone = await json("DELETE", "/api/v1/charts/gasto-del-mes");
+    expect(gone.status).toBe(200);
     expect((await json("GET", "/api/v1/widgets")).body).toEqual({ widgets: [] });
     expect((await json("GET", "/api/v1/charts/gasto-del-mes")).status).toBe(404);
+
+    // Problem 111: what it answered puts it back as it was, in its place and on every widget; twice is once.
+    for (let i = 0; i < 2; i++) {
+      const back = await json("POST", "/api/v1/charts/restore", gone.body);
+      expect([back.status, back.body]).toEqual([200, made.body]);
+    }
+    expect((await json("GET", "/api/v1/charts")).body.charts[0].id).toBe("gasto-del-mes");
+    expect((await json("GET", "/api/v1/widgets")).body).toEqual({ widgets: [w.body] });
+    // Only a chart that could be saved comes back.
+    for (const bad of [
+      { ...gone.body, position: -1 },
+      { ...gone.body, widgets: [{ id: "w", size: "small", position: 0 }] },
+      { ...gone.body, chart: { ...gone.body.chart, title: " " } },
+    ])
+      expect((await json("POST", "/api/v1/charts/restore", bad)).status).toBeGreaterThanOrEqual(
+        400,
+      );
+    await json("DELETE", "/api/v1/charts/gasto-del-mes");
   });
 
   it("keeps shortcuts that fill only the form's fields", async () => {

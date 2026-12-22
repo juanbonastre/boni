@@ -126,7 +126,7 @@ const dim = (v: unknown, what: string) => {
  * axis without granularity is monthly). Throws Invalid for what the model would have refused.
  */
 export function normalizeSpec(raw: unknown): V1ChartSpec {
-  if (!isObj(raw)) throw new Invalid("La grafica no es un objeto");
+  if (!isObj(raw)) throw new Invalid("La gráfica no es un objeto");
   if (typeof raw.title !== "string") throw new Invalid("title: falta");
   const p = isObj(raw.period) ? raw.period : null;
   if (!p) throw new Invalid("period: falta");

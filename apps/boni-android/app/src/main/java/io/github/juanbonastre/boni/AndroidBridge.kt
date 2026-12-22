@@ -99,11 +99,12 @@ class AndroidBridge(
         "chooseFiles" -> activity?.chooseFiles() ?: JSONArray()
         "uploadFile" -> uploadFile(a.getString(0), a.optString(1))
         "pictureReady" -> onPicture?.let { ui.post(it) }.let { null }
-        // An outside address (a mail in its webmail, task 55): the phone's browser; http(s) only.
+        // An outside address (a mail in its webmail, task 55): the phone's browser. A number or a mail address of a
+        // record (task 219): the dialler, with the number written and nothing called, or the mail app.
         "openUrl" -> {
             val url = a.getString(0)
-            if (!LINK.matches(url)) throw IllegalArgumentException("Bad link")
-            val open = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val action = linkAction(url) ?: throw IllegalArgumentException("Bad link")
+            val open = Intent(action, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 context.startActivity(open)
             } catch (e: ActivityNotFoundException) {
@@ -129,5 +130,15 @@ class AndroidBridge(
 
     private companion object {
         val LINK = Regex("^https?://\\S{1,2000}$")
+        private val PHONE = Regex("^tel:\\+?\\d{3,30}$")
+        private val MAIL = Regex("^mailto:[^\\s@?&]{1,200}@[^\\s@?&]{1,200}$")
+
+        /** What opens an outside link, or null when it is none of those the page may open. */
+        fun linkAction(url: String): String? = when {
+            LINK.matches(url) -> Intent.ACTION_VIEW
+            PHONE.matches(url) -> Intent.ACTION_DIAL
+            MAIL.matches(url) -> Intent.ACTION_SENDTO
+            else -> null
+        }
     }
 }

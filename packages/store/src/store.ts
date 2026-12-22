@@ -165,6 +165,21 @@ interface SchemaBefore {
   values: Record<string, Record<string, Value>>;
 }
 
+/** The options of a list that one schema has and the next does not. */
+const optionsLost = (prev: Schema, next: Schema, type: string, field: string): string[] => {
+  const at = (s: Schema) => s.types[type]?.fields.find((f) => f.id === field)?.options ?? [];
+  const kept = new Set(at(next).map((o) => o.id));
+  return at(prev).flatMap((o) => (kept.has(o.id) ? [] : o.id));
+};
+const holdsAny = (v: Value, options: readonly string[]) =>
+  (Array.isArray(v) ? v : [v]).some((x) => typeof x === "string" && options.includes(x));
+/** A list's value without those options; null when none is left. */
+const without = (v: Value, options: readonly string[]): Value => {
+  if (!Array.isArray(v)) return holdsAny(v, options) ? null : v;
+  const left = (v as string[]).filter((x) => !options.includes(x));
+  return left.length ? left : null;
+};
+
 /** Whether a schema operation is about that field (a role it plays counts; the collection's name does not). */
 const touches = (op: SchemaOp, field: string): boolean =>
   op.op === "add_field"
@@ -891,8 +906,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         ).run(id, JSON.stringify(next));
     const prev = schema;
     schema = r.schema;
-    // A field that changes type converts its values; what does not convert is left empty (and kept in the log).
-    if (op.op === "change_field_type" || restoreValues) {
+    // A field that changes type converts its values; what does not convert is left empty (and kept in the log). An
+    // option taken out of a list goes from the values that had it (task 219).
+    const lost = op.op === "set_options" ? optionsLost(prev, schema, typeId, op.field) : [];
+    if (op.op === "change_field_type" || lost.length || restoreValues) {
       const oldField = prev.types[typeId]?.fields.find((f) => "field" in op && f.id === op.field);
       const newField = schema.types[typeId]?.fields.find((f) => "field" in op && f.id === op.field);
       // The field is the same (by id) in every collection of the branch: their values change too.
@@ -907,7 +924,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         let next: Value;
         if (restoreValues?.[row.id] && fid in (restoreValues[row.id] ?? {}))
           next = restoreValues[row.id]?.[fid] ?? null;
-        else if (oldField && newField && old !== undefined) {
+        else if (op.op === "set_options") {
+          if (old === undefined || !holdsAny(old, lost)) continue;
+          next = without(old, lost);
+        } else if (oldField && newField && old !== undefined) {
           const c = convertValue(oldField, newField, old);
           next = c.ok ? c.value : null;
         } else continue;
@@ -915,7 +935,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         writeRow({
           ...e.entity,
           values: { ...e.entity.values, [fid]: next },
-          updated: now(),
+          // An option taken out of a list is a change of the list, not of the record.
+          updated: op.op === "set_options" ? e.entity.updated : now(),
           version: e.entity.version + 1,
         });
       }
@@ -953,8 +974,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   /**
    * An operation can be undone while nothing later on the same entity (or type) is still in effect:
    * later changes that were undone again do not count, so a run undone newest first never conflicts
-   * with itself, and an undo never silently throws away a change made after it. A field's change of kind is
-   * only in the way of later ones of that field (`kindOf`), not of another's (task 209).
+   * with itself, and an undo never silently throws away a change made after it. A field's change of kind, or of its
+   * options, is only in the way of later ones of that field (`kindOf`), not of another's (tasks 209 and 219).
    */
   function laterInEffect(op: OpRow, kindOf: string | null): boolean {
     const later = db
@@ -972,14 +993,42 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   /**
    * A record whose value of a field was written after that field's change of kind (task 209), or null: one the change
-   * touched holds something else than what it left there, or another holds a value. Taking the change back would
+   * touched holds something else than what it left there, or another holds a value; after a change of its options (task
+   * 219), one it took an option from, or one with an option added then. Taking the change back would
    * overwrite or empty it. Not one made later whose making was undone (a run's own, undone newest first).
    */
   function writtenSince(op: OpRow, before: SchemaBefore): string | null {
     const back = before.op;
-    if (back.op !== "change_field_type") return null;
+    if (back.op !== "change_field_type" && back.op !== "set_options") return null;
     const now = schema.types[back.type]?.fields.find((f) => f.id === back.field);
     if (!now) return null;
+    const undoneMaking = (e: Entity) => {
+      if (e.deleted === undefined) return false;
+      const made = db
+        .prepare("SELECT seq FROM ops WHERE target = ? AND kind = 'create'")
+        .get(e.id) as { seq: number } | undefined;
+      return made !== undefined && !active(Number(made.seq));
+    };
+    if (back.op === "set_options") {
+      // Its options as they were: in the way, a value it took one from that is another by now, and one that has an
+      // option which taking it back would remove.
+      const ids = (o: readonly { id: string }[] | undefined) => new Set((o ?? []).map((x) => x.id));
+      const [had, has] = [ids(back.options), ids(now.options)];
+      const taken = [...had].filter((id) => !has.has(id));
+      const added = [...has].filter((id) => !had.has(id));
+      if (!added.length && !Object.keys(before.values).length) return null;
+      for (const t of branch(schema, back.type))
+        for (const { entity: e } of readType(t, true, false)) {
+          const v = e.values[now.id] ?? null;
+          const was = before.values[e.id]?.[now.id];
+          const same =
+            was === undefined
+              ? !holdsAny(v, added)
+              : JSON.stringify(v) === JSON.stringify(without(was, taken));
+          if (!same && !undoneMaking(e)) return e.id;
+        }
+      return null;
+    }
     const { options: _o, ...rest } = now;
     const was = {
       ...rest,
@@ -996,13 +1045,6 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       if (put[id] && now.id in put[id]) return put[id][now.id] ?? null;
       const c = convertValue(was, now, before.values[id]?.[now.id] ?? null);
       return c.ok ? c.value : null;
-    };
-    const undoneMaking = (e: Entity) => {
-      if (e.deleted === undefined) return false;
-      const made = db
-        .prepare("SELECT seq FROM ops WHERE target = ? AND kind = 'create'")
-        .get(e.id) as { seq: number } | undefined;
-      return made !== undefined && !active(Number(made.seq));
     };
     for (const t of branch(schema, back.type))
       for (const { entity: e } of readType(t, true, false)) {
@@ -1024,7 +1066,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       throw new StoreError("undo", `operation ${seq} is already undone`);
     const before = op.before ? JSON.parse(op.before) : null;
     const back = op.kind === "schema" ? (before as SchemaBefore).op : null;
-    const kindOf = back?.op === "change_field_type" ? back.field : null;
+    const kindOf =
+      back?.op === "change_field_type" || back?.op === "set_options" ? back.field : null;
     const changed = laterInEffect(op, kindOf)
       ? op.target
       : kindOf !== null && writtenSince(op, before as SchemaBefore);

@@ -13,6 +13,9 @@ import {
   type Widget,
 } from "./contract.ts";
 
+/** What the server says of a chart it deleted; sent back as it came to have it again. */
+export type DeletedChart = Record<string, unknown>;
+
 /** The server answered with an error (bad token, not found, data source down...). */
 export class ApiError extends Error {
   readonly status: number;
@@ -118,7 +121,10 @@ export class BoniApi {
   createChart = async (spec: ChartSpec) => parseSpec(await this.call("POST", "charts", spec));
   updateChart = async (spec: ChartSpec) =>
     parseSpec(await this.call("PUT", `charts/${encodeURIComponent(spec.id)}`, spec));
-  deleteChart = (id: string) => this.call<null>("DELETE", `charts/${encodeURIComponent(id)}`);
+  /** Deletes a chart; what comes back puts it where it was (`restoreChart`). */
+  deleteChart = (id: string) =>
+    this.call<DeletedChart | null>("DELETE", `charts/${encodeURIComponent(id)}`);
+  restoreChart = (gone: DeletedChart) => this.call("POST", "charts/restore", gone);
   orderCharts = async (ids: string[]) =>
     ((await this.call<{ charts: unknown[] }>("PUT", "charts/order", { ids })).charts ?? []).map(
       parseSpec,

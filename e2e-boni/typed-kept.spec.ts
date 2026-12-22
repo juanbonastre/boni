@@ -189,7 +189,7 @@ const NOTES = (blocks: Record<string, unknown>[]): Options => ({
 });
 const TEXT = (id: string, text: string) => ({ id, type: "text", text });
 
-test("task 211 · Ctrl+Z after a cell of a page's table or a property is edited leaves the page's text alone", async ({
+test("problem 166 · Ctrl+Z after a cell of a page's table or a property is edited takes that value back and leaves the page's text alone (task 211)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -213,7 +213,8 @@ test("task 211 · Ctrl+Z after a cell of a page's table or a property is edited 
   await page.keyboard.press("Enter");
   await expect(pages.locator(".db-cell")).toBeFocused();
   await page.keyboard.press("Control+z");
-  // The focus on nothing after a cell: still the table's.
+  await expect(pages.locator(".db-cell")).toHaveText("600");
+  // The focus on nothing after a cell: still the table's, with nothing left of it to undo.
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press("Control+z");
   await expect(text).toHaveText("Uno y medio");
@@ -221,7 +222,7 @@ test("task 211 · Ctrl+Z after a cell of a page's table or a property is edited 
   await text.click();
   await page.keyboard.press("Control+z");
   await expect(text).toHaveText("Uno");
-  expect((await book(page)).f_paginas).toBe(612);
+  expect((await book(page)).f_paginas).toBe(600);
 
   await line(page, "Rayuela").locator(".db-title-open").click();
   await expect(text).toHaveText("Acta");
@@ -237,6 +238,9 @@ test("task 211 · Ctrl+Z after a cell of a page's table or a property is edited 
   await expect(prop.locator(".db-cell")).toBeFocused();
   await page.keyboard.press("Control+z");
   await expect(text).toHaveText("Acta de hoy");
+  await expect(prop.locator(".db-cell")).toHaveText("600");
+  // And what was undone can be done again.
+  await page.keyboard.press("Control+Shift+z");
   await expect(prop.locator(".db-cell")).toHaveText("613");
 });
 
@@ -258,7 +262,7 @@ test("task 211 · a deleted chart brought back with Ctrl+Z leaves the caret in t
   await expect(chart).toHaveCount(1);
   await chart.hover();
   await chart.getByRole("button", { name: /^Mover o modificar/ }).click();
-  await page.getByRole("menuitemradio", { name: "Borrar", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Borrar", exact: true }).click();
   await expect(chart).toHaveCount(0);
   await page.locator(".doc-blocks .blk-input").first().click();
   await page.keyboard.press("End");
@@ -327,13 +331,19 @@ test.describe("on a phone", () => {
     return prop;
   }
 
-  test("task 211 · a property being typed is saved when its sheet is closed by the dark area, by Back or by «Cerrar», and Esc goes back to the value before", async ({
+  test("task 211 · a property being typed is saved when its sheet is closed by the dark area or by «Cerrar», or when Back leaves it (the sheet, one more), and Esc goes back to the value before", async ({
     page,
   }) => {
     await rayuela(page);
     const ways = [
       () => page.locator(".m-scrim").tap({ position: { x: 200, y: 20 } }),
-      () => page.goBack(),
+      // The first leaves only what is being written (problem 123).
+      async () => {
+        await page.goBack();
+        await expect(editor(page)).toHaveCount(0);
+        await expect(below(page)).toHaveCount(1);
+        await page.goBack();
+      },
       () => below(page).getByRole("button", { name: "Cerrar" }).tap(),
     ];
     for (const [i, close] of ways.entries()) {

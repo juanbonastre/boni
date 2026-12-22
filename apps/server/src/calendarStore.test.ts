@@ -1496,9 +1496,9 @@ describe("a value a device writes is kept, or left out alone (task 210)", () => 
     expect(t.inBoni(t.b)).toMatchObject({ tipo: "lección" });
     expect(t.words()).toEqual(["lección", "reunión", "taller"]);
 
-    // Taken out: never back by a device that had not heard, whose other changes are kept.
+    // Taken out, of the records that had it too (task 219): never back by a device that had not heard, whose other
+    // changes are kept.
     const later = [await t.row(t.a), await t.row(t.b), await t.version()] as const;
-    const kept = t.store.get(t.a)?.entity.values[t.field("tipo").id];
     t.options((o) => o.filter((x) => x.name === "reunión"));
     await t.send(
       [having(later[0], { title: "Última" }), having(later[1], { "p-tipo": "taller", title: "T" })],
@@ -1506,9 +1506,9 @@ describe("a value a device writes is kept, or left out alone (task 210)", () => 
     );
     expect(t.words()).toEqual(["reunión"]);
     expect(t.inBoni(t.a)).toMatchObject({ Título: "Última" });
-    expect(t.store.get(t.a)?.entity.values[t.field("tipo").id]).toBe(kept);
+    expect(t.store.get(t.a)?.entity.values[t.field("tipo").id] ?? null).toBe(null);
     expect(t.inBoni(t.b)).toMatchObject({ Título: "T" });
-    expect(t.store.get(t.b)?.entity.values[t.field("tipo").id]).toBe(kept);
+    expect(t.store.get(t.b)?.entity.values[t.field("tipo").id] ?? null).toBe(null);
   });
 
   it("an old word that names another option now is a conflict: what the device means is not what it says", async () => {

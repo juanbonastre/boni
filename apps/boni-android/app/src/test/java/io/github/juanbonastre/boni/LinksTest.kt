@@ -11,6 +11,16 @@ class LinksTest {
         assertEquals("note:e_1", Links.target("boni://note?peek=1&id=e_1"))
     }
 
+    /** Task 219: a record's number goes to the dialler and its address to the mail app; nothing else is opened. */
+    @Test
+    fun aRecordsPhoneAndMailOpenTheirApps() {
+        assertEquals("android.intent.action.DIAL", AndroidBridge.linkAction("tel:+34600111222"))
+        assertEquals("android.intent.action.SENDTO", AndroidBridge.linkAction("mailto:ejemplo.noa@example.org"))
+        assertEquals("android.intent.action.VIEW", AndroidBridge.linkAction("https://ejemplo.example.com/a"))
+        for (bad in listOf("tel:*21*600111222#", "tel:", "mailto:a@b?body=x", "sms:600111222", "intent://x", "file:///a"))
+            assertNull(bad, AndroidBridge.linkAction(bad))
+    }
+
     @Test
     fun nothingElseBecomesAScreen() {
         for (bad in listOf(

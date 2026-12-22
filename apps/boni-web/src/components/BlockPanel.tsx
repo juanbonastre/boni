@@ -8,6 +8,7 @@ import {
   type CatalogueFlow,
   type ControlBlock,
   controlsOf,
+  controlsOfBlock,
   fitAfter,
   HEIGHTS,
   kindOf,
@@ -17,10 +18,12 @@ import {
   refOf,
   refTo,
   type Setting,
+  valueRefErrors,
   WIDTHS,
 } from "@boni/views";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { numberText, parseNumber } from "../core/answers.ts";
 import { buttonFlows, catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
@@ -80,6 +83,8 @@ export function BlockPanel({ id }: { id: string }) {
       live = false;
     };
   }, [isButton]);
+  // The setting of a control that cannot change while other blocks follow it, and which ones.
+  const [held, setHeld] = useState<{ key: string; by: string[] } | null>(null);
   if (!block || !raw) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
   const controls = controlsOf(blocks);
   const data = catalogueOf(dataTypes, pages, controls, flows);
@@ -90,7 +95,15 @@ export function BlockPanel({ id }: { id: string }) {
     if (value === undefined || value === "") delete next[key];
     else next[key] = value;
     const fitted = fitAfter(next, key, data) as unknown as PageBlock;
-    setPageBlocks(blocks.map((b) => (b.id === id ? fitted : b)));
+    const after = blocks.map((b) => (b.id === id ? fitted : b));
+    // A control of another kind or another field leaves the blocks that follow it naming nothing: the server does not
+    // keep such a page. It is said here, with the blocks to change first (task 219: the save failed, saying nothing).
+    if (block.type === "control" && valueRefErrors(after).length > valueRefErrors(blocks).length) {
+      const by = blocks.filter((b) => controlsOfBlock(b, blocks).includes(id));
+      return setHeld({ key, by: by.map((b) => blockName(t, b)) });
+    }
+    setHeld(null);
+    setPageBlocks(after);
   };
   const control = (s: Setting) =>
     s.type === "pass" ? (
@@ -112,7 +125,16 @@ export function BlockPanel({ id }: { id: string }) {
         set={(v) => set(s.key, v)}
       />
     ) : (
-      <SettingControl key={s.key} s={s} block={raw} data={data} set={set} />
+      <Fragment key={s.key}>
+        <SettingControl s={s} block={raw} data={data} set={set} />
+        {held?.key === s.key && (
+          <p role="alert" className="field-error">
+            {t(held.by.length === 1 ? "control.held.one" : "control.held", {
+              names: held.by.map((n) => `«${n}»`).join(", "),
+            })}
+          </p>
+        )}
+      </Fragment>
     );
   const section = (sec: Setting["section"]) => settings.filter((s) => s.section === sec);
   const look = section("look");
@@ -197,6 +219,13 @@ function ownButton(b: Extract<PageBlock, { type: "action" }>, shortcuts: Shortcu
 /** A kind's name in the interface's language (the panel's title). */
 export const kindName = (t: T, k: BlockKind | undefined, type: string) =>
   k ? catText(t, k.name) : t(`block.kind.${type}`);
+
+/** What a block is called where it is named: its own title, or its kind. */
+function blockName(t: T, b: PageBlock): string {
+  const own = b as { title?: unknown; label?: unknown; name?: unknown };
+  const title = [own.title, own.label, own.name].find((x) => typeof x === "string" && x.trim());
+  return typeof title === "string" ? title : kindName(t, kindOf(b.type), b.type);
+}
 
 function SettingControl({
   s,
@@ -481,25 +510,46 @@ function ArgsControl({
                 ))}
                 <option value={LIT}>{t("button.args.value")}</option>
               </select>
-              {lit && (
-                <input
-                  className="input"
-                  aria-label={t("button.args.value")}
-                  inputMode={numeric ? "decimal" : undefined}
-                  value={String(now)}
-                  maxLength={200}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    const n = Number(v.replace(",", "."));
-                    put(k, numeric && v.trim() && Number.isFinite(n) ? n : v);
-                  }}
-                />
-              )}
+              {lit && <ArgInput value={now} numeric={!!numeric} set={(v) => put(k, v)} />}
             </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** A button's value written here: a number as it is written in the reader's language, or a text. */
+function ArgInput({
+  value,
+  numeric,
+  set,
+}: {
+  value: ButtonArg;
+  numeric: boolean;
+  set: (v: ButtonArg) => void;
+}) {
+  const t = useStore((st) => st.t);
+  const lang = useStore((st) => st.settings.language);
+  const read = (v: string) => (numeric ? (parseNumber(v, lang) ?? v) : v);
+  const shown = typeof value === "number" ? numberText(value, lang) : String(value);
+  const [text, setText] = useState(shown);
+  // What is being written stays as it is while it means the same («1.234,50»).
+  useEffect(() => {
+    if (read(text) !== value) setText(shown);
+  }, [value]);
+  return (
+    <input
+      className="input"
+      aria-label={t("button.args.value")}
+      inputMode={numeric ? "decimal" : undefined}
+      value={text}
+      maxLength={200}
+      onChange={(e) => {
+        setText(e.target.value);
+        set(read(e.target.value));
+      }}
+    />
   );
 }
 

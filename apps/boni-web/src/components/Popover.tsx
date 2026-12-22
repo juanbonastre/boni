@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -8,6 +8,10 @@ import {
   useState,
 } from "react";
 import { useBackLayer } from "../core/back.ts";
+import { phoneLayout } from "../host.ts";
+import { useStore } from "../store.ts";
+import { isTyping } from "./gridKeys.ts";
+import { useMenuKeys } from "./menuKeys.ts";
 
 /**
  * A box is placed by the window, and inside something with a transform (an automation's «Probar», the bar of a step) it
@@ -31,22 +35,31 @@ function toWindow(el: HTMLElement | null) {
 export function PopButton({
   label,
   title,
+  name,
+  onTyped,
   className = "icon-btn",
   align = "end",
   width,
   onOpenChange,
   initialOpen = false,
+  sheet = false,
   disabled = false,
   children,
 }: {
   label: ReactNode;
   title: string;
+  /** What a screen reader hears of the button when it is more than its title: a cell's column and value. */
+  name?: string;
+  /** A letter typed on the button opens it, and starts what is searched in it. */
+  onTyped?: (key: string) => void;
   className?: string;
   align?: "start" | "end";
   width?: number;
   onOpenChange?: (open: boolean) => void;
   /** Open as it appears (a chip the bar of a collection's view opens at once; task 69). */
   initialOpen?: boolean;
+  /** On the phone it opens as a sheet from below, with its title and what is searched in it kept in place (123). */
+  sheet?: boolean;
   /** Not usable now (a flow's «Probar con…» while a test runs). */
   disabled?: boolean;
   children: (close: () => void) => ReactNode;
@@ -55,6 +68,8 @@ export function PopButton({
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const t = useStore((s) => s.t);
+  const asSheet = sheet && phoneLayout();
 
   const change = (v: boolean) => {
     setOpen(v);
@@ -70,7 +85,7 @@ export function PopButton({
       const b = button.current?.getBoundingClientRect();
       // Its size as laid out: it grows in from 95 %, and measured while it did it could end out of the window.
       const el = box.current;
-      if (!b || !el) return;
+      if (!b || !el || asSheet) return;
       const r = { width: el.offsetWidth, height: el.offsetHeight };
       const vw = window.innerWidth;
       const vh = window.innerHeight;
@@ -88,6 +103,7 @@ export function PopButton({
   }, [open]);
 
   useBackLayer(open);
+  useMenuKeys(box, open, button);
   useEffect(() => {
     if (!open) return;
     const outside = (e: MouseEvent) => {
@@ -118,10 +134,19 @@ export function PopButton({
         type="button"
         className={`${className}${open ? " active" : ""}`}
         title={title}
-        aria-label={title}
+        aria-label={name ?? title}
         aria-haspopup="true"
         aria-expanded={open}
         disabled={disabled}
+        onKeyDown={(e) => {
+          // A cell's value (`onTyped`): F2 opens it as a click, as every other cell's.
+          if (onTyped && !open && e.key === "F2") return change(true);
+          if (!onTyped || open || !isTyping(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          change(true);
+          onTyped(e.key);
+        }}
         onClick={(e) => {
           e.stopPropagation();
           change(!open);
@@ -129,21 +154,50 @@ export function PopButton({
       >
         {label}
       </button>
+      {open && asSheet && (
+        <div className="pop-scrim" aria-hidden="true" onPointerDown={(e) => e.stopPropagation()} />
+      )}
       {open && (
         <div
           ref={box}
-          className="pop-box"
+          className={`pop-box${asSheet ? " as-sheet" : ""}`}
           role="dialog"
           aria-label={title}
-          style={{
-            left: pos?.left ?? 0,
-            top: pos?.top ?? 0,
-            visibility: pos ? "visible" : "hidden",
-            ...(width ? { width } : {}),
-          }}
+          style={
+            asSheet
+              ? undefined
+              : {
+                  left: pos?.left ?? 0,
+                  top: pos?.top ?? 0,
+                  visibility: pos ? "visible" : "hidden",
+                  ...(width ? { width } : {}),
+                }
+          }
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {children(() => change(false))}
+          {asSheet && (
+            <div className="m-sheet-head">
+              <h2>{title}</h2>
+              <button
+                type="button"
+                className="m-icon"
+                onClick={() => change(false)}
+                aria-label={t("settings.close")}
+              >
+                <X size={22} strokeWidth={1.8} />
+              </button>
+            </div>
+          )}
+          {children(() => {
+            const inside = box.current?.contains(document.activeElement);
+            change(false);
+            // Chosen in the menu, the focus is the button's again, unless what was chosen took it.
+            if (inside)
+              requestAnimationFrame(() => {
+                if (!document.activeElement || document.activeElement === document.body)
+                  button.current?.focus({ preventScroll: true });
+              });
+          })}
         </div>
       )}
     </>
@@ -190,6 +244,7 @@ export function AnchoredBox({
     return () => ro.disconnect();
   }, [anchor, align]);
   useBackLayer();
+  useMenuKeys(box, true, useRef(anchor));
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -267,6 +322,7 @@ export function PointMenu({
     });
   }, [x, y]);
   useBackLayer();
+  useMenuKeys(box, true);
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       if (box.current?.contains(e.target as Node)) return;
@@ -313,10 +369,14 @@ export function PointMenu({
   );
 }
 
-/** One row of a menu: a label, a tick when chosen. */
+/**
+ * One row of a menu: a label, a tick when chosen. With `on` said, true or false, it is a choice; without it, an action,
+ * and a screen reader hears it as one (task 219).
+ */
 export function MenuRow({
   label,
   on,
+  apart,
   danger,
   icon,
   disabled,
@@ -324,7 +384,10 @@ export function MenuRow({
   boniAction,
 }: {
   label: string;
+  /** Whether it is the one chosen; left out in a row that does something. */
   on?: boolean;
+  /** Ticked on its own (a column shown, an option among several), not the one chosen of its group. */
+  apart?: boolean;
   danger?: boolean;
   icon?: ReactNode;
   /** Not usable now (a flow's «Probar hasta aquí» while a test runs, say): shown greyed. */
@@ -333,12 +396,15 @@ export function MenuRow({
   /** The action of the list (F10) this row runs: Boni over the screen and the parity test find it by it. */
   boniAction?: string;
 }) {
+  const kind =
+    on === undefined
+      ? { role: "menuitem" }
+      : { role: apart ? "menuitemcheckbox" : "menuitemradio", "aria-checked": on };
   return (
     <button
       type="button"
-      role="menuitemradio"
+      {...kind}
       data-boni-action={boniAction}
-      aria-checked={Boolean(on)}
       className={`menu-item${on ? " on" : ""}${danger ? " danger" : ""}`}
       disabled={disabled}
       onClick={onClick}

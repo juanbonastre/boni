@@ -15,7 +15,7 @@ import { pyRound, pySum } from "./pyround.ts";
 /**
  * The golden test of the port: golden/cases.json is what the ORIGINAL Python engine of the first Boni
  * computed for each spec on golden/money.json (invented data, golden/make_golden.py). Every number,
- * label, order, flag and error message must be the same.
+ * label, order and flag must be the same; so must what an error says, but for its spelling (task 219: its accents).
  */
 const read = (f: string) =>
   JSON.parse(readFileSync(new URL(`../golden/${f}`, import.meta.url), "utf8"));

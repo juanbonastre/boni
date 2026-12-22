@@ -11,7 +11,8 @@ import { ACCOUNTS, CATS, F, MOV, moneyEngine } from "./money-records.ts";
  * (money-records.ts: movements whose category is a record of «Categorías», a year of them).
  */
 
-const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+// The spending is money (the collection's role «Importe»), so its numbers are read in euros (problem 112).
+const nf = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
 // What a year of the invented movements adds up to, by category (money-records.ts).
 const TOTAL = { all: -183 - 2120 - 366, cafe: -183, super: -2120 };
 
@@ -224,7 +225,7 @@ test("a control's panel names its kind and field; a link's panel says which valu
     const blk = page.locator(`[data-block="${id}"]`);
     await blk.hover();
     await blk.getByRole("button", { name: `Mover o modificar: ${name}` }).click();
-    await page.getByRole("menuitemradio", { name: "Modificar…" }).click();
+    await page.getByRole("menuitem", { name: "Modificar…" }).click();
     return page.getByRole("complementary", { name });
   };
   const panel = await open("b_cat", "Control");
@@ -262,7 +263,7 @@ test("«Ver en el mapa» on a block: the map shows the values that control it, t
   await expect(kpi(page, "b_total")).toHaveText(nf.format(TOTAL.all));
   await blk.hover();
   await blk.locator(".blk-handle button").click();
-  await page.getByRole("menuitemradio", { name: "Ver en el mapa" }).click();
+  await page.getByRole("menuitem", { name: "Ver en el mapa" }).click();
   await expect(page.locator(".topbar h1")).toHaveText("Automatizaciones");
   await expect(page.getByRole("tab", { name: "Mapa" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".mp-centre")).toContainText("Gastado");
@@ -384,16 +385,22 @@ test("a page's table follows a relation control and a period, picked by the serv
   expect(picked.rows.length).toBeGreaterThan(2);
   expect(picked.rows.length).toBeLessThan(5);
   await expect(rowsOf()).toHaveCount(picked.rows.length);
-  // Days turned round are put in their order.
+  // Days turned round say so and change nothing (problem 193), nor does a year nobody means.
   await box.getByLabel("Desde", { exact: true }).fill(today);
   await box.getByLabel("Hasta", { exact: true }).fill(from);
-  await expect(box.getByLabel("Desde", { exact: true })).toHaveValue(from);
+  await expect(box.getByRole("alert")).toHaveText("«Desde» es posterior a «Hasta»");
+  await box.getByLabel("Hasta", { exact: true }).fill("0026-12-31");
+  await page.locator(".doc-title").click();
+  await expect(box.getByRole("alert")).toHaveText("El año va de 1900 a 2100");
+  await expect
+    .poll(async () => (await saved(page, "p_gastos")).find((b) => b.id === "b_per")?.value)
+    .toBe(`${today}/${today}`);
 
   // The link's panel: «Valor», and the other page's control's own input, typed here.
   const blk = page.locator('[data-block="b_link"]');
   await blk.hover();
   await blk.getByRole("button", { name: "Mover o modificar: Enlace" }).click();
-  await page.getByRole("menuitemradio", { name: "Modificar…" }).click();
+  await page.getByRole("menuitem", { name: "Modificar…" }).click();
   const panel = page.getByRole("complementary", { name: "Enlace" });
   const carried = panel.getByRole("combobox", { name: "Categoría", exact: true });
   await expect(carried.locator("option")).toHaveText(["—", "Categoría", "Valor"]);

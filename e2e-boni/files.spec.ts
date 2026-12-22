@@ -73,7 +73,7 @@ test("«Nuevo» in a collection of files opens the chooser: closed, it makes not
   await expect(titles(page)).toHaveCount(4);
   await expect(titles(page).first()).toContainText("acta de octubre.pdf");
   await expect(
-    page.getByRole("button", { name: "Abrir archivo: acta de octubre.pdf" }),
+    page.getByRole("button", { name: "Archivo: Abrir archivo, acta de octubre.pdf" }),
   ).toBeVisible();
   await expect(lines).toHaveCount(3);
   // The empty one was never sent, the rest once each, to this collection; and no empty row was ever asked for.

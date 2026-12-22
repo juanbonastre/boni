@@ -450,13 +450,13 @@ test("AU-62 AU-05 · the draft made in the desktop app is on the server: after a
 
   // «Duplicar» opens «<nombre> (copia)» with the same steps in the same places (AU-62).
   await head(w).getByRole("button", { name: "Más" }).click();
-  await w.getByRole("menuitemradio", { name: "Duplicar" }).click();
+  await w.getByRole("menuitem", { name: "Duplicar" }).click();
   await expect(nameBox(w)).toHaveValue(`${NAME} (copia)`);
   await expect(cards(w)).toHaveCount(4);
   await expect.poll(() => placesByName(w)).toEqual(left);
   // «Eliminar» takes it off the list without asking, and its notice's «Deshacer» brings it back.
   await head(w).getByRole("button", { name: "Más" }).click();
-  await w.getByRole("menuitemradio", { name: "Eliminar" }).click();
+  await w.getByRole("menuitem", { name: "Eliminar" }).click();
   const copy = list(w).filter({ hasText: `${NAME} (copia)` });
   await expect(copy).toHaveCount(0);
   await expect(list(w).filter({ hasText: NAME })).toHaveCount(1);

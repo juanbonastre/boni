@@ -501,7 +501,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   - **Inicio is the day:** the date over its title, what waits in the Bandeja (an `--accent-soft` banner), «Seguir con»
     (a row of 136 px tiles of what was open last), «Hoy» (what the calendars hold today, as Boni Calendar reads them:
     all day first, then by the hour, done last; a task with its box) and the charts kept on Inicio (each with its
-    total; its menu takes it off or puts it back).
+    total; its menu takes it off or puts it back; those off it wait folded under «Fuera de Inicio (2)», each with a
+    pin that brings it back).
   - **Lists for a thumb:** grouped lists (16 px radius, `--surface`, a hairline between rows); each row two lines
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
     collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
@@ -511,11 +512,17 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     closes them, and saves first what is being written in one («Propiedades»); Back does the same with a title or a cell. Forms and editors stay full-screen sheets with their buttons fixed at the bottom; optional fields fold
     under «Más detalles».
   - **A record or a page reads first:** its properties as chips under its title (a day, an option's name, a related
-    title), and «Propiedades» opens them all in a sheet to edit; «…» has its History and the trash (a page: duplicate
-    and the trash). While writing, the tab bar and the + button step aside and a bar sits on the keyboard: a block, a
-    heading, a list, a to-do (each turns the block being written into it, and back to text if it already is one,
-    keeping the cursor where it was), undo and «Listo». The line being written always stays above that bar: typing,
-    Enter and the arrows bring the page up when it would go behind it, and move nothing while it is in view.
+    title, a day with its hour as «24 dic, 9:30», never as it is stored; one just made also shows its empty days,
+    «Terminado: Vacío», and opens on its name), a tap on one opens the sheet at that property, and «Propiedades» opens
+    them all to edit: each value under its name, the whole width, 16 px and at least 48 px high; a list opens as a
+    sheet over it, and Back leaves only the value or the list on top (a value is saved, Esc lets go of it; task 219).
+    A phone number, a mail or a link is a chip that calls, writes or opens («Llamar», «Escribir un correo», «Abrir la
+    web»), and a file's record shows its picture, or its name to open it, never its code; «…» has its History and the
+    trash (a page: duplicate and the trash). While writing, the tab bar and the + button step aside and a bar sits on
+    the keyboard: a block, a heading, a list, a to-do (each turns the block being written into it, and back to text if
+    it already is one, keeping the cursor where it was), undo and «Listo». The line being written always stays above
+    that bar: typing, Enter and the arrows bring the page up when it would go behind it, and move nothing while it is
+    in view.
   - **Boni's conversation is the whole screen** (as Claude's and ChatGPT's): its bar docked at the bottom, its
     conversations in a drawer from the left (84 % wide over a scrim) with «Registro» and «Auditoría» at its foot; an
     empty one greets with things to try. Sending keeps the keyboard up. «Adjuntar» on its bar opens the phone's own
@@ -561,7 +568,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   once, its key stays). Boni's own things have no menu. What is open is lit there (decided
   2026-10-30): opening a page, a collection or a note (from anywhere: Recientes, a table, a link, the search) unfolds
   «Páginas» and the pages or collections above it and scrolls to it; a note whose collection does not show its notes
-  lights its collection. A branch folded by hand stays folded until something inside it is opened. The trash,
+  lights its collection. A branch folded by hand stays folded until something inside it is opened. A window of 860 px
+  or less folds the sidebar by itself, and unfolds it when there is room again; its button opens it meanwhile (task
+  219). What is deleted leaves «Recientes». The trash,
   settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
   rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
@@ -609,14 +618,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   shows the field in use, never «—» when there is one. A row edited here (a cell, a new one, the trash, its Undo, what
   Boni does when asked) changes at once the numbers and charts that count it, dimmed in place meanwhile (task 213).
   A click uses a block (design audit, 2026-10-25): a number, a bar list or a chart opens «Lo que cuenta» in the
-  side panel (the rows it counts, with its filter and period, picked by the same engine, so they add up to it; a bar
-  or a chart's point lists only its own; a row of the user's opens as its page); buttons and text are used with the
-  click. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the block's panel on the right, drawn from the catalogue: «Datos», «Aspecto» (shape,
-  colour, «Con fondo», «Ancho», «Altura») and «Solo algunas filas» folded; a setting that depends on another follows
-  it (another collection, its fields). Every setting an AI may set has its control there (the AI is given the same
-  list). Dragging a number's or chart's right edge changes its width in columns (a chart's corner, also its height:
-  low, medium, high). A value that is not in the user's data (a field removed, an AI's mistake) is shown in the
-  block («No se puede mostrar: …», «Modifícalo») and in the panel as it is, marked, never as another value.
+  side panel (the rows it counts, each with its day, its group by name and its amount
+  as the app writes them, never a code; with its filter and period, picked by the same engine, so they add up to it; a
+  bar or a chart's point lists only its own; a row of the user's opens as its page); buttons and text are used with
+  the click. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the
+  block's panel on the right, drawn from the catalogue: «Datos», «Aspecto» (shape, colour, «Con fondo», «Ancho»,
+  «Altura») and «Solo algunas filas» folded; a setting that depends on another follows it (another collection, its
+  fields). Every setting an AI may set has its control there (the AI is given the same list). Dragging a number's or
+  chart's right edge changes its width in columns (a chart's corner, also its height: low, medium, high). An amount
+  below zero has its bar in a bar list too, hollow, as long as its size says. A «Control» other blocks follow keeps
+  its «Tipo», «Colección» and «Campo»: under it, «No se puede cambiar: lo usa «Por cuenta». Quítalo antes de ahí.»
+  (task 219). A value that is not in the user's data (a field removed, an AI's mistake) is shown in the block («No se
+  puede mostrar: …», «Modifícalo») and in the panel as it is, marked, never as another value.
 - **Buttons** (decided 2026-10-24; the catalogue's «Botón»): «Nombre», «Qué abre» (Apuntar gasto), «Al pulsarlo»
   (Abrir vacío / Abrir con datos / Apuntar al momento), «Con estos datos» (the capture's own form, as the phone's
   shortcut editor; «Guardar los datos») and «Color». A button of the first pages that ran a saved shortcut keeps its
@@ -641,10 +654,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the page, its name over a control as wide as its column: «Opción», a list with «Todas» first (a select's options,
   or the records a relation points to, by title); «Mes», a month picker; «Periodo» (task 102, D-63), two date inputs
   «Desde» – «Hasta» on one line, the second under the first when the column is narrow (a phone): set once both are
-  days (turned round, put in order), emptied when both are; «Número» and «Texto», a box kept on Enter or when it is
-  left (Esc puts it back), «Cualquiera» while empty. Its panel names it and picks «Tipo», «Colección» and
-  «Campo»; its value is changed on the page, never in the panel. A number, bars or a chart name it in «Filtro» (the
-  field's options and then the page's controls of that field) and a month control in «Periodo» (empty: «Desde
+  days, emptied when both are; what cannot be is said under it and changes nothing («Desde» after «Hasta», a year
+  before 1900 or after 2100); «Número» (written as Boni's language does, «2.345,67») and «Texto», a box kept on Enter
+  or when it is left (Esc puts it back), «Cualquiera» while empty. Its panel names it and picks «Tipo», «Colección»
+  and «Campo»; its value is changed on the page, never in the panel. A number, bars or a chart name it in «Filtro»
+  (the field's options and then the page's controls of that field) and a month control in «Periodo» (empty: «Desde
   siempre») a month or period control; a table's rule picks «Valor de»: «Fijo» or a control that fits its field (a
   relation, an option control over a relation to the same collection; a date, a month or a period; a list, that
   field's option control; a number, a number control; the rest, a text control), and its chip says the control's name
@@ -697,20 +711,25 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   as the reference: cleaner, less text): on the left a collection's **views as tabs** (its own page and «Mis
   datos»), each its layout's icon and its name, the open one lit; a click opens one, a double click renames it in
   place (Enter or leaving keeps the name, Esc does not), the right button opens its menu (Cambiar nombre, Duplicar
-  vista, Eliminar vista: never the last one); «+» («Añadir vista») shows the layouts as tiles (Tabla, Tablero,
-  Lista, Galería, Calendario, Diagrama) and makes a view of that one, named after it and opened. A view still named
-  after its layout takes the new one's name when its layout changes. The account keeps a collection's views
-  (`rowUi.views`, at most 20), the same on every device: changed in two tabs or devices at once, what each one added or
-  changed stays, setting by setting (`mergeViews`, task 217); which
+  vista, Mover a la izquierda or a la derecha, Eliminar vista: never the last one, and «Deshacer» brings it back
+  whole, where it was); a tab dragged onto another takes its place; «+» («Añadir vista») shows the layouts as tiles
+  (Tabla, Tablero, Lista, Galería, Calendario, Diagrama) and makes a view of that one, named after it and opened. A
+  view still named after its layout takes the new one's name when its layout changes. The account keeps a collection's
+  views (`rowUi.views`, at most 20), the same on every device: changed in two tabs or devices at once, what each one
+  added or changed stays, setting by setting (`mergeViews`, task 217); which
   one is open is this device's. A page's block keeps one view (in the page): its name, then that view's tab, which
-  opens the layouts' tiles. On the right, **icons**: Filtro, Ordenar, Buscar (it turns into a field; the rows whose
-  title has the words, nothing kept; Esc closes it), the view's settings (Ajustes de la vista), then «Nuevo»: the
-  new row opens with the caret in its name, and where the view does not show it (a filter, a search, a calendar) its
-  page opens, on its name (task 217). An icon
+  opens the layouts' tiles. On the right, **icons**: Filtro, Ordenar, Buscar (it turns into a field; the rows with the
+  words in their title or in any of their
+  values, accents or not, nothing kept; Esc closes it), the view's settings
+  (Ajustes de la vista), then «Nuevo»: the new row opens with the caret in its name, holding what the view's filter
+  asks for («Estado es Leído»: it is «Leído», so it is seen; task 219), and where the view still does not show it (a
+  filter that names no one value, a search, a calendar) its page opens, on its name (task 217). An icon
   whose part of the view is on (a filter, an order) is in the accent's colour. Filtro and Ordenar show **the bar**
   under the head, Notion's: the order on the left, a vertical line, the filters on the right and «+ Filtro», each a
-  chip (the order's says its column with ↑ or ↓; a filter's says itself, «Estado es Leído»). Ordenar shows it with
-  the order's chip open (its columns, Ascendente, Descendente, Quitar orden); Filtro with «+ Filtro» open (the
+  chip (the order's says its columns; a filter's says itself, «Estado es Leído»). Ordenar shows it with
+  the order's chip open: each column it sorts by, in the order they count, with Ascendente or Descendente and its
+  cross, and «Ordenar también por» for one more, which breaks the ties of those before (task 219); a list sorts by its
+  values' own order; Filtro with «+ Filtro» open (the
   properties): a property chosen adds its rule and opens its chip for the condition and the value; a rule without
   its value yet filters nothing. Under the properties, after a line, **«Filtro avanzado»** (Notion's «Add advanced
   filter»; task 75): a filter of several rules in one chip, «2 reglas» (its rules in words on hover and for a screen
@@ -726,8 +745,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **The view's settings** (its icon) are Notion's «⋯» of a view (decided 2026-11-03, task 41): the view's name (a field,
   on a collection's page), then a short list, each row saying what it is now on the right («Tabla», «5 visibles»,
   «Título ↓») with a chevron, and opening its panel in the same box (its head, «‹» and its name, goes back): Diseño
-  (the layouts as tiles, the view's marked), Propiedades (each shown or not), Filtrar (the view's rules, as the
-  bar's, each advanced filter with its rules, and «Añadir filtro», «Filtro avanzado»), Ordenar (none, or a column up and, again, down), Agrupar (a board's list), Fecha and «También en el
+  (the layouts as tiles, the view's marked), Propiedades (each shown or not, with a grip
+  that moves it by dragging or with ↑ and ↓), Filtrar (the view's rules, as the
+  bar's, each advanced filter with its rules, and «Añadir filtro», «Filtro avanzado»), Ordenar (the same list as
+  the bar's), Agrupar (a board's list), Fecha and «También en el
   calendario» (a calendar), Columnas de sistema (a table); under a line, the collection's notes in the sidebar (its
   eye), Duplicar vista and Eliminar vista. It opens on the list again. Table: the title column first, 34 px rows,
   hairline grid, each cell edited where it is (text and numbers as a field, Enter or leaving saves, Esc does not;
@@ -739,18 +760,31 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Each column is as wide as its kind of value (title 280 px, text 200, number 110, date 140, select 150, relation
   190, checkbox 72…), never stretched to fill the page (decided 2026-10-30): dragging a column's edge widens or
   narrows it (an accent line under the pointer), a double click on the edge brings the usual width back, and the
-  account keeps each width per collection on every device; a table wider than the page scrolls sideways. A row's
+  account keeps each width per collection on every device; a table wider than the page scrolls sideways, its scroll
+  bar at the window's bottom however many rows are left, and its head stays at the top while the rows go by (task
+  219). A column dragged by its head onto another takes its place in this view («Mover a la izquierda» and «a la
+  derecha» in its menu). Numbers are written as Boni's language does, a column's all with the decimals of the one that
+  has most (four at most); an amount of money with its «€».
+  **By the keyboard** (task 219; a spreadsheet's keys, `gridKeys.ts`): the arrows go from cell to cell, a letter or a digit starts writing in place of the value (in a list, it searches), Enter opens
+  it, F2 renames a title; Enter and Esc leave the focus on the cell, and Esc on a cell stays in the collection. Back
+  from a row's page, that row has the focus. A menu or a list goes by its arrows too, Home and End to its ends. A cell
+  is heard as «Estado: Leyendo», «Estado: vacío».
+  **Ctrl+Z** (and Ctrl+Shift+Z) takes back what was changed here last, after its notice is gone too: a cell, a row
+  made or deleted, a view, a column, what «Mis datos» changed, a chart; each place its own, so nothing changes where
+  the user is not looking (`core/steps.ts`). While a text is being written, the key is that text's. A row's
   title opens it with a click and is renamed in place with a double click (the whole name chosen, as a file's). Rows
   are chosen as in a file manager: a box before the first column (shown under the pointer, and on every row once one
   is chosen), or a click just left of it; on a collection's own page the boxes sit in the page's margin, the first
   column under the title, and the whole strip up to the sidebar chooses a row and lights it under the pointer. Ctrl
   adds or takes out one, Shift takes the run from the last one chosen, Ctrl+click on a title chooses instead of
-  opening; the box in the head chooses all. Chosen rows are tinted with the accent's soft colour, and a bar over the
-  page's bottom (above a toast) says how many, with «Abrir» (one), «Borrar» / «Borrar N» and ✕, so nothing in the
-  head or the table moves; the head keeps its options, and a click on one of them, Esc or a click outside the table
-  lets go, and so does starting to edit any cell; Supr or Retroceso alone (with Ctrl, Alt, Meta or Shift, never),
-  with the focus in the table, deletes them (one Undo for all). The right button on a row opens its menu (Abrir, Cambiar nombre,
-  «Mover a…», Copiar enlace, Borrar; with several chosen, «Borrar N»); a row not chosen is chosen alone first.
+  opening; the box in the head chooses all, those not drawn yet too, and the bar says how many. Chosen rows are tinted
+  with the accent's soft colour, and a bar over the page's bottom (above a toast) says how many, with «Abrir» (one),
+  «Borrar» / «Borrar N» and ✕, so nothing in the head or the table moves; the head keeps its options, and a click on
+  one of them, Esc or a click outside the table lets go, and so does starting to edit any cell; Supr or Retroceso
+  alone (with Ctrl, Alt, Meta or Shift, never), with the focus in the table, deletes them (one Undo for all; where the server
+  fails at one, a single toast says «Borrados 2 de 3.» and why, and its Undo brings back those that went). The
+  right button on a row opens its menu (Abrir, Cambiar nombre, «Mover a…», Copiar enlace, Borrar; with several chosen,
+  «Borrar N»); a row not chosen is chosen alone first.
   **Where the rows are files** (task 213; `TableFiles.tsx`, `store.ts` `newFiles`) a new row is a file: every
   «Nuevo» opens the system's chooser, several at once, and each is a row already filled, one after another; closed
   without choosing, nothing is made (in one that keeps notes beside its files, a new row is a note as ever, and files
@@ -770,11 +804,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (tasks 40 and 76; Notion's property menu, its entries in Notion's order): a click on its name opens it under the
   name, the right button where the pointer is. At its top the name, written in place (focused; Enter keeps it). Then,
   each with its icon (Lucide's, as the rest of the app's menus): «Editar propiedad» (a panel with the name, «Tipo»
-  and, for a list, «Valores»: each renamed in place or taken out with ✕, «Añadir un valor» at the end) and «Cambiar
-  tipo» (the kinds: Texto, Texto largo, Número, Lista, Lista múltiple, Fecha, Fecha y hora, Casilla, Enlace, Correo,
-  Teléfono); a line; what this view does with it, saved with the view (on the server, the same on every device):
-  «Filtrar» (a rule on the column in the bar, its editor open for its value; the column's rule if it has one, moved
-  last, never a second), «Ordenar» (Ascendente, Descendente,
+  and, for a list, «Valores»: each with its colour, one of nine, a grip that moves
+  it, its name in place, and ✕, which takes it out of the rows that have it too, «Valor «Leyendo» quitado de 3 filas»
+  with «Deshacer»; «Añadir un valor» at the end; a name empty or already there goes back to the one it had, saying
+  why) and «Cambiar tipo» (the kinds: Texto, Texto largo, Número, Lista, Lista múltiple, Fecha, Fecha y hora, Casilla,
+  Enlace, Correo, Teléfono); a line; what this view does with it, saved with the view (on the server, the same on
+  every device): «Filtrar» (a rule on the column in the bar, its editor open for its value; the column's rule if it
+  has one, moved last, never a second), «Ordenar» (Ascendente, Descendente,
   Quitar orden), «Agrupar» (the rows under each of its values, in a list's order, a ticked box first, the empty last
   as «Sin X», each group's head with how many, shut and opened with a click, its first 50 rows and «Cargar más»; also
   under «Agrupar» in the view's settings, with «Sin agrupar»; a view has one grouping, so a table and a board of the
@@ -795,24 +831,28 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   inserting and duplicating stay); Boni's own collections and the mail's have no column changes. The menu follows
   Notion's property menu and the menus guideline the app keeps (Apple HIG, «Menus»; Material 3, «Menus»: an icon per
   entry, groups split by lines, destructive last and in red; NN/g, «Contextual menus»: the same entries on a click
-  and on the right button). A column's kind changes freely while empty, among texts with values; otherwise, and for a
-  list's value still in use, a toast says «No se puede: está en uso». A change among texts that would empty values
-  (to «Enlace», «Correo» or «Teléfono», where some are not one) asks first in the kind's own row, in red, «¿Vaciar 3
-  valores? Pulsa otra vez» (a second click on it changes it, not the second of a
-  double click: one in the first half second is not heard; nothing is asked when nothing is lost; the trash's values
-  count too; a value written meanwhile asks again with the new number; Esc changes nothing and gives the focus back to
-  the column's name); done, the focus is back on the name too, the table shows it at once and a toast
-  says «Tipo cambiado: 3 valores vaciados» (or «Tipo cambiado») with «Deshacer», which brings back the kind and every
-  value; once a value of the column was written since, or the column changed again, it would
-  overwrite or empty it, so the toast says «No se puede deshacer: la columna ya cambió» instead (another column's change is not in its way; the Undo of what
-  Boni or an assistant did keeps the same rule, in its own words); one that fails is offered again. While it is
-  sent the row says «Cambiando…» and no kind can be picked; the
-  row keeps the keyboard's focus through both (Enter says yes, Esc puts the menu away); a
+  and on the right button). A column's kind changes with its values, converted: a text's «12,5» into a number, its
+  words into a list's
+  values, any of them into text (task 219); a column its collection works by (its day, its amount) keeps a kind that role
+  can have: a toast says so. A change that would empty some, those that cannot be
+  read as the new kind, asks first in the kind's own row, in red, «¿Vaciar 3 valores? Pulsa otra vez», with why under
+  it (a second click on it changes it, not the second of a double click: one in the first half second is not heard;
+  nothing is asked when nothing is lost; the trash's values count too; a value written meanwhile asks again with the
+  new number; Esc changes nothing and gives the focus back to the column's name); done, the focus is back on the name
+  too, the table shows it at once and a toast says «Tipo cambiado: 3 valores vaciados» (or «Tipo cambiado») with
+  «Deshacer», which brings back the kind and every value; once a value of the column was written since, or the column
+  changed again, it would overwrite or empty it, so the toast says «No se puede deshacer: la columna ya cambió»
+  instead (another column's change is not in its way; the Undo of what Boni or an assistant did keeps the same rule,
+  in its own words); one that fails is offered again. While it is sent the row says «Cambiando…» and no kind can be
+  picked; the row keeps the keyboard's focus through both (Enter says yes, Esc puts the menu away); a
   failure, or no answer in 30 s, puts the menu away and a toast says how it ended (task 209). A «+» at the head's end («Nueva columna»): a
   name and a kind (the kind's name when left empty). A list starts with no values (task 213): its cell's menu has a
   box, «Buscar o añadir», where Enter picks the value found or makes the one typed («Añadir «Alta»»), so the first
-  value typed makes the first option; one that could not be added stays typed under its toast. On a collection's
-  own page, in every layout, the page is centred and as wide as what it shows (decided 2026-10-30): a table's columns, a
+  value typed makes the first option; one that could not be added stays typed under its toast. A list gives each
+  property its column, as wide as its values, so they line up from row to row and none is cut half way through a word.
+  On a collection's own page, in every layout, the page is centred and as wide as what it shows (decided 2026-10-30; a list,
+  a calendar and a diagram, the whole window, as a wide table does, so its title and head stay where they are from one
+  to another: task 219): a table's columns, a
   board's columns, a gallery's cards (220 px each), a list's rows, from 560 px up to the window's width (then a table
   or a board scrolls sideways, a gallery wraps); what is narrower than 560 px is widened to it, and a calendar fills
   the width. The title sits over the first column (a table's boxes in the margin), the head's options end where the
@@ -843,12 +883,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the collection's (`/api/data/*`, a personal device only).
   Every collection's head has a quiet pill with what the AI sees of it (Visible, Opaca, Restringida, Privada, each
   with its icon); it opens the four levels with a line of help each. Privada is locked: elsewhere its menu only says
-  where to unlock it; on the collection's own page (its name in the tree) "Desbloquear…" opens a dialog that asks
-  for the new level and its name typed. A collection's page shows its mother above its name and in the crumbs; Esc
-  goes up to the mother (from the top, to «Mis datos»). "Una parte con otro nivel…" (in the pill's menu) opens
-  the collection's rules: each is Notion's filter editor and a level, listed in words ("Título contiene Tutoría ·
-  Restringida"); the pill shows "+N" when there are rules. Whatever would lower something private asks for the
-  collection's name, and only on its own page.
+  where to unlock it; a level chosen says so, ««Libros» ahora es Opaca», with
+  «Deshacer», and Privada how to go back («desbloquéala en su página») instead of it; on the collection's own page
+  (its name in the tree) "Desbloquear…" opens a dialog that asks for the new level and its name typed. A collection's
+  page shows its mother above its name and in the crumbs; Esc goes up to the mother (from the top, to «Mis datos»).
+  "Una parte con otro nivel…" (in the pill's menu) opens the collection's rules: each is Notion's filter editor and a
+  level, listed in words ("Título contiene Tutoría · Restringida"); the pill shows "+N" when there are rules. Whatever
+  would lower something private asks for the collection's name, and only on its own page.
   Beside the pill, a collection's page shows what it can do as tags (2026-11-13, `docs/clases.md` §6): Calendario,
   Tareas, Dinero, one word each, filled when it has it and faint (an outline) when it only could (it has a date, a
   checkbox, or a number and a date). A tag opens its roles, a row each with its field on the right (Día, Hora, Hora de
@@ -1036,14 +1077,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the rest under a chevron), then sections of rows with the name on the left and the value (a menu) or a switch on
   the right: Eje X (what to show, by, sort, the N largest, omit zero values, detail on click), Eje Y (what to show,
   series, cumulative, compare, reference line), Periodo, Filtros, Estilo (colour swatches; "Más opciones de estilo":
-  height, grid, axis names, data labels). Every change shows at once on the chart.
+  height, grid, axis names, data labels). Every change shows at once on the chart. What is wrong is said beside its
+  field («Falta el título», «Entre 1 y 60», «Faltan las fechas») and «Guardar» waits until it is right.
+  **By the keyboard** (task 219): a chart takes the focus with Tab, the arrows, Home and End go through its values as
+  the pointer does, each heard with its name and its amount, and Enter opens its detail.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
   in its header before the total: period (a menu of usual periods), filters (a box, saved when it closes), order and
   "only the N largest", kind, colour (the calendar palette) and "…" (edit, duplicate, on the desktop, delete).
   28 px controls, Lucide icons, `--surface` bar with a `--line-strong` border, 8 px radius; the period's label is cut
   before anything else. A card narrower than 480 px (half a page) shows only the period and "…" (whose "Edit…" has
   the rest), so the bar never covers the card's title. Each change applies at once with Undo in the toast; deleting
-  waits for that Undo.
+  is done at once and leaves no empty box on the page; its «Deshacer», or Ctrl+Z, brings the chart back where it was,
+  the desktop widgets that showed it too (task 219).
 - **Boni over the screen** (F9, task 85; `BoniWindow.tsx`; docs/sistema.md §4.7, docs/conversacion.md C4): a 44 px
   `--accent` circle at the bottom right of every desktop screen but the conversation's own (its tooltip «Boni ·
   Ctrl+E»), and `Ctrl+E` in Boni's windows, typing or not, open the conversation over what is open: a 400 × 600 px
@@ -2273,12 +2318,14 @@ AU-222). Who answers it or puts it away is what the server
   collection's page: its title, then the head of its block, as any collection's (its views as tabs with «+», the
   diagram one of their layouts; Filtro, Ordenar, Buscar, the view's settings; «Nuevo»). A row per page of the user's (each after its mother), per
   collection (each mother before her daughters, by name), then Boni's own (its template pages and its records). Its
-  columns: Nombre, Tipo (Página, Colección, De Boni), Padre («Madre» until task 77, as it read oddly), Nivel (the
-  level's pill), Elementos, En la barra (the eye: its notes in the sidebar), Leída por, Escrita por and Origen (hidden
-  at first). Nombre, Padre, Nivel and En la
+  columns: Nombre, Tipo (Página, Colección, De Boni), Padre («Madre» until task 77, as it read
+  oddly; it offers only what the row can go inside: never itself, what is inside it, or another kind of thing), Nivel
+  (the level's pill), Elementos, En la barra (the eye: its notes in the sidebar), Leída por, Escrita por and Origen
+  (hidden at first). Nombre, Padre, Nivel and En la
   barra change in place and are done to what the row is, with their usual rules and toasts: a name used once, a
   private collection lowered only from its own page («Una colección privada solo se abre a la IA desde su página.»),
-  only an empty collection deleted; what does not apply to a row is plain text (a page has no level nor eye; Boni's
+  only an empty collection deleted; a name left empty stays as it was, saying «Hace falta un nombre: se queda
+  el que tenía.»; what does not apply to a row is plain text (a page has no level nor eye; Boni's
   rows have no box and no bin). «Nuevo» makes «Nueva colección» (then «… 2»); a row's bin deletes it, with
   «Deshacer». A click on a row's name opens what it is: the collection's page, or the page. Its views (each its
   layout, filters, order, columns) are kept in the account as any collection's (task 69; until then, one view on the
@@ -2302,7 +2349,8 @@ AU-222). Who answers it or puts it away is what the server
   colección» (a name field under the toolbar, «Crear» and «Cancelar») and «Ordenar». A click on a card opens its
   panel on the right, as the flow editor's (its
   name and count, «Nivel» with the level's pill and menu, «Escrita por» and «Leída por» with each flow «flujo
-  encendido/apagado» or how many times in the period, «Abrir» and «Nueva colección dentro»). A drag from a card's
+  encendido/apagado» or how many times in the period, «Abrir» and «Nueva colección dentro»; Esc closes it and stays in
+  the diagram). A drag from a card's
   right edge (a dot in `--accent` on hover) to another card draws a relation: a column of the first named as the
   second, said in a toast with «Deshacer»; the arrow lands wherever it is left on the card (a dot on each card's left
   shows while it is drawn; task 77, 2026-11-05: nothing could be connected: the dots to land on were a

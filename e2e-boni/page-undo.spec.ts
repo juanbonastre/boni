@@ -44,7 +44,7 @@ async function pageWith(page: Page, texts: string[]) {
 async function fromMenu(page: Page, block: ReturnType<Page["locator"]>, name: string) {
   await block.hover();
   await block.getByRole("button", { name: /^Mover o modificar/ }).click();
-  await page.getByRole("menuitemradio", { name, exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
 test("problem 13 · Ctrl+Z after «Duplicar» or «Borrar» from a block's menu undoes it, and the page's name stays whole", async ({
@@ -217,7 +217,10 @@ test("problems 13 and 24 · a row's page: its title is safe from Ctrl+Z in its t
     .getByRole("list", { name: "Páginas" })
     .getByRole("button", { name: "Libros", exact: true })
     .click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await expect.poll(() => values(page)).toEqual(["Uno", "Dos"]);
   await title(page).click();
   await page.keyboard.press("End");

@@ -166,6 +166,34 @@ export function checkValue(field: CheckedField, raw: unknown): ValueResult {
   }
 }
 
+/** By its name as it is, else by one that is the same name (`sameName`: «Cafe», «café»). */
+const optionNamed = (f: FieldDef, name: string | null) =>
+  f.options?.find((o) => o.name === name || o.id === name) ??
+  (name === null ? undefined : f.options?.find((o) => sameName(o.name, name)));
+
+/**
+ * The number a text says, with either decimal mark («1.234,56», «1,234.56», «12,5»); NaN when it says none, or when
+ * writing it as one would change it: «1.234» may be a thousand or one and a bit, «0034611» would lose its zeros,
+ * «+34611…» its sign (a phone), and one of more than 15 figures its last ones.
+ */
+function numberIn(text: string): number {
+  const s = text.trim();
+  if (!/^-?\d[\d.,]*$/.test(s) || /^-?0\d/.test(s)) return Number.NaN;
+  if (s.replace(/\D/g, "").length > 15) return Number.NaN;
+  if (/^-?[1-9]\d{0,2}[.,]\d{3}$/.test(s)) return Number.NaN;
+  const mark = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));
+  if (mark < 0) return Number(s);
+  const point = s[mark] as string;
+  const whole = s.slice(0, mark);
+  // The same mark more than once groups thousands; one once, after groups or alone, is the decimal one.
+  if (whole.includes(point))
+    return /^-?\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/.test(s)
+      ? Number(s.replace(/[.,]/g, ""))
+      : Number.NaN;
+  if (/[.,]/.test(whole) && !/^-?\d{1,3}(?:[.,]\d{3})+$/.test(whole)) return Number.NaN;
+  return Number(`${whole.replace(/[.,]/g, "")}.${s.slice(mark + 1)}`);
+}
+
 /**
  * `value` of field `from` as a value of field `to` (changing a field's type), or an error when it does
  * not convert: the caller keeps the old value in the log and leaves the field empty.
@@ -192,7 +220,7 @@ export function convertValue(from: FieldDef, to: FieldDef, value: Value): ValueR
         typeof value === "number"
           ? value
           : typeof value === "string"
-            ? Number(value.replace(",", "."))
+            ? numberIn(value)
             : Number.NaN;
       if (typeof value === "object" && value !== null && !Array.isArray(value))
         return checkValue(to, value.amount);
@@ -204,10 +232,25 @@ export function convertValue(from: FieldDef, to: FieldDef, value: Value): ValueR
       return bad("does not convert");
     case "select": {
       const t = asText();
-      const match = to.options?.find(
-        (o) => o.name.toLowerCase() === t?.toLowerCase() || o.id === t,
-      );
+      const match = optionNamed(to, t);
       return match ? ok(match.id) : bad("no option with that name");
+    }
+    // A text is its names, comma-separated; each has to be an option.
+    case "multiselect": {
+      const names = (asText() ?? "").split(/[,\n]/).flatMap((n) => n.trim() || []);
+      const ids = names.map((n) => optionNamed(to, n)?.id);
+      return names.length && ids.every((id) => id !== undefined)
+        ? checkValue(to, ids)
+        : bad("not all are options");
+    }
+    case "date": {
+      const dmy =
+        typeof value === "string" && /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(value.trim());
+      return dmy
+        ? checkValue(to, `${dmy[3]}-${dmy[2]?.padStart(2, "0")}-${dmy[1]?.padStart(2, "0")}`)
+        : typeof value === "string"
+          ? checkValue(to, value.trim())
+          : bad("does not convert");
     }
     default:
       return typeof value === "string" ? checkValue(to, value) : bad("does not convert");

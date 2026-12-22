@@ -10,7 +10,8 @@ import { CATS, F, MOV, moneyEngine } from "./money-records.ts";
  * its panel changes what it says. Data shaped like his (money-records.ts: a year of invented movements).
  */
 
-const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+// Money, by its collection's role «Importe» (problem 112).
+const nf = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
 const FLOW = "chat-gastos-3fa9c1";
 const v = (value: unknown, integrity: string) => ({
   t: "v",

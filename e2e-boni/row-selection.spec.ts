@@ -32,15 +32,15 @@ test("problem 25 · a chosen row is not deleted by Backspace, Ctrl+Backspace or 
   const { table, rows, chosen, check } = await libros(page);
   await check("Rayuela").click();
   await expect(chosen).toHaveCount(1);
-  await table.getByRole("button", { name: "Ficciones", exact: true }).dblclick();
+  await table.getByRole("button", { name: "Título: Ficciones", exact: true }).dblclick();
   await expect(table.getByRole("textbox", { name: "Título" })).toBeFocused();
   await page.keyboard.type("El Aleph");
   await page.keyboard.press("Enter");
-  await expect(table.getByRole("button", { name: "El Aleph", exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Título: El Aleph", exact: true })).toBeVisible();
   for (const key of ["Backspace", "Control+Backspace", "Delete"]) await page.keyboard.press(key);
   await expect(chosen).toHaveCount(0);
   await expect(rows).toHaveCount(3);
-  await expect(table.getByRole("button", { name: "Rayuela", exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: "Título: Rayuela", exact: true })).toBeVisible();
   expect(await deletes(page)).toBe(0);
 });
 

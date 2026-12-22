@@ -380,6 +380,20 @@ function Canvas({
     </label>
   );
   const pickedType = types.find((x) => x.id === picked) ?? null;
+  // Esc closes the collection's panel and nothing else; what floats over it (its menu, a list) goes first.
+  const panelOpen = pickedType !== null && menu === null && naming === null;
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".pop-box")) return;
+      if (useStore.getState().settingsOpen || useStore.getState().findOpen) return;
+      e.preventDefault();
+      setPicked(null);
+    };
+    // Before the window's own Esc, which leaves the screen.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelOpen]);
   const menuType = menu ? (types.find((x) => x.id === menu.type) ?? null) : null;
   const parentOf = (id: string) =>
     types.find((x) => x.id === types.find((y) => y.id === id)?.parent);

@@ -41,6 +41,8 @@ export async function audit(page: Page, where: string): Promise<string[]> {
         }
         for (const el of surface.querySelectorAll("*")) {
           if (!visible(el) || el instanceof SVGElement || anchors.has(el)) continue;
+          // Only a screen reader's: a pixel, never painted (a chart's values, task 219).
+          if (el.closest(".sr-only")) continue;
           const cs = getComputedStyle(el);
           if (
             cs.overflowX === "visible" &&
@@ -217,9 +219,12 @@ export async function notesAudit(page: Page, l: { notes: string; history: string
   // A note the fake server has as a row (the fixtures' Libros).
   await page
     .locator(".my-data .db-table")
-    .getByRole("button", { name: "Libros", exact: true })
+    .getByRole("button", { name: /^(Nombre|Name): Libros$/ })
     .click();
-  await page.locator(".db-table").getByRole("button", { name: "Rayuela", exact: true }).click();
+  await page
+    .locator(".db-table")
+    .getByRole("button", { name: "Título: Rayuela", exact: true })
+    .click();
   await page.getByRole("button", { name: l.history }).click();
   await page.locator(".history-panel .history-cols").waitFor();
   issues.push(...(await audit(page, `${where} history`)));

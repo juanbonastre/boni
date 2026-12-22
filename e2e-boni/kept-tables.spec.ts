@@ -143,7 +143,7 @@ test("problem 89 · a view deleted while its save was on its way stays deleted",
     .click();
   await expect.poll(() => requests(page, "PUT api/data/types/t_libro/row-ui")).toHaveLength(1);
   await head(page).getByRole("tab", { name: "Tablero" }).click({ button: "right" });
-  await page.getByRole("menuitemradio", { name: "Eliminar vista" }).click();
+  await page.getByRole("menuitem", { name: "Eliminar vista" }).click();
   await expect.poll(() => requests(page, "PUT api/data/types/t_libro/row-ui")).toHaveLength(2);
   await expect(head(page).getByRole("tab", { name: "Tablero" })).toHaveCount(0);
   const kept = await elsewhere(page, "PUT", "api/data/types/t_libro/row-ui", {});
@@ -194,7 +194,9 @@ test("problem 65 · a collection's name longer than its limit, pasted in «Mis d
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still");
   await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
-  const name = page.locator(".my-data tbody").getByRole("button", { name: "Libros", exact: true });
+  const name = page
+    .locator(".my-data tbody")
+    .getByRole("button", { name: "Nombre: Libros", exact: true });
   await name.dblclick();
   const naming = page.locator(".my-data tbody td.is-title input");
   await expect(naming).toBeFocused();
@@ -233,7 +235,7 @@ test("problem 77 · a chart looked at as «Cifra» and put back in bars has its 
   const card = page.locator(".doc-charts .chart-card", { hasText: "Gasto por mes" }).first();
   await card.hover();
   await card.getByRole("button", { name: "Más" }).click();
-  await page.getByRole("menuitemradio", { name: /^Editar…/ }).click();
+  await page.getByRole("menuitem", { name: /^Editar…/ }).click();
   const kind = (name: string) =>
     page.locator(".kind-icons").getByRole("radio", { name, exact: true });
   await kind("Barras").waitFor();
@@ -461,7 +463,7 @@ const text = (page: Page) => page.locator(".doc-blocks .blk-input").first();
 test("problem 68 · narrowing the window while writing in a page keeps the page, the text and the caret, and so does widening it", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 800, height: 700 });
+  await page.setViewportSize({ width: 900, height: 700 });
   await openApp(page, "/?still", { pages: NOTES });
   await openInTree(page, "Notas");
   await text(page).click();
@@ -471,7 +473,7 @@ test("problem 68 · narrowing the window while writing in a page keeps the page,
   await expect(page.locator(".m-app")).toBeVisible();
   await page.keyboard.type(" y de ayer");
   await expect(text(page)).toHaveText("Acta de hoy y de ayer");
-  await page.setViewportSize({ width: 800, height: 700 });
+  await page.setViewportSize({ width: 900, height: 700 });
   await expect(page.locator(".app")).toBeVisible();
   await page.keyboard.type(", firmada");
   await expect(text(page)).toHaveText("Acta de hoy y de ayer, firmada");
@@ -483,7 +485,7 @@ test("problem 68 · narrowing the window while writing in a page keeps the page,
 test("problem 68 · narrowing the window while writing to Boni keeps the conversation, on its screen and in its window", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 800, height: 700 });
+  await page.setViewportSize({ width: 900, height: 700 });
   await openApp(page, "/?still", { pages: NOTES });
   const box = page.locator(".chat-composer textarea");
   await page.getByRole("button", { name: /^Conversación/ }).click();
@@ -492,7 +494,7 @@ test("problem 68 · narrowing the window while writing to Boni keeps the convers
   for (const _ of ["ArrowLeft", "ArrowLeft"]) await page.keyboard.press("ArrowLeft");
   for (const [width, more] of [
     [600, "1"],
-    [800, "2"],
+    [900, "2"],
   ] as const) {
     await page.setViewportSize({ width, height: 700 });
     await expect(page.locator(width < 640 ? ".m-app" : ".app")).toBeVisible();
@@ -510,7 +512,7 @@ test("problem 68 · narrowing the window while writing to Boni keeps the convers
   await expect(page.locator(".m-app")).toBeVisible();
   await page.keyboard.type(" más");
   await expect(box).toHaveValue("y otro más");
-  await page.setViewportSize({ width: 800, height: 700 });
+  await page.setViewportSize({ width: 900, height: 700 });
   await expect(page.locator(".boni-window")).toBeVisible();
   await page.keyboard.type(" hoy");
   await expect(box).toHaveValue("y otro más hoy");
