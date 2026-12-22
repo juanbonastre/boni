@@ -16,6 +16,7 @@ import {
 import type { DayIndex } from "../engine/dayIndex.ts";
 import { appRoot, findInApp, focusedInApp, releaseFocus } from "../host.ts";
 import { useApp } from "../store.ts";
+import { overLimitField } from "./fields.tsx";
 
 /** How many days ahead or back the arrows look for one with events. */
 const FAR = 42;
@@ -25,6 +26,12 @@ let byKeys: string | null = null;
 
 /** Opens an event's detail with the focus in it (a proposal opens in Boni, as with a click). */
 export function openByKeys(id: string): void {
+  // A text over its limit holds the detail (App.tsx `heldByField`): another opened over it would lose it.
+  const held = overLimitField();
+  if (held) {
+    held.focus({ preventScroll: true });
+    return;
+  }
   const s = useApp.getState();
   if (s.openProposal(id)) return;
   byKeys = id;
@@ -282,6 +289,8 @@ export function useEventKeys({ rootRef, index, range, reveal }: Args) {
       const el = eventOf(e.target);
       const id = el?.dataset.id;
       if (!id || e.altKey) return;
+      // Held by a text over its limit: Enter goes back to it, and the rest is the app's, which does nothing.
+      if (overLimitField() && e.key !== "Enter") return;
       const mod = e.ctrlKey || e.metaKey;
       const s = useApp.getState();
       if (e.key === "Escape") {
@@ -297,7 +306,11 @@ export function useEventKeys({ rootRef, index, range, reveal }: Args) {
       else if (e.key === "ArrowDown") goInDay(1);
       else if (e.key === "ArrowLeft") goDay(-1);
       else if (e.key === "ArrowRight") goDay(1);
-      else return;
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        // The selection is the app's own shortcut; without it, the one with the focus goes (held down, only one).
+        if (s.selectedIds.length > 1 || s.selectedIds.includes(id)) return;
+        if (!e.repeat) s.removeEvents([id]);
+      } else return;
       // Taken: the app's shortcuts leave it alone.
       e.preventDefault();
     },

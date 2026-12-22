@@ -7,6 +7,8 @@ export interface KvStore<T> {
   get(key: string): Promise<T | null>;
   put(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Removes every key. */
+  clear(): Promise<void>;
 }
 
 export function kvStore<T>(db: string, store: string): KvStore<T> {
@@ -50,6 +52,9 @@ export function kvStore<T>(db: string, store: string): KvStore<T> {
     },
     delete: async (key) => {
       await run("readwrite", (s) => s.delete(key));
+    },
+    clear: async () => {
+      await run("readwrite", (s) => s.clear());
     },
   };
 }

@@ -251,7 +251,8 @@ con Deshacer.
   título, otra colección), también su toque, con el mismo código que la ruta de aceptar (`acceptCorrected`); «Enlazar»
   y «Es el mismo» siguen siendo solo de la app.
 - **Datos:** `schema.rename_type`, `schema.move_type`, `schema.update_field` (nombre, tipo, opciones de una lista: las
-  que ya tenía guardan su id) y `entities.move` (una nota a otra colección, «Mover a» en el menú de su fila), además
+  que ya tenía guardan su id; un tipo que vaciaría valores se niega diciendo cuántos, `would-empty-3`, y solo se hace
+  con ese número en `empty`, como en la app: tarea 209) y `entities.move` (una nota a otra colección, «Mover a» en el menú de su fila), además
   de las del núcleo (crear, editar, borrar notas; crear colecciones y campos). Borrar una colección vacía
   (`schema.delete_type`) y quitar un campo (`schema.remove_field`, sus valores se guardan) van siempre con su tarjeta
   (P5). Corren el mismo código que las rutas (`data.ts`) como quien escribe en la ejecución, así que Deshacer de la

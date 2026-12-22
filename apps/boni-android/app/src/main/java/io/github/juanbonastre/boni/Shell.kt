@@ -228,7 +228,7 @@ class Shell private constructor(context: Context) {
 
     // ---------- what was typed and has no answer yet (`unsent.json`, UnsentLogic) ----------
     /** Every answer this process saw to a kept write, the page's and the worker's (unsent.cjs `createUnsent`). */
-    private val unsentBook = UnsentLogic.Book()
+    internal val unsentBook = UnsentLogic.Book()
 
     /**
      * The page's list, kept before the call returns (`boniAndroid.keepUnsent`, task 106), but for what was answered

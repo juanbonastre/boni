@@ -21,7 +21,14 @@ import {
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { DataField, DataType } from "../core/agent.ts";
 import { calcsFor, groupable } from "../core/tableCalc.ts";
-import { addColumn, addColumnBeside, changeColumn, removeColumn, useStore } from "../store.ts";
+import {
+  addColumn,
+  addColumnBeside,
+  changeColumn,
+  changeColumnKind,
+  removeColumn,
+  useStore,
+} from "../store.ts";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu } from "./Popover.tsx";
 
 /** The kinds of column made from a table (the server's COLUMN_TYPES), in Notion's order. */
@@ -54,6 +61,9 @@ function useFocusSoon(ref: RefObject<HTMLInputElement | null>) {
 
 /** Whether a collection's columns can be changed from its table (not Boni's own, not one a connector fills). */
 export const columnsEditable = (type: DataType) => !type.system && !type.readOnly;
+
+/** How long after a question appears a click on it is still the one before's (ms): a double click's time. */
+const UNSEEN = 500;
 
 const I = { size: 14, strokeWidth: 1.8 } as const;
 type Panel = "main" | "edit" | "kind" | "options" | "sort" | "calc";
@@ -102,6 +112,20 @@ export function ColumnMenu({
   const t = useStore((s) => s.t);
   const [panel, setPanel] = useState<Panel>(start);
   const [name, setName] = useState(field.name);
+  /** A kind that would empty values: its row asks with how many, and a second click changes it (task 209). `at`: when it asked. */
+  const [emptying, setEmptying] = useState<{ kind: string; count: number; at: number } | null>(
+    null,
+  );
+  /** The kind being sent: its row says so and keeps the keyboard's focus (never disabled); no other is sent meanwhile. */
+  const [sending, setSending] = useState<string | null>(null);
+  /** Still on screen: an answer that comes once it was put away never closes the menu opened since. */
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const nameRef = useRef<HTMLInputElement>(null);
   useFocusSoon(nameRef);
   const title = field.id === type.titleField;
@@ -136,6 +160,7 @@ export function ColumnMenu({
       x={x}
       y={y}
       width={260}
+      focusBack
       label={t("db.col.menu", { name: field.name })}
       onClose={onClose}
     >
@@ -143,18 +168,42 @@ export function ColumnMenu({
         panel === "kind" ? (
           <div className="menu-list scroll" role="menu">
             {back(t("db.col.changeKind"))}
-            {COLUMN_KINDS.map((k) => (
-              <MenuRow
-                key={k}
-                label={t(`db.col.kinds.${k}`)}
-                on={field.type === k}
-                boniAction="schema.update_field"
-                onClick={() => {
-                  if (k !== field.type) void changeColumn(type.id, field.id, { type: k });
-                  close();
-                }}
-              />
-            ))}
+            {COLUMN_KINDS.map((k) => {
+              const asking = emptying?.kind === k ? emptying.count : 0;
+              return (
+                <MenuRow
+                  key={k}
+                  label={
+                    sending === k
+                      ? t("db.col.changing")
+                      : asking
+                        ? t(asking === 1 ? "db.col.emptySure.one" : "db.col.emptySure", {
+                            n: asking,
+                          })
+                        : t(`db.col.kinds.${k}`)
+                  }
+                  on={field.type === k}
+                  danger={asking > 0}
+                  disabled={sending !== null && sending !== k}
+                  boniAction="schema.update_field"
+                  onClick={(e) => {
+                    if (sending) return;
+                    // A double click's second one lands on the question unseen: not an answer (`detail` 0: a key).
+                    if (asking && e.detail > 0 && performance.now() - (emptying?.at ?? 0) < UNSEEN)
+                      return;
+                    if (k === field.type) return close();
+                    setSending(k);
+                    void changeColumnKind(type.id, field.id, k, asking || undefined).then((r) => {
+                      if (!shown.current) return;
+                      setSending(null);
+                      if (typeof r === "number")
+                        setEmptying({ kind: k, count: r, at: performance.now() });
+                      else close();
+                    });
+                  }}
+                />
+              );
+            })}
           </div>
         ) : panel === "options" ? (
           <div className="menu-list scroll" role="menu">

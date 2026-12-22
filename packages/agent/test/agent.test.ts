@@ -211,6 +211,31 @@ describe("the agent, with a planner that behaves", () => {
     expect(env.store.get("e_tarea1")?.entity.deleted).toBeUndefined();
   });
 
+  it("a list column without its values is refused: only the app makes one empty (task 213, 49)", async () => {
+    env = makeEnv();
+    const planner = fakePlanner([
+      {
+        version: 1,
+        steps: [
+          {
+            id: "s",
+            op: "call",
+            tool: "schema.add_field",
+            args: {
+              type: lit("tarea"),
+              key: lit("fase"),
+              name: lit("Fase"),
+              kind: lit("select"),
+            },
+          },
+        ],
+      },
+    ]);
+    const res = await env.agent(planner).turn({ text: "añade la fase", origin: PERSONAL });
+    expect(res.status).not.toBe("done");
+    expect(res.error).toBe("tool-select-needs-options");
+  });
+
   it("an option the owner picks keeps the option's label: it does not become his (A2)", async () => {
     env = makeEnv();
     const planner = fakePlanner([

@@ -144,6 +144,42 @@ test("Enter opens an event's detail with the focus in it and Esc comes back; Ctr
   await expect(page.locator(".ev", { hasText: "Vacuna" })).toBeFocused();
 });
 
+test("Delete deletes the event with the focus, once however long it is held; with several selected, those", async ({
+  page,
+}) => {
+  await open(page);
+  await tabToEvents(page);
+  await page.keyboard.press("ArrowRight");
+  const review = page.locator(".ev", { hasText: "Revisión" });
+  const untitled = page.locator(".ev", { hasText: "Sin título" });
+  await expect(review).toBeFocused();
+  // Its detail opened and closed, and on to another: that one goes, not the one opened before.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(untitled).toBeFocused();
+  await page.keyboard.down("Delete");
+  await expect(untitled).toHaveCount(0);
+  await expect(review).toBeFocused();
+  await page.keyboard.down("Delete"); // the key repeats
+  await page.keyboard.up("Delete");
+  await expect(review).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(untitled).toHaveCount(1);
+
+  // Two selected and the focus on a third: the two of the bar.
+  await page.keyboard.press("Control+Space");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Control+Space");
+  await expect(page.locator(".selbar-count")).toHaveText("2 seleccionados");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Delete");
+  await expect(untitled).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await expect(page.locator(".bar", { hasText: "Análisis" }).first()).toBeVisible();
+});
+
 test("without an event with the focus, and after a click on one, the arrows move the dates as before", async ({
   page,
 }) => {

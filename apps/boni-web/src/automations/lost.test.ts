@@ -1,7 +1,7 @@
 /** What a step names that is no longer there, in the editor's words (lost.ts): the collection before a condition changed. */
 import { type Automation, FORMAT, type ParamValue, type Step } from "@boni/automations";
 import { describe, expect, it } from "vitest";
-import type { DataType } from "../core/agent.ts";
+import { AgentApi, type DataType } from "../core/agent.ts";
 import { translator } from "../i18n.ts";
 import { lostField, lostNames, lostOf } from "./lost.ts";
 import { checkLines } from "./publishing.ts";
@@ -97,8 +97,14 @@ describe("the fields and options that are no longer there", () => {
     expect(lostOf(draft("obras", amount), []).size).toBe(0);
   });
 
-  it("AU-83 · a field the collection has and no screen shows is not lost", () => {
-    const hidden = TYPES.map((d) => (d.key === "obras" ? { ...d, hiddenKeys: ["importe"] } : d));
+  it("AU-83 · a field the collection has and no screen shows is not lost, as the server's answer says it", async () => {
+    const types = TYPES.map((d) => (d.key === "obras" ? { ...d, hiddenKeys: ["importe"] } : d));
+    const request = async () => ({
+      ok: true as const,
+      status: 200,
+      body: JSON.stringify({ types }),
+    });
+    const hidden = await new AgentApi({ request }).dataTypes();
     expect(lostOf(draft("obras", amount), hidden).size).toBe(0);
   });
 

@@ -47,4 +47,23 @@ class QueueWorkerTest {
         assertEquals(NetworkType.CONNECTED, r.constraints.requiredNetworkType)
         assertTrue(r.input.getBoolean(QueueWorker.PERIODIC, false))
     }
+
+    @Test
+    fun aPagesSaveTheServerRefusedDoesNotKeepTheBackstopAndAnythingElseDoes() {
+        // Task 209: it waits, kept, for the app to merge it; sent every 15 minutes it would be refused every time.
+        val stale = """{"path":"api/pages/p1","at":1,"id":"p1","kind":"page","patch":{"title":"Uno"},"base":{"version":3}}"""
+        val note = """{"path":"api/data/rows/r1","at":1,"id":"r1","kind":"row","values":{"a":1}}"""
+        val book = UnsentLogic.Book { 10 }
+        assertFalse(QueueWorker.idle(book, "[$stale]", null))
+        val out = UnsentLogic.flush(UnsentLogic.parse("[$stale]"), book, { false }, { HttpAnswer(409, """{"error":"stale"}""") })
+        assertFalse(out.retry) // nor a run of its own later
+        assertTrue(QueueWorker.idle(book, "[$stale]", null))
+        assertTrue(QueueWorker.idle(book, null, null))
+        // Nor what is in the trash (task 211).
+        assertTrue(QueueWorker.idle(UnsentLogic.Book { 10 }, """[{"path":"api/pages/p2","at":1,"id":"p2","kind":"page","patch":{},"gone":true}]""", null))
+        // Another write kept, the same one changed since, or a capture waiting: the backstop stays.
+        assertFalse(QueueWorker.idle(book, "[$stale,$note]", null))
+        assertFalse(QueueWorker.idle(book, "[${stale.replace("\"at\":1", "\"at\":2")}]", null))
+        assertFalse(QueueWorker.idle(book, "[$stale]", """[{"id":"a","tries":0}]"""))
+    }
 }

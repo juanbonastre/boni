@@ -156,7 +156,22 @@ interface OpRow {
   run: string | null;
   before: string | null;
   after: string | null;
+  undoes: number | null;
 }
+
+/** What a schema operation keeps of before: the one that takes it back, and the values it changed (by record). */
+interface SchemaBefore {
+  op: SchemaOp;
+  values: Record<string, Record<string, Value>>;
+}
+
+/** Whether a schema operation is about that field (a role it plays counts; the collection's name does not). */
+const touches = (op: SchemaOp, field: string): boolean =>
+  op.op === "add_field"
+    ? op.field.id === field
+    : op.op === "set_roles"
+      ? Object.values(op.roles).includes(field)
+      : "field" in op && op.field === field;
 
 /** Tables the read-only query API may read (views compile to SELECTs over them). */
 const READABLE = new Set(["entities", "links", "types", "entities_fts", "field_prov"]);
@@ -938,25 +953,83 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   /**
    * An operation can be undone while nothing later on the same entity (or type) is still in effect:
    * later changes that were undone again do not count, so a run undone newest first never conflicts
-   * with itself, and an undo never silently throws away a change made after it.
+   * with itself, and an undo never silently throws away a change made after it. A field's change of kind is
+   * only in the way of later ones of that field (`kindOf`), not of another's (task 209).
    */
-  function laterInEffect(op: OpRow): boolean {
+  function laterInEffect(op: OpRow, kindOf: string | null): boolean {
     const later = db
       .prepare("SELECT seq FROM ops WHERE target = ? AND seq > ? AND undoes IS NULL")
       .all(op.target, op.seq) as { seq: number }[];
-    return later.some((l) => active(l.seq));
+    return later.some(
+      (l) => active(l.seq) && (kindOf === null || touches(schemaOp(l.seq), kindOf)),
+    );
+  }
+
+  const schemaOp = (seq: number): SchemaOp =>
+    JSON.parse(
+      (db.prepare("SELECT after FROM ops WHERE seq = ?").get(seq) as { after: string }).after,
+    ).op;
+
+  /**
+   * A record whose value of a field was written after that field's change of kind (task 209), or null: one the change
+   * touched holds something else than what it left there, or another holds a value. Taking the change back would
+   * overwrite or empty it. Not one made later whose making was undone (a run's own, undone newest first).
+   */
+  function writtenSince(op: OpRow, before: SchemaBefore): string | null {
+    const back = before.op;
+    if (back.op !== "change_field_type") return null;
+    const now = schema.types[back.type]?.fields.find((f) => f.id === back.field);
+    if (!now) return null;
+    const { options: _o, ...rest } = now;
+    const was = {
+      ...rest,
+      type: back.to,
+      ...(back.options ? { options: back.options } : {}),
+    } as FieldDef;
+    // When it was an undo itself, it put back the values the change it undid had kept; the rest it converted.
+    const undid =
+      op.undoes === null
+        ? undefined
+        : (db.prepare("SELECT before FROM ops WHERE seq = ?").get(op.undoes) as { before: string });
+    const put = undid ? (JSON.parse(undid.before) as SchemaBefore).values : {};
+    const left = (id: string): Value => {
+      if (put[id] && now.id in put[id]) return put[id][now.id] ?? null;
+      const c = convertValue(was, now, before.values[id]?.[now.id] ?? null);
+      return c.ok ? c.value : null;
+    };
+    const undoneMaking = (e: Entity) => {
+      if (e.deleted === undefined) return false;
+      const made = db
+        .prepare("SELECT seq FROM ops WHERE target = ? AND kind = 'create'")
+        .get(e.id) as { seq: number } | undefined;
+      return made !== undefined && !active(Number(made.seq));
+    };
+    for (const t of branch(schema, back.type))
+      for (const { entity: e } of readType(t, true, false)) {
+        const v = e.values[now.id] ?? null;
+        const same = before.values[e.id]
+          ? JSON.stringify(v) === JSON.stringify(left(e.id))
+          : v === null || v === "" || (Array.isArray(v) && !v.length);
+        if (!same && !undoneMaking(e)) return e.id;
+      }
+    return null;
   }
 
   function undoOne(seq: number, meta: OpMeta): number {
     const op = db
-      .prepare("SELECT seq, kind, target, run, before, after FROM ops WHERE seq = ?")
+      .prepare("SELECT seq, kind, target, run, before, after, undoes FROM ops WHERE seq = ?")
       .get(seq) as OpRow | undefined;
     if (!op) throw new StoreError("not-found", `no operation ${seq}`);
     if (db.prepare("SELECT 1 FROM ops WHERE undoes = ?").get(seq))
       throw new StoreError("undo", `operation ${seq} is already undone`);
-    if (laterInEffect(op))
-      throw new StoreError("conflict", `"${op.target}" changed since operation ${seq}`, op.target);
     const before = op.before ? JSON.parse(op.before) : null;
+    const back = op.kind === "schema" ? (before as SchemaBefore).op : null;
+    const kindOf = back?.op === "change_field_type" ? back.field : null;
+    const changed = laterInEffect(op, kindOf)
+      ? op.target
+      : kindOf !== null && writtenSince(op, before as SchemaBefore);
+    if (changed)
+      throw new StoreError("conflict", `"${changed}" changed since operation ${seq}`, changed);
     switch (op.kind) {
       case "create":
         return doDelete(op.target, meta, true, seq);

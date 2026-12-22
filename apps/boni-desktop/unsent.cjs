@@ -33,7 +33,8 @@ const pageIdOf = (text) => {
 /**
  * Whether the server took a write, by its answer. Any other leaves it kept: the session over (401), a timeout, too
  * many requests or a failing server, to go later; a refusal (changed elsewhere, in the trash, a bad value), for the
- * page to say it and take it out itself (`dropped`), now or at the next start if its window has gone (task 211).
+ * page to say it and take it out itself (`dropped`), or to merge a page's save made on an older version and send it
+ * again (task 209), now or at the next start if its window has gone (task 211).
  */
 const taken = (status) => status >= 200 && status < 300;
 

@@ -32,6 +32,7 @@ import {
   weekdayNames,
   whenStartDay,
 } from "@boni/calendar";
+import { MAX_TEXT } from "@boni/entities";
 import {
   AlignLeft,
   ArrowRight,
@@ -72,7 +73,7 @@ import { notesBridge } from "../notesBridge.ts";
 import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
 import { firstId, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
-import { ChoicePicker, DateField, DraftInput, TimeInput } from "./fields.tsx";
+import { ChoicePicker, DateField, DraftInput, overLimitField, TimeInput } from "./fields.tsx";
 import { Menu } from "./Menu.tsx";
 import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
@@ -139,13 +140,16 @@ function Popover({ ev }: { ev: CalEvent }) {
       `.ev[data-id="${id}"], .bar[data-id="${id}"], .mchip[data-id="${id}"]`,
     );
     if (!anchor) {
-      setHidden(true);
+      setHidden(!overLimitField());
       return;
     }
     const a = anchor.getBoundingClientRect();
     // Viewport coordinates, kept inside the app's box; the popover is positioned relative to that box.
     const box = appRect();
     const body = findInApp(".stage")?.getBoundingClientRect();
+    const offscreen = a.bottom < (body?.top ?? box.top) || a.top > (body?.bottom ?? box.bottom);
+    // With a text over its limit the detail holds the app (`overLimitField`): it stays in sight, where it was.
+    if (offscreen && overLimitField()) return setHidden(false);
     const h = pop.offsetHeight;
     const maxBottom = (body?.bottom ?? box.bottom) - 8;
     const minTop = (body?.top ?? box.top) + 8;
@@ -158,7 +162,6 @@ function Popover({ ev }: { ev: CalEvent }) {
     top = Math.max(minTop, top);
     pop.style.left = `${Math.round(left - box.left)}px`;
     pop.style.top = `${Math.round(top - box.top)}px`;
-    const offscreen = a.bottom < (body?.top ?? box.top) || a.top > (body?.bottom ?? box.bottom);
     setHidden(offscreen);
     placeMenus();
   }, [ev.id]);
@@ -295,7 +298,11 @@ function DetailBody({ ev }: { ev: CalEvent }) {
           type="button"
           className="icon-btn"
           title={mode === "panel" ? t("event.collapse") : t("event.expand")}
-          onClick={() => app.setDetailMode(mode === "panel" ? "popover" : "panel")}
+          onClick={() => {
+            const over = overLimitField();
+            if (over) over.focus();
+            else app.setDetailMode(mode === "panel" ? "popover" : "panel");
+          }}
         >
           {mode === "panel" ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
         </button>
@@ -340,6 +347,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             className="title-input"
             value={ev.title}
             placeholder={t("event.title")}
+            limit={MAX_TEXT}
             autoFocus={isNew}
             escKeeps={isNew}
             onCommit={(v, over) => {
@@ -444,6 +452,7 @@ function DetailBody({ ev }: { ev: CalEvent }) {
             <div className="prop-value">
               <DraftInput
                 value={ev.location}
+                limit={MAX_TEXT}
                 placeholder={t("event.empty")}
                 onCommit={(v, over) => update({ location: v }, over)}
               />
@@ -816,7 +825,8 @@ function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
   );
 }
 
-function PropEditor({
+/** The editor of one free property of an event, by its type. */
+export function PropEditor({
   def,
   value,
   onChange,
@@ -910,9 +920,11 @@ function PropEditor({
       );
       break;
     default:
+      // A text property takes what the server's text fields take (an address has no such limit there, task 209).
       control = (
         <DraftInput
           value={typeof value === "string" ? value : ""}
+          limit={MAX_TEXT}
           placeholder={t("event.empty")}
           onCommit={(v, over) => onChange(v || null, over)}
         />

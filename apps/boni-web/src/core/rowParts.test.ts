@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { newReading, partGot, withPart as put, type Reading, whenWhole } from "./rowParts.ts";
+import {
+  newReading,
+  partGot,
+  withPart as put,
+  type Reading,
+  someMoved,
+  whenWhole,
+} from "./rowParts.ts";
 
 /** A collection read in parts while its rows change (task 213; `loadRows` in store.ts). */
 type Row = { id: string; updated: number; title: string };
@@ -41,5 +48,24 @@ describe("a collection read in parts", () => {
     // One made here meanwhile was in no part either: it stays.
     const all = withPart([row("nueva", 9), ...first], [row("b", 4)], reading);
     expect(whenWhole(all, reading).map((r) => r.id)).toEqual(["nueva", "a", "b"]);
+  });
+
+  it("one written while they come moved to the front, in no part: it stays, and the parts say one is missing", () => {
+    const here = [row("a", 5), row("b", 4), row("c", 3)];
+    const reading = newReading(here);
+    const first = withPart(here, [row("a", 5)], reading);
+    reading.written.add("c");
+    const all = withPart(first, [row("b", 4)], reading);
+    expect(someMoved(reading, 3)).toBe(true);
+    expect(whenWhole(all, reading).map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("one deleted after its part came does not hide that another moved", () => {
+    const reading = newReading();
+    withPart([], [row("a", 5), row("b", 4)], reading);
+    expect(someMoved(reading, 2)).toBe(false);
+    reading.gone.add("a");
+    // Two are left there, «b» and one that no part brought.
+    expect(someMoved(reading, 2)).toBe(true);
   });
 });

@@ -2210,6 +2210,28 @@ test("the log: what each request did, and Undo for it", async ({ page }) => {
   expect(await requests(page, "POST api/agent/runs/")).toEqual(["POST api/agent/runs/run-1/undo"]);
 });
 
+test("the log's Undo of a request whose changes were changed again since says so in words, and it can still be asked (task 209)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/runs": [RUNS],
+      "POST api/agent/runs/:id/undo": [{ __status: 409, error: "cannot-undo" }],
+    },
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.getByRole("button", { name: "Registro", exact: true }).last().click();
+  const undo = page
+    .locator(".log-list li")
+    .first()
+    .getByRole("button", { name: "Deshacer lo que hizo" });
+  await undo.click();
+  await expect(page.locator(".toast")).toContainText(
+    "No se puede deshacer: no hizo cambios o han cambiado después",
+  );
+  await expect(undo).toBeVisible();
+});
+
 test("the Registro says what each run was and what came of it; quiet readings are one line", async ({
   page,
 }) => {

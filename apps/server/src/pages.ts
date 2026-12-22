@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Label, label } from "@boni/entities";
-import type { OpMeta, UserStore } from "@boni/store";
+import { type OpMeta, StoreError, type UserStore } from "@boni/store";
 import {
   emptyPage,
   PAGE_LIMITS,
@@ -33,6 +33,11 @@ export interface PageInfo {
 }
 export interface Page extends PageInfo {
   spec: PageSpec;
+  /**
+   * The page's version in the store: a save that names it as its `base` is refused when the page changed since
+   * («stale», task 209), so two windows never write over each other's text without knowing.
+   */
+  version: number;
 }
 
 export class PageError extends Error {
@@ -62,7 +67,12 @@ const writerOf = (by: By): PageWriter =>
     : { meta: { actor: "system", ...(by ? { device: by } : {}) }, label: CODE };
 const val = (by: PageWriter) => (value: string) => ({ value, label: by.label });
 
-function toPage(e: { id: string; values: Record<string, unknown>; updated: number }): Page {
+function toPage(e: {
+  id: string;
+  values: Record<string, unknown>;
+  updated: number;
+  version: number;
+}): Page {
   const x = e.values;
   let spec: PageSpec = emptyPage();
   try {
@@ -81,10 +91,11 @@ function toPage(e: { id: string; values: Record<string, unknown>; updated: numbe
     updated: e.updated,
     ...(spec.template ? { template: spec.template } : {}),
     spec,
+    version: e.version,
   };
 }
 
-const info = ({ spec: _s, ...rest }: Page): PageInfo => rest;
+const info = ({ spec: _s, version: _v, ...rest }: Page): PageInfo => rest;
 
 export function listPages(store: UserStore): PageInfo[] {
   if (!store.schema().types.page) return [];
@@ -151,15 +162,32 @@ export function createPage(
   return toPage(made.entity);
 }
 
+/**
+ * A page changed. `base`: the version the change was made on (the app's saves name it, task 209): when the page
+ * changed since, nothing is written and it is refused as «stale», for the app to merge its change with what is there
+ * now (the answer carries the page). Without it (the assistant, the MCP, a move from the sidebar, an older app) the
+ * change is written over what is there, as before.
+ */
 export function updatePage(
   store: UserStore,
   id: string,
-  input: { title?: unknown; icon?: unknown; parent?: unknown; position?: unknown; spec?: unknown },
+  input: {
+    title?: unknown;
+    icon?: unknown;
+    parent?: unknown;
+    position?: unknown;
+    spec?: unknown;
+    base?: unknown;
+  },
   device?: By,
 ): Page {
   const by = writerOf(device);
   const v = val(by);
-  if (!getPage(store, id)) throw new PageError("not-found");
+  const now = getPage(store, id);
+  if (!now) throw new PageError("not-found");
+  const base = input.base;
+  if (base !== undefined && (typeof base !== "number" || !Number.isInteger(base)))
+    throw new PageError("bad-base");
   const w: Record<string, ReturnType<typeof v>> = {};
   if (input.title !== undefined) w.f_title = v(title(input.title));
   if (input.icon !== undefined) {
@@ -183,8 +211,13 @@ export function updatePage(
     if (pageErrors(input.spec).length) throw new PageError("bad-spec");
     w.f_spec = v(JSON.stringify(input.spec));
   }
-  const e = store.update(id, w, by.meta);
-  return toPage(e.entity);
+  if (base !== undefined && base !== now.version) throw new PageError("stale");
+  try {
+    return toPage(store.update(id, w, by.meta, base).entity);
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "conflict") throw new PageError("stale");
+    throw e;
+  }
 }
 
 /** Whether `page` is `root` or under it (a page never moves under itself). */

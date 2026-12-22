@@ -9,6 +9,7 @@ import {
   flowRowTarget,
   MAX_VIEWS,
   type MarkdownSource,
+  type PageLimitPassed,
   type PageSpec,
   readMarkdown,
   resolveTemplateLinks,
@@ -64,6 +65,7 @@ import {
   type RunSummary,
   type ScreenRefs,
   type StepWords,
+  stalePage,
   type Titled,
   type TodayItem,
   type TrashedColumn,
@@ -109,6 +111,8 @@ import {
   withDraft,
 } from "./core/drafts.ts";
 import * as F from "./core/formLogic.ts";
+import { same as samePage, side as sideOf } from "./core/pageMerge.ts";
+import { pageSender } from "./core/pageSend.ts";
 import {
   addPointed,
   focusRef,
@@ -125,6 +129,7 @@ import {
   partGot,
   type Reading,
   type RowsLeft,
+  someMoved,
   whenWhole,
   withPart,
 } from "./core/rowParts.ts";
@@ -146,10 +151,13 @@ import {
   ofAccount,
   overPage,
   overRow,
+  type PagePatch,
+  pageOver,
   pageWrite,
   parseUnsent,
   partsOf,
   refused,
+  refusedPage,
   renamed,
   rowWrite,
   stillKept,
@@ -422,6 +430,11 @@ export interface State {
   pages: PageInfo[] | null;
   /** The open page with its blocks. */
   page: Page | null;
+  /**
+   * The pages whose last change is not saved (task 209), by id: the server refused it (none), or it passes limits of
+   * PAGE_LIMITS (which, in which block) and is not sent until it is within them. What is on the screen stays.
+   */
+  pageHeld: Readonly<Record<string, readonly PageLimitPassed[]>>;
   /** Where the caret goes next on the open page: a block (start or end of its text), the title, or its blocks (none). */
   pageFocus:
     | { block: string; at: "start" | "end" | number }
@@ -638,6 +651,7 @@ export const useStore = create<State>(() => ({
   rowHistory: false,
   pages: null,
   page: null,
+  pageHeld: {},
   pageFocus: null,
   chartForPage: null,
   findOpen: false,
@@ -747,8 +761,13 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
       role === "main" ? (h.desktop?.takeLaunch?.() ?? null) : null,
       role === "main" ? heldKept() : [],
     ]);
-  unsent = fromDevice(kept);
-  unsentKept = unsent.length > 0;
+  // Two of the same page (two tabs of a browser closed with it unsaved) are joined, and kept as one.
+  const left = fromDevice(kept);
+  takeUnsent(left);
+  unsentKept = left.length > 0;
+  // One past a limit waits for its change, and one in the trash for «Restaurar», not for the server.
+  unreachable = unsent.some((w) => !w.gone && !pageOver(w).length);
+  if (unsent.length < left.length) keepUnsent();
   showGone();
   // Before anything kept is sent: what arrives takes its cell out of the notice (`notHeld`).
   if (kind !== "widget") keepHeld(role === "main", cells);
@@ -778,9 +797,10 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     : unsent.some((w) => w.kind === "new-page")
       ? withMade([])
       : null;
+  // What is typed on it before the server's copy comes is made on this one, the server's as it was here (task 209).
   const lastPage =
     last?.page && cachedPages?.some((p) => p.id === last.page.id)
-      ? overPage(last.page, unsent)
+      ? overPage(pageSends.arrived(last.page), unsent)
       : null;
   set({
     widgets: widgets?.widgets ?? [],
@@ -809,7 +829,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     // What was typed in the last moment is sent as the window goes, and kept on the device until it is answered.
     window.addEventListener("pagehide", () => {
       leaveTyping();
-      void flushPage();
+      flushPage();
       void flushRowBody();
       keepUnsent();
       flushBoniWindow();
@@ -824,7 +844,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
           return;
         }
         leaveTyping();
-        void flushPage();
+        flushPage();
         void flushRowBody();
         keepUnsent();
       });
@@ -1713,6 +1733,12 @@ export function agentErrorText(t: T, code: string): string {
   if (code === "tool-cannot-undo") return t("agent.error.turnCannotUndo");
   if (code === "tool-busy") return t("agent.error.turnBusy");
   if (code === "tool-corrected") return t("agent.error.turnCorrected");
+  // A column's change of kind that would empty values (task 209): how many, as the column's menu says it.
+  const empties = /^tool-would-empty-(\d+)$/.exec(code)?.[1];
+  if (empties)
+    return t(empties === "1" ? "agent.error.wouldEmpty.one" : "agent.error.wouldEmpty", {
+      n: empties,
+    });
   // A page chat's run that failed (AU-137): its runs, in «Automatizaciones», say why.
   if (code === "run-failed") return t("agent.error.runFailed");
   // One that stopped on a model call its provider refused (task 189): why, and whose key, as «Ejecuciones» says it.
@@ -2366,7 +2392,7 @@ export async function pressButton(page: string, block: string, name: string) {
 }
 async function pressed(page: string, block: string, name: string) {
   const t = get().t;
-  await flushPage();
+  await pageSaved(page);
   const request = `«${name}»`;
   const entry = newId();
   let conversation: string | undefined;
@@ -3371,8 +3397,10 @@ async function startPages() {
 }
 
 export async function openPage(id: string, from?: View) {
-  await flushPage();
-  await flushRowBody();
+  // What was being written goes, and is not waited for: with a server that does not answer, the page opens all the
+  // same. Of this same page, what is on its way is still kept here, and joined with the copy that comes (below).
+  flushPage();
+  void flushRowBody();
   // Asked for while `from` was open (the start, after a login): somewhere else he went meanwhile is where he stays.
   if (from && get().view !== from) return;
   const same = get().page?.id === id;
@@ -3381,11 +3409,18 @@ export async function openPage(id: string, from?: View) {
     const got = await agent.page(id);
     const v = get().view;
     if (!got || v.kind !== "page" || v.id !== id) return;
-    const page = overPage(got, unsent);
+    // Typed while it came (the page read again after a reconnection): kept now, on the copy it was made on.
+    if (pending?.id === id) flushPage();
+    const known = pageBases.get(id);
+    // The newest copy here; a change of it kept here is joined with what changed there meanwhile (core/pageSend.ts).
+    const now = pageSends.arrived(got);
+    // Changed elsewhere since this window had it: Undo would write a version without that.
+    if (known && !samePage(sideOf(known), sideOf(now))) forgetHistory(id);
+    const page = overPage(now, unsent);
     void backAgain(id);
     set({ page });
     noteRecent({ kind: "page", id, title: page.title });
-    await keep(FILES.lastPage, { page });
+    await keepLastPage(id);
   } catch {
     // A page made here that the server has not made yet (task 109) is what was kept of it.
     if (!get().page && creating(unsent, id)) {
@@ -3393,6 +3428,15 @@ export async function openPage(id: string, from?: View) {
       if (v.kind === "page" && v.id === id) set({ page: madePage(id) });
     } else if (!get().page) toast(get().t("page.loadError"));
   }
+}
+
+/**
+ * The open page on the device, as the server has it: the next start opens on it with what is kept unsent over it, and
+ * its first save is made on it (task 209; what was on the screen, kept as the server's, hid what was not saved).
+ */
+async function keepLastPage(id: string) {
+  const page = pageBases.get(id);
+  if (page && get().page?.id === id) await keep(FILES.lastPage, { page });
 }
 
 /**
@@ -3432,7 +3476,7 @@ export async function openStart(from?: View) {
  * once the server has made it; closed before then, or without a connection, both are kept and go later, and a create
  * sent again is the same page on the server. */
 export async function newPage(parent: string | null = null) {
-  await flushPage();
+  flushPage();
   const w = newPageWrite(entityId("e"), parent, Date.now());
   unsent = [...unsent, w];
   const temp = madePage(w.id);
@@ -3483,8 +3527,11 @@ async function sendNewPage(w: UnsentWrite, fresh = true): Promise<void> {
     throw e;
   }
   if (!page) return refusedNewPage(w);
+  unreachable = false;
   failing.delete(w.path);
   unsent = made(unsent, w.id);
+  // Made already, its answer lost, and written elsewhere since: what was typed here is joined with that (task 209).
+  pageSends.arrived(page);
   // A server before task 109 gave it an id of its own: what was typed here goes to that one.
   if (page.id !== w.id) pageMadeAs(w.id, page.id);
   const id = page.id;
@@ -3502,7 +3549,7 @@ async function sendNewPage(w: UnsentWrite, fresh = true): Promise<void> {
   if (unsentKept) keepUnsent();
   const kept = unsent.find((x) => x.kind === "page" && x.id === id);
   if (kept && (fresh || id !== w.id)) await sendWrite(kept).catch((e) => sayRefused(kept, e));
-  if (open) await keep(FILES.lastPage, { page: shown });
+  if (open) await keepLastPage(id);
   await keep(FILES.pages, { pages: get().pages });
 }
 
@@ -3552,24 +3599,45 @@ let pending: {
 } | null = null;
 
 function savePage(id: string, patch: { title?: string; icon?: string; spec?: PageSpec }) {
-  if (pending && pending.id !== id) void flushPage();
+  if (pending && pending.id !== id) flushPage();
   if (pending) clearTimeout(pending.timer);
   pending = {
     id,
     patch: { ...pending?.patch, ...patch },
-    timer: setTimeout(() => void flushPage(), SAVE_AFTER_MS),
+    timer: setTimeout(flushPage, SAVE_AFTER_MS),
   };
 }
 
-export async function flushPage() {
+/** The pages' saves on their way, by page (task 209: each page's go one after another, core/pageSend.ts). */
+const pageSaves = new Map<string, Promise<void>>();
+
+/**
+ * What is pending of the open page goes now (taken at once: a change made meanwhile waits for the next save). It joins
+ * the writes kept to send at once, so a window closing right after keeps it on the device (`pagehide`). Not waited
+ * for: what needs a page as it was just written waits for that page's (`pageSaved`).
+ */
+export function flushPage(): void {
   const p = pending;
   if (!p) return;
   pending = null;
   clearTimeout(p.timer);
+  const w = pageWrite(p.id, p.patch, Date.now());
+  // With the copy it is made on, kept on the device with it as the window goes (task 209).
+  pageSends.add(w);
+  const save = savePending(p, w).catch(() => undefined);
+  pageSaves.set(p.id, save);
+  void save.then(() => pageSaves.get(p.id) === save && pageSaves.delete(p.id));
+}
+
+/** Page `id`'s saves only: what needs that page as it was just written waits for them, never for another page's. */
+async function pageSaved(id: string) {
+  flushPage();
+  await pageSaves.get(id);
+}
+
+async function savePending(p: { id: string; patch: PagePatch }, w: UnsentWrite) {
   try {
-    await sendWrite(pageWrite(p.id, p.patch, Date.now()));
-    const page = get().page;
-    if (page?.id === p.id) await keep(FILES.lastPage, { page });
+    await sendWrite(w, true, false);
     if (p.patch.title !== undefined || p.patch.icon !== undefined)
       await keep(FILES.pages, { pages: get().pages });
   } catch (e) {
@@ -3577,8 +3645,12 @@ export async function flushPage() {
     // (task 211), it stays too, with the notice that offers «Restaurar».
     if (unreached(e) || isGone(e)) return;
     toast(get().t("page.error"));
-    // What the server has is the truth again.
-    if (get().page?.id === p.id) await openPage(p.id);
+    // Refused as it is (a page the server does not take): what was written stays on the screen and kept, said not
+    // saved (core/pageSend.ts), and goes with the next change (task 209: the server's copy replaced it, and the text
+    // was lost).
+    if (!(e instanceof ApiError) || refusedPage(e.status) === "held") return;
+    // Gone on the server (removed elsewhere): what it has is the truth again.
+    if (get().page?.id === p.id) void openPage(p.id);
     void loadPages();
   }
 }
@@ -3617,6 +3689,11 @@ export function setPageIcon(icon: string) {
 // in one block for a moment is one step.
 const history = { page: "", past: [] as PageSpec[], future: [] as PageSpec[], typing: "", at: 0 };
 const HISTORY_LIMIT = 200;
+
+/** The steps of page `id` go: they are versions without what changed elsewhere. The next change starts them again. */
+function forgetHistory(id: string) {
+  if (history.page === id) Object.assign(history, { page: "", past: [], future: [], typing: "" });
+}
 
 function remember(page: Page, typingIn?: string) {
   if (history.page !== page.id) Object.assign(history, { page: page.id, past: [], future: [] });
@@ -3770,7 +3847,9 @@ export const openFind = (open = true) => set({ findOpen: open });
 
 /** A copy of a page next to it (Notion's Duplicate): its name with "(1)", its blocks, open at once. */
 export async function duplicatePage(id: string) {
-  await flushPage();
+  await pageSaved(id);
+  // Not saved (past a limit, refused): the copy is made from the server's, which has not what was typed.
+  if (get().pageHeld[id]) return toast(get().t("page.notSaved"));
   try {
     const src = await agent.page(id);
     if (!src) return;
@@ -3869,6 +3948,7 @@ export async function restoreFromTrash(item: TrashItem) {
     }
     if (item.kind === "row") {
       await broughtBack(agent.restoreRow(item.id));
+      rowsChanged(item.type);
       await Promise.all([reloadShown(item.type), loadTree()]);
     } else {
       await broughtBack(agent.restoreConversation(item.id));
@@ -3903,14 +3983,17 @@ export async function newSubpageBlock(block: string) {
   if (!page) return;
   try {
     const sub = await agent.createPage({ title: "", parent: page.id });
-    if (!sub) return;
+    // The page as it is by now: joined with another device's change meanwhile, or left for another one.
+    const now = get().page;
+    if (!sub || now?.id !== page.id) return;
     setPageBlocks(
-      page.spec.blocks.map((b) => (b.id === block ? { id: block, type: "page", page: sub.id } : b)),
+      now.spec.blocks.map((b) => (b.id === block ? { id: block, type: "page", page: sub.id } : b)),
     );
-    await flushPage();
+    flushPage();
     set({ pages: [...(get().pages ?? []), sub] });
     set({ page: sub, view: { kind: "page", id: sub.id }, pageFocus: { title: true } });
-    await keep(FILES.lastPage, { page: sub });
+    pageSends.arrived(sub);
+    await keepLastPage(sub.id);
     void loadPages();
   } catch {
     toast(get().t("page.error"));
@@ -3925,7 +4008,7 @@ export async function newChatBlock(block: string) {
   const page = get().page;
   if (!page) return;
   try {
-    await flushPage();
+    await pageSaved(page.id);
     const c = await agent.newPageChat(page.id);
     set((s) => ({ pageChats: { ...s.pageChats, [c.flow]: c } }));
     const now = get().page;
@@ -3937,7 +4020,7 @@ export async function newChatBlock(block: string) {
           : b,
       ),
     );
-    await flushPage();
+    await pageSaved(page.id);
     openBlockPanel(block);
   } catch (e) {
     toast(errorText(get().t, e));
@@ -4014,7 +4097,7 @@ export function newChartForPage(spec: ChartSpec, block: string) {
 /** To the trash, with Undo in the toast (no confirmation: section 1 of the design guide). */
 export async function deletePage(id: string) {
   const t = get().t;
-  await flushPage();
+  await pageSaved(id);
   try {
     await agent.deletePage(id);
   } catch {
@@ -4196,6 +4279,70 @@ export async function changeColumn(
     return false;
   }
 }
+
+/**
+ * A column's kind changed (task 209). When values would be left empty (not valid in the new kind: a text that is no
+ * address, as a link) the server changes nothing and says how many: that number is answered, for the menu to ask
+ * with a second click, which sends it again with `empty`. Changed, the open tables show their rows as they are now,
+ * and the toast's «Deshacer» brings back the kind and every value, as a column's deletion does. "failed": the server
+ * said no (said in a toast).
+ */
+export async function changeColumnKind(
+  type: string,
+  field: string,
+  kind: string,
+  empty?: number,
+): Promise<"done" | "failed" | number> {
+  const t = get().t;
+  const fresh = () => Promise.all([loadDataTypes(), loadRows(type)]);
+  const kindToast = (n?: number) =>
+    n ? t(n === 1 ? "db.col.emptied.one" : "db.col.emptied", { n }) : t("db.col.kindChanged");
+  const undoKind = async (undo: number) => {
+    try {
+      await agent.restoreColumn(type, field, undo);
+      await fresh();
+    } catch (e) {
+      // A value of it written since: taking the change back would overwrite or empty it, so it stays, on screen too.
+      if (e instanceof ApiError && e.code === "changed") {
+        toast(t("db.col.undoChanged"));
+        await fresh();
+      } else toast(columnError(e), undoAction(undo)); // not done (no network, say): offered again
+    }
+  };
+  const undoAction = (undo: number) => ({
+    label: t("toast.undo"),
+    run: () => void undoKind(undo),
+  });
+  try {
+    // The number it asked with: the server asks again if another value would be emptied by now (task 209).
+    const { undo, emptied } = await agent.changeColumn(type, field, {
+      type: kind,
+      ...(empty ? { empty } : {}),
+    });
+    await fresh();
+    toast(kindToast(emptied), undo === undefined ? undefined : undoAction(undo));
+    return "done";
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "would-empty" && isCount(e.body)) return e.body.count;
+    // Cut at the hosts' limit: the server may have done it all the same, so its columns say which (with no Undo here:
+    // its operation came in the answer that did not arrive).
+    if (unreached(e)) {
+      const now = (await loadDataTypes())?.find((x) => x.id === type)?.fields;
+      if (now?.find((f) => f.id === field)?.type === kind) {
+        await loadRows(type);
+        toast(kindToast(empty));
+        return "done";
+      }
+    }
+    toast(columnError(e));
+    return "failed";
+  }
+}
+const isCount = (b: unknown): b is { count: number } =>
+  typeof b === "object" &&
+  b !== null &&
+  typeof (b as { count?: unknown }).count === "number" &&
+  (b as { count: number }).count > 0;
 
 /** A column out, its values kept: the toast's «Deshacer» brings it back. */
 export async function removeColumn(type: string, field: string, name: string) {
@@ -4984,7 +5131,7 @@ export async function loadRest(type: string) {
       const r = await ask(next);
       if (readings.get(type) !== reading) return;
       // A row changed elsewhere while they came is now among the first: they are read once more.
-      if (!r.next && reading.got.size < r.total) await ask();
+      if (!r.next && someMoved(reading, r.total)) await ask();
       next = r.next;
       if (next && left.n && i < PARTS) put("loading");
     }
@@ -5253,12 +5400,16 @@ export const takesFiles = (type: string) =>
 /** Whether a new row of this collection is a file chosen: it takes them, and all of its rows are files. */
 async function newIsFile(type: string): Promise<boolean> {
   if (!takesFiles(type)) return false;
-  const known = () =>
+  // Asked for here when no table has them: `loadRows` leaves nothing behind when another reading takes its place.
+  const rows =
     get().rows[type]?.rows ??
-    Object.values(get().tables).find((x) => x.type === type && x.got)?.rows;
-  if (!known()) await loadRows(type);
-  const title = get().dataTypes?.find((x) => x.id === type)?.titleField ?? "";
-  return rowsAreFiles(title, known() ?? []);
+    Object.values(get().tables).find((x) => x.type === type && x.got)?.rows ??
+    (await agent.dataRows(type).catch(() => null))?.rows;
+  if (!rows) {
+    toast(get().t("db.loadError"));
+    return false;
+  }
+  return rowsAreFiles(get().dataTypes?.find((x) => x.id === type)?.titleField ?? "", rows);
 }
 
 /** The chooser on screen, held until it answers (one closed without choosing never does). */
@@ -5330,6 +5481,7 @@ export async function addFilesTo(
     }
     change((l) => l.filter((x) => x.key !== u.key));
     putRow(type, end.row);
+    rowsChanged(type);
   }
 }
 /** Takes the line of a file that could not be added off its table. */
@@ -5433,7 +5585,8 @@ export async function openNoteAt(id: string) {
   if (!configured(get().settings)) return;
   const before = get().view;
   // What was typed where the owner was goes first (its write is under way before anything else is read).
-  const flushed = Promise.all([flushPage(), flushRowBody()]);
+  flushPage();
+  const flushed = flushRowBody();
   const loading: View =
     before.kind === "row" && !before.type && before.id === id
       ? before
@@ -5518,7 +5671,7 @@ export async function openRow(type: string, id: string, known?: DataRow) {
     return openPage(target);
   }
   if (readOnly(type)) return;
-  await flushPage();
+  flushPage();
   await flushRowBody();
   const now = get().view;
   const kind = now.kind;
@@ -5751,8 +5904,14 @@ const UNSENT_FILE = "unsent.json";
 let unsent: UnsentWrite[] = [];
 /** The device's copy holds some: it is written again as they are answered. */
 let unsentKept = false;
-/** When the page last kept the list on the device (epoch ms). */
+/** When the page last kept the list on the device (epoch ms), and what it kept then. */
 let keptAt = 0;
+let keptThen: readonly UnsentWrite[] = [];
+/** The writes this window has kept or read there, by path and time: any other was left by another window. */
+const seen = new Set<string>();
+const keyOf = (w: UnsentWrite) => `${w.path}@${w.at}`;
+/** The last save that left did not reach the server: said once, until one does. */
+let unreachable = false;
 /** The account `unsent` was typed in (the last one signed in here), and what other accounts left on this device. */
 let account = "";
 let others: KeptWrite[] = [];
@@ -5798,11 +5957,23 @@ function keepUnsent() {
   else void store.remove(UNSENT_FILE).catch(() => undefined);
   unsentKept = unsent.length > 0;
   keptAt = Date.now();
+  keptThen = unsent;
+  for (const w of unsent) seen.add(keyOf(w));
+}
+
+/** What the device holds and this window does not have: its own from now on (a page's joined with what it has). */
+function takeUnsent(list: readonly UnsentWrite[]) {
+  for (const w of list) {
+    seen.add(keyOf(w));
+    if (w.kind === "page") pageSends.adopt(w);
+    else if (!unsent.some((x) => x.path === w.path && x.at >= w.at)) unsent = merged(unsent, w);
+  }
 }
 
 /**
  * The page is back on a phone: what Boni Android's worker sent while it was hidden (task 109) has left the device's
- * list, and leaves the page's (`stillKept`), so it is not sent again over what another device changed since.
+ * list, and leaves the page's (`stillKept`), so it is not sent again over what another device changed since. A page's
+ * next save knows it by its mark, so its text is not taken for one written elsewhere (task 209).
  */
 async function forgetSent() {
   if (resending || !unsentKept) return;
@@ -5813,6 +5984,14 @@ async function forgetSent() {
     unsent = stillKept(unsent, kept, keptAt);
     for (const w of before) if (!unsent.some((x) => x.path === w.path)) failing.delete(w.path);
     unsentKept = kept.length > 0;
+    for (const w of keptThen) {
+      if (w.kind !== "page") continue;
+      const there = kept.find((x) => x.path === w.path);
+      const sent = { ...w.patch };
+      if (there?.kind === "page")
+        for (const k of Object.keys(there.patch) as (keyof PagePatch)[]) delete sent[k];
+      if (Object.keys(sent).length) pageSends.sentFor(w.id, sent);
+    }
   } finally {
     resending = false;
   }
@@ -5850,12 +6029,15 @@ const unreached = (e: unknown) =>
 const noSession = (e: unknown) =>
   e instanceof NotConfiguredError || (e instanceof ApiError && e.status === 401);
 
-/** A write that was not taken is kept on the device; the first time, a notice says so (the session's end has its own). */
+/**
+ * A write that was not taken is kept on the device; the first since one got through, a notice says so (the session's
+ * end has its own).
+ */
 function keptLater(w: UnsentWrite, e: unknown, fresh: boolean) {
-  const first = !unsentKept;
   keepUnsent();
   if (noSession(e)) return;
-  if (first) toast(get().t("save.offline"));
+  if (!unreachable) toast(get().t("save.offline"));
+  unreachable = true;
   if (e instanceof ApiError && !fresh) serverFailed(w);
 }
 
@@ -5887,21 +6069,19 @@ function leaving(w: UnsentWrite): number {
   return turns;
 }
 
+/** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
-  w.kind === "page"
-    ? agent.updatePage(w.id, w.patch)
-    : w.kind === "row"
-      ? agent.updateRow(w.id, w.values, w.body, w.was)
-      : Promise.resolve(null);
+  w.kind === "row" ? agent.updateRow(w.id, w.values, w.body, w.was) : Promise.resolve(null);
 
 /**
  * Sends a write of what was typed, kept in `unsent` until the server answers it. What goes is the page's or row's
  * whole kept write, `w` merged in: its answer takes the entry out, so a field kept from before goes with it. Without
  * a connection it stays, on the device too, and goes later (`sendUnsent`); the first time, a notice says so.
- * `fresh`: `w` is newer than what the list holds for its page or row (a write sent again is not).
+ * `fresh`: `w` is newer than what the list holds for its page or row (a write sent again is not). `merge`: it is not
+ * in the list yet (a page's save puts it there as it is taken, `flushPage`).
  */
-async function sendWrite(w: UnsentWrite, fresh = true): Promise<unknown> {
-  if (fresh) unsent = merged(unsent, w);
+async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
+  if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
   const all = unsent.find((x) => x.path === w.path) ?? w;
   if (creating(unsent, w.id) || all.kind === "new-page") {
@@ -5912,25 +6092,97 @@ async function sendWrite(w: UnsentWrite, fresh = true): Promise<unknown> {
   const sent = Date.now();
   const turn = leaving(all);
   try {
+    // A page's goes as its kept write is when its turn comes, and is taken out there (core/pageSend.ts).
+    if (all.kind === "page") {
+      const r = await pageSends.send(all.id);
+      failing.delete(w.path);
+      // Null: held here, nothing went.
+      if (r) {
+        unreachable = false;
+        notHeld(all);
+        await keepLastPage(all.id);
+      }
+      return r;
+    }
     const r = await put(all);
+    unreachable = false;
     settleUnsent(w.path, sent);
     notHeld(all);
     if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
   } catch (e) {
-    if (isGone(e) && holdGone(all)) throw e;
-    const changed = all.kind === "row" ? changedIn(e) : null;
-    if (changed) return holdChanged(all, changed, sent, turn);
-    if (unreached(e)) keptLater(all, e, fresh);
-    else {
-      const parts = partsOf(all);
-      if (parts.length > 1) return sendParts(parts, w, sent, fresh);
-      letGo([all], sent);
-      settleUnsent(w.path, sent);
+    if (unreached(e)) {
+      keptLater(all, e, fresh);
+      throw e;
     }
+    unreachable = false;
+    if (isGone(e) && holdGone(all)) throw e;
+    if (all.kind === "page") {
+      // Kept and said on the page (core/pageSend.ts), unless there is no such page: then it went.
+      if (!unsent.some((x) => x.path === all.path)) letGo([all], sent);
+      throw e;
+    }
+    const changed = changedIn(e);
+    if (changed) return holdChanged(all, changed, sent, turn);
+    const parts = partsOf(all);
+    if (parts.length > 1) return sendParts(parts, w, sent, fresh);
+    letGo([all], sent);
+    settleUnsent(w.path, sent);
     throw e;
   }
 }
+
+/** The server's copy of each page as this window last had it: what a page with no kept write is changed on (task 209). */
+const pageBases = new Map<string, Page>();
+
+/**
+ * The pages' saves (core/pageSend.ts): one at a time, each on the version the last left, merged with what changed
+ * elsewhere when the server refuses it as stale; held when past a limit or refused, said on the page.
+ */
+const pageSends = pageSender({
+  list: () => unsent,
+  put: (list) => {
+    unsent = list;
+    if (unsentKept) keepUnsent();
+  },
+  bases: pageBases,
+  update: (id, body) => agent.updatePage(id, body),
+  stale: stalePage,
+  // Not reached, or the server failing: kept as it is; in the trash too, for its notice (`holdGone`, task 211). Any
+  // other error is a refusal (none of the page's own: 0).
+  refused: (e) => (unreached(e) || isGone(e) ? null : e instanceof ApiError ? e.status : 0),
+  open: (id) => {
+    const page = get().page;
+    return page?.id === id ? sideOf(page) : null;
+  },
+  pending: (id) => (pending?.id === id ? pending.patch : null),
+  merged: (id, got, changed) => {
+    // What waited for its pause is in the merge: sent with it, never again over it.
+    if (pending?.id === id) {
+      clearTimeout(pending.timer);
+      pending = null;
+    }
+    const s = get();
+    const open = s.page?.id === id ? s.page : null;
+    if (open) {
+      // Undo would bring back a version without the other window's text: its steps start again here.
+      if (changed) forgetHistory(id);
+      set({ page: { ...open, ...got } });
+    }
+    set({
+      pages:
+        s.pages?.map((p) => (p.id === id ? { ...p, title: got.title, icon: got.icon } : p)) ?? null,
+    });
+    if (changed) toast(s.t("page.merged"));
+  },
+  held: (pageHeld) => {
+    set({ pageHeld });
+    // Not sent until it is changed, maybe hours: on the device from now on, with every change of it (task 209).
+    if (!unsentKept && Object.keys(pageHeld).length) keepUnsent();
+  },
+  newId: blockId,
+  now: Date.now,
+});
 
 /**
  * The server refused a write that held more than one thing (a cell of a column deleted elsewhere, kept with the
@@ -6165,6 +6417,7 @@ export async function restoreHeld(h: Held) {
   if (h.kind === "page") await loadPages();
   else {
     void loadTree();
+    rowsChanged();
     for (const [type, r] of Object.entries(get().rows))
       if (r.rows.some((x) => x.id === h.id)) void loadRows(type);
   }
@@ -6349,6 +6602,8 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   const gone = c.gone.filter((id) => rowOf(type, id) && !unsent.some((w) => w.id === id));
   // Nor does a part of the collection still to come bring back what was deleted meanwhile.
   for (const id of c.gone) readings.get(type)?.gone.add(id);
+  // Nor does its end take away one changed elsewhere, which moved to the front as the parts came.
+  for (const r of news) readings.get(type)?.written.add(r.id);
   if (!news.length && !gone.length) return;
   const cur = get().rows[type];
   if (cur) {
@@ -6371,6 +6626,8 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   }
   if (gone.length) dropRows(type, gone);
   reloadTables(type);
+  // The numbers and charts beside the table say the same as it.
+  rowsChanged(type);
 }
 
 /** Each kept write's 5xx answers in a row to its resends in this run (core/unsent.ts `failedAgain`). */
@@ -6409,10 +6666,16 @@ async function sendUnsent() {
   resending = true;
   let no: { w: UnsentWrite; e: unknown } | null = null;
   try {
-    // Another window of the app (the peek) may have kept some too.
-    for (const w of fromDevice(await store.read(UNSENT_FILE).catch(() => null)))
-      if (!unsent.some((x) => x.path === w.path && x.at >= w.at)) unsent = merged(unsent, w);
-    showGone();
+    // Another window of the app (the note's peek, a browser's tab that closed) may have left some too. Not while this
+    // one's own do not get through: two windows with no connection would each join the other's every minute.
+    if (!unreachable || !unsent.length) {
+      const left = fromDevice(await store.read(UNSENT_FILE).catch(() => null)).filter(
+        (w) => !seen.has(keyOf(w)),
+      );
+      takeUnsent(left);
+      if (left.length) keepUnsent();
+      showGone();
+    }
     // The pages made here first: what was typed in them goes once they are.
     const paths = [
       ...unsent.filter((w) => w.kind === "new-page"),
@@ -6421,13 +6684,16 @@ async function sendUnsent() {
     for (const path of paths) {
       const w = unsent.find((x) => x.path === path);
       if (!w || w.gone || (failing.get(path)?.next ?? 0) > Date.now()) continue;
+      // A page refused before says so under its name already.
+      const said = w.kind === "page" && w.id in get().pageHeld;
       try {
         if (w.kind === "new-page") await sendNewPage(w, false);
         else await sendWrite(w, false);
       } catch (e) {
         // No connection or no session: the rest wait too. A server that fails one write still gets the others.
         if (e instanceof OfflineError || noSession(e)) break;
-        if (refusesPage(e) && !unsent.some((x) => x.path === path && x.gone)) no ??= { w, e };
+        if (refusesPage(e) && !said && !unsent.some((x) => x.path === path && x.gone))
+          no ??= { w, e };
       }
     }
     // Said once, however many were refused.

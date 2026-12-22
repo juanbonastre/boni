@@ -1,5 +1,12 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useBackLayer } from "../core/back.ts";
 
 /**
@@ -224,13 +231,16 @@ export function AnchoredBox({
 
 /**
  * A menu where the pointer was (a click or a right click on a block), kept inside the window. Outside click or
- * Esc closes it. It is opened by a click, so listening for the next press can start at once.
+ * Esc closes it. It is opened by a click, so listening for the next press can start at once. `focusBack`: closed
+ * with the focus in it (Esc, or a row that did its thing), it gives the focus back to what had it when it opened (the
+ * button clicked), unless something else took it.
  */
 export function PointMenu({
   x,
   y,
   label,
   width = 230,
+  focusBack,
   onClose,
   children,
 }: {
@@ -238,11 +248,14 @@ export function PointMenu({
   y: number;
   label: string;
   width?: number;
+  focusBack?: boolean;
   onClose: () => void;
   children: (close: () => void) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Before a field of the menu takes the focus (it does once the menu shows).
+  const [opener] = useState(() => document.activeElement);
   useLayoutEffect(() => {
     // By its size as laid out, not as it grows in (from 95 %).
     const el = box.current;
@@ -272,6 +285,14 @@ export function PointMenu({
       document.removeEventListener("keydown", esc);
     };
   }, [onClose]);
+  // Once the menu is gone, so a field of it being left does not hear it as leaving it (it would save what Esc drops).
+  useEffect(
+    () => () => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (focusBack && lost && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    },
+    [focusBack, opener],
+  );
   return (
     <div
       ref={box}
@@ -308,7 +329,7 @@ export function MenuRow({
   icon?: ReactNode;
   /** Not usable now (a flow's «Probar hasta aquí» while a test runs, say): shown greyed. */
   disabled?: boolean;
-  onClick: () => void;
+  onClick: (e: ReactMouseEvent) => void;
   /** The action of the list (F10) this row runs: Boni over the screen and the parity test find it by it. */
   boniAction?: string;
 }) {

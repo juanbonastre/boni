@@ -1107,12 +1107,14 @@ export function sortRows(
     if (at !== null) return new Date(at).toISOString();
     return String(v ?? "").toLowerCase();
   };
-  return [...rows].sort((a, b) => {
-    const x = key(a);
-    const y = key(b);
-    const c = x < y ? -1 : x > y ? 1 : 0;
-    return s.desc ? -c : c;
-  });
+  // Each row's key once: a table holds thousands, and reading a date's instant in every comparison froze it.
+  return rows
+    .map((r) => [key(r), r] as const)
+    .sort(([x], [y]) => {
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      return s.desc ? -c : c;
+    })
+    .map(([, r]) => r);
 }
 
 type OptionsPanel =

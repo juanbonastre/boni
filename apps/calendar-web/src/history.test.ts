@@ -130,6 +130,9 @@ describe("a step taken back on the rows of now", () => {
     const { lugar: _, ...values } = edited.values;
     const back = { ...edited, values: { ...values, nivel: "3", titulo: ["x", "y"] } };
     expect(take(step, [back]).rows).toEqual([A]);
+    // A text is kept trimmed.
+    const spaced = stepOf([A], [set(A, { titulo: "Con espacio " })]);
+    expect(take(spaced, [set(A, { titulo: "Con espacio" })]).rows).toEqual([A]);
   });
 
   it("acts on the row a temporary id became, also after it was removed and made again", () => {

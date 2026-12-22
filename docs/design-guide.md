@@ -94,7 +94,16 @@ slate `#94a3b8`.
 - Event detail header: (open note in Obsidian, only for events that have a note), more, expand, close. The detail is a popover anchored to the event; the expand button turns it into a right side panel. Fields in order:
   title, date and times, repeat, calendar, type (Event / Task) and done (only when the calendar maps a task column),
   calendar properties, location, description (only when the calendar maps one, or an external event brings it),
-  read-only id and timestamps. When the location or the description carries a video call's link (Zoom, Meet, Teams, Webex, Jitsi, Whereby), one «Unirse» button sits under the head,
+  read-only id and timestamps. The title, the location and a text property
+  take at most what the server keeps (10,000 characters): past it the field says «Máximo 10.000 caracteres» under it,
+  nothing of it is saved, and **the detail holds the text until it is shortened** (task 209): `Esc`, the phone's back, a
+  click elsewhere, another event, a notification, «Ampliar» and the shortcuts do nothing but go back to that field, with
+  the text and its warning as they were. The ways out without it are the detail's own cross and «Eliminar»; then the
+  event keeps its last saved text. A reload or closing the window does not keep a text over the limit. A record made
+  from an external event («Crear nota») takes its title and location cut to that, and so does a copy («Duplicar») its
+  title with « (2)»; the palette offers no «Crear evento» for a title over it and says the limit under the box. When the
+  location or the description carries a video call's link (Zoom, Meet, Teams, Webex, Jitsi, Whereby), one «Unirse»
+  button sits under the head,
   outside the fields a read-only calendar locks, and every http(s) link of the event is a pill by its host in a
   «Enlaces» row before the id; both open through the host (the system's browser), never painted as HTML. In the
   day's grid the event's block carries a camera pill from ten minutes before its start until its end, as Notion
@@ -148,8 +157,8 @@ slate `#94a3b8`.
   focus, or the first on screen). With the focus on one, ↑ and ↓ go over its day in time order, the all-day ones first;
   ← and → go to the nearest in time of the previous or next day that has any, and the view goes along at once, without
   animation. `Enter` or `Space` opens the detail with the focus in it, and `Esc` comes back to the event; `Ctrl`+`Space`
-  adds or removes it from the selection and `Shift`+`Space` adds the range, as with a click. Deleted, the nearest takes the
-  focus. Its ring is in the text's colour (the accent's is the selection's). A click never leaves the focus on an event:
+  adds or removes it from the selection and `Shift`+`Space` adds the range, as with a click. `Delete` deletes the one with
+  the focus, or the selection when it is in it or holds several. Deleted, the nearest takes the focus. Its ring is in the text's colour (the accent's is the selection's). A click never leaves the focus on an event:
   the arrows then move the dates. A screen reader hears each whole, «Dentista, lunes, 22 de diciembre, de 10:00 a 11:15»,
   and the small month's days too («lunes, 22 de diciembre»).
 - **Dialogs** (Settings, help, a calendar's properties, the palette, a series' question) take the focus when they open, keep
@@ -177,11 +186,14 @@ slate `#94a3b8`.
   still open. A title typed and then a click elsewhere is kept (no Enter needed: any press outside the detail first saves
   what is being typed). Closing the detail without a title (`Esc`, a click elsewhere, the close button, another
   selection) drops it with no undo step; with a title it becomes an ordinary
-  event (and, with a server, an entry of its collection). So untitled entries are never made, and notes are never renamed.
+  event (and, with a server, an entry of its collection). One with something else written in it (a place, a
+  description, reminders, a repetition, a property the person filled) is not dropped: it stays as «Sin título» (task
+  209). So an entry without a title is made only when it holds something, and notes are never renamed.
 - **Typing in a detail's field** (title, place, description, times, properties): Enter (not in a text of several lines)
   or leaving the field saves, `Esc` discards what was typed and closes the detail (a new event's first title is kept, as
-  the event would go with it). A change of the event from another device does not replace what is being typed; if that
-  very field changed, saving over it says «También cambió en otro sitio», with «Deshacer» to bring the other value back.
+  the event would go with it; a text over its limit stays, as said above). A change of the event from another device does
+  not replace what is being typed; if that very field changed, saving over it says «También cambió en otro sitio», with
+  «Deshacer» to bring the other value back.
   A text typed in one event is saved in it and never shows in the next one opened. Closing or reloading the window with
   a text being typed saves it too, as if its field were left.
 - **Selection:** click selects one and opens its detail; `Shift`+click adds the range from the anchor in chronological
@@ -249,11 +261,24 @@ slate `#94a3b8`.
   password; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
-  is back. A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy. A read-only server sends its calendars read-only. External calendars and the
+  is back. A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy; only
+  that change is dropped, the others waiting with it are sent, in order, and removing what another device already
+  removed is no conflict (task 209). A later change of the same entry, made on top of the refused one, is refused with
+  it, so it never passes over what the other device wrote; a deletion undone leaves the entry as it was, out of the
+  trash. A read-only server sends its calendars read-only. External calendars and the
   shared preferences (language, clock, first day, second timezone, week numbers, default duration, snap) belong to the
   account: every device shows the same, changes reach the others live, and the server downloads the calendars (the hint
   under External calendars says so). Theme, density and timezone stay per device. The first time a device joins, its own
-  external calendars join the account's, with a toast saying how many.
+  external calendars join the account's, with a toast saying how many. «Cerrar sesión» takes the account's external
+  calendars and their copies off the device; an account that logs in where another one was starts with only its own,
+  and nothing of the other one is sent to it, also when the other's first sync failed half-way or another tab still
+  shows the other's calendars (task 209). Logging out without a connection still takes them off, and a change to them
+  or to the account's preferences not yet sent is said lost: «Sesión cerrada sin conexión: los cambios de la cuenta
+  que faltaban por enviar (calendarios externos, preferencias) no se han guardado». The device's own calendars that no
+  account ever got stay on it. A server that does not answer holds the logout ten seconds at most. Another tab open
+  on that account stops showing it live and says «La sesión ha terminado: vuelve a iniciarla»; it brings nothing of it
+  back. Logging out can not be undone: logging in again brings the account's calendars. A device that logged out with an
+  app from before this forgets the external calendars it kept when the app starts, and a toast says it.
   Without a server, «Ejemplo: no se guarda» stays under the month: the sample is made anew at every start (task 216).
 - **An event deleted elsewhere while its detail is open** closes it, and a toast says so («“Reunión” se borró en otro
   sitio») with «Conservar», which makes it again with what was typed in it (of a repetition, that occurrence, as an event of its own), and a cross
@@ -264,7 +289,8 @@ slate `#94a3b8`.
 - **An event over the hour that spring's clock change skips** is moved by that hour and keeps its length: 2:30 to
   3:30 is, in Spain, 3:30 to 4:30 that day, in the grid, in quick create and in its preview (task 216).
 - Every edit is optimistic and undoable; one gesture is one undo step. In Boni Calendar undo and redo change only what
-  that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there.
+  that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there. A
+  change the server refused leaves no step to undo (task 209).
 - **What is typed in Boni is never lost by closing it** (task 100, D-65): a page's text and name, a note's text,
   title and properties, and the draft to Boni are there when the app opens again, however quickly it was closed (the
   window, «Salir», the system's log-out). A title or a property being typed is saved as the window goes, as if it
@@ -280,7 +306,8 @@ slate `#94a3b8`.
   the only one lost of what was kept with it, and one toast says so (task 211). Writing the same note from somewhere else (the peek, ticking it in «Hoy») never drops what was typed there.
   On the phone the same holds with the app hidden or ended by the system: what was left unsent reaches the server once
   there is a network, even if Boni is not opened again (a new page first, then what was typed in it), and coming back
-  to the app never sends again what went meanwhile (task 109, D-70).
+  to the app never sends again what went meanwhile (task 109, D-70). A page changed on another device meanwhile is not
+  written over: what was typed stays on the phone and is merged when Boni opens (task 209).
 
 ## 4b. Quality (learned 2026-10-21)
 Distilled from pbakaus/impeccable (Apache 2.0) and emilkowalski/skills (MIT) at the owner's request; the general version for
@@ -655,6 +682,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   calendario» (a calendar), Columnas de sistema (a table); under a line, the collection's notes in the sidebar (its
   eye), Duplicar vista and Eliminar vista. It opens on the list again. Table: the title column first, 34 px rows,
   hairline grid, each cell edited where it is (text and numbers as a field, Enter or leaving saves, Esc does not;
+  a date left half written keeps the one it had, one emptied is emptied;
   selects as Notion's coloured pills from a menu; checkboxes at once; relations from a picker: the target's rows by
   title, filtered as one types, one with «Ninguno» or several with a click each; decided 2026-11-02: every property
   but the system's is editable, D-21; Boni Calendar shows the same relation by the same title, without the vault's
@@ -719,7 +747,19 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Notion's property menu and the menus guideline the app keeps (Apple HIG, «Menus»; Material 3, «Menus»: an icon per
   entry, groups split by lines, destructive last and in red; NN/g, «Contextual menus»: the same entries on a click
   and on the right button). A column's kind changes freely while empty, among texts with values; otherwise, and for a
-  list's value still in use, a toast says «No se puede: está en uso». A «+» at the head's end («Nueva columna»): a
+  list's value still in use, a toast says «No se puede: está en uso». A change among texts that would empty values
+  (to «Enlace», «Correo» or «Teléfono», where some are not one) asks first in the kind's own row, in red, «¿Vaciar 3
+  valores? Pulsa otra vez» (a second click on it changes it, not the second of a
+  double click: one in the first half second is not heard; nothing is asked when nothing is lost; the trash's values
+  count too; a value written meanwhile asks again with the new number; Esc changes nothing and gives the focus back to
+  the column's name); done, the focus is back on the name too, the table shows it at once and a toast
+  says «Tipo cambiado: 3 valores vaciados» (or «Tipo cambiado») with «Deshacer», which brings back the kind and every
+  value; once a value of the column was written since, or the column changed again, it would
+  overwrite or empty it, so the toast says «No se puede deshacer: la columna ya cambió» instead (another column's change is not in its way; the Undo of what
+  Boni or an assistant did keeps the same rule, in its own words); one that fails is offered again. While it is
+  sent the row says «Cambiando…» and no kind can be picked; the
+  row keeps the keyboard's focus through both (Enter says yes, Esc puts the menu away); a
+  failure, or no answer in 30 s, puts the menu away and a toast says how it ended (task 209). A «+» at the head's end («Nueva columna»): a
   name and a kind (the kind's name when left empty). A list starts with no values (task 213): its cell's menu has a
   box, «Buscar o añadir», where Enter picks the value found or makes the one typed («Añadir «Alta»»), so the first
   value typed makes the first option; one that could not be added stays typed under its toast. On a collection's
@@ -894,9 +934,22 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   block moves, is dragged and deleted with what is nested under it. Markdown also "1. ", "> " (toggle), `" ` (quote)
   and "```" (code). **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's changes (typing in one block for a moment is
   one step), wherever the focus is but in a field with its own undo (the title, a field, the chat's box), a table, a
-  row's properties or a dialog;
-  the browser's never reaches the title from outside it. After a block's menu changes the page the keys stay in it: the
-  block moved or duplicated, the text next to the one deleted. **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
+  row's properties or a dialog; the browser's never reaches the title from outside it. After a block's menu changes the page the keys stay in it: the
+  block moved or duplicated, the text next to the one deleted. **Saved or not** (task 209): a page past a limit of `PAGE_LIMITS` (5,000 characters in a text, 200 in a
+  heading, 20,000 in a code block, 80 in a button, 120 in the name, 1,000 blocks) is not sent and what was written
+  stays, also after a reload or after closing Boni;
+  under its name, in `--bad`, «Sin guardar: un texto pasa de 5000 caracteres» (or the heading's, the code's, the
+  button's, the name's, the blocks'), and the block past it marked at its left edge with «5001 de 5000» at its
+  corner; any change that brings it back within them saves it and both go. A save the server refuses leaves the text
+  too, «Sin guardar» under the name, until the next change saves; a page in the trash keeps it with its notice («Página en la papelera»). The
+  same page changed in another tab or device meanwhile is merged by its blocks (each side's changed blocks, added
+  and removed; a block both changed stays as this one wrote it with the other's version right after it) and saved,
+  with a toast «Página combinada con otros cambios»; Undo starts again from the merged page, and from a page opened
+  again that changed elsewhere, so it never takes the other side's text out. What is typed while the page is still
+  being read (the app opening on the device's copy, a reconnection), and what a closed tab of the browser left unsent,
+  are merged the same way (an open tab sends its own). «Duplicar» of a page not saved makes no copy and says «Sin
+  guardar». A save with no answer never holds up opening, making, duplicating or deleting another page.
+  **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
   link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. It finds
   the pages (at once, from the device: every word typed somewhere in the title, accents and case aside, with their
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,

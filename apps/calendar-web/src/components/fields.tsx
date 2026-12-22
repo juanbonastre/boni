@@ -1,4 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { findInApp } from "../host.ts";
+import { formatNumber, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 
@@ -7,6 +9,13 @@ function leaveOnEnter(e: KeyboardEvent<HTMLElement>) {
   e.preventDefault();
   e.currentTarget.blur();
 }
+
+/**
+ * The field of the open detail whose text is over its limit, if any: it can not be saved, so while it is there the
+ * detail does not close nor change by a click elsewhere, a shortcut or Esc, which would lose it unsaid (task 209).
+ */
+export const overLimitField = (): HTMLElement | null =>
+  findInApp<HTMLElement>('.detail [aria-invalid="true"]');
 
 /**
  * What is being typed in a field, apart from the value it edits. The field follows the value (also when it changes on
@@ -66,6 +75,7 @@ export function DraftInput({
   type = "text",
   escKeeps = false,
   maxLength,
+  limit,
 }: {
   value: string;
   /** `over`: the value it replaces changed elsewhere while the text was being typed. */
@@ -77,6 +87,8 @@ export function DraftInput({
   type?: "text" | "number" | "url";
   escKeeps?: boolean;
   maxLength?: number;
+  /** The longest value that is saved: past it the field says so, keeps the text and commits nothing. */
+  limit?: number;
 }) {
   const { draft, onChange, onBlur, discard } = useDraft(value, (v, over) => {
     if (v !== value) onCommit(v, over);
@@ -88,15 +100,23 @@ export function DraftInput({
       ref.current?.select();
     }
   }, [autoFocus]);
-  const onEscape = (el: HTMLElement) => (escKeeps ? el.blur() : discard(el));
+  const long = limit !== undefined && draft.length > limit;
+  // Over the limit nothing is saved: the text stays to be shortened (the app's Esc keeps the detail open).
+  const onEscape = (el: HTMLElement) => {
+    if (long) return;
+    if (escKeeps) el.blur();
+    else discard(el);
+  };
   const common = {
     ref,
     className: `field-input ${className}`,
+    "aria-invalid": long || undefined,
     placeholder,
     maxLength,
     value: draft,
     onChange,
-    onBlur,
+    // Left over its limit it is still being typed: nothing that arrives takes its place.
+    onBlur: long ? undefined : onBlur,
   };
   if (multiline) {
     return (
@@ -109,7 +129,7 @@ export function DraftInput({
       />
     );
   }
-  return (
+  const input = (
     <input
       {...common}
       type={type}
@@ -118,6 +138,17 @@ export function DraftInput({
         if (e.key === "Escape") onEscape(e.currentTarget);
       }}
     />
+  );
+  if (limit === undefined) return input;
+  return (
+    <span className="field-limited">
+      {input}
+      {long && (
+        <span className="field-limit" role="alert">
+          {t("field.maxLength", { n: formatNumber(limit) })}
+        </span>
+      )}
+    </span>
   );
 }
 

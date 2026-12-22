@@ -212,6 +212,56 @@ describe("the user's pages (docs/extensiones.md 6)", () => {
     expect(trash.map((p) => p.id)).toContain(made.id);
   });
 
+  it("a save made on an older version is refused with the page as it is now, and nothing is written; one without a base writes as before (task 209)", async () => {
+    const t = await token("ana");
+    type P = { id: string; version: number; spec: PageSpec; title: string };
+    const made = (await call(t, "POST", "/api/pages", { title: "Tutorías" })).body.page as P;
+    expect(typeof made.version).toBe("number");
+    const spec = (text: string): PageSpec => ({
+      version: 1,
+      blocks: [{ id: "a1b2c3d4", type: "text", text }],
+    });
+    // One window saves on the version it opened: accepted, with the next version.
+    const first = await call(t, "PUT", `/api/pages/${made.id}`, {
+      spec: spec("Lunes a las 10"),
+      base: made.version,
+    });
+    expect(first.status).toBe(200);
+    const now = first.body.page as P;
+    expect(now.version).toBeGreaterThan(made.version);
+    // The other, still on the version it opened: refused, told what the page is now, nothing written.
+    const stale = await call(t, "PUT", `/api/pages/${made.id}`, {
+      spec: spec("Martes a las 12"),
+      title: "Tutorías 2026",
+      base: made.version,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({
+      error: "stale",
+      page: { id: made.id, version: now.version, spec: spec("Lunes a las 10") },
+    });
+    const read = (await call(t, "GET", `/api/pages/${made.id}`)).body.page as P;
+    expect(read).toMatchObject({ title: "Tutorías", version: now.version });
+    expect(read.spec).toEqual(spec("Lunes a las 10"));
+    // On the version it was told: accepted.
+    expect(
+      (
+        await call(t, "PUT", `/api/pages/${made.id}`, {
+          spec: spec("Martes a las 12"),
+          base: now.version,
+        })
+      ).status,
+    ).toBe(200);
+    // A base that is not a version is refused; a save without one (the assistant, a move) writes as before.
+    expect((await call(t, "PUT", `/api/pages/${made.id}`, { title: "x", base: "1" })).status).toBe(
+      400,
+    );
+    expect((await call(t, "PUT", `/api/pages/${made.id}`, { title: "Tutorías" })).status).toBe(200);
+    // The pages' list says no version: it is the page's own.
+    const list = (await call(t, "GET", "/api/pages")).body.pages as Record<string, unknown>[];
+    expect(list.find((p) => p.id === made.id)).not.toHaveProperty("version");
+  });
+
   it("Boni's templates: blocks over Boni's own records that compute, changed and restored like any page", async () => {
     const t = await token("ana");
     const pages = (await call(t, "GET", "/api/pages")).body.pages as {

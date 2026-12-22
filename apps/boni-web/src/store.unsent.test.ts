@@ -352,3 +352,22 @@ it("problem 22 · a page's table seen again asks what changed meanwhile and goes
   expect(since.slice(0, 2)).toEqual(["5", "6"]);
   again();
 });
+
+describe("the numbers and charts of a collection (task 213)", () => {
+  it("count again a row brought back from «Papelera»", async () => {
+    await open({ other: () => ({ status: 200, body: { ok: true } }) });
+    const ticks = () => state().rowTicks[LIBRO] ?? 0;
+    const before = ticks();
+    await boni.restoreFromTrash({
+      kind: "row",
+      id: "r_01",
+      title: "Rayuela",
+      icon: "",
+      type: LIBRO,
+      collection: "Libros",
+      deleted: 1,
+      lost: false,
+    });
+    expect(ticks()).toBeGreaterThan(before);
+  });
+});

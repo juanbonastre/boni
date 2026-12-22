@@ -219,6 +219,10 @@ const es = {
   "vault.openSettings": "Abrir ajustes",
   "vault.conflict": "La entrada cambió en otro sitio: se ha recargado y tu cambio no se guardó",
   "vault.saveFailed": "No se pudo guardar: se ha recargado",
+  "account.unsent":
+    "Sesión cerrada sin conexión: los cambios de la cuenta que faltaban por enviar (calendarios externos, preferencias) no se han guardado",
+  "account.forgotten":
+    "Se han quitado de este equipo los calendarios externos de la cuenta que cerró sesión",
   "vault.openFailed": "No se pudo abrir la nota",
   "plugin.open": "Abrir Boni Calendar",
   "plugin.alreadyOpen": "Boni Calendar ya está abierto en otra pestaña.",
@@ -560,6 +564,10 @@ const en: Record<Key, string> = {
   "vault.openSettings": "Open settings",
   "vault.conflict": "The entry changed elsewhere: it was reloaded and your change was not saved",
   "vault.saveFailed": "Could not save: it was reloaded",
+  "account.unsent":
+    "Signed out without a connection: account changes not yet sent (external calendars, preferences) were not saved",
+  "account.forgotten":
+    "The external calendars of the account that signed out were removed from this device",
   "vault.openFailed": "Could not open the note",
   "plugin.open": "Open Boni Calendar",
   "plugin.alreadyOpen": "Boni Calendar is already open in another tab.",

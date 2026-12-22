@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageErrors } from "./page.ts";
+import { PAGE_LIMITS, pageErrors, pageLimits } from "./page.ts";
 
 const ok = {
   version: 1,
@@ -127,5 +127,46 @@ describe("a page (docs/extensiones.md 6)", () => {
         blocks: Array.from({ length: 1001 }, (_, i) => ({ id: `t${i}`, type: "text", text: "x" })),
       }),
     ).toHaveLength(1);
+  });
+});
+
+describe("a page's limits, as the app checks them before sending (task 209)", () => {
+  const page = (blocks: unknown[]) => ({ version: 1, blocks });
+  const x = (n: number) => "x".repeat(n);
+  const cases: [string, keyof typeof PAGE_LIMITS, (n: number) => Record<string, unknown>][] = [
+    ["a heading", "heading", (n) => ({ id: "b1", type: "heading", text: x(n) })],
+    ["a text", "text", (n) => ({ id: "b1", type: "text", text: x(n) })],
+    ["a to-do", "text", (n) => ({ id: "b1", type: "todo", text: x(n) })],
+    ["a callout", "text", (n) => ({ id: "b1", type: "callout", text: x(n) })],
+    ["a code block", "code", (n) => ({ id: "b1", type: "code", text: x(n) })],
+    [
+      "a shortcut's label",
+      "label",
+      (n) => ({ id: "b1", type: "action", screen: "gasto", label: x(n), shortcut: "cafe" }),
+    ],
+  ];
+  it.each(cases)(
+    "%s at its limit passes; one more is named, with its block, as the server refuses it",
+    (_, limit, block) => {
+      const max = PAGE_LIMITS[limit];
+      expect(pageLimits(page([block(max)]))).toEqual([]);
+      expect(pageErrors(page([block(max)]))).toEqual([]);
+      expect(pageLimits(page([block(max + 1)]))).toEqual([
+        { limit, block: "b1", max, length: max + 1 },
+      ]);
+      expect(pageErrors(page([block(max + 1)]))).not.toEqual([]);
+    },
+  );
+
+  it("the number of blocks and the title, at their limits and one over", () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `b${i}`, type: "divider" }));
+    expect(pageLimits(page(many(PAGE_LIMITS.blocks)), x(PAGE_LIMITS.title))).toEqual([]);
+    expect(pageErrors(page(many(PAGE_LIMITS.blocks)))).toEqual([]);
+    expect(pageLimits(page(many(PAGE_LIMITS.blocks + 1)), x(PAGE_LIMITS.title + 1))).toEqual([
+      { limit: "title", max: PAGE_LIMITS.title, length: PAGE_LIMITS.title + 1 },
+      { limit: "blocks", max: PAGE_LIMITS.blocks, length: PAGE_LIMITS.blocks + 1 },
+    ]);
+    expect(pageErrors(page(many(PAGE_LIMITS.blocks + 1)))).not.toEqual([]);
   });
 });

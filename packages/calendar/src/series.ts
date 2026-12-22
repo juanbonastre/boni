@@ -131,10 +131,12 @@ export function editSeries(
   const sid = target.series.id;
   const day = startDay(target);
   const siblings = events.filter((e) => e.series?.id === sid);
+  // Only notes of this series are ever in scope: an edit maps over every event, not over `siblings`.
   const inScope = (e: CalEvent): boolean =>
     e === target ||
-    (scope === "following" && startDay(e) >= day) ||
-    (scope === "all" && (change.remove ? startDay(e) >= ctx.today : true));
+    (e.series?.id === sid &&
+      ((scope === "following" && startDay(e) >= day) ||
+        (scope === "all" && (change.remove ? startDay(e) >= ctx.today : true))));
 
   if (change.remove) {
     const gone = new Set(siblings.filter(inScope));

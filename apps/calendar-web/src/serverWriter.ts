@@ -10,6 +10,8 @@ export const aliases = new Map<string, string>();
  * or when the connection comes back, so nothing is lost offline. Each batch carries the version the
  * device had when it was made: the server refuses it (conflict) when one of its notes changed
  * elsewhere after that version, and then the device's change is dropped and the server's copy shown.
+ * Only that change: when a request of several batches is refused, they go again one by one and the
+ * others are kept.
  */
 export interface WriterHooks {
   /** The connection to send through (null while there is none). */
@@ -20,8 +22,12 @@ export interface WriterHooks {
   save: (outbox: Outbox[]) => Promise<void>;
   /** A batch was taken (new rows now have their note path: show them by it). */
   sent: () => void;
-  /** A batch was refused because its notes changed elsewhere, or failed for good. */
-  rejected: (why: "conflict" | "failed", error: unknown) => void;
+  /**
+   * A batch was refused because its notes changed elsewhere, or failed for good. Called with the batch already out of
+   * the queue, before anything is awaited: the server's rows are shown again at once, so no edit is made on top of
+   * the refused one.
+   */
+  rejected: (why: "conflict" | "failed", error: unknown, refused: readonly RowChange[]) => void;
 }
 
 /** A change with the note path in place of a temporary id, once the server said which it is. */
@@ -34,11 +40,13 @@ export function withPath(c: RowChange): RowChange {
   return path ? { ...c, row: { ...c.row, id: path } } : c;
 }
 
+const idOf = (c: RowChange): string => (c.op === "remove" ? c.id : c.row.id);
+
 /** Row changes applied to rows (keeps the objects of rows they do not touch). */
 export function applyRowChanges(rows: readonly Row[], changes: readonly RowChange[]): Row[] {
   const out = rows.slice();
   for (const c of changes) {
-    const id = c.op === "remove" ? c.id : c.row.id;
+    const id = idOf(c);
     const i = out.findIndex((r) => r.id === id);
     if (c.op === "remove") {
       if (i >= 0) out.splice(i, 1);
@@ -95,7 +103,7 @@ export class ServerWriter implements CollectionProvider {
     return mine.length === 0 ? (rows as Row[]) : applyRowChanges(rows, mine.map(withPath));
   }
 
-  /** Sends the queue (one request for everything waiting); stops at the first network error. */
+  /** Sends the queue (one request for everything waiting, or one per batch after a refusal); stops at the first network error. */
   flush(): Promise<void> {
     this.sending ??= this.send().finally(() => {
       this.sending = null;
@@ -103,16 +111,35 @@ export class ServerWriter implements CollectionProvider {
     return this.sending;
   }
 
+  /**
+   * After the server refused a request of several batches for good: how many of the first batches still go one per
+   * request, so that only the refused one is dropped (a poison message must not take the rest of the queue).
+   */
+  private alone = 0;
+
+  /**
+   * A refused change's records: the batches after it that touch them were made on top of it, so they lack the other
+   * device's edit too, whatever version the device had by then. They go with the refused one's version, and the server
+   * refuses them for the same reason instead of taking them over that edit (task 209).
+   */
+  private staleSince(base: number, refused: readonly RowChange[]): void {
+    const ids = new Set(refused.map(idOf));
+    for (const b of this.outbox)
+      if (b.base > base && b.changes.some((c) => ids.has(idOf(withPath(c))))) b.base = base;
+  }
+
   private async send(): Promise<void> {
     for (;;) {
       const remote = this.hooks.remote();
-      const n = this.outbox.length;
-      const first = this.outbox[0];
-      if (!remote || !first) return;
-      // The oldest version of the batches is the one that counts: newer ones are this device's own.
-      const changes = this.outbox.slice(0, n).flatMap((b) => b.changes.map(withPath));
+      if (!remote || this.outbox.length === 0) return;
+      const n = this.alone > 0 ? 1 : this.outbox.length;
+      // The oldest version of the batches is the one that counts: newer ones are this device's own. It may not be the
+      // first one's (`staleSince`).
+      const batches = this.outbox.slice(0, n);
+      const base = Math.min(...batches.map((b) => b.base));
+      const changes = batches.flatMap((b) => b.changes.map(withPath));
       try {
-        const r = await remote.apply(first.base, changes);
+        const r = await remote.apply(base, changes);
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
         this.taken.push({ version: r.version, changes });
         for (const c of changes) {
@@ -125,14 +152,23 @@ export class ServerWriter implements CollectionProvider {
         // No connection, no session, or a server on its way (a 502 from the proxy while it restarts: on 2026-11-04
         // a deploy's 502 dropped an event the owner had just made): kept for when the stream is live again.
         if (e instanceof RemoteError && (e.transient || e.kind === "unauthorized")) return;
+        // Several batches refused at once: each goes again on its own, in order, and only the one the server refuses
+        // is dropped (task 209: an old change another tab had already sent took a new event with it). The
+        // server takes a resent new row once (it knows the device's id), so sending again is safe.
+        if (n > 1) {
+          this.alone = n;
+          continue;
+        }
+        if (this.alone > 0) this.alone--;
         this.outbox.splice(0, n);
-        await this.hooks.save(this.outbox);
-        this.hooks.rejected(
-          e instanceof RemoteError && e.kind === "conflict" ? "conflict" : "failed",
-          e,
-        );
+        const conflict = e instanceof RemoteError && e.kind === "conflict";
+        if (conflict) this.staleSince(base, changes);
+        const saved = this.hooks.save(this.outbox);
+        this.hooks.rejected(conflict ? "conflict" : "failed", e, changes);
+        await saved;
         continue;
       }
+      if (this.alone > 0) this.alone--;
       this.outbox.splice(0, n);
       await this.hooks.save(this.outbox);
       this.hooks.sent();

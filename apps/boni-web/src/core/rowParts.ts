@@ -51,6 +51,18 @@ export const partGot = (part: readonly Row[], reading: Reading) => {
   for (const r of part) reading.got.add(r.id);
 };
 
-/** The rows once the last part is here: without the ones from before that no part brought (deleted elsewhere). */
+/** Whether the parts brought fewer rows than the collection has: one of them moved to the front while they came. */
+export const someMoved = (reading: Reading, total: number) => {
+  let got = 0;
+  for (const id of reading.got) if (!reading.gone.has(id)) got++;
+  return got < total;
+};
+
+/**
+ * The rows once the last part is here: without the ones from before that no part brought (deleted elsewhere), but for
+ * those written here since, which moved to the front as the parts came.
+ */
 export const whenWhole = <R extends Row>(here: readonly R[], reading: Reading) =>
-  here.filter((r) => reading.got.has(r.id) || !reading.before.has(r.id));
+  here.filter(
+    (r) => reading.got.has(r.id) || reading.written.has(r.id) || !reading.before.has(r.id),
+  );
