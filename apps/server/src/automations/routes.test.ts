@@ -262,7 +262,7 @@ describe("C1's and C2's routes (AU-168, AU-62, AU-05)", () => {
     expect((into.body.rows as { json: unknown }[])[0]?.json).toEqual({ nota: "de ejemplo" });
     expect(
       (await call("GET", `${path}/test/rows?step=s_marcar&side=out&name=main&offset=5`)).body,
-    ).toEqual({ rows: [], total: 1 });
+    ).toEqual({ rows: [], total: 1, titles: {} });
     const sample = await call("GET", `${path}/test/sample?step=s_marcar`);
     expect(sample.status).toBe(200);
     expect(sample.body).toMatchObject({ current: { json: { nota: "de ejemplo" } }, total: 1 });

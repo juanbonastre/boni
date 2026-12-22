@@ -41,6 +41,7 @@ import {
   SYS,
   savedViewsOf,
 } from "@boni/views";
+import { startsByBoni } from "./flowTriggers.ts";
 import { mimeOf } from "./paths.ts";
 import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
 
@@ -220,6 +221,8 @@ export interface DataRow {
   body?: string;
   /** What of it a person does not change, though its collection lets him change it elsewhere («Mis datos»). */
   fixed?: string[];
+  /** An automation only Boni's code starts (`startsByBoni`): the app offers no «Ejecutar» in its row. */
+  byBoni?: true;
 }
 
 export class DataError extends Error {
@@ -570,7 +573,10 @@ export function flowRow(e: Entity): DataRow {
     updated: e.updated,
     // An automation of the new format is renamed in its editor and has no state to switch until F14d (AU-62).
     ...(automationRowTarget(e.id) !== null
-      ? { fixed: [SYS.flows.title, SYS.flows.state] }
+      ? {
+          fixed: [SYS.flows.title, SYS.flows.state],
+          ...(startsByBoni(e.values[SYS.flows.trigger]) ? { byBoni: true as const } : {}),
+        }
       : e.values[SYS.flows.by] === SYS.flows.boni
         ? { fixed: [SYS.flows.title] }
         : {}),

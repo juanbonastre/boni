@@ -127,7 +127,7 @@ export function BoniWindow() {
       const inner = (e.target as HTMLElement | null)?.closest?.(
         "[role=menu], [role=listbox], .chat-drawer, .pop-box",
       );
-      if (inner) return;
+      if (inner || box.current.querySelector("[role=menu]")) return;
       e.preventDefault();
       closeBoniWindow();
     };
@@ -135,8 +135,29 @@ export function BoniWindow() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
   // Opened, what the owner types goes to it.
+  // Closed with the focus in it, that goes back to where it was (task 222, problem 270).
   useEffect(() => {
-    if (open) focusAtEnd(box.current?.querySelector<HTMLTextAreaElement>("textarea"));
+    if (!open) return;
+    const was = document.activeElement;
+    const sel = window.getSelection();
+    const caret = sel?.rangeCount && was?.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
+    focusAtEnd(box.current?.querySelector<HTMLTextAreaElement>("textarea"));
+    return () => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (!lost || useStore.getState().view.kind === "chat") return;
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const to =
+          was instanceof HTMLElement && was.isConnected && was !== document.body
+            ? was
+            : document.querySelector<HTMLElement>(".boni-circle");
+        to?.focus({ preventScroll: true });
+        if (caret && to === was && to?.isContentEditable) {
+          window.getSelection()?.removeAllRanges();
+          window.getSelection()?.addRange(caret);
+        }
+      });
+    };
   }, [open]);
   if (!open) return null;
   return (

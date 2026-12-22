@@ -280,6 +280,8 @@ export interface Journal extends AutomationsJournal, AutomationRunsJournal, Conv
   addProposal(p: Omit<ProposalRow, "status" | "decided" | "edits" | "before">): void;
   proposal(id: string): ProposalRow | null;
   proposals(status?: ProposalRow["status"]): ProposalRow[];
+  /** The proposals refused since `from`, newest first, at most `limit` (by `proposals_decided`: never every one). */
+  rejectedSince(from: number, limit: number): ProposalRow[];
   /** How many proposals were made in the period, and how many of them were accepted: counted, never read. */
   countProposalsIn(from: number, to: number): { made: number; accepted: number };
   /** The proposals one run made, oldest first (its trace, task 52). */
@@ -850,6 +852,13 @@ export function openJournal(db: DatabaseSync): Journal {
         ? db.prepare("SELECT * FROM proposals WHERE status = ? ORDER BY created, id").all(status)
         : db.prepare("SELECT * FROM proposals ORDER BY created, id").all()
       ).map(proposalOf),
+    rejectedSince: (from, limit) =>
+      db
+        .prepare(
+          "SELECT * FROM proposals WHERE decided >= ? AND status = 'rejected' ORDER BY decided DESC, id LIMIT ?",
+        )
+        .all(from, limit)
+        .map(proposalOf),
     countProposalsIn: (from, to) => {
       const r = db
         .prepare(

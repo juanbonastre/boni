@@ -1,4 +1,5 @@
 import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } from "@boni/store";
+import { aloneRuns } from "./autoAccept.ts";
 
 /**
  * The audit as the app shows it (decided 2026-10-24; the store's audit.ts keeps it): who did and saw what, each
@@ -229,7 +230,159 @@ export function auditSummary(store: UserStore, url: URL, now: number) {
   };
 }
 
-/** The latest actions (newest first, before `before`), each with what it saw, in words. */
+/** What a person changed by hand, as one line: the saves of one sitting in a record are one change. */
+interface HandChange {
+  /** Its operations, newest first: what undoing it takes back. */
+  seqs: number[];
+  at: number;
+  by: string;
+  kind: string;
+  target: string;
+  type: string;
+  fields: string[];
+  body: boolean;
+  /** It took back an earlier change («Deshacer»). */
+  undoing: boolean;
+  undone: boolean;
+  undoable: boolean;
+}
+/** Two saves of a record's fields this near, with nothing else between them, are the same change (a note being written). */
+const SITTING_MS = 10 * 60_000;
+
+/**
+ * A person's changes by hand, newest first, before operation `before`: at most `limit` lines. `upTo`: the time of the
+ * last operation read, when there may be more before it (null: all were read).
+ */
+function handChanges(
+  store: UserStore,
+  q: { before?: number; type?: string; limit: number },
+): { lines: HandChange[]; upTo: number | null } {
+  // A note being written is saved many times: read some more than the lines asked for.
+  const read = q.limit * 5;
+  const ops = store.handOps({ ...q, limit: read });
+  const upTo = ops.length === read ? (ops.at(-1)?.at ?? null) : null;
+  const types = store.typesOf([...new Set(ops.map((o) => o.target))]);
+  const schema = store.schema().types;
+  const out: HandChange[] = [];
+  for (const o of ops) {
+    const type = o.kind === "schema" ? o.target : (types.get(o.target) ?? "");
+    // A page is said whole: its fields are Boni's own (its blocks, its place), not the owner's.
+    const shown =
+      type === "page"
+        ? []
+        : o.fields.filter((f) => !schema[type]?.fields.find((x) => x.id === f)?.hidden);
+    const prev = out.at(-1);
+    if (
+      prev?.kind === "update" &&
+      o.kind === "update" &&
+      prev.target === o.target &&
+      prev.by === o.by &&
+      prev.undone === o.undone &&
+      !prev.undoing &&
+      o.undoes === null &&
+      // Nobody else's change between them: undoing the line would go over it.
+      o.next === prev.seqs.at(-1) &&
+      prev.at - o.at < SITTING_MS
+    ) {
+      prev.seqs.push(o.seq);
+      prev.fields = [...new Set([...prev.fields, ...shown])];
+      prev.body ||= o.body;
+      continue;
+    }
+    if (out.length === q.limit) break;
+    out.push({
+      seqs: [o.seq],
+      at: o.at,
+      by: o.by,
+      kind: o.schema === "create_type" ? "schema-create" : o.kind,
+      target: o.target,
+      type,
+      fields: shown,
+      body: o.body,
+      undoing: o.undoes !== null,
+      undone: o.undone,
+      undoable: undoableHand(o, type) && !o.undone && !!schema[type],
+    });
+  }
+  return { lines: out, upTo };
+}
+
+/**
+ * Whether «Auditoría» can take a change back: a record's latest one. A collection's is undone from its own menus, and
+ * a page's from the page, which has its own Undo.
+ */
+const undoableHand = (o: { kind: string; next: number | null }, type: string | undefined) =>
+  o.next === null && o.kind !== "schema" && type !== "page";
+
+/**
+ * A person's own change taken back from «Auditoría»: its operations, newest first. Only by hand and only while nothing
+ * changed the record since, all of it or nothing; null when it cannot be (the app says so).
+ */
+export function undoHand(store: UserStore, device: string, body: unknown): number | null {
+  const seqs = (body as { seqs?: unknown } | null)?.seqs;
+  if (!Array.isArray(seqs) || !seqs.length || seqs.length > 1000) return null;
+  if (!seqs.every((s): s is number => Number.isInteger(s))) return null;
+  const order = [...new Set(seqs)].sort((a, b) => b - a);
+  const mine = new Map(
+    store
+      .handOps({ before: (order[0] as number) + 1, limit: 1000 })
+      .map((o) => [o.seq, o] as const),
+  );
+  const newest = mine.get(order[0] as number);
+  if (!newest || !undoableHand(newest, store.typesOf([newest.target]).get(newest.target)))
+    return null;
+  // One change after another of the same record, with nobody else's between them.
+  const chained = order.every((s, i) => {
+    const o = mine.get(s);
+    return o?.target === newest.target && !o.undone && (i === 0 || o.next === order[i - 1]);
+  });
+  if (!chained) return null;
+  try {
+    store.batch(() => {
+      for (const s of order) store.undo(s, { actor: "user", device });
+    });
+  } catch {
+    return null;
+  }
+  return order.length;
+}
+
+/** Who took a proposal: the runs that accepted one, each with whether Boni did it alone. */
+function acceptedBy(store: UserStore, runs: (string | null)[]): Map<string, "person" | "alone"> {
+  const out = new Map<string, "person" | "alone">();
+  let alone: Set<string> | null = null;
+  for (const id of new Set(runs)) {
+    if (!id || store.journal.run(id)?.origin !== "accepted") continue;
+    alone ??= aloneRuns(store);
+    out.set(id, alone.has(id) ? "alone" : "person");
+  }
+  return out;
+}
+
+/** What `names` reads of a record: its collection and its title. */
+const named = (store: UserStore, targets: readonly string[]): Seen[] =>
+  [...new Set(targets)].flatMap((id) => {
+    const e = store.get(id, { body: false });
+    return e
+      ? [
+          {
+            entity: id,
+            type: e.entity.type,
+            version: 0,
+            fields: [],
+            shapes: [],
+            body: null,
+            files: [],
+          },
+        ]
+      : [];
+  });
+
+/**
+ * The latest actions (newest first, before `before`), each with what it saw, in words; and beside them what persons
+ * changed by hand (before operation `beforeOp`), which the audit counts but no action holds (task 222). Together they
+ * are `limit` lines at most, the newest of both: each list goes on from its own last one.
+ */
 export function auditActions(store: UserStore, url: URL) {
   const before = Number(url.searchParams.get("before")) || undefined;
   const by = url.searchParams.get("by") ?? undefined;
@@ -245,43 +398,67 @@ export function auditActions(store: UserStore, url: URL) {
     ...(type ? { type } : {}),
     limit,
   });
-  const seen = store.audit.accessOf(actions.map((a) => a.seq));
+  const beforeOp = Number(url.searchParams.get("beforeOp")) || undefined;
+  const people = !by && !run && (!byPrefix || byPrefix === "user:");
+  const { lines: hand, upTo } = people
+    ? handChanges(store, {
+        ...(beforeOp ? { before: beforeOp } : {}),
+        ...(type ? { type } : {}),
+        limit,
+      })
+    : { lines: [], upTo: null };
+  // The newest `limit` of both: what is left of each is asked from where it ended.
+  const newest = [...actions.map((x) => x.at), ...hand.map((x) => x.at)]
+    .sort((a, b) => b - a)
+    .slice(0, limit);
+  const more =
+    actions.length + hand.length > limit ||
+    actions.length === limit ||
+    hand.length === limit ||
+    upTo !== null;
+  // Nothing older than what was read of the changes by hand either: it would be shown before what is still to read.
+  const floor = Math.max(
+    actions.length + hand.length > limit ? (newest.at(-1) ?? 0) : 0,
+    hand.length === limit ? 0 : (upTo ?? 0),
+  );
+  const shown = actions.filter((x) => x.at >= floor);
+  const changes = hand.filter((x) => x.at >= floor);
+  const seen = store.audit.accessOf(shown.map((a) => a.seq));
   const all = [...seen.values()].flat();
   // What each action changed: its own operations, or, for an MCP call, those of its run.
   const wrote = (a: (typeof actions)[number]) =>
     (a.tool.startsWith("mcp.") && a.run ? store.log({ run: a.run }) : store.log({ action: a.seq }))
       .filter((o) => o.kind !== "schema")
       .map((o) => ({ kind: o.kind, target: o.target }));
-  const changed = actions.map((a) => wrote(a));
+  const changed = shown.map((a) => wrote(a));
   const titles = names(
     store,
-    changed.flat().flatMap((w) => {
-      const e = store.get(w.target);
-      return e
-        ? [
-            {
-              entity: w.target,
-              type: e.entity.type,
-              version: 0,
-              fields: [],
-              shapes: [],
-              body: null,
-              files: [],
-            },
-          ]
-        : [];
-    }),
+    named(store, [...changed.flat().map((w) => w.target), ...changes.map((c) => c.target)]),
   );
+  const types = store.schema().types;
+  const fields: Record<string, string> = {};
+  for (const c of changes)
+    for (const f of c.fields) {
+      const d = types[c.type]?.fields.find((x) => x.id === f);
+      if (d) fields[f] = d.name;
+    }
   const n = names(store, all);
+  const accepted = acceptedBy(
+    store,
+    shown.map((a) => a.run),
+  );
   return {
-    actions: actions.map((a, i) => ({
+    actions: shown.map((a, i) => ({
       ...a,
       seen: seen.get(a.seq) ?? [],
       wrote: changed[i] ?? [],
+      ...(a.run && accepted.has(a.run) ? { accepted: accepted.get(a.run) } : {}),
     })),
+    changes,
+    more,
     names: {
       types: { ...titles.types, ...n.types },
-      fields: n.fields,
+      fields: { ...fields, ...n.fields },
       titles: { ...titles.titles, ...n.titles },
     },
   };
@@ -306,9 +483,23 @@ export function auditAction(store: UserStore, seq: number) {
           after: o.after,
         }))
     : [];
+  const accepted = acceptedBy(store, [a.run]).get(a.run ?? "");
+  // What it wrote is named too, also what it saw nothing of (a record it made).
+  const wrote = names(
+    store,
+    named(
+      store,
+      ops.map((o) => o.target),
+    ),
+  );
+  const saw = names(store, seen);
   return {
-    action: { ...a, seen },
-    names: names(store, seen),
+    action: { ...a, seen, ...(accepted ? { accepted } : {}) },
+    names: {
+      types: { ...wrote.types, ...saw.types },
+      fields: saw.fields,
+      titles: { ...wrote.titles, ...saw.titles },
+    },
     ...(call
       ? {
           call: {

@@ -7,7 +7,6 @@
  * off, a flow turned on only with an empty checklist, Boni's own flows turned off and never deleted. Made on each
  * read (a dozen rows), never stored, outside the store's schema: no model and no assistant sees it.
  */
-import { createHash } from "node:crypto";
 import { chatTrigger, TRIGGER_NAMES } from "@boni/agent";
 import {
   type Entity,
@@ -24,6 +23,7 @@ import { boniWaiting } from "./automations/convert.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { DataError } from "./data.ts";
 import { createFlow, type Problem, renamable, renameFlow } from "./flows.ts";
+import { triggerId } from "./flowTriggers.ts";
 import { getPage } from "./pages.ts";
 import type { SystemCollections } from "./systemCollections.ts";
 
@@ -58,10 +58,6 @@ export function triggerWords(trigger: unknown, typeName: (key: string) => string
   // As the editor says it (I-24; decided 2026-11-05: instead of «A mano»).
   return "Disparado por el usuario";
 }
-
-/** An option's id for what starts a flow: the same for the same words on every read, so a filter keeps working. */
-const triggerId = (words: string) =>
-  `o_disp_${createHash("sha256").update(words).digest("hex").slice(0, 10)}`;
 
 /** Boni's own flows: one Boni saved a version of (the user's may run instead; Boni's stays to go back to). */
 const isBoni = (store: UserStore, id: string) => !renamable(store, id);

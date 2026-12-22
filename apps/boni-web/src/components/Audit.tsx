@@ -6,10 +6,22 @@ import {
   type AuditNames,
   type AuditSeen,
   actorKind,
+  type HandChange,
 } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
+import { whyText } from "../core/runText.ts";
 import type { T } from "../i18n.ts";
-import { type AuditFilter, agentApi, errorText, showAudit, useStore } from "../store.ts";
+import {
+  type AuditFilter,
+  agentApi,
+  errorText,
+  openCollection,
+  openPage,
+  openRow,
+  showAudit,
+  undoHand,
+  useStore,
+} from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 
 const WHO = [
@@ -25,30 +37,36 @@ const PAGE = 50;
  * «Auditoría» (decided 2026-10-24): every action of anyone, as a read-only collection: when, who (each kind of actor in
  * its colour), what, and on what (the collections and records it saw, what it changed). A row opens its detail on
  * the right: what reached the actor field by field (the note's text or not), what it wrote (a model's own answer
- * included), its arguments and whether it was allowed. The chains are verified on demand.
+ * included), its arguments and whether it was allowed. What persons changed by hand is among them, by the record and
+ * the fields, with «Deshacer» while nothing changed it since (task 222). The chains are verified on demand.
  */
 export function AuditView({ filter }: { filter: AuditFilter }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const types = useStore((s) => s.dataTypes);
   const [rows, setRows] = useState<AuditAction[]>([]);
+  const [changes, setChanges] = useState<HandChange[]>([]);
   const [names, setNames] = useState<AuditNames>({ types: {}, fields: {}, titles: {} });
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<number | null>(null);
   const [verified, setVerified] = useState<boolean | null | "checking">(null);
-  const load = async (before?: number) => {
+  const load = async (older = false) => {
     setLoading(true);
     try {
+      const before = older ? rows.at(-1)?.seq : undefined;
+      const beforeOp = older ? changes.at(-1)?.seqs.at(-1) : undefined;
       const r = await agentApi.auditActions({
         ...filter,
         ...(before ? { before } : {}),
+        ...(beforeOp ? { beforeOp } : {}),
         limit: PAGE,
       });
-      setRows((x) => (before ? [...x, ...r.actions] : r.actions));
+      setRows((x) => (older ? [...x, ...r.actions] : r.actions));
+      setChanges((x) => (older ? [...x, ...r.changes] : r.changes));
       setNames((n) =>
-        before
+        older
           ? {
               types: { ...n.types, ...r.names.types },
               fields: { ...n.fields, ...r.names.fields },
@@ -56,7 +74,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
             }
           : r.names,
       );
-      setMore(r.actions.length === PAGE);
+      setMore(r.more ?? r.actions.length === PAGE);
       setError(null);
     } catch (e) {
       setError(errorText(t, e));
@@ -90,6 +108,29 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
           ? w.by.by === filter.by
           : !filter.who && !filter.by,
     )?.key ?? "all";
+  // Both lists as one, the newest first.
+  const lines = [
+    ...rows.map((action) => ({ at: action.at, action })),
+    ...changes.map((change) => ({ at: change.at, change })),
+  ].sort((a, b) => b.at - a.at);
+  const actionRow = (a: AuditAction) => (
+    <button
+      key={a.seq}
+      type="button"
+      className={`audit-tr${open === a.seq ? " on" : ""}${a.decision === "deny" || failure(a) ? " denied" : ""}`}
+      onClick={() => setOpen(open === a.seq ? null : a.seq)}
+    >
+      <span className="muted">{when.format(a.at)}</span>
+      <span className="audit-who">
+        <span className="audit-dot" style={{ background: whoColor(a.by) }} />
+        <span className="audit-ellipsis">{whoName(t, a.by)}</span>
+      </span>
+      <span className="audit-ellipsis" title={actionTitle(t, a)}>
+        {actionTitle(t, a)}
+      </span>
+      <span className="audit-ellipsis muted">{actionOn(t, a, names)}</span>
+    </button>
+  );
   return (
     <div className="models-view">
       <div className="content dash">
@@ -171,8 +212,8 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
             {error}
           </p>
         )}
-        {!error && !loading && rows.length === 0 && <p className="muted">{t("audit.empty")}</p>}
-        {rows.length > 0 && (
+        {!error && !loading && lines.length === 0 && <p className="muted">{t("audit.empty")}</p>}
+        {lines.length > 0 && (
           <div className="audit-table">
             <div className="audit-tr audit-th" aria-hidden="true">
               <span>{t("audit.col.when")}</span>
@@ -180,31 +221,25 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
               <span>{t("audit.col.what")}</span>
               <span>{t("audit.col.on")}</span>
             </div>
-            {rows.map((a) => (
-              <button
-                key={a.seq}
-                type="button"
-                className={`audit-tr${open === a.seq ? " on" : ""}${a.decision === "deny" ? " denied" : ""}`}
-                onClick={() => setOpen(open === a.seq ? null : a.seq)}
-              >
-                <span className="muted">{when.format(a.at)}</span>
-                <span className="audit-who">
-                  <span className="audit-dot" style={{ background: whoColor(a.by) }} />
-                  <span className="audit-ellipsis">{whoName(t, a.by)}</span>
-                </span>
-                <span className="audit-ellipsis">{actionTitle(t, a)}</span>
-                <span className="audit-ellipsis muted">{actionOn(t, a, names)}</span>
-              </button>
-            ))}
+            {lines.map((l) =>
+              "change" in l ? (
+                <ChangeRow
+                  key={`op${l.change.seqs[0]}`}
+                  t={t}
+                  c={l.change}
+                  names={names}
+                  when={when.format(l.change.at)}
+                  onUndone={() => void load()}
+                />
+              ) : (
+                actionRow(l.action)
+              ),
+            )}
           </div>
         )}
         {loading && <div className="page-loading" role="status" aria-busy="true" />}
         {more && !loading && (
-          <button
-            type="button"
-            className="btn audit-more"
-            onClick={() => void load(rows.at(-1)?.seq)}
-          >
+          <button type="button" className="btn audit-more" onClick={() => void load(true)}>
             {t("audit.more")}
           </button>
         )}
@@ -214,6 +249,92 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
   );
 }
 
+/** A change a person made by hand: what, on which record and in what of it, and «Deshacer» while it can be. */
+function ChangeRow({
+  t,
+  c,
+  names,
+  when,
+  onUndone,
+}: {
+  t: T;
+  c: HandChange;
+  names: AuditNames;
+  when: string;
+  onUndone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  // A collection's own change is said by the collection; a page by its title, in «Páginas».
+  const schema = c.kind === "schema" || c.kind === "schema-create";
+  const page = c.type === "page";
+  const title = schema
+    ? names.types[c.type] || t("audit.oneCollection")
+    : names.titles[c.target] || t(page ? "page.untitled" : "audit.oneRecord");
+  const fields = [
+    ...(c.kind === "update" ? c.fields.map((f) => names.fields[f]).filter((f) => !!f) : []),
+    ...(c.kind === "update" && c.body ? [t("audit.theText")] : []),
+  ];
+  const what = t(c.undoing ? "audit.did.undo" : `audit.did.${c.kind}`);
+  const all = [what, ...(fields.length ? [fields.join(", ")] : [])].join(" · ");
+  return (
+    <div className={`audit-tr audit-change${c.undone ? " undone" : ""}`}>
+      <span className="muted">{when}</span>
+      <span className="audit-who">
+        <span className="audit-dot" style={{ background: whoColor(c.by) }} />
+        <span className="audit-ellipsis">{whoName(t, c.by)}</span>
+      </span>
+      <span className="audit-change-what" title={all}>
+        <span className="audit-ellipsis">
+          {what}
+          {fields.length > 0 && <span className="muted"> · {fields.join(", ")}</span>}
+        </span>
+        {c.undone && <span className="muted">{t("log.change.undone")}</span>}
+      </span>
+      <span className="audit-change-on">
+        <span className="audit-ellipsis muted">
+          {names.types[c.type] && !schema ? `${names.types[c.type]} · ` : ""}
+          {c.type && c.kind !== "delete" && (!schema || names.types[c.type]) ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() =>
+                schema
+                  ? openCollection(c.type)
+                  : void (page ? openPage(c.target) : openRow(c.type, c.target))
+              }
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </span>
+        {c.undoable && !c.undoing && (
+          <button
+            type="button"
+            className="btn ghost small"
+            disabled={busy}
+            aria-label={`${t("toast.undo")}: ${what} ${title}`}
+            onClick={() => {
+              setBusy(true);
+              void undoHand(c.seqs).then(() => {
+                setBusy(false);
+                onUndone();
+              });
+            }}
+          >
+            {t("toast.undo")}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** An action that did not go through though it was allowed: its fixed code (a model that did not answer), or null. */
+const failure = (a: AuditAction): string | null =>
+  a.result && "error" in a.result && a.result.error ? String(a.result.error) : null;
+
 /** What an action was, in words: «Buscó «dentista»», «Leyó un correo», «Creó», «Descargó una web». */
 export function actionTitle(t: T, a: AuditAction): string {
   const verb = t(`audit.tool.${a.tool}`);
@@ -221,7 +342,15 @@ export function actionTitle(t: T, a: AuditAction): string {
   const query = a.target?.query;
   const base = known ? verb : a.tool;
   if (a.decision === "deny") return t("audit.deniedAction", { what: base });
-  return query ? `${base} «${query}»` : base;
+  const said = query ? `${base} «${query}»` : base;
+  // Who decided it, when it took a proposal; and that it failed, with why in words, never its code.
+  const failed = failure(a);
+  if (failed) return t("audit.failedAction", { what: said, why: whyText(t, failed) });
+  if (a.accepted)
+    return t(a.accepted === "alone" ? "audit.acceptedAlone" : "audit.acceptedByYou", {
+      what: said,
+    });
+  return said;
 }
 
 /** What it was on: the collections and how many records it saw (with the text or not), and what it changed. */
@@ -240,7 +369,9 @@ export function actionOn(t: T, a: AuditAction, names: AuditNames): string {
     );
   }
   for (const w of a.wrote.slice(0, 2))
-    parts.push(`${t(`activity.kind.${w.kind}`)}: ${names.titles[w.target] || w.target}`);
+    parts.push(
+      `${t(`activity.kind.${w.kind}`)}: ${names.titles[w.target] || t("audit.oneRecord")}`,
+    );
   if (a.wrote.length > 2) parts.push(t("audit.andMore", { n: a.wrote.length - 2 }));
   if (!parts.length) return actorKind(a.by) === "model" ? t("audit.noData") : "";
   return parts.join(" · ");
@@ -335,7 +466,9 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
               <ul className="audit-seen">
                 {d.ops.slice(0, 50).map((o) => (
                   <li key={o.seq}>
-                    <span className="audit-seen-title">{d.names.titles[o.target] || o.target}</span>
+                    <span className="audit-seen-title">
+                      {d.names.titles[o.target] || t("audit.oneRecord")}
+                    </span>
                     <span className="muted small">{t(`activity.kind.${o.kind}`)}</span>
                   </li>
                 ))}
@@ -360,9 +493,7 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
               {a.decision === "deny"
                 ? t("audit.denied", { rule: a.rule ?? "" })
                 : t("audit.allowed")}
-              {a.result && "error" in a.result
-                ? ` · ${t("audit.failed", { error: String(a.result.error) })}`
-                : ""}
+              {failure(a) ? ` · ${t("audit.failed", { error: whyText(t, failure(a) ?? "") })}` : ""}
             </p>
             {a.run && (
               <button

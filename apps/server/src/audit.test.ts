@@ -9,6 +9,7 @@ import { BODY } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { AUTO_AREA } from "./autoAccept.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
@@ -221,5 +222,202 @@ describe("the audit, over HTTP", () => {
     };
     expect(st.types.map((x) => x.name)).toEqual(expect.arrayContaining(["Notas", "Salud"]));
     expect(st.advice).toEqual([]);
+  });
+
+  it("problems 243 and 310 · what the owner changed by hand is listed, newest first, the saves of one sitting as one; its undo goes back while nothing changed it since", async () => {
+    const store = host.store(1);
+    const by = { actor: "user", device: "portatil-ejemplo" } as const;
+    const e = store.create("t_nota", { t_nota_t: { value: "Uno", label: L } }, by);
+    const id = e.entity.id;
+    for (const text of ["d", "do", "dos"])
+      store.update(id, { [BODY]: { value: text, label: L } }, by);
+    type Listed = {
+      changes: { seqs: number[]; kind: string; target: string; body: boolean; undoable: boolean }[];
+      names: { titles: Record<string, string> };
+    };
+    const list = async () => {
+      const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as Listed;
+      return { ...r, mine: r.changes.filter((c) => c.target === id) };
+    };
+    const first = await list();
+    expect(first.mine.map((c) => [c.kind, c.seqs.length, c.body, c.undoable])).toEqual([
+      ["update", 3, true, true],
+      ["create", 1, false, false],
+    ]);
+    expect(first.names.titles[id]).toBe("Uno");
+    const seqs = first.mine[0]?.seqs as number[];
+    // Only the owner's own latest: what an older change left under it is refused, and nothing is written.
+    const older = first.mine[1]?.seqs as number[];
+    expect((await call("POST", "/api/data/audit/undo", { seqs: older })).status).toBe(409);
+    expect((await call("POST", "/api/data/audit/undo", { seqs: "todo" })).status).toBe(409);
+    const undone = await call("POST", "/api/data/audit/undo", { seqs });
+    expect(undone).toEqual({ status: 200, body: { undone: 3 } });
+    expect(store.get(id)?.entity.body ?? "").toBe("");
+    // Said as undone, and not offered again.
+    const after = (await list()).mine.find((c) => c.seqs.includes(seqs[0] as number));
+    expect(after).toMatchObject({ undone: true, undoable: false });
+    expect((await call("POST", "/api/data/audit/undo", { seqs })).status).toBe(409);
+  });
+
+  it("problem 243 · a run's writes are not said as the owner's, and one that was changed after is not taken back over it", async () => {
+    const store = host.store(1);
+    const e = store.create(
+      "t_nota",
+      { t_nota_t: { value: "Compartida", label: L } },
+      { actor: "user", device: "portatil-ejemplo" },
+    );
+    const id = e.entity.id;
+    store.update(
+      id,
+      { t_nota_t: { value: "Por la persona", label: L } },
+      { actor: "user", device: "portatil-ejemplo" },
+    );
+    const mine = store.handOps({ limit: 1 })[0]?.seq as number;
+    store.journal.startRun({ id: "r-otra", turn: null, origin: "user", device: null, started: 1 });
+    store.update(
+      id,
+      { t_nota_t: { value: "Por Boni", label: label("model", "personal", []) } },
+      { actor: "agent", run: "r-otra" },
+    );
+    expect(store.handOps({ limit: 5 }).map((o) => o.run)).not.toContain("r-otra");
+    expect(store.handOps({ limit: 1 })[0]).toMatchObject({ seq: mine, next: expect.any(Number) });
+    expect((await call("POST", "/api/data/audit/undo", { seqs: [mine] })).status).toBe(409);
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("Por Boni");
+  });
+
+  it("problem 243 · a change of Boni's between two of the owner's keeps them apart, and what is not one change after another is not taken back", async () => {
+    const store = host.store(1);
+    const by = { actor: "user", device: "portatil-ejemplo" } as const;
+    const title = (value: string) => ({ t_nota_t: { value, label: L } });
+    const id = store.create("t_nota", title("Cero"), by).entity.id;
+    store.update(id, title("Uno"), by);
+    store.update(
+      id,
+      { t_nota_t: { value: "De Boni", label: label("model", "personal", []) } },
+      { actor: "agent", run: "r-en-medio" },
+    );
+    store.update(id, title("Dos"), by);
+    store.update(id, title("Tres"), by);
+    const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as {
+      changes: { seqs: number[]; target: string; undoable: boolean }[];
+    };
+    const mine = r.changes.filter((c) => c.target === id);
+    expect(mine.map((c) => [c.seqs.length, c.undoable])).toEqual([
+      [2, true],
+      [1, false],
+      [1, false],
+    ]);
+    const all = mine.slice(0, 2).flatMap((c) => c.seqs);
+    expect((await call("POST", "/api/data/audit/undo", { seqs: all })).status).toBe(409);
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("Tres");
+    expect((await call("POST", "/api/data/audit/undo", { seqs: mine[0]?.seqs })).body).toEqual({
+      undone: 2,
+    });
+    expect(store.get(id)?.entity.values.t_nota_t).toBe("De Boni");
+  });
+
+  it("problem 243 · a record saved more times than one read holds leaves «Más» on, and nothing older is shown before it", async () => {
+    const store = host.store(1);
+    const by = { actor: "user", device: "portatil-ejemplo" } as const;
+    const older = store.create("t_nota", { t_nota_t: { value: "Antes", label: L } }, by).entity.id;
+    const id = store.create("t_nota", { t_nota_t: { value: "Larga", label: L } }, by).entity.id;
+    for (let i = 0; i < 25; i++)
+      store.update(id, { [BODY]: { value: "a".repeat(i + 1), label: L } }, by);
+    type Page = {
+      changes: { seqs: number[]; target: string }[];
+      actions: unknown[];
+      more: boolean;
+    };
+    const first = (await call("GET", "/api/data/audit/actions?limit=2")).body as unknown as Page;
+    expect(first.changes.map((c) => [c.target, c.seqs.length])).toEqual([[id, 10]]);
+    expect(first.more).toBe(true);
+    // Going on from its last one, everything comes, once.
+    const seqs: number[] = [];
+    const seen: string[] = [];
+    let page = first;
+    for (let i = 0; i < 20 && !seen.includes(older); i++) {
+      seqs.push(...page.changes.flatMap((c) => c.seqs));
+      seen.push(...page.changes.map((c) => c.target));
+      page = (await call("GET", `/api/data/audit/actions?limit=2&beforeOp=${seqs.at(-1)}`))
+        .body as unknown as Page;
+    }
+    expect(seen).toContain(older);
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
+  it("problem 243 · the owner's pages and collections are among what he changed, said by their names and not undone from here", async () => {
+    const store = host.store(1);
+    const made = await call("POST", "/api/pages", { title: "Viaje inventado" });
+    const page = (made.body.page as { id: string }).id;
+    const def = store.schema().types.t_nota as { key: string; name: string; label: typeof L };
+    store.applySchema(
+      { op: "rename_type", type: "t_nota", key: def.key, name: "Apuntes", label: def.label },
+      { actor: "user", device: "portatil-ejemplo" },
+    );
+    const r = (await call("GET", "/api/data/audit/actions?limit=50")).body as unknown as {
+      changes: Record<string, unknown>[];
+      names: { titles: Record<string, string>; types: Record<string, string> };
+    };
+    expect(r.changes.slice(0, 2)).toMatchObject([
+      { kind: "schema", type: "t_nota", undoable: false, by: "user:portatil-ejemplo" },
+      { kind: "create", type: "page", target: page, fields: [], undoable: false },
+    ]);
+    expect(r.changes[1]?.by).toBe("user:portatil-ejemplo");
+    expect(r.names.titles[page]).toBe("Viaje inventado");
+    expect(r.names.types.t_nota).toBe("Apuntes");
+    const seqs = r.changes[1]?.seqs;
+    expect((await call("POST", "/api/data/audit/undo", { seqs })).status).toBe(409);
+    // By its collection too, and never what Boni itself writes in a page.
+    const only = (await call("GET", "/api/data/audit/actions?limit=50&type=t_nota")).body;
+    expect((only.changes as { kind: string }[])[0]?.kind).toBe("schema");
+  });
+
+  it("problem 242 · a proposal the owner took says so, never that Boni did it, with its record's title", async () => {
+    const store = host.store(1);
+    const accept = (run: string) => {
+      store.journal.startRun({ id: run, turn: null, origin: "accepted", device: null, started: 1 });
+      const action = store.audit.record({
+        at: Date.now(),
+        by: "boni",
+        run,
+        tool: "entities.create",
+        decision: "allow",
+        result: { rows: 1 },
+      });
+      const made = store.create(
+        "t_nota",
+        { t_nota_t: { value: `Nota de ${run}`, label: L } },
+        { actor: "agent", run, action },
+      );
+      return made.entity.id;
+    };
+    const mine = accept("acc-persona");
+    accept("acc-boni");
+    store.journal.addDecision({
+      id: "d-solo",
+      run: "acc-boni",
+      area: AUTO_AREA,
+      cost: "A",
+      p: 1,
+      outcome: "do",
+      detail: { proposal: "p-x", run: "acc-boni" },
+      at: 1,
+    });
+    const r = (await call("GET", "/api/data/audit/actions?limit=20")).body as unknown as {
+      actions: { seq: number; run: string | null; accepted?: string }[];
+      names: { titles: Record<string, string> };
+    };
+    const of = (run: string) => r.actions.find((a) => a.run === run);
+    expect(of("acc-persona")?.accepted).toBe("person");
+    expect(of("acc-boni")?.accepted).toBe("alone");
+    expect(r.actions.filter((a) => a.run === null).every((a) => a.accepted === undefined)).toBe(
+      true,
+    );
+    expect(r.names.titles[mine]).toBe("Nota de acc-persona");
+    const one = await call("GET", `/api/data/audit/actions/${of("acc-persona")?.seq}`);
+    expect(one.body).toMatchObject({
+      action: { accepted: "person" },
+      names: { titles: { [mine]: "Nota de acc-persona" } },
+    });
   });
 });

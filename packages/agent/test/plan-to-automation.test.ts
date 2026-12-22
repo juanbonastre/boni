@@ -1383,4 +1383,17 @@ describe("a plan translated to an automation (F16)", () => {
       "reply:table.fields",
     ]);
   });
+
+  it("problem 281 · «Avisar» made from a plan is named as the editor names it, never «notify»; a name of the plan's own stays", () => {
+    const aviso = (id: string) =>
+      ({ id, op: "call", tool: "notify", args: { text: lit("Aviso de ejemplo") } }) as const;
+    const names = (...steps: unknown[]) =>
+      convert(plan(...steps)).automation.steps.map((s) => s.name);
+    expect(names(aviso("notify"))).toContain("Avisar");
+    expect(names(aviso("notify"))).not.toContain("notify");
+    expect(names(aviso("resumen"))).toContain("resumen");
+    // Another step of the plan already goes by that name: two never share one.
+    const both = names(aviso("notify"), aviso("Avisar"));
+    expect(new Set(both).size).toBe(both.length);
+  });
 });

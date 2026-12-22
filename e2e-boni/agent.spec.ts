@@ -2085,7 +2085,7 @@ test("«Marcar como hecha» saves a task already done; a card Boni would have ac
   await page.getByRole("button", { name: /^Conversación/ }).click();
   await page.getByRole("button", { name: "Registro", exact: true }).last().click();
   await expect(page.locator(".log-measure")).toHaveText(
-    "De tus últimas 60 decisiones sobre correos, Boni habría aceptado sola 14 y habría acertado en 13.",
+    "De tus últimas 60 decisiones sobre propuestas sacadas de un correo, Boni habría aceptado sola 14 y habría acertado en 13.",
   );
 });
 

@@ -35,6 +35,8 @@ import { draftKept, FlowEditor } from "./FlowEditor.tsx";
 
 const FLOWS = SYS.flows.id;
 const TABLE: DatabaseView = { layout: "table", hide: [SYS.flows.version] };
+/** What a row of the phone's list leaves for the automation's own page: its name, what starts it and its state stay. */
+const PHONE_HIDES = [SYS.flows.last, SYS.flows.runs, SYS.flows.by];
 const PERIODS = [7, 30] as const;
 
 /** The collection's page: its views («Tabla», «Mapa»); «Ver en el mapa» opens the map's. */
@@ -61,6 +63,11 @@ function FlowsCollection() {
   const [conversion, setConversion] = useConversion();
   const [seeing, setSeeing] = useState(false);
   const phone = phoneLayout();
+  // On the phone its «Tabla» is a list as the others there (task 222): six columns went out of the screen.
+  const view: DatabaseView =
+    phone && views.view.layout === "table"
+      ? { ...views.view, layout: "list", hide: [...(views.view.hide ?? []), ...PHONE_HIDES] }
+      : views.view;
   return (
     <div className="content page-doc full is-collection flows-page">
       <div className="doc">
@@ -85,7 +92,7 @@ function FlowsCollection() {
         )}
         <DatabaseBlock
           source={FLOWS}
-          view={views.view}
+          view={view}
           named={false}
           onView={views.onView}
           views={views.control}

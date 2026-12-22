@@ -62,7 +62,9 @@ import {
   addFilesToPage,
   blockId,
   clearBlockSel,
+  createCollectionNamed,
   loadDataTypes,
+  nameCollection,
   newChartForPage,
   newChatBlock,
   newPage,
@@ -1496,9 +1498,41 @@ type Choice =
   | { kind: "chat" }
   | { kind: "ai" }
   | { kind: "database"; source: string }
+  /** A new small collection, made here and named in its place. */
+  | { kind: "new-database" }
   | { kind: "action"; screen: string; label: string; shortcut?: string }
   /** A kind of the block catalogue that shows data (a number, a bar list, a chart). */
   | { kind: "data"; type: string };
+
+/**
+ * «/tabla»: a new empty collection («Tabla», «Tabla 2»…) where it was typed, its name chosen to write the real one
+ * over it. The page may have changed while it was made: the block is looked for again, and a page left keeps none.
+ */
+async function newDatabase(block: string) {
+  const before = useStore.getState();
+  const page = before.page?.id;
+  const taken = new Set((before.dataTypes ?? []).map((d) => fold(d.name)));
+  const base = before.t("db.newName");
+  let name = base;
+  for (let i = 2; taken.has(fold(name)); i++) name = `${base} ${i}`;
+  const source = await createCollectionNamed(name);
+  const now = useStore.getState().page;
+  if (!source || !now || now.id !== page) return;
+  const blocks = now.spec.blocks;
+  const i = blocks.findIndex((b) => b.id === block);
+  const was = blocks[i];
+  if (!was) return;
+  const made = {
+    id: block,
+    type: "database",
+    source,
+    view: { layout: "table" },
+    ...(was.at ? { at: was.at } : {}),
+  } as Block;
+  const after = i === blocks.length - 1 ? [emptyText()] : [];
+  setPageBlocks([...blocks.slice(0, i), made, ...after, ...blocks.slice(i + 1)]);
+  nameCollection(source);
+}
 
 /** What the "/" menu's choice does to the block where it was typed. */
 function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) {
@@ -1540,6 +1574,9 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
         source: choice.source,
         view: { layout: "table" },
       });
+    case "new-database":
+      void newDatabase(block.id);
+      return;
     case "action":
       return putInstead({
         id: block.id,
@@ -1626,6 +1663,11 @@ function useBlockItems(query: string): SlashItem[] {
       ),
       { group: "Boni", label: t("block.chat"), choice: { kind: "chat" } },
       { group: "Boni", label: t("block.ai"), hint: t("block.soon"), choice: { kind: "ai" } },
+      {
+        group: t("block.databases"),
+        label: t("block.newDatabase"),
+        choice: { kind: "new-database" },
+      },
       ...(dataTypes ?? []).map(
         (d): SlashItem => ({
           group: t("block.databases"),

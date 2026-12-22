@@ -679,6 +679,43 @@ export function whenOf(
   return { day, times };
 }
 
+/** What a proposal is about: its record's title, or what an extension's function would change (task 93). */
+const titleOf = (
+  row: (arg: string) => { value?: unknown } | undefined,
+  def: { fields: readonly { key: string; id: string }[]; titleField: string } | undefined,
+): string | null =>
+  textOf(
+    row("values.title")?.value ??
+      row(`values.${def?.fields.find((f) => f.id === def.titleField)?.key ?? ""}`)?.value ??
+      // Its name and its summary, in its own words.
+      functionTitle(textOf(row("cambios.nombre")?.value), textOf(row("cambios.resumen")?.value)),
+  ) || null;
+
+/** At most this many refusals go with the Registro's runs. */
+const REJECTED = 50;
+/**
+ * What the owner refused since `from`, newest first: no run says it (nothing ran), and the Registro shows it among
+ * them (task 222, problem 241).
+ */
+export function rejectedSince(
+  store: UserStore,
+  from: number,
+): { id: string; at: number; title: string; collection: string }[] {
+  const types = Object.values(store.schema().types);
+  return store.journal.rejectedSince(from, REJECTED).map((p) => {
+    const rows = rowsOf(p);
+    const row = (arg: string) => rows.find((r) => r.arg === arg);
+    const key = textOf(row("type")?.value);
+    const def = types.find((t) => t.key === key || t.id === key);
+    return {
+      id: p.id,
+      at: p.decided ?? 0,
+      title: titleOf(row, def) ?? "",
+      collection: textOf(row("type")?.detail) || def?.name || "",
+    };
+  });
+}
+
 export function inboxCard(
   store: UserStore,
   p: ProposalRow,
@@ -702,13 +739,7 @@ export function inboxCard(
           ? "delete"
           : "other";
   const { day, times } = whenOf(p, def, rows);
-  const title =
-    textOf(
-      row("values.title")?.value ??
-        row(`values.${def?.fields.find((f) => f.id === def.titleField)?.key ?? ""}`)?.value ??
-        // What an extension's function would change (task 93): its name and its summary, in its own words.
-        functionTitle(textOf(row("cambios.nombre")?.value), textOf(row("cambios.resumen")?.value)),
-    ) || null;
+  const title = titleOf(row, def);
   const kind: InboxCard["kind"] = times.length ? "event" : day ? "task" : "item";
   // What a day holds: his own records and, with them, the external calendars' events (task 51).
   const dayItems = (d: string): Item[] => {

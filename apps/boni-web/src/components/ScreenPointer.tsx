@@ -4,10 +4,11 @@
  * Bandeja: whatever carries a `data-boni-ref`); a click takes the one under it, dragging takes the ones the rectangle
  * holds (`inBox`), and they go to the bar as chips, by reference. While it is on nothing on the screen answers the
  * pointer (no click opens, no drag moves): only Boni's own window does, and the wheel still scrolls. `Esc` leaves
- * it, and does nothing else. A gesture the pointer began is its own to the end: neither its release nor a second
+ * it, and does nothing else. With the keyboard, `Tab` and `Shift+Tab` go through what can be pointed at and `Enter` takes
+ * the one lit (task 222, problem 270). A gesture the pointer began is its own to the end: neither its release nor a second
  * click right after it (a double click) reaches what is under it.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { focusAtEnd } from "../core/caret.ts";
 import {
   type Box,
@@ -96,6 +97,8 @@ const pointedOf = (el: HTMLElement): Pointed | null => {
 
 export function ScreenPointer() {
   const active = useStore((s) => s.pointing);
+  /** What the keyboard is on, for a screen reader: the focus stays where it was. */
+  const [said, setSaid] = useState("");
   // `Esc` leaves pointing and does nothing else: this listener is the app's first (App mounts the pointer before
   // anything), so it hears the key before a table's, a page's or the window's own.
   useEffect(() => {
@@ -140,6 +143,8 @@ export function ScreenPointer() {
 
     let from: { x: number; y: number } | null = null;
     let band: HTMLDivElement | null = null;
+    /** What the keyboard is on. */
+    let lit: HTMLElement | null = null;
     let targets: { el: HTMLElement; target: Target }[] = [];
     /** Where everything that can be pointed at is now, each with the pointable it is inside. */
     const measure = () => {
@@ -227,6 +232,9 @@ export function ScreenPointer() {
       // What is under the pointer does not hear it move either (a chart's own marks, a tooltip).
       if (!own(e.target)) e.stopImmediatePropagation();
       if (!from) {
+        // The page scrolled under a pointer that is still: what the keyboard is on stays lit.
+        if (lit && !e.movementX && !e.movementY) return;
+        lit = null;
         const el = under(e.target);
         mark(el ? [el] : []);
         return;
@@ -260,6 +268,29 @@ export function ScreenPointer() {
         take(els);
       } else mark([]);
     };
+    /** Tab goes on to the next thing to be seen, from the one lit (or from where the focus is); Enter takes it. */
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || from) return;
+      if (e.key === "Enter" && !e.shiftKey && lit?.isConnected) {
+        swallow(e);
+        return take([lit]);
+      }
+      if (e.key !== "Tab") return;
+      swallow(e);
+      const all = [...document.querySelectorAll<HTMLElement>(REF)].filter(
+        (el) => !el.closest(OWN) && el.checkVisibility({ visibilityProperty: true }),
+      );
+      const step = e.shiftKey ? -1 : 1;
+      const at = document.activeElement?.closest<HTMLElement>(REF);
+      const now = lit ? all.indexOf(lit) : -1;
+      const start = at ? all.indexOf(at) : -1;
+      const next = now >= 0 ? now + step : start >= 0 ? start : e.shiftKey ? all.length - 1 : 0;
+      lit = all[(next + all.length) % all.length] ?? null;
+      if (!lit) return;
+      lit.scrollIntoView({ block: "nearest", inline: "nearest" });
+      mark([lit]);
+      setSaid(lit.getAttribute("data-boni-title") ?? "");
+    };
     /** Nothing under the pointer answers it while it points: no click opens, no drag moves, no menu comes. */
     const inert = (e: Event) => {
       if (!own(e.target)) swallow(e);
@@ -277,6 +308,7 @@ export function ScreenPointer() {
       "contextmenu",
       "dragstart",
     ];
+    document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("pointermove", move, true);
     document.addEventListener("pointerup", up, true);
@@ -290,6 +322,8 @@ export function ScreenPointer() {
       // Ended with the button down: what is under the pointer does not get the release, nor its click.
       if (from) swallowRelease();
       endDrag();
+      setSaid("");
+      document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("pointermove", move, true);
       document.removeEventListener("pointerup", up, true);
@@ -299,5 +333,9 @@ export function ScreenPointer() {
       window.removeEventListener("blur", endDrag);
     };
   }, [active]);
-  return null;
+  return (
+    <span className="sr-only" aria-live="polite">
+      {said}
+    </span>
+  );
 }

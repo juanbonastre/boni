@@ -2,6 +2,7 @@ import { formatNote } from "@boni/calendar";
 import type { FieldDef, Label, TypeDef, Value } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Links, render, safeName } from "./markdown.ts";
+import { PAGES_FOLDER, pageNote, pagePaths } from "./pages.ts";
 import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
 
 /**
@@ -12,16 +13,17 @@ import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
  *   json/<type>.ndjson       one entity per line: values by field key, body, labels, times (the faithful copy;
  *                            `importExport` reads it back)
  *   <type>/<title>.md        Markdown with YAML properties (markdown.ts; Obsidian or any editor opens it)
+ *   paginas/<title>.md       the user's pages, one Markdown file each (pages.ts)
  *   csv/<type>.csv           for a spreadsheet
  *   files/<sha256>           the attachments (`file` values), their types in schema.json
  *   views.json               the account's charts and shortcuts (what the server passes)
  *   log.ndjson               the operation log, when asked for
- * Boni's own types (memory, jobs) go only to json/. Entities in the trash are left out. Text from a model or
+ * Boni's own types (memory, jobs) go only to json/, but for the pages. Entities in the trash are left out. Text from a model or
  * from outside is neutralized in the Markdown (P17); the NDJSON keeps it as it is.
  */
 export const FORMAT = "boni-export";
 export const VERSION = 1;
-const RESERVED = new Set(["json", "csv", "files"]);
+const RESERVED = new Set(["json", "csv", "files", PAGES_FOLDER]);
 
 export interface ExportOptions {
   /** The account's charts, shortcuts and the like (they live in system.db, not in the store). */
@@ -173,6 +175,7 @@ function cell(f: FieldDef, v: Value, title: (id: string) => string): string {
 const README = (
   exported: string,
   types: { key: string; name: string; n: number }[],
+  pages: number,
   log: boolean,
 ) => `# Exportación de Boni
 
@@ -183,6 +186,8 @@ Exportada el ${exported}. Son tus datos completos, en formatos abiertos: puedes 
 - \`schema.json\`: cada tipo como lo guarda Boni (campos, opciones, relaciones) y un JSON Schema de sus elementos.
 - \`<tipo>/*.md\`: una nota Markdown por elemento, con propiedades YAML (se abre en Obsidian). El texto que vino de un
   modelo o de fuera lleva las imágenes y enlaces remotos desactivados.
+- \`paginas/*.md\`: tus páginas (${pages}), un archivo Markdown por página. Una tabla lleva a su \`csv\`; lo que Markdown no
+  sabe decir (una gráfica, un número, un botón) queda como un bloque de código \`boni\` con sus ajustes.
 - \`csv/<tipo>.csv\`: para una hoja de cálculo (las listas, separadas por "; ").
 - \`views.json\`: tus gráficas y atajos.
 ${log ? "- `log.ndjson`: el registro de operaciones (qué cambió, cuándo y quién).\n" : ""}
@@ -247,6 +252,12 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
     // A BOM so spreadsheets read the accents right.
     out.push({ path: `csv/${t.key}.csv`, data: enc(`﻿${[header, ...rows].join("\r\n")}\r\n`) });
   }
+  const pages = lists.get("page") ?? [];
+  const paths = pagePaths(pages);
+  for (const s of pages) {
+    const r = pageNote(store, schema, s, paths);
+    out.push({ path: paths.get(s.entity.id) as string, data: enc(formatNote(r.props, r.body)) });
+  }
   // Attachments once each, by content.
   const fileTypes: Record<string, string> = {};
   for (const t of types)
@@ -300,6 +311,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
         types
           .filter((t) => !t.system)
           .map((t) => ({ key: t.key, name: t.name, n: lists.get(t.id)?.length ?? 0 })),
+        pages.length,
         !!o.log,
       ),
     ),

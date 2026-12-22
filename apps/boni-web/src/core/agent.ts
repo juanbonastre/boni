@@ -885,6 +885,13 @@ export type RunWhat =
   /** A run of a flow (on its schedule, or by hand), by the flow's name. */
   | { kind: "flow"; flow: string }
   | { kind: "other" };
+/** A proposal he refused: no run says it, so the Registro shows it among them. Its title is outside text. */
+export interface Rejection {
+  id: string;
+  at: number;
+  title: string;
+  collection: string;
+}
 /** How often Boni would have accepted alone over the owner's last decisions, and been right (the server's rule). */
 export interface AutoAccept {
   decided: number;
@@ -3154,6 +3161,8 @@ export interface DataRow {
   ghost?: string;
   /** What of it a person does not change here, though its collection lets him («Mis datos»: a page's level). */
   fixed?: string[];
+  /** An automation only Boni's code starts: it has no «Ejecutar» (AU-220). */
+  byBoni?: boolean;
 }
 
 /**
@@ -3400,6 +3409,7 @@ function parseRow(v: unknown): DataRow | null {
     ...(Array.isArray(v.fixed)
       ? { fixed: v.fixed.filter((x): x is string => typeof x === "string").slice(0, 20) }
       : {}),
+    ...(v.byBoni === true ? { byBoni: true } : {}),
   };
 }
 
@@ -4072,14 +4082,27 @@ export class AgentApi {
   async setLearning(on: boolean): Promise<DecisionsView> {
     return parseDecisions(await this.call("PUT", "learning", { on }));
   }
-  async runs(): Promise<{ runs: RunSummary[]; autoAccept: AutoAccept | null }> {
+  async runs(): Promise<{
+    runs: RunSummary[];
+    rejected: Rejection[];
+    autoAccept: AutoAccept | null;
+  }> {
     const b = await this.call("GET", "runs");
     const list = isObj(b) && Array.isArray(b.runs) ? b.runs : [];
     const a = isObj(b) && isObj(b.autoAccept) ? b.autoAccept : null;
     const autoAccept = a
       ? { decided: count(a.decided), would: count(a.would), right: count(a.right) }
       : null;
-    return { runs: this.runList(list), autoAccept };
+    const rejected = (isObj(b) && Array.isArray(b.rejected) ? b.rejected : [])
+      .filter(isObj)
+      .slice(0, 50)
+      .map((r) => ({
+        id: str(r.id, 80) ?? "",
+        at: typeof r.at === "number" ? r.at : 0,
+        title: str(r.title, 200) ?? "",
+        collection: str(r.collection, 200) ?? "",
+      }));
+    return { runs: this.runList(list), rejected, autoAccept };
   }
   private runList(list: unknown[]): RunSummary[] {
     return list.filter(isObj).flatMap((r) => {
@@ -4195,6 +4218,7 @@ export class AgentApi {
     );
   auditActions = async (q: {
     before?: number;
+    beforeOp?: number;
     who?: string;
     type?: string;
     run?: string;
@@ -4208,6 +4232,9 @@ export class AgentApi {
       await this.call("GET", `actions${qs ? `?${qs}` : ""}`, undefined, "api/data/audit/"),
     );
   };
+  /** A change of his made by hand, taken back: its operations (409 when it changed since). */
+  undoHand = async (seqs: number[]) =>
+    void (await this.call("POST", "undo", { seqs }, "api/data/audit/"));
   auditAction = async (seq: number) =>
     parseDetail(await this.call("GET", `actions/${seq}`, undefined, "api/data/audit/"));
   rowHistory = async (id: string) =>

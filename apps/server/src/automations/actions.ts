@@ -54,6 +54,7 @@ import {
   testAutomation,
   testRows,
   testSample,
+  withTitles,
 } from "./service.ts";
 
 /** What `runAction` gives an action of the owner's hand: his device's trust and the account's zone too. */
@@ -198,7 +199,8 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
           name: textOf(a.name) ?? "",
           offset,
         };
-        return leaf(answer(runRows(s.store, automation, textOf(a.run) ?? "", at)) as never, code);
+        const page = answer(runRows(s.store, automation, textOf(a.run) ?? "", at));
+        return leaf(withTitles(s.store, page) as never, code);
       }
       if (part === "asked") {
         const offset = a.offset ? plain(a.offset) : 0;
@@ -237,7 +239,7 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
       if ((side !== "in" && side !== "out") || typeof offset !== "number")
         throw new ToolError("bad-argument");
       const at = { step, side, name: textOf(a.name) ?? "", offset, limit: ROWS_PAGE } as const;
-      return leaf(answer(testRows(s.store, automation, at)) as never, code);
+      return leaf(withTitles(s.store, answer(testRows(s.store, automation, at))) as never, code);
     },
   });
   r.register({

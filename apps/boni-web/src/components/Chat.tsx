@@ -33,6 +33,7 @@ import {
   isProposal,
   lowest,
   type Painted,
+  type Rejection,
   type Reply,
   type RowsOf,
   type RunDetail,
@@ -42,6 +43,7 @@ import {
   textOf,
 } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
+import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import { deviceZone, today } from "../core/clock.ts";
 import { modelOptions } from "../core/modelChoices.ts";
@@ -93,6 +95,7 @@ import {
   proposeFromMail,
   removeConversation,
   renameConversation,
+  retryTurn,
   saveTurnAsAutomation,
   sendTurn,
   setDraftText,
@@ -106,6 +109,7 @@ import {
   togglePointing,
   undoRun,
   unpoint,
+  unqueue,
   uploadsOf,
   useStore,
 } from "../store.ts";
@@ -121,6 +125,7 @@ import {
 } from "./InboxCards.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
 import { LearningCard } from "./LearningCard.tsx";
+import { fold } from "./MailToTry.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
 
@@ -370,9 +375,10 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
             ) : (
               <p className="muted center-note">{t("chat.empty")}</p>
             ))}
-          {chat.map((e) => (
-            <Turn key={e.id} entry={e} />
+          {turnsShown(chat).map((e, i, l) => (
+            <Turn key={e.id} entry={e} last={i === l.length - 1} />
           ))}
+          <Waiting />
           <div ref={end} />
         </div>
         <Composer inWindow={compact} />
@@ -439,15 +445,18 @@ function ConversationList({
   const t = useStore((s) => s.t);
   const all = useStore((s) => s.conversations);
   const open = useStore((s) => s.conversationId);
-  const busy = useStore((s) => s.chatBusy);
+  // The conversation Boni is answering in: marked, and not deleted meanwhile; the rest are used as ever.
+  const working = useStore((s) =>
+    s.chatBusy ? (s.live ? s.live.conversation : s.conversationId) : null,
+  );
   const [query, setQuery] = useState("");
   /** The one being renamed, with what was typed when that could not be saved. */
   const [editing, setEditing] = useState<{ id: string; typed?: string } | null>(null);
   const groups = useMemo(() => {
     const now = today();
-    const q = query.trim().toLowerCase();
+    const q = fold(query.trim());
     const out = new Map<string, typeof shown>();
-    const shown = (all ?? []).filter((c) => !q || (c.title || "").toLowerCase().includes(q));
+    const shown = (all ?? []).filter((c) => !q || fold(c.title || "").includes(q));
     // The pinned on top (task 63, point 7), then the rest by when they were last used.
     const pinned = shown.filter((c) => c.pinned);
     if (pinned.length) out.set("pinned", pinned);
@@ -468,7 +477,6 @@ function ConversationList({
         <button
           type="button"
           className="btn chat-new"
-          disabled={busy}
           onClick={() => {
             newConversation();
             onPick?.();
@@ -500,6 +508,11 @@ function ConversationList({
       <div className="chat-groups">
         {all === null && <p className="muted small">{t("chats.loading")}</p>}
         {all?.length === 0 && <p className="muted small">{t("chats.none")}</p>}
+        {!!all?.length && !groups.length && (
+          <p className="muted small" role="status">
+            {t("chats.noMatch")}
+          </p>
+        )}
         {groups.map(([g, items]) => (
           <section key={g} className="chat-group">
             <h3>{g === "pinned" ? t("chats.pinned") : t(`chats.when.${g}`)}</h3>
@@ -525,7 +538,6 @@ function ConversationList({
                   <button
                     type="button"
                     className="chat-item-open"
-                    disabled={busy}
                     aria-current={c.id === open ? "page" : undefined}
                     onClick={() => {
                       void openConversation(c.id);
@@ -534,6 +546,14 @@ function ConversationList({
                   >
                     {c.title || t("chats.untitled")}
                   </button>
+                  {c.id === working && (
+                    <span
+                      className="spinner chat-item-working"
+                      role="img"
+                      aria-label={t("chats.working")}
+                      title={t("chats.working")}
+                    />
+                  )}
                   <button
                     type="button"
                     className={`icon-btn chat-pin${c.pinned ? " on" : ""}`}
@@ -564,6 +584,7 @@ function ConversationList({
                     className="icon-btn"
                     title={t("chats.delete")}
                     aria-label={t("chats.delete")}
+                    disabled={c.id === working}
                     onClick={() => void removeConversation(c.id)}
                   >
                     <Trash2 size={13} strokeWidth={1.8} />
@@ -587,7 +608,10 @@ const keepFocus = (e: React.PointerEvent) => e.preventDefault();
 
 function Composer({ inWindow }: { inWindow: boolean }) {
   const t = useStore((s) => s.t);
-  const busy = useStore((s) => s.chatBusy);
+  /** Boni answers here: its button stops it. Answering in another conversation, what is written here waits its turn. */
+  const here = useStore(
+    (s) => s.chatBusy && (s.live ? s.live.conversation === s.conversationId : true),
+  );
   // What is being written to this conversation: on its screen and in its window, kept when either closes.
   const draft = useStore(draftOf);
   const text = draft.text;
@@ -607,7 +631,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
   const send = () => {
-    if (!text.trim() || busy || uploading || overMessage(text)) return;
+    if (!text.trim() || uploading || overMessage(text)) return;
     void sendTurn(text);
     setDraftText("");
   };
@@ -746,7 +770,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         )}
         <span className="spacer" />
         <OverLimit text={text} />
-        {busy ? (
+        {here && (
           <button
             type="button"
             className="chat-send stop"
@@ -757,7 +781,9 @@ function Composer({ inWindow }: { inWindow: boolean }) {
           >
             <Square size={13} strokeWidth={2.4} fill="currentColor" />
           </button>
-        ) : (
+        )}
+        {/* While Boni answers, what is written is sent too: it waits its turn. */}
+        {(!here || !!text.trim()) && (
           <button
             type="submit"
             className="chat-send"
@@ -826,6 +852,27 @@ function ModelChip() {
   );
   const busy = useStore((s) => s.chatBusy);
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  // Esc, the phone's Back or a press outside closes the menu and nothing else (task 222, problem 260).
+  useBackLayer(open);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setOpen(false);
+      box.current?.querySelector<HTMLElement>(".chat-model-btn")?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   if (!choices) return null;
   const o = modelOptions(choices, chosen, { tags: false });
   // The account's, when the conversation chose nothing or chose what is no longer offered.
@@ -834,7 +881,7 @@ function ModelChip() {
   if (!own && !o.models.length) return null;
   const more = choices.personal && !phoneLayout();
   return (
-    <div className="chat-model">
+    <div className="chat-model" ref={box}>
       <button
         type="button"
         className="chat-model-btn"
@@ -1066,7 +1113,51 @@ function Steps({
   );
 }
 
-function Turn({ entry }: { entry: ChatEntry }) {
+/** Whether a turn ended with nothing but its failure (not one he stopped, nor a question he answered in words). */
+const failedTurn = (e: ChatEntry) =>
+  !!e.error ||
+  (e.result?.status === "stopped" &&
+    !!e.result.error &&
+    e.result.error !== "answered-in-words" &&
+    !e.result.error.startsWith("stopped-by-"));
+/**
+ * The turns, without the failures that were tried again at once with the same words: only the last try is shown. One
+ * that changed something and was not taken back stays, with its «Deshacer lo que hizo».
+ */
+const turnsShown = (chat: ChatEntry[]) =>
+  chat.filter(
+    (e, i) => !(failedTurn(e) && !e.result?.changed && chat[i + 1]?.request === e.request),
+  );
+/** What a button or a flow ran is said as «its name»: tried again where it is, never as a message with its name. */
+const RAN = /^«[^»]*»$/;
+
+/** The messages that wait for the turn going on, each its own, with the way to take one back to the bar. */
+function Waiting() {
+  const t = useStore((s) => s.t);
+  const open = useStore((s) => s.conversationId);
+  const all = useStore((s) => s.chatQueue);
+  return all
+    .filter((q) => q.conversation === open)
+    .map((q) => (
+      <div key={q.id} className="turn turn-waiting">
+        <div className="turn-request-row">
+          <span className="turn-state">{t("chat.waits")}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            title={t("chat.unwait")}
+            aria-label={`${t("chat.unwait")}: ${q.request.slice(0, 80)}`}
+            onClick={() => unqueue(q.id)}
+          >
+            <X size={13} strokeWidth={1.8} />
+          </button>
+          <div className="turn-request">{q.request}</div>
+        </div>
+      </div>
+    ));
+}
+
+function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   const t = useStore((s) => s.t);
   const live = useStore((s) => (s.live?.entry === entry.id ? s.live : null));
   const busy = useStore((s) => s.chatBusy);
@@ -1204,6 +1295,16 @@ function Turn({ entry }: { entry: ChatEntry }) {
             <p className="turn-error">{agentErrorText(t, r.error)}</p>
           ))}
         {entry.error && <p className="turn-error">{entry.error}</p>}
+        {last && !live && !entry.corrected && failedTurn(entry) && !RAN.test(entry.request) && (
+          <button
+            type="button"
+            className="btn small turn-retry"
+            disabled={busy}
+            onClick={() => void retryTurn(entry.id)}
+          >
+            {t("chat.retry")}
+          </button>
+        )}
         {r?.run &&
           (r.status === "done" ? r.changed !== false : r.status === "stopped" && r.changed) &&
           !entry.corrected && (
@@ -2542,14 +2643,21 @@ const quiet = (r: RunSummary) =>
   !(r.proposals && Object.values(r.proposals).some((n) => n > 0));
 
 /** The Registro's entries: one per run, quiet readings in a row as one group. */
-type LogEntry = { run: RunSummary } | { quiet: RunSummary[] };
-function logEntries(runs: RunSummary[]): LogEntry[] {
+type LogEntry = { run: RunSummary } | { quiet: RunSummary[] } | { rejected: Rejection };
+function logEntries(runs: RunSummary[], rejected: Rejection[] = []): LogEntry[] {
   const out: LogEntry[] = [];
+  // What he refused goes between the runs, where it was.
+  const refused = [...rejected].sort((a, b) => b.at - a.at);
+  const until = (at: number) => {
+    while (refused[0] && refused[0].at >= at) out.push({ rejected: refused.shift() as Rejection });
+  };
   for (const r of runs) {
+    until(r.started);
     const last = out.at(-1);
     if (quiet(r) && last && "quiet" in last) last.quiet.push(r);
     else out.push(quiet(r) ? { quiet: [r] } : { run: r });
   }
+  until(Number.NEGATIVE_INFINITY);
   // A single quiet reading is an entry like any other.
   return out.map((e) =>
     "quiet" in e && e.quiet.length === 1 ? { run: e.quiet[0] as RunSummary } : e,
@@ -2686,6 +2794,7 @@ function Accuracy({ t, areas, lang }: { t: T; areas: AreaAccuracy[]; lang: strin
 export function LogView() {
   const t = useStore((s) => s.t);
   const runs = useStore((s) => s.runs);
+  const rejected = useStore((s) => s.refusals);
   const auto = useStore((s) => s.autoAccept);
   const accuracy = useStore((s) => s.accuracy);
   const lang = useStore((s) => s.settings.language);
@@ -2729,7 +2838,19 @@ export function LogView() {
   );
   return (
     <div className="agent-page">
-      {runs.length === 0 && <p className="muted center-note">{t("log.empty")}</p>}
+      {runs.length === 0 && rejected.length === 0 && (
+        <p className="muted center-note">{t("log.empty")}</p>
+      )}
+      {/* What Boni ran is here; what he changed by hand is «Auditoría»'s, a click away (task 222, problem 310). */}
+      <p className="log-mine">
+        <button
+          type="button"
+          className="link-btn small"
+          onClick={() => showAudit({ who: "user:" })}
+        >
+          {t("log.mine")}
+        </button>
+      </p>
       {auto && auto.decided > 0 && (
         <p className="muted small log-measure">
           {t(auto.would > 0 ? "log.autoAccept" : "log.autoAccept.none", { ...auto })}
@@ -2737,8 +2858,22 @@ export function LogView() {
       )}
       {accuracy.length > 0 && <Accuracy t={t} areas={accuracy} lang={lang} />}
       <ul className="log-list" data-boni-action="flows.runs">
-        {logEntries(runs).map((e) => {
+        {logEntries(runs, rejected).map((e) => {
           if ("run" in e) return line(e.run);
+          if ("rejected" in e)
+            return (
+              <li key={`no-${e.rejected.id}`} className="log-run">
+                <div className="log-head small">
+                  <span className="log-title">
+                    {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
+                  </span>
+                  <span className="log-result muted">
+                    {when.format(e.rejected.at)}
+                    {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
+                  </span>
+                </div>
+              </li>
+            );
           const first = e.quiet[0] as RunSummary;
           const last = e.quiet.at(-1) as RunSummary;
           const shown = groups.has(first.id);

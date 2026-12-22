@@ -3,6 +3,7 @@ import {
   END_PARTS,
   endsBeforeStart,
   hasLength,
+  isoToDay,
   moveEnd,
   START_PARTS,
   WHEN_PARTS,
@@ -39,7 +40,7 @@ import type {
 } from "../core/agent.ts";
 import { textOf } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
-import { deviceZone } from "../core/clock.ts";
+import { deviceZone, today } from "../core/clock.ts";
 import {
   type Corrected,
   correctionOf,
@@ -50,6 +51,7 @@ import {
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
+import { coincide, saidWhen } from "../core/when.ts";
 import {
   acceptProposal,
   answerRequest,
@@ -113,9 +115,10 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
     });
     return () => cancelAnimationFrame(frame);
   });
-  // Closed from inside, the focus goes back to its button; from elsewhere it stays there.
+  // Closed from inside, or with the focus nowhere, it goes back to its button; from elsewhere it stays there.
   const close = () => {
-    const inside = panel.current?.contains(document.activeElement);
+    const at = document.activeElement;
+    const inside = panel.current?.contains(at) || at === document.body;
     toggleInbox(false);
     if (inside) document.querySelector<HTMLElement>(".inbox-btn")?.focus();
   };
@@ -269,9 +272,13 @@ export function useDayFormat() {
  */
 function kindOf(x: DataType): "task" | "event" | "other" {
   const r = x.roles ?? {};
-  if (r.done) return "task";
+  // An amount is money, whatever its day; what may last days is an event, also where some of them can be ticked.
+  if (r.amount) return "other";
+  if (r.done && !r.endDate) return "task";
   if (r.date || r.start) return "event";
-  return "other";
+  // Not given its roles yet: a box with a day and its hour are a task's (a book's box and «Terminado» are not).
+  const has = (type: string) => x.fields?.some((f) => f.type === type);
+  return has("checkbox") && has("date") && has("time") ? "task" : "other";
 }
 /** The inbox's collections come inline: nothing to load from a source. */
 const NO_OPTIONS: OptionsLoader = async () => [];
@@ -595,7 +602,47 @@ function useCorrection(p: Proposal) {
       <Pencil size={14} strokeWidth={1.8} />
     </button>
   );
-  return { form, button, edits, ready };
+  /** The card as it would be accepted now: it follows the correction while it is typed (task 222, problem 301). */
+  const said = (): InboxCard | null => {
+    if (!edit || !c) return c;
+    const name = edit.collection !== c.collectionId ? chosen?.name : undefined;
+    const base = {
+      ...c,
+      title: edit.title.replace(/\s+/g, " ").trim() || c.title,
+      collection: name ?? c.collection,
+    };
+    if (!chosen) return base;
+    const at = saidWhen(partsOf(chosen, edit.values), deviceZone());
+    const from = types?.find((x) => x.id === c.collectionId);
+    const was = from
+      ? saidWhen(partsOf(from, proposed.values), deviceZone())
+      : { day: c.day, start: c.start, end: c.end };
+    if (at.day === was.day && at.start === was.start && at.end === was.end) return base;
+    const calendar = c.calendar && {
+      ...c.calendar,
+      overlaps: (c.context.find((d) => d.day === at.day)?.items ?? [])
+        .filter(
+          (i) =>
+            coincide(i, at) &&
+            ![c.calendar?.already, c.calendar?.same].some(
+              (x) => x && x.title === i.title && x.start === i.start,
+            ),
+        )
+        .slice(0, 3),
+    };
+    const near = at.day ? (isoToDay(at.day) ?? 0) - (isoToDay(today()) ?? 0) : null;
+    return {
+      ...base,
+      ...at,
+      calendar,
+      now: {
+        fromToday: near === -1 || near === 0 || near === 1 ? near : null,
+        // «Pasado» was of the day it had; the server says it again of the one it is saved with.
+        state: c.now.state === "past" ? null : c.now.state,
+      },
+    };
+  };
+  return { form, button, edits, ready, said };
 }
 
 export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }) {
@@ -734,9 +781,11 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
   // The right button (I-17): the card's menu where the pointer is, with «Ver en el mapa» (I-25).
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const taken = takeTime && ask ? ask : null;
-  const start = c?.start ?? taken?.start ?? null;
-  const end = c?.end ?? taken?.end ?? null;
-  const when = c ? whenText(t, fmt.long, c, start, end) : null;
+  // What it says, with what is being corrected in it.
+  const now = fix.said();
+  const start = now?.start ?? taken?.start ?? null;
+  const end = now?.end ?? taken?.end ?? null;
+  const when = now ? whenText(t, fmt.long, now, start, end) : null;
   // What it was before a reply in the same thread moved it (task 46): the earlier card is gone, this one says it.
   const b = c?.before;
   const before =
@@ -745,10 +794,10 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       : null;
   // What the calendar already has of it (task 51), or that it is done or past (task 73): said on the line; an
   // external event's id makes «Aceptar» «Enlazar», and the record is made linked to it (task 50).
-  const state = stateOf(t, c);
+  const state = stateOf(t, now);
   const same = sameOf(c);
-  const overlaps = c?.calendar?.overlaps.length
-    ? c.calendar.overlaps.map((o) => o.title).join(", ")
+  const overlaps = now?.calendar?.overlaps.length
+    ? now.calendar.overlaps.map((o) => o.title).join(", ")
     : null;
   const link = c?.calendar?.already?.external ?? null;
   const edits = () => {
@@ -775,7 +824,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
   // On the inbox's own page (more room), a detailed card from mail is two columns (decided 2026-10-23): the mail on
   // the left, the three days with the proposal on the right.
   const two = wide && more && c?.source?.kind === "mail" && !!c.day && c.context.length > 0;
-  const where = headline(t, p, c);
+  const where = headline(t, p, now);
   const source = (
     <>
       {(where || when) && (
@@ -821,10 +870,11 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       )}
     </div>
   );
-  const days = c?.day && c.context.length > 0 && (
+  // The day it goes to now; one the card did not bring (further than a day) has no drawing.
+  const days = c && now?.day && c.context.some((d) => d.day === now.day) && (
     <MiniDays
-      days={more && !two ? c.context.filter((d) => d.day === c.day) : c.context}
-      proposed={{ day: c.day, start: c.start, end: c.end, title: c.title ?? "" }}
+      days={more && !two ? c.context.filter((d) => d.day === now.day) : c.context}
+      proposed={{ day: now.day, start: now.start, end: now.end, title: now.title ?? "" }}
       short={fmt.short}
     />
   );
@@ -901,7 +951,7 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
         {t("inbox.kind.proposal")}
       </p>
       <header className="inbox-card-head">
-        <h3>{c?.title || where}</h3>
+        <h3>{now?.title || where}</h3>
         {fix.button}
         <button
           type="button"

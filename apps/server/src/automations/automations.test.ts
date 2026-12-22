@@ -91,6 +91,7 @@ import {
   testAutomation,
   testRows,
   testSample,
+  withTitles,
 } from "./service.ts";
 
 describe("the contract of the routes (it holds today)", () => {
@@ -1553,6 +1554,19 @@ describe("«Probar» and «Probar paso»", () => {
     expect(store.journal.proposals()).toEqual([]);
     expect(store.journal.runs()).toEqual([]);
   }, 120_000);
+
+  it("problem 247 · a page of rows brings the titles of the records its values point to, in a list too, and none of what is gone or is no record", () => {
+    const row = store.list(GASTO)[0]?.entity;
+    const title = row?.values[store.schema().types[GASTO]?.titleField ?? ""] as string;
+    const gone = store.list(GASTO)[1]?.entity.id as string;
+    store.remove(gone, { actor: "user" });
+    const view = (json: Record<string, unknown>) => ({ json }) as never;
+    const page = {
+      rows: [view({ de: row?.id, varios: [row?.id, gone], nota: "e_no" }), view({ n: 1 })],
+      total: 2,
+    };
+    expect(withTitles(store, page)).toEqual({ ...page, titles: { [row?.id as string]: title } });
+  });
 
   it("AU-90 · a step that would write gives the row it would make, with the saved row as it is now for «Haría esto», and what follows goes on with it", async () => {
     const d = draft(

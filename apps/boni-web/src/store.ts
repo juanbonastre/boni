@@ -57,6 +57,7 @@ import {
   type Painted,
   type Proposal,
   type ProposalView,
+  type Rejection,
   type Related,
   type Reply,
   type RequestAnswer,
@@ -111,6 +112,7 @@ import {
   draftToNew,
   madeDraft,
   withDraft,
+  withQueued,
 } from "./core/drafts.ts";
 import { type NotKept, notKeptText, unsendable, whyNotKept } from "./core/filesNotKept.ts";
 import * as F from "./core/formLogic.ts";
@@ -185,6 +187,7 @@ import {
   withUploads,
 } from "./core/uploads.ts";
 import { movedTo, withoutField } from "./core/viewColumns.ts";
+import { withItsEnd } from "./core/when.ts";
 import {
   type ClientSettings,
   host as defaultHost,
@@ -263,7 +266,7 @@ export type View =
         run?: string;
         /** «¿De dónde viene?»: the record asked about (its title) and where it comes from. */
         origin?: { title: string; origin: Origin };
-        /** On the phone, where it was asked from (the Registro, the Bandeja): Back returns there. */
+        /** Where it was asked from: Back returns there on the phone and, from a run's «Recorrido», Esc on the desktop. */
         back?: { tab: Tab; view: View };
         n: number;
       };
@@ -313,6 +316,8 @@ export interface ChatEntry {
   pointed?: Pointed[];
   /** The owner edited its message (§3.1): its run was taken back and a later turn redid it. */
   corrected?: boolean;
+  /** The run it corrects, for «Reintentar» to correct the same one when it did not arrive. */
+  corrects?: string;
 }
 /**
  * A step of a turn as it runs: what it is (the tool's title, or the kind of step), in the owner's words when the server
@@ -327,10 +332,21 @@ export interface LiveStep {
   n?: number;
   value?: number;
 }
+/** A message that waits for the turn going on (`conversation` null: the one still being made). */
+export interface Queued {
+  id: string;
+  conversation: string | null;
+  request: string;
+  pointed: Pointed[];
+  /** What was on the screen as he wrote it, which may not be there when its turn comes. */
+  screen: ScreenRefs;
+}
 /** The turn that runs now: its entry, the live id the device gave it, what it did and said so far. */
 export interface LiveTurn {
   entry: string;
   id: string;
+  /** The conversation it answers in. */
+  conversation: string | null;
   thinking: boolean;
   steps: LiveStep[];
   replies: Reply[];
@@ -418,6 +434,13 @@ export interface State {
   /** The conversation open in the chat; null: a new one, made with its first message. */
   conversationId: string | null;
   /**
+   * The turns of a conversation left while Boni answered in it (or that failed there unseen), as they go on: the ones
+   * shown when it is opened again (task 222, problem 120).
+   */
+  chatsAway: Readonly<Record<string, ChatEntry[]>>;
+  /** The messages sent while Boni answered: each its own turn, in order, once the one before is done. */
+  chatQueue: Queued[];
+  /**
    * What the owner is writing to each conversation and has not sent (core/drafts.ts): its text and what he pointed at
    * for it. The same on its screen and in its window, kept when either closes (F9).
    */
@@ -458,6 +481,10 @@ export interface State {
     | { title: true }
     | { blocks: true }
     | null;
+  /** The collection just made in a page, whose block has its name open to be written. */
+  naming: string | null;
+  /** Titles of records asked for one by one (`loadRecordTitle`), by id. */
+  recordTitles: Readonly<Record<string, string>>;
   /** A chart being created from a block of this page: saved, it takes that block's place. */
   chartForPage: { page: string; block: string } | null;
   /** The user's collections (as databases), and the rows loaded of each. */
@@ -556,6 +583,8 @@ export interface State {
    */
   boniFilter: { type: string; rules: FilterItem[]; caption: string | null; n: number } | null;
   runs: RunSummary[];
+  /** What he refused in the Bandeja, for the Registro. */
+  refusals: Rejection[];
   /** The Registro's «Acierto»: Boni's decisions per area (docs/fiabilidad.md). */
   accuracy: AreaAccuracy[];
   /** «Aprender» (docs/preferencias.md §5): whether Boni's learners may suggest anything on their own. */
@@ -659,6 +688,8 @@ export const useStore = create<State>(() => ({
   conversations: null,
   pageChats: {},
   conversationId: null,
+  chatsAway: {},
+  chatQueue: [],
   chatDrafts: {},
   chatUploads: {},
   tableUploads: {},
@@ -673,6 +704,8 @@ export const useStore = create<State>(() => ({
   page: null,
   pageHeld: {},
   pageFocus: null,
+  naming: null,
+  recordTitles: {},
   chartForPage: null,
   findOpen: false,
   trash: null,
@@ -711,6 +744,7 @@ export const useStore = create<State>(() => ({
   screenLight: null,
   boniFilter: null,
   runs: [],
+  refusals: [],
   accuracy: [],
   learning: true,
   autoAccept: null,
@@ -1901,8 +1935,15 @@ export function agentErrorText(t: T, code: string): string {
 }
 
 function patchEntry(id: string, patch: Partial<ChatEntry>) {
-  set((s) => ({ chat: s.chat.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+  const patched = (l: ChatEntry[]) => l.map((e) => (e.id === id ? { ...e, ...patch } : e));
+  set((s) => ({
+    chat: patched(s.chat),
+    chatsAway: Object.fromEntries(Object.entries(s.chatsAway).map(([c, l]) => [c, patched(l)])),
+  }));
 }
+/** A turn by its id, in the open conversation or in one left while Boni answers in it. */
+const entryOf = (id: string) =>
+  [get().chat, ...Object.values(get().chatsAway)].flat().find((e) => e.id === id);
 /** A later answer of the same run: its replies follow the earlier ones; its question or confirmation replaces the last. */
 /**
  * A run reports everything it has made so far each time it answers (after a question, a confirmation): the later
@@ -1969,12 +2010,13 @@ function applyLive(l: LiveTurn, e: LiveEvent): LiveTurn {
 async function agentCall(
   id: string,
   call: (live: string) => Promise<TurnResult>,
+  conversation = get().conversationId,
 ): Promise<string | null> {
   let failed: string | null = null;
   const liveId = newId();
   set({
     chatBusy: true,
-    live: { entry: id, id: liveId, thinking: true, steps: [], replies: [] },
+    live: { entry: id, id: liveId, conversation, thinking: true, steps: [], replies: [] },
   });
   let after = 0;
   /** What the turn did since the last look; true once it ended or waits on the owner. */
@@ -2007,7 +2049,7 @@ async function agentCall(
     // What it did after the last look (a quick turn answers between two); the watch ends on its next tick,
     // never waited on (a page whose clock is stopped would wait forever).
     await pull();
-    const entry = get().chat.find((e) => e.id === id);
+    const entry = entryOf(id);
     const steps = get().live?.id === liveId ? (get().live?.steps ?? []) : [];
     patchEntry(id, {
       result: mergeResult(entry?.result ?? null, r),
@@ -2042,8 +2084,63 @@ async function agentCall(
     if (get().live?.id === liveId) set({ live: null });
     set({ chatBusy: false });
     void loadConversations();
+    sayAnswered(conversation, !!entryOf(id)?.error);
+    goOnWithQueue(id, conversation);
   }
   return failed;
+}
+/** An answer that came where the owner is not looking: said, with the way to it. */
+function sayAnswered(conversation: string | null, failed: boolean) {
+  const s = get();
+  if (!conversation || conversation === s.conversationId || !s.chatsAway[conversation]) return;
+  const name = s.conversations?.find((c) => c.id === conversation)?.title;
+  const words = failed ? "chats.notAnswered" : "chats.answered";
+  toast(s.t(words, { name: name || s.t("chats.untitled") }), {
+    label: s.t("chats.openIt"),
+    run: () => void openConversation(conversation),
+  });
+}
+/**
+ * Turn `last` of a conversation ended: the next message that waited goes. When it failed, was stopped or waits on the
+ * owner, that conversation's go back to its bar instead, each on its own line, since they were written without knowing
+ * it; those of other conversations go on.
+ */
+function goOnWithQueue(last: string, conversation: string | null) {
+  const e = entryOf(last);
+  if (!e || e.error || (e.result && (e.result.status !== "done" || e.result.pending)))
+    unqueueOf(conversation);
+  runNext();
+}
+/** The first message that waits, sent, unless Boni answers or its conversation is still being made. */
+function runNext() {
+  const { chatBusy, chatQueue } = get();
+  const next = chatQueue.find((q) => q.conversation !== null || !makingChat);
+  if (chatBusy || !next) return;
+  set({ chatQueue: chatQueue.filter((q) => q !== next) });
+  void turnOf(next.request, next.pointed, undefined, next.conversation, next.screen);
+}
+/** A conversation's messages that wait, back in its bar. */
+const unqueueOf = (conversation: string | null) =>
+  set((s) => {
+    const back = s.chatQueue.filter((q) => q.conversation === conversation);
+    return back.length
+      ? {
+          chatQueue: s.chatQueue.filter((q) => q.conversation !== conversation),
+          chatDrafts: withQueued(s.chatDrafts, back),
+        }
+      : {};
+  });
+/** A message that waits, taken back to the bar before its turn comes. */
+export function unqueue(id: string) {
+  set((s) => {
+    const q = s.chatQueue.find((x) => x.id === id);
+    return q
+      ? {
+          chatQueue: s.chatQueue.filter((x) => x !== q),
+          chatDrafts: withQueued(s.chatDrafts, [q]),
+        }
+      : {};
+  });
 }
 const LIVE_POLL_MS = 350;
 
@@ -2158,14 +2255,55 @@ export const forgetUpload = (key: string) =>
 
 export async function sendTurn(text: string) {
   const request = text.trim();
-  if (!request || get().chatBusy) return;
+  if (!request) return;
   // A file still going up is not on the bar yet: the message waits for it (the send button says so).
   if (uploadsOf(get()).some((u) => u.state === "uploading")) return;
   // What was pointed at goes with this message, once, and stays shown with it.
   const chips = draftOf(get()).pointed.slice(-MAX_POINTED);
   if (chips.length) putDraft((d) => ({ ...d, pointed: [] }));
   set({ pointing: false });
+  // While Boni answers it waits its turn, a message of its own (task 222, problem 120).
+  if (get().chatBusy) {
+    const conversation = get().conversationId;
+    const screen = screenNow(chips.map((p) => p.ref));
+    const waits = { id: newId(), conversation, request, pointed: chips, screen };
+    set((s) => ({ chatQueue: [...s.chatQueue, waits] }));
+    // Written in a new conversation while he answers in another: made now, for the message to have where to wait.
+    if (!conversation && get().live?.conversation && !makingChat) {
+      try {
+        await madeFor(request);
+      } catch (e) {
+        unqueueOf(null);
+        toast(errorText(get().t, e));
+      }
+      runNext();
+    }
+    return;
+  }
   await turnOf(request, chips);
+}
+
+/** A conversation is being made for its first message. */
+let makingChat = false;
+/** A new conversation, made with its first message (its title comes from it): its id. */
+async function madeFor(request: string): Promise<string> {
+  makingChat = true;
+  try {
+    const made = await agent.newConversation();
+    // Its title, as the server will give it from this first message (its first words).
+    const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
+    // What the owner wrote on while the server made it is this conversation's draft now.
+    set((s) => ({
+      // Another opened meanwhile stays open.
+      conversationId: s.conversationId ?? made.id,
+      conversations: [{ ...made, title }, ...(s.conversations ?? [])],
+      chatDrafts: madeDraft(s.chatDrafts, made.id),
+      chatQueue: s.chatQueue.map((q) => (q.conversation ? q : { ...q, conversation: made.id })),
+    }));
+    return made.id;
+  } finally {
+    makingChat = false;
+  }
 }
 
 /**
@@ -2176,36 +2314,78 @@ async function turnOf(
   request: string,
   chips: Pointed[],
   corrects?: string,
+  /** The conversation it was written in, which may not be the open one (a message that waited). */
+  into: string | null = get().conversationId,
+  /** What was on the screen as he wrote it. */
+  screen: ScreenRefs = screenNow(chips.map((p) => p.ref)),
 ): Promise<string | null> {
-  const pointed = chips.map((p) => p.ref);
   const id = newId();
+  const entry: ChatEntry = {
+    id,
+    request,
+    result: null,
+    error: null,
+    ...(chips.length ? { pointed: chips } : {}),
+    ...(corrects ? { corrects } : {}),
+  };
   set((s) => ({
-    chat: [
-      ...s.chat,
-      { id, request, result: null, error: null, ...(chips.length ? { pointed: chips } : {}) },
-    ],
+    chatBusy: true,
+    ...(into === s.conversationId || !into
+      ? { chat: [...s.chat, entry] }
+      : { chatsAway: { ...s.chatsAway, [into]: [...(s.chatsAway[into] ?? []), entry] } }),
   }));
   // A new conversation is made with its first message (its title comes from it).
-  let conversation = get().conversationId;
+  let conversation = into;
   if (!conversation)
     try {
-      const made = await agent.newConversation();
-      conversation = made.id;
-      // Its title, as the server will give it from this first message (its first words).
-      const title = request.length <= 60 ? request : `${request.slice(0, 57).trimEnd()}…`;
-      // What the owner wrote on while the server made it is this conversation's draft now.
-      set((s) => ({
-        conversationId: made.id,
-        conversations: [{ ...made, title }, ...(s.conversations ?? [])],
-        chatDrafts: madeDraft(s.chatDrafts, made.id),
-      }));
+      conversation = await madeFor(request);
     } catch {
       // A server without the list: the device keeps a conversation of its own there, as before.
     }
-  const screen = screenNow(pointed);
-  return agentCall(id, (live) =>
-    agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects),
+  return agentCall(
+    id,
+    (live) => agent.turn(request, conversation ?? CONVERSATION, live, screen, chips, corrects),
+    conversation,
   );
+}
+
+/**
+ * «Reintentar» beside what failed (task 222, problem 237): the same message again. A turn the server kept is taken back
+ * first, as an edited one is, so what it did before failing is not done twice; one that never arrived is replaced, and
+ * when it was a correction it corrects the same turn. One whose answer alone was lost is shown, never sent again.
+ */
+export async function retryTurn(entryId: string): Promise<void> {
+  const e = get().chat.find((x) => x.id === entryId);
+  if (!e || get().chatBusy) return;
+  if (e.result?.run) return corrected(entryId, e);
+  const conversation = get().conversationId;
+  set({ chatBusy: true });
+  const kept = conversation ? await agent.conversation(conversation).catch(() => null) : null;
+  set({ chatBusy: false });
+  const last = kept?.turns.at(-1);
+  if (last?.request === e.request && !get().chat.some((x) => x.result?.run === last.run)) {
+    if (conversation) await loadTurns(conversation);
+    // It arrived and failed there: tried again as one the server kept.
+    if (last.status === "stopped") return corrected(last.id, e);
+    return runNext();
+  }
+  const old = e.corrects ? get().chat.find((x) => x.result?.run === e.corrects) : undefined;
+  set((s) => ({ chat: s.chat.filter((x) => x.id !== entryId) }));
+  if (old && !old.corrected) return corrected(old.id, e);
+  await turnOf(e.request, e.pointed ?? []);
+}
+/** Turn `entryId` taken back for the words of `e`; where it cannot be, it is said and new words are not lost. */
+async function corrected(entryId: string, e: ChatEntry): Promise<void> {
+  const failed = await correctTurn(entryId, e.request);
+  if (failed === "corrected") return void (await turnOf(e.request, e.pointed ?? []));
+  if (failed !== "cannot-undo" && failed !== "busy") return;
+  toast(get().t(failed === "busy" ? "chat.busyNow" : "chat.cannotUndo"));
+  if (!get().chat.some((x) => x.request === e.request))
+    set((s) => ({
+      chatDrafts: withQueued(s.chatDrafts, [
+        { conversation: s.conversationId, request: e.request, pointed: [] },
+      ]),
+    }));
 }
 
 /** A turn of the open conversation taken back, by its run: «Corregido», and what it did reloaded. */
@@ -2246,7 +2426,7 @@ export async function correctTurn(entryId: string, text: string): Promise<string
     }));
   if (failed === "cannot-undo" || failed === "busy" || failed === "corrected") {
     // Nothing was done: the turn it would have been goes away. Corrected already, on another device: so it shows.
-    const made = get().chat[n];
+    const made = get().conversationId === s.conversationId ? get().chat[n] : undefined;
     if (made) set((x) => ({ chat: x.chat.filter((e) => e.id !== made.id) }));
     if (failed === "corrected") markOld();
     return failed;
@@ -2538,7 +2718,7 @@ async function pressed(page: string, block: string, name: string) {
     chat: [{ id: entry, request, result: null, error: null }],
   });
   await agentCall(entry, (live) => agent.press(page, block, conversation, live));
-  const done = get().chat.find((e) => e.id === entry);
+  const done = entryOf(entry);
   const r = done?.result;
   if (r && !done?.error && r.status === "done" && !r.pending && !r.replies.length) {
     if (r.changed)
@@ -2548,6 +2728,8 @@ async function pressed(page: string, block: string, name: string) {
       });
     return;
   }
+  // Another conversation opened meanwhile: the answer was said there (`sayAnswered`), and that one stays.
+  if (conversation && get().conversationId !== conversation) return;
   openBoniWindow("float");
 }
 /** «Parar» (docs/conversacion.md 3.5): the turn stops before its next step, or where it waits. */
@@ -2723,9 +2905,33 @@ export async function reloadModelChoices() {
 }
 /** A conversation of the list, its turns as the server keeps them. */
 export async function openConversation(id: string) {
-  if (get().chatBusy) return;
-  set({ conversationId: id, chat: [], pointing: false, view: { kind: "chat" } });
+  if (!canLeaveChat()) return;
+  // Left while Boni answered in it: as it goes on, or as it failed; done, the server has it.
+  const away = get().chatsAway[id];
+  set((s) => ({
+    ...leftChat(s, id),
+    conversationId: id,
+    chat: away ?? (id === s.conversationId && s.chatBusy ? s.chat : []),
+    pointing: false,
+    view: { kind: "chat" },
+  }));
+  const s = get();
+  const going = s.chatBusy && (s.live?.conversation ?? id) === id;
+  if (going || s.chat.some((e) => e.error)) return;
   await loadTurns(id);
+}
+/** The first turn of a new conversation has no conversation to come back to until the server makes it (a moment). */
+const canLeaveChat = () => !get().chatBusy || !!get().live?.conversation;
+/** The open conversation left for `next`: kept as it is while it has a turn going on or messages waiting. */
+function leftChat(s: State, next: string | null): Pick<State, "chatsAway"> {
+  const { [next ?? ""]: _back, ...away } = s.chatsAway;
+  const id = s.conversationId;
+  const going =
+    id !== null &&
+    id !== next &&
+    ((s.chatBusy && s.chat.some((e) => e.id === s.live?.entry || (!e.result && !e.error))) ||
+      s.chatQueue.some((q) => q.conversation === id));
+  return { chatsAway: going ? { ...away, [id]: s.chat } : away };
 }
 /**
  * A conversation's turns, as the server keeps them, into the one open now. `quiet`: the one the device remembered
@@ -2765,8 +2971,14 @@ async function loadTurns(id: string, quiet = false) {
 }
 /** A new conversation: the chat starts empty; the conversation is made with its first message. */
 export function newConversation() {
-  if (get().chatBusy) return;
-  set({ conversationId: null, chat: [], pointing: false, view: { kind: "chat" } });
+  if (!canLeaveChat()) return;
+  set((s) => ({
+    ...leftChat(s, null),
+    conversationId: null,
+    chat: [],
+    pointing: false,
+    view: { kind: "chat" },
+  }));
 }
 /** False when it could not be saved: what was typed is not in the list. */
 export async function renameConversation(id: string, title: string): Promise<boolean> {
@@ -2798,13 +3010,15 @@ export async function pinConversation(id: string, pinned: boolean) {
 }
 /**
  * To the trash, with its turns and Undo in the toast (task 211, problem 15). What was being written to it stays with
- * the device's drafts, so it is there again when the conversation comes back, by the toast or from «Papelera».
+ * the device's drafts, and what waited to be sent joins it, so it is there again when the conversation comes back, by the toast or from «Papelera».
  */
 export async function removeConversation(id: string) {
   const t = get().t;
   try {
     await agent.deleteConversation(id);
     set((s) => ({ conversations: (s.conversations ?? []).filter((x) => x.id !== id) }));
+    // What waited to be sent to it is not sent to the trash: it is its draft again.
+    unqueueOf(id);
     const open = get().conversationId === id;
     if (open) newConversation();
     toast(t("chats.deleted"), {
@@ -3210,7 +3424,13 @@ export async function loadRuns() {
       // A server without it: no «Acierto».
       agent.decisions().catch(() => ({ areas: [] as AreaAccuracy[], learning: true })),
     ]);
-    set({ ...runs, accuracy: d.areas, learning: d.learning });
+    set({
+      runs: runs.runs,
+      refusals: runs.rejected,
+      autoAccept: runs.autoAccept,
+      accuracy: d.areas,
+      learning: d.learning,
+    });
   } catch {
     // the log stays as it was
   }
@@ -3224,6 +3444,19 @@ export async function loadRunDetail(id: string): Promise<RunDetail | null> {
   }
 }
 /** "Undo what this request did": every change of that run, newest first, all or nothing. */
+/** A change of his made by hand taken back from «Auditoría»; false when the record changed since (it is said). */
+export async function undoHand(seqs: number[]): Promise<boolean> {
+  const t = get().t;
+  try {
+    await agent.undoHand(seqs);
+    toast(t("audit.undone"));
+    rowsChanged();
+    return true;
+  } catch (e) {
+    toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
+    return false;
+  }
+}
 export async function undoRun(id: string) {
   const t = get().t;
   try {
@@ -3897,6 +4130,8 @@ export function setPageFull(full: boolean) {
   savePage(page.id, { spec });
 }
 
+/** A collection just made in a page, its name to be written in its block (`null`: it is written). */
+export const nameCollection = (naming: string | null) => set({ naming });
 export const setPageFocus = (f: State["pageFocus"]) => set({ pageFocus: f });
 
 /** Whole blocks selected, from one to another (both in the page being edited). */
@@ -4911,7 +5146,9 @@ export const showMap = (
         // A run drawn on it (§4.4, «una ejecución encima»): its flow unfolded, the way it went.
         ...(o.run ? { run: o.run } : {}),
         ...(o.origin ? { origin: o.origin } : {}),
-        ...(away ? { back: { tab: s.tab, view: s.view } } : {}),
+        ...(away || (o.run && s.view.kind !== "flows")
+          ? { back: { tab: s.tab, view: s.view } }
+          : {}),
         n: ++mapAsks,
       },
     },
@@ -4926,6 +5163,13 @@ export const showMap = (
  * its words in its card. The Registro keeps the list of runs and each one's words.
  */
 export const showRun = (run: string) => showMap(null, { run });
+/** Back to where a run's «Recorrido» was asked from; false when the map was opened by itself. */
+export function leaveRun(): boolean {
+  const v = get().view;
+  const back = v.kind === "flows" ? v.map?.back : undefined;
+  if (back) set(back);
+  return !!back;
+}
 
 /**
  * «¿De dónde viene?» of a record (docs/sistema.md §4.4): what a flow or the conversation proposed or wrote, on the map
@@ -5060,7 +5304,8 @@ function keepBoniWindow() {
       mode: s.boniWindow,
       place: s.boniPlace,
       conversation: s.conversationId,
-      drafts: s.chatDrafts,
+      // A message that waits is not sent yet: closed now, it comes back to the bar.
+      drafts: withQueued(s.chatDrafts, s.chatQueue),
     }),
   );
 }
@@ -5075,7 +5320,8 @@ useStore.subscribe((s, prev) => {
     (s.boniWindow === prev.boniWindow &&
       s.boniPlace === prev.boniPlace &&
       s.conversationId === prev.conversationId &&
-      s.chatDrafts === prev.chatDrafts)
+      s.chatDrafts === prev.chatDrafts &&
+      s.chatQueue === prev.chatQueue)
   )
     return;
   clearTimeout(windowTimer);
@@ -5270,7 +5516,7 @@ export function useViews(
     ? kept
     : [
         { ...first, id: FIRST_VIEW, name: nameOf(first.layout) },
-        ...more.map((m, i) => ({ ...m.view, id: `${FIRST_VIEW}_${i + 1}`, name: m.name })),
+        ...more.map((m, i) => ({ ...m.view, id: `${FIRST_VIEW}${i + 1}`, name: m.name })),
       ];
   const active = views.find((v) => v.id === chosen) ?? (views[0] as SavedView);
   return {
@@ -5672,12 +5918,22 @@ const myDataError = (e: unknown) => {
           : t("db.saveError");
 };
 
-/** A value changed, for Ctrl+Z where it was: the one it had goes back over the one it was given. */
-const cellStep = (type: string, id: string, field: string, was: DataValue, now: DataValue) =>
-  addStep(placeNow(), {
-    undo: () => editRowValue(type, id, field, was, now, true),
-    redo: () => editRowValue(type, id, field, now, was, true),
-  });
+/**
+ * A value changed, for Ctrl+Z where it was: the one it had goes back over the one it was given, with what went with it
+ * (an end with its start).
+ */
+const cellStep = (
+  type: string,
+  id: string,
+  field: string,
+  had: (field: string) => DataValue,
+  now: Record<string, DataValue>,
+) => {
+  const was = Object.fromEntries(Object.keys(now).map((f) => [f, had(f)]));
+  const put = (to: Record<string, DataValue>, over: Record<string, DataValue>) =>
+    editRowValue(type, id, field, to[field] ?? null, over[field] ?? null, to);
+  return addStep(placeNow(), { undo: () => put(was, now), redo: () => put(now, was) });
+};
 
 /**
  * A cell changed in a view: at once here, then on the server (its answer is the truth). `from`: the value its editor
@@ -5690,8 +5946,8 @@ export async function editCell(
   field: string,
   value: DataValue,
   from?: DataValue,
-  /** Undone and done again, it is no new change for Ctrl+Z. */
-  again = false,
+  /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
+  again?: Record<string, DataValue>,
 ) {
   const def = get().dataTypes?.find((x) => x.id === type);
   if (readOnly(type) || (def && !fieldEditable(def, field))) return;
@@ -5700,15 +5956,27 @@ export async function editCell(
   // A page or a collection keeps the name it had: left empty, no server takes it (task 219: it said to try again).
   if (type === MY_DATA && field === SYS.data.title && !String(value ?? "").trim())
     return toast(get().t("tree.nameNeeded"));
-  const forget = again
-    ? undefined
-    : cellStep(type, id, field, from !== undefined ? from : (before.values[field] ?? null), value);
+  const start = from !== undefined ? from : (before.values[field] ?? null);
+  // A start takes its end with it, and an end before its start is not taken (task 222).
+  const values =
+    again ??
+    (def
+      ? withItsEnd(def, { ...before.values, [field]: start }, field, value, deviceZone())
+      : { [field]: value });
+  if (!values) {
+    openRowBack(id, field, value, start);
+    toast(get().t("inbox.endBeforeStart"));
+    return;
+  }
+  const had = (f: string) => (f === field ? start : (before.values[f] ?? null));
+  const forget = again ? undefined : cellStep(type, id, field, had, values);
   const was = OWN(type)
     ? undefined
-    : { [field]: [from !== undefined ? from : (before.values[field] ?? null)] };
-  putRow(type, { ...before, values: { ...before.values, [field]: value } });
+    : Object.fromEntries(Object.keys(values).map((f) => [f, [had(f)]]));
+  putRow(type, { ...before, values: { ...before.values, ...values } });
+  openRowTakes(id, values);
   try {
-    const saved = (await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was))) as
+    const saved = (await sendWrite(rowWrite(id, values, undefined, Date.now(), was))) as
       | DataRow
       | undefined;
     // What was typed meanwhile and is on its way stays on the screen.
@@ -5718,7 +5986,7 @@ export async function editCell(
     if (unreached(e) || (isGone(e) && !OWN(type))) return;
     forget?.();
     putRow(type, before);
-    openRowBack(id, field, value, from !== undefined ? from : (before.values[field] ?? null));
+    for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, had(f));
     if (!OWN(type) && (await holdColumns(id, { [field]: value }))) return;
     toast(OWN(type) ? myDataError(e) : get().t("db.saveError"));
   }
@@ -5753,6 +6021,18 @@ export async function openFile(sha256: string, name: string) {
   const r = (await hostRef.openFile?.(sha256, name)) ?? "error";
   if (r === "shown") toast(get().t("db.fileShown"));
   else if (r !== "opened") toast(get().t(r === "offline" ? "db.fileOffline" : "db.fileError"));
+}
+
+/** A record's title for a filter that names it, when its collection's rows are not on the screen. */
+export async function loadRecordTitle(id: string) {
+  const s = get();
+  if (s.recordTitles[id] || Object.values(s.rows).some((r) => r.rows.some((x) => x.id === id)))
+    return;
+  const row = await agent.dataRow(id).catch(() => null);
+  const field = get().dataTypes?.find((d) => d.id === row?.type)?.titleField;
+  const title = field && row?.values[field];
+  if (typeof title === "string" && title)
+    set((now) => ({ recordTitles: { ...now.recordTitles, [id]: title } }));
 }
 
 /** Ctrl+Z after «Nuevo»: the row goes to the trash, and Ctrl+Shift+Z brings it back. */
@@ -5952,6 +6232,9 @@ export async function deleteRows(type: string, ids: string[]): Promise<boolean> 
   const t = get().t;
   const place = placeNow();
   const gone: string[] = [];
+  // An automation is said by its name, as its editor's «Eliminar» says it (task 222).
+  const title = get().rows[type]?.rows.find((r) => r.id === ids[0])?.values[SYS.flows.title];
+  const name = type === SYS.flows.id && typeof title === "string" ? title : "";
   // Several at once, each lot off the screen as it goes; Boni's own one by one (a mother goes after her daughters).
   const lot = OWN(type) ? 1 : 10;
   let failed = "";
@@ -5999,7 +6282,9 @@ export async function deleteRows(type: string, ids: string[]): Promise<boolean> 
   const said = failed
     ? `${t("db.deletedSome", { n: gone.length, of: ids.length })} ${failed}`
     : gone.length === 1
-      ? t("db.deleted")
+      ? name
+        ? t("auto.removed", { name })
+        : t("db.deleted")
       : t("db.deletedN", { n: gone.length });
   toastUndo(said, () => back(gone), place);
   return true;
@@ -6236,22 +6521,37 @@ export async function editRowValue(
   value: DataValue,
   /** The value it was changed from, when it is not the open row's (task 211). */
   base?: DataValue,
-  /** Undone or done again (Ctrl+Z): no new change. */
-  again = false,
+  /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
+  again?: Record<string, DataValue>,
 ) {
   const row = get().row;
   const from = base !== undefined ? base : row?.id === id ? (row.values[field] ?? null) : undefined;
   if (row?.id === id) set({ row: { ...row, values: { ...row.values, [field]: value } } });
   if (rowOf(type, id)) await editCell(type, id, field, value, from, again);
   else {
-    const forget = again ? undefined : cellStep(type, id, field, from ?? null, value);
+    const def = get().dataTypes?.find((x) => x.id === type);
+    const before = row?.id === id ? { ...row.values, [field]: from ?? null } : null;
+    const values =
+      again ??
+      (def && before ? withItsEnd(def, before, field, value, deviceZone()) : { [field]: value });
+    if (!values) {
+      openRowBack(id, field, value, from ?? null);
+      toast(get().t("inbox.endBeforeStart"));
+      return;
+    }
+    const had = (f: string) => (f === field ? (from ?? null) : (before?.[f] ?? null));
+    const forget = again ? undefined : cellStep(type, id, field, had, values);
+    openRowTakes(id, values);
     try {
-      const was = from !== undefined ? { [field]: [from] } : undefined;
-      await sendWrite(rowWrite(id, { [field]: value }, undefined, Date.now(), was));
+      const was =
+        from !== undefined
+          ? Object.fromEntries(Object.keys(values).map((f) => [f, [had(f)]]))
+          : undefined;
+      await sendWrite(rowWrite(id, values, undefined, Date.now(), was));
     } catch (e) {
       if (unreached(e) || isGone(e)) return;
       forget?.();
-      openRowBack(id, field, value, from ?? null);
+      for (const [f, v] of Object.entries(values)) openRowBack(id, f, v, had(f));
       if (await holdColumns(id, { [field]: value })) return;
       toast(get().t("db.saveError"));
     }
@@ -6268,6 +6568,11 @@ export function knowTitles(type: string, titles: Record<string, string>) {
       ? { rows: { ...rows, [type]: { ...table, titles: { ...table.titles, ...titles } } } }
       : {}),
   });
+}
+/** The open row shows what a change in it, or in its table, writes beside the changed value (an end with its start). */
+function openRowTakes(id: string, values: Record<string, DataValue>) {
+  const row = get().row;
+  if (row?.id === id) set({ row: { ...row, values: { ...row.values, ...values } } });
 }
 
 /** The server refused `value`: the open row shows again what it has, unless it was changed again meanwhile. */

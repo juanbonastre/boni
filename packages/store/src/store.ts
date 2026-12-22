@@ -133,6 +133,18 @@ export interface LogRow {
 /** An operation without what it changed: who, what kind, on what, when (cheap at any size of the log). */
 export type RecentOp = Omit<LogRow, "before" | "after" | "label">;
 
+/** One change of a person's by hand, as a list of them says it. */
+export interface HandOp extends RecentOp {
+  /** The fields it wrote, by id. */
+  fields: string[];
+  body: boolean;
+  /** For a change of a collection (kind «schema»), which one: `create_type`, `rename_type`… */
+  schema?: string;
+  undone: boolean;
+  /** The operation that changed the same record after it; null for its latest change, the one that can be undone alone. */
+  next: number | null;
+}
+
 export interface StoredEntity {
   entity: Entity;
   /** By field id (and `$body`). */
@@ -275,6 +287,13 @@ export interface UserStore {
    * automation changes every hour for a year).
    */
   handOpsOnRun(run: string, from: number, to: number): LogRow[];
+  /**
+   * What persons changed by hand (no run, no import), newest first, before operation `before` and, with `type`, of
+   * that collection: their records (which fields, whether the text), their collections (kind «schema») and their pages,
+   * which code writes for a device. Whether each was undone, and what changed the same thing after it. «Auditoría»
+   * shows them (task 222).
+   */
+  handOps(q: { before?: number; type?: TypeId; limit: number }): HandOp[];
   /** The types of these rows, trashed too, in one query by the entities' key (a run's rows, AU-207). */
   typesOf(ids: readonly string[]): Map<EntityId, TypeId>;
   /** The operations after `afterSeq`, oldest first, at most `limit`: the whole log a page at a time (an export). */
@@ -1445,6 +1464,43 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         )
         .all(run, from, to)
         .map(logRow);
+    },
+    handOps({ before, type, limit }) {
+      const rows = db
+        .prepare(
+          `SELECT o.*, EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) AS undone,
+             (SELECT min(l.seq) FROM ops l WHERE l.target = o.target AND l.seq > o.seq) AS next
+           FROM ops o LEFT JOIN entities e ON e.id = o.target
+           WHERE o.run IS NULL
+             AND ((o.actor = 'user' AND (o.by IS NULL OR o.by LIKE 'user:%'))
+               OR (o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type = 'page'))
+             ${type === undefined ? "" : "AND (e.type = ? OR (o.kind = 'schema' AND o.target = ?))"} AND o.seq < ?
+           ORDER BY o.seq DESC LIMIT ?`,
+        )
+        .all(
+          ...(type === undefined ? [] : [type, type]),
+          before ?? Number.MAX_SAFE_INTEGER,
+          Math.max(1, Math.min(1000, Math.floor(limit))),
+        ) as Record<string, unknown>[];
+      return rows.map((r) => {
+        const after = (parseJson(r.after) ?? {}) as {
+          values?: Record<string, unknown>;
+          entity?: { values?: Record<string, unknown>; body?: unknown };
+          body?: unknown;
+          op?: { op: string };
+        };
+        return {
+          ...opHead(r),
+          ...(r.kind === "schema" && after.op ? { schema: after.op.op } : {}),
+          // A page is written by code for the device that asked (apps/server/src/pages.ts): that person's.
+          by: r.actor === "system" ? byOf("user", r.device as string) : opHead(r).by,
+          fields:
+            r.kind === "schema" ? [] : Object.keys(after.values ?? after.entity?.values ?? {}),
+          body: "body" in after,
+          undone: !!r.undone,
+          next: r.next === null ? null : Number(r.next),
+        };
+      });
     },
     typesOf(ids) {
       const rows = db

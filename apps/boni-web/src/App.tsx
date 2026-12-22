@@ -39,6 +39,7 @@ import {
   duplicatePage,
   foldSidebar,
   goBack,
+  leaveRun,
   newPage,
   openCollection,
   openFind,
@@ -266,9 +267,9 @@ function useShortcuts(mobile: boolean) {
         e.key === "Escape" &&
         !e.defaultPrevented &&
         !s.panel &&
-        // Inside the «Bandeja» Esc is the panel's (InboxCards.tsx), once the proposal opened from it is closed.
-        (s.view.kind === "proposal" ||
-          !(e.target as HTMLElement | null)?.closest(".inbox-panel")) &&
+        // With the «Bandeja» open Esc is the panel's (InboxCards.tsx), wherever the focus is: never the page's behind it
+        // (task 222, problem 121). Once the proposal opened from it is closed.
+        (s.view.kind === "proposal" || !s.inboxOpen) &&
         s.view.kind !== "home" &&
         s.view.kind !== "page"
       ) {
@@ -276,6 +277,8 @@ function useShortcuts(mobile: boolean) {
         if (s.view.kind === "proposal") closeProposal();
         else if (s.view.kind === "chart" && s.view.drill) setChartDrill(null);
         else if (s.view.kind === "inbox") showChat();
+        // A run's «Recorrido» goes back to where it was asked from (task 222, problem 238).
+        else if (s.view.kind === "flows" && s.view.map?.back) leaveRun();
         else if (s.view.kind === "row" && s.view.from === "allPages") showAllPages();
         else if (s.view.kind === "row" && s.view.from === "page" && s.page)
           void openPage(s.page.id);

@@ -43,6 +43,8 @@ const active = (iface: Iface, r: Record<string, string>) =>
 
 /** The roles {role: field | null} that a field chosen for a part gives (a day or an instant: the other goes). */
 function choose(part: Part, field: DataField | null): Record<string, string | null> {
+  // An end hour says nothing without the hour it starts at: it goes with it (task 222, problem 182).
+  if (part === "time" && !field) return { time: null, endTime: null };
   if (part !== "day") return { [part]: field?.id ?? null };
   if (!field)
     return { date: null, start: null, time: null, endTime: null, endDate: null, end: null };
@@ -123,6 +125,10 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                 }}
               />
             )}
+            {/* What «Ninguno» takes with it, under it. */}
+            {type.calendar && panel === "time" && roles.time && (
+              <p className="protect-help role-effect">{t("roles.effect.noTime")}</p>
+            )}
             {fitting(type, panel)
               // Each field plays one role: those playing another are not offered.
               .filter(
@@ -141,7 +147,7 @@ function RoleTag({ iface, type, mother }: { iface: Iface; type: DataType; mother
                 />
               ))}
             {/* Another field here moves its records in Boni Calendar: said before the click. */}
-            {type.calendar && iface !== "money" && (
+            {type.calendar && iface !== "money" && !(panel === "time" && roles.time) && (
               <p className="protect-help role-effect">{t("roles.effect.change")}</p>
             )}
           </div>

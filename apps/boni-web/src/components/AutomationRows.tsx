@@ -9,16 +9,18 @@
  */
 import type { Cell } from "@boni/automations";
 import { useEffect, useMemo, useState } from "react";
-import type { RowView } from "../automations/client.ts";
+import type { RowsPage, RowView } from "../automations/client.ts";
 import { type Choices, DO, namedRow } from "../automations/words.ts";
+import type { DataField } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
+import { ghostText } from "./DatabaseBlock.tsx";
 
 /** How «Ver como» shows rows: «Haría esto» only for a step that writes. */
 export type RowsShow = "schema" | "table" | "json" | "would";
 
 /** The page of rows asked to the server: 50 at most, and how many there are. */
-export type RowsAsk = (offset: number) => Promise<{ rows: RowView[]; total: number }>;
+export type RowsAsk = (offset: number) => Promise<RowsPage>;
 
 /** More than this many fields and «Esquema» has a search over them (AU-71). */
 const FIND_FROM = 10;
@@ -34,6 +36,41 @@ export function cellText(t: T, v: Cell | undefined): string {
 /** The whole value, as text: a cell's title. */
 const fullText = (v: Cell | undefined): string =>
   v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
+
+/** How a table and «Esquema» say a value to a person: in one line, and whole (a cell's title). */
+interface Say {
+  short: (v: Cell | undefined) => string;
+  full: (v: Cell | undefined) => string;
+}
+/** A day as a cell of a collection says it. */
+const dayText = (v: string, locale: string) =>
+  ghostText({ id: "", name: "", type: "date" } as DataField, v, locale);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * As every table of Boni says it (task 222): a yes or no by its word, a day as «31 dic 2026», a related record by its
+ * title. A list of those is said whole in a table (`lists`), where nothing unfolds it. «JSON» stays the raw data.
+ */
+function sayer(
+  t: T,
+  locale: string,
+  titles: Readonly<Record<string, string>>,
+  lists: boolean,
+): Say {
+  const one = (v: Cell | undefined): string | null => {
+    if (typeof v === "boolean") return t(v ? "auto.value.yes" : "auto.value.no");
+    if (typeof v !== "string") return null;
+    if (titles[v] !== undefined) return titles[v];
+    return DAY.test(v) && !Number.isNaN(Date.parse(v)) ? dayText(v, locale) : null;
+  };
+  const list = (v: Cell | undefined): string | null =>
+    Array.isArray(v) && v.length > 0 && v.every((x) => x === null || typeof x !== "object")
+      ? v.map((x) => one(x) ?? cellText(t, x)).join(", ")
+      : null;
+  return {
+    short: (v) => one(v) ?? (lists ? list(v) : null) ?? cellText(t, v),
+    full: (v) => one(v) ?? list(v) ?? fullText(v),
+  };
+}
 
 /** What a field dragged from ENTRADA carries (AU-21): the step whose rows it is of, its key and the keys inside. */
 export interface DraggedField {
@@ -100,6 +137,7 @@ export function TestRows({
   const [rows, setRows] = useState<RowView[] | null>(null);
   const [more, setMore] = useState(false);
   const [count, setCount] = useState(total);
+  const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
   // The first page, once: what the head says comes from the test, the rows from the server.
   useEffect(() => {
     let gone = false;
@@ -108,6 +146,7 @@ export function TestRows({
         if (gone) return;
         setRows(r.rows);
         setCount(r.total);
+        setTitles(r.titles ?? {});
       },
       (e) => {
         if (gone) return;
@@ -122,6 +161,10 @@ export function TestRows({
   // Named again only when the rows or the options change, not on each key of the view that remakes `choices` (A-15).
   const options = choices && JSON.stringify(choices);
   const said = useMemo(() => rows?.map((r) => namedRow(r, choices)) ?? null, [rows, options]);
+  const say = useMemo(
+    () => sayer(t, locale, titles, show !== "schema"),
+    [t, locale, titles, show === "schema"],
+  );
   if (!rows || !said) return <div className="auto-rows-wait" role="status" aria-busy="true" />;
   const left = count - rows.length;
   const next = () => {
@@ -132,6 +175,7 @@ export function TestRows({
         (r) => {
           setRows((was) => [...(was ?? []), ...r.rows]);
           setCount(r.total);
+          setTitles((was) => ({ ...was, ...r.titles }));
         },
         (e) => toast(String(e instanceof Error ? e.message : e)),
       )
@@ -140,7 +184,7 @@ export function TestRows({
   return (
     <div className="auto-rows">
       {show === "schema" ? (
-        <Schema t={t} row={said[0]} names={names} from={from} />
+        <Schema t={t} say={say} row={said[0]} names={names} from={from} />
       ) : show === "json" ? (
         <pre className="auto-rows-json">
           {JSON.stringify(
@@ -150,9 +194,9 @@ export function TestRows({
           )}
         </pre>
       ) : show === "would" ? (
-        <WouldTable t={t} rows={said} names={names} noAsk={noAsk} />
+        <WouldTable t={t} say={say} rows={said} names={names} noAsk={noAsk} />
       ) : (
-        <RowsTable t={t} rows={said} names={names} />
+        <RowsTable say={say} rows={said} names={names} />
       )}
       {show !== "schema" && left > 0 && (
         <button
@@ -171,11 +215,13 @@ export function TestRows({
 /** «Esquema» (AU-71): each field of the first row with its value in one line; a list or a row unfolds one level. */
 function Schema({
   t,
+  say,
   row,
   names,
   from,
 }: {
   t: T;
+  say: Say;
   row: RowView | undefined;
   names: Readonly<Record<string, string>>;
   from?: string;
@@ -205,7 +251,7 @@ function Schema({
           {shown.map(([k, v]) => (
             <SchemaField
               key={k}
-              t={t}
+              say={say}
               name={names[k] ?? k}
               value={v}
               drag={from ? { from, path: [k] } : undefined}
@@ -231,12 +277,12 @@ const draggable = (drag: DraggedField | undefined) =>
     : {};
 
 function SchemaField({
-  t,
+  say,
   name,
   value,
   drag,
 }: {
-  t: T;
+  say: Say;
   name: string;
   value: Cell;
   drag?: DraggedField;
@@ -251,8 +297,8 @@ function SchemaField({
     return (
       <li className="auto-schema-field" {...draggable(drag)}>
         <span className="auto-schema-name">{name}</span>
-        <span className="auto-schema-value" title={fullText(value)}>
-          {cellText(t, value)}
+        <span className="auto-schema-value" title={say.full(value)}>
+          {say.short(value)}
         </span>
       </li>
     );
@@ -261,7 +307,7 @@ function SchemaField({
       <details>
         <summary {...draggable(drag)}>
           <span className="auto-schema-name">{name}</span>
-          <span className="auto-schema-value">{cellText(t, value)}</span>
+          <span className="auto-schema-value">{say.short(value)}</span>
         </summary>
         <ul className="auto-schema-list nested">
           {nested.map(([k, v]) => (
@@ -276,8 +322,8 @@ function SchemaField({
             >
               <span className="auto-schema-name">{k}</span>
               {/* One level: what is deeper is said as text. */}
-              <span className="auto-schema-value" title={fullText(v)}>
-                {v && typeof v === "object" ? fullText(v) : cellText(t, v)}
+              <span className="auto-schema-value" title={say.full(v)}>
+                {v && typeof v === "object" ? fullText(v) : say.short(v)}
               </span>
             </li>
           ))}
@@ -289,11 +335,11 @@ function SchemaField({
 
 /** «Tabla» (AU-71, AU-72): a wide one scrolls sideways in its own box, each cell cut to one line. */
 function RowsTable({
-  t,
+  say,
   rows,
   names,
 }: {
-  t: T;
+  say: Say;
   rows: readonly RowView[];
   names: Readonly<Record<string, string>>;
 }) {
@@ -314,8 +360,8 @@ function RowsTable({
           {rows.map((r, i) => (
             <tr key={i}>
               {cols.map((c) => (
-                <td key={c} title={fullText(r.json[c])}>
-                  {cellText(t, r.json[c])}
+                <td key={c} title={say.full(r.json[c])}>
+                  {say.short(r.json[c])}
                 </td>
               ))}
             </tr>
@@ -333,15 +379,20 @@ function RowsTable({
  */
 export function WouldTable({
   t,
+  say: given,
   rows,
   names,
   noAsk = false,
 }: {
   t: T;
+  /** How its values are said; by itself (a «Código»'s), with no record's title. */
+  say?: Say;
   rows: readonly Pick<RowView, "json" | "before" | "would">[];
   names: Readonly<Record<string, string>>;
   noAsk?: boolean;
 }) {
+  const locale = useStore((s) => s.settings.language) === "en" ? "en-GB" : "es-ES";
+  const say = given ?? sayer(t, locale, {}, true);
   const cols = columnsOf(rows);
   return (
     <div className="auto-table-wrap">
@@ -370,8 +421,8 @@ export function WouldTable({
                   const after = r.json[c];
                   if (would === "trash")
                     return (
-                      <td key={c} title={fullText(before ?? after)}>
-                        {cellText(t, before ?? after)}
+                      <td key={c} title={say.full(before ?? after)}>
+                        {say.short(before ?? after)}
                       </td>
                     );
                   const changed =
@@ -382,20 +433,20 @@ export function WouldTable({
                       <td
                         key={c}
                         className={would === "update" ? "same" : undefined}
-                        title={fullText(after)}
+                        title={say.full(after)}
                       >
-                        {cellText(t, after)}
+                        {say.short(after)}
                       </td>
                     );
                   return (
                     <td
                       key={c}
                       className="changed"
-                      title={`${fullText(before)} → ${fullText(after)}`}
+                      title={`${say.full(before)} → ${say.full(after)}`}
                     >
-                      <del>{cellText(t, before)}</del>
+                      <del>{say.short(before)}</del>
                       <span aria-hidden> → </span>
-                      <ins>{cellText(t, after)}</ins>
+                      <ins>{say.short(after)}</ins>
                     </td>
                   );
                 })}

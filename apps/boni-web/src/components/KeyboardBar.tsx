@@ -36,13 +36,41 @@ export function KeyboardBar() {
       // Once the bar is where it goes: a line tapped near the bottom would be left behind it.
       requestAnimationFrame(caretAboveBar);
     };
+    // A finger down keeps the screen as it is: what comes back at the bottom would move the button from under it, and
+    // the press would be lost (task 222, problem 255). The check waits for it to be up, and for its click.
+    let down = false;
+    let waits = false;
+    const press = (e: PointerEvent) => {
+      if (e.isPrimary) down = true;
+    };
+    const lift = () => {
+      down = false;
+      if (!waits) return;
+      waits = false;
+      setTimeout(update, 50);
+    };
     // Focus moves between blocks through nothing: the check waits for where it lands.
-    const out = () => setTimeout(update, 50);
-    document.addEventListener("focusin", update);
+    const out = () =>
+      setTimeout(() => {
+        if (down) waits = true;
+        else update();
+      }, 50);
+    // The press itself moves the focus to the button: out of the text, that waits too.
+    const into = () => {
+      if (down && !typing(document.activeElement)) waits = true;
+      else update();
+    };
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", lift, true);
+    window.addEventListener("pointercancel", lift, true);
+    document.addEventListener("focusin", into);
     document.addEventListener("focusout", out);
     window.visualViewport?.addEventListener("resize", update);
     return () => {
-      document.removeEventListener("focusin", update);
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", lift, true);
+      window.removeEventListener("pointercancel", lift, true);
+      document.removeEventListener("focusin", into);
       document.removeEventListener("focusout", out);
       window.visualViewport?.removeEventListener("resize", update);
       document.body.classList.remove("m-typing");

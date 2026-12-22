@@ -1088,6 +1088,9 @@ Un `.zip` con:
 - `README.md`;
 - `schema.json`, con JSON Schema por tipo y los metadatos de Boni;
 - `<tipo>/*.md`, Markdown con frontmatter YAML, compatible con Obsidian;
+- `paginas/*.md`, cada página en Markdown; lo que Markdown no sabe decir (una gráfica, un botón) queda como un bloque
+  «boni» con sus ajustes (tarea 222); una colección con la clave
+  `paginas` va a `paginas-notas/`;
 - `csv/<tipo>.csv` y `json/<tipo>.ndjson`;
 - `files/` (adjuntos), `views.json` y, opcionalmente, `log.ndjson` (el registro).
 

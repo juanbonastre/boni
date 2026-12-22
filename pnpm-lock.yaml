@@ -513,6 +513,9 @@ importers:
       '@boni/store':
         specifier: workspace:*
         version: link:../store
+      '@boni/views':
+        specifier: workspace:*
+        version: link:../views
     devDependencies:
       '@boni/pace':
         specifier: workspace:*

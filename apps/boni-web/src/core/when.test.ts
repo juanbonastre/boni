@@ -1,0 +1,51 @@
+/** (test) What a change by hand in a record's when writes, and how a card says one (core/when.ts). */
+import { describe, expect, it } from "vitest";
+import type { DataType, DataValue } from "./agent.ts";
+import { coincide, saidWhen, withItsEnd } from "./when.ts";
+
+const TZ = "Europe/Madrid";
+const type = (roles: Record<string, string>) =>
+  ({ id: "t_x", name: "X", fields: [], roles }) as unknown as DataType;
+/** A day and its hours apart, as the owner's agenda keeps them. */
+const SPLIT = type({ date: "f_dia", time: "f_de", endTime: "f_a" });
+const at = (dia: string, de: DataValue, a: DataValue) => ({ f_dia: dia, f_de: de, f_a: a });
+/** Two instants. */
+const INSTANTS = type({ start: "f_i", end: "f_f" });
+
+describe("a record's when changed by hand", () => {
+  it("problems 116 and 302 · a start that moves takes its end, so it lasts the same", () => {
+    const before = at("2026-12-22", "10:00", "11:30");
+    expect(withItsEnd(SPLIT, before, "f_de", "12:00", TZ)).toEqual({ f_de: "12:00", f_a: "13:30" });
+    const two = { f_i: "2026-12-22T09:00:00.000Z", f_f: "2026-12-22T10:00:00.000Z" };
+    const moved = withItsEnd(INSTANTS, two, "f_i", "2026-12-23T12:00:00.000Z", TZ);
+    expect(Date.parse(moved?.f_f as string)).toBe(Date.parse("2026-12-23T13:00:00.000Z"));
+    // No end, or a field that is not of its when: only what was changed.
+    expect(withItsEnd(SPLIT, at("2026-12-22", "10:00", null), "f_de", "12:00", TZ)).toEqual({
+      f_de: "12:00",
+    });
+    expect(withItsEnd(SPLIT, before, "f_titulo", "Otro", TZ)).toEqual({ f_titulo: "Otro" });
+  });
+
+  it("problems 132 and 137 · an end before its start is not taken; a record already so can have its start put right", () => {
+    const before = at("2026-12-22", "10:00", "11:00");
+    expect(withItsEnd(SPLIT, before, "f_a", "09:00", TZ)).toBeNull();
+    expect(withItsEnd(SPLIT, before, "f_a", "12:00", TZ)).toEqual({ f_a: "12:00" });
+    const wrong = at("2026-12-22", "12:00", "11:00");
+    expect(withItsEnd(SPLIT, wrong, "f_de", "10:00", TZ)).toMatchObject({ f_de: "10:00" });
+  });
+
+  it("problem 301 · a card says a when by its day and hours, whichever fields hold it, and which ones coincide", () => {
+    expect(saidWhen({ date: "2026-12-22", time: "10:00", endTime: "11:00" }, TZ)).toEqual({
+      day: "2026-12-22",
+      start: "10:00",
+      end: "11:00",
+    });
+    expect(
+      saidWhen({ start: "2026-12-22T09:00:00.000Z", end: "2026-12-22T10:30:00.000Z" }, TZ),
+    ).toEqual({ day: "2026-12-22", start: "10:00", end: "11:30" });
+    const hours = (start: string | null, end: string | null) => ({ start, end });
+    expect(coincide(hours("10:00", "11:00"), hours("10:30", null))).toBe(true);
+    expect(coincide(hours("10:00", "11:00"), hours("11:00", "12:00"))).toBe(false);
+    expect(coincide(hours(null, null), hours("10:00", "11:00"))).toBe(false);
+  });
+});

@@ -7,13 +7,7 @@
  * collection is painted as plain text (A-01).
  */
 
-import {
-  AUTOMATION_LIMITS,
-  type Automation,
-  type Cell,
-  isTrigger,
-  type RunLimit,
-} from "@boni/automations";
+import { AUTOMATION_LIMITS, type Automation, type Cell, type RunLimit } from "@boni/automations";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PublishView } from "../automations/client.ts";
@@ -27,6 +21,7 @@ import {
   shownLimits,
   withLimit,
 } from "../automations/publishing.ts";
+import { handTriggers } from "../automations/runWords.ts";
 import { change, type EditorState } from "../automations/state.ts";
 import { amountOf, DO, localeOf } from "../automations/words.ts";
 import { useBackLayer } from "../core/back.ts";
@@ -350,7 +345,7 @@ export function RunScreen({
   onRun: (trigger: string, fields: Record<string, Cell>) => void;
 }) {
   const t = useStore((s) => s.t);
-  const triggers = doc.steps.filter(isTrigger);
+  const triggers = handTriggers(doc);
   const [from, setFrom] = useState(triggers[0]?.id ?? "");
   const [values, setValues] = useState<Record<string, Record<string, Cell>>>({});
   const fields = from ? triggerFields(doc, from) : [];

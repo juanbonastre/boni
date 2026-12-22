@@ -223,8 +223,9 @@ export function ruleWords(t: T, rule: Readonly<Record<string, ParamValue>>): str
 
 /**
  * How the card's summary says each value of `step` (AU-63, `summaryOf` of panel.ts): a choice by its word, a
- * collection by its name, a citation by its field's name (`fieldNames`; its key where the draft does not know it), any other
- * expression as written, a number with its parameter's name («Límite 10»), a text as it is, a toggle on by its
+ * collection by its name, a citation by its field's name (`fieldNames`; its key where the draft does not know it), a text
+ * with citations inside with each one's name in its place (task 222: never «{{ $('…') }}»), an expression with code
+ * as written, a number with its parameter's name («Límite 10»), a text as it is, a toggle on by its
  * parameter's name, a list and a row's fields by how many, conditions by how many. A toggle off says nothing.
  */
 export function summaryWords(
@@ -238,10 +239,17 @@ export function summaryWords(
   return (p, v) => {
     if (isExpr(v)) {
       const parts = parseExpression(v.expr);
-      const only = parts.length === 1 ? parts[0] : undefined;
-      return only?.kind === "cite"
-        ? (cited?.(only.cite) ?? only.cite.path.join("."))
-        : v.expr.trim();
+      if (parts.some((x) => x.kind === "code")) return v.expr.trim();
+      return parts
+        .map((x) =>
+          x.kind === "cite"
+            ? (cited?.(x.cite) ?? x.cite.path.join("."))
+            : x.kind === "text"
+              ? x.text
+              : "",
+        )
+        .join("")
+        .trim();
     }
     switch (p.control) {
       case "picker":

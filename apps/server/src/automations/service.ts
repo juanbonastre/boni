@@ -1252,6 +1252,32 @@ export function testRows(
   };
 }
 
+const ENTITY_ID = /^e_[0-9a-z]{26}$/;
+/**
+ * A page of rows with the titles of the records its values point to, by id: the screen says a related record by its
+ * title, never by its id (task 222). Only what the page holds is asked, a list and an object looked into one level;
+ * one that is gone has none. The rows go to the owner's hand alone (routes.ts), and so do these.
+ */
+export function withTitles<P extends { rows: readonly RowView[] }>(
+  store: UserStore,
+  page: P,
+): P & { titles: Record<string, string> } {
+  const types = store.schema().types;
+  const titles: Record<string, string> = {};
+  const look = (v: unknown, deep: boolean): void => {
+    if (typeof v === "string") {
+      if (titles[v] !== undefined || !ENTITY_ID.test(v)) return;
+      const e = store.get(v)?.entity;
+      const title = e && e.deleted === undefined && e.values[types[e.type]?.titleField ?? ""];
+      if (typeof title === "string" && title.trim()) titles[v] = title;
+    } else if (deep && v && typeof v === "object") for (const x of Object.values(v)) look(x, false);
+  };
+  for (const r of page.rows)
+    for (const values of [r.json, r.before ?? {}])
+      for (const v of Object.values(values)) look(v, true);
+  return { ...page, titles };
+}
+
 /**
  * What the app previews a step's expressions with (AU-20): the first row that came into the step and, for each step
  * before it by name, the row that one comes from (`item`: null when no row pairs with it) and its first and last

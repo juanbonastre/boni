@@ -589,4 +589,17 @@ describe("what JavaScript's problems and failures say", () => {
       "Un dato privado iba a llegar al modelo: Importe",
     );
   });
+
+  it("problem 281 · a text with citations inside is said with each one's name in its place, never its code; code stays as written", () => {
+    const step = { id: "s_a", name: "Avisar", type: "notify", params: {} } as unknown as Step;
+    const say = summaryWords(translator("es"), {}, step, (c) =>
+      c.path[0] === "total" ? "Total" : undefined,
+    );
+    const text = { key: "text", control: "value", of: "text", place: "shown" } as never;
+    expect(say(text, { expr: "Llevas {{ $json.total }} € de {{ $json.tope }} €" })).toBe(
+      "Llevas Total € de tope €",
+    );
+    expect(say(text, { expr: "{{ $json.total }}" })).toBe("Total");
+    expect(say(text, { expr: "Van {{ 1 + 2 }}" })).toBe("Van {{ 1 + 2 }}");
+  });
 });
