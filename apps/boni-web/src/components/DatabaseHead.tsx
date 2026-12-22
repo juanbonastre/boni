@@ -132,8 +132,9 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
             <RenameInput
               name={v.name}
               label={t("db.view.name")}
+              max={60}
               onDone={(name) => {
-                if (name) views.onRename(v.id, name.slice(0, 60));
+                if (name) views.onRename(v.id, name);
                 setRenaming(null);
               }}
             />

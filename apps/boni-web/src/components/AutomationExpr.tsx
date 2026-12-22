@@ -230,9 +230,12 @@ function ExprEditor({
   marked,
   caret,
   placeAt,
+  put,
 }: {
   expr: string;
   set: (expr: string) => void;
+  /** The whole expression changed at once (a cut, a paste), the caret then at `at`: a step of Deshacer of its own. */
+  put: (expr: string, at: number) => void;
   label: string;
   marked: boolean;
   /** Where the caret was last, in the expression's text: where a field dropped on it goes. */
@@ -279,6 +282,18 @@ function ExprEditor({
     const start = offsetIn(el, r.startContainer, r.startOffset);
     const end = offsetIn(el, r.endContainer, r.endOffset);
     caret.current = { start: Math.min(start, end), end: Math.max(start, end) };
+  };
+  /**
+   * What is selected onto the clipboard as the expression's own text, a citation as it is written: the browser's copy
+   * leaves the chips out (problem 86). Null with nothing selected.
+   */
+  const copy = (e: React.ClipboardEvent) => {
+    keep();
+    const at = caret.current;
+    if (!at || at.start === at.end) return null;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", held.current.slice(at.start, at.end));
+    return at;
   };
   return (
     <div
@@ -331,13 +346,36 @@ function ExprEditor({
           if (e.key === "Delete" && data[at] === GAP) sel.collapse(n, at + 1);
         }
       }}
+      onMouseDown={(e) => {
+        // A chip is not text: a click on it puts the caret beside it, on the side it was nearer (problem 87).
+        const el = ref.current;
+        const chip = (e.target as Element).closest<HTMLElement>(".auto-chip");
+        if (!el || !chip || phone || e.button !== 0 || e.shiftKey) return;
+        e.preventDefault();
+        const r = chip.getBoundingClientRect();
+        const before = offsetIn(el, el, [...el.childNodes].indexOf(chip));
+        el.focus();
+        placeCaret(el, e.clientX < r.x + r.width / 2 ? before : before + textOf(chip).length);
+        keep();
+      }}
+      onCopy={copy}
+      onCut={(e) => {
+        const at = copy(e);
+        if (at && !phone)
+          put(held.current.slice(0, at.start) + held.current.slice(at.end), at.start);
+      }}
       onPaste={(e) => {
         e.preventDefault();
-        document.execCommand(
-          "insertText",
-          false,
-          e.clipboardData.getData("text/plain").replace(/\s*\n\s*/g, " "),
-        );
+        const text = e.clipboardData.getData("text/plain").replace(/\s*\n\s*/g, " ");
+        keep();
+        const at = caret.current;
+        // With a citation in it, painted again at once, its chip where it was cut or copied from.
+        if (at && text.includes("{{"))
+          put(
+            held.current.slice(0, at.start) + text + held.current.slice(at.end),
+            at.start + text.length,
+          );
+        else document.execCommand("insertText", false, text);
       }}
       onDrop={(e) => {
         // A drop is the value's (ValueBox): the browser puts nothing here itself.
@@ -591,6 +629,10 @@ export function ValueBox({
             marked={marked}
             caret={caret}
             placeAt={placeAt}
+            put={(x, at) => {
+              placeAt.current = at;
+              set({ expr: x });
+            }}
           />
         ) : (
           <div

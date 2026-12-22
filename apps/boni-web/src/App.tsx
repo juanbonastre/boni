@@ -23,8 +23,11 @@ import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
 import { focusAtEnd } from "./core/caret.ts";
+import { useAskAboutCorrections } from "./core/corrections.ts";
+import { useAskBeforeLeaving } from "./core/leaving.ts";
 import { chipTitle, pointAttrs, pointKey, readRef } from "./core/pointing.ts";
-import { host, PHONE_QUERY } from "./host.ts";
+import { host } from "./host.ts";
+import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
   closeProposal,
@@ -60,10 +63,13 @@ import { useTheme } from "./theme.ts";
 export function App() {
   useTheme();
   // Narrower than 640 px (a phone, the Android app): its own layout, made for the phone (MobileApp).
-  const mobile = useMedia(PHONE_QUERY);
+  const mobile = usePhoneLayout();
   useShortcuts(mobile);
   // The conversion's one notice (AU-225), on the phone too.
   useConversionNotice();
+  useAskAboutCorrections();
+  // A note over its limit is kept nowhere, whatever is on the screen now.
+  useAskBeforeLeaving(useStore((s) => Object.keys(s.longNotes).length > 0));
   const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const panelOpen = useStore((s) => s.panel != null);

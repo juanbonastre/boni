@@ -2,6 +2,7 @@ import { MessageCircle, Plus, Send, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CHAT_ACTIONS, type PageChat } from "../core/agent.ts";
 import { loadPageChat, savePageChat, sendInPageChat, showAutomation, useStore } from "../store.ts";
+import { OverLimit, overMessage } from "./OverLimit.tsx";
 
 /**
  * A page's chat (docs/sistema.md §4.6 point 6, D-61): the «Chat» block. Its welcome and its buttons are its flow's
@@ -24,7 +25,7 @@ export function PageChatBlock({ flow }: { flow: string }) {
       </div>
     );
   const send = (words: string) => {
-    if (!words.trim() || busy) return;
+    if (!words.trim() || busy || overMessage(words)) return;
     void sendInPageChat(flow, words);
     setText("");
   };
@@ -63,17 +64,18 @@ export function PageChatBlock({ flow }: { flow: string }) {
         <input
           className="input"
           value={text}
-          maxLength={8000}
+          aria-invalid={overMessage(text) || undefined}
           placeholder={t("pagechat.placeholder")}
           aria-label={t("pagechat.placeholder")}
           disabled={!!chat && !chat.enabled}
           onChange={(e) => setText(e.target.value)}
         />
+        <OverLimit text={text} />
         <button
           type="submit"
           className="icon-btn"
           aria-label={t("pagechat.send")}
-          disabled={busy || !text.trim() || (!!chat && !chat.enabled)}
+          disabled={busy || !text.trim() || overMessage(text) || (!!chat && !chat.enabled)}
         >
           <Send size={16} strokeWidth={1.8} />
         </button>

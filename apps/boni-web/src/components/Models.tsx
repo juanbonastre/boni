@@ -23,9 +23,11 @@ import {
   type ModelWhere,
   type ModelsView as View,
 } from "../core/agent.ts";
+import { numberText, parseNumber } from "../core/answers.ts";
 import { ApiError } from "../core/api.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
+import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { markParts, modelName, moved, nameOfId, used } from "../core/modelChoices.ts";
 import { evalFailText } from "../core/runText.ts";
 import { agentApi, errorText, loadModelChoices, toast, useStore } from "../store.ts";
@@ -346,6 +348,13 @@ export function ModelRows({
   );
 }
 
+/** The budget's fields. */
+const BUDGET_LABEL = {
+  monthly: "models.monthly",
+  warn: "models.warnAt",
+  rate: "models.rate",
+} as const;
+
 /** The month's budget line and its change (under the spending tile). */
 export function Budget({
   t,
@@ -361,12 +370,31 @@ export function Budget({
   onChanged: (v: View) => void;
 }) {
   const [edit, setEdit] = useState<{ monthly: string; warn: string; rate: string } | null>(null);
+  const lang = useStore((s) => s.settings.language);
+  const [errors, setErrors] = useState<{ monthly?: string; warn?: string; rate?: string }>({});
   const { budget } = view;
+  const shown = () => ({
+    monthly: numberText(budget.monthlyEur, lang),
+    warn: numberText(Math.round(budget.warnAt * 100), lang),
+    rate: numberText(view.usdToEur, lang),
+  });
+  useAskBeforeLeaving(!!edit && JSON.stringify(edit) !== JSON.stringify(shown()));
   const save = async () => {
     if (!edit) return;
-    const monthlyEur = Number(edit.monthly.replace(",", "."));
-    const warnAt = Number(edit.warn.replace(",", ".")) / 100;
-    const usdToEur = Number(edit.rate.replace(",", "."));
+    // Read as a cell reads a number, in the app's language; what is not one, or is out of its limits, is said beside
+    // its field and the form stays (problem 83).
+    const read = (text: string, ok: (n: number) => boolean, limit: string) => {
+      const n = parseNumber(text, lang);
+      const why = n === null ? (text.trim() ? "ask.badNumber" : limit) : ok(n) ? null : limit;
+      return { n: n ?? 0, why: why ? t(why) : undefined };
+    };
+    // The server's limits (packages/agent/src/models.ts, `configErrors`).
+    const monthly = read(edit.monthly, (n) => n >= 0 && n <= 10_000, "models.monthlyLimit");
+    const warn = read(edit.warn, (n) => n > 0 && n <= 100, "models.warnLimit");
+    const rate = read(edit.rate, (n) => n > 0.1 && n < 10, "models.rateLimit");
+    setErrors({ monthly: monthly.why, warn: warn.why, rate: rate.why });
+    if (monthly.why || warn.why || rate.why) return;
+    const [monthlyEur, warnAt, usdToEur] = [monthly.n, warn.n / 100, rate.n];
     try {
       const v = await agentApi.setModelBudget({ monthlyEur, warnAt, usdToEur });
       if (v) onChanged(v);
@@ -381,30 +409,28 @@ export function Budget({
       <div className="models-more">
         {edit ? (
           <div className="models-form">
-            <label>
-              <span>{t("models.monthly")}</span>
-              <input
-                inputMode="decimal"
-                value={edit.monthly}
-                onChange={(e) => setEdit({ ...edit, monthly: e.target.value })}
-              />
-            </label>
-            <label>
-              <span>{t("models.warnAt")}</span>
-              <input
-                inputMode="numeric"
-                value={edit.warn}
-                onChange={(e) => setEdit({ ...edit, warn: e.target.value })}
-              />
-            </label>
-            <label>
-              <span>{t("models.rate")}</span>
-              <input
-                inputMode="decimal"
-                value={edit.rate}
-                onChange={(e) => setEdit({ ...edit, rate: e.target.value })}
-              />
-            </label>
+            {(["monthly", "warn", "rate"] as const).map((k) => (
+              <div key={k} className="models-field">
+                <label>
+                  <span>{t(BUDGET_LABEL[k])}</span>
+                  <input
+                    inputMode={k === "warn" ? "numeric" : "decimal"}
+                    value={edit[k]}
+                    aria-invalid={errors[k] ? true : undefined}
+                    aria-describedby={errors[k] ? `budget-${k}-error` : undefined}
+                    onChange={(e) => {
+                      setEdit({ ...edit, [k]: e.target.value });
+                      setErrors({ ...errors, [k]: undefined });
+                    }}
+                  />
+                </label>
+                {errors[k] && (
+                  <span id={`budget-${k}-error`} className="field-error" role="alert">
+                    {errors[k]}
+                  </span>
+                )}
+              </div>
+            ))}
             <span className="models-actions">
               <button type="button" className="btn" onClick={() => setEdit(null)}>
                 {t("models.cancel")}
@@ -432,13 +458,10 @@ export function Budget({
               <button
                 type="button"
                 className="btn ghost small"
-                onClick={() =>
-                  setEdit({
-                    monthly: String(budget.monthlyEur),
-                    warn: String(Math.round(budget.warnAt * 100)),
-                    rate: String(view.usdToEur),
-                  })
-                }
+                onClick={() => {
+                  setErrors({});
+                  setEdit(shown());
+                }}
               >
                 {t("models.budgetEdit")}
               </button>
@@ -872,9 +895,13 @@ export function ModelPanel({
   const addTag = async () => {
     const name = typed.trim();
     if (!name) return;
+    // The server tells tags apart whatever their capitals.
+    const has = list.tags.find((g) => g.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (has && m.tags.some((g) => g.id === has.id))
+      return setProblem(t("models.tagHas", { tag: has.name }));
     setProblem(null);
     try {
-      const id = list.tags.find((g) => g.name === name)?.id ?? (await agentApi.addTag(name));
+      const id = has?.id ?? (await agentApi.addTag(name));
       if (!id) return;
       setTyped("");
       if (!m.tags.some((g) => g.id === id)) await setTags([...m.tags.map((g) => g.id), id], false);

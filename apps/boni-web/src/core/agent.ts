@@ -3053,6 +3053,8 @@ export interface DataField {
   relation?: { target: string; many: boolean };
   /** A mother's field her daughter has: changed at the mother, never in the daughter's table. */
   inherited?: boolean;
+  /** The longest text it takes, when it is less than its kind's (a name in «Mis datos»): put by the app itself. */
+  max?: number;
 }
 /** A collection in the tree: its mother, its name and whether its records with a note show under it. */
 export interface TreeCollection {
@@ -4640,7 +4642,10 @@ export class AgentApi {
       unlock ? { unlock: true } : undefined,
       "api/data/rules",
     ));
-  /** How a collection's rows open: properties unfolded or not, and those hidden one by one. */
+  /**
+   * How a collection's rows open: properties unfolded or not, and those hidden one by one. Its views, all of them, go
+   * with the ones they were made from (`was`); the answer is the views there are now, another tab's too.
+   */
   setRowUi = async (
     type: string,
     patch: {
@@ -4650,9 +4655,17 @@ export class AgentApi {
       folded?: string[];
       widths?: Record<string, number>;
       views?: SavedView[];
+      was?: SavedView[];
     },
-  ) =>
-    void (await this.call("PUT", `/${encodeURIComponent(type)}/row-ui`, patch, "api/data/types"));
+  ): Promise<SavedView[]> => {
+    const r = await this.call(
+      "PUT",
+      `/${encodeURIComponent(type)}/row-ui`,
+      patch,
+      "api/data/types",
+    );
+    return savedViewsOf(isObj(r) ? r.views : undefined);
+  };
   /** How much the models may see of a collection; `unlock` lowers a private one (its own page only). */
   setProtection = async (type: string, level: AiLevel, unlock = false) =>
     void (await this.call(

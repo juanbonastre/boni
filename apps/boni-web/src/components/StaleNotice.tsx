@@ -20,6 +20,10 @@ function typedText(
   return ghostText(f, v, locale);
 }
 
+/** What was typed in a column that is gone, with nothing to read it by. */
+const plainText = (v: DataValue): string =>
+  v === null || v === undefined || typeof v === "object" ? "" : v === true ? "✓" : String(v);
+
 /** One line for each, under the top bar and in its own room, until the person decides: nothing typed goes by itself. */
 export function StaleNotice() {
   const held = useStore((s) => s.held);
@@ -46,20 +50,26 @@ function Line({ held: h }: { held: Held }) {
     string,
     string
   >;
+  const column = h.kind === "cell" ? h.column : undefined;
   // Kept from before the window opened: its column's name comes with the collections.
-  if (h.kind === "cell" && !field) return null;
+  if (h.kind === "cell" && !field && !column) return null;
   const what =
     h.kind === "cell"
-      ? `${field?.name ?? ""}: ${(field && typedText(field, h.typed, titles, locale)) || t("auto.value.empty")}`
+      ? `${field?.name ?? column?.name ?? ""}: ${(field ? typedText(field, h.typed, titles, locale) : plainText(h.typed)) || t("auto.value.empty")}`
       : h.title || t("page.untitled");
-  const Icon = h.kind === "cell" ? History : Trash2;
+  const Icon = h.kind === "cell" && !column ? History : Trash2;
+  const said = column
+    ? "db.columnGone"
+    : h.kind === "cell"
+      ? "db.changed"
+      : h.kind === "page"
+        ? "page.gone"
+        : "db.rowGone";
   return (
     <div className="stale-notice" role="alert" data-testid="stale-notice">
       <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
       <span className="stale-text">
-        <strong>
-          {t(h.kind === "cell" ? "db.changed" : h.kind === "page" ? "page.gone" : "db.rowGone")}
-        </strong>
+        <strong>{t(said)}</strong>
         {" · "}
         {what}
       </span>
@@ -68,7 +78,7 @@ function Line({ held: h }: { held: Held }) {
         className="btn small"
         onClick={() => void (h.kind === "cell" ? replaceHeld(h) : restoreHeld(h))}
       >
-        {t(h.kind === "cell" ? "db.changedReplace" : "page.restore")}
+        {t(h.kind === "cell" && !column ? "db.changedReplace" : "page.restore")}
       </button>
       <button
         type="button"

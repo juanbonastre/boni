@@ -83,6 +83,26 @@ export function normalize(spec: ChartSpec): ChartSpec {
   return { ...s, period };
 }
 
+/**
+ * A definition being edited: `spec`, the coherent one that is shown and saved, and `meant`, everything chosen so far,
+ * also what the kind now on does not use. A look at «Cifra» and back leaves the chart as it was (problem 77).
+ */
+export interface Editing {
+  spec: ChartSpec;
+  meant: ChartSpec;
+}
+export const editingOf = (spec: ChartSpec): Editing => ({ spec, meant: spec });
+
+/** One change, made on what is shown: only what it touched is chosen anew. */
+export function edited(e: Editing, change: (s: ChartSpec) => ChartSpec): Editing {
+  const next = change(e.spec);
+  const touched = (Object.keys({ ...e.spec, ...next }) as (keyof ChartSpec)[]).filter(
+    (k) => JSON.stringify(next[k]) !== JSON.stringify(e.spec[k]),
+  );
+  const meant = { ...e.meant, ...Object.fromEntries(touched.map((k) => [k, next[k]])) };
+  return { spec: normalize(meant), meant };
+}
+
 export const OPS = [
   "in",
   "not_in",

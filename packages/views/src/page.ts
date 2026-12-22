@@ -308,6 +308,47 @@ export function savedViewsOf(value: unknown): SavedView[] {
   return out;
 }
 
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A collection's views changed in two places at once (task 217, problem 89): `mine`, made here from `was`, put on
+ * what there is `now`. A view added, renamed or changed on either side stays, setting by setting (its filter there and
+ * its sort here are both kept; the same one, as it is here); one deleted stays deleted, unless the other side changed
+ * it. In the order there is now, a new one after the one it was put after here.
+ */
+export function mergeViews(
+  was: readonly SavedView[],
+  mine: readonly SavedView[],
+  now: readonly SavedView[],
+): SavedView[] {
+  // None kept yet, or nobody else changed them: as they are here, their order too.
+  if (!now.length || sameJson(was, now)) return [...mine];
+  const of = (l: readonly SavedView[], id: string) => l.find((v) => v.id === id);
+  const both = (v: SavedView, base: SavedView | undefined, there: SavedView): SavedView => {
+    const [a, b, c] = [v, base ?? {}, there] as unknown as Record<string, unknown>[];
+    const out: Record<string, unknown> = {};
+    for (const k of new Set([...Object.keys(c ?? {}), ...Object.keys(a ?? {})])) {
+      const value = sameJson(a?.[k], b?.[k]) ? c?.[k] : a?.[k];
+      if (value !== undefined) out[k] = value;
+    }
+    return out as unknown as SavedView;
+  };
+  const out = now.flatMap((there) => {
+    const here = of(mine, there.id);
+    const base = of(was, there.id);
+    if (here) return [both(here, base, there)];
+    return base && sameJson(base, there) ? [] : [there];
+  });
+  mine.forEach((v, i) => {
+    if (of(now, v.id)) return;
+    const base = of(was, v.id);
+    if (base && sameJson(base, v)) return;
+    const before = mine.slice(0, i).findLast((x) => of(out, x.id));
+    out.splice(before ? out.findIndex((x) => x.id === before.id) + 1 : 0, 0, v);
+  });
+  return out.length ? out : [...mine];
+}
+
 /** Each row's system columns, in the order a table shows them. */
 export const SYSTEM_COLUMNS = [
   "created",
