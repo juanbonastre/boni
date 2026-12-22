@@ -108,6 +108,65 @@ test("every agent names its model and effort", () => {
   }
 });
 
+/** The review's canonical labels (docs/agents/conformance.md, T-27): what can go wrong in a PR that changes a screen. */
+const WHAT_CAN_GO_WRONG = [
+  "The server refuses it",
+  "Over a limit",
+  "No network",
+  "Another tab changed it",
+  "Reloaded halfway",
+  "Esc and Tab",
+  "Undo",
+  "Mobile and English",
+];
+/** The entries of a design's «Cuando falla» (docs/agents/conformance.md, T-27). */
+const CUANDO_FALLA = ["Límites", "Errores", "Conflicto", "Vacío", "Móvil"];
+
+test("T-27 · the eight rows and the five entries of the review are written where it reads them", () => {
+  const read = (f) => readFileSync(join(ROOT, f), "utf8");
+  /** The labels a file lacks, or holds out of their order. */
+  const lacking = (text, labels) => {
+    let at = -1;
+    return labels.filter((l) => {
+      const i = text.indexOf(l, at + 1);
+      if (i < 0) return true;
+      at = i;
+      return false;
+    });
+  };
+  for (const f of ["docs/agents/conformance.md", ".claude/agents/conformance-reviewer.md"]) {
+    const text = read(f);
+    assert.ok(
+      text.includes("Cuando falla"),
+      `${f} names the design's section «Cuando falla» (T-27)`,
+    );
+    assert.deepEqual(
+      lacking(text, CUANDO_FALLA),
+      [],
+      `${f} lacks entries of «Cuando falla», in order (T-27)`,
+    );
+    assert.ok(
+      text.includes("What can go wrong"),
+      `${f} names the PR's table «What can go wrong» (T-27)`,
+    );
+    assert.deepEqual(
+      lacking(text, WHAT_CAN_GO_WRONG),
+      [],
+      `${f} lacks rows of «What can go wrong», in order (T-27)`,
+    );
+  }
+  // The skill holds the template a builder copies: each label as a row of the table, in order.
+  const skill = read(".claude/skills/change-cycle/SKILL.md");
+  assert.deepEqual(
+    lacking(
+      skill,
+      WHAT_CAN_GO_WRONG.map((l) => `| ${l} |`),
+    ),
+    [],
+    ".claude/skills/change-cycle/SKILL.md lacks rows of the template «What can go wrong», in order (T-27)",
+  );
+});
+
 /** Frontmatter keys Claude Code reads in a skill (code.claude.com/docs/en/skills, 2026-12-04); a typo fails here. */
 const SKILL_KEYS = new Set([
   "name",

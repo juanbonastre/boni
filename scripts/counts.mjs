@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 /**
- * Counts that may only go down (docs/principios.md, T-16, T-17 and T-23; tasks 193 and 199). Four of them, over every
- * file git keeps: tests that do not run (each needs a line in `scripts/skipped-tests.json` with its task and date; a
- * focused `.only` always fails), rules of `docs/principios.md` that no test that runs names by its id in its title,
- * the owner's personal data and secrets (his quoted sentences among them, task 190), and the tests marked
- * `alone(reason)` (they hold the serial pass of `make check` and no bound proves they need it). The last three are
- * held by `scripts/counts-baseline.txt`, which may only go down.
- * `pnpm lint` runs it (so `make check` and CI's `check` do); `--write` lowers the baseline, `--report` gives the
- * numbers, `--hash` turns personal values read from stdin into salted hashes: `name` and `account` go into
- * `scripts/counts-hashes.txt`, `owner-email` and `machine` into a private file outside git (`privatePath()`).
+ * Counts that may only go down (docs/principios.md, T-16, T-17, T-23 and T-26; tasks 193, 199 and 212). Six of them,
+ * over the files git keeps: tests that do not run (each needs a line in `scripts/skipped-tests.json` with its task and
+ * date; a focused `.only` always fails), rules of `docs/principios.md` that no test that runs names by its id in its
+ * title, the owner's personal data and secrets (his quoted sentences among them, task 190), the tests marked
+ * `alone(reason)` (they hold the serial pass of `make check` and no bound proves they need it), the findings of three
+ * accessibility rules of Biome that `biome.json` keeps off (`a11y`: Biome itself runs them over the `.tsx` and `.jsx`
+ * files, and a suppression comment naming them counts as a finding), and date arithmetic done outside
+ * `packages/calendar/src/time.ts` (`date-math`, read from the code of `apps/` and `packages/` without its tests). All
+ * but the first are held by `scripts/counts-baseline.txt`, which may only go down.
+ * `pnpm lint` runs it (so `make check` and CI's `check` do); `--write` lowers the baseline, `--init <kind>` writes the
+ * first lines of a kind the baseline has none of, `--report` gives the numbers, `--hash` turns personal values read
+ * from stdin into salted hashes: `name` and `account` go into `scripts/counts-hashes.txt`, `owner-email` and `machine`
+ * into a private file outside git (`privatePath()`).
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { hash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
@@ -235,8 +239,8 @@ export function testCalls(source) {
 const MODIFIERS = new Set(["describe", "serial", "parallel", "concurrent", "sequential", "each"]);
 
 /** The repo's test files, read once. */
-function testFiles() {
-  return trackedFiles(".")
+function testFiles(tracked = trackedFiles(".")) {
+  return tracked
     .filter((f) => TEST_FILE.test(f))
     .map((file) => {
       const source = readFileSync(join(ROOT, file), "utf8");
@@ -357,10 +361,18 @@ export const KINDS_C = [
   "secret",
   "alone",
   "quote",
+  "a11y",
+  "date-math",
 ];
 const HASHED = new Set(["name", "account", "owner-email", "machine"]);
-/** The kinds that are about tests, not about the owner's data: the rule each answers to. */
-const TEST_KINDS = new Map([["alone", "T-23"]]);
+/** The kinds that are not the owner's data: the rule each answers to, and how `--report` names it. */
+const RULE_KINDS = new Map([
+  ["alone", { rule: "T-23", label: "tests alone" }],
+  ["a11y", { rule: "T-26", label: "a11y findings of the rules biome.json keeps off" }],
+  ["date-math", { rule: "T-26", label: "date math outside packages/calendar/src/time.ts" }],
+]);
+/** Kinds whose rise lists every finding of the file (the others list eight). */
+const LIST_ALL = new Set(["a11y", "date-math"]);
 /** The kinds whose hashes live outside git (decided 2026-12-03): not even their hashes are public. */
 export const PRIVATE_KINDS = new Set(["owner-email", "machine"]);
 const PUBLIC_KINDS = new Set([...HASHED].filter((k) => !PRIVATE_KINDS.has(k)));
@@ -751,7 +763,244 @@ export function aloneTests(files) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The baseline of (b), (c) and (d): one line per count, which may only go down.
+// (e) Accessibility rules of Biome that biome.json keeps off (T-26, task 212).
+
+/**
+ * Off in `biome.json` on purpose, and counted here per file instead (decided 2026-12-22, task 212): turning them on
+ * would mean a suppression comment in some forty files that other branches are editing. Biome's `--only` runs a rule
+ * even when the configuration has it off.
+ */
+export const A11Y_RULES = [
+  "lint/a11y/noStaticElementInteractions",
+  "lint/a11y/useKeyWithClickEvents",
+  "lint/a11y/useSemanticElements",
+];
+const A11Y_FILE = /\.(tsx|jsx)$/;
+/** The repository's own Biome, the version `package.json` pins: never one from the network. */
+export const BIOME = "node_modules/.bin/biome";
+/**
+ * Where that Biome is: `BONI_COUNTS_BIOME` when set (`scripts/clean-repo.mjs` counts a copy that has no
+ * `node_modules`, with the Biome of the clone it was made from), else this checkout's.
+ */
+export const biomePath = (env = process.env) => env.BONI_COUNTS_BIOME || join(ROOT, BIOME);
+/** Over this size Biome skips a file (its `files.maxSize`) and its GitLab report does not say so. */
+const BIOME_MAX_BYTES = 1024 * 1024;
+
+/**
+ * Biome's arguments for the three rules over `files`. The GitLab reporter: a documented format of another tool
+ * (GitLab's Code Quality report), so its shape does not follow Biome's patch releases, as the `json` reporter's may;
+ * each finding gives its rule (`check_name`), its path relative to the working folder and its first line.
+ * `--max-diagnostics=none`: the default prints twenty and drops the rest.
+ */
+export const biomeArgs = (files) => [
+  "lint",
+  ...A11Y_RULES.map((r) => `--only=${r.slice("lint/".length)}`),
+  "--reporter=gitlab",
+  "--max-diagnostics=none",
+  "--colors=off",
+  ...files,
+];
+
+/**
+ * Biome run over `files` from `cwd`: `{ status, signal, stdout, stderr, error }` once it ends. Started at once and
+ * awaited later, so it runs while the rest of the counts are read.
+ */
+export function runBiome(files, { cwd = ROOT, bin = biomePath() } = {}) {
+  return new Promise((done) => {
+    if (!files.length) {
+      done({ status: 0, signal: null, stdout: "[]", stderr: "", error: null });
+      return;
+    }
+    const out = [];
+    const err = [];
+    let child;
+    try {
+      child = spawn(bin, biomeArgs(files), { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      done({ status: null, signal: null, stdout: "", stderr: "", error });
+      return;
+    }
+    child.stdout.on("data", (c) => out.push(c));
+    child.stderr.on("data", (c) => err.push(c));
+    child.on("error", (error) =>
+      done({ status: null, signal: null, stdout: "", stderr: "", error }),
+    );
+    child.on("close", (status, signal) =>
+      done({
+        status,
+        signal,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+        error: null,
+      }),
+    );
+  });
+}
+
+/**
+ * Biome's findings read: `Map<file, found[]>`, kind `a11y`, each with its `line` and `rule`. Throws when the run did
+ * not work, so that a broken run never reads as zero findings (which would ask to lower the baseline). Biome exits 1
+ * both when it found something and when it could not run (it then prints `[]`, as for «no files were processed»), so
+ * the output decides: exit 0 or 1, a JSON array, every entry one of the three rules on one of the `files` with a line,
+ * and exit 1 only with a finding.
+ */
+export function parseBiome({ status, signal, stdout, stderr, error }, files) {
+  const tail = () => (stderr ?? "").trim().split("\n").slice(-6).join(" ").slice(0, 400);
+  if (error)
+    throw new Error(`Biome did not run (${error.code ?? error.message}): run pnpm install`);
+  if (signal || (status !== 0 && status !== 1))
+    throw new Error(`Biome stopped (exit ${status ?? signal}): ${tail()}`);
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    throw new Error(`Biome's output is not its GitLab report: «${stdout.slice(0, 80)}» ${tail()}`);
+  }
+  if (!Array.isArray(report))
+    throw new Error("Biome's GitLab report is not a list: did --reporter=gitlab change?");
+  if (status === 1 && report.length === 0)
+    throw new Error(`Biome failed and reported nothing: ${tail()}`);
+  const listed = new Set(files);
+  const byFile = new Map();
+  for (const d of report) {
+    const rule = d?.check_name;
+    const file = d?.location?.path;
+    const line = d?.location?.lines?.begin;
+    if (!A11Y_RULES.includes(rule))
+      throw new Error(
+        `Biome reported «${rule}», not one of the three rules: ${d?.description ?? ""}`,
+      );
+    if (!listed.has(file) || !Number.isInteger(line) || line < 1)
+      throw new Error(
+        `Biome reported a finding without a known file and line: ${JSON.stringify(d).slice(0, 200)}`,
+      );
+    byFile.set(file, [...(byFile.get(file) ?? []), { kind: "a11y", line, rule }]);
+  }
+  return byFile;
+}
+
+/**
+ * The suppression comments of a file that silence one of the three rules: `biome-ignore`, `biome-ignore-all` or
+ * `biome-ignore-start` naming the rule, the group `lint/a11y` or the whole `lint`. Each counts as one finding, so
+ * that silencing never lowers the count. Read from the source as it is (comments are what it looks for).
+ */
+const A11Y_SUPPRESSION =
+  /biome-ignore(?:-all|-start)?[ \t]+(lint(?:\/a11y(?:\/(?:noStaticElementInteractions|useKeyWithClickEvents|useSemanticElements))?)?)(?![\w/])/g;
+export function a11ySuppressions(source) {
+  const at = lines(source);
+  return [...source.matchAll(A11Y_SUPPRESSION)].map((m) => ({
+    kind: "a11y",
+    line: at.lineOf(m.index),
+    rule: `biome-ignore ${m[1]}`,
+  }));
+}
+
+/**
+ * The `a11y` count of each file: Biome's findings (`parseBiome`) plus its suppression comments. `files`:
+ * `[{ file, source }]` of the `.tsx` and `.jsx` files. Throws on a file so large that Biome skips it: its findings
+ * would vanish in silence.
+ */
+export function a11yFindings(fromBiome, files) {
+  const byFile = new Map();
+  for (const { file, source } of files) {
+    if (Buffer.byteLength(source) > BIOME_MAX_BYTES)
+      throw new Error(`${file} is over 1 MB, which Biome skips: split it`);
+    const found = [...(fromBiome.get(file) ?? []), ...a11ySuppressions(source)].sort(
+      (a, b) => a.line - b.line,
+    );
+    if (found.length) byFile.set(file, found);
+  }
+  return byFile;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// (f) Date arithmetic outside packages/calendar/src/time.ts (T-26, task 212).
+
+/** The one file where wall-clock and civil-day math lives (AGENTS.md). */
+export const TIME_HOME = "packages/calendar/src/time.ts";
+const DATE_MATH_FILE = /^(apps|packages)\/.*\.(ts|tsx|mts|mjs|js|cjs)$/;
+/** Not counted: tests' helpers and folders, and code a tool writes (`*.gen.js`: its source is what is counted). */
+const NOT_SOURCE = /\.test-util\.|\.gen\.\w+$|(^|\/)(test|tests|__tests__|e2e[\w-]*)\//;
+
+/** Whether the `date-math` kind reads `file`. */
+export const dateMathFile = (file) =>
+  DATE_MATH_FILE.test(file) &&
+  !TEST_FILE.test(file) &&
+  !NOT_SOURCE.test(file) &&
+  file !== TIME_HOME;
+
+const UNITS = "FullYear|Month|Date|Day|Hours|Minutes|Seconds|Milliseconds";
+/**
+ * One occurrence each (decided 2026-12-22, task 212): a UTC or local getter or setter of a date's parts,
+ * `getTimezoneOffset`, `Date.UTC(`, a day's length in milliseconds written by hand, and a day cut out of
+ * `toISOString()`. `new Date(` with two arguments or more is found apart (it needs its parentheses). Not counted:
+ * `new Date()`, `new Date(x)`, `Date.now()`, `Date.parse`, `.getTime()`, `.toISOString()` alone, `Intl.DateTimeFormat`,
+ * and hours or minutes written by hand (mostly durations and timeouts).
+ */
+const DATE_MATH = [
+  [new RegExp(`\\.(?:get|set)UTC(?:${UNITS})\\s*\\(`, "g"), "UTC getter or setter"],
+  [
+    new RegExp(`\\.(?:get|set)(?:${UNITS}|Year)\\s*\\(|\\.getTimezoneOffset\\s*\\(`, "g"),
+    "local getter or setter",
+  ],
+  [/(?<![\w$.])Date\s*\.\s*UTC\s*\(/g, "Date.UTC"],
+  [
+    /(?<![\w$.])(?:86_?400_?000|24\s*\*\s*(?:60\s*\*\s*(?:60\s*\*\s*1_?000|60_?000)|3_?600\s*\*\s*1_?000|3_?600_?000)|1_?000\s*\*\s*60\s*\*\s*60\s*\*\s*24)(?![\w.])/g,
+    "a day in ms by hand",
+  ],
+  [
+    /\.toISOString\s*\(\s*\)\s*\.\s*(?:(?:slice|substring|substr)\s*\(\s*0\s*,\s*10\s*\)|split\s*\(\s*(["'`])\s\1\s*\)\s*\[\s*0\s*\])/g,
+    "a day cut from toISOString()",
+  ],
+];
+
+/** Whether the parentheses that open at `open` hold a comma outside any nested bracket. */
+function topLevelComma(code, open) {
+  let d = 0;
+  for (let k = open; k < code.length; k++) {
+    const c = code[k];
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (--d === 0) return false;
+    } else if (c === "," && d === 1) return true;
+  }
+  return false;
+}
+
+/**
+ * The date arithmetic of one source: `[{ kind: "date-math", line, col, rule }]`, read from its code without strings
+ * and comments (`codeOnly`), so a pattern written in a string or a comment is not counted.
+ */
+export function dateMath(source) {
+  const code = codeOnly(source);
+  const at = lines(source);
+  const found = [];
+  const add = (index, rule) =>
+    found.push({ kind: "date-math", line: at.lineOf(index), col: at.col(index), rule });
+  for (const [re, rule] of DATE_MATH)
+    for (const m of code.matchAll(re)) {
+      // The cut by «T»: the string's text is blanked in the code, so the source says which letter it was.
+      if (m[1] && source[m.index + m[0].indexOf(m[1]) + 1] !== "T") continue;
+      add(m.index, rule);
+    }
+  for (const m of code.matchAll(/(?<![\w$.])new\s+Date\s*\(/g))
+    if (topLevelComma(code, m.index + m[0].length - 1)) add(m.index, "new Date(a, b, …)");
+  return found.sort((a, b) => a.line - b.line || a.col - b.col);
+}
+
+/** The `date-math` count of each file: `Map<file, found[]>`; `files`: `[{ file, source }]`, filtered here. */
+export function dateMathFindings(files) {
+  const byFile = new Map();
+  for (const { file, source } of files) {
+    if (!dateMathFile(file)) continue;
+    const found = dateMath(source);
+    if (found.length) byFile.set(file, found);
+  }
+  return byFile;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The baseline of (b) to (f): one line per count, which may only go down.
 
 /**
  * `scripts/counts-baseline.txt` read: `{ rules: string[] | null, counts: Map<"kind file", { n, stamp }> }`. A
@@ -780,10 +1029,12 @@ export function readBaseline(text) {
   return { rules, counts };
 }
 
-const HEADER = `# Counts that may only go down (docs/principios.md, T-16, T-17 and T-23). \`node scripts/counts.mjs\` checks them inside
-# \`pnpm lint\` (so \`make check\` and CI); \`node scripts/counts.mjs --write\` lowers them when they fell. Nothing raises
-# them: a rule added is named in a test, the owner's data and secrets only leave the repo, a test alone is made to hold
-# under load or bounds its time with TIMED. One line per count, with
+const HEADER = `# Counts that may only go down (docs/principios.md, T-16, T-17, T-23 and T-26). \`node scripts/counts.mjs\` checks them
+# inside \`pnpm lint\` (so \`make check\` and CI); \`node scripts/counts.mjs --write\` lowers them when they fell. Nothing
+# raises them: a rule added is named in a test, the owner's data and secrets only leave the repo, a test alone is made
+# to hold under load or bounds its time with TIMED, an a11y finding (three Biome rules biome.json keeps off, a
+# suppression comment naming them included) becomes a real button or gets its role and key handler, and date math
+# outside packages/calendar/src/time.ts moves into a helper there. One line per count, with
 # a stamp, so that two PRs that change the same count conflict in git instead of merging into a wrong number.
 `;
 
@@ -840,18 +1091,22 @@ export function compare(baseline, untested, counts, byFile = new Map(), notLooke
     const was = baseline.counts.get(key)?.n ?? 0;
     const [kind, file] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
     if (notLooked.has(kind)) continue;
+    const rule = RULE_KINDS.get(kind)?.rule ?? "T-17";
     if (now > was) {
       const where = (byFile.get(file) ?? [])
         .filter((f) => f.kind === kind)
-        .slice(0, 8)
-        .map((f) => `${file}:${f.line}:${f.col}${mask(f) ? ` ${mask(f)}` : ""}`)
+        .slice(0, LIST_ALL.has(kind) ? undefined : 8)
+        .map(
+          (f) =>
+            `${file}:${f.line}${f.col ? `:${f.col}` : ""}${f.rule ? ` ${f.rule}` : ""}${mask(f) ? ` ${mask(f)}` : ""}`,
+        )
         .join(", ");
       rises.push(
-        `${TEST_KINDS.get(kind) ?? "T-17"} · ${kind}: ${file} has ${now}, the baseline allows ${was} (+${now - was}). At ${where}. ${ADVICE[kind]} Never raise the baseline`,
+        `${rule} · ${kind}: ${file} has ${now}, the baseline allows ${was} (+${now - was}). At ${where}. ${ADVICE[kind]} Never raise the baseline`,
       );
     } else if (now < was)
       falls.push(
-        `${TEST_KINDS.get(kind) ?? "T-17"} · ${kind}: ${file} fell from ${was} to ${now}: lower the baseline with \`node scripts/counts.mjs --write\` and commit ${BASELINE}`,
+        `${rule} · ${kind}: ${file} fell from ${was} to ${now}: lower the baseline with \`node scripts/counts.mjs --write\` and commit ${BASELINE}`,
       );
   }
   return { rises, falls };
@@ -874,14 +1129,24 @@ const ADVICE = {
     "A test marked alone(reason) runs alone in every make check: make it hold on a loaded machine and take the mark off, or, if it bounds a time, mark it TIMED and check the bound with under() (docs/agents/tests.md, rule 2).",
   quote:
     "A sentence of the owner's quoted, or a decision dated in his name: write the reason in a neutral voice («Decided 2026-11-17: …»), without his words (AGENTS.md).",
+  a11y: "An element that answers a click is a real <button> (or the semantic element its role names, such as <a> or <li>), or it takes a role, a tabIndex and a key handler (onKeyDown) beside the click; a biome-ignore comment naming these rules counts as the finding it silences (decided 2026-12-22, task 212).",
+  "date-math":
+    "Civil-day and wall-clock computation goes through packages/calendar/src/time.ts (MS_DAY, daysFromCivil, civilFromDays, toLocal, fromLocal, todayIn, addMonths…): use its helper, or add the missing one there (AGENTS.md, decided 2026-12-22, task 212).",
 };
 
 // ---------------------------------------------------------------------------------------------------------------
 // The whole repo.
 
-/** Today's counts of the repo: `{ skips, skipProblems, untested, byFile, counts, ids }`. */
-export function measure() {
-  const files = testFiles();
+/**
+ * Today's counts of the repo: `{ skips, skipProblems, untested, byFile, counts, ids, notLooked, toolProblems }`.
+ * Biome starts first and runs while the rest is read. When it did not work, `toolProblems` says why (the check
+ * fails) and `a11y` joins `notLooked`, so its lines of the baseline neither fall nor are lowered by `--write`.
+ */
+export async function measure({ bin = biomePath() } = {}) {
+  const tracked = trackedFiles(".");
+  const a11yFiles = tracked.filter((f) => A11Y_FILE.test(f));
+  const biome = runBiome(a11yFiles, { bin });
+  const files = testFiles(tracked);
   const skips = repoSkips(files);
   const list = JSON.parse(readFileSync(join(ROOT, SKIP_LIST), "utf8")).skipped;
   const skipProblems = checkSkips(skips, list);
@@ -889,9 +1154,23 @@ export function measure() {
   const named = namedIds(files);
   const untested = new Set(ids.filter((id) => !named.has(id)));
   const hashes = loadHashes();
-  const byFile = scanRepo(hashes);
-  for (const [file, found] of aloneTests(files))
-    byFile.set(file, [...(byFile.get(file) ?? []), ...found]);
+  const byFile = scanRepo(hashes, tracked);
+  const merge = (more) => {
+    for (const [file, found] of more) byFile.set(file, [...(byFile.get(file) ?? []), ...found]);
+  };
+  merge(aloneTests(files));
+  const read = (file) => ({ file, source: readFileSync(join(ROOT, file), "utf8") });
+  merge(dateMathFindings(tracked.filter(dateMathFile).map(read)));
+  const notLooked = new Set(hashes.notLooked);
+  const toolProblems = [];
+  try {
+    merge(a11yFindings(parseBiome(await biome, a11yFiles), a11yFiles.map(read)));
+  } catch (e) {
+    toolProblems.push(
+      `T-26 · a11y: not counted, so the check fails (it never reads as zero): ${e.message}`,
+    );
+    notLooked.add("a11y");
+  }
   return {
     skips,
     skipProblems,
@@ -899,17 +1178,40 @@ export function measure() {
     untested,
     byFile,
     counts: tally(byFile),
-    notLooked: hashes.notLooked,
+    notLooked,
+    toolProblems,
   };
 }
 
-/** The problems of the repo: sentences, empty when all is well. */
-export function checkRepo(m = measure()) {
+/** The problems of the repo, from `measure()`'s result: sentences, empty when all is well. */
+export function checkRepo(m) {
   const path = join(ROOT, BASELINE);
   if (!existsSync(path)) return [`${BASELINE} is missing`];
   const baseline = readBaseline(readFileSync(path, "utf8"));
   const { rises, falls } = compare(baseline, m.untested, m.counts, m.byFile, m.notLooked);
-  return [...m.skipProblems.map((p) => `T-16 · ${p}`), ...rises, ...falls];
+  return [
+    ...m.skipProblems.map((p) => `T-16 · ${p}`),
+    ...(m.toolProblems ?? []),
+    ...rises,
+    ...falls,
+  ];
+}
+
+/**
+ * The first lines of a kind the baseline has none of (a kind added to this script): today's counts of that kind,
+ * each with its stamp. Refused for a kind that has a line already: `--write` only lowers, and nothing raises.
+ */
+export function initKind(baseline, kind, counts, contentOf) {
+  if (!KINDS_C.includes(kind)) throw new Error(`«${kind}» is not a kind (${KINDS_C.join(", ")})`);
+  if ([...baseline.counts.keys()].some((k) => k.startsWith(`${kind} `)))
+    throw new Error(
+      `${BASELINE} has lines of «${kind}» already: --init <kind> only starts a kind; --write lowers it`,
+    );
+  const out = new Map(baseline.counts);
+  for (const [key, n] of counts)
+    if (key.startsWith(`${kind} `))
+      out.set(key, { n, stamp: stampOf(contentOf(key.slice(key.indexOf(" ") + 1))) });
+  return { rules: baseline.rules ?? [], counts: out };
 }
 
 /**
@@ -950,13 +1252,16 @@ export function report(m) {
     row.set(kind, (row.get(kind) ?? 0) + n);
     byFolder.set(top, row);
   }
-  const personal = KINDS_C.filter((k) => !TEST_KINDS.has(k));
+  const personal = KINDS_C.filter((k) => !RULE_KINDS.has(k));
   lines.push(
     `personal data and secrets: ${personal.reduce((a, k) => a + (byKind.get(k) ?? 0), 0)}`,
   );
   for (const k of personal)
     lines.push(`  ${k}: ${m.notLooked?.has(k) ? "not looked for" : (byKind.get(k) ?? 0)}`);
-  for (const [k, rule] of TEST_KINDS) lines.push(`tests ${k} (${rule}): ${byKind.get(k) ?? 0}`);
+  for (const [k, { rule, label }] of RULE_KINDS)
+    lines.push(
+      `${label} (${k}, ${rule}): ${m.notLooked?.has(k) ? "not counted (Biome did not run)" : (byKind.get(k) ?? 0)}`,
+    );
   lines.push("per top-level folder:");
   for (const [top, row] of [...byFolder].sort())
     lines.push(
@@ -988,47 +1293,55 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
   const started = performance.now();
-  const m = measure();
+  const m = await measure();
   if (arg === "--report") {
     for (const line of report(m)) console.log(line);
     process.exit(0);
   }
   if (arg === "--write" || arg === "--init") {
     const path = join(ROOT, BASELINE);
-    if (arg === "--init" && existsSync(path)) {
-      console.error(`${BASELINE} exists: --init only starts it; --write lowers it`);
+    const kind = arg === "--init" ? process.argv[3] : undefined;
+    const refuse = (why) => {
+      console.error(why);
       process.exit(1);
+    };
+    const old = existsSync(path) ? readBaseline(readFileSync(path, "utf8")) : null;
+    let next;
+    if (kind) {
+      // The first lines of a kind added to this script (task 212): only for a kind with no line yet.
+      if (m.notLooked.has(kind)) refuse(`«${kind}» was not counted here: nothing written`);
+      try {
+        next = initKind(old ?? { rules: [], counts: new Map() }, kind, m.counts, fileContent);
+      } catch (e) {
+        refuse(e.message);
+      }
+    } else if (arg === "--init") {
+      if (old)
+        refuse(
+          `${BASELINE} exists: --init only starts it (or, as --init <kind>, a kind it has no line of); --write lowers it`,
+        );
+      const stamped = ([k, n]) => [
+        k,
+        { n, stamp: stampOf(fileContent(k.slice(k.indexOf(" ") + 1))) },
+      ];
+      next = { rules: [...m.untested], counts: new Map([...m.counts].map(stamped)) };
+    } else {
+      if (!old) refuse(`${BASELINE} is missing`);
+      next = lowered(old, m.untested, m.counts, fileContent, m.notLooked);
     }
-    const next =
-      arg === "--init"
-        ? {
-            rules: [...m.untested],
-            counts: new Map(
-              [...m.counts].map(([k, n]) => [
-                k,
-                { n, stamp: stampOf(fileContent(k.slice(k.indexOf(" ") + 1))) },
-              ]),
-            ),
-          }
-        : lowered(
-            readBaseline(readFileSync(path, "utf8")),
-            m.untested,
-            m.counts,
-            fileContent,
-            m.notLooked,
-          );
     writeFileSync(path, writeBaselineText(next));
     console.log(`${BASELINE} written`);
   }
   const problems = [...checkRepo(m), ...pullRequestProblems(loadHashes())];
   const ms = Math.round(performance.now() - started);
   for (const p of problems) console.error(p);
-  if (m.notLooked.size)
+  const privateKinds = [...m.notLooked].filter((k) => PRIVATE_KINDS.has(k));
+  if (privateKinds.length)
     console.log(
-      `counts (T-17): ${[...m.notLooked].join(" and ")} not looked for: the private hashes (${PRIVATE_HASHES}, outside git) are not on this machine`,
+      `counts (T-17): ${privateKinds.join(" and ")} not looked for: the private hashes (${PRIVATE_HASHES}, outside git) are not on this machine`,
     );
   console.log(
-    `counts (T-16, T-17, T-23): ${problems.length ? `${problems.length} to fix` : "held"}, in ${ms} ms`,
+    `counts (T-16, T-17, T-23, T-26): ${problems.length ? `${problems.length} to fix` : "held"}, in ${ms} ms`,
   );
   process.exit(problems.length ? 1 : 0);
 }

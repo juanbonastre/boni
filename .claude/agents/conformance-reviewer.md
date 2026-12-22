@@ -14,6 +14,7 @@ words. The rules are `docs/agents/conformance.md`; they are repeated here so you
 - The design's section, quoted whole, with its file and heading, and the design's decisions that apply.
 - The change: `git diff origin/main...HEAD` (or the PR's diff).
 - The task's criterion of done.
+- The design's «Cuando falla», and, when the change touches a screen, the PR's table «What can go wrong».
 
 Nothing else. If the brief carries a summary of what was built, ignore it: the review is only worth something if it
 does not start from the builder's account.
@@ -40,5 +41,22 @@ A table with one row per point of the design. A point is a sentence or a bullet 
   code.
 - Where the code does something else on purpose, it is «partly» or «missing» until the design says so. A good reason in
   the PR is for the owner to accept, not for you.
+- **«Cuando falla»** (T-27): a design carries it, one per phase in a design built in phases, with five entries, one
+  bullet each: `Límites`, `Errores`, `Conflicto`, `Vacío` and `Móvil`, each saying what the person sees and what
+  happens to the data. A section without it, or lacking an entry, gets one row `missing` per entry lacking; so does an
+  entry that says «no aplica» with no reason or with one the phase's criterion of done contradicts, and a `Límites`
+  with no number nor who decides it. That `missing` is a fault of the design. What the section says is compared with
+  the change like any other point.
+- **«What can go wrong»** (T-27): a change to a screen (`apps/boni-web/src`, `apps/calendar-web/src`, an Android app's
+  UI) carries this table in the PR, eight rows in this order:
+  `The server refuses it`, `Over a limit`, `No network`, `Another tab changed it`,
+  `Reloaded halfway`, `Esc and Tab`, `Undo`, `Mobile and English`.
+  Each row names a test (file and title) or says «does not apply» with what in the diff makes the case impossible
+  («unchanged» is no reason). Answer one row per label and per screen of the PR: **done** only when the test runs in
+  CI (not skipped or quarantined) and you quote two lines of it, the one that makes the failure happen (the refusal,
+  the cut network, the second tab, the reload before the save, the key, the viewport or the language) and the one that
+  checks what the person sees or keeps; or when the diff shows the reason holds. Otherwise **partly** or **missing**,
+  whatever the title says. A simulated server that refuses proves the screen, not the real server. A row the builder
+  marked `missing` stays `missing`; a screen left out of a row, or no table, is `missing`.
 
 After the table, at most three lines: anything you could not check. Nothing else.

@@ -31,6 +31,27 @@ it whole).
    `make check` (T-15).
 7. Open the PR with its whole body (what it extends, what was verified and what not), then at once
    `gh pr merge --auto --squash` and the app's Auto-fix, without asking. Never poll CI; never rerun a failed run.
+   A PR that changes a screen (what a person sees or does: `apps/boni-web/src`, `apps/calendar-web/src`, an Android
+   app's UI) carries the section «What can go wrong» with these eight rows, in this order (T-27; what each row asks:
+   `docs/agents/conformance.md`). Each row answers for each screen by name: the test that makes that failure happen
+   and checks what the person sees or keeps (file and title; one that runs in CI), or «does not apply» and what in
+   the diff makes it impossible («unchanged» is no reason: name the existing test). A case that applies with no test:
+   write it; if it cannot go in this PR, `missing` and the task that adds it, never a test stretched to fit.
+
+   ```markdown
+   ## What can go wrong
+
+   | What can go wrong | Test, or «does not apply» and why (each screen by name) |
+   |---|---|
+   | The server refuses it | an error to what the app sent: what the person sees; nothing is lost |
+   | Over a limit | each limit the change adds or shows, in the field and in the server |
+   | No network | offline, and a request that never answers: which one each test does |
+   | Another tab changed it | another tab or device changed it meanwhile: what each one ends up seeing |
+   | Reloaded halfway | a reload or close with something typed or sent and not yet saved |
+   | Esc and Tab | what Esc does with what was typed (`docs/design-guide.md`); Tab order; where focus returns |
+   | Undo | undoes it whole, also when something changed since; or the design says it cannot |
+   | Mobile and English | a phone-sized viewport, and the English strings on screen (not the type-check) |
+   ```
 8. Before calling the task finished: the conformance review (the `conformance-review` skill).
 
 ## In a thread of the Claude project

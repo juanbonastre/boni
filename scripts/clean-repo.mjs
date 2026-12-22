@@ -31,7 +31,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COMMIT_EMAIL, commitProblems, loadHashes, privatePath } from "./counts.mjs";
+import { BIOME, COMMIT_EMAIL, commitProblems, loadHashes, privatePath } from "./counts.mjs";
 import { ROOT } from "./map.mjs";
 
 /** The author's and committer's name when none is given: the project's, nobody's. */
@@ -364,6 +364,22 @@ export function betterleaks(dir, { docker = "docker", image = BETTERLEAKS_IMAGE 
   }
 }
 
+/**
+ * The copy's own `scripts/counts.mjs`, run in it. The copy has no `node_modules`, so the counts that Biome gives (T-26)
+ * run with the Biome of `source`, the clone the copy was made from; the private hashes are that clone's too.
+ */
+export function runCounts(dir, { source = ROOT, args = [] } = {}) {
+  return spawnSync("node", ["scripts/counts.mjs", ...args], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      BONI_COUNTS_PRIVATE: privatePath(process.env, source),
+      BONI_COUNTS_BIOME: join(source, BIOME),
+    },
+    encoding: "utf8",
+  });
+}
+
 /** Every check of a built copy, printed; returns the exit code (0, 1 found something, 2 something could not run). */
 export function checkCopy(dir, { tree, identity, docker, makeCheck, source = ROOT } = {}) {
   let found = 0;
@@ -394,16 +410,12 @@ export function checkCopy(dir, { tree, identity, docker, makeCheck, source = ROO
     `the commit's author, committer and message (T-17)${meta.length ? `: ${meta.join("; ")}` : ""}`,
   );
 
-  const counts = spawnSync("node", ["scripts/counts.mjs"], { cwd: dir, env, encoding: "utf8" });
+  const counts = runCounts(dir, { source });
   say(
     counts.status === 0,
-    `T-16/T-17 counts held by the copy's own scripts/counts.mjs${counts.status ? `:\n${counts.stderr}${counts.stdout}` : ""}`,
+    `T-16/T-17/T-26 counts held by the copy's own scripts/counts.mjs${counts.status ? `:\n${counts.stderr}${counts.stdout}` : ""}`,
   );
-  const report = spawnSync("node", ["scripts/counts.mjs", "--report"], {
-    cwd: dir,
-    env,
-    encoding: "utf8",
-  });
+  const report = runCounts(dir, { source, args: ["--report"] });
   const personal = /personal data and secrets: (\d+)/.exec(report.stdout)?.[1];
   const notLooked = /not looked for/.test(report.stdout);
   say(
