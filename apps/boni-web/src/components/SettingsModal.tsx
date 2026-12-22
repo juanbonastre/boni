@@ -11,6 +11,8 @@ import {
   type ProposalView,
   type Visibility,
 } from "../core/agent.ts";
+import { useMailDraft } from "../core/mailDraft.ts";
+import { toneOf } from "../core/palette.ts";
 import { host, phoneLayout, type Theme } from "../host.ts";
 import type { Lang } from "../i18n.ts";
 import {
@@ -50,6 +52,7 @@ import {
 } from "../store.ts";
 import { ACCENT } from "./Chart.tsx";
 import { whoName } from "./Dash.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
@@ -58,6 +61,7 @@ export function SettingsModal() {
   const t = useStore((s) => s.t);
   const settings = useStore((s) => s.settings);
   const close = () => openSettings(false);
+  const focus = useDialogFocus<HTMLDivElement>();
   const linked = configured(settings);
   type Section =
     | "account"
@@ -94,7 +98,13 @@ export function SettingsModal() {
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={t("settings.title")}>
+      <div
+        ref={focus}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("settings.title")}
+      >
         <div className="modal-head">
           <h2>{t("settings.title")}</h2>
           <button
@@ -131,7 +141,8 @@ export function SettingsModal() {
             role="tabpanel"
             aria-labelledby={`settings-tab-${section}`}
           >
-            <h3>{t(`settings.section.${section}`)}</h3>
+            {/* «Modelos» writes its own: its title has «Añadir modelo» beside it. */}
+            {section !== "models" && <h3>{t(`settings.section.${section}`)}</h3>}
             {section === "account" && <Account />}
             {/* What configures the models (D-05); what they do is on the map's steps (docs/sistema.md §4.4). */}
             {section === "models" && <ModelsSettings />}
@@ -260,7 +271,7 @@ function DesktopWidgets() {
                 <span className="chart-main static">
                   <span
                     className={`swatch square${hidden ? " hollow" : ""}`}
-                    style={{ ["--c" as string]: spec?.color ?? ACCENT }}
+                    style={{ ["--c" as string]: toneOf(spec?.color) ?? ACCENT }}
                   />
                   <span className="nav-name">{name}</span>
                 </span>
@@ -310,7 +321,10 @@ function DesktopWidgets() {
                   key={s.id}
                   label={s.title}
                   icon={
-                    <span className="swatch" style={{ ["--c" as string]: s.color ?? ACCENT }} />
+                    <span
+                      className="swatch"
+                      style={{ ["--c" as string]: toneOf(s.color) ?? ACCENT }}
+                    />
                   }
                   onClick={() => {
                     close();
@@ -480,8 +494,8 @@ export function Account() {
           {settings.sessionEnded ? t("account.endedHelp") : t("account.legacyHelp")}
         </p>
       )}
-      {/* In Boni Calendar's peek the address is the page's own: nothing to choose. */}
-      {!host.embed && (
+      {/* In a browser (and Boni Calendar's peek) the address is the page's own: nothing to choose. */}
+      {!host.ownServer && (
         <label className="field">
           <span className="field-label">{t("settings.url")}</span>
           <input
@@ -809,13 +823,8 @@ function MailSettings() {
   const lang = useStore((s) => s.settings.language);
   const [mail, setMail] = useState<MailView | null | undefined>(undefined);
   const [types, setTypes] = useState<Visibility[] | null>(null);
-  const [form, setForm] = useState({
-    host: "imap.gmail.com",
-    user: "",
-    password: "",
-    folder: "INBOX",
-  });
-  const [editing, setEditing] = useState(false);
+  const [form, setForm, kept] = useMailDraft();
+  const [editing, setEditing] = useState(kept);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(7);
@@ -830,7 +839,7 @@ function MailSettings() {
   }, []);
   if (mail === undefined) return <Loading />;
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setForm({ ...form, [k]: e.target.value });
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -844,7 +853,7 @@ function MailSettings() {
     if ("error" in r) return setError(t(`mail.error.${r.error}`));
     setMail(r);
     setEditing(false);
-    setForm((f) => ({ ...f, password: "" }));
+    setForm(null);
     toast(t("mail.connected"));
   };
   const toggle = async (id: string, on: boolean) => {
@@ -1004,12 +1013,12 @@ function MailSettings() {
                   type="button"
                   className="btn"
                   onClick={() => {
-                    setForm((f) => ({
-                      ...f,
+                    setForm({
                       host: mail.host,
                       user: mail.user,
+                      password: "",
                       folder: mail.folder,
-                    }));
+                    });
                     setEditing(true);
                   }}
                 >
@@ -1039,7 +1048,12 @@ function MailSettings() {
           <div className="field-pair">
             <label className="field">
               <span className="field-label">{t("mail.server")}</span>
-              <input className="input" value={form.host} onChange={set("host")} />
+              <input
+                className="input"
+                value={form.host}
+                placeholder="imap.example.com"
+                onChange={set("host")}
+              />
             </label>
             <label className="field">
               <span className="field-label">{t("mail.folder")}</span>
@@ -1071,8 +1085,16 @@ function MailSettings() {
           <span className="field-help">{t("mail.passwordHelp")}</span>
           {error && <p className="form-error">{error}</p>}
           <div className="modal-actions">
-            {mail && (
-              <button type="button" className="btn" onClick={() => setEditing(false)}>
+            {(mail || kept) && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setForm(null);
+                  setError(null);
+                  setEditing(false);
+                }}
+              >
                 {t("mail.cancel")}
               </button>
             )}

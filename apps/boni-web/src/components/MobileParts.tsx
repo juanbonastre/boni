@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
+import { useDialogFocus } from "./dialogFocus.ts";
 
 /**
  * A place's large title (Apple's), with a line above it (Inicio's day) and what goes on its right (the account's
@@ -93,21 +94,24 @@ export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; l
 export function BottomSheet({
   title,
   close,
+  back = close,
   children,
 }: {
   title: string;
   close: () => void;
+  /** What Back and Esc do, in a step that has another before it. */
+  back?: () => void;
   children: ReactNode;
 }) {
   const t = useStore((s) => s.t);
   useBackLayer();
-  const box = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  const shut = () => {
+  const box = useDialogFocus<HTMLDivElement>();
+  const latest = useRef(back);
+  latest.current = back;
+  const shut = (how: () => void) => {
     const el = document.activeElement;
     if (el instanceof HTMLElement && box.current?.contains(el)) el.blur();
-    latest.current();
+    how();
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -115,18 +119,23 @@ export function BottomSheet({
       // A cell being written takes its own Esc, which goes back to the value before.
       if (e.target instanceof Element && e.target.closest(".db-input")) return;
       e.preventDefault();
-      shut();
+      shut(latest.current);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return createPortal(
-    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut()}>
+    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut(close)}>
       <div ref={box} className="m-bottom-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="m-grabber" aria-hidden="true" />
         <div className="m-sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="m-icon" onClick={shut} aria-label={t("settings.close")}>
+          <button
+            type="button"
+            className="m-icon"
+            onClick={() => shut(close)}
+            aria-label={t("settings.close")}
+          >
             <X size={22} strokeWidth={1.8} />
           </button>
         </div>

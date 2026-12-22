@@ -123,13 +123,13 @@ describe("helpers (finanzas.py's)", () => {
 
   it("rules: an exact one with =, the longest that fits", () => {
     const rules: Rule[] = [
-      ["ucam universidad", "Cafeteria UCAM", "comida/cafeteria-ucam"],
+      ["campus universidad", "Cafeteria Campus", "comida/cafeteria-campus"],
       ["=dia", "Dia", "comida/supermercado"],
-      ["ucam", "UCAM", "comida/cafeteria-ucam"],
+      ["campus", "Campus", "comida/cafeteria-campus"],
     ];
     expect(matchRule(rules, "Dia")?.[1]).toBe("Dia");
     expect(matchRule(rules, "Media Markt Dia")).toBeNull();
-    expect(matchRule(rules, "UCAM Universidad Católica de Murcia")?.[1]).toBe("Cafeteria UCAM");
+    expect(matchRule(rules, "CAMPUS Universidad Ejemplo")?.[1]).toBe("Cafeteria Campus");
   });
 
   it("merchant names in ASCII", () => {

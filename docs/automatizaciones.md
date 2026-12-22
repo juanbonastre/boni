@@ -3964,7 +3964,8 @@ explica nada dentro de la app: son nombres y valores.
   lanza: no hay evaluación de una parte. Se lanza a mano, una cada vez por cuenta, y suma al gasto del mes, como
   hoy; nunca en CI. Una pulsación evalúa ese modelo y ninguno más (hoy evalúa también el modelo actual del uso,
   para comparar: sin usos no hay con cuál, y la lista ya enseña los resultados uno junto a otro). Se guarda la
-  última de cada modelo (hoy, las últimas 20 de la cuenta); una que no termina no guarda nada y deja la anterior.
+  última de cada modelo (hoy, las últimas 20 de la cuenta); una que no termina no guarda nada y deja la anterior,
+  y una que no llegó al modelo en ningún caso (sin conexión, clave rechazada) sale «Fallida» y también la deja.
   Vale 30 días (`EVAL_DAYS`); pasada, dice «Caducada» junto a su resultado. Lo que cuesta, comparado con hoy, está
   debajo de estas reglas. Las pruebas: `apps/server/src/models.test.ts` («AU-234 · one evaluation of a model runs
   every case it can answer once and keeps one result with its parts, and one older than its days is marked

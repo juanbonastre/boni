@@ -1106,7 +1106,7 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
       const canvas = new OffscreenCanvas(image.width, image.height);
       const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
       const probe = document.createElement("i");
-      probe.style.color = "var(--accent)";
+      probe.style.color = "var(--focus)";
       document.body.append(probe);
       const accent = (getComputedStyle(probe).color.match(/\d+/g) ?? []).map(Number);
       probe.remove();
@@ -1116,7 +1116,7 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
         [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].every(
           (v, i) => Math.abs(v - (accent[i] ?? 0)) < 10,
         );
-      // A side is whole when a line of the accent runs near it at each of nine points of its length.
+      // A side is whole when a line of the focus runs near it at each of nine points of its length.
       const whole = (length: number, at: (along: number, deep: number) => boolean) =>
         Array.from({ length: 9 }, (_, i) => Math.floor(((i + 0.5) * length) / 9)).every((along) =>
           [0, 1, 2, 3].some((deep) => at(along, deep)),

@@ -450,10 +450,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const pageAnswerHere = (method: string, p: string, body?: unknown): [number, string] => {
         if (pages === null) return [503, '{"error":"agent-off"}'];
         const info = ({ spec: _s, ...rest }: Record<string, unknown>) => rest;
-        const m = /^api\/pages\/([^/]+)(\/restore)?$/.exec(p);
+        const m = /^api\/pages\/([^/]+)(\/restore|\/copy)?$/.exec(p);
         const b = (body ?? {}) as Record<string, unknown>;
         if (!m) {
-          if (method === "GET") return [200, JSON.stringify({ pages: pageList.map(info) })];
+          if (method === "GET") {
+            const at = (x: Record<string, unknown>) => Number(x.position ?? 0);
+            const sorted = [...pageList].sort((a, b) => at(a) - at(b));
+            return [200, JSON.stringify({ pages: sorted.map(info) })];
+          }
           const page = {
             id: `p${++made}`,
             title: b.title,
@@ -467,6 +471,33 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ page })];
         }
         const id = m[1]!;
+        if (m[2] === "/copy") {
+          const src = pageList.find((x) => x.id === id);
+          if (!src) return [404, '{"error":"not-found"}'];
+          // As pages.ts `copyPage`: the page and what is under it, below it, with the first number free.
+          const from = [src];
+          for (const at of from) from.push(...pageList.filter((x) => x.parent === at.id));
+          const ids = new Map(from.map((x) => [x.id, `p${++made}`]));
+          const beside = pageList.filter((x) => (x.parent ?? null) === (src.parent ?? null));
+          const at = (x: Record<string, unknown>) => Number(x.position ?? 0);
+          const after = beside.map(at).filter((x) => x > at(src));
+          const stem = String(src.title).replace(/ \(\d+\)$/, "");
+          let n = 1;
+          while (beside.some((x) => x.title === `${stem} (${n})`)) n++;
+          for (const x of from)
+            pageList.push({
+              ...x,
+              id: ids.get(x.id),
+              version: 1,
+              ...(x === src
+                ? {
+                    title: `${stem} (${n})`,
+                    position: after.length ? (at(src) + Math.min(...after)) / 2 : at(src) + 1,
+                  }
+                : { parent: ids.get(x.parent) }),
+            });
+          return [200, JSON.stringify({ ids: [...ids.values()] })];
+        }
         if (m[2]) {
           const i = trash.findIndex((x) => x.id === id);
           if (i < 0) return [404, '{"error":"not-found"}'];
@@ -2457,7 +2488,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
         if (rolesFor && method === "PUT") {
           const col = userCols().find((c) => c.id === rolesFor[1]) as
-            | { roles?: Record<string, string>; calendar?: boolean }
+            | { roles?: Record<string, string>; calendar?: boolean; done?: string }
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
           const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
@@ -2466,6 +2497,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (f === null) delete next[r];
             else next[r] = f;
           col.roles = next;
+          // Its done box, which the phone's list ticks and filters by.
+          col.done = next.done;
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
@@ -2674,9 +2707,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (method === "DELETE" && !typeOp[2]) {
             if (deep(id) > 0 || treeNotes.some((n) => n.type === id))
               return [409, '{"error":"not-empty"}'];
-            madeCols.splice(
-              madeCols.findIndex((c) => c.id === id),
-              1,
+            goneMine.push(
+              ...madeCols.splice(
+                madeCols.findIndex((c) => c.id === id),
+                1,
+              ),
             );
             return [200, "{}"];
           }

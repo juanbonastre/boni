@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   Copy,
   Database,
+  FolderInput,
   History,
   House,
   Inbox,
@@ -25,6 +26,7 @@ import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
+import { useDialogFocus } from "./components/dialogFocus.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
@@ -33,6 +35,7 @@ import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu } from "./components/MobileParts.tsx";
+import { MovePage } from "./components/MovePage.tsx";
 import { QuickFind } from "./components/QuickFind.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
 import { RowsPanel } from "./components/RowsPanel.tsx";
@@ -42,6 +45,7 @@ import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
+import { signedOut } from "./core/account.ts";
 import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
 import { emptyState } from "./core/charts.ts";
@@ -51,6 +55,7 @@ import { PALETTE, QUICK_PERIODS } from "./core/palette.ts";
 import { formOf, shortcutValues, suggestedLabel } from "./core/shortcuts.ts";
 import { host } from "./host.ts";
 import {
+  askMovePage,
   changeChart,
   closePanel,
   configured,
@@ -59,7 +64,6 @@ import {
   deleteRow,
   deleteShortcut,
   dismissPanel,
-  dismissToast,
   duplicateChart,
   duplicatePage,
   errorText,
@@ -72,6 +76,7 @@ import {
   openShortcutEditor,
   optionList,
   pinToHome,
+  pressToast,
   saveShortcut,
   setRowHistory,
   showHome,
@@ -97,6 +102,9 @@ export function MobileApp() {
   const panel = useStore((s) => s.panel);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const discardAsk = useStore((s) => s.discardAsk);
+  const panelAway = useStore((s) => s.panelAway);
+  // Nobody is in: every place says so, as Inicio does.
+  const nobody = useStore((s) => signedOut(s.settings));
   const toastState = useStore((s) => s.toast);
   const fileChoice = useStore((s) => s.fileChoice);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -112,7 +120,7 @@ export function MobileApp() {
         <>
           <MobileTop openMenu={setMenu} />
           <StaleNotice />
-          {tab === "home" ? (
+          {tab === "home" || nobody ? (
             <MobileHome />
           ) : tab === "pages" ? (
             <MobilePages />
@@ -149,9 +157,14 @@ export function MobileApp() {
           <TabBar />
         </>
       )}
-      {panel && <Sheet />}
+      {panel && (
+        <div style={{ display: panelAway ? "none" : "contents" }}>
+          <Sheet />
+        </div>
+      )}
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
+      <MovePage />
       <FileUseDialog />
       {/* A page asks it itself (a file dropped in it); anywhere else, «Subir un archivo». */}
       {fileChoice && view.kind !== "page" && <FileChoiceSheet />}
@@ -177,13 +190,7 @@ export function MobileApp() {
         <div className={`toast${chartOpen ? "" : " over-tabs"}`} role="status" key={toastState.id}>
           <span>{toastState.text}</span>
           {toastState.action && (
-            <button
-              type="button"
-              onClick={() => {
-                toastState.action?.run();
-                dismissToast();
-              }}
-            >
+            <button type="button" onClick={pressToast}>
               {toastState.action.label}
             </button>
           )}
@@ -315,6 +322,11 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               label: t("more.duplicate"),
               icon: <Copy size={20} strokeWidth={1.8} />,
               run: () => void duplicatePage(view.id),
+            },
+            {
+              label: t("tree.moveTo"),
+              icon: <FolderInput size={20} strokeWidth={1.8} />,
+              run: () => askMovePage(view.id),
             },
             {
               label: t("more.delete"),
@@ -538,6 +550,7 @@ function Sheet() {
       : "",
   );
   const shortcuts = useStore((s) => s.shortcuts);
+  const focus = useDialogFocus<HTMLDivElement>();
   if (!panel) return null;
   let title = "";
   let body: ReactNode = null;
@@ -573,7 +586,7 @@ function Sheet() {
     body = <ChartEditorSheet key={panel.spec.id || "new"} spec={panel.spec} isNew={panel.isNew} />;
   }
   return (
-    <div className="m-sheet" role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={focus} className="m-sheet" role="dialog" aria-modal="true" aria-label={title}>
       <header className="m-top">
         <button
           type="button"
@@ -814,6 +827,7 @@ function ChartEditorSheet({ spec, isNew }: { spec: ChartSpec; isNew: boolean }) 
 /** A menu from the bottom (a shortcut's or a chart's): big rows, Cancel at the end. */
 function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   const t = useStore((s) => s.t);
+  const focus = useDialogFocus<HTMLDivElement>();
   useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -827,7 +841,7 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   }, []);
   return (
     <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="m-action-sheet" role="menu" aria-label={menu.title}>
+      <div ref={focus} className="m-action-sheet" role="menu" aria-label={menu.title}>
         <div className="m-action-title">{menu.title}</div>
         {menu.items.map((it) => (
           <button

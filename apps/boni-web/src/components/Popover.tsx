@@ -231,7 +231,8 @@ export function AnchoredBox({
 
 /**
  * A menu where the pointer was (a click or a right click on a block), kept inside the window. Outside click or
- * Esc closes it. It is opened by a click, so listening for the next press can start at once. `focusBack`: closed
+ * Esc closes it. It is opened by a click, so listening for the next press can start at once. `focusBack`: it takes the
+ * focus as it shows, so its keys do not scroll what is under it, and closed
  * with the focus in it (Esc, or a row that did its thing), it gives the focus back to what had it when it opened (the
  * button clicked), unless something else took it.
  */
@@ -285,6 +286,11 @@ export function PointMenu({
       document.removeEventListener("keydown", esc);
     };
   }, [onClose]);
+  const shown = pos !== null;
+  useEffect(() => {
+    if (focusBack && shown && !box.current?.contains(document.activeElement))
+      box.current?.focus({ preventScroll: true });
+  }, [focusBack, shown]);
   // Once the menu is gone, so a field of it being left does not hear it as leaving it (it would save what Esc drops).
   useEffect(
     () => () => {
@@ -297,6 +303,7 @@ export function PointMenu({
     <div
       ref={box}
       className="pop-box"
+      tabIndex={-1}
       role="dialog"
       aria-label={label}
       style={{

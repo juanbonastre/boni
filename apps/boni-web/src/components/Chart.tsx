@@ -10,6 +10,7 @@ import {
 } from "react";
 import * as M from "../core/chartMath.ts";
 import type { ChartData, ChartPoint, ChartSeries } from "../core/contract.ts";
+import { toneOf } from "../core/palette.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
 import { useChartAnim } from "./useChartAnim.ts";
@@ -307,7 +308,7 @@ function SvgChart({
     return () => window.removeEventListener("pointerdown", away, true);
   }, [hover]);
   const { series, entry } = useChartAnim(data);
-  const colors = seriesColors(data, color ?? ACCENT);
+  const colors = seriesColors(data, toneOf(color) ?? ACCENT);
   const unit = data.unit ?? "EUR";
 
   const local = (e: React.PointerEvent | React.MouseEvent) => {
@@ -1381,7 +1382,7 @@ function NumberTile({ data, compact }: { data: ChartData; compact: boolean }) {
 // ---------- table: the exact values ----------
 function ChartTable({ data, color, compact = false, onSelect }: ChartProps) {
   const t = useStore((s) => s.t);
-  const colors = seriesColors(data, color ?? ACCENT);
+  const colors = seriesColors(data, toneOf(color) ?? ACCENT);
   const main = data.series[0]?.points ?? [];
   const unit = data.unit ?? "EUR";
   return (

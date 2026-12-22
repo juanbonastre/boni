@@ -71,8 +71,18 @@ export function ModelsSettings() {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(x);
-  if (error && !view && !list) return <p className="form-error">{error}</p>;
-  if (!view || !list) return <p className="muted">{t("chart.loading")}</p>;
+  const title = <h3>{t("settings.section.models")}</h3>;
+  if (!view || !list)
+    return (
+      <div className="models-settings">
+        <div className="models-head">{title}</div>
+        {error ? (
+          <p className="form-error">{error}</p>
+        ) : (
+          <p className="muted">{t("chart.loading")}</p>
+        )}
+      </div>
+    );
   const readOnly = phoneLayout() || !list.personal;
   // A change of the keys changes which models have theirs: the list is asked again.
   const keysChanged = (v: View) => {
@@ -81,40 +91,37 @@ export function ModelsSettings() {
   };
   if (open === "add")
     return (
-      <div className="models-settings-role">
-        <AddPanel
-          t={t}
-          view={view}
-          onClose={() => setOpen(null)}
-          onAdded={(l, c) => {
-            setList(l);
-            const added = l.models.find(
-              (m) => m.connection === c.connection && m.model === c.model && m.zdr === c.zdr,
-            );
-            setOpen(added ? { model: added.id } : null);
-          }}
-        />
-      </div>
+      <AddPanel
+        t={t}
+        view={view}
+        onClose={() => setOpen(null)}
+        onAdded={(l, c) => {
+          setList(l);
+          const added = l.models.find(
+            (m) => m.connection === c.connection && m.model === c.model && m.zdr === c.zdr,
+          );
+          setOpen(added ? { model: added.id } : null);
+        }}
+      />
     );
   const opened = open ? list.models.find((m) => m.id === open.model) : undefined;
   if (opened)
     return (
-      <div className="models-settings-role">
-        <ModelPanel
-          t={t}
-          model={opened}
-          list={list}
-          eur={eur}
-          readOnly={readOnly}
-          onClose={() => setOpen(null)}
-          onList={setList}
-        />
-      </div>
+      <ModelPanel
+        t={t}
+        model={opened}
+        list={list}
+        eur={eur}
+        readOnly={readOnly}
+        onClose={() => setOpen(null)}
+        onList={setList}
+      />
     );
   const { spending, budget } = view;
   return (
     <div className="models-settings">
       <div className="models-head">
+        {title}
         {readOnly ? (
           <span className="muted small">{t("models.readOnly")}</span>
         ) : (
@@ -139,35 +146,30 @@ export function ModelsSettings() {
           onList={setList}
         />
       </section>
-      <section className="settings-group">
-        <h4>{t("models.kpi.spend")}</h4>
-        <Kpi
-          label={t("models.kpi.spend")}
-          value={`${eur(spending.eur)} €`}
-          note={t("models.kpi.of", { budget: eur(budget.monthlyEur) })}
-          meter={{
-            share: budget.monthlyEur > 0 ? spending.eur / budget.monthlyEur : 0,
-            state: view.over
-              ? "over"
-              : // Without a budget (0) there is no warning to pass.
-                budget.monthlyEur > 0 && spending.eur >= budget.monthlyEur * budget.warnAt
-                ? "warn"
-                : "ok",
-          }}
-        />
-        <Budget t={t} view={view} eur={eur} readOnly={readOnly} onChanged={setView} />
-      </section>
-      <section className="settings-group">
-        <Connections
-          t={t}
-          view={view}
-          tags={list.tags}
-          open={keys}
-          readOnly={readOnly}
-          onToggle={() => setKeys(!keys)}
-          onChanged={keysChanged}
-        />
-      </section>
+      <Kpi
+        label={t("models.kpi.spend")}
+        value={`${eur(spending.eur)} €`}
+        note={t("models.kpi.of", { budget: eur(budget.monthlyEur) })}
+        meter={{
+          share: budget.monthlyEur > 0 ? spending.eur / budget.monthlyEur : 0,
+          state: view.over
+            ? "over"
+            : // Without a budget (0) there is no warning to pass.
+              budget.monthlyEur > 0 && spending.eur >= budget.monthlyEur * budget.warnAt
+              ? "warn"
+              : "ok",
+        }}
+      />
+      <Budget t={t} view={view} eur={eur} readOnly={readOnly} onChanged={setView} />
+      <Connections
+        t={t}
+        view={view}
+        tags={list.tags}
+        open={keys}
+        readOnly={readOnly}
+        onToggle={() => setKeys(!keys)}
+        onChanged={keysChanged}
+      />
     </div>
   );
 }

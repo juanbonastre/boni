@@ -2397,6 +2397,7 @@ test("the mailbox in Settings: a wrong password is said, a good one connects; co
   const modal = page.locator(".modal");
   await modal.getByRole("tab", { name: "Correo" }).click();
   await expect(modal.getByRole("heading", { name: "Correo" })).toBeVisible();
+  await modal.getByLabel("Servidor IMAP").fill("imap.example.com");
   await modal.getByLabel("Usuario", { exact: true }).last().fill("ejemplo@example.com");
   await modal.getByLabel("Contraseña de aplicación").fill("mala");
   await modal.getByRole("button", { name: "Conectar" }).click();
@@ -3004,7 +3005,7 @@ test("a proposal the calendar already has says so, and «Enlazar» accepts it li
         .map((b) => JSON.parse(b.slice(prefix.length)) as unknown),
     prefix,
   );
-  expect(sent[0]).toMatchObject({ edits: { link: "ext:ucam:u1" } });
+  expect(sent[0]).toMatchObject({ edits: { link: "ext:campus:u1" } });
 });
 
 test("Corregir: task or event is the collection's group, the day and hours are its own rows and move with it (task 47)", async ({

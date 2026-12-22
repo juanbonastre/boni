@@ -166,6 +166,8 @@ const same = (
  */
 export interface ModelEvaluation {
   parts: Partial<Record<Kind, EvalResult & { at: number }>>;
+  /** The last try never reached the model: the provider's code. The parts, if any, are the result before it. */
+  failed?: string;
 }
 
 /** Whose key a call goes with (task 189): the account's own, set in «Modelos», or the server's environment's. */
@@ -1245,9 +1247,12 @@ export class AccountModels {
           const p = res.parts[k];
           if (p) parts[k] = { ...p, at };
         }
-        this.o.host
-          .store(account)
-          .setSetting(MARKS, JSON.stringify({ ...this.marks(account), [id]: { parts } }));
+        const marks = this.marks(account);
+        // Without a connection every case fails and none is the model's: said as failed, the last result kept.
+        const mark: ModelEvaluation = res.unreached
+          ? { parts: marks[id]?.parts ?? {}, failed: res.unreached }
+          : { parts };
+        this.o.host.store(account).setSetting(MARKS, JSON.stringify({ ...marks, [id]: mark }));
       } catch (e) {
         console.error(`models ${account}: evaluation failed (${(e as Error).message})`);
       } finally {
@@ -1278,12 +1283,17 @@ export class AccountModels {
       eur.set(k, (eur.get(k) ?? 0) + r.eur);
     }
     const tagName = new Map(l.tags.map((t) => [t.id, t.name]));
+    const rows = KINDS.filter((k) => k !== "decision" || this.hasDecision(account)).map((k) => {
+      const r = this.resolveModel(account, k, null);
+      return { kind: k, value: l.account[k], answers: "refused" in r ? null : r.id };
+    });
     const usesOf = (v: string) => {
       const u = uses.byValue.get(v);
       return {
         automations: u?.automations.size ?? 0,
         conversations: u?.conversations ?? 0,
-        rows: KINDS.filter((k) => l.account[k] === v),
+        // The rows that name it, and those it answers without being named (a tag's, or the server's own model).
+        rows: rows.filter((r) => r.value === v || r.answers === v).map((r) => r.kind),
       };
     };
     return {
@@ -1302,6 +1312,7 @@ export class AccountModels {
           tags: m.tags.map((t) => ({ id: `${TAG_REF}${t}`, name: tagName.get(t) ?? "" })),
           key: !!this.keyFor(account, r.connection),
           evaluation: markOf(this.partsOf(account, m.id), kinds, now),
+          failed: e?.failed ?? null,
           cost: e
             ? Object.values(e.parts).reduce((a, p) => a + (p?.cost ?? 0), 0) *
               this.config(account).usdToEur
@@ -1315,15 +1326,7 @@ export class AccountModels {
         name: t.name,
         uses: usesOf(`${TAG_REF}${t.id}`),
       })),
-      account: KINDS.filter((k) => k !== "decision" || this.hasDecision(account)).map((k) => {
-        const r = this.resolveModel(account, k, null);
-        return {
-          kind: k,
-          value: l.account[k],
-          answers: "refused" in r ? null : r.id,
-          automations: uses.byKind[k].size,
-        };
-      }),
+      account: rows.map((r) => ({ ...r, automations: uses.byKind[r.kind].size })),
       evaluating: this.runningModel.get(account) ?? null,
     };
   }

@@ -154,7 +154,7 @@ test("AU-232 · «Modelos» is one list and no use is named in it", async ({ pag
   // A model opened: its route, tags, evaluation with its cases by part, where it is used and its month.
   await flash.locator(".models-item-main").click();
   const panel = page.locator(".models-panel");
-  await expect(panel.locator("h2")).toHaveText("deepseek-v4.1-flash");
+  await expect(panel.locator("h3").first()).toHaveText("deepseek-v4.1-flash");
   await expect(panel).toContainText("deepseek/deepseek-v4.1-flash · OpenRouter");
   await expect(panel.locator(".models-tag")).toHaveText("Barato");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("22 de 24");
@@ -203,7 +203,9 @@ test.describe("on the phone", () => {
     await page.locator(".modal").getByRole("tab", { name: "Modelos" }).tap();
     await rows(page).first().waitFor();
     await expect(rows(page)).toHaveCount(4);
-    await expect(page.locator(".models-head")).toHaveText("Solo lectura en este dispositivo");
+    await expect(page.locator(".models-head .muted")).toHaveText(
+      "Solo lectura en este dispositivo",
+    );
     // Nothing that writes: no «Añadir modelo», no «Cambiar», no order, no budget, no keys to put.
     const modal = page.locator(".modal");
     await expect(modal.getByRole("button", { name: "Añadir modelo" })).toHaveCount(0);
@@ -211,7 +213,7 @@ test.describe("on the phone", () => {
     await expect(modal.locator(".models-grip, .models-move")).toHaveCount(0);
     await rows(page).first().locator(".models-item-main").tap();
     const panel = page.locator(".models-panel");
-    await expect(panel.locator("h2")).toHaveText("deepseek-v4.1-flash");
+    await expect(panel.locator("h3").first()).toHaveText("deepseek-v4.1-flash");
     await expect(
       panel.getByRole("button", { name: /^(Evaluar|Quitar|Añadir etiqueta)$/ }),
     ).toHaveCount(0);
@@ -219,7 +221,7 @@ test.describe("on the phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );
-    await panel.getByRole("button", { name: "Cerrar" }).tap();
+    await panel.getByRole("button", { name: "Volver" }).tap();
     await expect(rows(page)).toHaveCount(4);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
@@ -253,7 +255,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await openModels(page);
   await page.getByRole("button", { name: "Añadir modelo" }).click();
   const panel = page.locator(".models-panel");
-  await expect(panel.locator("h2")).toHaveText("Añadir modelo");
+  await expect(panel.locator("h3").first()).toHaveText("Añadir modelo");
   // The finder of before: OpenRouter's catalogue, cheapest first, then the decision models.
   await expect(panel.locator(".models-option .models-name")).toHaveText([
     "Ejemplo: sin esquema",
@@ -271,7 +273,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await expect(compare.locator(".decide-error")).toHaveText("Ya está en la lista.");
   await compare.getByRole("button", { name: "Añadir" }).click();
   // It opens where the list was: «Sin evaluar», used nowhere.
-  await expect(panel.locator("h2")).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("Sin evaluar");
   await expect(panel.getByRole("region", { name: "Se usa en" })).toContainText("Ningún sitio");
   await page.keyboard.press("Escape");
@@ -608,7 +610,7 @@ test("AU-242 · what the chat's chip offers is read again when «Modelos» chang
   await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
   await panel.getByRole("button", { name: /^Anthropic: Claude Opus 5\.5/ }).click();
   await panel.locator(".models-compare").getByRole("button", { name: "Añadir" }).click();
-  await expect(panel.locator("h2")).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
   const asked = () => requests(page, "GET api/agent/models/choices");
   await expect.poll(asked).toHaveLength(2);
   await page.keyboard.press("Escape");
@@ -647,7 +649,7 @@ test("AU-242 AU-243 · on a shared device the chip has no «Añadir modelo» and
   await expect(menu.getByRole("button", { name: "Añadir modelo" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await openModels(page);
-  await expect(page.locator(".models-head")).toHaveText("Solo lectura en este dispositivo");
+  await expect(page.locator(".models-head .muted")).toHaveText("Solo lectura en este dispositivo");
   await expect(page.locator(".modal").getByRole("button", { name: /^Cambiar/ })).toHaveCount(0);
   await expect(page.locator(".models-items .models-move")).toHaveCount(0);
 });

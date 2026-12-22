@@ -5,7 +5,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { createConversation, fakePlanner, type ModelProvider, ScriptedProvider } from "@boni/agent";
+import {
+  createConversation,
+  fakePlanner,
+  type ModelProvider,
+  ProviderError,
+  ScriptedProvider,
+} from "@boni/agent";
 import { type Cell, NOTIFY_TYPE } from "@boni/automations";
 import { clock, TIMED, under } from "@boni/pace";
 import { SYS } from "@boni/views";
@@ -1674,6 +1680,51 @@ describe("«Modelos» without uses (§5.16)", () => {
     expect(t.models.evaluateModel(1, A)).toBe("started");
     await t.models.idle();
     expect(t.models.evaluationOf(1, A)?.parts.agent?.at).toBe(t.clock.now);
+  });
+
+  it("an evaluation that reaches no model is a failed one: no «0 de 23», the result before it stays, the gate stays shut, and the next that connects puts it right", async () => {
+    const t = fresh();
+    t.load(A, B);
+    t.evaluated(A, ["agent", "reading"], 3);
+    const before = t.models.evaluationOf(1, A)?.parts;
+    const make = vi
+      .spyOn(t.models as unknown as { make: () => ModelProvider }, "make")
+      .mockReturnValue({
+        id: "openrouter",
+        privacy: "external-api",
+        complete: () => Promise.reject(new ProviderError("network")),
+      });
+    const row = (id: string) => t.models.listView(1).models.find((x) => x.id === id);
+    for (const id of [A, B]) {
+      expect(t.models.evaluateModel(1, id)).toBe("started");
+      await t.models.idle();
+      expect(row(id)?.failed).toBe("network");
+    }
+    expect(t.models.evaluationOf(1, A)?.parts).toEqual(before);
+    expect(row(A)?.evaluation).toMatchObject({ right: 16, total: 20 });
+    // Never evaluated for real: no count, and offered nowhere.
+    expect(row(B)?.evaluation).toBeNull();
+    expect(t.models.choices(1, "agent").models.map((x) => x.id)).not.toContain(B);
+    make.mockRestore();
+    t.models.evaluateModel(1, B);
+    await t.models.idle();
+    expect(row(B)).toMatchObject({ failed: null, evaluation: { total: 23 } });
+  });
+
+  it("a model says every row it answers: the server's own with nothing chosen, and the one a tag takes", () => {
+    const t = fresh();
+    t.load(A);
+    t.evaluated(A, ["agent", "reading"]);
+    const rows = (id: string) => t.models.listView(1).models.find((x) => x.id === id)?.uses.rows;
+    expect([rows(SERVER_AGENT), rows(SERVER_READING), rows(A)]).toEqual([
+      ["agent"],
+      ["reading"],
+      [],
+    ]);
+    const tag = (t.models.addTag(1, "Barato") as { id: string }).id;
+    t.models.tagModel(1, A, [tag], false);
+    t.models.setAccountRow(1, "agent", tag);
+    expect([rows(SERVER_AGENT), rows(A)]).toEqual([[], ["agent"]]);
   });
 
   it("AU-237 · a tag renamed keeps every step that names it, and no tag exists that the person did not write", async () => {

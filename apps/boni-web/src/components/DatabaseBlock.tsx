@@ -96,7 +96,7 @@ import {
   openFile,
   openNewRow,
   openProposal,
-  openRow,
+  openRowHere as openRow,
   resetColumnWidth,
   setChosenRows,
   setColumnWidth,

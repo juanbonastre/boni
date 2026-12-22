@@ -1376,7 +1376,12 @@ describe("a calendar invitation (task 45)", () => {
     // The same kind of invitation, already in one of the account's external calendars: not proposed again, and
     // the log says so; the reader still reads the mail for anything else it asks.
     saveExternals(sdb, key, 1, [
-      { id: "ucam", name: "UCAM", url: "https://calendar.example/ucam.ics", color: "#336699" },
+      {
+        id: "campus",
+        name: "Campus",
+        url: "https://calendar.example/campus.ics",
+        color: "#336699",
+      },
     ]);
     feed.text = [
       "BEGIN:VCALENDAR",
@@ -1390,7 +1395,7 @@ describe("a calendar invitation (task 45)", () => {
     expect(await m.check(1)).toMatchObject({ count: 2, lastError: null });
     expect(store.journal.proposals("pending")).toHaveLength(1);
     expect(known).toHaveLength(2);
-    expect(logged.some((l) => /already in calendar «UCAM»: not proposed$/.test(l))).toBe(true);
+    expect(logged.some((l) => /already in calendar «Campus»: not proposed$/.test(l))).toBe(true);
     expect(logged.filter((l) => /: nothing proposed$/.test(l))).toHaveLength(1);
     log.mockRestore();
     h.close();

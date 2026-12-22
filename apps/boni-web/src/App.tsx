@@ -10,18 +10,28 @@ import { CollectionView } from "./components/Collections.tsx";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FlowsView } from "./components/FlowsView.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
+import { MovePage } from "./components/MovePage.tsx";
 import { useEnterFlip } from "./components/motion.ts";
 import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
+import { useNoticeUndo } from "./components/pageUndo.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidePanel } from "./components/SidePanel.tsx";
+import { SignedOut } from "./components/SignedOut.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
+import {
+  pressSidebar,
+  useSidebarFocus,
+  useSidebarOver,
+  useSidebarShown,
+} from "./components/sidebarOver.ts";
 import { WaitLine } from "./components/WaitLine.tsx";
+import { signedOut } from "./core/account.ts";
 import { focusAtEnd } from "./core/caret.ts";
 import { useAskAboutCorrections } from "./core/corrections.ts";
 import { useAskBeforeLeaving } from "./core/leaving.ts";
@@ -30,11 +40,11 @@ import { host } from "./host.ts";
 import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
+  askMovePage,
   closeProposal,
   configured,
   deletePage,
   dismissRejected,
-  dismissToast,
   duplicatePage,
   goBack,
   newPage,
@@ -42,6 +52,7 @@ import {
   openFind,
   openPage,
   openSettings,
+  pressToast,
   sameMadePage,
   setChartDrill,
   setPageFull,
@@ -51,7 +62,6 @@ import {
   showStart,
   toggleBoniWindow,
   togglePointing,
-  toggleSidebar,
   useStore,
 } from "./store.ts";
 import { useTheme } from "./theme.ts";
@@ -65,6 +75,7 @@ export function App() {
   // Narrower than 640 px (a phone, the Android app): its own layout, made for the phone (MobileApp).
   const mobile = usePhoneLayout();
   useShortcuts(mobile);
+  useNoticeUndo();
   // The conversion's one notice (AU-225), on the phone too.
   useConversionNotice();
   useAskAboutCorrections();
@@ -73,6 +84,7 @@ export function App() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const panelOpen = useStore((s) => s.panel != null);
+  const panelAway = useStore((s) => s.panelAway);
   const inboxOpen = useStore((s) => s.inboxOpen);
   const toast = useStore((s) => s.toast);
   const findOpen = useStore((s) => s.findOpen);
@@ -84,6 +96,9 @@ export function App() {
     (s) => s.boniWindow === "right" && s.panel == null && !s.inboxOpen && s.view.kind !== "chat",
   );
   const showSidebar = sidebarOpen && !(narrow && (panelOpen || inboxOpen || docked));
+  // Asked for while a panel has its room, it comes over the content, the panel and what is typed in it kept (282).
+  const over = useSidebarOver(narrow && (panelOpen || inboxOpen || docked));
+  useSidebarFocus(showSidebar || over);
   // What the main area shows rises into place, again when another page takes its place (4b «Motion», I-14).
   // A new page is shown at once with the id it is made with; a server before task 109 answers another: the same
   // page, it rises once.
@@ -97,17 +112,22 @@ export function App() {
   if (mobile) return <MobileApp />;
   return (
     <div className={`app${showSidebar ? "" : " no-sidebar"}`}>
+      <SkipLink />
       {/* Pointing (F9): the first of all, so its `Esc` is heard before any other's. */}
       <ScreenPointer />
-      {showSidebar && <Sidebar />}
-      <div className="main" data-enter={enter}>
+      {(showSidebar || over) && <Sidebar over={over} />}
+      <main className="main" data-enter={enter}>
         <TopBar />
         <StaleNotice />
         <Content />
         <BoniLit />
-      </div>
+      </main>
       <ScreenLight />
-      {panelOpen && <SidePanel />}
+      {panelOpen && (
+        <div style={{ display: panelAway ? "none" : "contents" }}>
+          <SidePanel />
+        </div>
+      )}
       {/* Under a mail seen from a card it stays as it was (its cards, what was unfolded), back when that closes. */}
       <InboxPanel under={panelOpen} />
       {/* Boni over the screen (F9): the circle, and the conversation over what is open or docked to the right. */}
@@ -116,25 +136,40 @@ export function App() {
       {settingsOpen && <SettingsModal />}
       {findOpen && <QuickFind />}
       {trashOpen && <TrashDialog />}
+      <MovePage />
       <FileUseDialog />
       {toast && (
         <div className="toast" role="status" key={toast.id}>
           <span>{toast.text}</span>
           {toast.action && (
-            <button
-              type="button"
-              data-boni-action={toast.action.boniAction}
-              onClick={() => {
-                toast.action?.run();
-                dismissToast();
-              }}
-            >
+            <button type="button" data-boni-action={toast.action.boniAction} onClick={pressToast}>
               {toast.action.label}
             </button>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** The first stop of Tab: over the sidebar, to what the main area shows (264). */
+function SkipLink() {
+  const t = useStore((s) => s.t);
+  return (
+    <button
+      type="button"
+      className="btn skip-link"
+      onClick={() => {
+        const main = document.querySelector<HTMLElement>(".main");
+        const to =
+          main?.querySelector<HTMLElement>(":scope > .content, :scope > .models-view") ?? main;
+        if (!to) return;
+        to.tabIndex = -1;
+        to.focus();
+      }}
+    >
+      {t("nav.skip")}
+    </button>
   );
 }
 
@@ -246,7 +281,7 @@ function useShortcuts(mobile: boolean) {
       if (e.key.toLowerCase() === "e" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         // Not under Ajustes, the search or the trash: what is open over everything keeps the keyboard.
-        if (s.settingsOpen || s.findOpen || s.trash != null) return;
+        if (s.settingsOpen || s.findOpen || s.movingPage || s.trash != null) return;
         if (s.view.kind === "chat")
           focusAtEnd(document.querySelector<HTMLTextAreaElement>(".chat-layout textarea"));
         else toggleBoniWindow();
@@ -255,7 +290,7 @@ function useShortcuts(mobile: boolean) {
       if (typing || e.ctrlKey || e.metaKey || e.altKey || s.settingsOpen) return;
       if (e.key === "[") {
         e.preventDefault();
-        toggleSidebar();
+        pressSidebar();
       } else if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
@@ -302,19 +337,19 @@ function TopBar() {
   const pages = useStore((s) => s.pages);
   const pending = useStore((s) => s.pending);
   const settings = useStore((s) => s.settings);
-  const sidebarOpen = useStore((s) => s.sidebarOpen);
-  const ready = configured(settings);
+  const sidebarShown = useSidebarShown();
+  const ready = configured(settings) && !settings.sessionEnded;
   const offline = ready && host.live && !settings.live && !settings.liveUnsupported;
   const onPage = view.kind === "page" && page?.id === view.id;
   return (
     <header className="topbar">
       <WaitLine />
       <SlowNotice />
-      {!sidebarOpen && (
+      {!sidebarShown && (
         <button
           type="button"
-          className="icon-btn"
-          onClick={toggleSidebar}
+          className="icon-btn sidebar-show"
+          onClick={pressSidebar}
           title={t("sidebar.show")}
           aria-label={t("sidebar.show")}
         >
@@ -395,9 +430,9 @@ function TopBar() {
           {t("top.offline")}
         </span>
       )}
-      {(settings.sessionEnded || settings.legacyToken) && (
+      {settings.legacyToken && !settings.sessionEnded && (
         <button type="button" className="pill warn" onClick={() => openSettings()}>
-          {settings.sessionEnded ? t("account.ended") : t("account.legacy")}
+          {t("account.legacy")}
         </button>
       )}
       {onPage && page && (
@@ -429,6 +464,13 @@ function TopBar() {
                 onClick={() => {
                   close();
                   void duplicatePage(page.id);
+                }}
+              />
+              <MenuRow
+                label={t("tree.moveTo")}
+                onClick={() => {
+                  close();
+                  askMovePage(page.id);
                 }}
               />
               <MenuSep />
@@ -565,6 +607,12 @@ function Content() {
   const loadError = useStore((s) => s.loadError);
   const ready = configured(settings);
 
+  if (signedOut(settings))
+    return (
+      <div className="content center">
+        <SignedOut />
+      </div>
+    );
   if (!ready) {
     return (
       <div className="content center">

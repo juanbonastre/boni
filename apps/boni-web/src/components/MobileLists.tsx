@@ -5,6 +5,7 @@ import type { DataRow } from "../core/agent.ts";
 import {
   deleteRow,
   editCell,
+  listFilters,
   loadDataTypes,
   loadRows,
   openCollection,
@@ -112,6 +113,8 @@ export function MobileLibrary() {
   );
 }
 
+type Filter = "todo" | "done" | "all";
+
 /**
  * A collection as a list for a thumb: two lines (its title; its date and its first choice), its box to tick, chips
  * to see what is to do, done or all (with a done box), a swipe for done or delete (Undo in the toast) and a long
@@ -123,7 +126,7 @@ export function MobileList({ type }: { type: string }) {
   const rows = useStore((s) => s.rows[type]?.rows);
   const left = useStore((s) => s.rows[type]?.left);
   const day = useDay();
-  const [filter, setFilter] = useState<"todo" | "done" | "all">("todo");
+  const [filter, setFilter] = useState(() => (listFilters.get(type) ?? "todo") as Filter);
   const [menu, setMenu] = useState<DataRow | null>(null);
   useEffect(() => {
     const stop = watchRows(type);
@@ -187,7 +190,10 @@ export function MobileList({ type }: { type: string }) {
               role="tab"
               aria-selected={filter === f}
               className={`m-chip${filter === f ? " on" : ""}`}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                listFilters.set(type, f);
+                setFilter(f);
+              }}
             >
               {t(`list.filter.${f}`)}
             </button>

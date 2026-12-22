@@ -21,29 +21,11 @@ import {
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { fold, pathOf, wordsOf } from "./findWords.ts";
 import { TrashColumns } from "./TrashColumns.tsx";
-
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
-/** The words typed, folded: a page is found when its title has every one of them, anywhere and in any order. */
-const wordsOf = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 
 /** How long typing pauses before the records are asked for (a person types a word in ~200–300 ms). */
 export const FIND_PAUSE_MS = 150;
-
-/** Where a page is: the names of the pages above it. */
-function pathOf(p: PageInfo, pages: PageInfo[], untitled: string): string {
-  const names: string[] = [];
-  const seen = new Set([p.id]);
-  for (let at = p.parent; at && !seen.has(at); ) {
-    seen.add(at);
-    const q = pages.find((x) => x.id === at);
-    if (!q) break;
-    names.unshift(q.title || untitled);
-    at = q.parent;
-  }
-  return names.join(" / ");
-}
 
 /**
  * The actions «Buscar» offers (docs/sistema.md §4.1, F10): each by its name in the list of actions, run as its own
@@ -79,6 +61,7 @@ export function QuickFind() {
   const [records, setRecords] = useState<{ q: string; rows: FoundRow[] }>({ q: "", rows: [] });
   const asked = useRef(0);
   const list = useRef<HTMLDivElement>(null);
+  const focus = useDialogFocus<HTMLDivElement>(() => openFind(false));
   const typed = query.trim();
   useEffect(() => {
     const n = ++asked.current;
@@ -139,7 +122,13 @@ export function QuickFind() {
         if (e.target === e.currentTarget) openFind(false);
       }}
     >
-      <div className="find-box" role="dialog" aria-label={t("find.title")}>
+      <div
+        className="find-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("find.title")}
+        ref={focus}
+      >
         <div className="find-input">
           <Search size={16} strokeWidth={1.8} />
           <input
@@ -158,9 +147,6 @@ export function QuickFind() {
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 go(found[active]);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                openFind(false);
               }
             }}
           />
@@ -274,20 +260,10 @@ export function TrashDialog() {
   const t = useStore((s) => s.t);
   const trash = useStore((s) => s.trash) ?? [];
   const more = useStore((s) => s.trashNext != null);
-  const focus = useDialogFocus<HTMLDivElement>();
+  // Esc closes only this, not what is open under it (the conversation, a collection).
+  const focus = useDialogFocus<HTMLDivElement>(closeTrash);
   // Not «empty» until the deleted columns are known too.
   const noColumns = useStore((s) => s.trashColumns?.length === 0);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Only this: Esc must not also leave what is open under it (the conversation, a collection).
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      closeTrash();
-    };
-    window.addEventListener("keydown", esc, true);
-    return () => window.removeEventListener("keydown", esc, true);
-  }, []);
   return (
     <div
       className="find-scrim"
@@ -295,7 +271,13 @@ export function TrashDialog() {
         if (e.target === e.currentTarget) closeTrash();
       }}
     >
-      <div className="find-box" role="dialog" aria-label={t("page.trash")} ref={focus}>
+      <div
+        className="find-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("page.trash")}
+        ref={focus}
+      >
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
           <button

@@ -171,6 +171,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
     "Añadir subpágina",
     "Duplicar",
     "Ver en el mapa",
+    "Mover a…",
     "Borrar página",
   ];
   await expect(items("Gastos")).toHaveText(pageItems);

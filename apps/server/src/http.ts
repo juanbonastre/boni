@@ -91,6 +91,7 @@ import { MailError, type Mails } from "./mail.ts";
 import { mcpAnswer } from "./mcp.ts";
 import { createMyData, deleteMyData, restoreMyData, updateMyData, withMyData } from "./myData.ts";
 import {
+  copyPage,
   createPage,
   getPage,
   listPages,
@@ -1215,6 +1216,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
         if (route === "POST /api/pages/:id/restore")
           return send(res, 200, { page: restorePage(store, id, s.device) });
+        if (route === "POST /api/pages/:id/copy")
+          return send(res, 200, { ids: copyPage(store, id, s.device) });
         if (route === "DELETE /api/pages/:id") {
           removePage(store, id, s.device);
           return send(res, 200, {});

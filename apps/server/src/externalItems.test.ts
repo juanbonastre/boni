@@ -27,7 +27,7 @@ const FEED = [
   "END:VCALENDAR",
 ].join("\r\n");
 
-const UCAM = [{ id: "ucam", name: "UCAM", url: "https://example.com/ucam.ics" }];
+const CAMPUS = [{ id: "campus", name: "Campus", url: "https://example.com/campus.ics" }];
 
 describe("an account's external calendars by day, for the inbox's cards (task 51)", () => {
   it("gives a day's events with their ids, once the server has the feed; an all-day one without times", async () => {
@@ -38,42 +38,42 @@ describe("an account's external calendars by day, for the inbox's cards (task 51
     });
     const ext = new ExternalItems(feeds, "Europe/Madrid");
     // Not downloaded yet: nothing today, asked for in the background.
-    expect(ext.items(1, UCAM, ["2025-09-18"])).toEqual([]);
+    expect(ext.items(1, CAMPUS, ["2025-09-18"])).toEqual([]);
     await new Promise((r) => setTimeout(r, 0));
     expect(downloads).toBe(1);
     const day = dayOf("2025-09-18") as number;
-    expect(ext.items(1, UCAM, ["2025-09-18"])).toEqual([
+    expect(ext.items(1, CAMPUS, ["2025-09-18"])).toEqual([
       {
         title: "Fiesta inventada",
         start: null,
         end: null,
-        external: "ext:ucam:fiesta@example.com",
-        calendar: "UCAM",
+        external: "ext:campus:fiesta@example.com",
+        calendar: "Campus",
       },
       {
         title: "Taller externo",
         start: "19:00",
         end: "20:00",
-        external: `ext:ucam:taller@example.com~${day}`,
-        calendar: "UCAM",
+        external: `ext:campus:taller@example.com~${day}`,
+        calendar: "Campus",
       },
       {
         title: "Hasta la madrugada",
         start: "23:00",
         end: "23:59",
-        external: "ext:ucam:noche@example.com",
-        calendar: "UCAM",
+        external: "ext:campus:noche@example.com",
+        calendar: "Campus",
       },
     ]);
     // Wednesday: no occurrence; several days at once; a day that is not one.
-    expect(ext.items(1, UCAM, ["2025-09-17"])).toEqual([]);
-    expect(ext.items(1, UCAM, ["2025-09-15", "2025-09-18"]).map((i) => i.title)).toEqual([
+    expect(ext.items(1, CAMPUS, ["2025-09-17"])).toEqual([]);
+    expect(ext.items(1, CAMPUS, ["2025-09-15", "2025-09-18"]).map((i) => i.title)).toEqual([
       "Fiesta inventada",
       "Taller externo",
       "Taller externo",
       "Hasta la madrugada",
     ]);
-    expect(ext.items(1, UCAM, ["ayer"])).toEqual([]);
+    expect(ext.items(1, CAMPUS, ["ayer"])).toEqual([]);
     expect(ext.items(1, [], ["2025-09-18"])).toEqual([]);
     // The copy is parsed once per download, not per request.
     expect(downloads).toBe(1);

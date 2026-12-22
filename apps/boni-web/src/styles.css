@@ -36,6 +36,25 @@
   --compare: #6b6a65;
   --good: #3fbf6a;
   --bad: #ff6b6b;
+  /* Boni's own too: text on the accent, what is chosen (a tint, never a frame) and the keyboard's focus (a frame). */
+  --on-accent: #16171a;
+  --chosen: rgba(123, 140, 255, 0.24);
+  --focus: var(--text);
+  /* The palette a chart's colour is picked from, by name (core/palette.ts): the light theme has darker tones. */
+  --tone-violet: #a78bfa;
+  --tone-orange: #fb923c;
+  --tone-coral: #f87171;
+  --tone-amber: #fbbf24;
+  --tone-green: #4ade80;
+  --tone-teal: #2dd4bf;
+  --tone-sky: #38bdf8;
+  --tone-blue: #60a5fa;
+  --tone-pink: #f472b6;
+  --tone-red: #ef4444;
+  --tone-slate: #94a3b8;
+  /* A box inside Ajustes: from its edge to its text, and from one box to the next. */
+  --box-pad: 14px;
+  --box-gap: 18px;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -65,6 +84,19 @@
   --compare: #a3a29a;
   --good: #1a8a3f;
   --bad: #d03b3b;
+  --on-accent: #ffffff;
+  --chosen: rgba(75, 92, 224, 0.16);
+  --tone-violet: #7c3aed;
+  --tone-orange: #d9480f;
+  --tone-coral: #e0484d;
+  --tone-amber: #b26a00;
+  --tone-green: #15803d;
+  --tone-teal: #0f766e;
+  --tone-sky: #0284c7;
+  --tone-blue: #2563eb;
+  --tone-pink: #db2777;
+  --tone-red: #b91c1c;
+  --tone-slate: #64748b;
   color-scheme: light;
 }
 
@@ -76,6 +108,11 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+/* A hard swipe that reaches an edge is not the browser's Back (task 221, problem 136). */
+html,
+body {
+  overscroll-behavior-x: none;
 }
 body {
   background: var(--bg);
@@ -111,7 +148,7 @@ select {
   color: inherit;
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .muted {
@@ -203,10 +240,10 @@ select {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, #fff);
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
 }
 .btn.big {
   height: 36px;
@@ -251,9 +288,8 @@ select {
   color: var(--muted);
 }
 .segmented button.on {
-  background: var(--accent-soft);
+  background: var(--chosen);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 /* Choices: like the segmented control, but they wrap (catalog lists can be long). */
 .choices {
@@ -275,8 +311,7 @@ select {
   color: var(--text);
 }
 .choice.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--chosen);
   color: var(--text);
 }
 .input {
@@ -455,6 +490,33 @@ select {
   flex-direction: column;
   min-height: 0;
   padding: 10px 8px 6px;
+}
+/* Under 1100 px a panel on the right takes its room: asked for, it comes over the content (`useSidebarOver`). */
+.sidebar.over {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 69;
+  width: 252px;
+  box-shadow: var(--shadow);
+}
+/* Boni's window, over the page, goes under it. */
+.app:has(> .sidebar.over) > .boni-window {
+  z-index: 60;
+}
+/* The first stop of Tab, seen only while it has the focus. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 97;
+  background: var(--surface);
+}
+.skip-link:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+.main > [tabindex="-1"]:focus {
+  outline: none;
 }
 .sidebar-top {
   display: flex;
@@ -646,9 +708,16 @@ select {
   border: 0;
 }
 .swatch.big.on {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--text);
+  display: grid;
+  place-items: center;
+}
+/* A colour takes no tint: the chosen one has a dot, as a frame round it is the focus. */
+.swatch.big.on::after {
+  content: "";
+  width: 38%;
+  height: 38%;
+  border-radius: 50%;
+  background: var(--surface);
 }
 .main {
   display: flex;
@@ -676,6 +745,11 @@ select {
   font-weight: 650;
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+/* However long the page's name, the path is what gives way (102). */
+.topbar > .inbox-btn,
+.topbar > .icon-btn {
+  flex: none;
 }
 .title-crumb {
   color: var(--muted);
@@ -712,6 +786,7 @@ select {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-x: contain;
   padding: 0 22px 22px;
   display: flex;
   flex-direction: column;
@@ -1260,8 +1335,7 @@ select {
   max-width: 100%;
   padding: 0 2px 0 9px;
   border-radius: 6px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--chosen);
 }
 .options {
   position: absolute;
@@ -1605,7 +1679,7 @@ select {
   flex-direction: column;
   gap: 10px;
   margin: 4px 0 12px;
-  padding: 12px;
+  padding: var(--box-pad);
   border: 1px solid var(--line-strong);
   border-radius: 10px;
 }
@@ -1910,11 +1984,11 @@ html.widget-page body {
   padding: 14px 16px;
   border-radius: 14px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   text-align: left;
 }
 .m-capture:active {
-  background: color-mix(in srgb, var(--accent) 85%, #000);
+  background: color-mix(in srgb, var(--accent) 90%, #000);
 }
 .m-capture-icon {
   display: grid;
@@ -1923,7 +1997,7 @@ html.widget-page body {
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.18);
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
 }
 .m-capture-label {
   min-width: 0;
@@ -2084,6 +2158,7 @@ html.widget-page body {
   gap: 8px;
   padding: 4px 16px 12px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .m-periods::-webkit-scrollbar {
@@ -2100,8 +2175,7 @@ html.widget-page body {
   white-space: nowrap;
 }
 .m-chip.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--chosen);
   color: var(--text);
 }
 .m-chart-body {
@@ -2210,7 +2284,18 @@ html.widget-page body {
   background: linear-gradient(135deg, transparent 46%, var(--line-strong) 46% 54%, transparent 54%);
 }
 .m-swatch.on {
-  border-color: var(--text);
+  display: grid;
+  place-items: center;
+}
+.m-swatch.on::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+.m-swatch.none.on::after {
+  background: var(--text);
 }
 .m-segmented {
   display: flex;
@@ -2579,6 +2664,7 @@ html.widget-page body {
 }
 .table-scroll {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   max-width: 100%;
 }
 .reply-table table {
@@ -2838,7 +2924,7 @@ html.widget-page body {
   border-radius: 50%;
   border: 0;
   background: var(--accent);
-  color: var(--accent-ink, #fff);
+  color: var(--on-accent);
   cursor: pointer;
 }
 .chat-send:disabled {
@@ -4684,8 +4770,7 @@ button.crumb:hover {
 }
 .kind-icon.on {
   color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--chosen);
 }
 .kind-icon.more {
   display: inline-flex;
@@ -4718,7 +4803,10 @@ button.crumb:hover {
   overflow: hidden;
 }
 /* The dialog itself holds the focus until a key moves it (dialogFocus.ts): no ring around the whole box. */
-.find-box:focus {
+.find-box:focus,
+.pop-box:focus,
+.m-action-sheet:focus,
+[aria-modal="true"]:focus {
   outline: none;
 }
 .find-input {
@@ -5068,8 +5156,8 @@ body:has(.toast) .db-selinfo {
   color: var(--text);
 }
 .db-layout-tile.on {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--chosen);
+  color: var(--text);
 }
 .btn.small {
   height: 28px;
@@ -5150,6 +5238,7 @@ body:has(.toast) .db-selinfo {
 }
 .db-table-wrap {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   min-width: 0;
 }
 .db-table {
@@ -5361,7 +5450,7 @@ body:has(.toast) .db-selinfo {
    what goes out of it (`overflow`), as the field its value is written in does (`.db-input`). */
 .db-table td:not(.sel-col, .row-tools):has(> :focus-visible:not(.db-input)),
 .db-table td:has(> .ghost-cell > .ghost-open:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .db-table td:not(.sel-col, .row-tools) > :focus-visible:not(.db-input),
@@ -5710,6 +5799,7 @@ textarea.db-input {
   display: flex;
   gap: 12px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding-bottom: 6px;
   min-width: 0;
 }
@@ -5841,7 +5931,7 @@ textarea.db-input {
 }
 .db-cal-day.today .db-cal-num span {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-radius: 10px;
   padding: 0 6px;
 }
@@ -7170,7 +7260,7 @@ button.ghost-open:hover {
   gap: 10px;
   width: 100%;
   min-height: 52px;
-  padding: 10px 14px;
+  padding: 10px var(--box-pad);
   border: 0;
   background: transparent;
   color: var(--text);
@@ -7256,8 +7346,15 @@ button.ghost-open:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px 14px 14px;
+  padding: 4px var(--box-pad) var(--box-pad);
   border-top: 1px solid var(--line-soft);
+}
+/* The budget's line, a box of its own: nothing above it, its text in the middle. */
+.models-spend > .models-more {
+  justify-content: center;
+  min-height: 44px;
+  padding-block: 8px;
+  border-top: 0;
 }
 .models-sub {
   margin: 8px 0 0;
@@ -7369,17 +7466,11 @@ button.ghost-open:hover {
 .models-panel-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  overflow: hidden;
+  gap: var(--box-gap);
+  margin-top: var(--box-gap);
 }
 .models-panel-body > * {
   flex: none;
-}
-/* Only the list scrolls; the comparison stays at the bottom. */
-.models-panel-body > .models-pick {
-  flex: 0 1 auto;
-  min-height: 80px;
-  overflow: auto;
 }
 .models-option {
   display: flex;
@@ -7405,15 +7496,17 @@ button.ghost-open:hover {
   background: var(--hover);
 }
 .models-option.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--chosen);
 }
 .models-compare {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0 -20px -20px;
-  padding: 12px 20px 16px;
+  /* What was picked and its «Añadir» stay in sight under a long list: Ajustes scrolls, its padding included. */
+  position: sticky;
+  bottom: -18px;
+  margin-bottom: -18px;
+  padding: 12px 0 18px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -7501,7 +7594,7 @@ button.kpi:hover {
   background: var(--hover);
 }
 button.kpi[aria-expanded="true"] {
-  border-color: var(--accent);
+  background: var(--chosen);
 }
 .kpi-label,
 .kpi-note {
@@ -8173,22 +8266,45 @@ button.rows-panel-row:hover {
 .models-settings {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--box-gap);
+}
+.models-settings .kpi {
+  padding-inline: var(--box-pad);
 }
 .models-settings .settings-group h4 {
   margin: 0 0 8px;
 }
-.models-settings-role > .side-panel {
-  width: 100%;
-  border-left: 0;
-}
-/* Ajustes → Modelos (AU-232): «Añadir modelo» on top, «De la cuenta» one row per kind of call, then the list. */
+/* Ajustes → Modelos (AU-232): the title with «Añadir modelo» beside it, «De la cuenta» one row per kind of call, then the list. */
 .models-head {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
   min-height: 32px;
+  margin-top: 4px;
+}
+.models-head > h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A model's own page: its arrow on the tab's edge, its name as it is written. */
+.models-back {
+  margin-left: -6px;
+}
+.m-app .models-back {
+  margin-left: -12px;
+}
+.models-panel .models-head > h3 {
+  font-size: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+.models-panel .models-sub {
+  margin: 0;
 }
 .models-account {
   display: flex;
@@ -8205,7 +8321,7 @@ button.rows-panel-row:hover {
   align-items: center;
   gap: 6px 12px;
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 8px var(--box-pad);
 }
 .models-account > li + li {
   border-top: 1px solid var(--line-soft);
@@ -8245,11 +8361,10 @@ button.rows-panel-row:hover {
   border-radius: 10px;
 }
 .models-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
   min-width: 0;
-  padding: 0 6px 0 4px;
 }
 .models-item + .models-item {
   border-top: 1px solid var(--line-soft);
@@ -8257,8 +8372,10 @@ button.rows-panel-row:hover {
 .models-item.dragging {
   opacity: 0.5;
 }
+/* In the box's margin, so a row that moves and one that does not start their text in the same place. */
 .models-grip {
-  flex: none;
+  position: absolute;
+  left: 0;
   color: var(--muted);
   cursor: grab;
 }
@@ -8273,7 +8390,7 @@ button.rows-panel-row:hover {
   gap: 4px 10px;
   min-width: 0;
   min-height: 48px;
-  padding: 8px 6px;
+  padding: 8px var(--box-pad);
   border: 0;
   background: transparent;
   color: var(--text);
@@ -8315,6 +8432,7 @@ button.rows-panel-row:hover {
 }
 .models-move {
   flex: none;
+  margin-right: 8px;
 }
 .models-ask {
   display: flex;
@@ -9095,6 +9213,7 @@ body.dragging-image * {
   display: flex;
   gap: 10px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: 0 0 4px;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -9248,6 +9367,7 @@ body.dragging-image * {
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .m-chip {
@@ -9261,9 +9381,8 @@ body.dragging-image * {
   font-weight: 550;
 }
 .m-chip.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--chosen);
+  color: var(--text);
 }
 .m-hint.small {
   margin: 0 4px;
@@ -9359,7 +9478,7 @@ body.dragging-image * {
   height: 56px;
   border-radius: 18px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
 }
 .m-fab:active {
@@ -9374,7 +9493,7 @@ body.dragging-image * {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
   line-height: 18px;
@@ -10880,7 +10999,7 @@ body.dragging-image * {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 10px;
   line-height: 16px;
   text-align: center;
@@ -11707,7 +11826,7 @@ body.dragging-image * {
   display: grid;
   place-items: center;
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   box-shadow: var(--shadow);
   cursor: pointer;
 }
@@ -11781,6 +11900,9 @@ body.dragging-image * {
 }
 .app:has(> .side-panel:not(.boni-docked)) .boni-window {
   --boni-right-min: calc(min(380px, 60vw) + 20px);
+  /* Narrower where there is little room: some of the page stays in view on its left, 8 px at the least (283). */
+  --boni-free: calc(100vw - var(--boni-right-min) - 8px);
+  --boni-w: min(400px, var(--boni-free), max(280px, var(--boni-free) - 88px));
 }
 /* What Boni just opened (F9): the main area outlined in the accent for a moment, never in the way of a click. */
 .main {
@@ -12329,7 +12451,7 @@ tr[data-boni-pointed] > td {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .auto-flow .react-flow__node:focus-visible .auto-card {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 .auto-card.off {
@@ -12873,9 +12995,8 @@ tr[data-boni-pointed] > td {
   color: var(--text);
 }
 .auto-expr-toggle.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--chosen);
+  color: var(--text);
 }
 /* The expression's editor: one line that wraps, its citations as chips (AU-21). */
 /* One line while it fits; a longer expression wraps between words and the box grows. */
@@ -12993,8 +13114,7 @@ tr[data-boni-pointed] > td {
   cursor: pointer;
 }
 .auto-code-mode.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--chosen);
 }
 .auto-code-mode input {
   margin: 0;
@@ -13541,6 +13661,7 @@ button.auto-log-line {
 .auto-table-wrap {
   max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
@@ -14036,8 +14157,7 @@ button.auto-log-line {
   gap: 6px 12px;
 }
 .auto-ask-choices .btn.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--chosen);
 }
 .auto-ask-option-pick {
   display: flex;
@@ -14288,8 +14408,7 @@ button.auto-log-line {
   background: var(--surface-2);
 }
 .auto-runs-item.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--chosen);
 }
 .auto-runs-when {
   font-size: 13px;
@@ -14403,8 +14522,7 @@ button.auto-log-line {
   white-space: nowrap;
 }
 .auto-pin.on {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--chosen);
 }
 /* The «Registro» tree (AU-101): each step in the order it ran, with what it touched under it. */
 .auto-tree-open {

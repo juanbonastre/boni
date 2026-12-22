@@ -79,3 +79,23 @@ describe("signing out in the browser", () => {
     expect((await h.getSettings()).sessionEnded).toBe(true);
   });
 });
+
+describe("the server's address in the browser (problem 231)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+  it("is the page's own, whatever was typed or kept before, and it is not asked for", async () => {
+    localStorage.setItem("boni:settings", '{"serverUrl":"http://127.0.0.1:9"}');
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ token: "llave-de-ejemplo", user: "elena", device: "navegador" }),
+    );
+    const h = browserHost();
+    expect(h.ownServer).toBe(true);
+    const form = { serverUrl: "http://127.0.0.1:9", user: "elena", password: "x", device: "n" };
+    expect(await h.login(form)).toMatchObject({
+      ok: true,
+      settings: { serverUrl: location.origin, hasToken: true, user: "elena" },
+    });
+  });
+});

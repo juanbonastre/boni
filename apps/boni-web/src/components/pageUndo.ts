@@ -4,7 +4,7 @@
  * typed in ANY field of the window: with the focus on nothing, letters of the page's name (problems 13 and 24).
  */
 import { useEffect } from "react";
-import { undoPage } from "../store.ts";
+import { undoNoticed, undoPage } from "../store.ts";
 
 /** Fields of `input` that hold no typed text: Ctrl+Z on them is the page's. */
 const NOT_TYPED = new Set(["button", "checkbox", "color", "file", "image", "radio", "range"]);
@@ -33,8 +33,25 @@ const follow = (e: Event) => {
 /** Undoes or redoes the page's last change, unless a dialog is over it or the keys were in a table. */
 function run(at: Element | null, redo: boolean) {
   if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
+  // What a notice just offered to undo (a page deleted, one moved), when nothing was written since.
+  if (!redo && undoNoticed()) return;
   if (!at || at === document.body ? aside : at.closest(ASIDE)) return;
   undoPage(redo);
+}
+
+/** Ctrl+Z on any screen, out of a field: the last delete or move done there (task 221, problems 144 and 234). */
+export function useNoticeUndo() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.key.toLowerCase() !== "z") return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (fieldAt(at) || document.querySelector(MODAL)) return;
+      if (undoNoticed()) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }
 
 /** The page's undo keys, while its view is on the screen. */

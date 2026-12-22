@@ -1307,6 +1307,8 @@ export interface ListedModel extends ModelChoice {
   /** Its connection has a key. */
   key: boolean;
   evaluation: ModelMark | null;
+  /** The last try never reached the model: the provider's code (`network`…); its result, if any, is an earlier one. */
+  failed: string | null;
   /** What its last evaluation cost, in euros; null without one. */
   cost: number | null;
   /** This month's spending, in euros. */
@@ -2253,6 +2255,7 @@ export function parseModelsList(b: unknown): ModelsList | null {
             }),
             key: m.key === true,
             evaluation: markIn(m.evaluation),
+            failed: nullStr(m.failed, 30),
             cost: typeof m.cost === "number" && Number.isFinite(m.cost) ? m.cost : null,
             eur: num(m.eur),
             uses: usesOf(m.uses),
@@ -4162,6 +4165,13 @@ export class AgentApi {
     },
   ) =>
     parsePage((await this.call("PUT", `/${encodeURIComponent(id)}`, input, "api/pages")) as never);
+  /** A copy of a page below it, with its subpages: the copy's id, and all the pages made, each after the one above it. */
+  copyPage = async (id: string): Promise<{ page: string; ids: string[] }> => {
+    const b = await this.call("POST", `/${encodeURIComponent(id)}/copy`, {}, "api/pages");
+    const ids = isObj(b) && Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === "string") : [];
+    if (!ids[0]) throw new Error("bad answer");
+    return { page: ids[0], ids };
+  };
   /** «Papelera» (apps/server/src/trash.ts): what was deleted, the latest first, a page at a time from `before`. */
   trash = async (before?: string): Promise<{ items: TrashItem[]; next: string | null }> => {
     const b = await this.call(

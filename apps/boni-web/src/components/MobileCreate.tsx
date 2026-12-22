@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useBackLayer } from "../core/back.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { formOf, summary } from "../core/shortcuts.ts";
 import { host } from "../host.ts";
@@ -43,10 +44,10 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
   const tab = useStore((s) => s.tab);
-  const ready = useStore((s) => configured(s.settings));
+  const ready = useStore((s) => configured(s.settings) && !s.settings.sessionEnded);
   const [open, setOpen] = useState(false);
   // On a place's own screen, not over a record, a page or a proposal being read, nor in Boni's conversation;
-  // before the server is set up there is nothing to create.
+  // before the server is set up, or with the session over, there is nothing to create.
   const shown =
     ready &&
     (tab === "home" ||
@@ -85,6 +86,8 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
   const types = useStore((s) => s.dataTypes);
   const shortcuts = useVisibleShortcuts();
   const [step, setStep] = useState<"what" | "where">("what");
+  // The browser's Back has the second step to close too.
+  useBackLayer(step === "where");
   const file = useRef<HTMLInputElement | null>(null);
   const buttons = (home?.components ?? []).filter((c) => c.type === "button");
   const actions = buttons.length
@@ -92,7 +95,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
     : [{ label: t("capture.title"), screen: CAPTURE_SCREEN }];
   if (step === "where")
     return (
-      <BottomSheet title={t("create.where")} close={close}>
+      <BottomSheet title={t("create.where")} close={close} back={() => setStep("what")}>
         <ul className="m-group m-sheet-list">
           {(types ?? [])
             .filter((d) => !d.system)

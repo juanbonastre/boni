@@ -282,7 +282,7 @@ export function FormatBar({
                   className="fmt-choice"
                   onPointerDown={keep}
                   onMouseDown={keep}
-                  onClick={() => void openTitled(r)}
+                  onClick={() => void openTitled(r, true)}
                 >
                   <span className="fmt-choice-where">
                     {r.type === "page" ? t("mention.page") : r.collection}

@@ -29,6 +29,7 @@ import {
   useStore,
 } from "../store.ts";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { rowKeys } from "./treeKeys.ts";
 
 /**
  * The collections of the sidebar's «Páginas» (docs/clases.md §2.7; decided 2026-10-28): each inside its mother, and
@@ -47,6 +48,7 @@ export function CollectionTree() {
   // Boni's records («Mis datos» has its own place, above).
   const system = (types ?? []).filter((x) => x.system && !x.editable);
   const boni = opened.includes("boni");
+  const boniKeys = rowKeys({ fold: () => toggle("boni") });
   const tools: NodeTools = {
     opened,
     toggle,
@@ -73,13 +75,19 @@ export function CollectionTree() {
               aria-expanded={boni}
               aria-label={`${boni ? t("page.collapse") : t("page.expand")}: ${t("tree.boni")}`}
               onClick={() => toggle("boni")}
+              onKeyDown={boniKeys}
             >
               <span className="page-icon-slot">
                 <Lock size={14} strokeWidth={1.8} className="page-icon" />
               </span>
               <ChevronRight size={14} strokeWidth={2} className="page-chev" />
             </button>
-            <button type="button" className="chart-main" onClick={() => toggle("boni")}>
+            <button
+              type="button"
+              className="chart-main"
+              onClick={() => toggle("boni")}
+              onKeyDown={boniKeys}
+            >
               <span className="nav-name">{t("tree.boni")}</span>
             </button>
           </div>
@@ -198,6 +206,10 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY });
         }}
+        onKeyDown={rowKeys({
+          rename: () => setRenaming(true),
+          fold: kids ? () => tools.toggle(c.id) : undefined,
+        })}
       >
         {kids ? (
           <button
@@ -252,6 +264,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         <PointMenu
           x={menu.x}
           y={menu.y}
+          focusBack
           label={`${t("page.more")}: ${c.name}`}
           onClose={() => setMenu(null)}
         >
@@ -394,6 +407,13 @@ export function RenameInput({
   const finish = (keep: boolean) => {
     if (done.current) return;
     done.current = true;
+    // Left by its keys, not by going elsewhere: the focus is the renamed row's again (263).
+    const row = ref.current?.closest(".chart-row");
+    if (row && document.activeElement === ref.current)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          row.querySelector<HTMLElement>(".chart-main")?.focus({ preventScroll: true });
+      });
     const v = value.replace(/\s+/g, " ").trim();
     onDone(keep && v && v !== name ? v : null);
   };
@@ -504,6 +524,7 @@ function Leaf({
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY });
         }}
+        onKeyDown={rowKeys({ rename: onRename && (() => setRenaming(true)), remove: onDelete })}
       >
         <span className="page-toggle static">
           {table ? (
@@ -542,6 +563,7 @@ function Leaf({
         <PointMenu
           x={menu.x}
           y={menu.y}
+          focusBack
           label={`${t("page.more")}: ${name}`}
           onClose={() => setMenu(null)}
         >

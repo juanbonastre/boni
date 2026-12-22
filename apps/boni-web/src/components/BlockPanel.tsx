@@ -24,7 +24,7 @@ import { useEffect, useState } from "react";
 import { buttonFlows, catalogueOf } from "../core/blocks.ts";
 import type { Shortcut } from "../core/contract.ts";
 import { setHeight, setWidth } from "../core/grid.ts";
-import { PALETTE } from "../core/palette.ts";
+import { PALETTE, toneOf } from "../core/palette.ts";
 import { formOf, shortcutValues } from "../core/shortcuts.ts";
 import { catText, type T } from "../i18n.ts";
 import {
@@ -281,7 +281,7 @@ function SettingControl({
               type="button"
               role="radio"
               className={`swatch big${value === c.name ? " on" : ""}`}
-              style={{ background: c.hex }}
+              style={{ background: toneOf(c.hex) ?? c.hex }}
               aria-label={t(`color.${c.name}`)}
               title={t(`color.${c.name}`)}
               aria-checked={value === c.name}

@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   GripVertical,
   KeyRound,
@@ -43,14 +44,16 @@ const DECIDERS: ModelChoice[] = [
   { connection: "typesafe", model: "jev-1.14.0", zdr: false },
 ];
 
-/** A model's evaluation in the list's words (AU-234): «22 de 24», «· Caducada», «· Parcial», or «Sin evaluar». */
+/** A model's evaluation in the list's words (AU-234): «22 de 24», «· Caducada», «· Parcial», «Sin evaluar», or that the
+ *  last try reached no model («Fallida», «· La última falló»). */
 export function markText(t: T, m: ListedModel): string {
   const p = markParts(m.evaluation);
-  if (!p) return t("models.unevaluated");
+  if (!p) return t(m.failed ? "models.failed" : "models.unevaluated");
   return [
     t("models.mark", { right: p.right, total: p.total }),
     ...(p.expired ? [t("models.expired")] : []),
     ...(p.partial ? [t("models.partial")] : []),
+    ...(m.failed ? [t("models.lastFailed")] : []),
   ].join(" · ");
 }
 
@@ -646,7 +649,7 @@ export function Connections({
   );
 }
 
-/** A panel in the list's place, closed with its «×» or Escape (before the app's own Escape, which leaves Ajustes). */
+/** A page in the list's place, on the tab's own edges: its «‹» or Escape goes back (before Ajustes' own Escape). */
 function Panel({
   t,
   title,
@@ -670,20 +673,20 @@ function Panel({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
-    <aside className="side-panel models-panel" aria-label={title}>
-      <header className="panel-head">
-        <h2 title={title}>{title}</h2>
+    <aside className="models-panel" aria-label={title}>
+      <header className="models-head">
         <button
           type="button"
-          className="icon-btn"
+          className="icon-btn models-back"
           onClick={onClose}
-          title={t("models.close")}
-          aria-label={t("models.close")}
+          title={t("models.back")}
+          aria-label={t("models.back")}
         >
-          <X size={16} strokeWidth={1.8} />
+          <ChevronLeft size={16} strokeWidth={1.8} />
         </button>
+        <h3 title={title}>{title}</h3>
       </header>
-      <div className="panel-body models-panel-body">{children}</div>
+      <div className="models-panel-body">{children}</div>
     </aside>
   );
 }
@@ -849,6 +852,8 @@ export function ModelPanel({
   const [parts, setParts] = useState<ModelParts | null>(null);
   const [showCases, setShowCases] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Why «Evaluar» did not start: said under it (at the end of the page it was out of sight).
+  const [refused, setRefused] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [ask, setAsk] = useState<
     { what: "tags"; tags: string[]; lines: string[] } | { what: "remove"; lines: string[] } | null
@@ -868,9 +873,9 @@ export function ModelPanel({
       gone = true;
     };
   }, [showCases, m.id, at]);
-  const fail = (e: unknown) => {
+  const fail = (e: unknown, say = setProblem) => {
     const code = e instanceof ApiError ? e.code : "";
-    setProblem(
+    say(
       code === "no-key"
         ? t("models.needsKeyOf", { conn: t(`models.conn.${m.connection}`) })
         : code === "busy"
@@ -931,12 +936,12 @@ export function ModelPanel({
     }
   };
   const evaluate = async () => {
-    setProblem(null);
+    setRefused(null);
     try {
       const l = await agentApi.evaluateListed(m.id);
       if (l) onList(l);
     } catch (e) {
-      fail(e);
+      fail(e, setRefused);
     }
   };
   const date = (ms: number) =>
@@ -953,69 +958,71 @@ export function ModelPanel({
           {m.server && <span className="models-badge">{t("models.fromServer")}</span>}
         </span>
       </div>
-      <section className="models-part" aria-label={t("models.tags")}>
-        <h3 className="models-sub">{t("models.tags")}</h3>
-        <span className="models-line">
-          {m.tags.map((g) => (
-            <span key={g.id} className="models-tag">
-              {g.name}
-              {tags && (
-                <button
-                  type="button"
-                  className="models-tag-x"
-                  aria-label={t("models.tagRemove", { tag: g.name })}
-                  title={t("models.tagRemove", { tag: g.name })}
-                  onClick={() =>
-                    void setTags(
-                      m.tags.filter((x) => x.id !== g.id).map((x) => x.id),
-                      false,
-                    )
-                  }
-                >
-                  <X size={11} strokeWidth={2} />
-                </button>
-              )}
-            </span>
-          ))}
-        </span>
-        {tags && (
-          <form
-            className="models-key"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void addTag();
-            }}
-          >
-            <input
-              list="models-tag-names"
-              maxLength={24}
-              aria-label={t("models.tagName")}
-              placeholder={t("models.tagName")}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
+      {(tags || m.tags.length > 0) && (
+        <section className="models-part" aria-label={t("models.tags")}>
+          <h3 className="models-sub">{t("models.tags")}</h3>
+          <span className="models-line">
+            {m.tags.map((g) => (
+              <span key={g.id} className="models-tag">
+                {g.name}
+                {tags && (
+                  <button
+                    type="button"
+                    className="models-tag-x"
+                    aria-label={t("models.tagRemove", { tag: g.name })}
+                    title={t("models.tagRemove", { tag: g.name })}
+                    onClick={() =>
+                      void setTags(
+                        m.tags.filter((x) => x.id !== g.id).map((x) => x.id),
+                        false,
+                      )
+                    }
+                  >
+                    <X size={11} strokeWidth={2} />
+                  </button>
+                )}
+              </span>
+            ))}
+          </span>
+          {tags && (
+            <form
+              className="models-key"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addTag();
+              }}
+            >
+              <input
+                list="models-tag-names"
+                maxLength={24}
+                aria-label={t("models.tagName")}
+                placeholder={t("models.tagName")}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+              <datalist id="models-tag-names">
+                {list.tags
+                  .filter((g) => !m.tags.some((x) => x.id === g.id))
+                  .map((g) => (
+                    <option key={g.id} value={g.name} />
+                  ))}
+              </datalist>
+              <button type="submit" className="btn" disabled={!typed.trim()}>
+                {t("models.tagAdd")}
+              </button>
+            </form>
+          )}
+          {ask?.what === "tags" && (
+            <Ask
+              t={t}
+              lines={ask.lines}
+              yes={t("models.save")}
+              onYes={() => void setTags(ask.tags, true)}
+              onNo={() => setAsk(null)}
             />
-            <datalist id="models-tag-names">
-              {list.tags
-                .filter((g) => !m.tags.some((x) => x.id === g.id))
-                .map((g) => (
-                  <option key={g.id} value={g.name} />
-                ))}
-            </datalist>
-            <button type="submit" className="btn" disabled={!typed.trim()}>
-              {t("models.tagAdd")}
-            </button>
-          </form>
-        )}
-        {ask?.what === "tags" && (
-          <Ask
-            t={t}
-            lines={ask.lines}
-            yes={t("models.save")}
-            onYes={() => void setTags(ask.tags, true)}
-            onNo={() => setAsk(null)}
-          />
-        )}
-      </section>
+          )}
+        </section>
+      )}
       <section className="models-part" aria-label={t("models.evaluation")}>
         <h3 className="models-sub">{t("models.evaluation")}</h3>
         <p className="models-line">
@@ -1053,6 +1060,9 @@ export function ModelPanel({
               </div>
             ) : null;
           })}
+        {m.failed && !running && (
+          <p className="muted small">{evalFailText(t, { who: "provider", what: m.failed })}</p>
+        )}
         {running && (
           <p className="muted small" role="status">
             {t("models.evaluating")}
@@ -1069,6 +1079,11 @@ export function ModelPanel({
               {t("models.evaluate")}
             </button>
           </span>
+        )}
+        {refused && (
+          <p className="decide-error" role="alert">
+            {refused}
+          </p>
         )}
       </section>
       <section className="models-part" aria-label={t("models.usedIn")}>

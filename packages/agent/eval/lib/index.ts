@@ -35,6 +35,8 @@ export interface ModelEvalResult {
   total: number;
   cost: number;
   tokens: number;
+  /** No case reached the model (no connection, a refused key): the provider's code, and the count says nothing. */
+  unreached: string | null;
 }
 
 /**
@@ -57,11 +59,15 @@ export async function evalModel(
     );
   if (kinds.includes("reading")) parts.reading = await evalReader(providerFor("reading"));
   const all = Object.values(parts);
+  const cases = all.flatMap((r) => r.cases);
   return {
     parts,
     right: all.reduce((a, r) => a + r.right, 0),
     total: all.reduce((a, r) => a + r.total, 0),
     cost: all.reduce((a, r) => a + r.cost, 0),
     tokens: all.reduce((a, r) => a + r.tokens, 0),
+    unreached: cases.every((c) => !c.ok && c.failed?.who === "provider")
+      ? (cases[0]?.failed?.what ?? null)
+      : null,
   };
 }
