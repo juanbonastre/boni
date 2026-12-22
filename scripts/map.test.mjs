@@ -97,13 +97,13 @@ test("every agent names its model and effort", () => {
     const front = readFileSync(join(dir, f), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
     assert.match(
       front,
-      /^model: *\S+/m,
-      `.claude/agents/${f} declares no model in its frontmatter (T-06)`,
+      /^model: *claude-(opus|sonnet|haiku)-\d+(-\d+)*$/m,
+      `.claude/agents/${f} declares no model by its full id, or the largest one, in its frontmatter (T-06)`,
     );
     assert.match(
       front,
-      /^effort: *\S+/m,
-      `.claude/agents/${f} declares no effort in its frontmatter (T-06)`,
+      /^effort: *(low|medium)$/m,
+      `.claude/agents/${f} declares no effort, or one above medium, in its frontmatter (T-06)`,
     );
   }
 });

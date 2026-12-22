@@ -6,7 +6,7 @@ description: Start the independent review of a phase or task against its design,
 # The conformance review
 
 What the reviewer gets, what it answers and what the builder does with the table are in
-`docs/agents/conformance.md`; the reviewer itself is `.claude/agents/conformance-reviewer.md` (Sonnet, high effort).
+`docs/agents/conformance.md`; the reviewer itself is `.claude/agents/conformance-reviewer.md` (Opus 5.6, medium effort).
 Read the first before briefing the second. This skill only says how to start it right.
 
 ## Order

@@ -144,7 +144,8 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
   en 15 min, lo mismo para esa direccion; como mucho 30 intentos por minuto en total. Responde 429 con `retry-after`. La
   direccion es la de `X-Forwarded-For` solo si la peticion llega del proxy local (Tailscale serve); cada fallo queda en el
   log con su direccion, para comprobar que Funnel la pasa.
-- **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento.
+- **Sesiones:** una sesion que no se usa en 90 dias deja de valer. `cli.ts revoke <usuario>` cierra todas al momento;
+  con el nombre de un dispositivo detras, solo la de ese.
 - **Cabeceras:** CSP estricta para la app web (solo sus scripts; no se puede incrustar en otra pagina), `nosniff`,
   `no-referrer`, HSTS. Tiempo maximo para recibir una peticion (30 s).
 - **Copias de la base de datos** (`backups.ts`): una al dia en `backups/` junto a la base de datos, coherente aunque el
@@ -156,6 +157,20 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
   tocan notas que el indice conoce o notas nuevas en la carpeta de su coleccion, siempre dentro del vault y nunca en
   `private/` ni `restricted/`; consultas SQL preparadas; tamano maximo de peticion 8 MB. Riesgo residual: un fallo de
   Node o del servidor seria alcanzable desde internet; mantener la imagen al dia.
+
+## Un asistente desde fuera (2026-12-22)
+Un asistente que corre en una maquina ajena y temporal (un hilo en la nube) puede usar el MCP (`/api/mcp`) sin abrir el
+servidor a internet: la maquina entra en la tailnet y llega a la entrada de siempre, asi que A-03 no cambia. Dos llaves,
+cada una con lo justo:
+- **La red:** una clave de Tailscale reutilizable, efimera (la maquina desaparece al desconectarse), con caducidad y con
+  una etiqueta propia. En la politica de la tailnet esa etiqueta solo es origen de una regla: hacia la etiqueta del nodo
+  de la entrada completa, `tcp:443`. Los permisos se suman y no hay reglas que nieguen, asi que ninguna otra regla puede
+  tener `*` como origen: `*` incluye la etiqueta nueva. Un bloque `tests` en la politica (`accept` ese destino, `deny` los
+  demas) hace que Tailscale rechace guardar un cambio que abra mas. El cliente entra con `--shields-up`, y nadie de la
+  tailnet puede conectarse a esa maquina.
+- **Boni:** un token con nombre propio, `cli.ts token <usuario> <nombre> --scope read,write` (se enseña una vez). Alcanza
+  todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Se anula con
+  `cli.ts revoke <usuario> <nombre>`; sin el nombre cierra las sesiones de todos los dispositivos.
 
 ## Dos entradas (2026-10-20)
 Decidido el 2026-10-19: el nucleo entero por la tailnet y, por Funnel, solo una lista blanca. El servidor puede

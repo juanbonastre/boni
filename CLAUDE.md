@@ -13,5 +13,5 @@ first command.
   committed.
 - The cloud is the default for any task, code included (decided 2026-12-22); a local thread is only for work that needs
   the owner's machines. A cloud thread puts Node 24 first on PATH before `make setup`.
-- A thread uses the owner's notes if Boni's tools are in its tool list; if they are not, its report says so and carries
-  what the task's note needs.
+- Every thread reads and writes the owner's notes through Boni's MCP: a local one with its tools, a cloud one the way
+  the project's instructions say. Where that fails, its report says so and carries what the task's note needs.

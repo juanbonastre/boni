@@ -7,7 +7,7 @@ each point of the design. The same agent had designed it, built it and judged it
 
 So before a phase or a task is called finished (its PR, the design's phase table, the CHANGELOG), an agent that did not
 build it reviews it. In Claude Code that is the `conformance-reviewer` agent (`.claude/agents/conformance-reviewer.md`,
-Sonnet at high effort), started for this alone with only what is below; another assistant does the same in a fresh
+Opus 5.6 at medium effort), started for this alone with only what is below; another assistant does the same in a fresh
 conversation.
 
 One round (decided 2026-11-11, after a day of building one task spent 40 % of the week's quota): the builder fixes what the table

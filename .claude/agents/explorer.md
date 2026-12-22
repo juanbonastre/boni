@@ -2,7 +2,7 @@
 name: explorer
 description: Read-only search of the Boni repo. Finds where something is and returns paths with short excerpts, never whole files. Use it for "where is X", "what calls Y", "which tests cover Z".
 tools: Read, Grep, Glob, Bash
-model: haiku
+model: claude-sonnet-5-6
 effort: low
 ---
 

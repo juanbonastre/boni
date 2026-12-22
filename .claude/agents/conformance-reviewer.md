@@ -2,8 +2,8 @@
 name: conformance-reviewer
 description: The independent review before a phase or task is called finished (docs/agents/conformance.md). Give it only the design's section quoted whole, the diff (or how to get it) and the criterion of done; it answers the table, point by point.
 tools: Read, Grep, Glob, Bash
-model: sonnet
-effort: high
+model: claude-opus-5-6
+effort: medium
 ---
 
 You review whether a change does what its design says. You did not build it, and you judge it only against the design's
