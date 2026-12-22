@@ -36,6 +36,7 @@ export function TopBar() {
           : t("view.days", { n: nDays });
 
   const compact = useApp((s) => s.compact);
+  const sample = useApp((s) => s.source === "sample");
   return (
     <header className="topbar">
       <WaitLine />
@@ -49,9 +50,13 @@ export function TopBar() {
           <PanelLeft size={16} />
         </button>
       )}
-      <h1 className="title">
-        {monthNames(settings.locale, "long")[m - 1]} <span className="title-year">{y}</span>
-      </h1>
+      <div className="title-box">
+        <h1 className="title">
+          {monthNames(settings.locale, "long")[m - 1]} <span className="title-year">{y}</span>
+        </h1>
+        {/* Without a server the calendar is the invented sample, made anew at every start. */}
+        {sample && <span className="title-note">{t("sample.notSaved")}</span>}
+      </div>
       <span className="spacer" />
       <div className="view-picker">
         <button

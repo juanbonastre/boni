@@ -236,6 +236,23 @@ describe("rows of an agenda-like collection", () => {
     });
   });
 
+  it("keep their length in the hour March skips", () => {
+    const night = (id: string, startTime: string, endTime: string) =>
+      rowToEvent(
+        model,
+        row("agenda", id, { title: "X", date: "2027-03-28", startTime, endTime, timezone: TZ }),
+      )?.when;
+    const day = D(2027, 3, 28);
+    const at = (from: number, to: number) => ({
+      kind: "timed",
+      start: fromLocal(day, from, TZ),
+      end: fromLocal(day, to, TZ),
+      tz: TZ,
+    });
+    expect(night("a8", "02:30", "03:30")).toEqual(at(210, 270));
+    expect(night("a9", "02:00", "02:45")).toEqual(at(180, 225));
+  });
+
   it("use the model's default zone when the row has none", () => {
     const ev = rowToEvent(
       model,

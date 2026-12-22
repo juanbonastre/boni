@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { eventTarget, onKeys } from "../host.ts";
+import { useMenuPlace } from "./useMenuPlace.ts";
 
 /** Minimal popup menu: closes on outside click and on Escape. */
 export function Menu({
@@ -33,6 +34,7 @@ export function Menu({
       offKeys();
     };
   }, [open, onClose]);
+  useMenuPlace(ref, open);
   if (!open) return null;
   return (
     <div ref={ref} className={`menu ${className}`} role="menu">

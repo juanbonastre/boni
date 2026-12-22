@@ -1,4 +1,4 @@
-import { formatReminderDefaults, parseReminderDefaults } from "@boni/calendar";
+import { EXTERNAL_LIMITS, formatReminderDefaults, parseReminderDefaults } from "@boni/calendar";
 import type { Db } from "./db.ts";
 import { decrypt, encrypt, type SecretKey } from "./secret.ts";
 
@@ -25,7 +25,6 @@ export interface Account {
   updated: number;
 }
 
-const MAX_EXTERNALS = 50;
 const MAX_PREFS = 16_000;
 
 function row(db: Db, userId: number, key: string): { value: string; updated: number } | undefined {
@@ -70,15 +69,16 @@ export function validPrefs(v: unknown): Prefs | null {
 
 /** A list of external calendars as sent by a device, or null when it is not one. */
 export function validExternals(v: unknown): External[] | null {
-  if (!Array.isArray(v) || v.length > MAX_EXTERNALS) return null;
+  if (!Array.isArray(v) || v.length > EXTERNAL_LIMITS.calendars) return null;
   const out: External[] = [];
   for (const x of v) {
     if (!x || typeof x !== "object") return null;
     const { id, name, url, color, reminders } = x as Record<string, unknown>;
     if (typeof id !== "string" || !/^ext-[a-z0-9]{1,32}$/.test(id)) return null;
-    if (typeof name !== "string" || name.length > 200) return null;
+    if (typeof name !== "string" || name.length > EXTERNAL_LIMITS.name) return null;
     if (typeof color !== "string" || color.length > 40) return null;
-    if (typeof url !== "string" || url.length > 2000 || !/^https?:\/\//i.test(url)) return null;
+    if (typeof url !== "string" || url.length > EXTERNAL_LIMITS.url) return null;
+    if (!/^https?:\/\//i.test(url)) return null;
     out.push({
       id,
       name,
