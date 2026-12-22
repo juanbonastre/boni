@@ -639,7 +639,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   A click uses a block (design audit, 2026-10-25): a number, a bar list or a chart opens «Lo que cuenta» in the
   side panel (the rows it counts, with its filter and period, picked by the same engine, so they add up to it; a bar
   or a chart's point lists only its own; a row of the user's opens as its page); buttons and text are used with the
-  click. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the block's panel on the right (as putting in a block of data does), the focus in its first field (on the phone, in the sheet: no keyboard); Esc or «Cerrar» closes it and the block has the focus again, selected (task 220). It is drawn from the catalogue: «Datos», «Aspecto» (shape,
+  click. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the block's panel on the right (as putting in a block of data does), the focus in its first field (on the phone, in the sheet: no keyboard) and the block still in sight, however the page beside it grows; Esc or «Cerrar» closes it and the block has the focus again, selected (task 220). It is drawn from the catalogue: «Datos», «Aspecto» (shape,
   colour, «Con fondo», «Ancho», «Altura») and «Solo algunas filas» folded; a setting that depends on another follows
   it (another collection, its fields). Every setting an AI may set has its control there (the AI is given the same
   list). Dragging a number's or chart's right edge changes its width in columns (a chart's corner, also its height:

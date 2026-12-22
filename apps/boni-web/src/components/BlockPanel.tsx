@@ -205,7 +205,9 @@ function usePanelFocus(id: string, body: { current: HTMLElement | null }) {
     panel.tabIndex = -1;
     const field = body.current.querySelector<HTMLElement>("input, select, textarea, button");
     (phoneLayout() ? panel : (field ?? panel)).focus({ preventScroll: true });
+    const letGo = phoneLayout() ? null : keepInSight(id);
     return () => {
+      letGo?.();
       const on = document.activeElement;
       const now = editingDoc();
       if (useStore.getState().panel || !now || now.id !== doc) return;
@@ -214,6 +216,30 @@ function usePanelFocus(id: string, body: { current: HTMLElement | null }) {
       else setPageFocus({ blocks: true });
     };
   }, []);
+}
+
+/** How long the page's charts may take to measure themselves in the room the panel leaves. */
+const SETTLES_MS = 600;
+/**
+ * The block whose panel opens stays in sight: the page gets narrower beside it and what is over the block grows, which
+ * pushed a block just put in below the window. Until the page settles, or it is scrolled. The answer lets go of it.
+ */
+function keepInSight(id: string): () => void {
+  const block = document.querySelector<HTMLElement>(`.doc-blocks [data-block="${CSS.escape(id)}"]`);
+  const page = block?.closest(".doc-blocks");
+  if (!block || !page) return () => {};
+  const seen = new ResizeObserver(() => block.scrollIntoView({ block: "nearest" }));
+  seen.observe(page);
+  const stop = () => {
+    seen.disconnect();
+    clearTimeout(timer);
+    window.removeEventListener("wheel", stop);
+    window.removeEventListener("pointerdown", stop);
+  };
+  const timer = setTimeout(stop, SETTLES_MS);
+  window.addEventListener("wheel", stop, { passive: true });
+  window.addEventListener("pointerdown", stop);
+  return stop;
 }
 
 /** A button of the first pages as a button of the catalogue, with its shortcut's data. */

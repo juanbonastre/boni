@@ -3719,6 +3719,8 @@ th.row-tools .add-col:hover {
   position: relative;
   min-width: 0;
   border-radius: 4px;
+  /* Brought into sight (its panel opening), not flush with the window's edge. */
+  scroll-margin-block: 24px;
 }
 .blk-gutter {
   position: absolute;

@@ -378,6 +378,25 @@ for (const language of ["es", "en"] as const)
     await expect(blk(page, "a")).toBeVisible();
   });
 
+test("problem 141 · a block put in at the end of a long page stays in sight as its panel opens and the charts over it grow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The first page's charts: narrower beside the panel, each is taller.
+  await openApp(page, "/?still");
+  await page.locator(".doc-tail").click();
+  await page.keyboard.type("/cifra");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("complementary", { name: "Cifra" }).getByLabel("Nombre"),
+  ).toBeFocused();
+  const put = page.locator(".blk-number").last();
+  await expect(put).toBeInViewport({ ratio: 1 });
+  // Once everything has its size too.
+  await page.waitForTimeout(700);
+  await expect(put).toBeInViewport({ ratio: 1 });
+});
+
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
 
