@@ -128,8 +128,8 @@ class AndroidBridge(
         }
     }
 
-    private companion object {
-        val LINK = Regex("^https?://\\S{1,2000}$")
+    internal companion object {
+        private val LINK = Regex("^https?://\\S{1,2000}$")
         private val PHONE = Regex("^tel:\\+?\\d{3,30}$")
         private val MAIL = Regex("^mailto:[^\\s@?&]{1,200}@[^\\s@?&]{1,200}$")
 
