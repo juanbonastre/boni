@@ -643,21 +643,21 @@ describe("the record of a run (F14d)", () => {
           });
         }
       });
-      let t = clock();
-      const page = ok(runsOf(store, a.id, {}));
-      under(clock() - t, 40, "clock");
-      expect(page.runs).toHaveLength(50);
-      t = clock();
-      const deep = ok(runsOf(store, a.id, { before: ids[1_000] as string }));
-      under(clock() - t, 40, "clock");
-      expect(deep.runs[0]?.id).toBe(ids[999]);
-      t = clock();
-      ok(runsOf(store, a.id, { filter: "failed" }));
-      under(clock() - t, 60, "clock");
-      t = clock();
-      const one = ok(runView(store, a.id, ids[4_000] as string));
-      under(clock() - t, 20, "clock");
-      expect(Object.keys(one.steps)).toHaveLength(2);
+      // The heap settled before each: the year just built was collected inside one of these, 200 ms over half of one.
+      const page = measure(() => ok(runsOf(store, a.id, {})), { on: "clock" });
+      under(page, 40);
+      expect(page.value.runs).toHaveLength(50);
+      const older = { before: ids[1_000] as string };
+      const deep = measure(() => ok(runsOf(store, a.id, older)), { on: "clock" });
+      under(deep, 40);
+      expect(deep.value.runs[0]?.id).toBe(ids[999]);
+      under(
+        measure(() => ok(runsOf(store, a.id, { filter: "failed" })), { on: "clock" }),
+        60,
+      );
+      const one = measure(() => ok(runView(store, a.id, ids[4_000] as string)), { on: "clock" });
+      under(one, 20);
+      expect(Object.keys(one.value.steps)).toHaveLength(2);
     },
   );
 
