@@ -2,7 +2,7 @@ import { kindOf } from "@boni/views";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { OfflineError } from "../core/api.ts";
-import { normalize } from "../core/chartBuilder.ts";
+import { edited, editingOf } from "../core/chartBuilder.ts";
 import type { ChartSpec, Screen } from "../core/contract.ts";
 import {
   closePanel,
@@ -161,7 +161,8 @@ function ScreenPanel({ screen }: { screen: Screen }) {
 export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boolean }) {
   const t = useStore((s) => s.t);
   const catalog = useStore((s) => s.catalog);
-  const [spec, setSpec] = useState(initial);
+  const [draft, setDraft] = useState(() => editingOf(initial));
+  const { spec } = draft;
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -227,7 +228,7 @@ export function EditorPanel({ initial, isNew }: { initial: ChartSpec; isNew: boo
     <>
       <div className="panel-body editor-form">
         {catalog ? (
-          <EditorForm spec={spec} cat={catalog} edit={(fn) => setSpec((s) => normalize(fn(s)))} />
+          <EditorForm spec={spec} cat={catalog} edit={(fn) => setDraft((d) => edited(d, fn))} />
         ) : (
           <p className="muted">{t("editor.loading")}</p>
         )}

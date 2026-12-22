@@ -1,3 +1,4 @@
+import { MAX_NAME, MAX_TEXT } from "@boni/entities";
 import {
   ChevronRight,
   Database,
@@ -216,6 +217,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
           <RenameInput
             name={c.name}
             label={`${t("tree.rename")}: ${c.name}`}
+            max={MAX_NAME}
             boniAction="schema.rename_type"
             onDone={(name) => {
               setRenaming(false);
@@ -343,6 +345,7 @@ export function NewCollectionInput({
         // biome-ignore lint/a11y/noAutofocus: it appears because the user asked to name a collection
         autoFocus
         value={name}
+        maxLength={MAX_NAME}
         // Read only while it is made (disabled would lose the focus, and with it Enter and Escape).
         readOnly={busy}
         data-boni-action="schema.create_type"
@@ -365,17 +368,22 @@ export function NewCollectionInput({
 }
 
 /**
- * A name changed in place, in its row of the sidebar (task 42): Enter or leaving it keeps a new name, Escape or
+ * A name changed in place, in its row of the sidebar (task 42) or of the conversations' list: Enter or leaving it keeps a new name, Escape or
  * leaving it empty does not.
  */
 export function RenameInput({
   name,
   label,
   boniAction,
+  max,
+  className = "tree-rename",
   onDone,
 }: {
   name: string;
   label: string;
+  /** The longest it may be, in characters. */
+  max: number;
+  className?: string;
   /** The action it runs (F10), for Boni over the screen. */
   boniAction?: string;
   onDone: (name: string | null) => void;
@@ -397,7 +405,8 @@ export function RenameInput({
   return (
     <input
       ref={ref}
-      className="tree-rename"
+      className={className}
+      maxLength={max}
       data-boni-action={boniAction}
       value={value}
       aria-label={label}
@@ -507,6 +516,7 @@ function Leaf({
           <RenameInput
             name={name}
             label={`${t("tree.rename")}: ${name}`}
+            max={MAX_TEXT}
             onDone={(next) => {
               setRenaming(false);
               if (next) onRename(next);

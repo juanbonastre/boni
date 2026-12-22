@@ -1523,6 +1523,12 @@ describe("the agent, with a planner that behaves", () => {
     expect(
       journal.decisionsOf(journal.proposal(first)?.run as string).every((d) => d.result === null),
     ).toBe(true);
+    // Undone from the Registro («Deshacer lo que hizo», problem 85), the same: the entry goes, the proposal waits.
+    const again = await agent.acceptProposal(first, "personal");
+    expect(journal.proposal(first)?.status).toBe("accepted");
+    expect(agent.undoRun(again.run)).toHaveLength(1);
+    expect(journal.proposal(first)).toMatchObject({ status: "pending", decided: null });
+    expect((await agent.acceptProposal(first, "personal")).status).toBe("done");
     // A rejection taken back the same way; a pending proposal has nothing to take back.
     const second = (await agent.turn({ text: "mira el correo", origin: PERSONAL }))
       .proposals[0] as string;

@@ -40,7 +40,13 @@ import type {
 import { textOf } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
 import { deviceZone } from "../core/clock.ts";
-import { useAskBeforeLeaving } from "../core/leaving.ts";
+import {
+  type Corrected,
+  correctionOf,
+  type Refused,
+  setCorrection,
+  useCorrectionOf,
+} from "../core/corrections.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
@@ -247,12 +253,6 @@ const partsOf = (x: DataType, values: Record<string, DataValue>): WhenParts =>
   Object.fromEntries(
     whenFields(x).map((f, i) => [WHEN_PARTS[i], (f?.key && values[f.key]) ?? null]),
   );
-/** A proposal's values as its card shows them, and the last start and end the proposal gave or the person set. */
-interface Corrected {
-  values: Record<string, DataValue>;
-  /** What an end is moved from: never one this card worked out, which may have been cut at midnight. */
-  when?: WhenParts;
-}
 /**
  * The values with one changed on the card (problem 26): a start that moves takes its end with it, seen at once, and
  * one that would leave the end before the start is null (the card keeps what it had and says so).
@@ -279,13 +279,6 @@ function corrected(x: DataType, now: Corrected, f: DataField, v: DataValue): Cor
   return starts && endsBeforeStart(partsOf(x, now.values), tz) ? next : null;
 }
 
-/** A correction not taken: why, whether its field is open and says it itself, and whether it was the end's order. */
-interface Refused {
-  why: string;
-  open: boolean;
-  order?: boolean;
-}
-
 /** The corrections still not taken once `f` was: a start or an end that is taken settles their order. */
 const takenIn = (x: DataType, refused: Record<string, Refused>, f: DataField) =>
   Object.fromEntries(
@@ -296,17 +289,9 @@ function useCorrection(p: Proposal) {
   const t = useStore((s) => s.t);
   const types = useStore((s) => s.dataTypes);
   const c = p.card;
-  // Its values by field key, as the owner leaves them.
-  const [edit, setEdit] = useState<
-    | (Corrected & {
-        title: string;
-        collection: string;
-        open: boolean;
-        /** The fields whose last correction was not taken. */
-        refused: Record<string, Refused>;
-      })
-    | null
-  >(null);
+  // Its values by field key, as the owner leaves them: kept when he goes to another place and comes back (problem 88).
+  const edit = useCorrectionOf(p.id);
+  const setEdit = (next: Parameters<typeof setCorrection>[1]) => setCorrection(p.id, next);
   const box = useRef<HTMLDivElement>(null);
   const row = `proposal:${p.id}`;
   // Put away, nothing half typed in it waits for the next time.
@@ -339,13 +324,13 @@ function useCorrection(p: Proposal) {
   }, [p]);
   const start = () => {
     if (!types) void loadDataTypes();
-    setEdit({
-      title: c?.title ?? "",
-      collection: c?.collectionId ?? "",
-      values: { ...proposed.values },
-      open: false,
-      refused: {},
-    });
+    setEdit(
+      correctionOf({
+        title: c?.title ?? "",
+        collection: c?.collectionId ?? "",
+        values: { ...proposed.values },
+      }),
+    );
   };
   const edits = () => {
     if (!edit || !c) return undefined;
@@ -369,7 +354,6 @@ function useCorrection(p: Proposal) {
     if (Object.keys(values).length) out.values = values;
     return out.title || out.collection || out.values ? out : undefined;
   };
-  useAskBeforeLeaving(!!edits());
   const options = [
     ...(types ?? []).filter((x) => x.zone === undefined && x.level !== "private" && !x.readOnly),
   ].sort((a, b) => a.name.localeCompare(b.name));

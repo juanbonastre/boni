@@ -3,6 +3,7 @@ import type { Page } from "./agent.ts";
 import {
   duplicated,
   indented,
+  linesApart,
   moved,
   pastedInto,
   rangeIds,
@@ -80,4 +81,17 @@ describe("blocks selected as a whole (Notion's)", () => {
     expect(r.map((b) => ("text" in b ? b.text : b.type))).toEqual(["Uno", "nuevo", "Cuatro"]);
     expect(r[1]?.id).not.toBe("x");
   });
+});
+
+it("problem 70 · pasted lines are a block each; a table's and a callout's stay together", () => {
+  let n = 0;
+  const apart = (t: string) => linesApart([text("a", t)], () => `n${++n}`);
+  expect(apart("uno\ndos  \n\ntres").map((b) => (b as { text: string }).text)).toEqual([
+    "uno",
+    "dos",
+    "tres",
+  ]);
+  expect(new Set(apart("uno\ndos\ntres").map((b) => b.id)).size).toBe(3);
+  expect(apart("| a | b |\n|---|---|\n| 1 | 2 |")).toHaveLength(1);
+  expect(apart("> [!note] Aviso\n> dos")).toHaveLength(1);
 });

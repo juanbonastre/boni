@@ -1,3 +1,4 @@
+import { MAX_LONGTEXT } from "@boni/entities";
 import { ChevronRight, Eye, EyeOff, History } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DataField, DataValue } from "../core/agent.ts";
@@ -8,6 +9,7 @@ import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import {
   editRowValue,
+  setPageFocus,
   setPropHidden,
   setRowHistory,
   toast,
@@ -242,6 +244,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
               {related && related.groups.length > 0 && (
                 <RelatedSection type={type.id} groups={related.groups} />
               )}
+              <NoteTooLong id={row.id} />
               {doc && <DocEditor key={doc.id} doc={doc} />}
             </>
           )}
@@ -254,6 +257,22 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
         </BottomSheet>
       )}
     </div>
+  );
+}
+
+/** Over the text, while the note is longer than one may be: it is not saved (task 217). */
+function NoteTooLong({ id }: { id: string }) {
+  const t = useStore((s) => s.t);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const length = useStore((s) => s.longNotes[id]?.length);
+  if (length === undefined) return null;
+  return (
+    <p className="row-unsaved" role="status">
+      {t("note.tooLong", {
+        n: length.toLocaleString(locale),
+        max: MAX_LONGTEXT.toLocaleString(locale),
+      })}
+    </p>
   );
 }
 
@@ -302,6 +321,13 @@ function RowTitle({
     setText(value);
   }, [value]);
   useGrow(ref, text);
+  // Asked for as the row is made (`openNewRow`).
+  const focus = useStore((s) => s.pageFocus);
+  useEffect(() => {
+    if (!focus || !("title" in focus)) return;
+    ref.current?.focus();
+    setPageFocus(null);
+  }, [focus]);
   useAskBeforeLeaving(text !== value && !readCell(field, text, { lang }).ok);
   const back = () => {
     from.current = value;

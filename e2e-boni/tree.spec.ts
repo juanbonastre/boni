@@ -318,6 +318,9 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
     .toBe(true);
   // «Nuevo»: a collection, «Nueva colección»; deleted, and back with «Deshacer».
   await page.locator(".db-head").getByRole("button", { name: "Nuevo" }).click();
+  // Its name is open to be written; Esc leaves the one it was made with.
+  await expect(naming).toBeFocused();
+  await naming.press("Escape");
   await expect(line("Nueva colección")).toContainText("Colección");
   await expect(page.locator(".sidebar")).toContainText("Nueva colección");
   await line("Nueva colección")

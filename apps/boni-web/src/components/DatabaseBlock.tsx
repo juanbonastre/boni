@@ -1,3 +1,4 @@
+import { MAX_NAME } from "@boni/entities";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -10,6 +11,7 @@ import {
   isFilterGroup,
   liveRules,
   matchesFilters,
+  PAGE_LIMITS,
   rulesWithValues,
   SPAN_KINDS,
   SYS,
@@ -80,6 +82,7 @@ import {
   loadTableRows,
   moveRowTo,
   openFile,
+  openNewRow,
   openProposal,
   openRow,
   resetColumnWidth,
@@ -229,6 +232,19 @@ export function DatabaseBlock({
   useEffect(() => {
     for (const a of also) if (!allRows[a]) void loadRows(a);
   }, [also.join(",")]);
+  // The row «Nuevo» just made: what is typed next is its title (problem 74), in its cell; where the view does not show
+  // it (a filter, a calendar, a folded group), in its page.
+  const adding = useRef(false);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const frame = requestAnimationFrame(() => {
+      setFresh(null);
+      if (!section.current?.querySelector(".db-edit .db-input")) void openNewRow(source, fresh);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fresh]);
   if (types && !type) return <p className="doc-gone">{t("db.gone")}</p>;
   const q = (query ?? "").trim().toLocaleLowerCase();
   const found = (data?.rows ?? []).filter(
@@ -270,12 +286,18 @@ export function DatabaseBlock({
   const add = async (values: Record<string, DataValue> = {}) => {
     // «Nueva» of «Automatizaciones» opens the empty canvas and saves nothing: its first step makes it (AU-61).
     if (flows) return showAutomation(null);
-    await addRow(source, values);
+    // One at a time: a key pressed on «Nuevo» while the server answers makes no other row.
+    if (adding.current) return;
+    adding.current = true;
+    const row = await addRow(source, values);
+    adding.current = false;
+    if (row) setFresh(row.id);
   };
   const newWord = flows ? t("auto.new") : t("db.new");
   return (
     <PageControls.Provider value={controls ?? NO_CONTROLS}>
       <section
+        ref={section}
         className="db"
         aria-label={type?.name ?? t("db.title")}
         // The rows it had stay while the server picks the new ones (I-15).
@@ -448,6 +470,7 @@ export function DatabaseBlock({
             columns={data.columns ?? {}}
             onAdd={canAdd ? () => void add() : null}
             addWord={newWord}
+            fresh={fresh}
             picked={picked}
             onPick={setPicked}
             kept={sorted}
@@ -464,7 +487,14 @@ export function DatabaseBlock({
             }}
           />
         ) : view.layout === "board" ? (
-          <BoardView type={type} rows={rows} view={view} titles={data.titles} onAdd={add} />
+          <BoardView
+            type={type}
+            rows={rows}
+            view={view}
+            titles={data.titles}
+            onAdd={add}
+            fresh={fresh}
+          />
         ) : view.layout === "calendar" ? (
           <CalendarView
             span={view.span ?? "month"}
@@ -485,6 +515,7 @@ export function DatabaseBlock({
             fields={shown.filter((f) => f.id !== titleField?.id)}
             titles={data.titles}
             gallery={view.layout === "gallery"}
+            fresh={fresh}
           />
         )}
         {more > 0 && (
@@ -1438,6 +1469,7 @@ function TableView({
   columns,
   onAdd,
   addWord,
+  fresh,
   picked,
   onPick: setPicked,
   kept,
@@ -1459,6 +1491,8 @@ function TableView({
   onAdd: (() => void) | null;
   /** The add row's word: «Nuevo», or «Nueva» in «Automatizaciones» (AU-61). */
   addWord?: string;
+  /** The row just made: its title is written at once. */
+  fresh: string | null;
   picked: Set<string>;
   onPick: React.Dispatch<React.SetStateAction<Set<string>>>;
   /** Every row the view keeps (not only those shown): what a column's calculation counts. */
@@ -1725,6 +1759,9 @@ function TableView({
   // The right button: the row's menu (a row not chosen is chosen alone first, as in a file manager).
   const [menu, setMenu] = useState<{ x: number; y: number; row: DataRow } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (fresh) setRenaming(fresh);
+  }, [fresh]);
   // A column's menu (task 40): a click on its name opens it under the name, the right button where the pointer is.
   const [colMenu, setColMenu] = useState<{
     x: number;
@@ -2233,9 +2270,13 @@ function RowMenu({
  * A card's right button (the board, the list and the gallery; task 42): the row's menu where the pointer is, and
  * the card whose title is being renamed. Boni's own collections and those a connector fills have none.
  */
-function useCardMenu(type: DataType) {
+function useCardMenu(type: DataType, fresh: string | null) {
   const [menu, setMenu] = useState<{ x: number; y: number; row: DataRow } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // The card just made: its title is written at once.
+  useLayoutEffect(() => {
+    if (fresh) setRenaming(fresh);
+  }, [fresh]);
   const onMenu = (row: DataRow) => (e: React.MouseEvent) => {
     if (type.system || type.readOnly) return;
     // A value being written keeps the system's own menu.
@@ -2327,6 +2368,13 @@ function TitleCell({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
+  // In Boni's own tables a name is what the row is: a page's has its limit; a collection's, an automation's, another.
+  const named = type.system
+    ? {
+        ...field,
+        max: row.values[SYS.data.kind] === SYS.data.page ? PAGE_LIMITS.title : MAX_NAME,
+      }
+    : field;
   const timer = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -2338,7 +2386,7 @@ function TitleCell({
     return (
       <TextCell
         row={row.id}
-        field={field}
+        field={named}
         value={row.values[field.id] ?? null}
         startEditing
         onDone={() => onRename(false)}
@@ -3006,12 +3054,14 @@ function BoardView({
   view,
   titles,
   onAdd,
+  fresh,
 }: {
   type: DataType;
   rows: DataRow[];
   view: DatabaseView;
   titles: Record<string, string>;
   onAdd: (values?: Record<string, DataValue>) => Promise<void>;
+  fresh: string | null;
 }) {
   const t = useStore((s) => s.t);
   const group =
@@ -3019,7 +3069,7 @@ function BoardView({
     type.fields.find((f) => f.type === "select");
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const cards = useCardMenu(type);
+  const cards = useCardMenu(type, fresh);
   if (!group) return <p className="db-hint">{t("db.boardNeedsSelect")}</p>;
   const columns = [
     { id: "", name: t("db.noValue", { field: group.name }) },
@@ -3162,15 +3212,17 @@ function CardsView({
   fields,
   titles,
   gallery,
+  fresh,
 }: {
   type: DataType;
   rows: DataRow[];
   fields: DataField[];
   titles: Record<string, string>;
   gallery: boolean;
+  fresh: string | null;
 }) {
   const t = useStore((s) => s.t);
-  const cards = useCardMenu(type);
+  const cards = useCardMenu(type, fresh);
   if (!rows.length) return <p className="db-hint">{t("db.empty")}</p>;
   return (
     <div

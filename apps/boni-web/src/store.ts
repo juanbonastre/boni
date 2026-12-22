@@ -1,4 +1,4 @@
-import { newId as entityId } from "@boni/entities";
+import { newId as entityId, MAX_LONGTEXT, MAX_NAME } from "@boni/entities";
 import {
   automationRowTarget,
   type ControlBlock,
@@ -100,6 +100,8 @@ import {
   type Shortcut,
   type Widget,
 } from "./core/contract.ts";
+import { keepCorrections, setCorrection } from "./core/corrections.ts";
+import { onCutPaste } from "./core/cutPaste.ts";
 import {
   type Draft,
   type Drafts,
@@ -108,6 +110,7 @@ import {
   madeDraft,
   withDraft,
 } from "./core/drafts.ts";
+import { type NotKept, notKeptText, unsendable, whyNotKept } from "./core/filesNotKept.ts";
 import * as F from "./core/formLogic.ts";
 import { same as samePage, side as sideOf } from "./core/pageMerge.ts";
 import { pageSender } from "./core/pageSend.ts";
@@ -127,6 +130,7 @@ import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { canSaveDirectly, filledValues, formOf } from "./core/shortcuts.ts";
 import { watchTransport } from "./core/slow.ts";
 import { readJson, type TextStore } from "./core/storage.ts";
+import { type EditKind, editKind, goesOnAs, sameStep } from "./core/undoStep.ts";
 import {
   answered,
   carries,
@@ -328,11 +332,20 @@ export interface Toast {
 /**
  * What was typed here and the server could not take because of a change made elsewhere (task 211), standing in the
  * notice of `StaleNotice.tsx` until the person decides: a page or a row that is in the trash, or a cell whose value
- * changed since it was read (`typed`: what was written in it; `now`: what it has).
+ * changed since it was read (`typed`: what was written in it; `now`: what it has), or whose column was deleted
+ * (`column`: its name and the collection it was of; task 217).
  */
 export type Held =
   | { kind: "page" | "row"; path: string; id: string; title: string }
-  | { kind: "cell"; path: string; id: string; field: string; typed: DataValue; now: DataValue };
+  | {
+      kind: "cell";
+      path: string;
+      id: string;
+      field: string;
+      typed: DataValue;
+      now: DataValue;
+      column?: { type: string; name: string };
+    };
 
 export interface State {
   /** What was typed and waits for the person's decision (task 211). */
@@ -405,6 +418,8 @@ export interface State {
   today: TodayItem[] | null;
   /** A record's History, opened from its page (the desktop's button) or the phone's «…». */
   rowHistory: boolean;
+  /** Notes written past the longest text there is, by row: not saved, and kept here until they fit (task 217). */
+  longNotes: Readonly<Record<string, string>>;
   /** The user's pages (docs/extensiones.md 6): null while unknown (no server, agent store off). */
   pages: PageInfo[] | null;
   /** The open page with its blocks. */
@@ -620,6 +635,7 @@ export const useStore = create<State>(() => ({
   chatList: false,
   today: null,
   rowHistory: false,
+  longNotes: {},
   pages: null,
   page: null,
   pageHeld: {},
@@ -794,6 +810,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     else if (e.type === "navigate") navigate(e.screen);
     else if (e.type === "settings") onSettingsChanged(e.settings);
   });
+  onCutPaste(document, (max) => toast(get().t("limit.cut", { max: countText(max) })));
   if (role === "main") {
     // What was typed in the last moment is sent as the window goes, and kept on the device until it is answered.
     window.addEventListener("pagehide", () => {
@@ -2560,15 +2577,18 @@ export function newConversation() {
   if (get().chatBusy) return;
   set({ conversationId: null, chat: [], pointing: false, view: { kind: "chat" } });
 }
-export async function renameConversation(id: string, title: string) {
+/** False when it could not be saved: what was typed is not in the list. */
+export async function renameConversation(id: string, title: string): Promise<boolean> {
   const t = title.trim().slice(0, 120);
-  if (!t) return;
+  if (!t) return true;
   try {
     const c = await agent.updateConversation(id, { title: t });
     if (c)
       set((s) => ({ conversations: (s.conversations ?? []).map((x) => (x.id === id ? c : x)) }));
+    return true;
   } catch (e) {
     toast(errorText(get().t, e));
+    return false;
   }
 }
 /** Pinned on top of the list, or not: in the server's list, so on every device and after a restart. */
@@ -2668,6 +2688,7 @@ export async function loadInbox() {
     const keptAsked = get().requests.filter(
       (r) => errors[r.id] && !requests.some((x) => x.id === r.id),
     );
+    keepCorrections([...kept, ...inbox].map((p) => p.id));
     set({
       inbox: [...kept, ...inbox],
       requests: [...keptAsked, ...requests],
@@ -2733,11 +2754,13 @@ function decide(
   deciding = job.catch(() => {});
   return job;
 }
-const dropProposal = (id: string) =>
+function dropProposal(id: string) {
+  setCorrection(id, null);
   set((s) => ({
     inbox: s.inbox.filter((p) => p.id !== id),
     requests: s.requests.filter((r) => r.id !== id),
   }));
+}
 /** A decision that failed: stale (it changed since) and already decided are not the owner's mistakes. */
 function decideFailed(id: string, code: string | { text: string }) {
   const t = get().t;
@@ -3021,7 +3044,8 @@ export async function undoRun(id: string) {
   } catch (e) {
     toast(e instanceof ApiError && e.status === 409 ? t("log.cannotUndo") : errorText(t, e));
   }
-  await Promise.all([loadRuns(), pagesAfterRun()]);
+  // The run of an accepted proposal, undone, brings it back to the inbox (problem 85).
+  await Promise.all([loadRuns(), loadInbox(), pagesAfterRun()]);
 }
 
 /** After a run or its Undo: the pages again, and the start if the open page is no longer there. */
@@ -3604,8 +3628,15 @@ export function setPageIcon(icon: string) {
 }
 
 // Undo on a page (Ctrl+Z, Ctrl+Shift+Z), as Notion's: every change of its blocks can be taken back; typing
-// in one block for a moment is one step.
-const history = { page: "", past: [] as PageSpec[], future: [] as PageSpec[], typing: "", at: 0 };
+// in one block for a moment is one step, and deleting there another.
+const history = {
+  page: "",
+  past: [] as PageSpec[],
+  future: [] as PageSpec[],
+  typing: "",
+  kind: "other" as EditKind,
+  at: 0,
+};
 const HISTORY_LIMIT = 200;
 
 /** The steps of page `id` go: they are versions without what changed elsewhere. The next change starts them again. */
@@ -3613,24 +3644,25 @@ function forgetHistory(id: string) {
   if (history.page === id) Object.assign(history, { page: "", past: [], future: [], typing: "" });
 }
 
-function remember(page: Page, typingIn?: string) {
+function remember(page: Page, typingIn = "", kind: EditKind = "other") {
   if (history.page !== page.id) Object.assign(history, { page: page.id, past: [], future: [] });
   const now = Date.now();
-  const sameTyping = typingIn && history.typing === typingIn && now - history.at < 1500;
-  history.typing = typingIn ?? "";
+  const same = sameStep(history, typingIn, kind, now);
+  history.typing = typingIn;
+  history.kind = goesOnAs(kind);
   history.at = now;
   history.future = [];
-  if (sameTyping) return;
+  if (same) return;
   history.past.push(page.spec);
   if (history.past.length > HISTORY_LIMIT) history.past.shift();
 }
 
 /** The page's blocks, changed at once here and kept on the server shortly after. `typingIn` names the
- * block being typed in (those keystrokes make one undo step). */
+ * block being typed in (letters typed, or deleted, one after another make one undo step: core/undoStep.ts). */
 export function setPageBlocks(blocks: Block[], typingIn?: string) {
   const page = editing();
   if (!page) return;
-  remember(page, typingIn);
+  remember(page, typingIn, typingIn ? editKind(page.spec.blocks, blocks, typingIn) : undefined);
   putSpec(page, { ...page.spec, version: 1, blocks });
 }
 
@@ -3687,41 +3719,81 @@ const base64Of = (file: File) =>
 const MAX_PASTED = 5 * 1024 * 1024;
 
 /**
- * Files pasted or dropped into the page being edited (decided 2026-10-30): each kept in Boni, where the account keeps
- * them (asked once when there is more than one collection of files), and put as file blocks after `after`, or in
- * place of the empty text block the caret was in.
+ * Files kept in Boni one after another, where the account keeps them (asked once when there is more than one
+ * collection of files); null when that question was let go. The ones that could not be are named in one notice, each
+ * with its reason (problem 72), and what only the connection stopped can be tried again from it (problem 73): `again`
+ * takes those files.
  */
-export async function addFilesToPage(files: File[], after: string | null): Promise<void> {
+async function keepFiles(files: readonly File[], again: (files: File[]) => void) {
   const t = get().t;
-  const made: Page["spec"]["blocks"] = [];
+  const kept: { id: string; name: string }[] = [];
+  const lost: NotKept[] = [];
+  const later: File[] = [];
   let into: string | undefined;
+  const say = () => {
+    if (!lost.length) return;
+    const retry = { label: t("file.again"), run: () => again(later) };
+    toast(notKeptText(t, lost), later.length ? retry : undefined);
+  };
   for (const file of files) {
     const name = file.name || "fichero";
-    if (file.size > MAX_PASTED) {
-      toast(t("file.tooBig", { name }));
-      continue;
-    }
-    try {
-      const data = await base64Of(file);
-      let r = await agent.addFile(name, data, into);
-      if ("choose" in r) {
-        const options = r.choose;
-        const picked = await new Promise<string | null>((answer) =>
-          set({ fileChoice: { options, answer } }),
-        );
-        set({ fileChoice: null });
-        if (!picked) return;
-        into = picked;
-        r = await agent.addFile(name, data, into);
-        if ("choose" in r) return;
+    let why = unsendable(file.size, MAX_PASTED);
+    // Without a connection the rest would only wait for the same answer.
+    if (!why && later.length) why = "offline";
+    if (!why)
+      try {
+        const data = await base64Of(file);
+        let r = await agent.addFile(name, data, into);
+        if ("choose" in r) {
+          const options = r.choose;
+          const picked = await new Promise<string | null>((answer) =>
+            set({ fileChoice: { options, answer } }),
+          );
+          set({ fileChoice: null });
+          // None chosen: the ones that could go are let go of; the rest are said all the same.
+          if (!picked) {
+            say();
+            return null;
+          }
+          into = picked;
+          r = await agent.addFile(name, data, into);
+          if ("choose" in r) return null;
+        }
+        kept.push({ id: r.id, name: r.name });
+      } catch (e) {
+        why = whyNotKept(e);
       }
-      made.push({ id: blockId(), type: "file", file: r.id, name: r.name });
-    } catch {
-      toast(t("file.saveError", { name }));
-    }
+    if (!why) continue;
+    lost.push({ name, why });
+    if (why === "offline" || why === "slow") later.push(file);
   }
+  say();
+  return { kept, into, lost: lost.length };
+}
+
+/**
+ * Files pasted or dropped into the page being edited (decided 2026-10-30): each kept in Boni and put as file blocks
+ * after `after`, or in place of the empty text block the caret was in.
+ */
+export async function addFilesToPage(
+  files: File[],
+  after: string | null,
+  home = editing()?.id,
+): Promise<void> {
+  const r = await keepFiles(files, (again) => void addFilesToPage(again, after, home));
+  if (!r?.kept.length) return;
+  const made: Block[] = r.kept.map((f) => ({
+    id: blockId(),
+    type: "file",
+    file: f.id,
+    name: f.name,
+  }));
   const page = editing();
-  if (!page || !made.length) return;
+  // Another page is open by now: what was kept is in its collection, never in a page nobody dropped it on.
+  if (!page || page.id !== home) {
+    if (!r.lost) toast(get().t("file.kept", { n: r.kept.length }));
+    return;
+  }
   const blocks = page.spec.blocks;
   const i = after ? blocks.findIndex((b) => b.id === after) : blocks.length - 1;
   const here = blocks[i];
@@ -4008,6 +4080,17 @@ export async function deletePage(id: string) {
 
 // ------------------------------------------------------------------ databases (plan PR 19)
 
+/** Why a collection was not made or renamed. */
+const treeError = (e: unknown) => {
+  const t = get().t;
+  const code = e instanceof ApiError ? e.code : "";
+  return code === "taken"
+    ? t("tree.taken")
+    : code === "too-long"
+      ? tooLongName(t)
+      : t("tree.failed");
+};
+
 /** The sidebar's tree, again from the server. */
 export async function loadTree(): Promise<Tree | null> {
   try {
@@ -4029,7 +4112,7 @@ export async function createCollectionNamed(name: string): Promise<string | null
     await Promise.all([loadDataTypes(), loadTree()]);
     return id || null;
   } catch (e) {
-    toast(get().t(e instanceof ApiError && e.code === "taken" ? "tree.taken" : "tree.failed"));
+    toast(treeError(e));
     return null;
   }
 }
@@ -4050,7 +4133,7 @@ export async function newCollection(
     if (id && !stay) openCollection(id);
     return id ?? null;
   } catch (e) {
-    toast(get().t(e instanceof ApiError && e.code === "taken" ? "tree.taken" : "tree.failed"));
+    toast(treeError(e));
     return null;
   }
 }
@@ -4068,7 +4151,7 @@ export async function renameCollection(type: string, name: string) {
   try {
     await agent.renameCollection(type, name);
   } catch (e) {
-    toast(get().t(e instanceof ApiError && e.code === "taken" ? "tree.taken" : "tree.failed"));
+    toast(treeError(e));
   }
   await afterMyData();
 }
@@ -4087,14 +4170,22 @@ export async function deleteCollection(type: string) {
 }
 
 // ---------- a collection's columns (task 40: as Notion's properties) ----------
-const columnError = (e: unknown) =>
-  get().t(
-    e instanceof ApiError && e.code === "taken"
-      ? "db.col.taken"
-      : e instanceof ApiError && e.code === "in-use"
-        ? "db.col.inUse"
-        : "db.col.failed",
-  );
+const columnError = (e: unknown) => {
+  const t = get().t;
+  const code = e instanceof ApiError ? e.code : "";
+  return code === "taken"
+    ? t("db.col.taken")
+    : code === "too-long"
+      ? tooLongName(t)
+      : code === "in-use"
+        ? t("db.col.inUse")
+        : t("db.col.failed");
+};
+/** How many, as the language writes it. */
+const countText = (n: number) =>
+  n.toLocaleString(get().settings.language === "en" ? "en-GB" : "es-ES");
+/** A name over its limit, refused by the server (a field here stops at it, and says so of a pasted one). */
+const tooLongName = (t: T) => t("db.tooLong", { n: String(MAX_NAME) });
 
 /** A new column with its name and kind; false when the server said no (said in a toast). */
 export async function addColumn(type: string, name: string, kind: string): Promise<boolean> {
@@ -4398,6 +4489,7 @@ export async function setRoles(type: DataType, roles: Record<string, string | nu
 export async function loadDataTypes(): Promise<DataType[] | null> {
   try {
     const fresh = await agent.dataTypes();
+    for (const type of viewsWere.keys()) if (!pendingViews.has(type)) viewsWere.delete(type);
     // A collection's views changed here and not yet in the account stay as they are here (task 69).
     const dataTypes = pendingViews.size
       ? fresh.map((x) => {
@@ -4727,27 +4819,54 @@ function readActiveViews(): Record<string, string> {
 const FIRST_VIEW = "v_inicio";
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingViews = new Map<string, SavedView[]>();
-/** A collection's views as they are now: here at once, in the account a moment later (one request for a burst). */
-function keepViews(type: string, views: SavedView[]) {
+/** What those were made from: the views as the account had them, for it to keep what another tab changed since. */
+const viewsWere = new Map<string, SavedView[]>();
+const putViews = (type: string, views: SavedView[]) =>
   set({
     dataTypes:
       get().dataTypes?.map((x) => (x.id === type ? { ...x, rowUi: { ...x.rowUi, views } } : x)) ??
       null,
   });
+/**
+ * A collection's views as they are now (`was`: before the change): here at once, in the account a moment later (one
+ * request for a burst), which answers with them and those of other tabs (problem 89).
+ */
+function keepViews(type: string, was: SavedView[], views: SavedView[]) {
+  putViews(type, views);
+  if (!viewsWere.has(type)) viewsWere.set(type, was);
   pendingViews.set(type, views);
   clearTimeout(saveTimers.get(type));
   saveTimers.set(
     type,
-    setTimeout(() => {
-      saveTimers.delete(type);
-      void agent
-        .setRowUi(type, { views })
-        .catch(() => toast(get().t("db.saveError")))
-        .finally(() => {
-          if (pendingViews.get(type) === views) pendingViews.delete(type);
-        });
-    }, 300),
+    setTimeout(() => void sendViews(type), 300),
   );
+}
+const sendingViews = new Set<string>();
+/**
+ * One request at a time: the next one goes from what this one took, or a filter put on and taken off while it was on
+ * its way would come back as if another tab had put it.
+ */
+async function sendViews(type: string): Promise<void> {
+  const views = pendingViews.get(type);
+  if (!views || sendingViews.has(type)) return;
+  sendingViews.add(type);
+  let more = false;
+  try {
+    const now = await agent.setRowUi(type, { views, was: viewsWere.get(type) ?? views });
+    more = pendingViews.get(type) !== views;
+    if (more) viewsWere.set(type, views);
+    else {
+      viewsWere.delete(type);
+      if (now.length) putViews(type, now);
+    }
+  } catch {
+    // The next change goes from where these were made.
+    more = pendingViews.get(type) !== views;
+    toast(get().t("db.saveError"));
+  }
+  sendingViews.delete(type);
+  if (more) return sendViews(type);
+  pendingViews.delete(type);
 }
 /** Opens one of a collection's views on this device. */
 export function chooseView(type: string, id: string) {
@@ -4767,6 +4886,7 @@ export function changeView(
 ) {
   keepViews(
     type,
+    views,
     views.map((x) => (x.id === id ? { ...v, id: x.id, name: name ?? x.name } : x)),
   );
 }
@@ -4775,7 +4895,7 @@ const newViewId = () => `v_${Date.now().toString(36)}${Math.random().toString(36
 export function addView(type: string, views: SavedView[], view: DatabaseView, name: string) {
   if (views.length >= MAX_VIEWS) return;
   const id = newViewId();
-  keepViews(type, [...views, { ...view, id, name }]);
+  keepViews(type, views, [...views, { ...view, id, name }]);
   chooseView(type, id);
 }
 export function renameView(type: string, views: SavedView[], id: string, name: string) {
@@ -4783,6 +4903,7 @@ export function renameView(type: string, views: SavedView[], id: string, name: s
   if (n && n !== views.find((x) => x.id === id)?.name)
     keepViews(
       type,
+      views,
       views.map((x) => (x.id === id ? { ...x, name: n } : x)),
     );
 }
@@ -4791,7 +4912,7 @@ export function duplicateView(type: string, views: SavedView[], id: string, name
   if (!v || views.length >= MAX_VIEWS) return;
   const copy = { ...v, id: newViewId(), name };
   const at = views.indexOf(v) + 1;
-  keepViews(type, [...views.slice(0, at), copy, ...views.slice(at)]);
+  keepViews(type, views, [...views.slice(0, at), copy, ...views.slice(at)]);
   chooseView(type, copy.id);
 }
 /**
@@ -4853,7 +4974,7 @@ export function deleteView(type: string, views: SavedView[], id: string, open: s
   if (views.length <= 1) return;
   const at = views.findIndex((x) => x.id === id);
   const rest = views.filter((x) => x.id !== id);
-  keepViews(type, rest);
+  keepViews(type, views, rest);
   if (open === id) chooseView(type, (rest[Math.max(0, at - 1)] as SavedView).id);
 }
 
@@ -5071,7 +5192,9 @@ const myDataError = (e: unknown) => {
       ? t("tree.notEmpty")
       : code === "locked"
         ? t("data.locked")
-        : t("db.saveError");
+        : code === "too-long"
+          ? tooLongName(t)
+          : t("db.saveError");
 };
 
 /**
@@ -5105,6 +5228,7 @@ export async function editCell(
     if (unreached(e) || (isGone(e) && !OWN(type))) return;
     putRow(type, before);
     openRowBack(id, field, value, from !== undefined ? from : (before.values[field] ?? null));
+    if (!OWN(type) && (await holdColumns(id, { [field]: value }))) return;
     toast(OWN(type) ? myDataError(e) : get().t("db.saveError"));
   }
 }
@@ -5151,6 +5275,12 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
     toast(OWN(type) ? myDataError(e) : get().t("db.saveError"));
     return null;
   }
+}
+
+/** A row just made that its view does not show: its page, the caret in its title. */
+export async function openNewRow(type: string, id: string) {
+  await openRow(type, id);
+  if (get().view.kind === "row") set({ pageFocus: { title: true } });
 }
 
 /** Whether a collection's rows, or its daughters', hold files. */
@@ -5361,7 +5491,8 @@ export async function openRow(type: string, id: string, known?: DataRow) {
   if (!get().dataTypes) void loadDataTypes();
   try {
     const got = known ?? (await agent.dataRow(id));
-    const row = got && overRow(got, unsent);
+    const long = get().longNotes[id];
+    const row = got && { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
     if (got) void backAgain(id);
     const v = get().view;
     if (row && v.kind === "row" && v.id === id) {
@@ -5469,6 +5600,7 @@ export async function editRowValue(
     } catch (e) {
       if (unreached(e) || isGone(e)) return;
       openRowBack(id, field, value, from ?? null);
+      if (await holdColumns(id, { [field]: value })) return;
       toast(get().t("db.saveError"));
     }
   }
@@ -5551,6 +5683,10 @@ export async function flushRowBody() {
     if (row?.id === pending.id && (row.body ?? "") === body) return;
     if (row?.id === pending.id) set({ row: { ...row, body } });
   }
+  // Longer than a note may be (task 217): the server would refuse it. It stays here, said on the note, until it fits.
+  const { [pending.id]: long, ...rest } = get().longNotes;
+  if (body.length > MAX_LONGTEXT) return set({ longNotes: { ...rest, [pending.id]: body } });
+  if (long !== undefined) set({ longNotes: rest });
   const p = { id: pending.id, body };
   try {
     await sendWrite(rowWrite(p.id, {}, p.body, Date.now()));
@@ -5659,7 +5795,7 @@ async function forgetSent() {
 }
 
 /** A title or a property being typed in is saved when it is left: the window going leaves it. */
-function leaveTyping() {
+export function leaveTyping() {
   const el = document.activeElement;
   // A page's or a note's text (its editor, contenteditable) first takes what the screen shows and it has not read yet
   // (a word being composed on a phone's keyboard), then is left as a field is.
@@ -5704,8 +5840,14 @@ function keptLater(w: UnsentWrite, e: unknown, fresh: boolean) {
 
 /** A refusal nobody else says: what was typed was not saved. Something in the trash has its own notice. */
 function sayRefused(w: UnsentWrite, e: unknown) {
-  if (refusesPage(e) && !unsent.some((x) => x.path === w.path && x.gone))
-    toast(get().t(w.kind === "row" ? "db.saveError" : "page.error"));
+  if (!refusesPage(e) || unsent.some((x) => x.path === w.path && x.gone)) return;
+  if (w.kind !== "row") return toast(get().t("page.error"));
+  // Of no column the app knows, there is none to look for.
+  const known = (get().dataTypes ?? []).some((d) => d.fields.some((f) => f.id in w.values));
+  if (!known) return toast(get().t("db.saveError"));
+  void holdColumns(w.id, w.values).then((held) => {
+    if (!held) toast(get().t("db.saveError"));
+  });
 }
 
 /**
@@ -6048,6 +6190,33 @@ function showChanged(
   return true;
 }
 
+/**
+ * The server refused what was written in a row's fields: the collections are read again, and what was typed in a column
+ * deleted elsewhere waits in the notice, which can bring the column back (problem 90); its table no longer has it.
+ * False when no column of these is gone: the refusal is another.
+ */
+async function holdColumns(id: string, values: Record<string, DataValue>): Promise<boolean> {
+  const before = get().dataTypes ?? [];
+  const now = await loadDataTypes();
+  const path = rowWrite(id, {}, undefined, 0).path;
+  const cells = Object.entries(values).flatMap(([field, typed]): Held[] => {
+    // The collection the column was of, not a daughter that had it from her.
+    const had = before.filter((d) => d.fields.some((f) => f.id === field));
+    const home = had.find((d) => d.fields.some((f) => f.id === field && !f.inherited)) ?? had[0];
+    const name = home?.fields.find((f) => f.id === field)?.name;
+    if (!home || !name || !now || now.some((d) => d.fields.some((f) => f.id === field))) return [];
+    return [{ kind: "cell", path, id, field, typed, now: null, column: { type: home.id, name } }];
+  });
+  if (!cells.length) return false;
+  set((s) => ({
+    held: [
+      ...s.held.filter((h) => h.path !== path || h.kind !== "cell" || !(h.field in values)),
+      ...cells,
+    ],
+  }));
+  return true;
+}
+
 /** What a write that arrived (or a newer refusal) says of leaves the notice. */
 function notHeld(w: UnsentWrite) {
   const held = get().held.filter(
@@ -6082,14 +6251,26 @@ export async function restoreHeld(h: Held) {
   toast(t(h.kind === "page" ? "page.restored" : "db.restored"));
 }
 
-/** The notice's «Sobrescribir»: what was typed in a cell written over the value it was shown to have now. */
+/**
+ * The notice's «Sobrescribir»: what was typed in a cell written over the value it was shown to have now; or
+ * «Restaurar», when its column was deleted.
+ */
 export async function replaceHeld(h: Held) {
   if (h.kind !== "cell") return;
+  // Its column back first (in another tab it may be already), with the values it had.
+  if (h.column) {
+    try {
+      await agent.restoreColumn(h.column.type, h.field);
+    } catch (e) {
+      if (!isGone(e) && !(e instanceof ApiError && e.status === 404)) return toast(columnError(e));
+    }
+    await loadDataTypes();
+  }
   const type =
     Object.entries(get().rows).find(([, r]) => r.rows.some((x) => x.id === h.id))?.[0] ??
     Object.values(get().tables).find((t) => t.rows.some((x) => x.id === h.id))?.type ??
     "";
-  await editRowValue(type, h.id, h.field, h.typed, h.now);
+  await editRowValue(type, h.id, h.field, h.typed, h.column ? undefined : h.now);
   // Arrived, it left the notice (`notHeld`); with no connection the write is kept and goes later. Refused, it stays
   // in the notice: nowhere else has what was typed.
   if (unsent.some((w) => w.path === h.path && w.kind === "row" && h.field in w.values))
@@ -6414,35 +6595,11 @@ export async function openRowById(id: string, type?: string) {
  */
 export async function uploadFiles(files: File[]) {
   const t = get().t;
-  const kept: string[] = [];
-  let into: string | undefined;
-  for (const file of files) {
-    const name = file.name || "fichero";
-    if (file.size > MAX_PASTED) {
-      toast(t("file.tooBig", { name }));
-      continue;
-    }
-    try {
-      const data = await base64Of(file);
-      let r = await agent.addFile(name, data, into);
-      if ("choose" in r) {
-        const options = r.choose;
-        const picked = await new Promise<string | null>((answer) =>
-          set({ fileChoice: { options, answer } }),
-        );
-        set({ fileChoice: null });
-        if (!picked) return;
-        into = picked;
-        r = await agent.addFile(name, data, into);
-        if ("choose" in r) return;
-      }
-      kept.push(r.id);
-    } catch {
-      toast(t("file.saveError", { name }));
-    }
-  }
-  if (kept.length === 1) await openRowById(kept[0] as string, into);
-  else if (kept.length) toast(t("file.kept", { n: kept.length }));
+  const r = await keepFiles(files, (again) => void uploadFiles(again));
+  if (!r) return;
+  const { kept, into } = r;
+  if (kept.length === 1) await openRowById((kept[0] as { id: string }).id, into);
+  else if (kept.length && !r.lost) toast(t("file.kept", { n: kept.length }));
 }
 
 export const setRowHistory = (open: boolean) => set({ rowHistory: open });

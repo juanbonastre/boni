@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { label } from "./label.ts";
 import type { FieldDef, FieldType } from "./schema.ts";
-import { checkValue, convertValue } from "./values.ts";
+import { checkValue, convertValue, MAX_NAME, nameWith, sameName } from "./values.ts";
 
 const L = label("user", "public", []);
 const field = (type: FieldType, extra: Partial<FieldDef> = {}): FieldDef => ({
@@ -97,5 +97,22 @@ describe("convertValue", () => {
     });
     expect(convertValue(field("text"), field("number"), "doce").ok).toBe(false);
     expect(convertValue(field("text"), sel, "Pendiente").ok).toBe(false);
+  });
+});
+
+describe("names (task 217, problem 65)", () => {
+  it("two names are the same whatever their capitals and accents; an «ñ» is a letter of its own", () => {
+    expect(sameName("Categorias", "CATEGORÍAS")).toBe(true);
+    expect(sameName("Pingüino", "pinguino")).toBe(true);
+    expect(sameName("Año", "Ano")).toBe(false);
+    expect(sameName("Libros", "Libro")).toBe(false);
+  });
+  it("a number or «(copia)» after a long name fits, and no emoji is halved", () => {
+    expect(nameWith("Precio", " 2")).toBe("Precio 2");
+    const long = nameWith(`${"n".repeat(77)}👩‍👧`, " 2");
+    expect(long).toBe(`${"n".repeat(77)} 2`);
+    // Whole ones: 38 of two units each, and the three of « 12».
+    expect(nameWith("📚".repeat(40), " 12")).toBe(`${"📚".repeat(38)} 12`);
+    expect(MAX_NAME).toBe(80);
   });
 });

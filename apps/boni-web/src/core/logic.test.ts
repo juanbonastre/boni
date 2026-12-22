@@ -260,6 +260,28 @@ describe("chart builder", () => {
     expect(B.normalize(with_({ top: 5 })).top).toBeNull();
     expect(B.normalize(with_({ kind: "hbar", x: { field: "merchant" }, top: 5 })).top).toBe(5);
   });
+  it("problem 77 · a kind looked at and left takes nothing with it", () => {
+    const bars = B.normalize(
+      with_({
+        kind: "bar",
+        x: { field: "date", granularity: "month" },
+        drilldown: true,
+        reference_line: "average",
+      } as Partial<ChartSpec>),
+    );
+    const as = (e: B.Editing, kind: ChartSpec["kind"]) => B.edited(e, (s) => ({ ...s, kind }));
+    let e = as(B.editingOf(bars), "number");
+    // What is shown and saved is still coherent.
+    expect(e.spec).toEqual(B.normalize({ ...bars, kind: "number" }));
+    e = as(as(e, "hbar"), "bar");
+    expect(e.spec).toEqual(bars);
+    // What is chosen in between is chosen: it stays.
+    e = as(B.editingOf(bars), "hbar");
+    e = B.edited(e, (s) => ({ ...s, x: { field: "merchant" }, title: "Otra" }));
+    e = as(as(e, "number"), "hbar");
+    expect(e.spec.x).toEqual({ field: "merchant" });
+    expect(e.spec.title).toBe("Otra");
+  });
   it("a period keeps only its own fields", () => {
     expect(B.normalize(with_({ period: { kind: "last_days", months: 12 } })).period).toEqual({
       kind: "last_days",

@@ -9,8 +9,12 @@ import {
   join,
   type Label,
   label,
+  MAX_LONGTEXT,
+  MAX_NAME,
+  nameWith,
   type SchemaOp,
   type SelectOption,
+  sameName,
   type TypeDef,
   type Value,
 } from "@boni/entities";
@@ -28,6 +32,8 @@ import {
   automationRowTarget,
   dataRowFixed,
   filterErrors,
+  MAX_VIEWS,
+  mergeViews,
   type SavedView,
   SYS,
   savedViewsOf,
@@ -126,7 +132,8 @@ export function rowUiOf(store: UserStore, typeId: string): RowUi {
 }
 /**
  * Folds or unfolds a collection's properties, or hides or shows some of them (fields it has); its rows'
- * «Relacionado», whole or group by group; its table's columns' widths; its views (task 69). Boni's own tables keep
+ * «Relacionado», whole or group by group; its table's columns' widths; its views (task 69), all of them, with the ones
+ * they were made from in `was`. Boni's own tables keep
  * only their widths and their views (their rows neither open nor fold).
  */
 export function setRowUi(
@@ -137,7 +144,7 @@ export function setRowUi(
   const own = isSystemCollection(typeId);
   const t = own ? undefined : userTypes(store).find((x) => x.id === typeId);
   if (!own && !t) return { status: 404, error: "not-found" };
-  if (own && Object.keys(body).some((k) => k !== "widths" && k !== "views"))
+  if (own && Object.keys(body).some((k) => k !== "widths" && k !== "views" && k !== "was"))
     return { status: 400, error: "bad-body" };
   const next = rowUiOf(store, typeId);
   if (body.open !== undefined) {
@@ -171,7 +178,11 @@ export function setRowUi(
     const views = savedViewsOf(body.views);
     if (!Array.isArray(body.views) || views.length !== body.views.length)
       return { status: 400, error: "bad-views" };
-    next.views = views;
+    // `was`, the views they were made from: what another tab or device changed since stays (problem 89).
+    next.views = Array.isArray(body.was)
+      ? mergeViews(savedViewsOf(body.was), views, next.views)
+      : views;
+    if (next.views.length > MAX_VIEWS) return { status: 409, error: "too-many-views" };
   }
   if (body.widths !== undefined) {
     const w = widthsOf(body.widths);
@@ -758,7 +769,7 @@ export function updateRow(
         updated: e.entity.updated,
       });
     if (body !== undefined) {
-      if (typeof body !== "string" || body.length > 200_000) throw new DataError("bad-body");
+      if (typeof body !== "string" || body.length > MAX_LONGTEXT) throw new DataError("bad-body");
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
         value: body || null,
@@ -874,12 +885,12 @@ export const keyFrom = (name: string) =>
  */
 export function createCollection(store: UserStore, body: unknown, device?: string): { id: string } {
   const b = (body && typeof body === "object" ? body : {}) as { name?: unknown; parent?: unknown };
-  const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
+  const name = nameOf(b.name);
   if (!name) throw new DataError("bad-body");
   const types = userTypes(store);
   const mother = typeof b.parent === "string" ? types.find((t) => t.id === b.parent) : undefined;
   if (b.parent !== undefined && b.parent !== null && !mother) throw new DataError("not-found");
-  if (types.some((t) => t.name.toLowerCase() === name.toLowerCase())) throw new DataError("taken");
+  if (types.some((t) => sameName(t.name, name))) throw new DataError("taken");
   const all = store.schema().types;
   let key = keyFrom(name);
   for (let n = 2; all[`t_${key}`]; n++) key = `${keyFrom(name).slice(0, 26)}_${n}`;
@@ -934,20 +945,26 @@ const columnOf = (def: TypeDef, field: string) => {
   if (!f) throw new DataError("not-found");
   return f;
 };
-const nameOf = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 80) : "");
+/** A name as it is kept, trimmed; one over its limit is refused, never cut (task 217). */
+function nameOf(v: unknown): string {
+  const name = typeof v === "string" ? v.trim() : "";
+  if (name.length > MAX_NAME) throw new DataError("too-long");
+  return name;
+}
 const taken = (def: TypeDef, name: string, but?: string) =>
-  def.fields.some(
-    (f) => !f.archived && f.id !== but && f.name.toLowerCase() === name.toLowerCase(),
-  );
+  def.fields.some((f) => !f.archived && f.id !== but && sameName(f.name, name));
 /** A list's options as the user wrote them: names (and colours), each with its id; the same id when kept. */
 function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): SelectOption[] {
   if (!Array.isArray(raw) || raw.length > 200) throw new DataError("bad-body");
   const out: SelectOption[] = [];
   for (const o of raw as { id?: unknown; name?: unknown; color?: unknown }[]) {
-    const name = nameOf(o?.name);
-    if (!name || out.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+    const old = typeof o?.id === "string" ? was.find((x) => x.id === o.id) : undefined;
+    // One that keeps its name keeps it, whatever the rules of names were when it was given.
+    const kept = old !== undefined && old.name === o.name;
+    const name = kept ? old.name : nameOf(o?.name);
+    const like = out.find((x) => sameName(x.name, name));
+    if (!name || (like && !(kept && was.some((x) => x.id === like.id && x.name === like.name))))
       throw new DataError("bad-body");
-    const old = typeof o.id === "string" ? was.find((x) => x.id === o.id) : undefined;
     let id = old?.id ?? `o_${keyFrom(name) || "x"}`;
     for (let n = 2; !old && (was.some((x) => x.id === id) || out.some((x) => x.id === id)); n++)
       id = `o_${keyFrom(name) || "x"}_${n}`;
@@ -1006,7 +1023,8 @@ export function addColumn(
     b.copy === undefined ? undefined : columnOf(def, typeof b.copy === "string" ? b.copy : "");
   if (from && from.id === def.titleField) throw new DataError("bad-body");
   let name = nameOf(b.name);
-  if (from && name) for (let n = 2; taken(def, name); n++) name = `${nameOf(b.name)} ${n}`;
+  const given = name;
+  if (from && name) for (let n = 2; taken(def, name); n++) name = nameWith(given, ` ${n}`);
   const kind = (from?.type ?? b.type) as FieldType;
   // A relation (drawn from «Mis datos», docs/flujos.md F6): to another of the user's collections, one or many.
   const target = from?.relation
@@ -1258,11 +1276,10 @@ export function renameCollection(
   const def = mine.find((t) => t.id === type);
   if (!def) throw new DataError("not-found");
   const raw = (body as { name?: unknown } | null)?.name;
-  const name = typeof raw === "string" ? raw.trim().slice(0, 80) : "";
+  const name = nameOf(raw);
   if (!name) throw new DataError("bad-body");
   if (name === def.name) return;
-  if (mine.some((t) => t.id !== type && t.name.toLowerCase() === name.toLowerCase()))
-    throw new DataError("taken");
+  if (mine.some((t) => t.id !== type && sameName(t.name, name))) throw new DataError("taken");
   const l = editLabel(device, def.sensitivity);
   store.applySchema({ op: "rename_type", type, key: def.key, name, label: l }, meta(device));
 }

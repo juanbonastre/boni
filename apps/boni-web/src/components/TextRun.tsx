@@ -9,7 +9,7 @@
  * core/textKeys.ts's; paste is always plain text, made blocks when it has several lines. The text is the Markdown a
  * person writes, painted formatted (runFormat.ts, task 2f): what is saved is what was typed.
  */
-import { blocksToMarkdown, markdownToBlocks, type PageLimitPassed } from "@boni/views";
+import { blocksToMarkdown, markdownToBlocks, PAGE_LIMITS, type PageLimitPassed } from "@boni/views";
 import type { Node as PMNode, Slice } from "prosemirror-model";
 import {
   EditorState,
@@ -36,7 +36,7 @@ import {
 import type { Where } from "../core/grid.ts";
 import { plainText } from "../core/inline.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { indented, pastedInto, replacedBy } from "../core/selection.ts";
+import { indented, linesApart, pastedInto } from "../core/selection.ts";
 import {
   backspaceAtStart,
   emptyText,
@@ -279,8 +279,13 @@ class RunCore {
         handleKeyDown: (_v, e) => this.key(e),
         handlePaste: (_v, e) => this.paste(e),
         // A backtick over selected words makes them code (Ctrl+E is Boni's window).
-        handleTextInput: (v, from, to, text) =>
-          text === "`" && from < to && formattable(v.state) ? toggleFormat(v, "code") : false,
+        // Letters over a block that is not text (the arrows reach it) go in a line of their own after it.
+        handleTextInput: (v, from, to, text) => {
+          if (this.lineAfter(text)) return true;
+          return text === "`" && from < to && formattable(v.state)
+            ? toggleFormat(v, "code")
+            : false;
+        },
         // Ctrl+click (Cmd on a Mac) opens a link or what a mention names, as in an editor of code; a click alone
         // puts the caret in it, and typing in it never opens anything (task 110).
         handleClick: (v, pos, e) => {
@@ -304,6 +309,10 @@ class RunCore {
             e.preventDefault();
             undoPage(type === "historyRedo");
             return true;
+          },
+          compositionstart: () => {
+            this.lineAfter("");
+            return false;
           },
           focus: (v) => {
             active = this;
@@ -376,13 +385,16 @@ class RunCore {
     this.view.updateState(state);
     if (state.doc !== before.doc) {
       if (tr.getMeta(FROM_PAGE)) this.emitted = blocksOfDoc(state.doc);
-      else this.write(state, tr.getMeta(FORMAT_EDIT) === true);
+      else this.write(state, tr.getMeta(FORMAT_EDIT) === true, tr.getMeta(PASTED) === true);
     }
     this.selectionChanged();
   }
 
-  /** The document changed by typing (or by a format: a step of Undo of its own): the page's blocks written back. */
-  write(state: EditorState, format = false) {
+  /**
+   * The document changed by typing (or by a format or a paste: a step of Undo of its own): the page's blocks written
+   * back.
+   */
+  write(state: EditorState, format = false, pasted = false) {
     const next = blocksOfDoc(state.doc);
     const old = this.emitted;
     this.emitted = next;
@@ -411,7 +423,7 @@ class RunCore {
         }
       }
     }
-    setPageBlocks(full, this.caret()?.block.id);
+    setPageBlocks(full, pasted ? undefined : this.caret()?.block.id);
   }
 
   /** The page's blocks for this run, as the store has them: the document takes the ones that changed. */
@@ -575,7 +587,13 @@ class RunCore {
 
   /** The keys that act on blocks; the rest are the text's own. */
   key(e: KeyboardEvent): boolean {
-    if (e.isComposing || e.keyCode === 229) return false;
+    if (e.isComposing || e.keyCode === 229) {
+      // A word being composed over a block that is not text: its line is there before it starts. A phone's keyboard
+      // says 229 of every key, Retroceso too, and which one it is not («Unidentified»): `compositionstart` does it.
+      if (!e.isComposing && e.key === "Process") this.lineAfter("");
+      return false;
+    }
+    if (e.key === "Dead") this.lineAfter("");
     // The «/» menu follows these (its own listener, after this one).
     if (this.slash && ["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) return true;
     // Right after a click or an arrow the editor may not have read where the caret went yet. Not for the Backspace the
@@ -729,6 +747,21 @@ class RunCore {
     return false;
   }
 
+  /**
+   * With a block that is not text chosen (an image, a file, a page), a line with `text` right after it, the caret at
+   * its end; what is typed never takes the block's place (problem 69). False when no such block is chosen.
+   */
+  lineAfter(text: string): boolean {
+    const { state } = this.view;
+    const sel = state.selection;
+    if (!(sel instanceof NodeSelection)) return false;
+    const line = nodeOf({ ...emptyText(blockId(), indentOf(blockOfNode(sel.node))), text });
+    const tr = state.tr.insert(sel.to, line);
+    tr.setSelection(TextSelection.create(tr.doc, sel.to + 1 + line.content.size));
+    this.view.dispatch(tr.scrollIntoView());
+    return true;
+  }
+
   /** Enter: the block goes on in the next one (what is selected is deleted first). */
   enter(byKey: boolean): boolean {
     const view = this.view;
@@ -773,13 +806,19 @@ class RunCore {
     const web = text.trim();
     if (/^https?:\/\/\S+$/i.test(web) && formattable(view.state) && linkSelection(view, web))
       return true;
+    if (!text.includes("\n") && this.lineAfter(text)) return true;
     if (i.block.type === "code" || !text.includes("\n")) {
-      view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+      view.dispatch(view.state.tr.insertText(text).setMeta(PASTED, true).scrollIntoView());
       return true;
     }
-    const incoming = markdownToBlocks(text);
+    const incoming = blocksPasted(data);
     if (view.state.selection instanceof NodeSelection) {
-      setPageBlocks(replacedBy(blocksNow(), [i.block.id], incoming, blockId));
+      const full = blocksNow();
+      const after = full.indexOf(i.block) + 1;
+      const own = incoming.map((b) => ({ ...b, id: blockId() }) as Block);
+      setPageBlocks([...full.slice(0, after), ...own, ...full.slice(after)]);
+      const last = own[own.length - 1];
+      if (last) setPageFocus({ block: last.id, at: "end" });
       return true;
     }
     if (!view.state.selection.empty) view.dispatch(view.state.tr.deleteSelection());
@@ -788,7 +827,7 @@ class RunCore {
       at &&
       pastedInto(blocksNow(), { id: at.block.id, start: at.off, end: at.off }, incoming, blockId);
     if (!r) {
-      view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+      view.dispatch(view.state.tr.insertText(text).setMeta(PASTED, true).scrollIntoView());
       return true;
     }
     setPageBlocks(r.blocks);
@@ -848,6 +887,23 @@ class RunCore {
 
 /** A transaction that brings the page's blocks in: nothing to write back. */
 const FROM_PAGE = "boni-from-page";
+/** A transaction that pastes: a step of Undo of its own, whatever was being typed (problem 71). */
+const PASTED = "boni-pasted";
+
+/** On the clipboard beside the text: whole blocks copied here, whose Markdown comes back as it was. */
+export const OWN_BLOCKS = "text/x-boni-blocks";
+/**
+ * The blocks a paste of several lines makes: what was copied in Boni as it was, anything else a block a line, while a
+ * page takes that many (`PAGE_LIMITS`); more lines stay in their paragraphs, which it may take.
+ */
+export function blocksPasted(data: DataTransfer): Block[] {
+  const blocks = markdownToBlocks(data.getData("text/plain").replace(/\r\n?/g, "\n"));
+  const own =
+    data.types.includes(OWN_BLOCKS) || data.getData("text/html").includes("data-pm-slice");
+  if (own) return blocks;
+  const apart = linesApart(blocks, blockId);
+  return blocksNow().length + apart.length <= PAGE_LIMITS.blocks ? apart : blocks;
+}
 
 /** Every block of the document has an id of its own: one the engine made, or one copied, gets a new one. */
 const freshIds = new Plugin({
@@ -1111,6 +1167,20 @@ class BlockView implements NodeView {
     return null;
   }
 
+  /**
+   * The engine chose the block whole (the arrows or a click reached an image) or let go of it. Kept here, as part of
+   * the block's class: the engine's own mark went as the block was drawn again with the caret in it (problem 69).
+   */
+  private chosen = false;
+  selectNode() {
+    this.chosen = true;
+    this.refresh();
+  }
+  deselectNode() {
+    this.chosen = false;
+    this.refresh();
+  }
+
   /** What the page says of the block now: selected, dragged, its number, who wrote it, how it is pointed at. */
   refresh() {
     const core = this.core;
@@ -1129,8 +1199,8 @@ class BlockView implements NodeView {
     const cls = `blk blk-${kind}${ctx.selected.has(id) ? " selected" : ""}${menuOpen ? " menu-open" : ""}${
       drag?.id === id ? " dragging" : ""
     }${target ? ` drop-${target}` : ""}${lit ? " by-who" : ""}${core.caretId === id ? " caret" : ""}${
-      isText(b) && !b.text ? " empty" : ""
-    }${over ? " over-limit" : ""}`;
+      this.chosen ? " ProseMirror-selectednode" : ""
+    }${isText(b) && !b.text ? " empty" : ""}${over ? " over-limit" : ""}`;
     const d = this.drawn;
     if (cls !== d.cls) {
       this.dom.className = cls;

@@ -205,7 +205,8 @@ export function EditorForm({
         <input
           className="input title-input"
           value={spec.title}
-          onChange={(e) => edit((s) => ({ ...s, title: e.target.value.slice(0, 80) }))}
+          maxLength={80}
+          onChange={(e) => edit((s) => ({ ...s, title: e.target.value }))}
         />
       </label>
 
@@ -594,8 +595,9 @@ function RuleValues({
         <input
           className="input"
           value={text}
+          maxLength={60}
           onChange={(e) => {
-            const v = e.target.value.slice(0, 60);
+            const v = e.target.value;
             setText(v);
             onChange(v.trim() ? [v.trim()] : []);
           }}
