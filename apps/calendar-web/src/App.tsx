@@ -201,7 +201,8 @@ function useShortcuts() {
         }
         return;
       }
-      if (isTyping(e) || mod || e.altKey) return;
+      // An event with the focus takes the arrows for itself (useEventKeys).
+      if (isTyping(e) || mod || e.altKey || e.defaultPrevented) return;
       if (s.paletteOpen || s.settingsOpen || s.helpOpen || s.schemaCalendarId || s.scopePrompt)
         return;
       const k = e.key;
@@ -318,8 +319,7 @@ function newEventNow() {
   const id = s.addEvent({
     when: timedSpan({ day: now.day, minute: start }, { day: now.day, minute: end }, tz),
   });
-  s.goTo(now.day);
-  s.select(id, true);
+  s.showEvent(id, now.day);
 }
 
 /**
@@ -389,8 +389,7 @@ function useNotifications() {
           : ev.when.kind === "timed"
             ? toLocal(ev.when.start, s.settings.tz).day
             : ev.when.startDay;
-      s.goTo(day);
-      s.select(eventId, true);
+      s.showEvent(eventId, day);
     });
     soon();
     const every = setInterval(send, 15 * 60_000);

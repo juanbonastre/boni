@@ -10,6 +10,7 @@ import {
 } from "@boni/calendar";
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { dayName } from "../eventName.ts";
 import { t } from "../i18n.ts";
 import { useApp, useVisible, visibleDays } from "../store.ts";
 
@@ -91,6 +92,8 @@ export function MiniMonth() {
               <button
                 type="button"
                 key={day}
+                aria-label={dayName(day, settings.locale)}
+                aria-current={day === today ? "date" : undefined}
                 className={`mini-day ${inRange ? "in" : ""} ${inRange && !prevIn ? "in-start" : ""} ${inRange && !nextIn ? "in-end" : ""} ${other ? "other" : ""} ${day === today ? "today" : ""}`}
                 onClick={() => goTo(day)}
               >

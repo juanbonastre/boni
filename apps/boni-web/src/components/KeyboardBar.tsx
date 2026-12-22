@@ -3,7 +3,7 @@ import { CheckSquare, Heading1, List, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { undoPage, useStore } from "../store.ts";
 import { type TextKind, turnBlock } from "./PageView.tsx";
-import { addFromBar, caretInText } from "./TextRun.tsx";
+import { addFromBar, caretAboveBar, caretInText, setTextBar } from "./TextRun.tsx";
 
 /** Whatever takes typing on the phone: then the keyboard is up and the tab bar steps aside. */
 const typing = (el: Element | null) =>
@@ -33,6 +33,8 @@ export function KeyboardBar() {
       setBlock(inText(el));
       const vv = window.visualViewport;
       setBottom(vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0);
+      // Once the bar is where it goes: a line tapped near the bottom would be left behind it.
+      requestAnimationFrame(caretAboveBar);
     };
     // Focus moves between blocks through nothing: the check waits for where it lands.
     const out = () => setTimeout(update, 50);
@@ -46,6 +48,8 @@ export function KeyboardBar() {
       document.body.classList.remove("m-typing");
     };
   }, []);
+  // A keyboard that covers the page moves the bar instead of shrinking the screen: again once it has moved.
+  useEffect(caretAboveBar, [block, bottom]);
   if (!block) return null;
   // The bar's buttons keep the keyboard: pressing one never takes the focus from the block.
   const keep = (e: React.PointerEvent) => e.preventDefault();
@@ -58,7 +62,13 @@ export function KeyboardBar() {
   // A new block after this one (Enter at its end), with the block menu open in it.
   const add = () => void addFromBar();
   return (
-    <div className="m-keybar" style={{ bottom }} role="toolbar" aria-label={t("kb.label")}>
+    <div
+      ref={setTextBar}
+      className="m-keybar"
+      style={{ bottom }}
+      role="toolbar"
+      aria-label={t("kb.label")}
+    >
       <button type="button" onPointerDown={keep} onClick={add} aria-label={t("kb.block")}>
         <Plus size={20} strokeWidth={1.8} />
       </button>

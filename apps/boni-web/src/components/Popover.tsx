@@ -10,6 +10,20 @@ import {
 import { useBackLayer } from "../core/back.ts";
 
 /**
+ * A box is placed by the window, and inside something with a transform (an automation's «Probar», the bar of a step) it
+ * would be placed by that, out of the screen: there it goes to the browser's top layer, still where it is in the page.
+ */
+function toWindow(el: HTMLElement | null) {
+  if (!el || el.popover || !el.showPopover) return;
+  for (let up = el.parentElement; up; up = up.parentElement)
+    if (getComputedStyle(up).transform !== "none") {
+      el.popover = "manual";
+      el.showPopover();
+      return;
+    }
+}
+
+/**
  * A button that opens a small floating box (a menu or a few controls), calendar style. The box is placed under the
  * button and kept inside the window (it must fit in a widget's small window too). Outside click or Esc closes it;
  * Esc closes only it, never the screen or the panel under it.
@@ -66,6 +80,7 @@ export function PopButton({
       if (top + r.height > vh - 4) top = Math.max(4, b.top - r.height - 4);
       setPos({ left: Math.round(left), top: Math.round(top) });
     };
+    toWindow(box.current);
     place();
     const ro = new ResizeObserver(place);
     if (box.current) ro.observe(box.current);
@@ -168,6 +183,7 @@ export function AnchoredBox({
       if (top + r.height > window.innerHeight - 4) top = Math.max(4, b.top - r.height - 4);
       setPos({ left: Math.round(left), top: Math.round(top) });
     };
+    toWindow(box.current);
     place();
     const ro = new ResizeObserver(place);
     if (box.current) ro.observe(box.current);
@@ -244,6 +260,7 @@ export function PointMenu({
     // By its size as laid out, not as it grows in (from 95 %).
     const el = box.current;
     if (!el) return;
+    toWindow(el);
     setPos({
       left: Math.round(Math.max(4, Math.min(x, window.innerWidth - el.offsetWidth - 4))),
       top: Math.round(Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 4))),

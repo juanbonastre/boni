@@ -94,6 +94,7 @@ export async function repeatStep(store: UserStore, r: Repetition): Promise<TestE
         startedBy: r.startedBy,
         prints: {},
         step: r.step,
+        published: true,
         kept: {},
         ...(r.pinned ? { pinned: r.pinned } : {}),
       },

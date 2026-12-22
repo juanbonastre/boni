@@ -10,6 +10,7 @@ import {
   DATA_BLOCKS,
   type DataBlock,
   type DatabaseView,
+  type DayClock,
   filterErrors,
   tableRows,
 } from "@boni/views";
@@ -94,7 +95,7 @@ const fieldsUsed = (
 export function computeBlocks(
   store: UserStore,
   body: unknown,
-  o: { today: string; device: string; now: number; sys?: Sys },
+  o: DayClock & { device: string; now: number; sys?: Sys },
 ): { results: Record<string, BlockResult | { data: ChartData & { computed_at: string } }> } {
   const blocks = (body as { blocks?: unknown } | null)?.blocks;
   if (!Array.isArray(blocks) || blocks.length > MAX_BLOCKS) throw new BlocksError("bad-blocks");
@@ -108,7 +109,12 @@ export function computeBlocks(
       throw new BlocksError("bad-blocks");
     const block = b as DataBlock;
     // Boni's own types (pages, proposals…) are not collections the catalogue offers: such a block is refused.
-    const out = computeBlock(block, types, rowsOf, { today: o.today, titleOf, controls });
+    const out = computeBlock(block, types, rowsOf, {
+      today: o.today,
+      zone: o.zone,
+      titleOf,
+      controls,
+    });
     // When it was computed, as every chart the app shows says.
     results[id] =
       "data" in out ? { data: { ...out.data, computed_at: new Date(o.now).toISOString() } } : out;
@@ -142,7 +148,7 @@ export function computeBlocks(
 export function blockRowsOf(
   store: UserStore,
   body: unknown,
-  o: { today: string; device: string; now: number; sys?: Sys },
+  o: DayClock & { device: string; now: number; sys?: Sys },
 ) {
   const b = (body as { block?: unknown; drill?: unknown } | null) ?? {};
   if ((b.block as { type?: unknown } | null)?.type === "database")
@@ -160,6 +166,7 @@ export function blockRowsOf(
   const { types, rowsOf, titleOf } = sources(store, [block], o.sys);
   const out = blockRows(block, types, rowsOf, {
     today: o.today,
+    zone: o.zone,
     titleOf,
     drill: drill ?? null,
     controls,
@@ -205,7 +212,7 @@ function tableRowsOf(
   store: UserStore,
   block: Record<string, unknown>,
   controls: readonly ControlBlock[],
-  o: { today: string; device: string; now: number },
+  o: DayClock & { device: string; now: number },
 ) {
   const source = typeof block.source === "string" ? block.source : "";
   const view = block.view as Partial<DatabaseView> | undefined;
@@ -217,6 +224,7 @@ function tableRowsOf(
     throw new BlocksError("bad-block");
   const picked = tableRows(store.entities(source, { deep: true }), def, filter, {
     today: o.today,
+    zone: o.zone,
     controls,
   });
   const latest = picked.sort((x, y) => y.updated - x.updated).slice(0, ROWS_LIMIT);

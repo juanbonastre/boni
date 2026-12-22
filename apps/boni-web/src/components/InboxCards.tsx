@@ -57,6 +57,7 @@ import {
   createCollectionNamed,
   dismissProposal,
   dismissRequest,
+  inboxFocused,
   inboxOrder,
   loadDataTypes,
   loadInbox,
@@ -93,6 +94,31 @@ import { RunProposalCard } from "./RunProposalCard.tsx";
 export function InboxPanel({ under = false }: { under?: boolean }) {
   const t = useStore((s) => s.t);
   const open = useStore((s) => s.inboxOpen);
+  const asked = useStore((s) => s.inboxAsked);
+  const panel = useRef<HTMLElement>(null);
+  // Opened by the user it takes the focus, once; come out by itself it leaves it where it is.
+  useEffect(() => {
+    if (!asked) return;
+    panel.current?.focus();
+    inboxFocused();
+  }, [asked]);
+  // A card answered goes with the focus it had: the panel keeps it, and its Esc.
+  const held = useRef(false);
+  useEffect(() => {
+    const lost = () => held.current && document.activeElement === document.body;
+    if (!lost()) return;
+    // A frame later: a card's value left with a key takes the focus back itself (DatabaseBlock `backToValue`).
+    const frame = requestAnimationFrame(() => {
+      if (lost()) panel.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  // Closed from inside, the focus goes back to its button; from elsewhere it stays there.
+  const close = () => {
+    const inside = panel.current?.contains(document.activeElement);
+    toggleInbox(false);
+    if (inside) document.querySelector<HTMLElement>(".inbox-btn")?.focus();
+  };
   const queue = useInboxQueue();
   const learning = useStore((s) => s.cellNotices);
   const instructions = useStore((s) => s.instructionNotices);
@@ -103,7 +129,14 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
       const st = useStore.getState();
       if (e.key === "Escape" && !e.defaultPrevented && !st.settingsOpen && !st.panel) {
         e.preventDefault();
-        toggleInbox(false);
+        // In a field of a card Esc only leaves the field, what is written kept; the next one closes the panel.
+        const at = e.target as HTMLElement;
+        if (
+          panel.current?.contains(at) &&
+          at.matches("input:not([type=checkbox]), textarea, select")
+        )
+          panel.current.focus();
+        else close();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -112,6 +145,15 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
   if (!open) return null;
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
+      onFocus={() => {
+        held.current = true;
+      }}
+      onBlur={(e) => {
+        // A button waiting for the server is disabled: what it had is still the panel's.
+        held.current = !e.relatedTarget && !!(e.target as HTMLButtonElement).disabled;
+      }}
       className="side-panel inbox-panel"
       data-boni-action="inbox.pending"
       aria-label={t("inbox.title")}
@@ -122,7 +164,7 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
         <button
           type="button"
           className="icon-btn"
-          onClick={() => toggleInbox(false)}
+          onClick={close}
           title={t("settings.close")}
           aria-label={t("settings.close")}
         >

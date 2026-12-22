@@ -1441,6 +1441,7 @@ describe("the real Collections and the real Policy", () => {
       row: { concepto: "café" },
       types: { concepto: "text" },
       today: "2026-11-18",
+      zone: "Europe/Madrid",
       written: 0,
     };
     const agent = { ...trash, type: AGENT_TYPE };

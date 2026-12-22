@@ -74,6 +74,10 @@ export function toRecord(s: StoredEntity, t: TypeDef): ExportRecord {
   };
 }
 
+/** One of a list's options; a list with none yet says only its kind (an empty `enum` is not a valid schema). */
+const oneOf = (ids: string[]): Record<string, unknown> =>
+  ids.length ? { enum: ids } : { type: "string" };
+
 /** The JSON Schema of a type's records (what `values` may hold, by field key). */
 export function jsonSchemaOf(t: TypeDef): Record<string, unknown> {
   const of = (f: FieldDef): Record<string, unknown> => {
@@ -98,9 +102,9 @@ export function jsonSchemaOf(t: TypeDef): Record<string, unknown> {
           additionalProperties: false,
         };
       case "select":
-        return { ...base, enum: ids };
+        return { ...base, ...oneOf(ids) };
       case "multiselect":
-        return { ...base, type: "array", items: { enum: ids }, uniqueItems: true };
+        return { ...base, type: "array", items: oneOf(ids), uniqueItems: true };
       case "date":
         return { ...base, type: "string", format: "date" };
       case "dates":

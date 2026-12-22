@@ -11,11 +11,12 @@ import { fakePlanner, plain, type Val } from "@boni/agent";
 import { label, type TypeDef } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { BlocksError, blockRowsOf, computeBlocks } from "./blocks.ts";
+import { mcpAnswer } from "./mcp.ts";
 import { createPage } from "./pages.ts";
-import { screenOf } from "./screen.ts";
+import { blockFigures, screenOf } from "./screen.ts";
 import { seed } from "./seed.test-util.ts";
 
 let dir = "";
@@ -69,7 +70,12 @@ function setUp() {
   return { store, mov, field, cafe, superId };
 }
 
-const o = { today: "2026-11-12", device: "portatil-ejemplo", now: Date.UTC(2026, 10, 12) };
+const o = {
+  today: "2026-11-12",
+  zone: "Europe/Madrid",
+  device: "portatil-ejemplo",
+  now: Date.UTC(2026, 10, 12),
+};
 type Results = Record<string, { data?: { total: number }; problems?: unknown[] }>;
 
 function page(mov: TypeDef, field: (k: string) => string) {
@@ -335,6 +341,57 @@ describe("a page's values on the server (F11, D-59)", () => {
       `A-15 page table: ${N / 5 + 2} of ${N + 3} movements, median ${rowMedian.toFixed(1)} ms`,
     );
     under(rowMedian, 1500, "cpu", "the page's table, median");
+  });
+
+  it("just past midnight, «this month» and the assistants' «today» are the owner's day, not UTC's", async () => {
+    const { store, mov, field } = setUp();
+    const { total } = page(mov, field);
+    const { filterField: _field, filterValue: _value, ...all } = total;
+    const block = { ...all, period: "month" };
+    store.create(
+      mov.id,
+      {
+        [field("date")]: { value: "2026-11-01", label: own },
+        [field("amount")]: { value: -9, label: own },
+      },
+      { actor: "user" },
+    );
+    const p = createPage(store, {
+      title: "Gastos del mes",
+      spec: { version: 1, blocks: [block] } as never,
+    });
+    // 0:05 of November the 1st in Madrid; in UTC, still October.
+    const now = Date.UTC(2026, 9, 31, 23, 5);
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+      const seen = plain(blockFigures(store, p.id, block.id, { zone: o.zone }) as Val);
+      expect(seen).toMatchObject({ span: "noviembre 2026 - hasta hoy", count: 3 });
+      // The assistants' `query` of the same day.
+      const call = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "query",
+          arguments: {
+            collection: "Movimiento",
+            filter: [
+              {
+                property: mov.fields.find((f) => f.key === "date")?.name,
+                op: "is",
+                value: "today",
+              },
+            ],
+          },
+        },
+      };
+      const r = (await mcpAnswer(store, "portatil-ejemplo", call)) as {
+        result: { content: { text: string }[] };
+      };
+      expect(JSON.parse(r.result.content[0]?.text ?? "")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

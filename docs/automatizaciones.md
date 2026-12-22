@@ -1742,6 +1742,9 @@ que un paso espere al dueño.
   tiene valor. Hecho en E: al «Probar» o «Probar paso» se marcan todos, también en su tarjeta; entrar en el editor de
   condiciones o en una lista de filas no es salir. Falta: marcarlos al publicar, que es de la F14d (llega con
   «Publicar», AU-17); la F14b no publica.
+  Hecho en la tarea 213: un campo que las filas que llegan ya no traen, o una opción que su campo ya no tiene, se
+  marca en cuanto pasa, en el parámetro y en la tarjeta, y lo elegido no se quita (`arriving.ts`, `lostFields`). Solo
+  se dice cuando se sabe sin ejecutar qué campos llegan.
 - **AU-84** (F14b, hecho) · Cada estado vacío, viejo o de error dice qué hacer después, y un error nombra el
   parámetro que lo causa.
   En la F14b: el motivo de un fallo es una clave de una lista cerrada (`STEP_FAILURES`), con el parámetro que lo causa
@@ -1889,7 +1892,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   el número de versión, y un límite escrito con su valor por defecto no es un cambio; `publishChecks` impide
   publicar con un error de toda la automatización o de un paso alcanzable (`blocking`), y el motor deja de correr
   solo por eso, así que lo que se publica corre (un paso suelto con un error no para la ejecución; las pruebas del
-  borrador siguen con `canRun`); lo que conviene mirar sale con su paso.
+  borrador siguen con `canRun`); lo que conviene mirar sale con su paso. Dos problemas impiden probar y publicar
+  pero no correr (`stopsRun`, tarea 213): el campo que las filas que llegan no traen y la opción que ya no existe, así
+  que una versión ya publicada con ellos sigue corriendo como antes.
   Hecho en S1: el servidor contesta las tres para el borrador o, con `version`, para una versión vieja
   (`GET …/:id/publish`, por la acción `automations.read`), y `publish` repite `publishChecks` con las colecciones de
   hoy y los nombres guardados de la versión que corre (`keptKey`), así que niega publicar con un problema alcanzable

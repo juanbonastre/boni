@@ -195,4 +195,37 @@ describe("privacy is inherited (docs/clases.md §2.8; A-06)", () => {
     );
     expect(deep()).toEqual(["Nota suelta"]);
   });
+
+  it("a rule's «hoy», and the day of a date-time, are the owner's in their zone, just past midnight too", () => {
+    const { store } = env();
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_mov",
+        field: { id: "f_aviso", key: "aviso", name: "Aviso", type: "datetime", label: L },
+      },
+      { actor: "user" },
+    );
+    const add = (concepto: string, aviso: string) =>
+      store.create(
+        "t_mov",
+        { f_concepto: { value: concepto, label: L }, f_aviso: { value: aviso, label: L } },
+        { actor: "user" },
+      );
+    // 23:50 of the 22nd and 0:30 of the 23rd in Madrid: both the 22nd in UTC.
+    add("De ayer", "2026-12-22T22:50:00.000Z");
+    add("De hoy", "2026-12-22T23:30:00.000Z");
+    store.setAiRule(
+      {
+        type: "t_mov",
+        filter: [{ field: "f_aviso", op: "is", value: "today" }],
+        level: "restricted",
+      },
+      "portatil",
+    );
+    // 0:05 of the 23rd in Madrid.
+    const at = () => Date.UTC(2026, 11, 22, 23, 5);
+    expect(titles(readStore(store, at))).toEqual(["De ayer", "Médico inventado", "Pan"]);
+    expect(titles(readStore(store, at, "UTC"))).toEqual(["Médico inventado", "Pan"]);
+  });
 });

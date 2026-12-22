@@ -1,4 +1,4 @@
-import { spanOf } from "./dates.ts";
+import { type DayClock, instantMs, spanOf, wallClock } from "./dates.ts";
 import { type DatabaseFilter, FILTER_OPS, type FilterItem, isFilterGroup } from "./page.ts";
 
 /**
@@ -70,13 +70,14 @@ const fold = (v: unknown) =>
  * Whether a row's values match every item: each rule, and each group (all its rules with «y», one with «o»).
  * `typeOf` gives a field's type; a rule on a field that is not there is left out (`ignore`, a view's way; a group
  * whose rules are all left out is left out), counts as a match (`match`) or as no match (`fail`): a protection rule
- * that closes must keep closing, one that opens must stop opening. `today` is "YYYY-MM-DD" (the value "today").
+ * that closes must keep closing, one that opens must stop opening. `clock`: the person's day (the value "today") and
+ * their zone, where a date-time falls on the day a rule asks for.
  */
 export function matchesFilters(
   values: Record<string, unknown>,
   typeOf: (field: string) => string | undefined,
   items: readonly FilterItem[],
-  today: string,
+  clock: DayClock,
   unknownField: "ignore" | "match" | "fail" = "ignore",
 ): boolean {
   // true, false, or undefined when the rule is left out.
@@ -86,7 +87,7 @@ export function matchesFilters(
     const type = typeOf(r.field);
     if (type === undefined)
       return unknownField === "fail" ? false : unknownField === "match" ? true : undefined;
-    return matchesRule(values[r.field], type, r, today);
+    return matchesRule(values[r.field], type, r, clock);
   };
   for (const x of items) {
     if (!isFilterGroup(x)) {
@@ -128,8 +129,22 @@ export function liveRules(items: readonly FilterItem[] | undefined): FilterItem[
 const pointed = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)];
 
-function matchesRule(v: unknown, type: string, r: DatabaseFilter, today: string): boolean {
-  const want = r.value === "today" ? today : r.value;
+/**
+ * A date-time as a rule compares it with `other`: with another date-time, the instant (both written alike, whatever
+ * offset each has); with a day, the day it falls on in the person's zone. Anything else, as it is.
+ */
+const dated = (v: unknown, other: unknown, type: string, zone: string): unknown => {
+  if (type !== "date" && type !== "datetime") return v;
+  const ms = instantMs(v);
+  if (ms !== null)
+    return instantMs(other) !== null ? new Date(ms).toISOString() : wallClock(String(v), zone).day;
+  return typeof v === "string" && type === "datetime" && v[10] === "T" ? v.slice(0, 10) : v;
+};
+
+function matchesRule(raw: unknown, type: string, r: DatabaseFilter, clock: DayClock): boolean {
+  const asked = r.value === "today" ? clock.today : r.value;
+  const v = dated(raw, asked, type, clock.zone);
+  const want = dated(asked, raw, type, clock.zone);
   const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
   // A relation is or is not a record (the value a page's control holds: docs/sistema.md §4.6): one of those it points
   // to, folded as any «is» (the MCP compares the titles it shows, an id folds to itself).
@@ -146,6 +161,8 @@ function matchesRule(v: unknown, type: string, r: DatabaseFilter, today: string)
         ? d < span.start
         : d > span.end;
   }
+  // Two instants are compared whole; a day, by its day (a step's text may go on after it).
+  const moment = (x: string) => (instantMs(x) === null ? x.slice(0, 10) : x);
   const num =
     typeof v === "number" ? v : isObj(v) && typeof v.amount === "number" ? v.amount : Number.NaN;
   switch (r.op) {
@@ -162,15 +179,13 @@ function matchesRule(v: unknown, type: string, r: DatabaseFilter, today: string)
     case "not_contains":
       return Array.isArray(v) ? !v.includes(String(want)) : !fold(v).includes(fold(want));
     case "is":
-      return typeof v === "number"
-        ? v === Number(want)
-        : fold(v).slice(0, type === "datetime" ? 10 : undefined) === fold(want);
+      return typeof v === "number" ? v === Number(want) : fold(v) === fold(want);
     case "is_not":
       return typeof v === "number" ? v !== Number(want) : fold(v) !== fold(want);
     case "before":
-      return typeof v === "string" && v.slice(0, 10) < String(want);
+      return typeof v === "string" && moment(v) < String(want);
     case "after":
-      return typeof v === "string" && v.slice(0, 10) > String(want);
+      return typeof v === "string" && moment(v) > String(want);
     case "gt":
       return num > Number(want);
     case "lt":

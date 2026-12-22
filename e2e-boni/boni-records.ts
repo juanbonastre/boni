@@ -171,7 +171,10 @@ export function boniEngine(
     return {
       results: Object.fromEntries(
         blocks.map((b) => {
-          const out = computeBlock(b as never, sys.types, sys.rows, { today });
+          const out = computeBlock(b as never, sys.types, sys.rows, {
+            today,
+            zone: "Europe/Madrid",
+          });
           return [
             b.id,
             "data" in out ? { data: { ...out.data, computed_at: `${today}T10:00:00.000Z` } } : out,
@@ -181,7 +184,11 @@ export function boniEngine(
     };
   }
   const b = (body ?? {}) as { block?: Record<string, unknown>; drill?: string };
-  const out = blockRows(b.block as never, sys.types, sys.rows, { today, drill: b.drill ?? null });
+  const out = blockRows(b.block as never, sys.types, sys.rows, {
+    today,
+    zone: "Europe/Madrid",
+    drill: b.drill ?? null,
+  });
   if ("problems" in out) return out;
   const rows = [...out.rows].sort((x, y) => y.updated - x.updated);
   return {

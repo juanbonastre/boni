@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { readKept, toKept } from "./boniWindow.ts";
 import {
+  added,
+  addedEnd,
   dropped,
+  holdsFiles,
   MAX_DROP_BYTES,
   percent,
+  rowsAreFiles,
   uploadEnd,
   uploadPath,
+  uploadPlace,
   uploadsIn,
   withUploads,
 } from "./uploads.ts";
@@ -84,5 +89,53 @@ describe("a dropped file's chip", () => {
       { ...chip, file: "unreadable" },
       { ...chip, ref: { kind: "row", id: "e_2" } },
     ]);
+  });
+});
+
+describe("a file added to a collection of files (task 213)", () => {
+  const field = (id: string, type = "text") => ({ id, key: id, name: id, type }) as never;
+
+  it("is for a collection whose rows are files, never one with a file among its things, nor one of Boni's", () => {
+    const files = { fields: [field("f_title"), field("f_boni_file", "file")] };
+    expect(holdsFiles(files)).toBe(true);
+    expect(holdsFiles({ ...files, readOnly: true })).toBe(false);
+    expect(holdsFiles({ ...files, system: true })).toBe(false);
+    expect(holdsFiles({ fields: [field("f_title"), field("f_recibo", "file")] })).toBe(false);
+    expect(holdsFiles(undefined)).toBe(false);
+  });
+
+  it("asks for a file on «Nuevo» only where every row is one: not beside notes, and an empty row says nothing", () => {
+    const row = (values: Record<string, string>) => ({ id: "e_01", values, updated: 1 });
+    const pdf = row({ f_title: "póliza.pdf", f_boni_file: "sha" });
+    expect(rowsAreFiles("f_title", [])).toBe(true);
+    expect(rowsAreFiles("f_title", [pdf, row({})])).toBe(true);
+    expect(rowsAreFiles("f_title", [pdf, row({ f_title: "Seguro del coche" })])).toBe(false);
+  });
+
+  it("says in the path the collection and the values its row starts with", () => {
+    // The same case as uploads.test.cjs and UploadsTest.kt, whose shells check it.
+    expect(uploadPath("acta.pdf", uploadPlace("t_01archivos", { f_folder: "actas (24)" }))).toBe(
+      "api/data/files/upload?name=acta.pdf&into=t_01archivos&values=%7B%22f_folder%22%3A%22actas%20%2824%29%22%7D",
+    );
+    expect(uploadPlace("t_01archivos")).toBe("&into=t_01archivos");
+  });
+
+  it("is refused at once with why, or ends in its row, or in why it did not go in", () => {
+    expect(added("t1", { name: "vídeo.mp4", size: MAX_DROP_BYTES + 1 }).why).toBe("too-big");
+    expect(added("t1", { name: "vacío.txt", size: 0 }).why).toBe("empty");
+    expect(added("t1", { name: ".oculto", size: 3 })).toMatchObject({
+      state: "failed",
+      why: "bad-name",
+    });
+    expect(added("t1", { name: "acta.pdf", size: 3 }).state).toBe("uploading");
+    const row = { id: "e_01", values: { f_title: "acta.pdf" }, updated: 7 };
+    expect(addedEnd({ status: 200, body: JSON.stringify({ ...row, name: "acta.pdf" }) })).toEqual({
+      row,
+    });
+    expect(addedEnd({ error: "offline" })).toEqual({ why: "offline" });
+    expect(addedEnd({ status: 413, body: "<html>" })).toEqual({ why: "too-big" });
+    expect(addedEnd({ status: 400, body: '{"error":"empty"}' })).toEqual({ why: "empty" });
+    expect(addedEnd({ status: 507, body: "" })).toEqual({ why: "refused" });
+    expect(addedEnd({ status: 200, body: "<html>" })).toEqual({ why: "refused" });
   });
 });

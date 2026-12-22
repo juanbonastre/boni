@@ -1462,12 +1462,13 @@ describe("mail as an automation (§5.17)", () => {
       try {
         wired(s);
         const mine: string[] = [];
+        const N = { key: "n", name: "N", type: "text" };
         for (let i = 0; i < 40; i++) {
           const trigger = i % 4 === 0 ? BONI_TRIGGERS.mail : "manual";
           const a = made(s, [["Inicio", trigger]]);
           for (let v = 0; v < 10; v++) {
             a.edit([
-              ["Inicio", trigger],
+              ["Inicio", trigger, trigger === "manual" ? { fields: [N] } : {}],
               ["Si", "if", { where: [{ field: "n", op: "is", value: String(v) }] }],
             ]);
             ok(a.publish());

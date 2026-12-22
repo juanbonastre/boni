@@ -18,7 +18,7 @@ import {
   StoreError,
   type UserStore,
 } from "@boni/store";
-import { type DatabaseFilter, filterErrors, matchesFilters } from "@boni/views";
+import { type DatabaseFilter, filterErrors, matchesFilters, wallClock } from "@boni/views";
 // The screen's actions import this module's helpers; coreTools only calls them, once everything is loaded.
 import { withScreenActions } from "./screen.ts";
 import {
@@ -1183,6 +1183,8 @@ export interface CapsContext {
   run: string;
   device?: string;
   now: () => number;
+  /** The owner's IANA zone: the day a protection rule's «hoy» is. */
+  zone: string;
   notify?: (text: string, l: Label) => void;
   net?: Net;
   /** The audit action a change is made in (its operations name it). */
@@ -1218,15 +1220,21 @@ const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "e
  * gets handles, no reader gets them, and only code computes with them. A rule that closes and cannot be read
  * (a field gone, a bad shape) closes every row; one that opens and cannot be read opens nothing.
  * A collection is at least as closed as its mother, and her rules reach her daughters' records (A-06): a list of a
- * mother never gives, nor counts, a record of a daughter closed to the models.
+ * mother never gives, nor counts, a record of a daughter closed to the models. A rule's «hoy», and the day of a
+ * date-time it asks for, are the owner's in `zone`.
  */
-export function readStore(store: UserStore, now: () => number = Date.now): ReadStore {
+export function readStore(
+  store: UserStore,
+  now: () => number = Date.now,
+  zone = "Europe/Madrid",
+): ReadStore {
   const kept = (l: Label | undefined): Label => ({ ...(l ?? codeLabel("store")), noModel: true });
   const snapshot = () => ({
     levels: store.aiAccess(),
     rules: store.aiRules(),
     types: store.schema().types,
-    today: new Date(now()).toISOString().slice(0, 10),
+    today: wallClock(new Date(now()).toISOString(), zone).day,
+    zone,
   });
   type Snap = ReturnType<typeof snapshot>;
   const levelOf = (s: StoredEntity, v: Snap): AiLevel => {
@@ -1246,7 +1254,7 @@ export function readStore(store: UserStore, now: () => number = Date.now): ReadS
             s.entity.values,
             typeOf,
             r.filter as DatabaseFilter[],
-            v.today,
+            v,
             closes ? "match" : "fail",
           )
         : closes;
@@ -1298,7 +1306,7 @@ export function readStore(store: UserStore, now: () => number = Date.now): ReadS
 }
 
 export function makeCaps(c: CapsContext): Caps {
-  const ro = readStore(c.store, c.now);
+  const ro = readStore(c.store, c.now, c.zone);
   const meta = {
     actor: "agent" as const,
     run: c.run,

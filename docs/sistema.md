@@ -1059,7 +1059,9 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     página. El servidor lo guarda a trozos en el almacén (nunca entero en memoria: un archivo puede ser de 1 GB y el
     contenedor tiene 384 MB) como una fila de su colección de archivos en `conversación/<año-mes>`, con el nombre que
     traía («nombre (2)» si se repite; `apps/server/src/drops.ts`). Un archivo que no se envía se queda ahí. Más de
-    1 GB no se manda (la app lo rechaza antes; el servidor también, 413);
+    1 GB no se manda (la app lo rechaza antes; el servidor también, 413). Un archivo añadido a una colección de
+    archivos («Nuevo», o soltado en su tabla; tarea 213) sube por el mismo camino con `&into=<colección>` y, si la
+    vista los da, `&values=<sus valores>`: es una fila de esa colección, sin la carpeta de la conversación;
   - **la ficha:** mientras sube, en el sitio de su ficha, su nombre, «N %» y una línea que crece (I-15); el mensaje
     espera a que acabe («Subiendo»). Luego es una ficha como la de una fila señalada, con la palabra de lo que el
     lector no tendrá: «Demasiado grande» o «Sin leer»; un fallo dice «Falló». Va con el mensaje como referencia

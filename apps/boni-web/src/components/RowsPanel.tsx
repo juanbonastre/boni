@@ -1,7 +1,8 @@
-import { controlsOf, withPassed } from "@boni/views";
+import { controlsOf, wallClock, withPassed } from "@boni/views";
 import { useEffect, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { isDataBlock } from "../core/blocks.ts";
+import { deviceZone } from "../core/clock.ts";
 import {
   agentApi,
   errorText,
@@ -123,7 +124,11 @@ function RowList({
   locale: string;
 }) {
   const t = useStore((s) => s.t);
-  const dateField = date ?? type.fields.find((f) => f.type === "date" || f.type === "datetime")?.id;
+  const dateField =
+    date ??
+    type.roles?.date ??
+    type.roles?.start ??
+    type.fields.find((f) => f.type === "date" || f.type === "datetime")?.id;
   const optionName = (fieldId: string, v: unknown) => {
     const f = type.fields.find((x) => x.id === fieldId);
     const name = (x: unknown) => f?.options?.find((o) => o.id === x)?.name ?? String(x ?? "");
@@ -151,7 +156,7 @@ function RowList({
               {String(r.values[type.titleField] ?? "") || t("page.untitled")}
             </span>
             <span className="muted small rows-panel-sub">
-              {dateField ? String(r.values[dateField] ?? "").slice(0, 10) : ""}
+              {dateField ? wallClock(String(r.values[dateField] ?? ""), deviceZone()).day : ""}
               {group ? ` · ${optionName(group, r.values[group])}` : ""}
             </span>
             {field && <span className="rows-panel-value">{amount(r.values[field])}</span>}

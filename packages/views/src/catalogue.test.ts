@@ -299,6 +299,7 @@ describe("whatever the catalogue lets anyone build (random users, random pages)"
       if (!["number", "bars", "graph"].includes(String(b.type))) continue;
       const out = computeBlock(b as unknown as DataBlock, byId, (t) => rows.get(t) ?? [], {
         today: "2026-06-15",
+        zone: "Europe/Madrid",
       });
       expect("data" in out ? null : out.problems, `seed ${seed}`).toBeNull();
       if (!("data" in out)) continue;
@@ -318,6 +319,7 @@ describe("whatever the catalogue lets anyone build (random users, random pages)"
         () => [],
         {
           today: "2026-06-15",
+          zone: "Europe/Madrid",
         },
       );
       expect("problems" in broken, `seed ${seed} ${key}`).toBe(true);
@@ -334,7 +336,7 @@ describe("whatever the catalogue lets anyone build (random users, random pages)"
       const byId = Object.fromEntries(types.map((t) => [t.id, t]));
       const b = randomBlock(r, "x", data) as unknown as DataBlock;
       if (!["number", "bars", "graph"].includes(String(b.type))) continue;
-      const o = { today: "2026-06-15" };
+      const o = { today: "2026-06-15", zone: "Europe/Madrid" };
       const all = (t: string) => rows.get(t) ?? [];
       const out = computeBlock(b, byId, all, o);
       if (!("data" in out)) continue;

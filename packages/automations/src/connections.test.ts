@@ -56,7 +56,13 @@ const ROWS = Array.from({ length: 60 }, (_, i) => ({
 }));
 const typeOf = (field: string) => orders.fields.find((f) => f.key === field)?.type;
 const passes = (values: Record<string, unknown>, where: readonly FilterItem[] | undefined) =>
-  matchesFilters(values, typeOf, where ?? [], "2026-11-16", "fail");
+  matchesFilters(
+    values,
+    typeOf,
+    where ?? [],
+    { today: "2026-11-16", zone: "Europe/Madrid" },
+    "fail",
+  );
 
 /** What a server does with a narrowed ask, in a few lines: filter, cut, give each row as a read gives it. */
 function read(ask: NarrowedAsk) {

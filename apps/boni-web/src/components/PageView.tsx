@@ -453,9 +453,12 @@ export function Blocks({ page }: { page: Page }) {
     [sel, blocks],
   );
   const box = useRef<HTMLDivElement>(null);
+  // The blocks a second Esc let go of: Tab goes on from there, out of the text, until the focus is elsewhere.
+  const letGo = useRef<string[]>([]);
   useEffect(() => () => clearBlockSel(), [page.id]);
   useEffect(() => {
     if (!sel) return;
+    letGo.current = [];
     box.current?.focus({ preventScroll: true });
     const away = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) clearBlockSel();
@@ -483,6 +486,8 @@ export function Blocks({ page }: { page: Page }) {
   };
   const onSelKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const s = useStore.getState().blockSel;
+    if (!s && e.key === "Tab" && e.target === box.current && !(e.ctrlKey || e.metaKey || e.altKey))
+      leaveText(box.current, letGo.current, e.shiftKey);
     if (!s || e.target !== box.current || e.nativeEvent.isComposing) return;
     const chosen = rangeIds(blocks, s.anchor, s.focus);
     if (!chosen.length) return clearBlockSel();
@@ -490,8 +495,10 @@ export function Blocks({ page }: { page: Page }) {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const first = chosen[0] as string;
     const last = chosen[chosen.length - 1] as string;
-    if (k === "Escape") clearBlockSel();
-    else if (k === "Backspace" || k === "Delete") removeSelected(chosen);
+    if (k === "Escape") {
+      clearBlockSel();
+      letGo.current = chosen;
+    } else if (k === "Backspace" || k === "Delete") removeSelected(chosen);
     else if (mod && (k === "c" || k === "x")) {
       copyText(blocksToMarkdown(blocks.filter((b) => chosen.includes(b.id))));
       if (k === "x") removeSelected(chosen);
@@ -805,6 +812,9 @@ export function Blocks({ page }: { page: Page }) {
       className={`doc-blocks${sel ? " selecting" : ""}`}
       tabIndex={-1}
       onKeyDown={onSelKey}
+      onBlur={(e) => {
+        if (e.target === box.current) letGo.current = [];
+      }}
       onMouseDown={onBoxMouseDown}
       onPaste={onBoxPaste}
       onDragOver={(e) => {
@@ -817,6 +827,27 @@ export function Blocks({ page }: { page: Page }) {
       <ImageDialogs />
     </div>
   );
+}
+
+/**
+ * Tab once Esc let go of these blocks: the focus stands at the edge of the text they are in (past its end, or before
+ * its start going back) and the browser's own Tab goes on from there, so nothing that can take it is skipped.
+ */
+function leaveText(box: HTMLElement, ids: string[], back: boolean) {
+  const on = ids
+    .map((id) => box.querySelector<HTMLElement>(`.blk[data-block="${id}"]`))
+    .filter((el) => el !== null);
+  const el = back ? on[0] : on[on.length - 1];
+  if (!el) return;
+  const edge = document.createElement("span");
+  edge.tabIndex = -1;
+  edge.style.position = "absolute";
+  edge.addEventListener("blur", () => edge.remove(), { once: true });
+  const run = el.closest(".doc-run");
+  // A block that is not text has controls of its own: going on, they come first.
+  if (run && !back) run.after(edge);
+  else (run ?? el).before(edge);
+  edge.focus({ preventScroll: true });
 }
 
 /** Copies text as the user's own copy would (Ctrl+C), from code: the page's selected blocks as Markdown. */

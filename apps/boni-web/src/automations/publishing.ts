@@ -24,7 +24,7 @@ import {
 } from "@boni/automations";
 import type { T } from "../i18n.ts";
 import { type EditorState, failedAt } from "./state.ts";
-import { amountOf, said } from "./words.ts";
+import { amountOf, type SaidNames, said } from "./words.ts";
 
 /** What the server says of the published side (`GET …/versions` and the document of the one that runs). */
 export interface Published {
@@ -131,10 +131,11 @@ export function checkLines(
   },
   locale: string,
   collection: (key: string) => string | undefined,
+  names: SaidNames = {},
 ): CheckLine[] {
   const out: CheckLine[] = view.blocks.map((p) => ({
     block: true,
-    text: said(t, "problem", p, locale, { collection }),
+    text: said(t, "problem", p, locale, { ...names, collection }),
     ...(p.step ? { step: p.step } : {}),
   }));
   for (const l of view.looks) {

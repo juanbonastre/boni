@@ -3,7 +3,11 @@
  * how much has gone, and once the server has it, it is a chip of the draft like anything pointed at (a row of his
  * files, `{kind: "row"}`), with a word when a reader will not get its contents. One list per conversation, as drafts.
  * A file past the cap is never sent: its chip says so.
+ *
+ * The files added to a collection of files (its «Nuevo», or dropped on its table) go up the same way, by the
+ * collection's id, each a row of it once the server has it; one that did not go in says why (`UploadWhy`).
  */
+import type { DataRow, DataType, DataValue } from "./agent.ts";
 import type { Pointed } from "./pointing.ts";
 
 /** The most a dropped file may weigh (the server's MAX_UPLOAD_BYTES; the desktop's uploads.cjs). */
@@ -16,7 +20,14 @@ export interface Upload {
   size: number;
   sent: number;
   state: "uploading" | "too-big" | "failed";
+  /** Why a file added to a collection did not go in. */
+  why?: UploadWhy;
 }
+/**
+ * Why a file did not go in: past the cap, empty, a name no file may have, not readable here (a folder, a file that
+ * went), no connection, or the server said no.
+ */
+export type UploadWhy = "too-big" | "empty" | "bad-name" | "unreadable" | "offline" | "refused";
 /** The uploads, by conversation id (`"new"` for the one not made yet, as drafts). */
 export type Uploads = Readonly<Record<string, readonly Upload[]>>;
 
@@ -69,11 +80,66 @@ export const queryName = (name: string): string =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** The path the browser's upload goes to, or null when the name is not one a file may have (as the server says). */
-export function uploadPath(name: string): string | null {
+/** The field that is a row's own file (the server's FILE_FIELD). */
+const FILE_FIELD = "f_boni_file";
+/** Whether a collection keeps files as rows: its table takes those dropped on it. */
+export const holdsFiles = (
+  type: Pick<DataType, "system" | "readOnly" | "fields"> | undefined,
+): boolean =>
+  !!type && !type.system && !type.readOnly && type.fields.some((f) => f.id === FILE_FIELD);
+
+/**
+ * Whether all of its rows are files, so a new one is a file chosen: a folder brought whole keeps notes beside its
+ * files, and there a new row is a note as ever. A row with neither a file nor a title says nothing (one left empty).
+ */
+export const rowsAreFiles = (titleField: string, rows: readonly DataRow[]): boolean =>
+  rows.every((r) => !!r.values[FILE_FIELD] || !r.values[titleField]);
+
+/** The collection a file is added to and the values its row starts with, as the end of the upload's path. */
+export const uploadPlace = (type: string, values: Record<string, DataValue> = {}): string =>
+  `&into=${queryName(type)}${
+    Object.keys(values).length ? `&values=${queryName(JSON.stringify(values))}` : ""
+  }`;
+
+/**
+ * The path the browser's upload goes to, or null when the name is not one a file may have (as the server says);
+ * `place` when it is added to a collection (`uploadPlace`).
+ */
+export function uploadPath(name: string, place = ""): string | null {
   const n = name.trim();
   if (!n || n.length > 200 || /[/\\\0]/.test(n) || n.startsWith(".")) return null;
-  return `api/data/files/upload?name=${queryName(n)}`;
+  return `api/data/files/upload?name=${queryName(n)}${place}`;
+}
+
+/** A file about to be added to a collection: going up, or refused at once with why. */
+export function added(key: string, file: { name: string; size: number }): Upload {
+  const u = dropped(key, file);
+  if (u.state === "too-big") return { ...u, why: "too-big" };
+  if (u.state === "failed") return { ...u, why: "empty" };
+  return uploadPath(file.name) ? u : { ...u, state: "failed", why: "bad-name" };
+}
+
+/** What adding a file to a collection ended in: its row there, or why it did not go in. */
+export function addedEnd(a: UploadAnswer): { row: DataRow } | { why: UploadWhy } {
+  if ("error" in a) return { why: a.error };
+  let x: Record<string, unknown> | null = null;
+  try {
+    x = JSON.parse(a.body) as Record<string, unknown> | null;
+  } catch {
+    // Not the server's answer (a proxy's page): refused, below.
+  }
+  if (a.status === 413) return { why: "too-big" };
+  if (a.status !== 200)
+    return { why: x?.error === "empty" || x?.error === "bad-name" ? x.error : "refused" };
+  if (typeof x?.id !== "string" || typeof x.values !== "object" || !x.values)
+    return { why: "refused" };
+  return {
+    row: {
+      id: x.id,
+      values: x.values as DataRow["values"],
+      updated: Number(x.updated) || 0,
+    },
+  };
 }
 
 /** What an upload ended in: the chip of the draft (the row the server made), or the word of a failed one. */

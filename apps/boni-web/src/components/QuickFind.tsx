@@ -21,6 +21,7 @@ import {
 } from "../store.ts";
 import { ActionIcon, useActionIcons } from "./ActionIcon.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
+import { TrashColumns } from "./TrashColumns.tsx";
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -274,6 +275,8 @@ export function TrashDialog() {
   const trash = useStore((s) => s.trash) ?? [];
   const more = useStore((s) => s.trashNext != null);
   const focus = useDialogFocus<HTMLDivElement>();
+  // Not «empty» until the deleted columns are known too.
+  const noColumns = useStore((s) => s.trashColumns?.length === 0);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -306,7 +309,8 @@ export function TrashDialog() {
           </button>
         </div>
         <div className="find-list">
-          {trash.length === 0 && <p className="find-none">{t("page.trashEmpty")}</p>}
+          <TrashColumns />
+          {trash.length === 0 && noColumns && <p className="find-none">{t("page.trashEmpty")}</p>}
           {trash.map((p) => (
             <div key={p.id} className="find-row static">
               <span className="find-icon">

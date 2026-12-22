@@ -195,6 +195,70 @@ describe("a file dropped on Boni's window (A-24)", () => {
     expect(rowsIn().length).toBe(before);
   });
 
+  it("added to a collection of files (task 213) is a row of it with its values, in one change, and not in the conversation's folder; the trash and its Undo keep its file", async () => {
+    const store = host.store(1);
+    const place = (values?: unknown, into = ARCHIVOS) =>
+      `&into=${into}${values === undefined ? "" : `&values=${encodeURIComponent(JSON.stringify(values))}`}`;
+    const add = async (name: string, end: string, body: BodyInit = "acta inventada") => {
+      const r = await fetch(`${base}/api/data/files/upload?name=${queryName(name)}${end}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body,
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const a = await add("acta.pdf", place());
+    expect(a.status).toBe(200);
+    expect(a.body.values).toMatchObject({ [NOMBRE]: "acta.pdf", [FILE_FIELD]: expect.any(String) });
+    expect(a.body.values).not.toHaveProperty(FOLDER_FIELD);
+    // Beside another of its name it is «(2)»; in another folder, given with it, it keeps its name.
+    expect((await add("acta.pdf", place({}))).body.name).toBe("acta (2).pdf");
+    const c = await add("acta.pdf", place({ [FOLDER_FIELD]: "actas" }));
+    expect(c.body).toMatchObject({ name: "acta.pdf", folder: "actas" });
+    expect(store.log({ target: c.body.id as string })).toHaveLength(1);
+    // What cannot be is refused, and nothing is made: no such collection, values that are not the collection's.
+    const before = rowsIn().length;
+    expect(await add("x.pdf", place(undefined, "t_no"))).toEqual({
+      status: 400,
+      body: { error: "bad-into" },
+    });
+    expect((await add("x.pdf", `${place()}&values=no`)).body).toEqual({ error: "bad-values" });
+    expect((await add("x.pdf", place({ f_no: 1 }))).status).toBe(400);
+    expect(rowsIn().length).toBe(before);
+    const row = (path: string, method: string) =>
+      fetch(`${base}/api/data/rows/${c.body.id}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}` },
+      });
+    expect((await row("", "DELETE")).status).toBe(200);
+    expect(rowsIn().length).toBe(before - 1);
+    expect((await row("/restore", "POST")).status).toBe(200);
+    expect(rowsIn().at(-1)?.sha).toBeDefined();
+    expect(rowsIn().length).toBe(before);
+  });
+
+  it("cut off halfway (the page reloaded, the network gone) leaves no row (task 213)", async () => {
+    const before = rowsIn().length;
+    const gone = new Promise<void>((ok) => server.once("connection", (s) => s.once("close", ok)));
+    const req = request(
+      `${base}/api/data/files/upload?name=${queryName("a medias.pdf")}&into=${ARCHIVOS}`,
+      {
+        method: "POST",
+        agent: false,
+        headers: { authorization: `Bearer ${token}`, "content-length": "1000000" },
+      },
+    );
+    req.on("error", () => undefined);
+    await new Promise<void>((ok) => req.write(Buffer.alloc(300_000, 7), () => ok()));
+    req.destroy();
+    await gone;
+    // The next one goes in alone.
+    const b = await upload("entera.pdf", "entera");
+    expect(b.status).toBe(200);
+    expect(rowsIn().length).toBe(before + 1);
+    expect(rowsIn().some((r) => r.name === "a medias.pdf")).toBe(false);
+  });
+
   it("with his volume (A-15): a drop among 3,000 of his files, and the facts of twenty pointed at, take milliseconds", {
     ...TIMED,
     timeout: 120_000,

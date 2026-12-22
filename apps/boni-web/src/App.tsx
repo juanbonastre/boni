@@ -260,6 +260,9 @@ function useShortcuts(mobile: boolean) {
         e.key === "Escape" &&
         !e.defaultPrevented &&
         !s.panel &&
+        // Inside the «Bandeja» Esc is the panel's (InboxCards.tsx), once the proposal opened from it is closed.
+        (s.view.kind === "proposal" ||
+          !(e.target as HTMLElement | null)?.closest(".inbox-panel")) &&
         s.view.kind !== "home" &&
         s.view.kind !== "page"
       ) {
@@ -599,6 +602,7 @@ function Content() {
     return (
       <div className="content">
         <div
+          className="chart-alone"
           {...pointAttrs(
             { kind: "chart", id: view.id },
             chipTitle(t("point.kind.chart"), chartTitle),

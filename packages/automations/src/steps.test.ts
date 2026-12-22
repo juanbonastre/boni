@@ -202,4 +202,18 @@ describe("Transformar", () => {
       jsons(await exec("filter", { where: [{ field: "d", op: "is", value: "today" }] }, rows)),
     ).toEqual([{ d: "2026-11-03" }]);
   });
+
+  it("a condition reads an instant by its day in the owner's time zone", async () => {
+    // Both are 0:30 of the 3rd in Madrid; the last, 23:30 of the 3rd (22:30 UTC).
+    const rows = [
+      row({ d: "2026-11-02T23:30:00.000Z" }),
+      row({ d: "2026-11-03T00:30:00+01:00" }),
+      row({ d: "2026-11-03T23:30:00.000Z" }),
+    ];
+    const kept = async (op: string, value: string) =>
+      jsons(await exec("filter", { where: [{ field: "d", op, value }] }, rows))?.length;
+    expect(await kept("is", "today")).toBe(2);
+    expect(await kept("after", "2026-11-02")).toBe(3);
+    expect(await kept("after", "today")).toBe(1);
+  });
 });

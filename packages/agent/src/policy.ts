@@ -105,6 +105,8 @@ export interface StepReach {
   types: Readonly<Record<string, string>>;
   /** The civil day of the run in the person's zone: «hoy» of a filter. */
   today: string;
+  /** That zone (IANA): the day a date-time of the row falls on. */
+  zone: string;
   /** Rows this step has asked to write with this action in this run so far, saved, tested or pending (AU-196). */
   written: number;
 }
@@ -283,7 +285,7 @@ function byReach(call: Call, tool: ToolDef): Decision | null {
     if (
       row === null ||
       row === undefined ||
-      (where.length > 0 && !matchesFilters({ ...row }, typeOf, where, r.today, "fail"))
+      (where.length > 0 && !matchesFilters({ ...row }, typeOf, where, r, "fail"))
     )
       return deny("P29", "outside-rows");
   }

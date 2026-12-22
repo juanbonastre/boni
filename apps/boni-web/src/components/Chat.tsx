@@ -23,7 +23,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AreaAccuracy,
   type AskPending,
@@ -167,12 +167,45 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
     setWidth(x);
     keep(LIST_WIDTH, String(x));
   };
+  // Beside a panel, or in a narrow window, the list gives way to the chat: narrower, then folded to its rail, whose
+  // button brings it over the chat. What he chose (its width, folded or not) comes back with the room.
+  const layout = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState(Number.POSITIVE_INFINITY);
+  const shown = Math.min(width, room - CHAT_MIN);
+  const tight = !compact && shown < LIST_MIN;
+  const [pulled, setPulled] = useState(false);
+  useEffect(() => {
+    if (!tight) return setPulled(false);
+    if (!pulled) return;
+    // First of all: Esc puts the list away, never the Bandeja or the conversation under it.
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (s.settingsOpen || s.findOpen || s.trash != null) return;
+      // A name being written: its own Esc leaves it as it was.
+      if (e.target instanceof Element && e.target.closest(".chat-rename")) return;
+      e.preventDefault();
+      setPulled(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [tight, pulled]);
+  useLayoutEffect(() => {
+    const el = layout.current;
+    if (!el || compact) return;
+    const measure = () => setRoom(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [compact]);
   // A drag follows the pointer it started with, even outside the window; the width is kept once it is let go.
   const dragging = useRef<{ from: number; was: number } | null>(null);
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragging.current = { from: e.clientX, was: width };
+    dragging.current = { from: e.clientX, was: shown };
   };
   const dragMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragging.current;
@@ -183,32 +216,33 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
     if (!d) return;
     dragging.current = null;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
-    widen(d.was + e.clientX - d.from);
+    // A press that did not move chooses nothing: the list may be narrower now than the width he chose.
+    if (e.clientX !== d.from) widen(d.was + e.clientX - d.from);
   };
   return (
-    <div className={`chat-layout${compact ? " compact" : ""}`}>
+    <div ref={layout} className={`chat-layout${compact ? " compact" : ""}`}>
       {!compact &&
-        (folded ? (
+        (folded || tight ? (
           <div className="chat-list-rail">
             <button
               type="button"
               className="icon-btn"
               aria-label={t("chats.show")}
               title={t("chats.show")}
-              onClick={() => fold(false)}
+              onClick={() => (tight ? setPulled(true) : fold(false))}
             >
               <PanelLeftOpen size={16} strokeWidth={1.8} />
             </button>
           </div>
         ) : (
           <>
-            <ConversationList width={width} onFold={() => fold(true)} />
+            <ConversationList width={shown} onFold={() => fold(true)} />
             <div
               className="chat-list-grip"
               role="separator"
               aria-orientation="vertical"
               aria-label={t("chats.width")}
-              aria-valuenow={width}
+              aria-valuenow={shown}
               aria-valuemin={LIST_MIN}
               aria-valuemax={LIST_MAX}
               tabIndex={0}
@@ -217,12 +251,20 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
               onPointerUp={dragEnd}
               onPointerCancel={dragEnd}
               onKeyDown={(e) => {
-                if (e.key === "ArrowLeft") widen(width - 16);
-                if (e.key === "ArrowRight") widen(width + 16);
+                if (e.key === "ArrowLeft") widen(shown - 16);
+                if (e.key === "ArrowRight") widen(shown + 16);
               }}
             />
           </>
         ))}
+      {tight && pulled && (
+        <>
+          <div className="chat-drawer-scrim" onPointerDown={() => setPulled(false)} />
+          <div className="chat-drawer" role="dialog" aria-label={t("chats.title")}>
+            <ConversationList onPick={() => setPulled(false)} onFold={() => setPulled(false)} />
+          </div>
+        </>
+      )}
       {compact && list && (
         <>
           {/* The phone's conversations: a drawer from the left over a scrim (Claude's, ChatGPT's); a tap outside or
@@ -362,6 +404,8 @@ const LIST_WIDTH = "boni:chatListWidth";
 const LIST_FOLDED = "boni:chatListFolded";
 const LIST_MIN = 180;
 const LIST_MAX = 440;
+/** What the chat needs beside the list, the gap between them included: its three buttons and its bar, whole. */
+const CHAT_MIN = 330;
 const kept = (k: string): string | null => {
   try {
     return localStorage.getItem(k);
@@ -799,7 +843,7 @@ function ModelChip() {
         title={t("chat.model")}
         onClick={() => setOpen(!open)}
       >
-        {current ? current.name : (own ?? t("chat.model"))}
+        <span>{current ? current.name : (own ?? t("chat.model"))}</span>
         <ChevronDown size={12} strokeWidth={1.8} />
       </button>
       {open && (

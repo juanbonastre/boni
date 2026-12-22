@@ -22,10 +22,12 @@ import {
 } from "react";
 import type { DayIndex } from "../engine/dayIndex.ts";
 import { clamp, looksLikeNotch, wheelPixels } from "../engine/viewport.ts";
+import { dayName, eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex } from "../hooks.ts";
 import { elementsAt } from "../host.ts";
 import { t } from "../i18n.ts";
 import { useApp, useVisible } from "../store.ts";
+import { useEventKeys } from "./useEventKeys.ts";
 import { NEW_ID } from "./useGridPointer.ts";
 import { useMonthPointer } from "./useMonthPointer.ts";
 import { useTouchGestures } from "./useTouch.ts";
@@ -199,6 +201,15 @@ export function MonthView() {
     },
   });
 
+  const keys = useEventKeys({
+    rootRef: bodyRef,
+    index,
+    range: () => {
+      const from = w0 + Math.round((pos.current.target - w0) / 7) * 7;
+      return [from, from + 7 * ROWS - 1];
+    },
+  });
+
   const rows = useMemo(
     () => Array.from({ length: ROWS + 2 * BUFFER + 1 }, (_, i) => block - BUFFER + i),
     [block],
@@ -218,6 +229,7 @@ export function MonthView() {
         style={{ "--rowh": `${rowH}px` } as CSSProperties}
         {...pointer}
         {...touch}
+        {...keys}
         onDoubleClick={(e) => {
           // The press on an item captured the pointer, so the target is this body: locate by coordinates.
           const item = (
@@ -303,6 +315,7 @@ const WeekRow = memo(function WeekRow(p: {
             <button
               type="button"
               className="mnum"
+              aria-label={dayName(day, p.locale)}
               onClick={() => {
                 const s = useApp.getState();
                 s.setView("day");
@@ -319,6 +332,8 @@ const WeekRow = memo(function WeekRow(p: {
                   type="button"
                   key={`${seg.eventId}:${day}`}
                   data-id={ev.id}
+                  tabIndex={-1}
+                  aria-label={eventName(ev, p.locale, p.h24)}
                   className={`mchip ${p.selectedIds.includes(ev.id) ? "selected" : ""} ${ev.id === p.newId && !ev.title ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
                   style={
                     {
@@ -362,6 +377,8 @@ const WeekRow = memo(function WeekRow(p: {
             type="button"
             key={b.id}
             data-id={b.id}
+            tabIndex={-1}
+            aria-label={eventName(ev, p.locale, p.h24)}
             className={`bar ${p.selectedIds.includes(b.id) ? "selected" : ""} ${b.id === p.newId && !ev.title ? "draft" : ""} ${b.clippedStart ? "cut-start" : ""} ${b.clippedEnd ? "cut-end" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""}`}
             style={
               {

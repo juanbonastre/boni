@@ -84,6 +84,7 @@ function reach(t: ToolDef, more: Partial<StepReach> = {}): StepReach {
     row: t === QUERY ? undefined : ROW,
     types: TYPES,
     today: "2026-11-17",
+    zone: "Europe/Madrid",
     written: 0,
     ...more,
   };

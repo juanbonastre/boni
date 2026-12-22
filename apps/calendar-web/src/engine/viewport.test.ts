@@ -50,6 +50,32 @@ describe("Viewport", () => {
     expect(vp.scrollY).toBe(100);
     expect(vp.animating).toBe(false);
   });
+  it("reveals an hour that is out of view, above or below, and leaves one in view alone", () => {
+    const { vp, run } = harness(); // ten hours in view, from midnight
+    vp.reveal(9 * 60);
+    run(200);
+    expect(vp.scrollY).toBe(0);
+    // Its first half hour does not fit: it goes to a third of the height.
+    vp.reveal(9 * 60 + 45);
+    run(200);
+    expect(vp.scrollY).toBe(9.75 * 60 - 200);
+    vp.reveal(23 * 60 + 45);
+    run(200);
+    expect(vp.scrollY).toBe(24 * 60 - 600);
+    vp.reveal(5 * 60, false);
+    expect(vp.scrollY).toBe(5 * 60 - 200);
+    vp.reveal(0);
+    run(200);
+    expect(vp.scrollY).toBe(0);
+  });
+  it("measures what is in view where the grid is going, not where it passes", () => {
+    const { vp, run } = harness();
+    vp.wheel(ev({ deltaY: 100000 }), 0);
+    run(2);
+    vp.reveal(23 * 60);
+    run(300);
+    expect(vp.scrollY).toBe(24 * 60 - 600);
+  });
   it("clamps scroll to the day", () => {
     const { vp, run } = harness();
     vp.wheel(ev({ deltaY: -500 }), 0);

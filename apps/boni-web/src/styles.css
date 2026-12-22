@@ -741,6 +741,13 @@ select {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+/* A chart on its own: its box takes the whole height, so the card has one to share with its drawing. */
+.chart-alone {
+  flex: 1;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
 .chart-card.focus {
   flex: 1;
   min-height: 320px;
@@ -1369,6 +1376,14 @@ select {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   box-shadow: var(--shadow);
+}
+/* In the browser's top layer (Popover.tsx), with none of what the browser gives a popover of its own. */
+.pop-box[popover] {
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  padding: 0;
+  color: inherit;
 }
 .pop-section {
   padding: 12px;
@@ -2837,9 +2852,11 @@ html.widget-page body {
 }
 .chat-model {
   position: relative;
+  min-width: 0;
 }
 .chat-model-btn {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
@@ -2849,6 +2866,15 @@ html.widget-page body {
   color: var(--muted);
   font-size: 12.5px;
   cursor: pointer;
+}
+/* A name that does not fit is cut on its line, never broken in two at its hyphens. */
+.chat-model-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-model-btn > svg {
+  flex: none;
 }
 .chat-model-btn:hover:not(:disabled) {
   background: var(--surface-2);
@@ -3782,7 +3808,7 @@ th.row-tools .add-col:hover {
   background: var(--surface);
 }
 /* A page's value (D-59, docs/sistema.md §4.6): its name over its control, as wide as its column. */
-.ctl {
+.control-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -4786,6 +4812,14 @@ button.find-row:hover {
   margin: 10px;
   color: var(--muted);
 }
+/* A deleted column in the trash: its name keeps its room beside a long collection's. */
+.trash-column .find-path {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+.trash-column .btn {
+  flex: none;
+}
 /* The records being found (task 169): a row's room pulsing where they will appear, after 250 ms so a quick answer
    never flashes it (docs/design-guide.md «Waiting»). */
 .find-loading {
@@ -5048,6 +5082,72 @@ body:has(.toast) .db-selinfo {
   padding: 12px 2px;
   margin: 0;
 }
+/* Files added to a collection of files: the place they go to while dragged over it, its word kept on the screen however
+   long the table; then a line for each going up, or that could not go in. */
+.db.dropping {
+  position: relative;
+}
+.db > .chat-drop {
+  inset: 0;
+}
+.db > .chat-drop > span {
+  position: sticky;
+  top: 40px;
+  bottom: 40px;
+}
+.db-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 188px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 13px;
+}
+.db-upload {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 4px 0 10px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.db-upload:not(.uploading) {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+.db-upload-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-upload-word {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.db-upload.uploading .db-upload-word {
+  padding-right: 6px;
+}
+.db-upload:not(.uploading) .db-upload-word {
+  color: var(--text);
+}
+.db-left {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .db-table-wrap {
   overflow-x: auto;
   min-width: 0;
@@ -5257,6 +5357,17 @@ body:has(.toast) .db-selinfo {
 .db-cell:hover {
   background: var(--hover);
 }
+/* The cell with the keyboard's focus, of any kind: drawn by the cell itself and inside its edge, since the cell cuts
+   what goes out of it (`overflow`), as the field its value is written in does (`.db-input`). */
+.db-table td:not(.sel-col, .row-tools):has(> :focus-visible:not(.db-input)),
+.db-table td:has(> .ghost-cell > .ghost-open:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.db-table td:not(.sel-col, .row-tools) > :focus-visible:not(.db-input),
+.db-table td > .ghost-cell > .ghost-open:focus-visible {
+  outline: none;
+}
 /* A column's menu in the view (task 76): pinned columns stay while the rest scroll sideways (a line marks where
    they end), wrapped columns show their whole value, rows come in groups under their value, the foot calculates. */
 .db-table .pinned {
@@ -5264,8 +5375,9 @@ body:has(.toast) .db-selinfo {
   z-index: 2;
   background: var(--bg);
 }
+/* Inside its own edge: outside, it covered the next cell's focus border. */
 .db-table .pin-edge {
-  box-shadow: 2px 0 0 var(--line-strong);
+  box-shadow: inset -2px 0 0 var(--line-strong);
 }
 .db-table tbody tr.lit:not(.selected) > td.pinned,
 .db-table tbody tr:not(.selected):not(.ghost-row):has(> td.sel-col:hover) > td.pinned {
@@ -5871,7 +5983,8 @@ textarea.db-input {
   font-size: 11.5px;
   font-weight: 500;
 }
-.db-table td.is-title,
+/* (A pinned one is `sticky`, which holds it as well.) */
+.db-table td.is-title:not(.pinned),
 .db-card-title {
   position: relative;
 }
@@ -6393,6 +6506,10 @@ textarea.db-input {
 }
 
 /* ---------------------------------------------------------------- the inbox's cards (decided 2026-10-22) */
+/* Opened with the keyboard it has the focus: its ring inside it, whole at the window's edge. */
+.inbox-panel:focus-visible {
+  outline-offset: -2px;
+}
 .inbox-list {
   display: flex;
   flex-direction: column;
@@ -7682,6 +7799,10 @@ button.audit-tr:hover {
   flex-direction: column;
   gap: 10px;
 }
+/* A history on the phone, a sheet: its end clear of the screen's edge. */
+.m-sheet-body > .audit-detail {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
 .audit-title {
   margin: 0;
   font-size: 17px;
@@ -8787,6 +8908,12 @@ body.dragging-image * {
 .who-chip:hover {
   background: var(--hover);
 }
+/* On the phone the page is behind the sheet: nothing there to light. */
+.who-chip.still,
+.who-chip.still:hover {
+  background: none;
+  cursor: default;
+}
 .who-chip.on {
   border-color: var(--who);
   background: color-mix(in srgb, var(--who) 14%, transparent);
@@ -9381,6 +9508,19 @@ body.dragging-image * {
   padding: 0;
   border: 0;
   overflow-y: auto;
+}
+/* On the desktop, with no room for the list beside the chat: over the main area alone, never over a panel beside it. */
+.chat-layout:not(.compact) > .chat-drawer,
+.chat-layout:not(.compact) > .chat-drawer-scrim {
+  position: absolute;
+}
+.chat-layout:not(.compact) > .chat-drawer {
+  max-width: 84%;
+}
+.chat-layout:not(.compact) > .chat-drawer > .chat-list {
+  flex: 1;
+  padding: 0;
+  border: 0;
 }
 .chat-drawer-foot {
   display: flex;
@@ -11168,8 +11308,9 @@ body.dragging-image * {
 }
 .m-flows .auto-page .doc {
   flex: 1 1 auto;
+  height: auto;
   min-height: 0;
-  padding-top: 0;
+  padding: 0;
 }
 .m-flows .auto-page .auto-canvas {
   flex: 1 1 auto;
@@ -12171,6 +12312,10 @@ tr[data-boni-pointed] > td {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
+.auto-flow .react-flow__node:focus-visible .auto-card {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .auto-card.off {
   opacity: 0.5;
   border-style: dashed;
@@ -12301,6 +12446,10 @@ tr[data-boni-pointed] > td {
 }
 .auto-arrow.selected {
   stroke: var(--accent);
+}
+.auto-flow .react-flow__edge:focus-visible .auto-arrow {
+  stroke: var(--accent);
+  stroke-width: 4;
 }
 .auto-arrow-bar {
   position: absolute;
@@ -13006,6 +13155,9 @@ tr[data-boni-pointed] > td {
 .auto-conditions .db-filter-row {
   flex-wrap: wrap;
 }
+.auto-conditions .db-filter-row.bad .input {
+  border-color: var(--bad);
+}
 /* A row's trash: 18 px, or the phone's 44 (`.m-app .icon-btn`). */
 .auto-conditions,
 .auto-field-row {
@@ -13675,6 +13827,12 @@ button.auto-log-line {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12px;
   min-height: 8em;
+}
+/* A field or an option that is no longer there, by its name (AU-83). */
+.auto-param-lost {
+  margin: 0;
+  font-size: 12px;
+  color: var(--bad);
 }
 /* The cost beside an «Agente»'s «Se ejecuta» (AU-55): red when the limit of calls cannot reach its rows. */
 .auto-param-cost {

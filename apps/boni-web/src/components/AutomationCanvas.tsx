@@ -65,6 +65,7 @@ import {
   sameArrow,
   setSetting,
 } from "../automations/edit.ts";
+import { lostNames, lostOf } from "../automations/lost.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -541,7 +542,20 @@ function Canvas({
   const collections = useCollectionNames();
   const names = useMemo(() => namer(t, collections), [t, collections]);
   const locale = localeOf(lang);
-  const sayNames = { collection: (key: string) => collections[key] };
+  const types = useStore((s) => s.dataTypes);
+  const sayNames = { ...lostNames(types), collection: (key: string) => collections[key] };
+  /** What the collections of today no longer give a step (AU-83), by step; a run's canvas is what was, never marked. */
+  const lost = useMemo(
+    () => (look ? null : lostOf(state.draft, types)),
+    [look, state.draft.steps, state.draft.arrows, types],
+  );
+  /** The problems of a step: what the last test or «Publicar» found, and what is lost now. */
+  const problemsOf = (step: string) => {
+    const asked = state.problems.filter((p) => p.step === step);
+    const seen = new Set(asked.map((p) => `${p.code} ${p.param}`));
+    const now = lost?.get(step) ?? [];
+    return [...asked, ...now.filter((p) => !seen.has(`${p.code} ${p.param}`))];
+  };
   // A collection by its name, as the server's `collectionNamed` reads one: a name two collections share names none.
   const named = useMemo(() => {
     const m = new Map<string, string | null>();
@@ -576,9 +590,8 @@ function Canvas({
       const free = outputsOf(step)
         .map((id) => (used.has(`${step.id}:${id}`) ? "" : id))
         .join(",");
-      const problems = state.problems
-        .filter((p) => p.step === step.id)
-        .map((p) => p.code)
+      const problems = problemsOf(step.id)
+        .map((p) => `${p.code} ${p.param} ${p.detail?.field} ${p.detail?.option}`)
         .join(",");
       const testing =
         selected && alone ? (state.testing ? (state.testing.step ?? "") : null) : null;
@@ -623,6 +636,7 @@ function Canvas({
     state.left,
     state.tests,
     state.problems,
+    lost,
     state.asked,
     state.testing,
     state.pins,
@@ -670,10 +684,12 @@ function Canvas({
       room -= w.length + 2;
     }
     const marked = markedOf(step, left, state.asked);
-    const problems = state.problems.filter((p) => p.step === step.id);
+    const problems = problemsOf(step.id);
     return {
       id: step.id,
       type: "step",
+      ariaLabel: step.name,
+      domAttributes: { "aria-roledescription": t("auto.oneStep") },
       position: at,
       selected,
       data: {
@@ -696,7 +712,7 @@ function Canvas({
             })
           : null,
         problem: problems.length
-          ? problems.map((p) => said(t, "problem", p, locale, sayNames)).join(" · ")
+          ? [...new Set(problems.map((p) => said(t, "problem", p, locale, sayNames)))].join(" · ")
           : null,
         mark: stateMark(t, step, state.tests[step.id], locale, sayNames),
         test: {
@@ -740,19 +756,35 @@ function Canvas({
       });
     });
   }, [made]);
-  const edges = useMemo<ArrowEdge[]>(
-    () =>
-      state.draft.arrows.map((a) => ({
-        id: arrowId(a),
-        type: "arrow",
-        source: a.from.step,
-        sourceHandle: a.from.output,
-        target: a.to.step,
-        targetHandle: a.to.input,
-        selected: !!state.arrow && sameArrow(state.arrow, a),
-        data: { arrow: a, count: countOf(a.from.step, a.from.output) },
-      })),
-    [state.draft.arrows, state.arrow, state.tests, t, lang],
+  // An arrow is announced by its steps' names (AU-68), so the arrows are made again when one of them changes.
+  const stepNames = JSON.stringify(state.draft.steps.map((s) => [s.id, s.name]));
+  const edges = useMemo<ArrowEdge[]>(() => {
+    const called = new Map<string, string>(JSON.parse(stepNames));
+    return state.draft.arrows.map((a) => ({
+      id: arrowId(a),
+      type: "arrow",
+      ariaLabel: t("auto.arrowBetween", {
+        from: called.get(a.from.step) ?? "",
+        to: called.get(a.to.step) ?? "",
+      }),
+      domAttributes: { "aria-roledescription": t("auto.arrow") },
+      source: a.from.step,
+      sourceHandle: a.from.output,
+      target: a.to.step,
+      targetHandle: a.to.input,
+      selected: !!state.arrow && sameArrow(state.arrow, a),
+      data: { arrow: a, count: countOf(a.from.step, a.from.output) },
+    }));
+  }, [state.draft.arrows, stepNames, state.arrow, state.tests, t, lang]);
+  /** What a screen reader hears of the canvas besides the names, in the owner's language and not React Flow's. */
+  const heard = useMemo(
+    () => ({
+      "node.a11yDescription.default": t("auto.key.step"),
+      "node.a11yDescription.keyboardDisabled": t("auto.key.step"),
+      "node.a11yDescription.ariaLiveMessage": () => t("auto.key.moved"),
+      "edge.a11yDescription.default": t("auto.key.arrow"),
+    }),
+    [t],
   );
 
   /** One change of the draft (an edit of edit.ts), with what is selected kept to the steps there still are. */
@@ -858,7 +890,24 @@ function Canvas({
   keys.current = (e: KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    // On the phone nothing is changed (AU-74): a keyboard there only closes, with Esc.
+    // The step or the arrow with the focus: Enter and Space open the step, also where nothing is changed (a phone's
+    // keyboard, a run's canvas), and select the arrow.
+    const on = e.target instanceof Element ? e.target : null;
+    if (!state.open && !mod && (e.key === "Enter" || e.key === " ") && wrap.current?.contains(on)) {
+      const id = on?.getAttribute("data-id");
+      if (on?.matches(".react-flow__node") && id) {
+        e.preventDefault();
+        apply((s) => ({ ...s, arrow: null, selected: [id], open: id }));
+        return;
+      }
+      const arrow = state.draft.arrows.find((a) => arrowId(a) === id);
+      if (!still && on?.matches(".react-flow__edge") && arrow) {
+        e.preventDefault();
+        apply((s) => ({ ...s, selected: [], arrow }));
+        return;
+      }
+    }
+    // On the phone nothing is changed (AU-74): a keyboard there only opens a step and closes, with Esc.
     if (still && e.key !== "Escape") return;
     // In the step's view a change typed is one step of Deshacer (AU-68): Ctrl+Z there is the editor's, not the field's.
     const inView = !!(e.target as HTMLElement | null)?.closest?.(".auto-view");
@@ -892,7 +941,12 @@ function Canvas({
     } else if (e.key === "Delete" && !mod) {
       if (state.selected.length) removeThese(state.selected);
       else if (state.arrow) acts.disconnect(state.arrow);
-    } else if (e.key === "Enter" && state.selected.length === 1) {
+    } else if (
+      e.key === "Enter" &&
+      state.selected.length === 1 &&
+      // A button's Enter is the button's, but for the «Registro»'s line, which selects the step it names.
+      !on?.closest("button:not(.auto-log-line), a")
+    ) {
       apply((s) => ({ ...s, open: s.selected[0] ?? null }));
     } else if (e.key === "Escape") {
       // A menu open closes itself first; with nothing to close here, Esc is the app's (it leaves the editor).
@@ -911,6 +965,17 @@ function Canvas({
     document.addEventListener("keydown", on);
     return () => document.removeEventListener("keydown", on);
   }, []);
+
+  // A step's view closed leaves the focus on its step, not nowhere: Tab and Enter go on from there.
+  const opened = useRef(state.open);
+  useEffect(() => {
+    const was = opened.current;
+    opened.current = state.open;
+    if (!was || state.open || document.activeElement !== document.body) return;
+    wrap.current
+      ?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(was)}"]`)
+      ?.focus({ preventScroll: true });
+  }, [state.open]);
 
   // A step added or pasted out of sight is brought into it, at the same zoom: the owner sees what he just added.
   const count = state.draft.steps.length;
@@ -958,6 +1023,8 @@ function Canvas({
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
+            ariaLabelConfig={heard}
+            edgesFocusable={!still}
             onNodesChange={(changes) =>
               setNodes((ns) => {
                 // Only what React Flow measures and moves while dragging; selection is the editor's.
@@ -1133,6 +1200,7 @@ function Canvas({
             apply={apply}
             names={names}
             collectionNames={collections}
+            lost={lost?.get(state.open)}
           />
         )}
       </div>

@@ -1,8 +1,14 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { findInApp } from "../host.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
+
+/** Enter saves by leaving the field. What that opens (which of a series?) takes the focus: this same key must not press it. */
+function leaveOnEnter(e: KeyboardEvent<HTMLElement>) {
+  e.preventDefault();
+  e.currentTarget.blur();
+}
 
 /**
  * The field of the open detail whose text is over its limit, if any: it can not be saved, so while it is there the
@@ -128,7 +134,7 @@ export function DraftInput({
       {...common}
       type={type}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLElement).blur();
+        if (e.key === "Enter") leaveOnEnter(e);
         if (e.key === "Escape") onEscape(e.currentTarget);
       }}
     />
@@ -183,7 +189,7 @@ export function TimeInput({
       onChange={onChange}
       onBlur={onBlur}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLElement).blur();
+        if (e.key === "Enter") leaveOnEnter(e);
         if (e.key === "Escape") discard(e.currentTarget);
       }}
     />

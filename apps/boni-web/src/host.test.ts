@@ -1,0 +1,81 @@
+/** (test) The browser's side of the page: signing out ends the session on the server too (task 213, problem 41). */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { browserHost } from "./host.ts";
+
+const asked: { path: string; init: RequestInit }[] = [];
+let answer: (path: string) => Promise<Response>;
+const headers = (i: number) => asked[i]?.init.headers as Record<string, string>;
+
+describe("signing out in the browser", () => {
+  beforeEach(() => {
+    asked.length = 0;
+    localStorage.setItem("boni:token", "llave-de-ejemplo");
+    localStorage.setItem(
+      "boni:settings",
+      JSON.stringify({ serverUrl: "https://boni.example", user: "elena", device: "navegador" }),
+    );
+    vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+      asked.push({ path, init });
+      return answer(path);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("the server ends this browser's session, and only it: its own token, once, even if the tab closes", async () => {
+    answer = async () => new Response(null, { status: 204 });
+    const s = await browserHost().logout();
+    expect([s.hasToken, s.user, s.sessionEnded]).toEqual([false, "", false]);
+    expect(asked.map((a) => `${a.init.method} ${a.path}`)).toEqual(["POST /api/v1/logout"]);
+    expect(headers(0).Authorization).toBe("Bearer llave-de-ejemplo");
+    expect(asked[0]?.init.keepalive).toBe(true);
+    // Signed out already: there is no session to end.
+    await browserHost().logout();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("with no network, or a server that never answers, it signs out at once and keeps what was not sent", async () => {
+    for (const a of [
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      () => new Promise<Response>(() => undefined),
+    ]) {
+      answer = a;
+      localStorage.setItem("boni:token", "llave-de-ejemplo");
+      localStorage.setItem("boni:store:unsent.json", '[{"path":"api/pages/e_01"}]');
+      localStorage.setItem("boni:store:queue.json", '[{"client_id":"c1"}]');
+      const h = browserHost();
+      expect((await h.logout()).hasToken).toBe(false);
+      expect(await h.store.read("unsent.json")).toBe('[{"path":"api/pages/e_01"}]');
+      expect(await h.store.read("queue.json")).toBe('[{"client_id":"c1"}]');
+    }
+    expect(asked).toHaveLength(2);
+  });
+
+  it("a write on its way that the ended session refuses did not arrive: it stays kept, and nothing says the session ended by itself", async () => {
+    let refuse: (r: Response) => void = () => undefined;
+    answer = (path) =>
+      path === "/api/v1/logout"
+        ? Promise.resolve(new Response(null, { status: 204 }))
+        : new Promise((resolve) => {
+            refuse = resolve;
+          });
+    const h = browserHost();
+    const write = h.transport.request("PUT", "api/pages/e_01", { title: "Horario" });
+    await h.logout();
+    refuse(new Response("{}", { status: 401 }));
+    expect(await write).toMatchObject({ ok: false, offline: true });
+    expect((await h.getSettings()).sessionEnded).toBe(false);
+  });
+
+  it("a session the server ended is still said, until a new sign-in", async () => {
+    answer = async () => new Response("{}", { status: 401 });
+    const h = browserHost();
+    expect(await h.transport.request("GET", "api/v1/charts")).toMatchObject({
+      ok: true,
+      status: 401,
+    });
+    expect((await h.getSettings()).sessionEnded).toBe(true);
+  });
+});

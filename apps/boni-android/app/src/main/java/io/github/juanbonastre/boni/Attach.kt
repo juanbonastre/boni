@@ -44,13 +44,20 @@ object Uploads {
         return out.toString()
     }
 
-    /** The upload's path for a name, or null when the name is not one a file may have (as the server's `dropName`). */
-    fun path(name: String): String? {
+    /** The collection a file is added to and its row's first values, as the page writes them (uploads.ts `uploadPlace`). */
+    private val PLACE = Regex("^&into=[A-Za-z0-9\\-_.%]+(&values=[A-Za-z0-9\\-_.%]+)?$")
+
+    /**
+     * The upload's path for a name, or null when the name is not one a file may have (as the server's `dropName`), or
+     * `place` not one of a collection's.
+     */
+    fun path(name: String, place: String = ""): String? {
         val n = name.trim()
         if (n.isEmpty() || n.length > 200 || n.contains('/') || n.contains('\\') || n.contains('\u0000') ||
             n.startsWith(".")
         ) return null
-        return "api/data/files/upload?name=${queryName(n)}"
+        if (place.isNotEmpty() && !PLACE.matches(place)) return null
+        return "api/data/files/upload?name=${queryName(n)}$place"
     }
 
     /**

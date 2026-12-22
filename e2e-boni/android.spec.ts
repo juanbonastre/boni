@@ -23,10 +23,12 @@ async function openAndroid(
     unsent?: unknown[];
     /** No connection at the start. */
     offline?: boolean;
+    /** The account has a collection of files, «Archivos» (task 213). */
+    archive?: boolean;
   } = {},
 ) {
   await page.addInitScript(
-    ({ examples, configured, launch, missing, unsent, offline }) => {
+    ({ examples, configured, launch, missing, unsent, offline, archive }) => {
       const w = window as unknown as Record<string, unknown>;
       const calls: string[] = [];
       const files = new Map<string, string>();
@@ -88,9 +90,28 @@ async function openAndroid(
                   ],
                   rowUi: { open: false, hidden: [] },
                 },
+                ...(archive
+                  ? [
+                      {
+                        id: "t_archivo",
+                        name: "Archivos",
+                        icon: "",
+                        titleField: "f_title",
+                        count: 0,
+                        level: "visible",
+                        fields: [
+                          { id: "f_title", name: "Título", type: "text" },
+                          { id: "f_boni_file", name: "Archivo", type: "file" },
+                        ],
+                        rowUi: { open: true, hidden: [] },
+                      },
+                    ]
+                  : []),
               ],
             }),
           ];
+        if (p === "api/data/types/t_archivo/rows")
+          return [200, JSON.stringify({ rows: [], titles: {}, truncated: false })];
         if (p === "api/data/rows/e_ejemplo1")
           return [
             200,
@@ -237,6 +258,8 @@ async function openAndroid(
                       size: file.size,
                       folder: "conversación/2026-11",
                       state: file.name.endsWith(".pdf") ? "text" : "image",
+                      values: { f_title: file.name, f_boni_file: `sha-${file.key}` },
+                      updated: 1,
                     }),
                   }
                 : { error: "unreadable" };
@@ -297,6 +320,7 @@ async function openAndroid(
       missing: opts.missing ?? [],
       unsent: opts.unsent ?? null,
       offline: opts.offline ?? false,
+      archive: opts.archive ?? false,
     },
   );
   await page.goto(opts.url ?? "/?still");
@@ -456,6 +480,55 @@ test("«Adjuntar» in the conversation (task 114, A-24, I-36): the phone's own p
   ]);
   await expect(bar.locator(".chat-chip")).toHaveCount(0);
   expect(await audit(page, "android attach")).toEqual([]);
+});
+
+test("«+» in a collection of files (task 213): the phone's own picker, a cancelled one makes nothing, and each file chosen goes to that collection with its line while it goes, one that is too big says so, and the other is its row", async ({
+  page,
+}) => {
+  await openAndroid(page, { archive: true });
+  // From «Crear», «En una colección…»: the picker opens over the collection; cancelled, nothing is there.
+  await page.locator(".m-fab").tap();
+  await page.getByRole("button", { name: "En una colección…" }).tap();
+  await page.getByRole("dialog").getByRole("button", { name: "Archivos" }).tap();
+  const chosen = async () => (await calls(page)).filter((c) => c.startsWith("chooseFiles"));
+  await expect.poll(chosen).toHaveLength(1);
+  const rows = page.locator(".m-screen .m-group .m-item-title");
+  await expect(page.locator(".m-large h1")).toHaveText("Archivos");
+  await expect(rows).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as { __chosen: unknown; __holdUploads: boolean };
+    w.__chosen = [
+      { key: "f1", name: "vídeo de las vacaciones.mp4", size: 1_200_000_000 },
+      {
+        key: "f2",
+        name: "IMG_0042 de la excursión con todos los de la clase.jpg",
+        size: 9_400_000,
+      },
+    ];
+    w.__holdUploads = true;
+  });
+  // In the collection, the + button itself.
+  await page.locator(".m-fab").tap();
+  await expect.poll(chosen).toHaveLength(2);
+  const lines = page.locator(".db-upload");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0)).toContainText("Pasa de 1 GB");
+  await expect(lines.nth(1).locator(".db-upload-word")).toHaveText("50 %");
+  await page.screenshot({ path: "e2e-boni/screenshots/android-files-adding.png" });
+  expect(await audit(page, "android files")).toEqual([]);
+  await page.evaluate(() => {
+    for (const done of (window as unknown as { __held: (() => void)[] }).__held) done();
+  });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("IMG_0042");
+  // Only the one that fits was sent, to that collection; no empty row was asked for.
+  const list = await calls(page);
+  expect(list.filter((c) => c.startsWith("uploadFile"))).toEqual([
+    'uploadFile ["f2","&into=t_archivo"]',
+  ]);
+  expect(list.filter((c) => c.startsWith('request ["POST"'))).toEqual([]);
+  await page.getByRole("button", { name: "Quitar: vídeo de las vacaciones.mp4" }).tap();
+  await expect(lines).toHaveCount(0);
 });
 
 test("a file as a card's answer on the phone (task 27, §3.4): the phone's own picker, the file goes up as an attached one does, and its row of his files is the answer", async ({

@@ -6,7 +6,7 @@ import { ensureSystemTypes } from "@boni/agent";
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
 import { openUserStore, type UserStore, type Writes } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
-import { exportChunks, exportFiles, exportZip } from "./export.ts";
+import { exportChunks, exportFiles, exportZip, jsonSchemaOf } from "./export.ts";
 import { ExportFormatError, importExport } from "./reimport.ts";
 import { entryData, readZip, writeZip, type ZipEntry, ZipError, zipChunks } from "./zip.ts";
 
@@ -292,6 +292,41 @@ describe("the export", () => {
     expect(schema.jsonSchema.movimiento.properties.values.properties.amount).toMatchObject({
       type: "number",
     });
+  });
+});
+
+describe("a list with no options yet", () => {
+  it("is exported with a schema any validator takes (an `enum` is never empty), and comes back", () => {
+    const s = store();
+    const opt = { id: "o_alta", name: "Alta", label: SCHEMA };
+    const id = makeType(s, "recado", "Recado", [
+      field("prioridad", "select", { options: [] }),
+      field("etiquetas", "multiselect", { options: [] }),
+      field("estado", "select", { options: [opt] }),
+    ]);
+    entry(s, id, "recados/uno.md", { title: "Recado inventado" });
+    const def = s.schema().types[id] as TypeDef;
+    expect(jsonSchemaOf(def)).toMatchObject({
+      properties: {
+        values: {
+          properties: {
+            prioridad: { title: "prioridad", type: "string" },
+            etiquetas: { type: "array", items: { type: "string" } },
+            estado: { enum: ["o_alta"] },
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(jsonSchemaOf(def))).not.toContain('"enum":[]');
+    const back = store();
+    importExport(new Map(exportFiles(s, { now: NOW }).map((e) => [e.path, entryData(e)])), back, {
+      apply: true,
+    });
+    expect(
+      Object.values(back.schema().types)
+        .find((t) => t.key === "recado")
+        ?.fields.find((f) => f.key === "prioridad")?.options,
+    ).toEqual([]);
   });
 });
 

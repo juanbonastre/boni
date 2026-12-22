@@ -11,6 +11,8 @@ const TYPES: Record<string, string> = {
   f_hecha: "checkbox",
 };
 const typeOf = (id: string) => TYPES[id];
+/** The person's day and zone. */
+const ON = { today: "2026-10-22", zone: "Europe/Madrid" };
 const row = {
   f_titulo: "Cita en el Médico",
   f_cat: "o_salud",
@@ -23,7 +25,7 @@ const row = {
 describe("filters", () => {
   it("match as Notion's: text without accents or case, options, money, dates, today", () => {
     const m = (rules: Parameters<typeof matchesFilters>[2]) =>
-      matchesFilters(row, typeOf, rules, "2026-10-22");
+      matchesFilters(row, typeOf, rules, ON);
     expect(m([{ field: "f_titulo", op: "contains", value: "medico" }])).toBe(true);
     expect(m([{ field: "f_cat", op: "is", value: "o_salud" }])).toBe(true);
     expect(m([{ field: "f_tags", op: "contains", value: "o_b" }])).toBe(true);
@@ -38,11 +40,55 @@ describe("filters", () => {
     ).toBe(false);
   });
 
+  it("a date-time falls on the day it has on the person's clock: «hoy», a day, a month, before and after", () => {
+    const m = (
+      aviso: string | null,
+      op: "is" | "is_not" | "before" | "after",
+      value: string,
+      today = "2026-12-23",
+      type = "datetime",
+    ) =>
+      matchesFilters({ f_aviso: aviso }, () => type, [{ field: "f_aviso", op, value }], {
+        ...ON,
+        today,
+      });
+    // 0:30 of the 23rd in Madrid, in winter: stored in UTC (still the 22nd there) and with its offset.
+    for (const v of ["2026-12-22T23:30:00.000Z", "2026-12-23T00:30:00+01:00"]) {
+      expect(m(v, "is", "today")).toBe(true);
+      expect(m(v, "is", "2026-12-23")).toBe(true);
+      expect(m(v, "is", "2026-12-22")).toBe(false);
+      expect(m(v, "is_not", "2026-12-23")).toBe(false);
+      expect(m(v, "is_not", "2026-12-22")).toBe(true);
+      expect(m(v, "before", "2026-12-23")).toBe(false);
+      expect(m(v, "after", "2026-12-22")).toBe(true);
+      // A step's row has no schema: an instant is known by its text.
+      expect(m(v, "is", "today", "2026-12-23", "date")).toBe(true);
+    }
+    // In summer the day turns two hours before UTC's; the nights the clock changes, one hour and two.
+    expect(m("2026-07-14T22:05:00Z", "is", "today", "2026-07-15")).toBe(true);
+    expect(m("2026-07-14T21:59:00Z", "is", "today", "2026-07-15")).toBe(false);
+    expect(m("2026-03-28T23:30:00Z", "is", "2026-03-29")).toBe(true);
+    expect(m("2026-03-29T22:30:00Z", "is", "2026-03-30")).toBe(true);
+    expect(m("2026-10-24T22:30:00Z", "is", "2026-10-25")).toBe(true);
+    expect(m("2026-10-25T22:30:00Z", "is", "2026-10-25")).toBe(true);
+    // Against a month or a period (a page's value).
+    expect(m("2026-11-30T23:30:00Z", "is", "2026-12")).toBe(true);
+    expect(m("2026-11-30T23:30:00Z", "before", "2026-12")).toBe(false);
+    expect(m("2026-12-31T23:30:00Z", "is", "2026-12-01/2026-12-31")).toBe(false);
+    // Against another date-time, the instant, whatever offset each was written with.
+    expect(m("2026-12-23T07:30:00Z", "is", "2026-12-23T08:30:00+01:00")).toBe(true);
+    expect(m("2026-12-23T07:30:00Z", "after", "2026-12-23T08:00:00+01:00")).toBe(true);
+    expect(m("2026-12-23T08:00:00+01:00", "before", "2026-12-23T07:30:00Z")).toBe(true);
+    // Without one, nothing is before, after or that day.
+    expect(m(null, "is", "today")).toBe(false);
+    expect(m(null, "is_not", "today")).toBe(true);
+  });
+
   it("a rule on a field that is gone: left out, a match or no match, as asked", () => {
     const gone = [{ field: "f_borrado", op: "is" as const, value: "x" }];
-    expect(matchesFilters(row, typeOf, gone, "2026-10-22")).toBe(true);
-    expect(matchesFilters(row, typeOf, gone, "2026-10-22", "match")).toBe(true);
-    expect(matchesFilters(row, typeOf, gone, "2026-10-22", "fail")).toBe(false);
+    expect(matchesFilters(row, typeOf, gone, ON)).toBe(true);
+    expect(matchesFilters(row, typeOf, gone, ON, "match")).toBe(true);
+    expect(matchesFilters(row, typeOf, gone, ON, "fail")).toBe(false);
   });
 
   it("checks the shape of a list of rules", () => {
@@ -55,7 +101,7 @@ describe("filters", () => {
 
   it("groups (task 75): «o» holds when one rule does, «y» when all do, beside the plain rules", () => {
     const m = (items: Parameters<typeof matchesFilters>[2]) =>
-      matchesFilters(row, typeOf, items, "2026-10-22");
+      matchesFilters(row, typeOf, items, ON);
     const salud = { field: "f_cat", op: "is" as const, value: "o_salud" };
     const ingreso = { field: "f_importe", op: "gt" as const, value: 0 };
     const hecha = { field: "f_hecha", op: "checked" as const };
@@ -77,12 +123,12 @@ describe("filters", () => {
     const gone = { field: "f_borrado", op: "is" as const, value: "x" };
     const no = { field: "f_importe", op: "gt" as const, value: 0 };
     const or = [{ join: "or" as const, rules: [gone, no] }];
-    expect(matchesFilters(row, typeOf, or, "2026-10-22")).toBe(false);
-    expect(matchesFilters(row, typeOf, or, "2026-10-22", "match")).toBe(true);
-    expect(matchesFilters(row, typeOf, or, "2026-10-22", "fail")).toBe(false);
+    expect(matchesFilters(row, typeOf, or, ON)).toBe(false);
+    expect(matchesFilters(row, typeOf, or, ON, "match")).toBe(true);
+    expect(matchesFilters(row, typeOf, or, ON, "fail")).toBe(false);
     const allGone = [{ join: "or" as const, rules: [gone] }];
-    expect(matchesFilters(row, typeOf, allGone, "2026-10-22")).toBe(true);
-    expect(matchesFilters(row, typeOf, allGone, "2026-10-22", "fail")).toBe(false);
+    expect(matchesFilters(row, typeOf, allGone, ON)).toBe(true);
+    expect(matchesFilters(row, typeOf, allGone, ON, "fail")).toBe(false);
   });
 
   it("a view saved before groups (a list of plain rules) checks and matches as before", () => {
@@ -90,7 +136,7 @@ describe("filters", () => {
       '[{"field":"f_cat","op":"is","value":"o_salud"},{"field":"f_hecha","op":"checked"}]',
     );
     expect(filterErrors(old)).toEqual([]);
-    expect(matchesFilters(row, typeOf, old, "2026-10-22")).toBe(true);
+    expect(matchesFilters(row, typeOf, old, ON)).toBe(true);
   });
 
   it("checks the shape of a group: «y» or «o», one or more rules, one level, 20 rules in all", () => {
@@ -154,7 +200,9 @@ describe("filters", () => {
     const start = cpu();
     let kept = 0;
     for (let n = 0; n < 10; n++)
-      kept = rows.filter((r) => matchesFilters(r, typeOf, items, "2026-11-12")).length;
+      kept = rows.filter((r) =>
+        matchesFilters(r, typeOf, items, { ...ON, today: "2026-11-12" }),
+      ).length;
     const each = (cpu() - start) / 10;
     console.log(`a group over 5,000 records: ${each.toFixed(1)} ms of CPU each read`);
     expect(kept).toBeGreaterThan(0);

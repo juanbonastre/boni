@@ -23,6 +23,10 @@ export function today(now = new Date()): string {
   }).format(now);
 }
 
+/** The instant a day has a time ("HH:MM") on this device's clock, as a «Fecha y hora» keeps it. */
+export const instantOf = (day: string, time: string): string =>
+  new Date(`${day}T${time}`).toISOString();
+
 /** Local date-time with offset, ISO 8601 (2026-10-12T18:30:00+02:00). */
 export function nowIso(now = new Date()): string {
   const parts = Object.fromEntries(

@@ -251,6 +251,82 @@ test.describe("adding a step", () => {
     expect(kept?.name).toBe("Mis libros");
     expect(kept?.params.collection).toBe("tareas");
   });
+  test("AU-83 · another collection chosen leaves what named its fields marked and as it was: the card and the parameter say which field is missing, before any test; Ctrl+Z takes the mark off", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [VIEWED], agent: BEFORE(), agenda: true });
+    await openCanvas(page, VIEWED.name, 5);
+    await expect(page.locator(".auto-card.problem")).toHaveCount(0);
+    await openStep(page, "s_01jbuscar");
+    await param(page, "collection").getByRole("combobox").selectOption({ label: "Tareas" });
+    // Its own condition names «Estado», which Tareas does not have: said, and still there with its value.
+    const own = param(page, "where");
+    await expect(own.locator(".auto-param-lost")).toHaveText(
+      "La colección no tiene el campo «Estado»",
+    );
+    await expect(own.locator(".db-filter-row.bad")).toHaveCount(1);
+    const chosen = (l: ReturnType<Page["locator"]>) =>
+      l
+        .locator("select")
+        .evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).selectedOptions[0]?.text));
+    expect(await chosen(own.locator(".db-filter-row"))).toEqual(["Estado", "es", "Pendiente"]);
+    await press(page, "Escape");
+    // The step after it, not touched, too.
+    const after = card(page, "s_01jfiltrar");
+    await expect(after).toHaveClass(/\bproblem\b/);
+    await expect(after.locator(".auto-card-mark")).toHaveAttribute(
+      "title",
+      "Falta el campo «Páginas» en las filas que llegan",
+    );
+    await openStep(page, "s_01jfiltrar");
+    const where = param(page, "where");
+    await expect(where.locator(".auto-param-lost")).toHaveText(
+      "Falta el campo «Páginas» en las filas que llegan",
+    );
+    await expect(where.getByRole("combobox", { name: "Propiedad" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(await chosen(where.locator(".db-filter-row"))).toEqual(["Páginas", "mayor que"]);
+    await press(page, "Escape");
+    // Nothing of what was chosen left the draft.
+    await expect(saved(page)).toHaveText("Guardado");
+    const kept = await lastDraft(page, VIEWED.id);
+    expect(kept?.steps.find((s) => s.id === "s_01jfiltrar")?.params).toEqual(
+      VIEWED.steps.find((s) => s.id === "s_01jfiltrar")?.params,
+    );
+    await press(page, "Control+z");
+    await expect(page.locator(".auto-card.problem")).toHaveCount(0);
+  });
+  test("AU-83 · an option its field no longer has is marked and shown as gone, not as an empty choice (in English)", async ({
+    page,
+  }) => {
+    const gone = {
+      ...VIEWED,
+      steps: VIEWED.steps.map((s) =>
+        s.id === "s_01jbuscar"
+          ? {
+              ...s,
+              params: { ...s.params, where: [{ field: "estado", op: "is", value: "o_vieja" }] },
+            }
+          : s,
+      ),
+    };
+    await openApp(page, "/?still", { automations: [gone], agent: BEFORE(), language: "en" });
+    await page
+      .locator(".sidebar")
+      .getByRole("button", { name: "Automations", exact: true })
+      .click();
+    await page.locator(".db-table tbody tr").getByText(VIEWED.name, { exact: true }).click();
+    await expect(card(page, "s_01jbuscar")).toHaveClass(/\bproblem\b/);
+    await openStep(page, "s_01jbuscar");
+    const where = param(page, "where");
+    await expect(where.locator(".auto-param-lost")).toHaveText("This value does not fit here");
+    await expect(where.locator("select").last()).toHaveValue("o_vieja");
+    await expect(where.locator("select").last().locator("option:checked")).toHaveText(
+      "Removed option",
+    );
+  });
   test("AU-86 · renaming a step changes the chips that cite it (F: AU-21)", async ({ page }) => {
     await openApp(page, "/?still", { automations: [citedTested()], agent: BEFORE() });
     await openCanvas(page, CITED.name, 4);

@@ -77,6 +77,7 @@ import { ChoicePicker, DateField, DraftInput, overLimitField, TimeInput } from "
 import { Menu } from "./Menu.tsx";
 import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
+import { useFollowEvent } from "./useFollowEvent.ts";
 import { placeMenus } from "./useMenuPlace.ts";
 
 const DETAIL_W = 340;
@@ -106,10 +107,11 @@ export function EventDetail() {
     window.addEventListener("pagehide", onHide);
     return () => window.removeEventListener("pagehide", onHide);
   }, []);
+  useFollowEvent(ev);
   if (!ev || (drag && drag.kind !== "create" && drag.id === ev.id && mode === "popover"))
     return null;
   return mode === "panel" ? (
-    <aside className="detail-panel">
+    <aside className="detail-panel" tabIndex={-1} aria-label={ev.title || t("event.untitled")}>
       <DetailBody key={firstId(ev.id)} ev={ev} />
     </aside>
   ) : (
@@ -185,6 +187,10 @@ function Popover({ ev }: { ev: CalEvent }) {
   return (
     <div
       ref={ref}
+      // The focus lands here when it opens from the keyboard (useEventKeys).
+      tabIndex={-1}
+      role="dialog"
+      aria-label={ev.title || t("event.untitled")}
       className={`popover ${hidden ? "is-hidden" : ""}`}
       style={{ width: compact ? undefined : DETAIL_W }}
     >

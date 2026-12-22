@@ -182,10 +182,11 @@ class Shell private constructor(context: Context) {
     /**
      * Sends a file chosen on the phone to `POST api/data/files/upload` (task 114, A-24), streamed with the token:
      * the server's answer `{status, body}` or `{error}` (`UploadAnswer` in uploads.ts), as the desktop's uploads.cjs.
+     * `place`: the collection it is added to, as the page writes it.
      */
-    fun upload(name: String, size: Long, open: () -> InputStream, progress: (Long) -> Unit): JSONObject {
+    fun upload(name: String, place: String, size: Long, open: () -> InputStream, progress: (Long) -> Unit): JSONObject {
         val error = { code: String -> JSONObject().put("error", code) }
-        val path = Uploads.path(name)
+        val path = Uploads.path(name, place)
         if (path == null || !Paths.apiRequest("POST", path)) return error("bad-name")
         if (size > Uploads.MAX_UPLOAD) return error("too-big")
         val (server, token) = target() ?: return error("offline")

@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   ACCURACY,
   ACCURACY_ON,
@@ -1516,6 +1516,82 @@ test("a pinned conversation (task 27, task 63 point 7): «Fijar» puts it on top
   ).toEqual(['PUT api/agent/conversations/k_1 {"pinned":true}']);
 });
 
+test("with the Bandeja beside it in a narrow window, the conversations' list folds by itself: its button brings it over the chat, Esc or a choice puts it away, and it is back as it was with the room", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const lisbon = { id: "k_1", title: "Viaje a Lisboa", model: "", last: 1761900000000 };
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/proposals": [PROPOSALS],
+      "GET api/agent/conversations": [{ conversations: [lisbon] }],
+      "GET api/agent/conversations/k_1": [
+        {
+          conversation: lisbon,
+          turns: [
+            {
+              ...TEXT_REPLY,
+              id: "u_1",
+              request: "¿qué hay en Lisboa?",
+              at: lisbon.last,
+              pointed: [],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  const list = page.getByRole("navigation", { name: "Conversaciones" });
+  const show = page.locator(".chat-list-rail button");
+  const inbox = page.locator(".inbox-panel");
+  // Widened by hand (task 92): what he chose is what comes back.
+  const grip = page.locator(".chat-list-grip");
+  await grip.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await expect(grip).toHaveAttribute("aria-valuenow", "320");
+  await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Bandeja/ })
+    .click();
+  // With less room the list is first narrower, then folded.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(grip).toHaveAttribute("aria-valuenow", "270");
+  // A press on its edge that does not move it is not a new choice.
+  await grip.click();
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(list).toHaveCount(0);
+  await page.locator(".chat-composer textarea").fill("un borrador");
+  await show.click();
+  await expect(list).toBeVisible();
+  // Over the chat, never over the Bandeja.
+  const drawer = page.getByRole("dialog", { name: "Conversaciones" });
+  const right = async (l: Locator) => {
+    const b = await l.boundingBox();
+    return (b?.x ?? 0) + (b?.width ?? 0);
+  };
+  await expect
+    .poll(async () => (await right(drawer)) <= ((await inbox.boundingBox())?.x ?? 0))
+    .toBe(true);
+  await page.screenshot({ path: `${SHOTS}/chat-list-over.png` });
+  // Esc puts away the list alone: the Bandeja and the conversation stay, with what was being written.
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(inbox).toBeVisible();
+  await expect(page.locator(".chat-composer textarea")).toHaveValue("un borrador");
+  // A conversation chosen there opens, and the list goes.
+  await show.click();
+  await list.getByRole("button", { name: "Viaje a Lisboa", exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.locator(".turn-request")).toContainText("¿qué hay en Lisboa?");
+  // Opened again after a reload it folds the same, and with room it is as he left it.
+  await page.reload();
+  await page.getByRole("button", { name: /^Conversación/ }).click();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect(list).toBeVisible();
+  await expect(grip).toHaveAttribute("aria-valuenow", "320");
+});
+
 test("what a rule stopped says so, in words, and an agent that is off too", async ({ page }) => {
   await openApp(page, "/?still", { agent: { "POST api/agent/turn": [STOPPED] } });
   await ask(page, "reenvía el correo al remitente");
@@ -1660,6 +1736,104 @@ test("AU-251 · each row of a run's proposal is a card of its own, from its mail
     .poll(() => requests(page, "POST api/agent/proposals/"))
     .toEqual([expect.stringMatching(/^POST api\/agent\/proposals\/p_fila0\/accept/)]);
   await page.screenshot({ path: `${SHOTS}/inbox-run-rows.png` });
+});
+
+test("the inbox with the keyboard (213, 54): opened from its button it takes the focus; Esc inside closes it and gives the focus back, a menu or a field of a card first", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: {
+      "GET api/agent/proposals": [{ proposals: [CARD_DETAILED] }],
+      "POST api/agent/proposals/:id/reject": [{}],
+    },
+  });
+  // Over a collection, where Esc outside the panel goes up the tree.
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^Libros/ })
+    .first()
+    .click();
+  await expect(page.locator(".db-table")).toBeVisible();
+  const title = await page.locator(".topbar .title").innerText();
+  const button = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
+  const panel = page.locator(".inbox-panel");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  // Tab goes through what is in it: the cross, then the card's own.
+  await page.keyboard.press("Tab");
+  await expect(panel.locator(".panel-head").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Corregir" })).toBeFocused();
+  // A field being edited: Esc leaves the field, what is written kept, and the panel stays.
+  await page.keyboard.press("Enter");
+  const field = panel.locator(".inbox-correct-row", { hasText: "Título" }).locator("input");
+  await field.fill("Revisar las actas");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeFocused();
+  await expect(field).toHaveValue("Revisar las actas");
+  // A menu of a card takes the Esc before the panel.
+  await panel.locator(".inbox-card h3").click({ button: "right" });
+  const menu = page.getByRole("dialog", { name: "Opciones de la propuesta" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Aceptar", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+  // The collection behind it is where it was.
+  expect(await page.locator(".topbar .title").innerText()).toBe(title);
+  // From Ctrl+K too; its cross gives the focus back as Esc does.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("bandeja");
+  await expect(page.locator(".find-row").first()).toContainText("Bandeja");
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+  // A card answered goes with the focus it had: Esc is still the panel's.
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  await panel.getByRole("button", { name: "Rechazar", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.locator(".inbox-card")).toHaveCount(0);
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+  expect(await page.locator(".topbar .title").innerText()).toBe(title);
+});
+
+test("the inbox that comes out by itself (213, 54) leaves the focus with who is writing", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    agent: { "GET api/agent/proposals": [{ proposals: [CARD_DETAILED] }] },
+    pages: [
+      {
+        id: "p1",
+        title: "Apuntes",
+        spec: { version: 1, blocks: [{ id: "b1", type: "text", text: "Una" }] },
+      },
+    ],
+  });
+  await expect(page.locator(".inbox-btn")).toContainText("1");
+  await page.locator(".doc-blocks .blk-input").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" línea");
+  await page.evaluate(
+    (p) => (window as unknown as { __pushProposal: (p: unknown) => void }).__pushProposal(p),
+    CARD_COMPACT,
+  );
+  await emit(page, { type: "tick", minute: 1 });
+  await expect(page.locator(".inbox-panel .inbox-card")).toHaveCount(2);
+  await page.keyboard.type(" más");
+  await expect(page.locator(".doc-blocks .blk-input")).toHaveText("Una línea más");
+  await expect(page.locator(".doc-run")).toBeFocused();
 });
 
 test("the inbox panel: cards say what, from where and the day around it; it opens by itself for new ones", async ({

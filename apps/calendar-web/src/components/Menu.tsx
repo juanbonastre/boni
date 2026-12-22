@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { eventTarget, onKeys } from "../host.ts";
+import { eventTarget, focusedInApp } from "../host.ts";
+import { useLayer } from "./useDialog.ts";
 import { useMenuPlace } from "./useMenuPlace.ts";
 
 /** Minimal popup menu: closes on outside click and on Escape. */
@@ -15,24 +16,20 @@ export function Menu({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const from = useRef<HTMLElement | null>(null);
+  useLayer(open, () => {
+    onClose();
+    if (from.current?.isConnected) from.current.focus({ preventScroll: true });
+  });
   useEffect(() => {
     if (!open) return;
+    from.current = focusedInApp();
     const down = (e: MouseEvent) => {
       const target = eventTarget(e);
       if (ref.current && !(target && ref.current.contains(target))) onClose();
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
     document.addEventListener("mousedown", down, true);
-    const offKeys = onKeys(key, true);
-    return () => {
-      document.removeEventListener("mousedown", down, true);
-      offKeys();
-    };
+    return () => document.removeEventListener("mousedown", down, true);
   }, [open, onClose]);
   useMenuPlace(ref, open);
   if (!open) return null;

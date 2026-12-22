@@ -6,6 +6,7 @@
  * runs and its code); the version it replaces is kept, and going back to it is one click.
  */
 
+import { dayToIso, todayIn } from "@boni/calendar";
 import { label, type TypeDef } from "@boni/entities";
 import {
   type ExtensionManifest,
@@ -108,7 +109,7 @@ export async function propose(
   store: UserStore,
   m: unknown,
   by: string,
-  opts: { data?: Record<string, unknown>; run?: Runner; now?: () => number } = {},
+  opts: { data?: Record<string, unknown>; run?: Runner; now?: () => number; zone?: string } = {},
 ): Promise<{ ok: boolean; errors: string[]; report?: ProposalReport; kept: boolean }> {
   const errors = proposalErrors(store, m);
   if (errors.length) return { ok: false, errors, kept: false };
@@ -116,11 +117,13 @@ export async function propose(
   const run = opts.run ?? runInSandbox;
   const tests = await runTests(manifest, run);
   const fromModel = label("model", "personal", [{ kind: "model", id: by }]);
+  const day = dayToIso(todayIn(opts.zone ?? "Europe/Madrid", (opts.now ?? Date.now)()));
   const dryRuns: ProposalReport["dryRuns"] = [];
   for (const f of manifest.functions ?? []) {
     const data = opts.data?.[f.name];
     const r = await callFunction(store, manifest, f.name, {
       run,
+      day,
       ...(data !== undefined ? { data: { value: data, label: fromModel } } : {}),
     });
     if (!r.ok) {

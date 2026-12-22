@@ -178,6 +178,32 @@ export function addFromBar(): boolean {
   return true;
 }
 
+/** The phone's bar over the keyboard while it shows (KeyboardBar.tsx): it floats over the text's last lines. */
+let bar: HTMLElement | null = null;
+export const setTextBar = (el: HTMLElement | null) => {
+  bar = el;
+};
+/** The caret's line kept above that bar, with this much room under it; one already in view never moves. */
+const BAR_GAP = 8;
+function aboveBar(view: EditorView) {
+  const sel = view.state.selection;
+  if (!bar || !(sel instanceof TextSelection)) return;
+  const under = view.coordsAtPos(sel.head, 1).bottom + BAR_GAP - bar.getBoundingClientRect().top;
+  if (under <= 0) return;
+  for (let p = view.dom.parentElement; p; p = p.parentElement)
+    if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) {
+      p.scrollTop += under;
+      return;
+    }
+}
+/** The bar just came out or the screen got shorter (the keyboard): the line being written comes above it. */
+export function caretAboveBar() {
+  const view = active?.view;
+  if (!bar || !view?.hasFocus()) return;
+  readScreen(view);
+  aboveBar(view);
+}
+
 /** The live values the run's handlers read (the page as it was last drawn). */
 interface Live {
   ctx: RunContext;
@@ -278,6 +304,11 @@ class RunCore {
         dispatchTransaction: (tr) => this.apply(tr),
         handleKeyDown: (_v, e) => this.key(e),
         handlePaste: (_v, e) => this.paste(e),
+        // Every key that writes or moves the caret: above the phone's bar first, then the engine's own scroll.
+        handleScrollToSelection: (v) => {
+          aboveBar(v);
+          return false;
+        },
         // A backtick over selected words makes them code (Ctrl+E is Boni's window).
         // Letters over a block that is not text (the arrows reach it) go in a line of their own after it.
         handleTextInput: (v, from, to, text) => {

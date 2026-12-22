@@ -42,7 +42,9 @@ behaviour covered by `e2e/`. Validated by the owner on the desktop app up to ver
 - No confirmation dialogs. Destructive actions happen at once and offer **Undo** in a toast (and `Ctrl+Z`). The only
   question we ask is the "this / this and following / all" scope for a recurring event.
 - Keyboard first, but never keyboard only: everything also has a visible control or a context menu. Nothing is
-  hover-only.
+  hover-only. And never a trap: where Tab indents (a page's text, the code editor), `Esc` lets go of what is being
+  written and `Tab` then goes on to what comes after it, `Shift+Tab` to what comes before. In code one `Esc` does; in a
+  page's text two, since the first selects its blocks, which Tab still nests.
 - Easy to use before complete (decided 2026-10-21): group options into sections, show the common things first and put
   the rest behind a disclosure (a group that opens, with a one-line summary of what is inside, or "Más opciones"); one
   task per screen or panel; no long flat lists of controls; a choice among several values on many rows is a select,
@@ -140,11 +142,29 @@ slate `#94a3b8`.
   is in the month shown (from the month), otherwise the week in the middle of what was shown; to the month, the month of
   the middle of what was shown. A pane or window narrower than 640 px closes the sidebar (a drawer there); wide again,
   the sidebar is as it was.
+- **What is opened is in view:** choosing an event in the search, a notification or making one from the palette moves the
+  grid to its day and, when its first half hour is out of view, to its hours (a third of the way down). While its detail
+  is open, a new start out of view takes the grid along, with the detail; scrolled away by hand, the event stays away and
+  its detail hides until it is back.
+- **Second time zone:** its hours sit on the lines of the first's from the moment it is added; both zones' offsets are
+  those of the days in view (today's when today is), so the weeks between two changes of hour read right.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
   `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo, `Delete` delete selection, `Ctrl+A` select visible, `[` sidebar, `Ctrl+,`
   settings, `?` help, `Esc` closes or cancels. After typing in an event's detail or in the palette,
   or a press inside them, `Delete` and `Backspace` do nothing outside a field (one key too many never deletes the event,
   task 216); a click on the event, or a key that moves on (`Esc`, `Tab`, an arrow, a shortcut with `Ctrl`), gives them back.
+- **The events from the keyboard** (task 213): in every view they are one Tab stop (the selected one, the last one with the
+  focus, or the first on screen). With the focus on one, ↑ and ↓ go over its day in time order, the all-day ones first;
+  ← and → go to the nearest in time of the previous or next day that has any, and the view goes along at once, without
+  animation. `Enter` or `Space` opens the detail with the focus in it, and `Esc` comes back to the event; `Ctrl`+`Space`
+  adds or removes it from the selection and `Shift`+`Space` adds the range, as with a click. `Delete` deletes the one with
+  the focus, or the selection when it is in it or holds several. Deleted, the nearest takes the focus. Its ring is in the text's colour (the accent's is the selection's). A click never leaves the focus on an event:
+  the arrows then move the dates. A screen reader hears each whole, «Dentista, lunes, 22 de diciembre, de 10:00 a 11:15»,
+  and the small month's days too («lunes, 22 de diciembre»).
+- **Dialogs** (Settings, help, a calendar's properties, the palette, a series' question) take the focus when they open, keep
+  `Tab` inside and give the focus back to where it was. The last one opened is on top, and `Esc` closes only that: a menu
+  before its dialog, the palette before the Settings under it. The `Enter` that saved a field never answers the question it
+  opens.
 - **Dragging:** drag on empty space to create (default 15-minute snap, setting), drag a card to move, drag its top or
   bottom edge to resize. Edges follow the pointer in both axes, so dragging into the next or previous day's column
   makes an event cross midnight. All-day events move and resize by whole days, in the all-day row and in the month.
@@ -383,8 +403,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     «stalled» state of search UIs, apart from error and success. Boni departs from Gmail's «Still loading…»: it names
     the server, so a slow answer is not read as the app hanging. The same in the desktop app, the browser and Boni
     Android (its WebView runs this app; `Net.kt` needed no change).
-- **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring, styled
-  scrollbars, tabular numerals in figures.
+- **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring
+  (a table's cell draws its own, whole and inside its edge, whatever kind it holds), styled scrollbars, tabular numerals in figures.
 - **Copy:** a button names its action; an error says what happened and how to fix it, never a code.
 - **Worst realistic data:** `e2e-boni/worst-case.spec.ts` fills Settings and the inbox with long hyphenated accented
   names, a 70-character address, one-letter values, counts of 1 and of thousands, a long collection name, through the
@@ -437,7 +457,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     window is wide again.
   - **Four places at the bottom, always in view:** Inicio, Páginas, Boni and Bandeja (its count on a badge). Capturing
     is not a tab: it is the **+ button** (56 px, `--accent`, 18 px radius, bottom right above the bar) on every place's
-    own screen but Boni's, where the action is to write. Inside a collection it makes a record there and opens it;
+    own screen but Boni's, where the action is to write. Inside a collection it makes a record there and opens it (in
+    one of files, the phone's own picker: what is chosen is added there, its lines over the list);
     anywhere else it opens **«Crear»**: «Apuntar» first (the server's capture buttons, then the shortcuts, each with
     its menu by ⋮ or a long press: edit, on the launcher, delete with Undo) and «Nuevo» (a page, a record in a
     collection, a file kept in Boni).
@@ -461,7 +482,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     title), and «Propiedades» opens them all in a sheet to edit; «…» has its History and the trash (a page: duplicate
     and the trash). While writing, the tab bar and the + button step aside and a bar sits on the keyboard: a block, a
     heading, a list, a to-do (each turns the block being written into it, and back to text if it already is one,
-    keeping the cursor where it was), undo and «Listo».
+    keeping the cursor where it was), undo and «Listo». The line being written always stays above that bar: typing,
+    Enter and the arrows bring the page up when it would go behind it, and move nothing while it is in view.
   - **Boni's conversation is the whole screen** (as Claude's and ChatGPT's): its bar docked at the bottom, its
     conversations in a drawer from the left (84 % wide over a scrim) with «Registro» and «Auditoría» at its foot; an
     empty one greets with things to try. Sending keeps the keyboard up. «Adjuntar» on its bar opens the phone's own
@@ -550,7 +572,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   by time (por día / semana / mes, the axis with dates) or a select field, in a period, only the rows of one option.
   A collection's roles come first (D-20): a new block over one with an amount sums it, a bar list goes by its
   category, and its day places the rows unless «Fecha que cuenta» names another; the panel's lists put those fields
-  first.
+  first. «Desde siempre» counts every row, those later than today and those without a date too; a chart over time, which
+  has no place for these, says how many they are after its period («Desde siempre · 3 sin fecha»). «Fecha que cuenta»
+  shows the field in use, never «—» when there is one. A row edited here (a cell, a new one, the trash, its Undo, what
+  Boni does when asked) changes at once the numbers and charts that count it, dimmed in place meanwhile (task 213).
   A click uses a block (design audit, 2026-10-25): a number, a bar list or a chart opens «Lo que cuenta» in the
   side panel (the rows it counts, with its filter and period, picked by the same engine, so they add up to it; a bar
   or a chart's point lists only its own; a row of the user's opens as its page); buttons and text are used with the
@@ -694,10 +719,22 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   lets go, and so does starting to edit any cell; Supr or Retroceso alone (with Ctrl, Alt, Meta or Shift, never),
   with the focus in the table, deletes them (one Undo for all). The right button on a row opens its menu (Abrir, Cambiar nombre,
   «Mover a…», Copiar enlace, Borrar; with several chosen, «Borrar N»); a row not chosen is chosen alone first.
+  **Where the rows are files** (task 213; `TableFiles.tsx`, `store.ts` `newFiles`) a new row is a file: every
+  «Nuevo» opens the system's chooser, several at once, and each is a row already filled, one after another; closed
+  without choosing, nothing is made (in one that keeps notes beside its files, a new row is a note as ever, and files
+  are dropped). Files dragged over the table outline it as the conversation does («Soltar») and
+  are added where they are dropped. Between the head and the rows, a 34 px line for each on its way: its name, «N %»
+  and the 2 px `--accent` line. One that does not go in stays on a 12 % `--bad` tint with why («Pasa de 1 GB», «Está
+  vacío», «Sin conexión: añádelo otra vez») until its «×» or the next ones added; the others go on.
   «Mover a…» turns the menu into the list of the owner's other collections (never Boni's own); a click moves the note
   there, out of this table, with a toast «Movida a X» and its Undo. A card of the
   board, the gallery or the list opens the same menu where the pointer is (task 42), lit while it is open; its
-  «Cambiar nombre» writes the card's title in place. **A column's menu**
+  «Cambiar nombre» writes the card's title in place. **A collection of thousands of rows** (task 213) comes in parts
+  of 2,000, the latest changed first, and the table reads them all by itself, up to 10,000; under it a line says what
+  is not here yet, never passing a part off as the whole: «Cargando: 2.000 de 5.000», and stopped (no connection, or
+  more than those) «Se muestran 2.000 de 5.000» with «Cargar el resto»; with a search or a filter, «Solo se ha mirado
+  en 2.000 de 5.000». With every row here it says nothing. A page's table and the phone's list, which show the
+  latest 2,000, say so the same way. A board draws each column's first 50 cards, with «Cargar más». **A column's menu**
   (tasks 40 and 76; Notion's property menu, its entries in Notion's order): a click on its name opens it under the
   name, the right button where the pointer is. At its top the name, written in place (focused; Enter keeps it). Then,
   each with its icon (Lucide's, as the rest of the app's menus): «Editar propiedad» (a panel with the name, «Tipo»
@@ -719,7 +756,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Insertar a la izquierda» / «Insertar a la derecha» (a text column «Propiedad» beside it, whose menu opens to name
   it), «Duplicar» («X (copia)» right of it, with its values and their origin; «Deshacer» in the toast; undoing an
   insert or a duplicate archives the column with its values, as «Borrar» does, not wiped) and «Borrar»
-  (its values kept, «Deshacer» in the toast). A tick marks what is on (sorted, grouped, calculated, pinned, wrapped).
+  (its values kept, «Deshacer» in the toast; later, «Papelera» lists the deleted columns under «Columnas», each with
+  its collection and «Restaurar», which says so when its name is another column's now). A tick marks what is on (sorted, grouped, calculated, pinned, wrapped).
   The title column renames and has Filtrar, Ordenar, Calcular, Fijar, Ajustar texto and «Insertar a la derecha»
   (nothing goes left of it); a mother's column is not edited, retyped or deleted from a daughter (its view entries,
   inserting and duplicating stay); Boni's own collections and the mail's have no column changes. The menu follows
@@ -739,7 +777,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   sent the row says «Cambiando…» and no kind can be picked; the
   row keeps the keyboard's focus through both (Enter says yes, Esc puts the menu away); a
   failure, or no answer in 30 s, puts the menu away and a toast says how it ended (task 209). A «+» at the head's end («Nueva columna»): a
-  name and a kind (the kind's name when left empty). On a collection's
+  name and a kind (the kind's name when left empty). A list starts with no values (task 213): its cell's menu has a
+  box, «Buscar o añadir», where Enter picks the value found or makes the one typed («Añadir «Alta»»), so the first
+  value typed makes the first option; one that could not be added stays typed under its toast. On a collection's
   own page, in every layout, the page is centred and as wide as what it shows (decided 2026-10-30): a table's columns, a
   board's columns, a gallery's cards (220 px each), a list's rows, from 560 px up to the window's width (then a table
   or a board scrolls sideways, a gallery wraps); what is narrower than 560 px is widened to it, and a calendar fills
@@ -764,7 +804,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   month from Monday, today marked, "+" on a day adds a row on it; "Semana" shows seven tall days with every item
   (its start time over its title); "También en el calendario" (the view's settings) adds other collections, each with
   its colour and a legend. A filter (Notion's): a property, a condition that fits its type (es, contiene, está vacío,
-  antes de / después de hoy or a date, mayor que…) and a value. On a page, the view (layout, sort, grouping, hidden
+  antes de / después de hoy or a date, mayor que…) and a value. «Hoy» and the day and hour of a «Fecha y hora» are
+  the person's zone's everywhere: the cell, the filter, the order, the groups (one per day) and the calendar say the
+  same. On a page, the view (layout, sort, grouping, hidden
   properties) is the page block's; on a collection's page and «Mis datos», the collection's saved views; the rows are
   the collection's (`/api/data/*`, a personal device only).
   Every collection's head has a quiet pill with what the AI sees of it (Visible, Opaca, Restringida, Privada, each
@@ -799,7 +841,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the next one up into it, as Retroceso at a block's start joins it to the one above. That is only for a Retroceso
   pressed with the caret already there: one that deletes the first letter, or Ctrl+Retroceso the first word, leaves the
   line a block of its kind, and Ctrl+Retroceso stops at the line's start. Whole blocks are selected as
-  Notion's: Esc (the blocks the selection touches; a second Esc lets go, a third leaves, as the peek's), Shift+↑ or
+  Notion's: Esc (the blocks the selection touches; a second Esc lets go, and from there Tab goes on to what comes after
+  the text and Shift+Tab to what comes before it; a third leaves, as the peek's), Shift+↑ or
   Shift+↓ past the text's first or last line, Ctrl+A twice (its block's text, then every block). Selected blocks are
   tinted with the accent's soft colour. On them: Ctrl+C copies them as Markdown, Ctrl+X cuts, Supr or Retroceso
   deletes, Ctrl+D duplicates (the copies stay selected), Ctrl+Shift+↑/↓ moves them, Tab and Shift+Tab nest them, ↑
@@ -810,7 +853,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   what was copied in Boni comes back as the blocks it was: task 217); what is pasted is always plain text. A picture
   or a file pasted or dropped is kept in Boni (where the account keeps such files: asked once when there are several
   collections of files) and shown where it fell. Those that could not be kept are named in one notice, each with its
-  reason («No se guardaron 2 ficheros: «vacio.txt» (está vacío); …»), with «Reintentar» when it was the connection.
+  reason («No se guardaron 2 ficheros: «vacio.txt» (está vacío); …»), with «Reintentar» when it was the connection;
+  one alone over 5 MB names the collection that does take it, up to 1 GB, with «Abrir» to go there (on a phone, only
+  one whose «+» is a file; task 213).
   The arrows go from block to block as in a document; a block that is
   not text (a line, a picture, a page) is selected on the way, outlined in the accent (2 px), and what is typed or
   pasted then goes in a line after it, never in its place (Supr and Retroceso delete it). Markdown typed at a line's start («# », «- », «[] »,
@@ -1106,7 +1151,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the dates and keeps its pin shown in `--accent` («Dejar de fijar» takes it back among the rest); the pin is the
   conversation's, kept on the server, so it is the same after a restart and on the phone (task 27; ChatGPT's and
   Slack's pinned chats, a group of their own on top). A new conversation starts empty and is made with its first message, whose first words
-  are its title. On the phone the list is a drawer from the left. **A turn as it happens**
+  are its title. On the phone the list is a drawer from the left. Where the window or a panel beside it
+  (Bandeja) leaves the chat under 330 px, the list gives way: narrower first, then folded by itself to its rail, whose
+  button brings it over the chat as the phone's drawer (`Esc`, a click outside or choosing one puts it away). Its width
+  and whether he folded it are not changed by this, and come back with the room. **A turn as it happens**
   (3.5): «Pensando…», then each step in the owner's words, worded by the app from what the server says it works on (decided
   2026-10-31: the steps explain themselves): «Buscando «pan» en Tareas», «Contando en Tareas · Prioridad: Alta»,
   «Leyendo «Rayuela»», and once done what it found in `--muted` («· 2 resultados», «· 9»); a box's value in words
@@ -1201,8 +1249,11 @@ AU-222). Who answers it or puts it away is what the server
   ended it. The counts (top bar, sidebar, conversation) are proposals and questions together,
   and a new question opens the panel as a new proposal does. The **inbox** (decided 2026-10-22) is a panel on the right
   (the top bar's "Bandeja (N)"; it comes out by itself when a new proposal arrives, checked every minute; in a narrow
-  window the sidebar gives it room) and the same cards in Conversación → Bandeja. A card is titled by the proposal
-  («Revisar actas») and under it says where it goes and when («Docencia · jue, 29 oct, 12:00–13:00»; decided
+  window the sidebar gives it room) and the same cards in Conversación → Bandeja. Opened by the user (its button,
+  Ctrl+K) the panel takes the focus, and Esc or the cross inside it closes it and gives the focus back to the button
+  (in a field of a card, Esc leaves the field first, and a proposal opened from its card closes before the panel; a
+  card answered leaves the focus in the panel); come out by itself it never takes the focus. A card is titled by the
+  proposal («Revisar actas») and under it says where it goes and when («Docencia · jue, 29 oct, 12:00–13:00»; decided
   2026-11-02: «Añadir tarea a Tarea» said nothing; «Añadir a Tarea» only without a title; a change or a deletion
   as the view names it; a task the mail gave no time for has, after the day, a small «Hora propuesta: 16:00» with the
   first free hour of its day: one tap puts the time on the line and sends it with the acceptance; once Boni has
@@ -1589,7 +1640,10 @@ AU-222). Who answers it or puts it away is what the server
   Keys: Ctrl/⌘+Z and Ctrl/⌘+Mayús+Z (or Ctrl+Y), Ctrl/⌘+C, X, V (pasted at the pointer, with the arrows between the
   steps), Supr, Intro (the selected step opens; a double click and «Abrir» too) and Esc (the menu, the panel, the
   step's view, then what is selected; with nothing of those, the
-  app's Esc leaves the editor); a key typed in a field is the field's. Shift+click adds a step to what is selected. A
+  app's Esc leaves the editor); a key typed in a field is the field's. Tab goes over the steps and the arrows: the one
+  with the focus has a 2 px `--accent` outline (an arrow, a thicker accent line), Intro and Space open the step or
+  select the arrow, and a step's view closed gives its step the focus back. A step is announced by its name, an arrow as
+  «Flecha de «Buscar filas» a «Filtrar»», never by an id (task 213). Shift+click adds a step to what is selected. A
   step added or pasted out of sight is brought into it, at the same zoom.
 - **The step's view** (F14b D, `AutomationStepView.tsx`; AU-70, AU-73 to AU-83, AU-85; the sketch's screens 4 to 7):
   over the canvas, 16 px inside the editor's window, on `--bg` with a 12 px radius and the canvas dimmed behind
@@ -1613,7 +1667,11 @@ AU-222). Who answers it or puts it away is what the server
   «Ajustes» is the same six rows in every step (AU-78): Si falla (Parar, Seguir, Salir por error), Reintentos (veces
   and espera), Seguir sin filas, Solo la primera fila, Nota and Apagado. Changing a collection step's action keeps what
   the two share and says the rest above the rows, «Se quitó: Ordenar por, Límite · Deshacer» (AU-82). A required
-  parameter left empty is not marked on opening; it is once it is left (AU-83), in `--bad`, and on its card. Under
+  parameter left empty is not marked on opening; it is once it is left (AU-83), in `--bad`, and on its card. A field
+  or an option that is no longer there (another collection chosen, here or in a step before) is marked at once, on the
+  card too, with no test: under the parameter, in `--bad`, «Falta el campo «Estado» en las filas que llegan» or ««Tipo»
+  no tiene la opción «Bloqueada»», and what was chosen stays in its select by its name, never taken out in silence.
+  «Probar» and «Publicar» stop with the same words; a version already published goes on running as it did (task 213). Under
   1100 px: two columns, «Entrada | Salida» as tabs on the left and «Parámetros | Ajustes» on the right; in a
   column under 260 px (the app's sidebar beside the editor, near 640 px) each row's name goes above its control and
   the tabs wrap. A key typed in the view redraws only its step's card (A-15).
@@ -2231,6 +2289,8 @@ AU-222). Who answers it or puts it away is what the server
   colour, the import grey); under the pointer a small label says who and when (and who else wrote part of it).
   «Quién hizo qué» lists each one with their colour and how much is theirs («4 líneas · 1 propiedad»); a click on one
   lights only theirs and brings it into view, a second click all again. Closing the panel leaves the page as it was.
+  On the phone it is a sheet over the whole screen, with its own scroll and its Back (`Esc`, Android's button); the
+  record behind keeps its shape and is not coloured, so «Quién hizo qué» only says how much is each one's.
 - **System columns** (any table; decided 2026-10-24): Creado, Creado por, Modificado, Modificado por, Editores, Visto
   por, Último acceso de una IA, Origen, Versión, Tamaño. None shown by default; the view's settings have a «Columnas
   de sistema» panel to show each. Their cells are muted 12.5 px text, ellipsized (full text on hover), never editable.

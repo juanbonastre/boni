@@ -32,6 +32,7 @@ import {
   type AutoAccept,
   type ConversationSummary,
   changedIn,
+  columnHome,
   type DataRow,
   type DataType,
   type DataUsage,
@@ -67,6 +68,7 @@ import {
   stalePage,
   type Titled,
   type TodayItem,
+  type TrashedColumn,
   type TrashItem,
   type Tree,
   type TurnResult,
@@ -125,6 +127,15 @@ import {
   visibleRefs,
 } from "./core/pointing.ts";
 import { isPending, OfflineQueue, type QueuedAction } from "./core/queue.ts";
+import {
+  newReading,
+  partGot,
+  type Reading,
+  type RowsLeft,
+  someMoved,
+  whenWhole,
+  withPart,
+} from "./core/rowParts.ts";
 import { whyText } from "./core/runText.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
 import { canSaveDirectly, filledValues, formOf } from "./core/shortcuts.ts";
@@ -158,11 +169,17 @@ import {
   withoutFields,
 } from "./core/unsent.ts";
 import {
+  added,
+  addedEnd,
   dropped,
+  holdsFiles,
+  MAX_DROP_BYTES,
+  rowsAreFiles,
   type Upload,
   type UploadAnswer,
   type Uploads,
   uploadEnd,
+  uploadPlace,
   uploadsIn,
   withUploads,
 } from "./core/uploads.ts";
@@ -381,6 +398,8 @@ export interface State {
   widgets: Widget[];
   /** Incremented to make every chart card reload (one request per chart per tick). */
   refreshTick: number;
+  /** How many times the rows of each collection changed from here, by its id ("": of any): what counts them asks again. */
+  rowTicks: Record<string, number>;
   pending: number;
   rejected: QueuedAction[];
   loadError: string | null;
@@ -403,6 +422,8 @@ export interface State {
   chatDrafts: Drafts;
   /** Files dropped on Boni's window going up, or that could not, by conversation (core/uploads.ts, A-24). */
   chatUploads: Uploads;
+  /** Files added to a collection of files going up, or that could not, by collection (task 213). */
+  tableUploads: Uploads;
   /** Pointing (`Ctrl+Shift+E`, F9): the pointer marks what the next message is about. */
   pointing: boolean;
   /** The turn running now, as it goes (3.5). */
@@ -470,6 +491,8 @@ export interface State {
       titles: Record<string, string>;
       ghosts?: DataRow[];
       columns?: Record<string, SystemColumns>;
+      /** The rows that are not here (a collection comes in parts); none when all are. */
+      left?: RowsLeft;
     }
   >;
   /**
@@ -487,6 +510,8 @@ export interface State {
   /** What is in the trash, as far as it was read, while its list is open; `trashNext`: where the rest starts. */
   trash: TrashItem[] | null;
   trashNext: string | null;
+  /** The deleted columns, while the trash is open (null until they come). */
+  trashColumns: TrashedColumn[] | null;
   /** Files about to be deleted that `pages` pages show, waiting for the owner's word (FileUseDialog.tsx). */
   fileUse: { files: number; pages: number; answer: (remove: boolean) => void } | null;
   /** Proposals waiting in the inbox, and the agent's latest runs (the log). */
@@ -506,6 +531,8 @@ export interface State {
   decideErrors: Record<string, { text: string; gone: boolean; code?: string }>;
   /** The inbox as a panel on the right (decided 2026-10-22): opens by itself when something new arrives. */
   inboxOpen: boolean;
+  /** The user just opened it: the panel takes the focus, once (`inboxFocused`). */
+  inboxAsked: boolean;
   /** The conversation over the screen (docs/sistema.md §4.7, F9): a window over what is open, or docked to the right. */
   boniWindow: WindowMode;
   /** Where the owner dragged the floating window (I-35); null: its corner, at the bottom right. */
@@ -617,6 +644,7 @@ export const useStore = create<State>(() => ({
   catalog: null,
   widgets: [],
   refreshTick: 0,
+  rowTicks: {},
   pending: 0,
   rejected: [],
   loadError: null,
@@ -629,6 +657,7 @@ export const useStore = create<State>(() => ({
   conversationId: null,
   chatDrafts: {},
   chatUploads: {},
+  tableUploads: {},
   pointing: false,
   live: null,
   modelChoices: {},
@@ -645,6 +674,7 @@ export const useStore = create<State>(() => ({
   trash: null,
   trashNext: null,
   fileUse: null,
+  trashColumns: null,
   dataTypes: null,
   dataUsage: null,
   tree: null,
@@ -668,6 +698,7 @@ export const useStore = create<State>(() => ({
   deciding: {},
   decideErrors: {},
   inboxOpen: false,
+  inboxAsked: false,
   boniWindow: "closed",
   boniPlace: null,
   chosenRows: {},
@@ -991,6 +1022,31 @@ async function onTick(minute: number, role: "main" | "widget") {
 
 export function refresh() {
   set((s) => ({ refreshTick: s.refreshTick + 1 }));
+}
+
+/**
+ * Rows of a collection changed on the server from here (a cell, a new row, the trash, an Undo): the numbers and charts
+ * that count them are asked again. Its mothers count them too, and in a mother's table the row may be a daughter's, so
+ * its whole line changed. Without `type` (a change whose rows are not known here), everything.
+ */
+function rowsChanged(type?: string) {
+  if (!type) return refresh();
+  const types = get().dataTypes ?? [];
+  const line = new Set([type]);
+  for (let id = types.find((x) => x.id === type)?.parent; id && !line.has(id); ) {
+    line.add(id);
+    id = types.find((x) => x.id === id)?.parent;
+  }
+  const under = [type];
+  for (const id of under)
+    for (const x of types)
+      if (x.parent === id && !line.has(x.id)) {
+        line.add(x.id);
+        under.push(x.id);
+      }
+  const next = { ...get().rowTicks };
+  for (const id of ["", ...line]) next[id] = (next[id] ?? 0) + 1;
+  set({ rowTicks: next });
 }
 
 // ---------- navigation ----------
@@ -1853,7 +1909,10 @@ async function agentCall(
     if (r.corrects && r.corrects !== entry?.result?.corrects) correctedRun(r.corrects);
     // A turn that changed something may have made or changed a page, or decided cards of the Bandeja (F10).
     if (r.proposals.length || r.changed) void loadInbox();
-    if (r.changed) void pagesAfterRun();
+    if (r.changed) {
+      void pagesAfterRun();
+      rowsChanged();
+    }
     // Once per turn: an answer or a confirmation repeats the run's replies, what they did on the screen already done.
     if (!entry?.result?.replies.some((x) => SCREEN_REPLIES.has(x.component))) screenActs(r.replies);
   } catch (e) {
@@ -1917,11 +1976,11 @@ export const canAttach = () => !!hostRef.uploadFile || !!hostRef.chooseFiles;
 /** Whether «Adjuntar» opens the host's own picker (the phone) instead of the page's file input. */
 export const hostPicks = () => !!hostRef.chooseFiles;
 let uploadKeys = 0;
-/** A file about to go up: its name and size, and how its host sends it. */
+/** A file about to go up: its name and size, and how its host sends it (`place`: to a collection, `uploadPlace`). */
 export interface Outgoing {
   name: string;
   size: number;
-  send(progress: (sent: number, size: number) => void): Promise<UploadAnswer>;
+  send(progress: (sent: number, size: number) => void, place?: string): Promise<UploadAnswer>;
 }
 /**
  * Files dropped on Boni's window, or chosen with «Adjuntar» (docs/sistema.md §4.7, A-24): each goes up now, to his
@@ -2368,10 +2427,6 @@ async function pressed(page: string, block: string, name: string) {
   await agentCall(entry, (live) => agent.press(page, block, conversation, live));
   const done = get().chat.find((e) => e.id === entry);
   const r = done?.result;
-  if (r?.changed) {
-    charts.invalidate();
-    refresh();
-  }
   if (r && !done?.error && r.status === "done" && !r.pending && !r.replies.length) {
     if (r.changed)
       toast(t("button.done", { label: name }), {
@@ -2419,14 +2474,31 @@ export async function addFieldOption(
   title: string,
 ): Promise<string | null> {
   const name = title.replace(/\s+/g, " ").trim().slice(0, 200);
-  const def = get()
-    .dataTypes?.find((x) => x.id === type)
-    ?.fields.find((f) => f.id === field);
-  if (!name || !def) return null;
+  // A mother's column is changed at the mother.
+  const home = columnHome(get().dataTypes ?? [], type, field);
+  const def = home?.fields.find((f) => f.id === field);
+  if (!name || !home || !def) return null;
   const options = def.options ?? [];
   const had = options.find((o) => o.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (had) return had.name;
-  return (await changeColumn(type, field, { options: [...options, { name }] })) ? name : null;
+  return (await changeColumn(home.id, field, { options: [...options, { name }] })) ? name : null;
+}
+/**
+ * A value typed in a list's cell that the list does not have: added to it, and its id to put in the cell; null when
+ * it could not be (said in a toast). The list is read first: another tab may have given it values this one lacks.
+ */
+export async function addFieldValue(
+  type: string,
+  field: string,
+  title: string,
+): Promise<string | null> {
+  await loadDataTypes();
+  const name = await addFieldOption(type, field, title);
+  if (!name) return null;
+  const def = get()
+    .dataTypes?.find((x) => x.id === type)
+    ?.fields.find((f) => f.id === field);
+  return def?.options?.find((o) => o.name === name)?.id ?? null;
 }
 /** A row made from a question (§3.4, «Nueva…» among rows), with what the owner wrote as its title: its id, or null. */
 export async function addOptionRow(type: string, title: string): Promise<string | null> {
@@ -2438,7 +2510,13 @@ export async function addOptionRow(type: string, title: string): Promise<string 
 /** A file of the page's (dropped, or chosen in the page's own dialog) as its host sends one; null where it cannot. */
 export function outgoing(file: File): Outgoing | null {
   const up = hostRef.uploadFile;
-  return up ? { name: file.name, size: file.size, send: (progress) => up(file, progress) } : null;
+  return up
+    ? {
+        name: file.name,
+        size: file.size,
+        send: (progress, place) => up(file, progress, place),
+      }
+    : null;
 }
 /** The phone's own picker for a card's file (task 114's): the first file chosen, or null when none was. */
 export async function chooseOne(): Promise<Outgoing | null> {
@@ -2718,9 +2796,10 @@ export const dropLearning = (c: LearningCard) =>
 export const dropInstructions = (id: string) =>
   set({ instructionNotices: get().instructionNotices.filter((x) => x.id !== id) });
 export const toggleInbox = (open = !get().inboxOpen) => {
-  set({ inboxOpen: open });
+  set({ inboxOpen: open, inboxAsked: open });
   if (open) void loadInbox();
 };
+export const inboxFocused = () => set({ inboxAsked: false });
 /** Accepting one proposal (never all at once: each is looked at, docs/nucleo.md 7.5). */
 /**
  * Deciding proposals (decided 2026-10-23: accepting took 10-20 s, gave no sign of it, and blocked the next one):
@@ -2828,6 +2907,7 @@ export function acceptProposal(
       const card = get().inbox.find((p) => p.id === id);
       const asked = card?.runAsked ?? card?.runRow ?? null;
       const r = await agent.accept(id, opts.done ? { ...edits, done: true } : edits, seen);
+      if (!r.error && !r.pending) rowsChanged();
       if (r.pending?.kind === "confirm") {
         // Accepted, but it still needs a confirmation (deleting...): it goes on in the conversation.
         const entry: ChatEntry = {
@@ -3003,6 +3083,7 @@ export async function restoreProposal(id: string, run?: string) {
   dismissToast();
   try {
     await agent.restore(id, run);
+    rowsChanged();
     await loadInbox();
   } catch (e) {
     toast(errorText(get().t, e));
@@ -3035,6 +3116,7 @@ export async function undoRun(id: string) {
   try {
     const n = await agent.undo(id);
     toast(t("log.undone", { n }));
+    rowsChanged();
     // Its turn in the conversation has nothing left to undo.
     set((s) => ({
       chat: s.chat.map((e) =>
@@ -3717,6 +3799,35 @@ const base64Of = (file: File) =>
   });
 /** The biggest file a page takes pasted or dropped (the server's `MAX_PASTED_BYTES`). */
 const MAX_PASTED = 5 * 1024 * 1024;
+/**
+ * The word for a file over that: the collection that does take it (up to `MAX_DROP_BYTES`), with a way
+ * there; over that too, or with no collection of files, only its limit.
+ */
+async function tooBigToPaste(name: string, size: number) {
+  const t = get().t;
+  if (size > MAX_DROP_BYTES) return toast(t("file.overMax", { name }));
+  if (!get().dataTypes) await loadDataTypes();
+  const holders = (get().dataTypes ?? []).filter((d) => takesFiles(d.id));
+  holders.sort((a, b) => Number(b.level === "visible") - Number(a.level === "visible"));
+  let into = holders[0];
+  // Nothing is dragged on a phone: there, only one whose «Nuevo» is a file takes it.
+  if (phoneLayout() || !canDrop()) {
+    into = undefined;
+    for (const d of holders)
+      if (await newIsFile(d.id)) {
+        into = d;
+        break;
+      }
+  }
+  if (!into) return toast(t("file.overPage", { name }));
+  toast(t("file.tooBig", { name, where: into.name }), {
+    label: t("file.open"),
+    run: () => {
+      set({ tab: "pages" });
+      openCollection(into.id);
+    },
+  });
+}
 
 /**
  * Files kept in Boni one after another, where the account keeps them (asked once when there is more than one
@@ -3732,6 +3843,9 @@ async function keepFiles(files: readonly File[], again: (files: File[]) => void)
   let into: string | undefined;
   const say = () => {
     if (!lost.length) return;
+    // One alone over the limit: the notice names the collection that does take it (task 213).
+    const big = files.length === 1 && lost[0]?.why === "big" ? files[0] : undefined;
+    if (big) return void tooBigToPaste(big.name || "fichero", big.size);
     const retry = { label: t("file.again"), run: () => again(later) };
     toast(notKeptText(t, lost), later.length ? retry : undefined);
   };
@@ -3767,6 +3881,7 @@ async function keepFiles(files: readonly File[], again: (files: File[]) => void)
     lost.push({ name, why });
     if (why === "offline" || why === "slow") later.push(file);
   }
+  if (kept.length) rowsChanged(into);
   say();
   return { kept, into, lost: lost.length };
 }
@@ -3908,6 +4023,7 @@ export async function restoreFromTrash(item: TrashItem) {
     }
     if (item.kind === "row") {
       await broughtBack(agent.restoreRow(item.id));
+      rowsChanged(item.type);
       await Promise.all([reloadShown(item.type), loadTree()]);
     } else {
       await broughtBack(agent.restoreConversation(item.id));
@@ -4340,6 +4456,28 @@ export async function removeColumn(type: string, field: string, name: string) {
   }
 }
 
+/** The deleted columns, for «Papelera» while it is open (TrashColumns.tsx); its own load, apart from the pages'. */
+export async function loadTrashColumns() {
+  try {
+    set({ trashColumns: await agent.trashedColumns() });
+  } catch {
+    toast(get().t("page.loadError"));
+  }
+}
+export const closeTrashColumns = () => set({ trashColumns: null });
+
+/** A deleted column back in its collection with its values; the list is read again also when it could not be. */
+export async function restoreTrashedColumn(c: TrashedColumn) {
+  try {
+    await agent.restoreColumn(c.type, c.id);
+    toast(get().t("db.col.restored", { name: c.name }));
+    await loadDataTypes();
+  } catch (e) {
+    toast(columnError(e));
+  }
+  await loadTrashColumns();
+}
+
 /** Who reads and writes each collection (F6): asked when a diagram opens. */
 export async function loadDataUsage() {
   try {
@@ -4383,6 +4521,7 @@ export async function moveInTree(
   try {
     if ("collection" in what) await agent.moveCollection(what.collection, to);
     else if (to) await agent.moveRow(what.row, to);
+    rowsChanged();
     await afterMyData();
     return true;
   } catch {
@@ -4401,13 +4540,19 @@ export async function moveRowTo(from: string, id: string, to: string) {
     return toast(t("tree.failed"));
   }
   dropRows(from, [id]);
+  rowsChanged(from);
+  rowsChanged(to);
   void loadTree();
   toast(t("db.movedTo", { name }), {
     label: t("toast.undo"),
     run: () =>
       void agent
         .moveRow(id, from)
-        .then(() => Promise.all([loadRows(from), loadTree()]))
+        .then(() => {
+          rowsChanged(from);
+          rowsChanged(to);
+          return Promise.all([loadRows(from), loadTree()]);
+        })
         .catch(() => toast(t("tree.failed"))),
   });
 }
@@ -5029,16 +5174,96 @@ export async function decideGhost(type: string, proposal: string, accept: boolea
   await loadRows(type);
 }
 
-export async function loadRows(type: string) {
+/** The collections a table shows: read whole, part by part. Elsewhere (the phone's lists) the first part is enough. */
+const readWhole = new Set<string>();
+/** The reading of each collection under way or stopped halfway; a newer one takes its place. */
+const readings = new Map<string, Reading>();
+/** So many parts after the first (10,000 rows with it); past them, «Cargar el resto» brings as many more (A-15). */
+const PARTS = 4;
+
+/** A collection's rows: resolved with the first part here. `whole`, and from then on, the rest come behind it. */
+export async function loadRows(type: string, whole = false) {
+  if (whole) readWhole.add(type);
+  const was = readings.get(type);
+  const reading = newReading(get().rows[type]?.rows);
+  readings.set(type, reading);
   try {
-    const { version, ...r } = await agent.dataRows(type);
+    const { version, total, next, ...got } = await agent.dataRows(type);
+    const r = { ...got, rows: withTyped(got.rows) };
+    partGot(r.rows, reading);
+    // Asked again meanwhile: that answer is the one that counts.
+    if (readings.get(type) !== reading) return;
+    // What changes while the other parts come is asked for from this one on.
     readAt(type, version);
-    set({ rows: { ...get().rows, [type]: { ...r, rows: withTyped(r.rows) } } });
+    const more = next !== null && readWhole.has(type);
+    // Rows that were here and are not in this part stay while the rest come: a table never shrinks and grows again.
+    const here = more ? get().rows[type] : undefined;
+    const rows = withPart(here?.rows ?? [], r.rows, reading);
+    const titles = { ...here?.titles, ...r.titles };
+    const columns = { ...here?.columns, ...r.columns };
+    const left = next ? { n: Math.max(0, total - rows.length), next, loading: more } : undefined;
+    set({ rows: { ...get().rows, [type]: { ...r, rows, titles, columns, left } } });
+    if (more) void loadRest(type);
   } catch {
+    // The rows it had stay, and what was missing of them can still be asked for.
+    const cur = get().rows[type];
+    if (was && cur?.left && readings.get(type) === reading) {
+      readings.set(type, was);
+      set({ rows: { ...get().rows, [type]: { ...cur, left: { ...cur.left, loading: false } } } });
+    }
     toast(get().t("db.loadError"));
   }
   // A page's tables of the collection are asked again too (a proposal accepted, an Undo, a column copied).
   reloadTables(type);
+}
+
+/** The rows of a collection that are not here yet, part by part; stopped (no connection), it goes on from there. */
+export async function loadRest(type: string) {
+  const reading = readings.get(type);
+  const left = get().rows[type]?.left;
+  if (!reading || !left?.next) return;
+  let next: string | null = left.next;
+  // The parts not put on the screen yet: read again with every row here, they go at once at the end, since each one
+  // paints the whole table again.
+  let kept: Awaited<ReturnType<typeof agent.dataRows>>[] = [];
+  const put = (how: "loading" | "stopped" | "whole") => {
+    const cur = get().rows[type];
+    if (!cur || readings.get(type) !== reading) return;
+    const now = { ...cur, titles: { ...cur.titles }, columns: { ...cur.columns } };
+    let total = cur.rows.length + (cur.left?.n ?? 0);
+    for (const r of kept) {
+      now.rows = withPart(now.rows, withTyped(r.rows), reading);
+      Object.assign(now.titles, r.titles);
+      Object.assign(now.columns, r.columns);
+      total = r.total;
+    }
+    kept = [];
+    if (how === "whole") now.rows = whenWhole(now.rows, reading);
+    const n = Math.max(0, total - now.rows.length);
+    now.left = how === "whole" ? undefined : { n, next, loading: how === "loading" };
+    set({ rows: { ...get().rows, [type]: now } });
+  };
+  const ask = async (after?: string) => {
+    const r = await agent.dataRows(type, after);
+    partGot(r.rows, reading);
+    kept.push(r);
+    return r;
+  };
+  if (!left.loading) put("loading");
+  try {
+    for (let i = 1; next && i <= PARTS; i++) {
+      const r = await ask(next);
+      if (readings.get(type) !== reading) return;
+      // A row changed elsewhere while they came is now among the first: they are read once more.
+      if (!r.next && someMoved(reading, r.total)) await ask();
+      next = r.next;
+      if (next && left.n && i < PARTS) put("loading");
+    }
+    put(next ? "stopped" : "whole");
+  } catch {
+    // What is here stays, and the table says how many are missing, with «Cargar el resto».
+    put("stopped");
+  }
 }
 
 /** A page's table: its rows as the server picked them, and what it asked to get them (task 102). */
@@ -5052,6 +5277,8 @@ export interface PageTable {
   ghosts: DataRow[];
   columns: Record<string, SystemColumns>;
   total: number;
+  /** The rows its rules pick that the server did not send (it sends the latest 2,000). */
+  left?: RowsLeft;
   /** Asking the server now; `got`, it has answered once (its rows are the table's, not «Cargando…»). */
   loading: boolean;
   got: boolean;
@@ -5100,7 +5327,9 @@ export async function loadTableRows(
     );
     readAt(source, version);
     const r = { ...got, rows: withTyped(got.rows) };
-    putTable(key, (t) => (t.ask === ask ? { ...t, ...r, loading: false, got: true } : t));
+    const missing = got.total - got.rows.length;
+    const left = missing > 0 ? { n: missing, next: null, loading: false } : undefined;
+    putTable(key, (t) => (t.ask === ask ? { ...t, ...r, left, loading: false, got: true } : t));
   } catch {
     putTable(key, (t) => (t.ask === ask ? { ...t, loading: false } : t));
     toast(get().t("db.loadError"));
@@ -5120,8 +5349,20 @@ const rowOf = (type: string, id: string): DataRow | undefined =>
     .find((t) => t.type === type && t.rows.some((r) => r.id === id))
     ?.rows.find((r) => r.id === id);
 
+/** The collection of a row that is open or loaded here; undefined, not known. */
+const typeOfRow = (id: string): string | undefined => {
+  const { row, rows, tables } = get();
+  const open = row?.id === id ? row.type : undefined;
+  return (
+    open ??
+    Object.keys(rows).find((type) => rows[type]?.rows.some((r) => r.id === id)) ??
+    Object.values(tables).find((t) => t.rows.some((r) => r.id === id))?.type
+  );
+};
+
 /** Rows gone from a collection: out of its loaded rows and of every page's table of it. */
 const dropRows = (type: string, gone: readonly string[]) => {
+  for (const id of gone) readings.get(type)?.gone.add(id);
   const now = get().rows[type];
   const tables = Object.fromEntries(
     Object.entries(get().tables).map(([k, t]) =>
@@ -5142,6 +5383,7 @@ const dropRows = (type: string, gone: readonly string[]) => {
 };
 
 const putRow = (type: string, row: DataRow) => {
+  readings.get(type)?.written.add(row.id);
   // A page's table of the collection takes it too: a new row first; the table's rules, read in the app over what
   // it holds, leave out one that does not match (as before, with the rows of the whole collection).
   const put = (rows: DataRow[]) =>
@@ -5269,6 +5511,7 @@ export async function addRow(type: string, values: Record<string, DataValue> = {
   try {
     const row = await agent.createRow(type, values);
     if (row) putRow(type, row);
+    rowsChanged(type);
     if (type === MY_DATA) await afterMyData();
     return row;
   } catch (e) {
@@ -5283,8 +5526,105 @@ export async function openNewRow(type: string, id: string) {
   if (get().view.kind === "row") set({ pageFocus: { title: true } });
 }
 
+/** Whether files can be added to this collection (it keeps them as rows, and this device can send one). */
+export const takesFiles = (type: string) =>
+  canAttach() && holdsFiles(get().dataTypes?.find((x) => x.id === type));
+
+/** Whether a new row of this collection is a file chosen: it takes them, and all of its rows are files. */
+async function newIsFile(type: string): Promise<boolean> {
+  if (!takesFiles(type)) return false;
+  // Asked for here when no table has them: `loadRows` leaves nothing behind when another reading takes its place.
+  const rows =
+    get().rows[type]?.rows ??
+    Object.values(get().tables).find((x) => x.type === type && x.got)?.rows ??
+    (await agent.dataRows(type).catch(() => null))?.rows;
+  if (!rows) {
+    toast(get().t("db.loadError"));
+    return false;
+  }
+  return rowsAreFiles(get().dataTypes?.find((x) => x.id === type)?.titleField ?? "", rows);
+}
+
+/** The chooser on screen, held until it answers (one closed without choosing never does). */
+let chooser: HTMLInputElement | null = null;
+/**
+ * «Nuevo» in a collection whose rows are files: the system's chooser (the phone's own on Android), several files at
+ * once; each chosen is a row already filled, with `values`. Closed without choosing, nothing is made. False where a
+ * new row is not a file: the caller makes it.
+ */
+export async function newFiles(
+  type: string,
+  values: Record<string, DataValue> = {},
+): Promise<boolean> {
+  if (!(await newIsFile(type))) return false;
+  if (hostRef.chooseFiles) {
+    void addFilesTo(type, await hostRef.chooseFiles(), values);
+    return true;
+  }
+  const input = document.createElement("input");
+  chooser = input;
+  input.type = "file";
+  input.multiple = true;
+  input.onchange = () => {
+    chooser = null;
+    void addFilesTo(
+      type,
+      [...(input.files ?? [])].flatMap((f) => outgoing(f) ?? []),
+      values,
+    );
+  };
+  // The system's chooser, opened by the owner's own click (I-32).
+  chooser.showPicker();
+  return true;
+}
+/**
+ * Files added to a collection (task 213): each goes up streamed, one after another in the order given, and is a row
+ * of it the moment the server has it; one that cannot go in says why in its line, and the rest go on.
+ */
+export async function addFilesTo(
+  type: string,
+  files: readonly Outgoing[],
+  values: Record<string, DataValue> = {},
+) {
+  if (!files.length) return;
+  const change = (f: (l: readonly Upload[]) => readonly Upload[]) =>
+    set((s) => ({ tableUploads: withUploads(s.tableUploads, type, f) }));
+  const put = (key: string, u: Partial<Upload>) =>
+    change((l) => l.map((x) => (x.key === key ? { ...x, ...u } : x)));
+  const going = files.map((file) => ({ file, u: added(`t${++uploadKeys}`, file) }));
+  // What failed before is let go when more are added: most often, the same ones again.
+  change((l) => [...l.filter((x) => x.state === "uploading"), ...going.map((g) => g.u)]);
+  const place = uploadPlace(type, values);
+  for (const { file, u } of going) {
+    if (u.state !== "uploading") continue;
+    let shown = 0;
+    const end = addedEnd(
+      await file
+        .send((sent) => {
+          const now = Date.now();
+          if (now - shown < 120) return;
+          shown = now;
+          put(u.key, { sent });
+        }, place)
+        .catch(() => ({ error: "offline" as const })),
+    );
+    if ("why" in end) {
+      put(u.key, { state: end.why === "too-big" ? "too-big" : "failed", why: end.why });
+      continue;
+    }
+    change((l) => l.filter((x) => x.key !== u.key));
+    putRow(type, end.row);
+    rowsChanged(type);
+  }
+}
+/** Takes the line of a file that could not be added off its table. */
+export const forgetAdded = (type: string, key: string) =>
+  set((s) => ({
+    tableUploads: withUploads(s.tableUploads, type, (l) => l.filter((u) => u.key !== key)),
+  }));
+
 /** Whether a collection's rows, or its daughters', hold files. */
-function holdsFiles(type: string): boolean {
+function filesUnder(type: string): boolean {
   const all = get().dataTypes ?? [];
   const under = (id: string | undefined, seen = 0): boolean =>
     id === type || (!!id && seen < 20 && under(all.find((x) => x.id === id)?.parent, seen + 1));
@@ -5296,7 +5636,7 @@ function holdsFiles(type: string): boolean {
  */
 async function mayDeleteFiles(type: string, ids: string[]): Promise<boolean> {
   if (!get().dataTypes) await loadDataTypes();
-  if (!holdsFiles(type)) return true;
+  if (!filesUnder(type)) return true;
   let pages = 0;
   try {
     // What was just put in the open page or note counts too.
@@ -5348,12 +5688,14 @@ export async function deleteRows(type: string, ids: string[]): Promise<boolean> 
     void afterMyData();
   }
   dropRows(type, gone);
+  rowsChanged(type);
   void loadTree();
   toast(gone.length === 1 ? t("db.deleted") : t("db.deletedN", { n: gone.length }), {
     label: t("toast.undo"),
     run: () =>
       void Promise.all(gone.map((id) => broughtBack(agent.restoreRow(id))))
         .then(async () => {
+          rowsChanged(type);
           if (type === MY_DATA) await afterMyData();
           else await Promise.all([loadRows(type), loadTree()]);
         })
@@ -5911,6 +6253,7 @@ async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<u
     unreachable = false;
     settleUnsent(w.path, sent);
     notHeld(all);
+    if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
   } catch (e) {
     if (unreached(e)) {
@@ -6009,6 +6352,7 @@ async function sendParts(
       last = await put(part);
       settleUnsent(part.path, sent, part);
       notHeld(part);
+      if (part.kind === "row" && Object.keys(part.values).length) rowsChanged(typeOfRow(part.id));
     } catch (e) {
       const changed = part.kind === "row" ? changedIn(e) : null;
       if (changed) {
@@ -6245,6 +6589,7 @@ export async function restoreHeld(h: Held) {
   if (h.kind === "page") await loadPages();
   else {
     void loadTree();
+    rowsChanged();
     for (const [type, r] of Object.entries(get().rows))
       if (r.rows.some((x) => x.id === h.id)) void loadRows(type);
   }
@@ -6439,6 +6784,10 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   });
   // A row with something typed kept for it stays on the screen: the notice says where it is.
   const gone = c.gone.filter((id) => rowOf(type, id) && !unsent.some((w) => w.id === id));
+  // Nor does a part of the collection still to come bring back what was deleted meanwhile.
+  for (const id of c.gone) readings.get(type)?.gone.add(id);
+  // Nor does its end take away one changed elsewhere, which moved to the front as the parts came.
+  for (const r of news) readings.get(type)?.written.add(r.id);
   if (!news.length && !gone.length) return;
   const cur = get().rows[type];
   if (cur) {
@@ -6461,6 +6810,8 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
   }
   if (gone.length) dropRows(type, gone);
   reloadTables(type);
+  // The numbers and charts beside the table say the same as it.
+  rowsChanged(type);
 }
 
 /** Each kept write's 5xx answers in a row to its resends in this run (core/unsent.ts `failedAgain`). */
@@ -6565,6 +6916,7 @@ export async function tickToday(item: TodayItem, undo = false) {
     // What was typed in the same note and is kept stays kept: only the ticked field was answered (task 106).
     settleUnsent(tick.path, tick.at, tick);
     if (saved && get().rows[item.type]) putRow(item.type, saved);
+    rowsChanged(item.type);
     if (!undo)
       toast(t(item.done ? "today.undone" : "today.done", { title: item.title }), {
         label: t("toast.undo"),

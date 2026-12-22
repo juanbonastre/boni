@@ -97,7 +97,7 @@ class AndroidBridge(
         "takeLaunch" -> activity?.takeLaunch()
         // «Adjuntar» in the conversation (task 114): the phone's picker, then each file chosen sent by its key.
         "chooseFiles" -> activity?.chooseFiles() ?: JSONArray()
-        "uploadFile" -> uploadFile(a.getString(0))
+        "uploadFile" -> uploadFile(a.getString(0), a.optString(1))
         "pictureReady" -> onPicture?.let { ui.post(it) }.let { null }
         // An outside address (a mail in its webmail, task 55): the phone's browser; http(s) only.
         "openUrl" -> {
@@ -115,10 +115,10 @@ class AndroidBridge(
     }
 
     /** Sends the chosen file `key`, telling the page how much has gone a few times a second (`upload` events). */
-    private fun uploadFile(key: String): JSONObject {
+    private fun uploadFile(key: String, place: String): JSONObject {
         val (name, size, open) = activity?.chosen?.take(key) ?: return JSONObject().put("error", "unreadable")
         var shown = 0L
-        return shell.upload(name, size, open) { sent ->
+        return shell.upload(name, place, size, open) { sent ->
             val now = System.currentTimeMillis()
             if (now - shown >= 150) {
                 shown = now

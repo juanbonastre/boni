@@ -223,6 +223,25 @@ describe("api", () => {
     );
   });
 
+  it("a chart asked for again after a change is not given the answer that left before it", async () => {
+    const answers: ((total: number) => void)[] = [];
+    const api = {
+      chartData: () =>
+        new Promise((done) => answers.push((total) => done({ chart_id: "c", series: [], total }))),
+    } as unknown as BoniApi;
+    const repo = new ChartRepository(() => api, new MemoryStore());
+    const before = repo.load("c", null, 0);
+    const after = repo.load("c", null, 1);
+    expect(repo.requests).toBe(2);
+    answers[1]?.(2);
+    expect((await after).data?.total).toBe(2);
+    answers[0]?.(1);
+    await before;
+    // The older one, though it came last, is not kept as the chart's.
+    expect((await repo.load("c", null, 1)).data?.total).toBe(2);
+    expect(repo.requests).toBe(2);
+  });
+
   it("cards and widgets of one chart share one request per refresh, and offline shows the saved answer", async () => {
     const { transport, seen } = fakeServer();
     const store = new MemoryStore();

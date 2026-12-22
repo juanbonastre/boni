@@ -176,7 +176,10 @@ export function store(
     shape(collection)?.fields.find((f) => f.key === field)?.type;
   const matching = (collection: string, where: Parameters<Collections["find"]>[0]["where"]) =>
     (live.get(collection) ?? []).filter((r) =>
-      matchesFilters(r.json, typeOf(collection), where, "2026-11-02"),
+      matchesFilters(r.json, typeOf(collection), where, {
+        today: "2026-11-02",
+        zone: "Europe/Madrid",
+      }),
     );
   const find = (collection: string, id: string) => {
     const rows = live.get(collection) ?? [];

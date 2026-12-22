@@ -3,36 +3,25 @@
  * repetition.
  */
 import { civilFromDays, monthNames, type Recurrence, weekdayNames } from "@boni/calendar";
-import { useEffect, useState } from "react";
-import { onKeys } from "../host.ts";
+import { useState } from "react";
 import { t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { DateField } from "./fields.tsx";
-
-function useEscape(onClose: () => void, active = true) {
-  useEffect(() => {
-    if (!active) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    return onKeys(key, true);
-  }, [onClose, active]);
-}
+import { useDialog } from "./useDialog.ts";
 
 /** "This event / this and following / all" for edits and deletions inside a series. */
 export function ScopeModal() {
   const prompt = useApp((s) => s.scopePrompt);
   const cancel = () => prompt?.onCancel();
-  useEscape(cancel, prompt !== null);
+  const box = useDialog(cancel, prompt !== null);
   if (!prompt) return null;
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
       <div
+        ref={box}
         className="modal scope"
         role="dialog"
+        aria-modal="true"
         aria-label={t(prompt.kind === "delete" ? "scope.deleteTitle" : "scope.editTitle")}
       >
         <div className="modal-head">
@@ -90,7 +79,7 @@ export function RecurrenceModal({
   onSave: (r: Recurrence) => void;
   onClose: () => void;
 }) {
-  useEscape(onClose);
+  const box = useDialog(onClose);
   const locale = useApp((s) => s.settings.locale);
   const first = useApp((s) => s.settings.firstDay);
   const [freq, setFreq] = useState<Recurrence["freq"]>(initial?.freq ?? "weekly");
@@ -117,7 +106,13 @@ export function RecurrenceModal({
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={t("rec.customTitle")}>
+      <div
+        ref={box}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("rec.customTitle")}
+      >
         <div className="modal-head">
           <h2>{t("rec.customTitle")}</h2>
         </div>

@@ -172,12 +172,17 @@ export function onKeys(handler: (e: KeyboardEvent) => void, capture = false): ()
   return () => target.removeEventListener("keydown", h, capture);
 }
 
+/** What has the focus, seen from inside the app (in a shadow root the document only knows its host). */
+export function focusedInApp(): HTMLElement | null {
+  const node = root?.getRootNode() as Document | ShadowRoot | undefined;
+  return (node ?? document).activeElement as HTMLElement | null;
+}
+
 /**
  * Takes the focus off whatever control has it. When the app shares the window the focus stays in
  * the app (on its root), so its shortcuts keep working.
  */
 export function releaseFocus(): void {
-  const node = root?.getRootNode() as Document | ShadowRoot | undefined;
-  ((node ?? document).activeElement as HTMLElement | null)?.blur?.();
+  focusedInApp()?.blur?.();
   if (host.keys === "root") root?.focus({ preventScroll: true });
 }

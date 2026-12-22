@@ -132,6 +132,44 @@ test("problem 22 · an open table shows what is changed, added and deleted elsew
   await expect(page.locator(".db-table tbody tr")).toHaveCount(3);
 });
 
+test("a number of a page is counted again when its table shows what changed elsewhere (task 213)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    changes: true,
+    pages: [
+      {
+        id: "p_c",
+        title: "Cuentas",
+        spec: {
+          version: 1,
+          blocks: [
+            {
+              id: "b_n",
+              type: "number",
+              collection: "t_libro",
+              measure: "count",
+              period: "all",
+              title: "Cuántos",
+            },
+            { id: "b_t", type: "database", source: "t_libro", view: { layout: "table" } },
+          ],
+        },
+      },
+    ],
+  });
+  await openPage(page, "Cuentas");
+  await expect(line(page, "Rayuela")).toHaveCount(1);
+  const number = page.locator('[data-block="b_n"] .kpi-value');
+  await expect(number).toHaveText("3");
+  await elsewhere(page, "POST", "api/data/types/t_libro/rows", {
+    values: { f_titulo: "Bestiario" },
+  });
+  await expect(line(page, "Bestiario")).toHaveCount(1);
+  await expect(number).toHaveText("4");
+});
+
 test("problem 22 · a cell changed elsewhere is not written over: its new value shows and what was typed is kept", async ({
   page,
 }) => {

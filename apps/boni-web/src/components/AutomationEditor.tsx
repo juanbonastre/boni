@@ -20,6 +20,7 @@ import {
   type Opened,
   type PublishView,
 } from "../automations/client.ts";
+import { lostNames } from "../automations/lost.ts";
 import { triggerFor } from "../automations/panel.ts";
 import {
   PUBLISH_WORDS,
@@ -711,7 +712,15 @@ export function AutomationPage({
             run: () => void toggle(true),
           });
         else if (r.refused === "invalid" && r.problems?.length)
-          toast(said(t, "problem", r.problems[0] as never, locale));
+          toast(
+            said(
+              t,
+              "problem",
+              r.problems[0] as never,
+              locale,
+              lostNames(useStore.getState().dataTypes),
+            ),
+          );
         else toast(refusedWords(t, r.refused));
         return;
       }

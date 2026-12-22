@@ -183,7 +183,7 @@ describe("what stops a publish and what is worth a look (F14d)", () => {
 
   it("AU-96 · what is worth a look and stops nothing: an output not connected, a step no trigger reaches, a step never tested or with a stale test, a pinned output, a limit that is not its default", () => {
     const s = sketch(52)
-      .step("Inicio", "manual")
+      .step("Inicio", "manual", { fields: [{ key: "a", name: "A", type: "text" }] })
       .step("Si", "if", { where: [{ field: "a", op: "not_empty" }] })
       .step("Sí", "edit", { fields: [{ field: "x", value: 1 }] })
       .step("Otro", "edit", { fields: [{ field: "x", value: 2 }] })

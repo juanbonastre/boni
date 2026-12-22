@@ -69,6 +69,8 @@ export interface DataType {
   icon: string;
   titleField: string;
   fields: DataField[];
+  /** The keys of the fields it has and no screen shows: an automation may still name one. */
+  hiddenKeys?: string[];
   count: number;
   /** How much the models may see of it (the owner's choice). */
   level: AiLevel;
@@ -264,6 +266,11 @@ const fieldsOf = (t: TypeDef): DataField[] =>
       ...(f.from ? { inherited: true } : {}),
     }));
 
+const hiddenOf = (t: TypeDef) => {
+  const keys = t.fields.flatMap((f) => (f.hidden && !f.archived ? [f.key] : []));
+  return keys.length ? { hiddenKeys: keys } : {};
+};
+
 /** The user's collections, and Boni's own records after them when given (read only, `private`: no model sees them). */
 export function listTypes(store: UserStore, sys?: SystemCollections): DataType[] {
   const zones = store.zones();
@@ -300,6 +307,7 @@ export function listTypes(store: UserStore, sys?: SystemCollections): DataType[]
       icon: t.icon ?? "",
       titleField: t.titleField,
       fields: fieldsOf(t),
+      ...hiddenOf(t),
       // Her table's rows: hers and her daughters'.
       count: branch(types, t.id).reduce((n, id) => n + store.count(id), 0),
       level: levels[t.id] ?? "visible",
@@ -380,9 +388,32 @@ export function setRule(
   }
 }
 
+/** At most so many rows in one answer: each one's system columns are read apart (A-15); the rest are asked for next. */
 const ROW_LIMIT = 2000;
 
-/** The rows of a type (the latest changed first), with the titles of what their relations point to. */
+/**
+ * Where an answer goes on from: the last row it gave, «updated,id». A row changed or deleted since is no longer there:
+ * then from the rows changed at its instant on, some of them given again, never one left out.
+ */
+function rowsAfter(all: readonly Entity[], after: string): readonly Entity[] {
+  const at = Number(after.slice(0, after.indexOf(",")));
+  const id = after.slice(after.indexOf(",") + 1);
+  const i = all.findIndex((e) => e.updated === at && e.id === id);
+  return i >= 0 ? all.slice(i + 1) : all.filter((e) => e.updated <= at);
+}
+
+/** One answer's rows out of all of them: how many there are, and where the next answer goes on from (none: the last). */
+function rowPage(all: readonly Entity[], after: string | null | undefined) {
+  const left = after ? rowsAfter(all, after) : all;
+  const page = left.slice(0, ROW_LIMIT);
+  const last = page.at(-1);
+  return {
+    page,
+    total: all.length,
+    next: last && left.length > page.length ? `${last.updated},${last.id}` : null,
+  };
+}
+
 /**
  * The collection's pending proposals to create an entry, as rows drawn apart (decided 2026-10-22: ghost rows): not
  * entities, so nothing counts them (the AI, totals, charts); the app shows them dashed, accepted or rejected there.
@@ -421,11 +452,22 @@ export function ghostRows(store: UserStore, typeId: string): GhostRow[] {
   return out;
 }
 
+/**
+ * The rows of a type (the latest changed first), with the titles of what their relations point to: at most
+ * `ROW_LIMIT`, of `total`; `next`, when there are more, is the `after` that gives those that follow (task 213).
+ */
 export function listRows(
   store: UserStore,
   type: string,
   sys?: SystemCollections,
-): { rows: DataRow[]; titles: Record<string, string>; truncated: boolean; ghosts: GhostRow[] } {
+  after?: string | null,
+): {
+  rows: DataRow[];
+  titles: Record<string, string>;
+  total: number;
+  next: string | null;
+  ghosts: GhostRow[];
+} {
   const mine = sys?.types[type];
   if (mine && type === SYS.data.id) {
     // «Mis datos» (myData.ts): in the tree's order, a row's mother by its name.
@@ -434,30 +476,33 @@ export function listRows(
     return {
       rows: all.map(myDataRow),
       titles,
-      truncated: false,
+      total: all.length,
+      next: null,
       ghosts: [],
     };
   }
   if (mine && type === SYS.flows.id) {
     // «Flujos» (flowsCollection.ts): the flows on first, then by name.
-    return { rows: (sys?.rows(type) ?? []).map(flowRow), titles: {}, truncated: false, ghosts: [] };
+    const rows = (sys?.rows(type) ?? []).map(flowRow);
+    return { rows, titles: {}, total: rows.length, next: null, ghosts: [] };
   }
   if (mine) {
     // Boni's own records: the latest first, no relations, no proposals.
     const all = [...(sys?.rows(type) ?? [])].sort((a, b) => b.updated - a.updated);
-    const rows = all
-      .slice(0, ROW_LIMIT)
-      .map((e) => ({ id: e.id, values: e.values, updated: e.updated }));
-    return { rows, titles: {}, truncated: all.length > rows.length, ghosts: [] };
+    const { page, total, next } = rowPage(all, after);
+    const rows = page.map((e) => ({ id: e.id, values: e.values, updated: e.updated }));
+    return { rows, titles: {}, total, next, ghosts: [] };
   }
   const def = userTypes(store).find((t) => t.id === type);
   if (!def) throw new DataError("not-found");
   // A mother's table has her daughters' rows too, each with its own collection (docs/clases.md §2.3; D-11).
   const all = store.entities(type, { deep: true }).sort((a, b) => b.updated - a.updated);
+  const { page, total, next } = rowPage(all, after);
   return {
-    ...asShown(store, def, all.slice(0, ROW_LIMIT)),
-    truncated: all.length > ROW_LIMIT,
-    ghosts: ghostRows(store, type),
+    ...asShown(store, def, page),
+    total,
+    next,
+    ghosts: after ? [] : ghostRows(store, type),
   };
 }
 
@@ -1229,7 +1274,46 @@ export function restoreColumn(
   const def = columnOwner(store, type);
   const f = def.fields.find((x) => x.id === field && x.archived);
   if (!f) throw new DataError("not-found");
+  // Its name may have been given to another column since it was taken out.
+  if (taken(def, f.name)) throw new DataError("taken");
   store.applySchema({ op: "archive_field", type, field: f.id, archived: false }, meta(device));
+}
+
+/** A deleted column as «Papelera» lists it: its collection, its name and kind, and when it was taken out. */
+export interface TrashedColumn {
+  type: string;
+  collection: string;
+  icon: string;
+  id: string;
+  name: string;
+  kind: FieldType;
+  /** 0 when the log does not say (a column kept aside when its collection changed mother). */
+  deleted: number;
+}
+/** The user's deleted columns, the latest first: each once, in the collection it is of (not in her daughters'). */
+export function trashedColumns(store: UserStore): TrashedColumn[] {
+  return userTypes(store)
+    .flatMap((t) => {
+      const gone = t.fields.filter((f) => f.archived && !f.from && !f.hidden);
+      if (!gone.length) return [];
+      const when = new Map<string, { at: number; seq: number }>();
+      for (const r of store.log({ target: t.id })) {
+        const op = (r.after as { op?: SchemaOp } | null)?.op;
+        if (op?.op === "archive_field" && op.archived) when.set(op.field, r);
+      }
+      return gone.map((f) => ({
+        type: t.id,
+        collection: t.name,
+        icon: t.icon ?? "",
+        id: f.id,
+        name: f.name,
+        kind: f.type,
+        deleted: when.get(f.id)?.at ?? 0,
+        seq: when.get(f.id)?.seq ?? 0,
+      }));
+    })
+    .sort((a, b) => b.seq - a.seq || a.name.localeCompare(b.name, "es"))
+    .map(({ seq: _, ...c }) => c);
 }
 
 /** A collection out of the tree (archived, undone like any change): only when nothing is left in its branch. */

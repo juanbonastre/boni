@@ -565,6 +565,37 @@ test.describe("the editor", () => {
     await logLine(page).click();
     await expect(page.locator(".auto-card.selected")).toHaveAttribute("data-step", "s_01jfiltrar");
   });
+  test("AU-64 · the boxes of the canvas open beside their button and whole inside the window: «Probar»'s fields and the «⋯» of a step's bar", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { automations: [testOf(ALL_DONE)], agent: BEFORE() });
+    await openCanvas(page, TESTED.name, 7);
+    const beside = async (button: ReturnType<Page["locator"]>) => {
+      const box = page.locator(".pop-box");
+      await expect(box).toBeVisible();
+      await expect(box).toBeInViewport({ ratio: 1 });
+      const [b, x] = [await button.boundingBox(), await box.boundingBox()];
+      if (!b || !x) throw new Error("not on the screen");
+      // Over it or under it, a few pixels away, and one of their sides in line.
+      expect(
+        Math.min(Math.abs(b.y - (x.y + x.height)), Math.abs(x.y - (b.y + b.height))),
+      ).toBeLessThan(9);
+      expect(x.x).toBeLessThan(b.x + b.width);
+      expect(x.x + x.width).toBeGreaterThan(b.x);
+    };
+    await testGo(page).click();
+    await beside(testGo(page));
+    // What it asks is the first thing Tab finds, and Esc gives the button the focus back.
+    await press(page, "Tab");
+    await expect(testBar(page).getByRole("spinbutton", { name: "Mínimo" })).toBeFocused();
+    await press(page, "Escape");
+    await expect(page.locator(".pop-box")).toHaveCount(0);
+    await expect(testGo(page)).toBeFocused();
+    await card(page, "s_01jsi").click();
+    const more = bar(page).locator("[aria-haspopup]");
+    await more.click();
+    await beside(more);
+  });
   test("AU-65 · a step is added from the «+» of the top, the «+» of an output with no arrow (or dragging from it), the «+» of a selected arrow and a right click on the canvas: the four open the same panel, and the step chosen ends connected and selected", async ({
     page,
   }) => {
@@ -852,6 +883,56 @@ test.describe("the editor", () => {
     await expect(cards(page)).toHaveCount(4);
     expect((await asked(page)).slice(before)).toEqual([]);
   });
+  for (const [language, arrowName] of [
+    ["es", "Flecha de «Disparado por el usuario» a «Buscar filas en Libros»"],
+    ["en", "Arrow from «Disparado por el usuario» to «Buscar filas en Libros»"],
+  ] as const)
+    test(`AU-68 · with the keyboard: Tab reaches each step and shows which one it is on, Intro and Space open it, closed the focus is back on it, and the arrows are announced by their steps' names, never by their ids (${language})`, async ({
+      page,
+    }) => {
+      await openApp(page, "/?still", { automations: [CHAIN], agent: BEFORE(), language });
+      await page
+        .locator(".sidebar")
+        .getByRole("button", {
+          name: language === "es" ? "Automatizaciones" : "Automations",
+          exact: true,
+        })
+        .click();
+      await page.locator(".db-table tbody tr").getByText(CHAIN.name, { exact: true }).click();
+      await expect(cards(page)).toHaveCount(4);
+      const search = node(page, "s_01jbuscar");
+      await expect(search).toHaveAccessibleName("Buscar filas en Libros");
+      await expect(search).toHaveAccessibleDescription(
+        language === "es" ? "Intro: abrir" : "Enter: open",
+      );
+      const names = await page
+        .locator(".react-flow__edge")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+      expect(names).toHaveLength(3);
+      expect(names[0]).toBe(arrowName);
+      expect(names.join(" ")).not.toMatch(/s_/);
+      // From the last thing of the header, Tab by Tab until the step.
+      await head(page).getByRole("button").last().focus();
+      const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-id"));
+      for (let i = 0; i < 12 && (await focused()) !== "s_01jbuscar"; i++) await press(page, "Tab");
+      await expect(search).toBeFocused();
+      const outline = (id: string) =>
+        card(page, id).evaluate((el) => getComputedStyle(el).outlineStyle);
+      expect(await outline("s_01jbuscar")).toBe("solid");
+      expect(await outline("s_01jfiltrar")).toBe("none");
+      for (const key of ["Enter", "Space"]) {
+        await press(page, key);
+        await expect(view(page)).toHaveAttribute("data-step", "s_01jbuscar");
+        await press(page, "Escape");
+        await expect(view(page)).toHaveCount(0);
+        await expect(search).toBeFocused();
+      }
+      // An arrow with the focus is selected with Intro; its trash is then Supr's, as with the mouse.
+      await page.locator(".react-flow__edge").first().focus();
+      await press(page, "Enter");
+      await expect(page.locator(".auto-arrow.selected")).toHaveCount(1);
+      await expect(view(page)).toHaveCount(0);
+    });
   test("AU-68 · steps copied in one automation are pasted in another, with new ids and the arrows between them", async ({
     page,
   }) => {

@@ -1023,6 +1023,10 @@ select,
 
 .ev {
   position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
   border-radius: 6px;
   overflow: hidden;
   cursor: default;
@@ -1090,6 +1094,14 @@ select,
 .ev.linked .ev-resize,
 .bar.linked [data-bar-edge] {
   display: none;
+}
+/* The keyboard's ring: inside, so nothing clips it, and in the text's colour, since the accent is the selection's. */
+.ev:focus-visible,
+.bar:focus-visible,
+.mchip:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  z-index: 5;
 }
 .ev.dragging {
   opacity: 0.92;

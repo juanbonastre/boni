@@ -725,11 +725,12 @@ export function runDeps(
   // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
   const boni = boniPortFor(store, id, doc);
   // «Esta página» (AU-137): the page the version's «Mensaje de chat» names, for its port and for the policy's P26.
-  const paged = pageOfRun(store, doc, {
-    actor: "user",
-    device: hand.device,
-    ...(run ? { run } : {}),
-  });
+  const paged = pageOfRun(
+    store,
+    doc,
+    { actor: "user", device: hand.device, ...(run ? { run } : {}) },
+    hand.zone,
+  );
   return {
     policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope),
     ...(paged ? { page: paged.port } : {}),

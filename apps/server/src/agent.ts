@@ -451,6 +451,7 @@ export class AgentHost {
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: () => ({
           store: () => this.store(account),
+          today: () => this.today(),
           ...(this.sandboxRun ? { run: this.sandboxRun } : {}),
         }),
         // «¿De dónde viene?» for the planner (`entities.origin`): what the app draws on the map, as facts.
@@ -532,7 +533,8 @@ export class AgentHost {
     if (name === "pages" || name === "data")
       return {
         store,
-        figures: (page: string, block: string) => blockFigures(store, page, block),
+        figures: (page: string, block: string) =>
+          blockFigures(store, page, block, { zone: this.tz }),
         meta: {
           actor: "agent",
           run: run.run,
@@ -1418,6 +1420,7 @@ async function answerAgent(
         ? screenOf(store, refs, {
             mailAccount: host.mailAccountOf?.(who.account) ?? null,
             today: host.today(),
+            zone: host.tz,
             chart: (id) => host.savedChart?.(who.account, id) ?? null,
             toolTitle: (tool) => host.toolTitle(tool),
           })

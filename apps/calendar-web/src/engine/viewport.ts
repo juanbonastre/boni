@@ -169,6 +169,19 @@ export class Viewport {
     this.kick();
   }
 
+  /** True when the first half hour from `minute` is (or is about to be) in view. */
+  showsMinute(minute: number): boolean {
+    const px = this.tHh / 60;
+    const end = Math.min(minute + 30, 24 * 60);
+    return minute * px >= this.tScrollY - 1 && end * px <= this.tScrollY + this.bodyHeight + 1;
+  }
+
+  /** Brings `minute` to a third of the height, unless it is already in view. */
+  reveal(minute: number, animate = true): void {
+    if (this.showsMinute(minute)) return;
+    this.scrollToMinute(minute - (this.bodyHeight / 3 / this.tHh) * 60, animate);
+  }
+
   /** Handles a wheel event inside the grid body. `py` = pointer y relative to the body top. */
   wheel(
     e: {

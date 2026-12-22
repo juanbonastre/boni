@@ -1,5 +1,13 @@
 import { type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -959,6 +967,31 @@ test("a picture pasted into a note is kept in Boni (in its only collection of fi
       .first()
       .evaluate((i) => (i as HTMLImageElement).naturalWidth),
   ).toBeGreaterThan(100);
+});
+
+test("a file chosen with «Nuevo» in a collection of files goes from its place on disk to that collection (task 213); in one that keeps notes too, «Nuevo» is a note as ever", async () => {
+  const w = await (app as ElectronApplication).firstWindow();
+  const pages = w.locator(".sidebar").getByRole("list", { name: "Páginas" });
+  const titles = w.locator(".db-table tbody tr[data-row] td.is-title");
+  const button = w.locator(".db-head").getByRole("button", { name: "Nuevo" });
+  await pages.getByRole("button", { name: "Adjuntos", exact: true }).click();
+  await expect(titles.filter({ hasText: "plano.png" })).toHaveCount(1);
+  const before = await titles.count();
+  // Over what a page takes (5 MB), sent by the main process a part at a time.
+  const path = join(dir, "acta (octubre).pdf");
+  writeFileSync(path, Buffer.alloc(6 * 1024 * 1024, 7));
+  const chooser = w.waitForEvent("filechooser");
+  await button.click();
+  await (await chooser).setFiles([path]);
+  await expect(titles).toHaveCount(before + 1);
+  await expect(titles.filter({ hasText: "acta (octubre).pdf" })).toHaveCount(1);
+  await expect(w.getByRole("button", { name: "Abrir archivo: acta (octubre).pdf" })).toBeVisible();
+  await expect(w.locator(".db-upload")).toHaveCount(0);
+  await pages.getByRole("button", { name: "Documentos", exact: true }).click();
+  await expect(titles.filter({ hasText: "poliza.pdf" })).toHaveCount(1);
+  const notes = await titles.count();
+  await button.click();
+  await expect(titles).toHaveCount(notes + 1);
 });
 
 test("Apariencia › Tamaño and Ctrl+0: the windows' zoom, kept in this computer's settings", async () => {

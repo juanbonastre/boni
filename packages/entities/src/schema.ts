@@ -220,8 +220,10 @@ export function typeErrors(def: TypeDef, schema: Schema): string[] {
     keys.add(f.key);
     if (!FIELD_TYPES.includes(f.type)) errors.push(`${where}: unknown type "${String(f.type)}"`);
     if (f.type === "select" || f.type === "multiselect") {
+      // The list may be empty (a column just made, its first value makes its first option), never missing: that is a
+      // definition written by hand or by a model that forgot it.
       const opts = f.options ?? [];
-      if (opts.length === 0) errors.push(`${where}: a ${f.type} needs options`);
+      if (!f.options) errors.push(`${where}: a ${f.type} needs options`);
       if (new Set(opts.map((o) => o.id)).size !== opts.length)
         errors.push(`${where}: option ids repeat`);
     } else if (f.options) errors.push(`${where}: only select fields have options`);

@@ -74,6 +74,7 @@ const input = (
   connections,
   collectionNamed: named,
   today: "2026-11-16",
+  zone: "Europe/Madrid",
   test: false,
   ...more,
 });

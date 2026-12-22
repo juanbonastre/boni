@@ -16,7 +16,9 @@ import {
   useStore,
   watchRows,
 } from "../store.ts";
+import { RowsLeftLine } from "./DatabaseBlock.tsx";
 import { BottomSheet, LargeTitle, SwipeRow, shape, Tick, titleOf, useDay } from "./MobileParts.tsx";
+import { TableFiles } from "./TableFiles.tsx";
 
 /** «Páginas»: the search, the owner's pages and his collections, as grouped lists with what each holds. */
 export function MobileLibrary() {
@@ -119,6 +121,7 @@ export function MobileList({ type }: { type: string }) {
   const t = useStore((s) => s.t);
   const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
   const rows = useStore((s) => s.rows[type]?.rows);
+  const left = useStore((s) => s.rows[type]?.left);
   const day = useDay();
   const [filter, setFilter] = useState<"todo" | "done" | "all">("todo");
   const [menu, setMenu] = useState<DataRow | null>(null);
@@ -174,6 +177,7 @@ export function MobileList({ type }: { type: string }) {
   return (
     <main className="m-scroll m-screen">
       <LargeTitle title={def.name} />
+      <TableFiles type={type} />
       {done && (
         <div className="m-chips" role="tablist" aria-label={t("list.filter")}>
           {(["todo", "done", "all"] as const).map((f) => (
@@ -236,6 +240,7 @@ export function MobileList({ type }: { type: string }) {
           ))}
         </ul>
       )}
+      {left && <RowsLeftLine here={rows.length} left={left} looked={!!done && filter !== "all"} />}
       {shown.length > 0 && <p className="m-hint small">{t("list.gestures")}</p>}
       {menu && (
         <BottomSheet title={titleOf(def, menu) || t("page.untitled")} close={() => setMenu(null)}>

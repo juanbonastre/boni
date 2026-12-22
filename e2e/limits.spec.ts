@@ -76,6 +76,24 @@ test("Esc, a click elsewhere and a shortcut keep the detail open with a text ove
   await expect(ev(page, "Formación de otoño")).toHaveCount(1);
 });
 
+test("from an event reached with the keyboard, neither Enter, the arrows, Delete nor Esc lose a text over the limit (task 213)", async ({
+  page,
+}) => {
+  await open(page);
+  await ev(page, "Formación en línea").click();
+  await title(page).fill(LONG);
+  const other = ev(page, "Dentista");
+  for (const key of ["Enter", "Escape"]) {
+    await other.focus();
+    for (const k of ["ArrowUp", "ArrowRight", "Delete"]) await page.keyboard.press(k);
+    await expect(other).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(title(page)).toBeFocused();
+    await expect(title(page)).toHaveValue(LONG);
+    await expect(alert(page)).toHaveText(OVER);
+  }
+});
+
 test("the cross leaves a text over the limit: the event keeps its last title, and a new one what else it has (task 209)", async ({
   page,
 }) => {

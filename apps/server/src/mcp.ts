@@ -11,6 +11,7 @@ import {
   type ToolRegistry,
   type Val,
 } from "@boni/agent";
+import { dayToIso, todayIn } from "@boni/calendar";
 import {
   type FieldDef,
   type FieldType,
@@ -145,7 +146,7 @@ const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
 // ------------------------------------------------------------------ the view a model has
 
 function view(c: Ctx) {
-  const ro = readStore(c.store, c.now);
+  const ro = readStore(c.store, c.now, c.tz);
   // The entries a call names again and again (a query's every note points to one of a few projects): each read once
   // in the call (task 43: a query of 2,805 tasks read their project 2,805 times, 1.9 s with the NAS held).
   const got = new Map<string, StoredEntity | null>();
@@ -724,7 +725,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
         const out = await def.run(
-          { store: readStore(c.store, c.now), service: { store: c.store, meta } } as never,
+          { store: readStore(c.store, c.now, c.tz), service: { store: c.store, meta } } as never,
           args,
           said,
         );
@@ -931,7 +932,7 @@ const TOOLS: Tool[] = [
       if (filterErrors(items).length) throw new ToolFail("bad filter");
       const rules = filterRulesOf(items);
       const typeOf = (id: string) => t.fields.find((f) => f.id === id)?.type;
-      const today = new Date(c.now()).toISOString().slice(0, 10);
+      const on = { today: dayToIso(todayIn(c.tz, c.now())), zone: c.tz };
       // A model names options and related notes as notes show them (never by id): compare what it sees, in any case.
       const named = new Map(
         v
@@ -961,7 +962,7 @@ const TOOLS: Tool[] = [
       );
       return v.ro
         .list(t.id, { deep: true })
-        .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, today))
+        .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, on))
         .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
         .slice(Math.max(0, Math.floor(Number(a.offset) || 0)))
         .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 50)))
@@ -1417,7 +1418,7 @@ const TOOLS: Tool[] = [
       const run = apply ? `mcp-${randomUUID()}` : undefined;
       const r = reconcileImport(c.store, moneyFiles(c), {
         apply,
-        today: new Date(c.now()).toISOString().slice(0, 10),
+        today: dayToIso(todayIn(c.tz, c.now())),
         ...(run ? { run } : {}),
       });
       return {
@@ -1512,6 +1513,7 @@ const TOOLS: Tool[] = [
       return propose(c.store, a.manifest, `mcp:${c.device}`, {
         ...(data ? { data } : {}),
         now: c.now,
+        zone: c.tz,
       });
     },
   },
@@ -1552,12 +1554,10 @@ const TOOLS: Tool[] = [
       const name = str(a.function, "function", 64);
       // What an assistant passes may come from anywhere: it counts as external (P4 makes it wait for the owner).
       const outside = label("external", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
-      const r = await callFunction(
-        c.store,
-        ext.manifest,
-        name,
-        a.data !== undefined ? { data: { value: a.data, label: outside } } : {},
-      );
+      const r = await callFunction(c.store, ext.manifest, name, {
+        day: dayToIso(todayIn(c.tz, c.now())),
+        ...(a.data !== undefined ? { data: { value: a.data, label: outside } } : {}),
+      });
       if (!r.ok) throw new ToolFail(r.message);
       const plan = dryRun(c.store, r.changeSet, r.read);
       if (a.apply !== true) return { summary: r.changeSet.summary ?? "", dryRun: plan };

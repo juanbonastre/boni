@@ -302,6 +302,14 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
         })
       ).error,
     ).toBe(true);
+    // The app makes an empty list of values, filled as it is used; an assistant says its values (task 213, 49).
+    const noValues = await tool("create_collection", {
+      name: "Otra inventada",
+      description: "x",
+      properties: [{ name: "Fase", type: "select" }],
+    });
+    expect(noValues.error).toBe(true);
+    expect(noValues.text).toContain("Fase: a select needs its options");
     // A collection made by mistake goes back with its run while it is empty.
     const spare = await tool("create_collection", { name: "Sobra inventada", description: "x" });
     expect((await tool("undo", { run: spare.json.run })).json.undone).toBe(1);

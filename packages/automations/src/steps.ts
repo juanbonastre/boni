@@ -124,7 +124,10 @@ export function filterOf(
 export function passes(ctx: StepContext, row: Row, where: ParamValue | undefined): boolean {
   const items = filterOf(ctx, where);
   const today = ctx.dates.day(ctx.now, ctx.zone);
-  return matchesFilters(row.json, (f) => typeOfValue(row.json[f]), items, today);
+  return matchesFilters(row.json, (f) => typeOfValue(row.json[f]), items, {
+    today,
+    zone: ctx.zone,
+  });
 }
 
 /** A key for a value, the same for equal values whatever the order of their keys. */
