@@ -368,8 +368,9 @@ test.describe("the header and «Publicar»", () => {
             .evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]),
           `what scrolls at ${w}`,
         ).toEqual([0, 0]);
+        // At 800 the sidebar folds by itself (problem 176), and one line may be enough again.
+        if (w === 900) expect(await height()).toBeGreaterThan(oneLine);
       }
-      expect(await height()).toBeGreaterThan(oneLine);
       expect(await box.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
       await expect(page.locator(".auto-canvas")).toBeInViewport({ ratio: 1 });
     });
