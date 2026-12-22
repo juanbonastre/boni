@@ -157,6 +157,23 @@ test("a request from another part of the app to the same note takes out only the
   assert.equal(listIn(dir), null);
 });
 
+test("a page's save refused as stale with the window gone stays kept, with its base and marks, for the next start (task 209)", () => {
+  const dir = folder();
+  let clock = 100;
+  const u = createUnsent(dir, () => clock);
+  const base = { version: 3, title: "", icon: "", spec: { version: 1, blocks: [] } };
+  const kept = { ...page("p1", 90, "Hola"), base, sent: ["title:1a2b3c"] };
+  const stale = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 3 });
+  u.keep(JSON.stringify([kept]));
+  clock = 130;
+  u.answered(stale, taken(409), '{"error":"stale"}');
+  assert.deepEqual(listIn(dir), [kept]);
+  // Sent again and written: nothing of it is left (its base is no field of its own).
+  const again = u.sending("PUT", "api/pages/p1", { title: "Hola", base: 4 });
+  u.answered(again, taken(200), "{}");
+  assert.equal(listIn(dir), null);
+});
+
 test(`quitting waits for the answers in flight, ${QUIT_WAIT_MS} ms at most`, async (t) => {
   // On a fake clock (task 116): the waits are exact and a loaded machine cannot stretch them. Only setTimeout is
   // faked; setImmediate lets the promises settle between ticks.

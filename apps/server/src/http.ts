@@ -124,7 +124,8 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   GET  /api/snapshot  -> the calendar now (definitions, rows, version, ignored notes)
  *   GET  /api/changes?since=N -> rows changed or removed after version N (or { full: true })
  *   GET  /api/stream    -> Server-Sent Events: one "changes" event per new version
- *   POST /api/apply     { base, changes } -> { version, aliases } | 409 { conflict } (with BONI_WRITE)
+ *   POST /api/apply     { base, changes } -> { version, aliases } | 409 { conflict }
+ *                       | 400 { error: "invalid", message } (with BONI_WRITE)
  *   GET  /api/account   -> { prefs, externals, updated }: what the account shares among its devices
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
  *   PUT  /api/account/externals { externals }  -> { updated } (stored encrypted)
@@ -265,7 +266,15 @@ const UPLOAD_PATH = "/api/data/files/upload";
  */
 /** Data errors that say the request clashes with what is there (409), not that it is malformed. */
 // «locked»: a private collection lowered away from its own page (myData.ts says it as the protection route does).
-const CONFLICTS = new Set(["taken", "not-empty", "in-use", "locked"]);
+const CONFLICTS = new Set([
+  "taken",
+  "not-empty",
+  "in-use",
+  "locked",
+  "would-empty",
+  "changed",
+  "stale",
+]);
 
 export function makeApp(opts: ServerOptions): App {
   const { db, key, feeds, push } = opts;
@@ -817,16 +826,19 @@ export function makeApp(opts: ServerOptions): App {
         // A collection's columns, as Notion's properties (task 40).
         if (route === "POST /api/data/types/:type/fields")
           return send(res, 200, addColumn(store, params.type ?? "", await bodyOf(req), s.device));
-        if (route === "PUT /api/data/types/:type/fields/:field") {
-          changeColumn(store, params.type ?? "", params.field ?? "", await bodyOf(req), s.device);
-          return send(res, 200, {});
-        }
+        if (route === "PUT /api/data/types/:type/fields/:field")
+          return send(
+            res,
+            200,
+            changeColumn(store, params.type ?? "", params.field ?? "", await bodyOf(req), s.device),
+          );
         if (route === "DELETE /api/data/types/:type/fields/:field") {
           removeColumn(store, params.type ?? "", params.field ?? "", s.device);
           return send(res, 200, {});
         }
         if (route === "POST /api/data/types/:type/fields/:field/restore") {
-          restoreColumn(store, params.type ?? "", params.field ?? "", s.device);
+          const b = await bodyOf(req);
+          restoreColumn(store, params.type ?? "", params.field ?? "", s.device, b.undo);
           return send(res, 200, {});
         }
         if (route === "PUT /api/data/rows/:id/type") {
@@ -1132,6 +1144,7 @@ export function makeApp(opts: ServerOptions): App {
         if (e instanceof DataError)
           return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
             error: e.code,
+            ...e.detail,
           });
         if (e instanceof BlocksError) return send(res, 400, { error: e.code });
         throw e;
@@ -1190,6 +1203,8 @@ export function makeApp(opts: ServerOptions): App {
         if (e instanceof PageError)
           return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
             error: e.code,
+            // A save made on an older version: the page as it is now, for the app to merge with (task 209).
+            ...(e.code === "stale" ? { page: getPage(store, id) } : {}),
           });
         throw e;
       }
@@ -1432,8 +1447,10 @@ export function makeApp(opts: ServerOptions): App {
           tokenOf(req) ?? "",
           sessionUser(db, tokenOf(req))?.device,
         );
-        return r.ok
-          ? send(res, 200, r)
+        if (r.ok) return send(res, 200, r);
+        // A value over a limit is the device's to fix: a client error with the reason, nothing of it written.
+        return "invalid" in r
+          ? send(res, 400, { error: "invalid", message: r.invalid })
           : send(res, 409, { error: "conflict", conflict: r.conflict });
       }
       case "GET /api/account":

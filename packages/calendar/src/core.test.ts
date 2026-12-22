@@ -6,6 +6,7 @@ import {
   daysFromCivil,
   formatMinute,
   fromLocal,
+  fromLocalNear,
   generateSample,
   gmtLabel,
   isoWeek,
@@ -61,6 +62,18 @@ describe("timezones", () => {
     const ms = fromLocal(day, 4 * 60, tz);
     expect(toLocal(ms, tz).minute).toBe(240);
     expect(gmtLabel(fromLocal(daysFromCivil(2025, 12, 1), 0, tz), tz)).toBe("GMT+1");
+  });
+  it("reads the repeated hour of a change of clocks with the offset of the instant it came from (task 209)", () => {
+    const day = daysFromCivil(2025, 10, 26); // fall back, 03:00 -> 02:00: 02:30 happens twice
+    const summer = Date.parse("2025-10-26T00:30:00Z"); // 02:30 GMT+2
+    const winter = Date.parse("2025-10-26T01:30:00Z"); // 02:30 GMT+1
+    expect(fromLocalNear(day, 150, tz, summer)).toBe(summer);
+    expect(fromLocalNear(day, 150, tz, winter)).toBe(winter);
+    expect(fromLocalNear(day, 165, tz, winter)).toBe(winter + 15 * 60_000);
+    // Off that hour, or read from another day's offset: the same as fromLocal.
+    const july = daysFromCivil(2025, 7, 1);
+    expect(fromLocalNear(july, 600, tz, winter)).toBe(fromLocal(july, 600, tz));
+    expect(fromLocalNear(day, 600, tz, summer)).toBe(fromLocal(day, 600, tz));
   });
   it("formats minutes", () => {
     expect(formatMinute(7 * 60, true)).toBe("07:00");

@@ -26,11 +26,12 @@ import {
   toLocal,
   type When,
 } from "@boni/calendar";
+import { MAX_TEXT } from "@boni/entities";
 import { Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
 import { findInApp, onKeys } from "../host.ts";
-import { type Key, t } from "../i18n.ts";
+import { formatNumber, type Key, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
 import { ExternalSettings } from "./ExternalSettings.tsx";
@@ -758,6 +759,8 @@ export function Palette() {
     return needle ? list.filter((c) => c.label.toLowerCase().includes(needle)) : list;
   }, [q]);
 
+  // A title over what an event's takes makes no event: said under the box, where it can be shortened (task 209).
+  const over = (parsed?.title.length ?? 0) > MAX_TEXT;
   const tz = app.settings.tz;
   /** When the event would be: what the preview says is what Enter makes. */
   const when = useMemo((): When | null => {
@@ -770,7 +773,7 @@ export function Palette() {
   const hour = (ms: number) => formatMinute(toLocal(ms, tz).minute, app.settings.h24);
 
   const createItem: Command | null =
-    parsed?.title && when
+    parsed?.title && when && !over
       ? {
           id: "create",
           label: `${t("palette.create")}: ${parsed.title}`,
@@ -860,10 +863,17 @@ export function Palette() {
               setSel((s) => Math.max(0, s - 1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(items[sel]);
+              if (!over) run(items[sel]);
             }
           }}
         />
+        {over && (
+          <div className="palette-preview">
+            <span className="field-limit" role="alert">
+              {t("field.maxLength", { n: formatNumber(MAX_TEXT) })}
+            </span>
+          </div>
+        )}
         {parsed && when && createItem && (
           <div className="palette-preview">
             {[

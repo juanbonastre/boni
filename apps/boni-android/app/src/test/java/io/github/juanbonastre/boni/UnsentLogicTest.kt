@@ -1,5 +1,6 @@
 package io.github.juanbonastre.boni
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,11 @@ class UnsentLogicTest {
     private fun page(id: String, at: Long, title: String) = JSONObject()
         .put("path", "api/pages/$id").put("at", at).put("id", id).put("kind", "page")
         .put("patch", JSONObject().put("title", title))
+
+    /** A page's write with the server's copy it was made on and the marks of its saves in flight (task 209). */
+    private fun based(id: String, at: Long, title: String, version: Int, vararg sent: String) = page(id, at, title)
+        .put("base", JSONObject().put("version", version).put("title", "").put("icon", "").put("spec", JSONObject()))
+        .put("sent", JSONArray(sent.toList()))
 
     private fun row(id: String, at: Long, values: JSONObject, body: String? = null) = JSONObject()
         .put("path", "api/data/rows/$id").put("at", at).put("id", id).put("kind", "row").put("values", values)
@@ -311,5 +317,80 @@ class UnsentLogicTest {
             listOf(0, 1, 2, 3, 4, 5, 40).map { UnsentLogic.laterIn(it) },
         )
         assertEquals(30_000L, UnsentLogic.laterIn(-1))
+    }
+
+    @Test
+    fun thePagesSaveNamesTheVersionItWasMadeOnAndTheListIsLeftAsItWas() {
+        // Without it the server writes it over what another device changed meanwhile (task 209).
+        val w = based("p1", 1, "Uno", 3, "title:1a2b3c")
+        val r = UnsentLogic.requestOf(w)!!
+        assertEquals("PUT api/pages/p1", "${r.method} ${r.path}")
+        assertBody("""{"title":"Uno","base":3}""", r.body)
+        assertSameList(listOf(based("p1", 1, "Uno", 3, "title:1a2b3c")), listOf(w))
+        // Kept before task 209, or with a base that says no version: it goes without one, as before.
+        assertBody("""{"title":"Uno"}""", UnsentLogic.requestOf(page("p1", 1, "Uno"))!!.body)
+        assertBody("""{"title":"Uno"}""", UnsentLogic.requestOf(page("p1", 1, "Uno").put("base", JSONObject()))!!.body)
+        assertBody("""{"title":"Uno"}""", UnsentLogic.requestOf(page("p1", 1, "Uno").put("base", JSONObject().put("version", "3")))!!.body)
+    }
+
+    @Test
+    fun aPagesSaveTheServerRefusesStaysKeptWholeWithNoLaterTryAndTheOthersGo() {
+        for (status in listOf(409, 400, 413)) {
+            val book = UnsentLogic.Book { 100 }
+            val list = listOf(based("p1", 1, "Uno", 3, "title:1a2b3c"), page("p2", 2, "Dos"), row("r1", 3, JSONObject().put("a", 1)))
+            val server = Server { r -> if (r.path == "api/pages/p1") HttpAnswer(status, """{"error":"stale"}""") else ok(r) }
+            // No later try: the run ends as one that sent everything, with no run of its own after it (`laterIn`).
+            assertEquals("$status", UnsentLogic.Flushed(2, false), UnsentLogic.flush(list, book, { false }, server::send))
+            assertEquals(listOf("api/pages/p1", "api/pages/p2", "api/data/rows/r1"), server.sent.map { it.path })
+            // Its text, its base and its marks, for the app to merge it with when it opens.
+            assertSameList(list.take(1), book.left(list))
+        }
+    }
+
+    @Test
+    fun aRefusedSaveIsNotSentAgainUntilItChanges() {
+        val book = UnsentLogic.Book { 100 }
+        val server = Server { HttpAnswer(409, """{"error":"stale"}""") }
+        val stale = based("p1", 1, "Uno", 3)
+        repeat(3) { assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(listOf(stale), book, { false }, server::send)) }
+        assertEquals(1, server.sent.size)
+        assertTrue(book.isRefused(stale))
+        // Typed in again, or merged by the page on the version there is now: another save.
+        assertFalse(book.isRefused(based("p1", 2, "Uno y", 3)))
+        assertFalse(book.isRefused(based("p1", 1, "Uno", 4)))
+        assertFalse(book.isRefused(based("p2", 1, "Uno", 3)))
+        val merged = Server(::ok)
+        assertEquals(UnsentLogic.Flushed(1, false), UnsentLogic.flush(listOf(based("p1", 1, "Uno", 4)), book, { false }, merged::send))
+        assertBody("""{"title":"Uno","base":4}""", merged.sent.single().body)
+    }
+
+    @Test
+    fun aNotesWriteTheServerRefusesWaitsForThePageToo() {
+        val book = UnsentLogic.Book { 100 }
+        val list = listOf(row("r1", 1, JSONObject().put("a", 1)))
+        assertEquals(UnsentLogic.Flushed(0, false), UnsentLogic.flush(list, book, { false }, Server { HttpAnswer(400, "") }::send))
+        assertSameList(list, book.left(list))
+        assertTrue(book.isRefused(list[0]))
+    }
+
+    @Test
+    fun whatAPagesWriteWasMadeOnAndItsMarksTravelWithItAsInThePage() {
+        // core/unsent.ts `merged`: the earlier's stay unless the later says its own.
+        val old = based("p1", 1, "Uno", 3, "title:1a2b3c")
+        val kept = UnsentLogic.joined(old, JSONObject(page("p1", 2, "Dos").toString()))
+        assertSameList(listOf(based("p1", 2, "Dos", 3, "title:1a2b3c")), listOf(kept))
+        assertSameList(listOf(based("p1", 2, "Dos", 4)), listOf(UnsentLogic.joined(old, based("p1", 2, "Dos", 4))))
+        // An answer for one of its fields leaves the rest on the same base; the last field takes them with it.
+        val two = based("p1", 1, "Uno", 3, "title:1a2b3c").also { it.getJSONObject("patch").put("icon", "🌱") }
+        val rest = UnsentLogic.without(two, listOf("patch.icon"))!!
+        assertSameList(listOf(old), listOf(rest))
+        assertNull(UnsentLogic.without(rest, listOf("patch.title")))
+        // A page made here that a server before task 109 gave another id: joined there, on that one's base.
+        val book = UnsentLogic.Book { 50 }
+        book.answered(book.sending("POST", "api/pages", JSONObject().put("id", ID).put("title", "")), true, pageAnswer(REAL))
+        assertSameList(
+            listOf(based(REAL, 45, "Plan", 3, "title:1a2b3c")),
+            book.left(listOf(based(REAL, 30, "Pl", 3, "title:1a2b3c"), page(ID, 45, "Plan"))),
+        )
     }
 }

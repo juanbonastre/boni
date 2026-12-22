@@ -77,7 +77,9 @@ const wrap = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
-    if (e instanceof DataError) throw new ToolError(e.code);
+    // How many values a change of kind would empty goes in its code («would-empty-3»): the number to say back.
+    if (e instanceof DataError)
+      throw new ToolError(e.detail?.count === undefined ? e.code : `${e.code}-${e.detail.count}`);
     throw e;
   }
 };
@@ -182,12 +184,16 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
     area: "data",
     service: "data",
     title: "Cambiar campo",
-    describe: `Rename a field of a collection, change its kind (${FIELD_KINDS.join(", ")}; with values, only among kinds of text) or a list's options (comma-separated; one still in use stays)`,
+    describe: `Rename a field of a collection, change its kind (${FIELD_KINDS.join(", ")}; with values, only among kinds of text) or a list's options (comma-separated; one still in use stays). A kind that would empty values is refused with how many (would-empty-3): only when the owner agrees to lose them, again with that number in empty`,
     args: {
       type,
       field: { role: "field", required: true, describe: "the field's key" },
       name: { role: "content", describe: "its new name" },
       kind: { role: "option", describe: "its new kind" },
+      empty: {
+        role: "limit",
+        describe: "how many values its new kind may leave empty: the number its refusal said",
+      },
       options: {
         role: "content",
         describe: 'select and multiselect: all its options, comma-separated ("Por leer, Leído")',
@@ -203,16 +209,16 @@ export function withDataActions(r: ToolRegistry): ToolRegistry {
         const kind = plain(a.kind) as FieldType;
         if (!FIELD_KINDS.includes(kind)) throw new ToolError("bad-option");
         body.type = kind;
+        // Never emptied without the number, as in the app (task 209). A model, or the MCP, may write it as text.
+        if (a.empty) body.empty = Number(plain(a.empty));
       }
       if (a.options) body.options = optionsOf(def, f.id, a.options);
       if (!Object.keys(body).length) throw new ToolError("bad-argument");
-      wrap(() =>
+      const { emptied } = wrap(() =>
         changeColumn(s.store, def.id, f.id, body, who(s, [a.name, a.kind, a.options], extra)),
       );
-      return leaf(
-        fieldName(c.store.schema().types[def.id]?.fields.find((x) => x.id === f.id) ?? f),
-        code,
-      );
+      const now = fieldName(c.store.schema().types[def.id]?.fields.find((x) => x.id === f.id) ?? f);
+      return leaf(emptied ? { field: now, emptied } : now, code);
     },
   });
   r.register({

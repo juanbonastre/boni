@@ -15,6 +15,8 @@ export const EXAMPLES: Record<string, string> = Object.fromEntries(
 export interface Shell {
   /** What the page asked the server: "POST api/v1/actions {...}". */
   requests: string[];
+  /** What was answered, as it was: "GET api/pages". */
+  answered: string[];
   /** Calls to the shell: "moveBy 10 0", "openMain charts"... */
   calls: string[];
 }
@@ -203,6 +205,12 @@ export interface Options {
   /** The account's pages (`/api/pages`, kept in memory as the server would); null: a server without
    * them. By default one page as the first Boni's home becomes (`PAGE_FROM_HOME`). */
   pages?: FakePage[] | null;
+  /**
+   * The pages kept in the browser's localStorage instead of in memory (task 209): two tabs of one context write to
+   * one server, and a reload finds what was saved; Libros' columns and rows with them. Each tab is a device: its own
+   * files stay across its reloads.
+   */
+  sharedPages?: boolean;
   /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
   /** How long accepting a proposal takes (ms; default as any request, 20). */
@@ -213,8 +221,8 @@ export interface Options {
    */
   changes?: boolean;
   /** One path answered after `ms` (the line at the top while the app waits, I-15); with `cut`, not answered but cut
-   * then, as the desktop's main process does at its limit (task 175, I-44). */
-  slow?: { path: string; ms: number; cut?: boolean };
+   * then, as the desktop's main process does at its limit (task 175, I-44); with `method`, only its requests. */
+  slow?: { path: string; ms: number; cut?: boolean; method?: string };
   /** How long a turn takes to answer (ms; default 20): its live steps are asked for meanwhile. */
   turnMs?: number;
   /** How long «Buscar» (Ctrl+K) takes to answer its records (GET api/data/search, task 169; ms, default 20). */
@@ -345,7 +353,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         list.push(v);
         w[key] = list;
       };
-      const files = new Map<string, string>(Object.entries(opts.files ?? {}));
+      const DEVICE = "boni-e2e-device";
+      const files = new Map<string, string>(
+        Object.entries(
+          JSON.parse((opts.sharedPages && sessionStorage.getItem(DEVICE)) || "null") ??
+            opts.files ??
+            {},
+        ),
+      );
+      const keepFiles = () => {
+        if (opts.sharedPages)
+          sessionStorage.setItem(DEVICE, JSON.stringify(Object.fromEntries(files)));
+      };
       const listeners = new Set<(e: unknown) => void>();
       let uploads = 0;
       let settings = {
@@ -396,7 +415,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       })) as Record<string, unknown>[];
       const trash: Record<string, unknown>[] = [];
       let made = 0;
+      // Each page's version, as the server counts its writes: a save made on an older one is refused with the page as
+      // it is now (task 209); one past a limit of PAGE_LIMITS is refused as the server does.
+      for (const x of pageList) x.version ??= 1;
+      const SHARED = "boni-e2e-pages";
+      const LIMITS: Record<string, number> = { text: 5000, heading: 200, code: 20000 };
+      const tooLong = (spec: unknown) =>
+        ((spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks ?? []).some(
+          (x) => typeof x.text === "string" && x.text.length > (LIMITS[x.type as string] ?? 1e9),
+        );
       const pageAnswer = (method: string, p: string, body?: unknown): [number, string] => {
+        if (opts.sharedPages) {
+          const kept = localStorage.getItem(SHARED);
+          if (kept) pageList.splice(0, pageList.length, ...JSON.parse(kept));
+        }
+        const answer = pageAnswerHere(method, p, body);
+        if (opts.sharedPages && method !== "GET")
+          localStorage.setItem(SHARED, JSON.stringify(pageList));
+        return answer;
+      };
+      const pageAnswerHere = (method: string, p: string, body?: unknown): [number, string] => {
         if (pages === null) return [503, '{"error":"agent-off"}'];
         const info = ({ spec: _s, ...rest }: Record<string, unknown>) => rest;
         const m = /^api\/pages\/([^/]+)(\/restore)?$/.exec(p);
@@ -410,6 +448,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             parent: b.parent ?? null,
             position: pageList.length + 1,
             spec: b.spec ?? { version: 1, blocks: [] },
+            version: 1,
           };
           pageList.push(page);
           return [200, JSON.stringify({ page })];
@@ -434,7 +473,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           for (const x of pageList) if (x.parent === id) x.parent = gone!.parent ?? null;
           return [200, "{}"];
         }
-        pageList[i] = { ...pageList[i], ...b };
+        const { base, ...patch } = b;
+        const now = pageList[i]!;
+        if (base !== undefined && base !== now.version)
+          return [409, JSON.stringify({ error: "stale", page: now })];
+        if (w.__refusePages || tooLong(patch.spec)) return [400, '{"error":"bad-spec"}'];
+        pageList[i] = { ...now, ...patch, version: ((now.version as number) ?? 1) + 1 };
         return [200, JSON.stringify({ page: pageList[i] })];
       };
       // The user's collections as databases (apps/server/src/data.ts), kept in memory.
@@ -775,7 +819,29 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }),
         ];
       };
+      // What `sharedPages` keeps of Libros between requests: read before each one, written after a change.
+      const SHARED_LIBROS = "boni-e2e-libros";
+      const readLibros = () => {
+        const kept = opts.sharedPages ? localStorage.getItem(SHARED_LIBROS) : null;
+        if (kept) [libros.fields, rows] = JSON.parse(kept);
+      };
+      const keepLibros = () => {
+        if (opts.sharedPages)
+          localStorage.setItem(SHARED_LIBROS, JSON.stringify([libros.fields, rows]));
+      };
       const goneCols: { id: string; name: string; type: string }[] = [];
+      // A column's changes of kind, by the operation the server answers: its kind before and the values it emptied.
+      const kindUndos = new Map<
+        number,
+        {
+          field: string;
+          type: string;
+          values: [number, unknown][];
+          /** The column's values as the change left them: one written since refuses the undo. */
+          left: string;
+          done?: boolean;
+        }
+      >();
       // «Mis datos» (apps/server/src/myData.ts): a row per page and collection kept here, then Boni's; a change to a
       // row is done to what it is, with the server's rules (a name used once, a private one not lowered from here,
       // only an empty collection deleted).
@@ -2440,6 +2506,21 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [200, JSON.stringify({ id })];
           }
           const i = cols.findIndex((c) => c.id === colOp[1]);
+          if (colOp[2] && typeof (body as { undo?: unknown } | null)?.undo === "number") {
+            // A change of kind taken back (task 209): its kind and every value it emptied.
+            const u = kindUndos.get((body as { undo: number }).undo);
+            const c = cols[i];
+            if (!u || !c || u.field !== c.id) return [404, '{"error":"not-found"}'];
+            const now = JSON.stringify(rows.map((r) => r.values[c.id] ?? null));
+            if (u.done || now !== u.left) return [409, '{"error":"changed"}'];
+            u.done = true;
+            c.type = u.type;
+            for (const [r, v] of u.values) {
+              const row = rows[r];
+              if (row) row.values[c.id] = v;
+            }
+            return [200, "{}"];
+          }
           if (colOp[2]) {
             const back = goneCols.find((c) => c.id === colOp[1]);
             if (!back) return [404, '{"error":"not-found"}'];
@@ -2457,9 +2538,45 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (taken(want.name, col.id)) return [409, '{"error":"taken"}'];
             col.name = want.name;
           }
-          if (want.type !== undefined) {
-            if (rows.some((r) => r.values[col.id] !== undefined && r.values[col.id] !== null))
-              return [409, '{"error":"in-use"}'];
+          let undo: number | undefined;
+          let kindEmptied = 0;
+          if (want.type !== undefined && want.type !== col.type) {
+            // Among kinds of text values stay, unless not valid in the new kind: then the server asks first with
+            // how many, and with `empty` leaves those empty (task 209).
+            const texts = ["text", "longtext", "url", "email", "phone"];
+            const has = (v: unknown) => v !== undefined && v !== null;
+            if (!(texts.includes(col.type) && texts.includes(want.type))) {
+              if (rows.some((r) => has(r.values[col.id]))) return [409, '{"error":"in-use"}'];
+            }
+            const fits = (v: string) =>
+              want.type === "url"
+                ? /^https?:\/\/\S+$/.test(v.trim())
+                : want.type === "email"
+                  ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
+                  : want.type === "phone"
+                    ? /^\+?[\d\s().-]{3,30}$/.test(v.trim())
+                    : true;
+            const emptied: [number, unknown][] = [];
+            rows.forEach((r, n) => {
+              const v = r.values[col.id];
+              if (has(v) && !fits(String(v))) emptied.push([n, v]);
+            });
+            // The number the app showed: another number is asked again.
+            const said = (body as { empty?: unknown } | null)?.empty;
+            if (emptied.length && said !== emptied.length)
+              return [409, JSON.stringify({ error: "would-empty", count: emptied.length })];
+            undo = 1000 + kindUndos.size;
+            for (const [n] of emptied) {
+              const row = rows[n];
+              if (row) row.values[col.id] = null;
+            }
+            kindUndos.set(undo, {
+              field: col.id,
+              type: col.type,
+              values: emptied,
+              left: JSON.stringify(rows.map((r) => r.values[col.id] ?? null)),
+            });
+            if (emptied.length) kindEmptied = emptied.length;
             col.type = want.type;
           }
           if (want.options)
@@ -2467,7 +2584,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               id: o.id ?? `o_${o.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
               name: o.name,
             }));
-          return [200, "{}"];
+          return [
+            200,
+            JSON.stringify(
+              undo === undefined ? {} : { undo, ...(kindEmptied ? { emptied: kindEmptied } : {}) },
+            ),
+          ];
         }
         const typeOp = /^api\/data\/types\/([^/]+)(?:\/(tree|parent|name))?$/.exec(p);
         if (typeOp && (method === "PUT" || method === "DELETE")) {
@@ -3237,6 +3359,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
           if (!settings.serverUrl || !settings.hasToken)
             return { ok: false, offline: false, notConfigured: true };
+          readLibros();
           // `fault`: a request that never reaches the server above.
           const f = w.__fault as Fault | null | undefined;
           if (f && `${method} ${path}`.startsWith(f.on)) {
@@ -3245,9 +3368,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
             return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
           }
-          const a = opts.offline
-            ? null
-            : ((await engine(method, path, body)) ?? answer(method, path, body));
+          // `window.__offline`: no connection while it is true.
+          const a =
+            (opts.offline ?? w.__offline)
+              ? null
+              : ((await engine(method, path, body)) ?? answer(method, path, body));
+          if (method !== "GET" && path.startsWith("api/data/")) keepLibros();
           await new Promise((r) =>
             setTimeout(
               r,
@@ -3259,11 +3385,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     ? opts.turnMs
                     : opts.live && path.startsWith("api/agent/live/")
                       ? opts.live.ms
-                      : opts.slow && path === opts.slow.path
+                      : opts.slow &&
+                          path === opts.slow.path &&
+                          (opts.slow.method ?? method) === method
                         ? opts.slow.ms
                         : slowPreview(path),
             ),
           );
+          record("__answered", `${method} ${path}`);
           if (opts.slow?.cut && path === opts.slow.path)
             return {
               ok: false,
@@ -3274,8 +3403,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return { ok: true, status: a[0], body: a[1] };
         },
         storeRead: async (name: string) => files.get(name) ?? null,
-        storeWrite: async (name: string, text: string) => void files.set(name, text),
-        storeRemove: async (name: string) => void files.delete(name),
+        storeWrite: async (name: string, text: string) => {
+          files.set(name, text);
+          keepFiles();
+        },
+        storeRemove: async (name: string) => {
+          files.delete(name);
+          keepFiles();
+        },
         getSettings: async () => settings,
         async setSettings(patch: Record<string, unknown>) {
           const {
@@ -3471,7 +3606,11 @@ export async function removeFilter(page: Page, db: Locator, text: string) {
 export async function recorded(page: Page): Promise<Shell> {
   return page.evaluate(() => {
     const w = window as unknown as Record<string, string[] | undefined>;
-    return { requests: w.__requests ?? [], calls: w.__calls ?? [] };
+    return {
+      requests: w.__requests ?? [],
+      answered: w.__answered ?? [],
+      calls: w.__calls ?? [],
+    };
   });
 }
 

@@ -11,9 +11,9 @@ tests guard most of them.
   hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`);
   «Descripción» is offered only where the mapping has a place for it (`supportsDescription`), and an edit that changes
   no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
-  the rows as they are now: what arrived from elsewhere since is never written. A toast's `undo` is such a step, and goes
-  when the step leaves `past`. An event that a snapshot takes away while its detail is open is kept in `lost`, with what
-  its field held, until the user answers.
+  the rows as they are now: what arrived from elsewhere since is never written, and a change the server refused leaves
+  no step (task 209). A toast's `undo` is such a step, and goes when the step leaves `past`. An event that a snapshot
+  takes away while its detail is open is kept in `lost`, with what its field held, until the user answers.
 - **Two times on a clock become an event through `timedSpan`** (`packages/calendar/src/shift.ts`), never through two
   `fromLocal`: each end alone moves out of the hour March skips, and the event would be left with no length.
 - **A calendar is a view of a collection with a date** (`docs/clases.md`): nothing in the code names a user's
@@ -58,7 +58,16 @@ tests guard most of them.
   never rows: `reconcileRows` never sees them (`isExternalEvent`), so nothing of them reaches a provider. With a
   server, the server downloads them (its copy serves for ten minutes unless asked `fresh`); the app asks fresh at
   start, every ten minutes and when its window comes back (`needsRefresh`, task 60), and `loadExternal(id)` is
-  «Actualizar». The server logs each download (`external <id>: N KB in M ms`).
+  «Actualizar». The server logs each download (`external <id>: N KB in M ms`). They are an account's (task 209): the device
+  records whose (`ACCOUNT_SYNCED_KEY`) in the same step as it shows them, before sending anything, so a sync that
+  fails half-way still marks them; another account logging in, or a logout, takes them off (`forgetAccountExternals`).
+  Each tab saves its whole settings, so a tab whose account another tab changed takes the account's part from storage
+  first (`catchUpAccount`) and never writes the old one back, nor sends one account's calendars over the session of
+  another (`server.key`). An account that another one replaces gets first what a sync could not send it.
+  A session is this device's only while the device's stored token is its own (`following`, asked before each request
+  and after each wait): a logout without a connection leaves it valid on the server, so another tab or a late answer
+  would bring the account back. A logout keeps the device's own calendars that no account got (`own` in
+  `ACCOUNT_PENDING_KEY`).
 - **A record linked to an external event** (task 50, `link.ts`): a text column mapped as `external` holds the
   external event's id (`ext:<calendar>:<uid>`, `~<day>` for one occurrence). `withExternal` applies `linkExternals`:
   the record shows at the external event's time and carries it as `linked`, the external event is absorbed (an
@@ -76,11 +85,23 @@ tests guard most of them.
   carries the version the device had, and the server refuses it (409) only when one of its records changed
   elsewhere after that version. The queue waits while there is no connection, no session, the
   server is on its way (502, 503, 504: a deploy, the proxy) or it says too many (429), and goes when the stream is
-  live again; any other failure drops the batch and says so (2026-11-04: a deploy's 502 dropped a new event).
+  live again; any other failure drops the batch and says so (2026-11-04: a deploy's 502 dropped a new event). When a
+  request of several batches is refused, they go again one per request, in order, and only the refused one is dropped
+  (task 209: one stale removal used to drop every change queued with it); the server answers 400 `invalid` for a
+  text over its limit (any other value its field cannot keep is left out alone), writes nothing of that request, and
+  takes a removal of what is already removed. After a conflict, the waiting batches on the same records take the refused one's version (`staleSince`): they were made on
+  top of it. A request's version is the oldest of its batches. A record removed and brought back by an undo is taken
+  out of the trash, the same record, and a device's own removal is no conflict for it.
   A move to another calendar leaves the queue as `diffRows` makes it (a removal, then the row in its new
   collection, same id); the server takes a batch's changes one per record, the last of each, so that pair is one
   move and a row made, titled and moved before the server answered is one record (2026-11-04: it went to the
   trash, or was made twice).
+- **Every version is told to who follows the stream** (`pollNow` in `calendarStore.ts`). A change of the calendars'
+  definitions goes as `full`, and the devices take a new snapshot. A change of the schema alone (a new event that
+  brings a column, a field added in Boni) reads every record again once and tells only the rows that came out
+  different, none if none did; only those count as changed for conflicts (task 209), less the ones that differ only
+  in the words of options renamed or taken out (`unchanged`): an old word sent for them is read as the option it was
+  (`chosen`, task 210).
 - **No vault mode** (2026-10-28): the calendar is a server's (or the invented sample). The desktop shell only says
   where an event's note opens (`window.boniNotes`: Boni or its peek); Android has no such bridge.
 

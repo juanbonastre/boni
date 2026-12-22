@@ -1,5 +1,5 @@
 - What was typed or deleted in Boni no longer goes or changes in silence in 18 cases the test campaign found. Not
-  covered yet: the text of one page or note written in two tabs at once, where the last one saved still wins.
+  covered yet: the text of one note written in two tabs at once, where the last one saved still wins.
   - **«Papelera» keeps everything deleted**: pages, rows, notes, files and conversations, with where each was and when
     it went, and «Restaurar». Deleting a conversation has «Deshacer», and a file that pages show asks first. A page
     comes back with its subpages under it.

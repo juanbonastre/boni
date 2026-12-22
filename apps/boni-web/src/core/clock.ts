@@ -1,4 +1,15 @@
-/** Device clock helpers (local civil date, ISO date-time with offset, new ids). Injectable in tests. */
+/**
+ * Device clock helpers (local civil date, ISO date-time with offset, a date-time field's wall clock, new ids).
+ * Injectable in tests.
+ */
+import {
+  civilFromDays,
+  daysFromCivil,
+  fromLocal,
+  fromLocalNear,
+  pad2,
+  toLocal,
+} from "@boni/calendar";
 
 /** The device's timezone (IANA: "Europe/Madrid"), for what the server words by the device's day. */
 export const deviceZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -43,3 +54,37 @@ export function nowIso(now = new Date()): string {
 }
 
 export const newId = () => crypto.randomUUID();
+
+const LOCAL_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/;
+
+/**
+ * An instant (ISO 8601, any offset) as a `datetime-local` field writes it, on the wall clock of `tz`
+ * ("2026-12-24T09:30"): the day and hour a table's cell shows for it. "" when it is not an instant.
+ */
+export function localInput(iso: string, tz: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  const { day, minute } = toLocal(ms, tz);
+  const { y, m, d } = civilFromDays(day);
+  const min = Math.floor(minute);
+  return `${String(y).padStart(4, "0")}-${pad2(m)}-${pad2(d)}T${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+}
+
+/**
+ * What a `datetime-local` field holds, read on the wall clock of `tz`, as an instant (ISO, UTC); null when it is not a
+ * date and time. `was`: the instant the field opened with; in the hour a change of clocks repeats, the reading of the
+ * two that keeps its offset is taken, so changing only its minutes never moves it an hour.
+ */
+export function fromLocalInput(text: string, tz: string, was?: string): string | null {
+  const p = LOCAL_INPUT.exec(text.trim());
+  if (!p) return null;
+  const [y, mo, d, h, mi] = p.slice(1).map(Number) as [number, number, number, number, number];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
+  const day = daysFromCivil(y, mo, d);
+  const minute = h * 60 + mi;
+  const before = was ? Date.parse(was) : Number.NaN;
+  const ms = Number.isNaN(before)
+    ? fromLocal(day, minute, tz)
+    : fromLocalNear(day, minute, tz, before);
+  return new Date(ms).toISOString();
+}

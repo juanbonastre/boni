@@ -33,8 +33,8 @@ import java.util.concurrent.locks.ReentrantLock
  * Task 121: as the app hides, the job is expedited (the system runs it at once, not minutes later), and it waits for
  * what the page keeps just after `onStop` itself; a server not reached is tried again a few times inside the same run,
  * and then the run asks for the next one itself before it ends (a WorkManager retry was lost to a kill as a run ended);
- * and while anything is kept, a periodic job stays behind them all, never replaced, in case the system dropped the
- * others.
+ * and while anything is left to send, a periodic job stays behind them all, never replaced, in case the system dropped
+ * the others.
  */
 class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
@@ -135,7 +135,7 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
     companion object {
         private const val NAME = "boni-queue"
 
-        /** The periodic job that stays while anything is kept (task 121). */
+        /** The periodic job that stays while anything is left to send (task 121). */
         private const val BACKSTOP = "boni-queue-backstop"
 
         /** The moment (epoch ms) an expedited job reads what was kept, at the earliest. */
@@ -255,13 +255,21 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
                 .enqueueUniquePeriodicWork(BACKSTOP, ExistingPeriodicWorkPolicy.KEEP, backstopRequest())
         }
 
-        /** Nothing kept and nothing queued: the backstop goes. Under both files' locks, as their writers take them. */
+        /**
+         * Whether nothing is left for this worker to send, from both files' texts: no capture waits, and nothing is
+         * kept but what the server refused or has in the trash, which waits for the app (tasks 209 and 211: the backstop
+         * would send it again, to be refused again, every 15 minutes).
+         */
+        internal fun idle(book: UnsentLogic.Book, unsent: String?, queue: String?): Boolean =
+            UnsentLogic.parse(unsent).all { it.optBoolean("gone") || book.isRefused(it) } && !QueueLogic.waiting(queue)
+
+        /** Nothing left to send (`idle`): the backstop goes. Under both files' locks, as their writers take them. */
         private fun settled(context: Context, shell: Shell) {
             synchronized(Shell.QUEUE_LOCK) {
                 synchronized(Shell.UNSENT_LOCK) {
-                    if (shell.storeFile(Shell.UNSENT_FILE).exists()) return
+                    val unsent = shell.storeFile(Shell.UNSENT_FILE).takeIf { it.exists() }?.readText()
                     val queue = shell.storeFile(Shell.QUEUE_FILE).takeIf { it.exists() }?.readText()
-                    if (QueueLogic.waiting(queue)) return
+                    if (!idle(shell.unsentBook, unsent, queue)) return
                     WorkManager.getInstance(context).cancelUniqueWork(BACKSTOP)
                 }
             }

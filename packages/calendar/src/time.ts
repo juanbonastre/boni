@@ -174,6 +174,17 @@ export function fromLocal(day: CivilDay, minute: number, tz: string): number {
   return guess - tzOffsetMs(first, tz);
 }
 
+/**
+ * `fromLocal`, but in the hour a change of clocks repeats, the reading of the two that has the offset in effect at
+ * `near` (the instant the wall clock was read from): an edit of only its minutes never moves it an hour. Off that hour,
+ * or when `near`'s offset reads another wall clock, the same as `fromLocal`.
+ */
+export function fromLocalNear(day: CivilDay, minute: number, tz: string, near: number): number {
+  const kept = day * MS_DAY + minute * MS_MIN - tzOffsetMs(near, tz);
+  const there = toLocal(kept, tz);
+  return there.day === day && there.minute === minute ? kept : fromLocal(day, minute, tz);
+}
+
 export function todayIn(tz: string, now = Date.now()): CivilDay {
   return toLocal(now, tz).day;
 }

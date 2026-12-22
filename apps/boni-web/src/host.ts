@@ -342,6 +342,7 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
 }
 
 const PREFIX = "boni:";
+const UNSENT_KEY = `${PREFIX}store:unsent.json`;
 const SETTINGS_KEY = `${PREFIX}settings`;
 const TOKEN_KEY = `${PREFIX}token`;
 
@@ -359,6 +360,100 @@ function safeSet(key: string, value: string | null) {
   } catch {
     // private window: nothing is kept
   }
+}
+
+/** Each open tab's mark: the last time it said it is there. */
+const TAB_KEY = `${PREFIX}tab:`;
+/** Written by a tab that asks which others are still open: each answers with its mark. */
+const TAB_ASK_KEY = `${PREFIX}tabs-asked`;
+/** An open tab answers in milliseconds, hidden too; one that crashed, or that the phone froze, never. */
+const TAB_ANSWER_MS = 1000;
+
+/** This tab's id and its mark, there while the tab is open and taken away as it goes. */
+function openTab(): { id: string; mark: () => void } {
+  const id = Math.random().toString(36).slice(2);
+  let going = false;
+  // What a tab keeps as it goes leaves no mark behind.
+  const mark = () => {
+    if (!going) safeSet(TAB_KEY + id, String(Date.now()));
+  };
+  if (typeof window === "undefined") return { id, mark };
+  mark();
+  window.addEventListener("storage", (e) => {
+    if (e.key === TAB_ASK_KEY) mark();
+  });
+  // Also back from the browser's cache of pages («Atrás»).
+  window.addEventListener("pageshow", () => {
+    going = false;
+    mark();
+  });
+  window.addEventListener("pagehide", () => {
+    going = true;
+    safeSet(TAB_KEY + id, null);
+  });
+  return { id, mark };
+}
+/**
+ * Which of `ids` are tabs that are gone: closed, or crashed without a word (a phone kills a hidden tab so), whose mark
+ * is still there and nobody answers for. A tab frozen for a while is taken for gone too: its writes go with the
+ * version they were made on, so nothing is written over when it comes back.
+ */
+async function tabsGone(ids: string[]): Promise<Set<string>> {
+  const asked = Date.now();
+  const silent = () => ids.filter((id) => Number(safeGet(TAB_KEY + id) ?? 0) < asked);
+  if (silent().some((id) => safeGet(TAB_KEY + id) !== null)) {
+    safeSet(TAB_ASK_KEY, String(asked));
+    while (silent().length && Date.now() - asked < TAB_ANSWER_MS)
+      await new Promise((r) => setTimeout(r, 20));
+  }
+  const gone = silent();
+  for (const id of gone) safeSet(TAB_KEY + id, null);
+  return new Set(gone);
+}
+
+/**
+ * The writes kept with no answer (core/unsent.ts) of a browser, whose tabs share one list: a tab writes again what it
+ * wrote or read, and leaves what another one kept since beside it (task 209: the last tab to write took the others'
+ * out). It reads what is its own or was left by a tab that is gone, never what an open one is still writing: that one
+ * sends it, and a copy taken meanwhile would go to the server later, older, over it.
+ */
+function sharedUnsent() {
+  type Kept = { path?: unknown; at?: unknown; tab?: unknown };
+  const { id: me, mark } = openTab();
+  const ours = new Set<string>();
+  const keyOf = (w: Kept) => `${w?.path}@${w?.at}`;
+  const listOf = (text: string | null): Kept[] => {
+    try {
+      const list: unknown = JSON.parse(text ?? "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    async read() {
+      const kept = () => listOf(safeGet(UNSENT_KEY));
+      const tabOf = (w: Kept) => (typeof w?.tab === "string" && w.tab !== me ? w.tab : null);
+      const others = new Set(kept().flatMap((w) => tabOf(w) ?? []));
+      const gone = await tabsGone([...others]);
+      // Read again: the others may have written while they were asked.
+      const list = kept().filter((w) => {
+        const tab = tabOf(w);
+        return tab === null || gone.has(tab);
+      });
+      for (const w of list) ours.add(keyOf(w));
+      return list.length ? JSON.stringify(list) : null;
+    },
+    keep(text: string) {
+      // Also a tab that was taken for gone while the phone had it frozen: it is here again.
+      mark();
+      const others = listOf(safeGet(UNSENT_KEY)).filter((w) => !ours.has(keyOf(w)));
+      const mine = listOf(text).map((w) => ({ ...w, tab: me }));
+      for (const w of mine) ours.add(keyOf(w));
+      const all = [...others, ...mine];
+      safeSet(UNSENT_KEY, all.length ? JSON.stringify(all) : null);
+    },
+  };
 }
 
 const DEFAULTS: ClientSettings = {
@@ -383,6 +478,7 @@ const DEFAULTS: ClientSettings = {
  */
 export function browserHost(): Host {
   const listeners = new Set<(e: ShellEvent) => void>();
+  const unsent = sharedUnsent();
   const embed = typeof window === "undefined" ? undefined : window.boniEmbed;
   // In Boni Calendar's peek the page is served by Boni's server: its address is this page's.
   const defaults = embed ? { ...DEFAULTS, serverUrl: location.origin } : DEFAULTS;
@@ -497,11 +593,12 @@ export function browserHost(): Host {
       }
     },
     store: {
-      read: async (name) => safeGet(`${PREFIX}store:${name}`),
+      read: async (name) =>
+        name === "unsent.json" ? unsent.read() : safeGet(`${PREFIX}store:${name}`),
       write: async (name, text) => safeSet(`${PREFIX}store:${name}`, text),
       remove: async (name) => safeSet(`${PREFIX}store:${name}`, null),
     },
-    keepUnsent: (text) => safeSet(`${PREFIX}store:unsent.json`, text === "[]" ? null : text),
+    keepUnsent: unsent.keep,
     getSettings: async () => read(),
     async setSettings(patch) {
       const { resetWidgets: _reset, widgetHidden, ...rest } = patch;

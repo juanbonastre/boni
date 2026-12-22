@@ -290,6 +290,9 @@ importers:
       '@boni/calendar':
         specifier: workspace:*
         version: link:../../packages/calendar
+      '@boni/entities':
+        specifier: workspace:*
+        version: link:../../packages/entities
       lucide-react:
         specifier: 1.57.0
         version: 1.57.0(@types/react@19.3.0)(react@19.3.0)

@@ -26,8 +26,8 @@ export async function mountApp(container: HTMLElement, host: Host): Promise<{ un
       </ViewportProvider>
     </StrictMode>,
   );
-  const app = useApp.getState();
-  if (app.source === "server") void app.loadServer();
+  // With no session it only takes off the device what an account left on it.
+  void useApp.getState().loadServer();
   return {
     unmount() {
       root.unmount();

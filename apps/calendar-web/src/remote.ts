@@ -119,7 +119,8 @@ export class Remote {
   readonly url: string;
   constructor(
     server: string,
-    private readonly token: string,
+    /** This session's (the one the device keeps, while this session is still the device's). */
+    readonly token: string,
   ) {
     this.url = clean(server);
   }

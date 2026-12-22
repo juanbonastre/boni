@@ -8,6 +8,7 @@ import {
   controlsOfBlock,
   markdownToBlocks,
   newBlock,
+  PAGE_LIMITS,
   partsOf,
   passedValues,
 } from "@boni/views";
@@ -165,6 +166,7 @@ export function PageView({ after }: { after?: ReactNode }) {
       <div className="doc">
         <PageIcon page={page} />
         <PageTitle page={page} />
+        <PageHeld page={page} />
         {page.spec.template && <TemplatePill page={page} name={page.spec.template} />}
         <Blocks page={page} />
         <DocTail page={page} />
@@ -298,6 +300,25 @@ function PageIcon({ page }: { page: Page }) {
   );
 }
 
+/**
+ * Under the name, when the page's last change is not saved (task 209): which limit it passes (its block is marked
+ * where it is), or only that the server refused it. It goes once a change is saved.
+ */
+function PageHeld({ page }: { page: Page }) {
+  const t = useStore((s) => s.t);
+  const held = useStore((s) => s.pageHeld[page.id]);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  if (!held) return null;
+  const first = held[0];
+  return (
+    <p className="doc-unsaved" role="status">
+      {first
+        ? t(`page.over.${first.limit}`, { max: first.max.toLocaleString(locale) })
+        : t("page.notSaved")}
+    </p>
+  );
+}
+
 /** The page's name, as its first line (Enter goes to the first block). */
 function PageTitle({ page }: { page: Page }) {
   const t = useStore((s) => s.t);
@@ -319,7 +340,7 @@ function PageTitle({ page }: { page: Page }) {
       value={page.title}
       placeholder={t("page.untitled")}
       aria-label={t("page.name")}
-      maxLength={120}
+      maxLength={PAGE_LIMITS.title}
       onChange={(e) => setPageTitle(e.target.value)}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -919,6 +940,8 @@ function BlockRow({
   const focus = useStore((s) => s.historyMarks?.focus ?? null);
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const lit = mark && (!focus || focus === mark.by) ? mark : null;
+  // Past a limit of PAGE_LIMITS, so the page is not saved (task 209): marked, with how long it is.
+  const over = useStore((s) => s.pageHeld[page.id]?.find((o) => o.block === block.id));
   const kind = isText(block) ? kindOf(block) : block.type;
   const name = isText(block)
     ? t(`block.kind.${kind}`)
@@ -1007,7 +1030,7 @@ function BlockRow({
         drag?.id === block.id ? " dragging" : ""
       }${target ? ` drop-${target}` : ""}${isDataBlock(block) && block.bg ? " blk-bg" : ""}${
         clickRows ? " blk-clickable" : ""
-      }${lit ? " by-who" : ""}`}
+      }${lit ? " by-who" : ""}${over ? " over-limit" : ""}`}
       data-block={block.id}
       aria-busy={busy || undefined}
       {...pointable}
@@ -1044,6 +1067,14 @@ function BlockRow({
       }}
     >
       {lit && <span className="blk-who">{whoLabel(t, lit, locale)}</span>}
+      {over && (
+        <span className="blk-over">
+          {t("page.over.count", {
+            n: over.length.toLocaleString(locale),
+            max: over.max.toLocaleString(locale),
+          })}
+        </span>
+      )}
       <div className="blk-gutter">
         <PopButton
           className="blk-btn"
@@ -1283,7 +1314,7 @@ function ButtonLabel({
         className="input"
         aria-label={t("block.label")}
         value={label}
-        maxLength={80}
+        maxLength={PAGE_LIMITS.label}
         onChange={(e) => setLabel(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => {

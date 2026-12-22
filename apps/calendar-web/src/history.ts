@@ -49,8 +49,10 @@ const listed = (v: unknown) => (Array.isArray(v) ? v.join(", ") : text(v));
 const same = (a: unknown, b: unknown) =>
   text(a) === text(b) || (!(Array.isArray(a) && Array.isArray(b)) && listed(a) === listed(b));
 
+/** A text as the server keeps it: trimmed. */
+const kept = (v: unknown) => (typeof v === "string" ? v.trim() : v);
 /** One value taken back: the one before the step, unless it changed elsewhere after it. */
-const back = <T>(now: T, before: T, after: T): T => (same(now, after) ? before : now);
+const back = <T>(now: T, before: T, after: T): T => (same(kept(now), kept(after)) ? before : now);
 
 type Values = Record<string, unknown>;
 /** Every value of three records taken back. */

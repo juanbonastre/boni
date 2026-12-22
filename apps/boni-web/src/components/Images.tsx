@@ -140,7 +140,7 @@ export const hasImage = (b: Block) => shownOf(b).some((f) => IMAGE.test(f.name))
 function put(next: Block[] | null) {
   if (!next) return false;
   setPageBlocks(next);
-  void flushPage();
+  flushPage();
   void flushRowBody();
   return true;
 }

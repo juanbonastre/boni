@@ -1,9 +1,11 @@
 import { measure, TIMED, under } from "@boni/pace";
-import { emptyPage } from "@boni/views";
+import { emptyPage, PAGE_LIMITS } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { DataRow, Page } from "./agent.ts";
 import {
   answered,
+  baseOf,
+  blankBase,
   carries,
   creating,
   FAILING_AFTER,
@@ -16,10 +18,13 @@ import {
   ofAccount,
   overPage,
   overRow,
+  type PageBase,
+  pageOver,
   pageWrite,
   parseUnsent,
   partsOf,
   refused,
+  refusedPage,
   renamed,
   rowWrite,
   stillKept,
@@ -154,14 +159,16 @@ describe("what was typed and has no answer yet (task 100)", () => {
     const id = "e_01kaaaaaaaaaaaaaaaaaaaaaaa";
     let list: UnsentWrite[] = [newPageWrite(id, "e_01kpadreaaaaaaaaaaaaaaaaa", 10)];
     list = merged(list, pageWrite(id, { title: "Plan" }, 20));
-    list = merged(list, pageWrite(id, { spec: emptyPage() }, 30));
+    list = merged(list, { ...pageWrite(id, { spec: emptyPage() }, 30), base: blankBase(1) });
     expect(creating(list, id)).toBe(true);
     // Kept on the device and read back as it was: the create first, then one write with every field.
     expect(parseUnsent(JSON.stringify(list))).toEqual(list);
     expect(list.map((w) => w.path)).toEqual([`api/pages#${id}`, `api/pages/${id}`]);
     const after = made(list, id);
     expect(creating(after, id)).toBe(false);
-    expect(after).toEqual([pageWrite(id, { title: "Plan", spec: emptyPage() }, 30)]);
+    expect(after).toEqual([
+      { ...pageWrite(id, { title: "Plan", spec: emptyPage() }, 30), base: blankBase(1) },
+    ]);
     // Two pages made here are two creates.
     const other = "e_01kcccccccccccccccccccccccc";
     expect(merged(list, newPageWrite(other, null, 40))).toHaveLength(3);
@@ -215,6 +222,108 @@ describe("what was typed and has no answer yet (task 100)", () => {
         50,
       ),
     ).toEqual([rowWrite("r_01", { lugar: "Sala 2", hora: "10:00" }, undefined, 30)]);
+  });
+});
+
+describe("a page's save past a limit, or refused (task 209)", () => {
+  const spec = (text: string) => ({
+    version: 1 as const,
+    blocks: [{ id: "q7w8e9r0", type: "text" as const, text }],
+  });
+  it("past a limit of PAGE_LIMITS it is not sent, and says which in which block; at the limit it goes", () => {
+    const at = pageWrite("p_01", { spec: spec("a".repeat(PAGE_LIMITS.text)) }, 1);
+    expect(pageOver(at)).toEqual([]);
+    const over = pageWrite("p_01", { spec: spec("a".repeat(PAGE_LIMITS.text + 1)) }, 2);
+    expect(pageOver(over)).toEqual([
+      { limit: "text", block: "q7w8e9r0", max: PAGE_LIMITS.text, length: PAGE_LIMITS.text + 1 },
+    ]);
+    // Kept, the next change within the limit takes its place and goes.
+    const list = merged(merged([], over), at);
+    expect(list).toHaveLength(1);
+    expect(pageOver(list[0] as UnsentWrite)).toEqual([]);
+    expect(pageOver(rowWrite("r_01", { f_nota: "a".repeat(9000) }, undefined, 3))).toEqual([]);
+  });
+
+  it("refused, what is on the screen stays; only a page gone from the server is read again", () => {
+    for (const status of [400, 409, 413, 422]) expect(refusedPage(status)).toBe("held");
+    expect(refusedPage(404)).toBe("gone");
+  });
+});
+
+describe("what a page's kept write was made on, and its saves with no answer (task 209)", () => {
+  const spec = (text: string) => ({
+    version: 1 as const,
+    blocks: [{ id: "q7w8e9r0", type: "text" as const, text }],
+  });
+  const base = (version: number): PageBase => ({
+    version,
+    title: "Plan",
+    icon: "",
+    spec: spec("Uno"),
+  });
+  const kept = (over: object = {}): UnsentWrite =>
+    ({
+      ...pageWrite("p_01", { spec: spec("Uno y dos") }, 10),
+      base: base(3),
+      sent: ["spec:1a2b3c"],
+      ...over,
+    }) as UnsentWrite;
+
+  it("typed on, a write keeps the base and the marks it had; a later one that says its own takes its place", () => {
+    expect(merged([kept()], pageWrite("p_01", { title: "Plan B" }, 20))).toEqual([
+      kept({ at: 20, patch: { spec: spec("Uno y dos"), title: "Plan B" } }),
+    ]);
+    const own = { ...pageWrite("p_01", { title: "Plan B" }, 20), base: base(5) } as UnsentWrite;
+    expect(merged([kept()], own)[0]).toMatchObject({ base: { version: 5 } });
+    // In the trash (task 211) until something else is typed in it; its base stays, to be joined once it is back.
+    const gone = kept({ gone: true });
+    expect(merged([gone], pageWrite("p_01", { title: "Plan B" }, 20))).toEqual([
+      kept({ at: 20, patch: { spec: spec("Uno y dos"), title: "Plan B" } }),
+    ]);
+    expect(merged([kept()], gone)).toEqual([gone]);
+    // The first write of a page takes its own; a row has none.
+    expect(merged([], own)).toEqual([own]);
+  });
+
+  it("read back from the device as they were kept; a base not of its shape is an empty page's, so the text is joined with the server's and never written over it", () => {
+    const back = (over: object) => parseUnsent(JSON.stringify([kept(over)]))[0];
+    expect(back({})).toEqual(kept());
+    const bare = pageWrite("p_01", { spec: spec("Uno y dos") }, 10);
+    const { spec: _s, ...noSpec } = base(3);
+    for (const broken of [
+      3,
+      null,
+      "3",
+      { ...base(3), version: "3" },
+      { ...base(3), version: 1.5 },
+      { ...base(3), title: 1 },
+      { ...base(3), icon: null },
+      { ...base(3), spec: {} },
+      noSpec,
+    ])
+      expect(back({ base: broken }), JSON.stringify(broken)).toEqual({
+        ...bare,
+        base: blankBase(0),
+        sent: ["spec:1a2b3c"],
+      });
+    for (const broken of ["spec:1a2b3c", [1], { 0: "x" }, null])
+      expect(back({ sent: broken }), JSON.stringify(broken)).toEqual({ ...bare, base: base(3) });
+    // Neither (a write kept before task 209): the same. A name alone replaces only itself, and needs none.
+    expect(parseUnsent(JSON.stringify([bare]))).toEqual([{ ...bare, base: blankBase(0) }]);
+    const name = pageWrite("p_01", { title: "Plan B" }, 10);
+    expect(parseUnsent(JSON.stringify([name]))).toEqual([name]);
+    // A page made here and not yet on the server is made empty there, at version 1.
+    const made = newPageWrite("p_01", null, 5);
+    expect(parseUnsent(JSON.stringify([made, bare]))).toEqual([
+      made,
+      { ...bare, base: blankBase(1) },
+    ]);
+  });
+
+  it("a page's copy with no version is a base no page of the server has: refused as stale, and joined", () => {
+    const { title, icon, spec } = page;
+    expect(baseOf({ ...page, version: 4 })).toEqual({ version: 4, title, icon, spec });
+    expect(baseOf(page)).toEqual({ version: 0, title, icon, spec });
   });
 });
 

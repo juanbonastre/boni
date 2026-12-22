@@ -94,6 +94,15 @@ describe("a step stopped by its model's provider says why, and whose key (task 1
     );
   });
 
+  it("task 209: a turn that would empty values by a column's change of kind says how many", () => {
+    expect(agentErrorText(es, "tool-would-empty-1")).toBe(
+      "No se ha cambiado el tipo de la columna: vaciaría 1 valor que no encaja en el nuevo.",
+    );
+    expect(agentErrorText(en, "tool-would-empty-12")).toBe(
+      "The column's type was not changed: it would empty 12 values that don't fit the new one.",
+    );
+  });
+
   it("task 189: a page chat whose run stopped on a refused key says why, and «Ejecuciones» stays the place for the rest", () => {
     expect(agentErrorText(es, "run-failed:model-bad-key-account")).toBe(
       "La automatización de este chat no ha terminado. La clave del proveedor no vale (caducada, retirada o mal copiada): la tuya, en Ajustes › Modelos.",
