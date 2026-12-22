@@ -813,6 +813,31 @@ const addColumnOf = async (page: Page, name: string, kind: string) => {
   await expect(header.getByRole("button", { name, exact: true })).toBeVisible();
 };
 
+test("a letter typed as a list's cell opens is not lost, however late the next frame comes (task 213, 49)", async ({
+  page,
+}) => {
+  await libros(page);
+  await addColumnOf(page, "Prioridad", "Lista");
+  const cell = page
+    .locator(".db-table tbody tr")
+    .first()
+    .getByRole("button", { name: "Prioridad", exact: true });
+  const find = page
+    .getByRole("dialog", { name: "Prioridad" })
+    .getByRole("textbox", { name: "Buscar o añadir" });
+  await cell.focus();
+  // A busy machine: every frame half a second late.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => window.setTimeout(() => frame(f), 500);
+  });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Alta");
+  await expect(find).toHaveValue("Alta");
+  await page.keyboard.press("Enter");
+  await expect(cell).toHaveText("Alta");
+});
+
 test("a list column just made has no values: the first one typed in a cell makes it, and the rest are found or added there (task 213, 49)", async ({
   page,
 }) => {
