@@ -201,6 +201,8 @@ export async function serveV1(
     if (route === "POST /api/v1/logout") {
       if (!token) return err(res, 401, "unauthorized", "Falta la sesión: entra con tu usuario");
       logout(db, token);
+      // The images the browser kept for this session (`KEPT`, reply.ts) go with it.
+      res.setHeader("clear-site-data", '"cache"');
       return empty(res);
     }
     if (!token) return err(res, 401, "unauthorized", "Falta la sesión: entra con tu usuario");

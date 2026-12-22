@@ -367,28 +367,38 @@ describe("a page's values on the server (F11, D-59)", () => {
       const seen = plain(blockFigures(store, p.id, block.id, { zone: o.zone }) as Val);
       expect(seen).toMatchObject({ span: "noviembre 2026 - hasta hoy", count: 3 });
       // The assistants' `query` of the same day.
-      const call = {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "query",
-          arguments: {
-            collection: "Movimiento",
-            filter: [
-              {
-                property: mov.fields.find((f) => f.key === "date")?.name,
-                op: "is",
-                value: "today",
-              },
-            ],
+      const property = mov.fields.find((f) => f.key === "date")?.name;
+      const asked = async (op: string, value: string) => {
+        const call = {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "query",
+            arguments: { collection: "Movimiento", filter: [{ property, op, value }] },
           },
+        };
+        const r = (await mcpAnswer(store, "portatil-ejemplo", call)) as {
+          result: { content: { text: string }[] };
+        };
+        return JSON.parse(r.result.content[0]?.text ?? "").length as number;
+      };
+      expect(await asked("is", "today")).toBe(1);
+      // A range from that day, as its table's filter takes it, in the page's table too (task 220, problem 314).
+      const month = await asked("is", "this_month");
+      expect(month).toBeGreaterThanOrEqual(1);
+      expect(await asked("before", "this_month")).toBeGreaterThan(0);
+      const table = {
+        id: "b_tabla",
+        type: "database",
+        source: mov.id,
+        view: {
+          layout: "table",
+          filter: [{ field: field("date"), op: "is", value: "this_month" }],
         },
       };
-      const r = (await mcpAnswer(store, "portatil-ejemplo", call)) as {
-        result: { content: { text: string }[] };
-      };
-      expect(JSON.parse(r.result.content[0]?.text ?? "")).toHaveLength(1);
+      const got = blockRowsOf(store, { block: table }, { ...o, today: "2026-11-01", now });
+      expect(got).toMatchObject({ total: month });
     } finally {
       vi.useRealTimers();
     }

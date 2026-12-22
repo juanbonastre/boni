@@ -11,6 +11,8 @@ import {
   label,
   MAX_LONGTEXT,
   MAX_NAME,
+  MAX_OPTIONS,
+  MAX_TEXT,
   nameWith,
   ROLE_TYPES,
   ROLES,
@@ -645,6 +647,17 @@ const writesOf = (
   return out;
 };
 
+/** What was wrong with some values a write was refused for: a text over its limit, or the kind that did not fit. */
+function refusedValues(def: TypeDef | undefined, writes: unknown): DataError {
+  const values = (writes && typeof writes === "object" ? writes : {}) as Record<string, unknown>;
+  const f = def?.fields.find((x) => x.id in values && !checkValue(x, values[x.id]).ok);
+  const v = f && values[f.id];
+  const max = f?.type === "text" ? MAX_TEXT : f?.type === "longtext" ? MAX_LONGTEXT : null;
+  if (max !== null && typeof v === "string" && v.length > max)
+    return new DataError("too-long", { max });
+  return new DataError("bad-values", f ? { kind: f.type } : undefined);
+}
+
 /**
  * Who changes the collections: the owner from a device (its id, from a route), or an action's run (docs/sistema.md §4.1:
  * the planner, a flow, an assistant), with its meta (Undo of the run takes it back) and the label of what it was
@@ -669,7 +682,7 @@ export function createRow(store: UserStore, type: string, values: unknown, devic
     return { id: e.entity.id, values: e.entity.values, updated: e.entity.updated };
   } catch (err) {
     if (err instanceof DataError) throw err;
-    throw new DataError("bad-values");
+    throw refusedValues(store.schema().types[type], values);
   }
 }
 
@@ -817,7 +830,8 @@ export function updateRow(
         updated: e.entity.updated,
       });
     if (body !== undefined) {
-      if (typeof body !== "string" || body.length > MAX_LONGTEXT) throw new DataError("bad-body");
+      if (typeof body !== "string") throw new DataError("bad-body");
+      if (body.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
         value: body || null,
@@ -833,7 +847,7 @@ export function updateRow(
     return { id: u.entity.id, values: u.entity.values, updated: u.entity.updated };
   } catch (err) {
     if (err instanceof DataError) throw err;
-    throw new DataError("bad-values");
+    throw refusedValues(store.schema().types[e.entity.type], values);
   }
 }
 
@@ -1013,7 +1027,8 @@ const OPTION_COLORS: ReadonlySet<unknown> = new Set([
 ]);
 /** A list's options as the user wrote them: names (and colours), each with its id; the same id when kept. */
 function optionsFrom(raw: unknown, was: readonly SelectOption[], l: Label): SelectOption[] {
-  if (!Array.isArray(raw) || raw.length > 200) throw new DataError("bad-body");
+  if (!Array.isArray(raw)) throw new DataError("bad-body");
+  if (raw.length > MAX_OPTIONS) throw new DataError("too-many", { max: MAX_OPTIONS });
   const out: SelectOption[] = [];
   for (const o of raw as { id?: unknown; name?: unknown; color?: unknown }[]) {
     const old = typeof o?.id === "string" ? was.find((x) => x.id === o.id) : undefined;

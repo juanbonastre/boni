@@ -1002,7 +1002,7 @@ test("a save the server refuses leaves the name and the text as written, said no
   await page.locator(".doc-title").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" de marzo", { delay: 10 });
-  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardarReintentar");
   await expect(page.locator(".blk.over-limit")).toHaveCount(0);
   await expect(page.locator(".doc-title")).toHaveValue("Apuntes de marzo");
   await page.evaluate(() => {
@@ -1086,10 +1086,10 @@ test("a page the server refuses, reloaded: what was written is there, still said
   });
   await refuse(true);
   await typeAtEnd(page, 0, " nueva");
-  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardarReintentar");
   await page.reload();
   await expect.poll(() => values(page)).toEqual(["Primera línea nueva", "Segunda línea"]);
-  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardar");
+  await expect(page.locator(".doc-unsaved")).toHaveText("Sin guardarReintentar");
   await refuse(false);
   await typeAtEnd(page, 1, " y más");
   await expect(page.locator(".doc-unsaved")).toHaveCount(0);
@@ -1144,7 +1144,7 @@ test.describe("on a phone, in English", () => {
     await lines(page).nth(1).tap();
     await page.keyboard.press("Control+a");
     await page.keyboard.insertText("Second line");
-    await expect(said).toHaveText("Not saved");
+    await expect(said).toHaveText("Not savedTry again");
     await within(".doc-unsaved");
     await expect(page.locator(".blk-over")).toHaveCount(0);
     // The other device's line, joined with this one's once the server takes it.

@@ -4,12 +4,20 @@ import {
   type AuditAction,
   type AuditDetail,
   type AuditNames,
+  type AuditNext,
   type AuditSeen,
   actorKind,
 } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
 import type { T } from "../i18n.ts";
-import { type AuditFilter, agentApi, errorText, showAudit, useStore } from "../store.ts";
+import {
+  type AuditFilter,
+  agentApi,
+  errorText,
+  openRowById,
+  showAudit,
+  useStore,
+} from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 
 const WHO = [
@@ -20,12 +28,15 @@ const WHO = [
   { key: "people", by: { who: "user:" } },
 ] as const;
 const PAGE = 50;
+/** An entry's own key: a change of a record's history and an action may have the same number. */
+const keyOf = (a: AuditAction) => `${a.change ? "op" : "action"}:${a.seq}`;
 
 /**
  * «Auditoría» (decided 2026-10-24): every action of anyone, as a read-only collection: when, who (each kind of actor in
  * its colour), what, and on what (the collections and records it saw, what it changed). A row opens its detail on
  * the right: what reached the actor field by field (the note's text or not), what it wrote (a model's own answer
- * included), its arguments and whether it was allowed. The chains are verified on demand.
+ * included), its arguments and whether it was allowed. What a person changed, deleted or restored is among them, from
+ * the records' own history (task 220). The chains are verified on demand.
  */
 export function AuditView({ filter }: { filter: AuditFilter }) {
   const t = useStore((s) => s.t);
@@ -33,17 +44,17 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
   const types = useStore((s) => s.dataTypes);
   const [rows, setRows] = useState<AuditAction[]>([]);
   const [names, setNames] = useState<AuditNames>({ types: {}, fields: {}, titles: {} });
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<AuditNext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean | null | "checking">(null);
-  const load = async (before?: number) => {
+  const load = async (before?: AuditNext) => {
     setLoading(true);
     try {
       const r = await agentApi.auditActions({
         ...filter,
-        ...(before ? { before } : {}),
+        ...before,
         limit: PAGE,
       });
       setRows((x) => (before ? [...x, ...r.actions] : r.actions));
@@ -56,7 +67,10 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
             }
           : r.names,
       );
-      setMore(r.actions.length === PAGE);
+      const last = r.actions.at(-1)?.seq;
+      setMore(
+        r.next ?? (r.next === undefined && r.actions.length === PAGE ? { before: last } : null),
+      );
       setError(null);
     } catch (e) {
       setError(errorText(t, e));
@@ -68,6 +82,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
     setOpen(null);
     void load();
   }, [filter.who, filter.by, filter.type, filter.run]);
+  const opened = rows.find((a) => keyOf(a) === open);
   const verify = async () => {
     setVerified("checking");
     try {
@@ -182,10 +197,10 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
             </div>
             {rows.map((a) => (
               <button
-                key={a.seq}
+                key={keyOf(a)}
                 type="button"
-                className={`audit-tr${open === a.seq ? " on" : ""}${a.decision === "deny" ? " denied" : ""}`}
-                onClick={() => setOpen(open === a.seq ? null : a.seq)}
+                className={`audit-tr${open === keyOf(a) ? " on" : ""}${a.decision === "deny" ? " denied" : ""}`}
+                onClick={() => setOpen(open === keyOf(a) ? null : keyOf(a))}
               >
                 <span className="muted">{when.format(a.at)}</span>
                 <span className="audit-who">
@@ -200,16 +215,12 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
         )}
         {loading && <div className="page-loading" role="status" aria-busy="true" />}
         {more && !loading && (
-          <button
-            type="button"
-            className="btn audit-more"
-            onClick={() => void load(rows.at(-1)?.seq)}
-          >
+          <button type="button" className="btn audit-more" onClick={() => void load(more)}>
             {t("audit.more")}
           </button>
         )}
       </div>
-      {open !== null && <ActionPanel t={t} seq={open} onClose={() => setOpen(null)} />}
+      {opened && <ActionPanel t={t} entry={opened} names={names} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -227,6 +238,14 @@ export function actionTitle(t: T, a: AuditAction): string {
 /** What it was on: the collections and how many records it saw (with the text or not), and what it changed. */
 export function actionOn(t: T, a: AuditAction, names: AuditNames): string {
   if (a.tool === "net.fetch" && a.target?.url) return a.target.url;
+  if (a.change)
+    return [
+      names.types[a.change.type] ?? "",
+      names.titles[a.wrote[0]?.target ?? ""] || t("audit.oneRecord"),
+      ...changedParts(t, a.change, names),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const parts: string[] = [];
   const byType = new Map<string, AuditSeen[]>();
   for (const s of a.seen) byType.set(s.type, [...(byType.get(s.type) ?? []), s]);
@@ -246,17 +265,38 @@ export function actionOn(t: T, a: AuditAction, names: AuditNames): string {
   return parts.join(" · ");
 }
 
-/** One action in full, on the right. */
-function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => void }) {
+/** What an edit changed: its fields by their names, and the text. */
+const changedParts = (t: T, c: NonNullable<AuditAction["change"]>, names: AuditNames) => [
+  ...(c.fields.length ? [c.fields.map((f) => names.fields[f] ?? f).join(", ")] : []),
+  ...(c.body ? [t("history.text")] : []),
+];
+
+/** One action in full, on the right; a change of a record's history says all of it in its row. */
+function ActionPanel({
+  t,
+  entry,
+  names,
+  onClose,
+}: {
+  t: T;
+  entry: AuditAction;
+  names: AuditNames;
+  onClose: () => void;
+}) {
   const lang = useStore((s) => s.settings.language);
+  const { seq, change } = entry;
   const [d, setD] = useState<AuditDetail | null | "loading" | "error">("loading");
   useEffect(() => {
+    if (change) {
+      const ops = entry.wrote.map((w) => ({ ...w, seq, at: entry.at, by: entry.by }));
+      return setD({ action: entry, names, call: null, ops });
+    }
     setD("loading");
     agentApi
       .auditAction(seq)
       .then(setD)
       .catch(() => setD("error"));
-  }, [seq]);
+  }, [seq, change]);
   useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -294,8 +334,8 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
           <>
             <p className="muted small">{when.format(a.at)}</p>
             <p className="audit-title">{actionTitle(t, a)}</p>
-            <h3 className="models-sub">{t("audit.saw")}</h3>
-            {a.seen.length === 0 ? (
+            {!a.change && <h3 className="models-sub">{t("audit.saw")}</h3>}
+            {a.change ? null : a.seen.length === 0 ? (
               <p className="small">{t("audit.noData")}</p>
             ) : (
               <ul className="audit-seen">
@@ -336,7 +376,12 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
                 {d.ops.slice(0, 50).map((o) => (
                   <li key={o.seq}>
                     <span className="audit-seen-title">{d.names.titles[o.target] || o.target}</span>
-                    <span className="muted small">{t(`activity.kind.${o.kind}`)}</span>
+                    <span className="muted small">
+                      {[
+                        t(`activity.kind.${o.kind}`),
+                        ...(a.change ? changedParts(t, a.change, d.names) : []),
+                      ].join(" · ")}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -356,14 +401,26 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
                 </dl>
               </>
             )}
-            <p className="muted small">
-              {a.decision === "deny"
-                ? t("audit.denied", { rule: a.rule ?? "" })
-                : t("audit.allowed")}
-              {a.result && "error" in a.result
-                ? ` · ${t("audit.failed", { error: String(a.result.error) })}`
-                : ""}
-            </p>
+            {a.change ? (
+              a.wrote[0]?.kind !== "delete" && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => void openRowById(a.wrote[0]?.target ?? "", a.change?.type)}
+                >
+                  {t("db.open")}
+                </button>
+              )
+            ) : (
+              <p className="muted small">
+                {a.decision === "deny"
+                  ? t("audit.denied", { rule: a.rule ?? "" })
+                  : t("audit.allowed")}
+                {a.result && "error" in a.result
+                  ? ` · ${t("audit.failed", { error: String(a.result.error) })}`
+                  : ""}
+              </p>
+            )}
             {a.run && (
               <button
                 type="button"

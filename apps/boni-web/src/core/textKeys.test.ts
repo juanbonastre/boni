@@ -1,7 +1,7 @@
 // What the keys of a page's text do to its blocks (task 2g): the same as the textarea editor did, as data.
 import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
-import { backspaceAtStart, enterIn, shortcutTyped, tabIn } from "./textKeys.ts";
+import { backspaceAtStart, codeTab, enterIn, shortcutTyped, tabIn } from "./textKeys.ts";
 
 type Block = Page["spec"]["blocks"][number];
 let n = 0;
@@ -76,6 +76,29 @@ describe("Tab", () => {
     expect(once[1]).toEqual({ id: "b", type: "bullet", text: "dos", indent: 1 });
     expect(tabIn(once, 1, once[0], false)).toBeNull();
     expect((tabIn(once, 1, once[0], true) as Block[])[1]).toEqual(blocks[1]);
+  });
+});
+
+describe("Tab in code (problem 106)", () => {
+  const tab = (text: string, from: number, to = from, out = false) =>
+    codeTab(text, from, to, out).reduceRight(
+      (was, x) => was.slice(0, x.at) + x.put + was.slice(x.at + x.cut),
+      text,
+    );
+  it("indents the caret's line, an empty one too, and Shift+Tab takes one level out", () => {
+    expect(tab("a\nb\nc", 2)).toBe("a\n  b\nc");
+    expect(tab("a\nbc", 4)).toBe("a\n  bc");
+    expect(tab("", 0)).toBe("  ");
+    expect(tab("\na", 0)).toBe("  \na");
+    expect(tab("a\n", 2)).toBe("a\n  ");
+    expect(tab("a\n   b", 4, 4, true)).toBe("a\n b");
+    expect(tab("\t\tb", 1, 1, true)).toBe("\tb");
+    expect(codeTab("b", 1, 1, true)).toEqual([]);
+  });
+  it("indents every line a selection touches, not the one it only reaches, and leaves empty ones empty", () => {
+    expect(tab("a\n\nb\nc", 0, 4)).toBe("  a\n\n  b\nc");
+    expect(tab("a\nb\nc", 0, 4)).toBe("  a\n  b\nc");
+    expect(tab("  a\n b\nc", 1, 9, true)).toBe("a\nb\nc");
   });
 });
 

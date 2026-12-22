@@ -19,7 +19,7 @@ import {
   descending,
   type Edit,
   type InlineKind,
-  inlineSpans,
+  readInline,
   type Span,
   setLink,
   spanAround,
@@ -43,7 +43,7 @@ interface FormatState {
 type Seen = { focused?: boolean; held?: boolean; redraw?: boolean };
 const key = new PluginKey<FormatState>("boni-format");
 
-const CLASS: Record<InlineKind, string> = {
+export const CLASS: Record<InlineKind, string> = {
   strong: "md-strong",
   em: "md-em",
   strike: "md-strike",
@@ -57,16 +57,17 @@ const CLASS: Record<InlineKind, string> = {
 /** A block whose text is not formatted: a code block's is code. */
 const plainBlock = (n: PMNode) => (n.attrs.block as Block | null)?.type === "code";
 
-const spansOfNode = new WeakMap<PMNode, Span[]>();
-/** A block's formats, worked out once for as long as the block is the same. */
-export function spansOf(n: PMNode): Span[] {
-  let s = spansOfNode.get(n);
+const inlineOfNode = new WeakMap<PMNode, ReturnType<typeof readInline>>();
+/** A block's formats and escapes, worked out once for as long as the block is the same. */
+function inlineOf(n: PMNode) {
+  let s = inlineOfNode.get(n);
   if (!s) {
-    s = n.isTextblock && !plainBlock(n) ? inlineSpans(n.textContent) : [];
-    spansOfNode.set(n, s);
+    s = n.isTextblock && !plainBlock(n) ? readInline(n.textContent) : { spans: [], escapes: [] };
+    inlineOfNode.set(n, s);
   }
   return s;
 }
+export const spansOf = (n: PMNode): Span[] => inlineOf(n).spans;
 
 /** The decorations of the block at `pos`: each format's look, and its marks hidden unless `near` is in it. */
 function decorate(n: PMNode, pos: number, near: readonly number[]): Decoration[] {
@@ -81,6 +82,15 @@ function decorate(n: PMNode, pos: number, near: readonly number[]): Decoration[]
         out.push(
           Decoration.inline(start + a, start + b, { class: shown ? "md-mark" : "md-mark md-hide" }),
         );
+  }
+  // A backslash that makes a mark itself (`5\*3`) hides as a format's marks do (problem 156).
+  for (const at of inlineOf(n).escapes) {
+    const shown = near.some((p) => p >= at && p <= at + 2);
+    out.push(
+      Decoration.inline(start + at, start + at + 1, {
+        class: shown ? "md-mark" : "md-mark md-hide",
+      }),
+    );
   }
   return out;
 }

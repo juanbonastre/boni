@@ -83,4 +83,46 @@ describe("a table by the device's clock", () => {
     const sort = { field: "f_aviso", desc: false };
     expect(ids(sortRows(back, tareas, { layout: "table", sort }))).toEqual(["primera", "segunda"]);
   });
+
+  it("problem 315 · the rows with nothing in the column go last in either direction, whatever its kind", () => {
+    const kinds: [string, DataRow["values"][string], DataRow["values"][string], ...unknown[]][] = [
+      ["date", "2026-12-22", "2026-12-23"],
+      ["datetime", "2026-12-22T09:00:00Z", "2026-12-22T09:30:00+01:00"],
+      ["text", "Alfa", "beta"],
+      ["number", 0, 7],
+      ["money", { amount: -3, currency: "EUR" }, { amount: 2, currency: "EUR" }],
+      ["select", "o_uno", "o_dos"],
+      ["multiselect", ["o_dos"], ["o_uno"]],
+    ];
+    kinds[1] = ["datetime", "2026-12-22T08:00:00Z", "2026-12-22T09:30:00+01:00"];
+    for (const [type, low, high] of kinds) {
+      const options = [
+        { id: "o_uno", name: "Uno" },
+        { id: "o_dos", name: "Dos" },
+      ];
+      const of = {
+        ...tareas,
+        fields: [{ id: "f_x", name: "X", type, options }],
+      } as unknown as DataType;
+      const rows = [
+        row("nada", { f_x: null }),
+        row("alto", { f_x: high }),
+        row("vacío", { f_x: type === "multiselect" ? [] : "" }),
+        row("bajo", { f_x: low }),
+        row("falta", {}),
+      ];
+      const by = (desc: boolean) =>
+        ids(sortRows(rows, of, { layout: "table", sort: { field: "f_x", desc } }));
+      expect(by(false), type).toEqual(["bajo", "alto", "nada", "vacío", "falta"]);
+      expect(by(true), type).toEqual(["alto", "bajo", "nada", "vacío", "falta"]);
+    }
+    // A box with nothing in it is a box not ticked.
+    const box = {
+      ...tareas,
+      fields: [{ id: "f_x", name: "X", type: "checkbox" }],
+    } as unknown as DataType;
+    const rows = [row("sí", { f_x: true }), row("sin", {}), row("no", { f_x: false })];
+    const sort = { field: "f_x", desc: true };
+    expect(ids(sortRows(rows, box, { layout: "table", sort }))).toEqual(["sí", "sin", "no"]);
+  });
 });

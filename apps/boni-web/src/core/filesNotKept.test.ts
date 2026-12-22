@@ -17,12 +17,19 @@ it("problems 72 and 73 · why a file was not kept: the connection is called that
 it("problem 72 · one notice names the files, each with its reason; many are counted", () => {
   for (const lang of ["es", "en"] as const) {
     const t = translator(lang);
-    const two: NotKept[] = [
+    const some: NotKept[] = [
       { name: "acta.pdf", why: "big" },
       { name: "vacio.txt", why: "empty" },
+      { name: "nota.txt", why: "unplaced" },
     ];
-    const said = notKeptText(t, two);
-    for (const x of ["acta.pdf", t("file.why.big"), "vacio.txt", t("file.why.empty")])
+    const said = notKeptText(t, some);
+    for (const x of [
+      "acta.pdf",
+      t("file.why.big"),
+      "vacio.txt",
+      t("file.why.empty"),
+      t("file.why.unplaced"),
+    ])
       expect(said).toContain(x);
     const many = Array.from({ length: 9 }, (_, i): NotKept => ({ name: `f${i}`, why: "offline" }));
     expect(notKeptText(t, many)).toContain(t("file.lost.more", { n: 5 }));

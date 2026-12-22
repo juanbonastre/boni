@@ -13,6 +13,7 @@ const {
   Notification,
   net,
   screen,
+  session,
   shell,
   Tray,
 } = require("electron");
@@ -703,6 +704,8 @@ ipcMain.handle("account:logout", async () => {
       // offline: the session ends by itself after 90 idle days
     }
   }
+  // The images kept for this session go with it (the server lets the device keep them, problem 165).
+  void session.defaultSession.clearCache();
   settings = { ...settings, token: "", user: "" };
   save();
   live.stop();

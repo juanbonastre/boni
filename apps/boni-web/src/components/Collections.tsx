@@ -12,6 +12,7 @@ import {
 } from "../store.ts";
 import { BarList, bytes, Kpi } from "./Dash.tsx";
 import { DatabaseBlock, SystemPill } from "./DatabaseBlock.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
 import { RolesTags } from "./Roles.tsx";
 
@@ -26,6 +27,13 @@ export function CollectionView() {
   useEffect(() => {
     void loadDataTypes();
   }, [id]);
+  const failed = useStore((s) => (s.dataTypes ? null : s.notLoaded.types));
+  if (!type && failed)
+    return (
+      <div className="content page-doc">
+        <LoadFailed failed={failed} again={loadDataTypes} className="doc" />
+      </div>
+    );
   if (!type)
     return (
       <div className="content">

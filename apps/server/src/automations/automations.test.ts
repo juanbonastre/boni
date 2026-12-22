@@ -25,6 +25,7 @@ import {
   bornParams,
   type ChangeWith,
   cellOf,
+  DRAFT_MAX,
   FORMAT,
   type PolicyCall,
   renameStep,
@@ -80,7 +81,6 @@ import {
   automationLabel,
   automationView,
   createAutomation,
-  DRAFT_MAX,
   duplicateAutomation,
   keepDraft,
   placeSteps,
@@ -971,6 +971,27 @@ describe("the real Collections and the real Policy", () => {
     const written = await c.apply({ ...change, row: again.origin }, {});
     expect(written.json).toMatchObject({ concepto: "revisado", importe: 1 });
     expect(written.origin.version).toBe(again.origin.version + 1);
+  });
+
+  it("task 220, problem 315 · the rows with nothing in the field asked for go last in either direction", async () => {
+    store.create(
+      GASTO,
+      { [fieldId("concepto")]: { value: "sin importe", label: SEED } },
+      { actor: "user" },
+    );
+    const order = async (direction: "asc" | "desc") =>
+      (
+        await collections().find({
+          collection: "gasto",
+          where: [],
+          sort: [{ field: "importe", direction }],
+          limit: 50,
+          related: false,
+        })
+      ).map((r) => r.json.importe);
+    const [up, down] = [await order("asc"), await order("desc")];
+    expect(up.at(-1)).toBeNull();
+    expect(down).toEqual([...up.slice(0, -1).reverse(), null]);
   });
 
   it("AU-174 · a step's changes are written in one transaction: two on one row apply in order, and when the last is refused none of them was saved", async () => {

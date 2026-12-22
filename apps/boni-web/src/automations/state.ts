@@ -11,6 +11,7 @@ import {
   type Arrow,
   type Automation,
   type Cell,
+  DRAFT_MAX,
   diffAutomations,
   FORMAT,
   isSame,
@@ -352,6 +353,10 @@ export function saved(
 export function saveFailed(state: EditorState): EditorState {
   return { ...state, save: "failed" };
 }
+
+/** By how many characters a draft passes the largest the server keeps (0: it fits). */
+export const draftOver = (a: Automation): number =>
+  Math.max(0, JSON.stringify(a).length - DRAFT_MAX);
 
 /** The two drafts say the same; an order of keys, steps or arrows is no difference. */
 export const sameDraft = (a: Automation, b: Automation): boolean => isSame(diffAutomations(a, b));

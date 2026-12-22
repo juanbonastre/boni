@@ -633,7 +633,15 @@ test("a note's text kept on the device, then the same note written from another 
   await doc.locator(".doc-tail").click();
   await w.keyboard.type("Escrito antes del peek");
   await expect.poll(unsentText, { timeout: 10_000 }).toContain("Escrito antes del peek");
-  await awayFromTheMinute(30_000);
+  // The main window learns within seconds that the server is back (task 220) and sends what it keeps: the server fails
+  // that text, so it is still kept when the peek writes.
+  await (app as ElectronApplication).evaluate(({ net }) => {
+    const real = net.fetch;
+    net.fetch = ((url: string, init?: RequestInit) =>
+      init?.method === "PUT" && String(init.body).includes("Escrito antes del peek")
+        ? Promise.resolve(new Response('{"error":"disk"}', { status: 500 }))
+        : real.call(net, url, init)) as typeof net.fetch;
+  });
   await startServer();
   // The same note, a property written in the peek: its request carries that property only.
   openLink(`boni://note?id=${noteId}&peek=1`);

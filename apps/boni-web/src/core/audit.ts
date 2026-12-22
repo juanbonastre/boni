@@ -3,6 +3,7 @@
  * history, storage, and the notes by path. Parsed defensively like every answer: ids and numbers only, names in
  * their own maps, text only as text.
  */
+import type { DataValue } from "./agent.ts";
 
 export interface AuditSeen {
   entity: string;
@@ -26,6 +27,13 @@ export interface AuditAction {
   result: Record<string, unknown> | null;
   seen: AuditSeen[];
   wrote: { kind: string; target: string }[];
+  /** A change of a record's history that no action tells of (a person's edit), `seq` its operation (task 220). */
+  change?: { type: string; fields: string[]; body: boolean };
+}
+/** Where the next page of «Auditoría» starts: after the last action, and the last change, of this one. */
+export interface AuditNext {
+  before?: number;
+  beforeOp?: number;
 }
 export interface AuditNames {
   types: Record<string, string>;
@@ -71,7 +79,16 @@ export interface SystemColumns {
 export interface RowHistory {
   columns: SystemColumns | null;
   seenBy: (AuditSeen & { action: number; at: number; by: string; tool: string })[];
-  changes: { seq: number; at: number; kind: string; by: string; fields: string[]; body: boolean }[];
+  changes: {
+    seq: number;
+    at: number;
+    kind: string;
+    by: string;
+    fields: string[];
+    body: boolean;
+    /** What an edit's fields held before it, those that can be put back (a long text, only its start). */
+    was?: Record<string, DataValue>;
+  }[];
   blame: { text: string; by: string; at: number; seq: number }[];
   names: AuditNames;
 }
@@ -134,6 +151,15 @@ export const parseAction = (a: Record<string, unknown>): AuditAction => ({
   wrote: arr(a.wrote)
     .slice(0, 200)
     .map((w) => ({ kind: str(w.kind, 20), target: str(w.target, 80) })),
+  ...(isObj(a.change)
+    ? {
+        change: {
+          type: str(a.change.type, 80),
+          fields: strs(a.change.fields),
+          body: a.change.body === true,
+        },
+      }
+    : {}),
 });
 export function parseSummary(b: unknown): AuditSummary {
   const o = isObj(b) ? b : {};
@@ -168,9 +194,23 @@ export function parseSummary(b: unknown): AuditSummary {
     },
   };
 }
-export function parseActions(b: unknown): { actions: AuditAction[]; names: AuditNames } {
+/** `next` null: there is no more; undefined, a server from before task 220, which does not say. */
+export function parseActions(b: unknown): {
+  actions: AuditAction[];
+  names: AuditNames;
+  next?: AuditNext | null;
+} {
   const o = isObj(b) ? b : {};
-  return { actions: arr(o.actions).slice(0, 500).map(parseAction), names: parseNames(o.names) };
+  const from = (v: unknown) => (typeof v === "number" ? v : undefined);
+  return {
+    actions: arr(o.actions).slice(0, 500).map(parseAction),
+    names: parseNames(o.names),
+    ...(isObj(o.next)
+      ? { next: { before: from(o.next.before), beforeOp: from(o.next.beforeOp) } }
+      : o.next === null
+        ? { next: null }
+        : {}),
+  };
 }
 export function parseDetail(b: unknown): AuditDetail | null {
   if (!isObj(b) || !isObj(b.action)) return null;
@@ -234,6 +274,7 @@ export function parseHistory(b: unknown): RowHistory | null {
         by: str(c.by, 200),
         fields: strs(c.fields),
         body: c.body === true,
+        ...(isObj(c.was) ? { was: c.was as Record<string, DataValue> } : {}),
       })),
     blame: arr(b.blame)
       .slice(0, 5000)

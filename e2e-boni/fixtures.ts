@@ -239,13 +239,16 @@ export interface Options {
   live?: { events: unknown[]; ms: number };
   /** Inicio's «Hoy» (`/api/data/today`): today's items of the calendars; null: a server without it. */
   today?: unknown[] | null;
+  /** What «Hoy» has once the browser's clock is past midnight (default: the same). */
+  nextDay?: unknown[];
   /** The mail's collection as the server keeps it (`t_01m6correo`, read only, opened as a mail), with one mail (`m1`). */
   mail?: boolean;
   /**
    * Images kept in the account's files (`i1`… named `foto-01.png`…, task 2h), each a real PNG of this size (default
-   * 640×480) to paint in place; `png` is made here from the size.
+   * 640×480) to paint in place; `png` is made here from the size. `bytes`: what each one is instead, by its order (the
+   * base64 of another size's `pngOf`, or of what is no image; task 220).
    */
-  images?: { count: number; width?: number; height?: number; png?: string };
+  images?: { count: number; width?: number; height?: number; png?: string; bytes?: string[] };
   /** With `images`: «Archivos», the collection that keeps them, is in the sidebar's tree too, to open and delete. */
   filesInTree?: boolean;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
@@ -715,6 +718,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         body: "Hola, antes del jueves revisad las actas, por favor.\n\n[image: foto.png]\n\nGracias.\n\n<b>no es html</b>\n\nEl lun, 26 oct 2026, 18:02, Lucía Ejemplo <lucia.ejemplo@example.com> escribió:\n> Os paso las actas del tribunal.\n> Un saludo",
       };
       const today = new Intl.DateTimeFormat("en-CA", { dateStyle: "short" }).format(new Date());
+      const dayAtStart = new Date().getDate();
       let rows: { id: string; values: Record<string, unknown>; updated: number; body?: string }[] =
         [
           {
@@ -759,7 +763,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         for (const r of rows) if (opts.alerts[r.id]) r.values.f_aviso = opts.alerts[r.id];
       }
       const gone: typeof rows = [];
-      // Each change of the books' rows, in order: how many there are is the version (`changesSince`).
+      // Each change of the books' rows, in order: how many there are is the version (`changesSince`). «$page» and
+      // «$types» are a page's and a collection's, which are no row.
       const rowLog: string[] = [];
       /** The books' titles by id, for what points to them. */
       const titlesOf = () =>
@@ -2475,7 +2480,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p === "api/data/today")
           return opts.today === null
             ? [404, '{"error":"not-found"}']
-            : [200, JSON.stringify({ day: today, items: opts.today ?? [] })];
+            : [
+                200,
+                JSON.stringify({
+                  day: today,
+                  items:
+                    (new Date().getDate() === dayAtStart ? null : opts.nextDay) ?? opts.today ?? [],
+                }),
+              ];
         if (p === "api/data/types")
           return [
             200,
@@ -2905,8 +2917,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           opts.images?.png &&
           /^api\/data\/files\/sha-img-\d+\/inline$/.test(p) &&
           method === "GET"
-        )
-          return [200, JSON.stringify({ mime: "image/png", data: opts.images.png })];
+        ) {
+          const own = opts.images.bytes?.[Number(/\d+/.exec(p)?.[0]) - 1];
+          return [200, JSON.stringify({ mime: "image/png", data: own || opts.images.png })];
+        }
         if (opts.mail && /^api\/data\/files\/[^/]+\/inline$/.test(p) && method === "GET")
           return [200, JSON.stringify({ mime: "image/png", data: "iVBORw0KGgo=" })];
         if (opts.archive && p === "api/data/types/t_archivo/rows" && method === "GET")
@@ -3208,9 +3222,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ rows: gone, count: gone.length })];
         }
         if (p === "api/data/changes") {
-          const ids = rowLog.slice(
+          const since = rowLog.slice(
             Number(new URLSearchParams(path.split("?")[1] ?? "").get("since")),
           );
+          if (since.includes("$types"))
+            return [200, JSON.stringify({ version: rowLog.length, full: true, types: {} })];
+          const ids = since.filter((id) => id !== "$page");
           const t_libro = {
             rows: rows.filter((r) => ids.includes(r.id)),
             gone: ids.filter((id) => !rows.some((r) => r.id === id)),
@@ -3222,6 +3239,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             JSON.stringify({ version: rowLog.length, types: ids.length ? { t_libro } : {} }),
           ];
         }
+        if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))
+          rowLog.push("$types");
+        if (method !== "GET" && p.startsWith("api/pages")) rowLog.push("$page");
         const audited = p.startsWith("api/data/audit/");
         if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body, path);
         if (p === "api/pages-trash")
@@ -3532,7 +3552,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const f = w.__fault as Fault | null | undefined;
           if (f && `${method} ${path}`.startsWith(f.on)) {
             if ("status" in f)
-              return { ok: true, status: f.status, body: JSON.stringify({ error: f.error ?? "" }) };
+              return {
+                ok: true,
+                status: f.status,
+                body: JSON.stringify({ error: f.error ?? "", max: f.max }),
+              };
             if (f.cutAfter) await new Promise((r) => setTimeout(r, f.cutAfter));
             return { ok: false, offline: true, message: f.cutAfter ? "timeout" : "refused" };
           }
@@ -3806,7 +3830,7 @@ export async function recorded(page: Page): Promise<Shell> {
 
 /** What happens to the requests whose «METHOD path» starts with `on`: answered with an error, or no connection. */
 export type Fault =
-  | { on: string; status: number; error?: string }
+  | { on: string; status: number; error?: string; max?: number }
   /** With `cutAfter`: the server never answers, and the shell cuts the request then (ms), as it does at its limit. */
   | { on: string; cutAfter?: number };
 /** Breaks those requests from now on, and only the app's (`elsewhere` goes through); null mends them. */

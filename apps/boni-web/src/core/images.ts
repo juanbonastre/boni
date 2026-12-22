@@ -199,12 +199,26 @@ export function splitRow(
 /** The smallest crop the box is made (% of the image's width and height). */
 const SMALLEST = 5;
 
-/** A crop's box after one of its corners, or the box itself, moved by (dx, dy) % of the image; kept inside it. */
+/**
+ * What of a crop is seen in a place it has to fill (a cell of a row): the biggest box of that shape in it, centred, as
+ * `object-fit: cover` shows it. `shape`: a box's width over its height, both in % of the image.
+ */
+export function filling(c: Crop, shape: number): Crop {
+  const w = Math.min(c.w, c.h * shape);
+  const h = w / shape;
+  return { x: c.x + (c.w - w) / 2, y: c.y + (c.h - h) / 2, w, h };
+}
+
+/**
+ * A crop's box after one of its corners, or the box itself, moved by (dx, dy) % of the image; kept inside it, and of
+ * this `shape` (as `filling`'s) when it has to be.
+ */
 export function reshaped(
   b: Crop,
   part: "move" | "nw" | "ne" | "sw" | "se",
   dx: number,
   dy: number,
+  shape?: number,
 ): Crop {
   if (part === "move")
     return {
@@ -220,5 +234,18 @@ export function reshaped(
   else right = Math.max(left + SMALLEST, Math.min(100, right + dx));
   if (part === "nw" || part === "ne") top = Math.min(bottom - SMALLEST, Math.max(0, top + dy));
   else bottom = Math.max(top + SMALLEST, Math.min(100, bottom + dy));
+  if (shape) {
+    // The corner opposite stays; the box follows the pointer the way it moved most, inside the image.
+    const west = part === "nw" || part === "sw";
+    const north = part === "nw" || part === "ne";
+    const room = north ? b.y + b.h : 100 - b.y;
+    const least = Math.max(SMALLEST, SMALLEST * shape);
+    const across = right - left;
+    const down = (bottom - top) * shape;
+    const asked = Math.abs(down - b.w) > Math.abs(across - b.w) ? down : across;
+    const w = Math.min(Math.max(asked, least), room * shape, west ? b.x + b.w : 100 - b.x);
+    const h = w / shape;
+    return { x: west ? b.x + b.w - w : b.x, y: north ? b.y + b.h - h : b.y, w, h };
+  }
   return { x: left, y: top, w: right - left, h: bottom - top };
 }

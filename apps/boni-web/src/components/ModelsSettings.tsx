@@ -1,9 +1,11 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ModelsList, ModelsView as View } from "../core/agent.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { phoneLayout } from "../host.ts";
 import { agentApi, errorText, reloadModelChoices, useStore } from "../store.ts";
 import { Kpi } from "./Dash.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { AccountRows, AddPanel, Budget, Connections, ModelPanel, ModelRows } from "./Models.tsx";
 
 /**
@@ -18,7 +20,7 @@ export function ModelsSettings() {
   // The budget, the keys and the month's total (the view of before); the list, its tags and «De la cuenta».
   const [view, setView] = useState<View | null>(null);
   const [list, setList] = useState<ModelsList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<NotLoaded | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ model: string } | "add" | null>(null);
   const [keys, setKeys] = useState(false);
@@ -37,7 +39,7 @@ export function ModelsSettings() {
       setList(l ?? { models: [], tags: [], account: [], evaluating: null, personal: false });
       setError(null);
     } catch (e) {
-      setError(errorText(t, e));
+      setError(failedOf(e));
     }
   };
   useEffect(() => {
@@ -71,7 +73,7 @@ export function ModelsSettings() {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(x);
-  if (error && !view && !list) return <p className="form-error">{error}</p>;
+  if (error && !view && !list) return <LoadFailed failed={error} again={load} />;
   if (!view || !list) return <p className="muted">{t("chart.loading")}</p>;
   const readOnly = phoneLayout() || !list.personal;
   // A change of the keys changes which models have theirs: the list is asked again.

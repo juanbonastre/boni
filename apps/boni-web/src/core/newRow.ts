@@ -3,7 +3,13 @@
  * rule that says no single value («mayor que 10», «no es Hecha») gives none; a group joined by «o» needs one rule only.
  */
 import { checkValue, type FieldDef } from "@boni/entities";
-import { type DatabaseFilter, type FilterItem, isFilterGroup, spanOf } from "@boni/views";
+import {
+  type DatabaseFilter,
+  daysAsked,
+  type FilterItem,
+  isFilterGroup,
+  spanOf,
+} from "@boni/views";
 import { type DataField, type DataType, type DataValue, fieldEditable } from "./agent.ts";
 import { deviceZone, fromLocalInput } from "./clock.ts";
 
@@ -27,16 +33,10 @@ function asked(f: DataField, r: DatabaseFilter, today: string): DataValue | unde
     }
     case "date":
     case "datetime": {
-      // A month or a period (a page's control): today when it is in it, else its first day.
-      const span = spanOf(text);
-      const day =
-        text === "today"
-          ? today
-          : span
-            ? today >= span.start && today <= span.end
-              ? today
-              : span.start
-            : text;
+      // Several days (a page's control, «esta semana», two dates): today when it is one of them, else the first.
+      const days = daysAsked(text, today);
+      const span = spanOf(days);
+      const day = !span ? days : today >= span.start && today <= span.end ? today : span.start;
       // Its day at noon: the same day in the zones around.
       return f.type === "date" ? day : (fromLocalInput(`${day}T12:00`, deviceZone()) ?? undefined);
     }

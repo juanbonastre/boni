@@ -17,6 +17,7 @@ import {
   watchRows,
 } from "../store.ts";
 import { RowsLeftLine } from "./DatabaseBlock.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { BottomSheet, LargeTitle, SwipeRow, shape, Tick, titleOf, useDay } from "./MobileParts.tsx";
 import { TableFiles } from "./TableFiles.tsx";
 
@@ -25,6 +26,7 @@ export function MobileLibrary() {
   const t = useStore((s) => s.t);
   const pages = useStore((s) => s.pages);
   const types = useStore((s) => s.dataTypes);
+  const failed = useStore((s) => (s.dataTypes ? null : s.notLoaded.types));
   useEffect(() => {
     void loadDataTypes();
   }, []);
@@ -93,6 +95,7 @@ export function MobileLibrary() {
           </ul>
         </section>
       )}
+      {failed && <LoadFailed failed={failed} again={loadDataTypes} />}
       {/* Boni's own: «Flujos», to look at the map and run a flow (it is edited on the computer; docs/sistema.md §4.4). */}
       <section>
         <h2 className="m-label">{t("map.group.boni")}</h2>
@@ -130,6 +133,19 @@ export function MobileList({ type }: { type: string }) {
     void loadRows(type);
     return stop;
   }, [type]);
+  const failed = useStore((s) =>
+    s.dataTypes ? (s.rows[type] ? null : s.notLoaded[`rows:${type}`]) : s.notLoaded.types,
+  );
+  if (failed)
+    return (
+      <main className="m-scroll m-screen">
+        {def && <LargeTitle title={def.name} />}
+        <LoadFailed
+          failed={failed}
+          again={() => Promise.all([def ? null : loadDataTypes(), loadRows(type)])}
+        />
+      </main>
+    );
   if (!def || !rows)
     return (
       <main className="m-scroll">

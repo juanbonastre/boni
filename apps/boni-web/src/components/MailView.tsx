@@ -24,6 +24,7 @@ export function MailView({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
+  const back = useStore((s) => s.back);
   // Its attachments as files of the account (the relation the mail keeps), each opened by a click; without them
   // (an older mail), their names as the mail listed them.
   const filesField = type.fields.find((x) => x.key === "archivos" && x.type === "relation");
@@ -54,9 +55,10 @@ export function MailView({
       const f = filesType?.fields.find((x) => x.type === "file");
       const out: { id: string; name: string; src: string }[] = [];
       for (const id of imageIds) {
-        const r = await agentApi.dataRow(id);
+        // One that cannot be read now leaves out only itself; all are asked again once the server is back.
+        const r = await agentApi.dataRow(id).catch(() => null);
         const sha = f && r ? r.values[f.id] : null;
-        const src = typeof sha === "string" ? await fileInline(sha) : null;
+        const src = typeof sha === "string" ? await fileInline(sha).catch(() => null) : null;
         if (src) out.push({ id, name: titles[id] ?? "", src });
       }
       if (live) setImages(out);
@@ -64,7 +66,7 @@ export function MailView({
     return () => {
       live = false;
     };
-  }, [imageKey, row.id, filesType?.id]);
+  }, [imageKey, row.id, filesType?.id, back]);
   const { text, quote } = splitQuote(row.body ?? "");
   const shown = images.length ? withoutImagePlaceholders(text) : text;
   const byKey = (key: string) => {

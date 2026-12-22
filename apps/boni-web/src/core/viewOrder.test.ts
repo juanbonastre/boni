@@ -76,6 +76,12 @@ describe("a new row in a filtered view (problem 109)", () => {
       ),
     ).toEqual({ state: "done", due: "2026-12-22", tags: ["a"], ok: true });
   });
+  it("problem 314 · of a rule by several days, today when it is one of them, else the first", () => {
+    const due = (value: string) => values({ field: "due", op: "is", value }).due;
+    expect(due("this_week")).toBe("2026-12-22");
+    expect(due("next_7_days")).toBe("2026-12-22");
+    expect(due("2027-01-04/2027-01-10")).toBe("2027-01-04");
+  });
   it("problem 109 · a rule that names no one value gives none; of a group by «o», its first", () => {
     expect(values({ field: "n", op: "gt", value: 10 })).toEqual({});
     // One of a value the list no longer has: the server would refuse the row.

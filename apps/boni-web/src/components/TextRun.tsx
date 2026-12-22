@@ -35,10 +35,12 @@ import {
 } from "../core/docModel.ts";
 import type { Where } from "../core/grid.ts";
 import { plainText } from "../core/inline.ts";
+import { tableOf } from "../core/mdTable.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { indented, linesApart, pastedInto } from "../core/selection.ts";
+import { fresh, indented, linesApart, pastedInto } from "../core/selection.ts";
 import {
   backspaceAtStart,
+  codeTab,
   emptyText,
   enterIn,
   indentOf,
@@ -49,21 +51,27 @@ import {
 import { openUrl } from "../host.ts";
 import {
   addFilesToPage,
+  beforeSlash,
   blockId,
   editingDoc,
   flushPage,
   flushRowBody,
   type HistoryMarks,
   onEditorLeaving,
+  onTextCaret,
+  pageBackTo,
+  putSlashIn,
   selectBlocks,
   setPageBlocks,
   setPageFocus,
+  slashPut,
   undoPage,
   useStore,
+  withoutPut,
 } from "../store.ts";
 import { type Bubble, FormatBar } from "./FormatBar.tsx";
 import { historyColor, whoLabel } from "./History.tsx";
-import { hasImage, viewImage } from "./Images.tsx";
+import { firstImage, hasImage, viewImage } from "./Images.tsx";
 import { AnchoredBox, PointMenu } from "./Popover.tsx";
 import {
   FORMAT_EDIT,
@@ -76,11 +84,12 @@ import {
   readScreen,
   toggleFormat,
 } from "./runFormat.ts";
+import { drawTable } from "./tableDraw.ts";
 
 type Block = Page["spec"]["blocks"][number];
 type T = ReturnType<typeof useStore.getState>["t"];
-/** Where a dragged block would land: above or below another, or beside it (a column of its own). */
-export type Drag = { id: string; over: string | null; where: Where } | null;
+/** Where a dragged block would land: above or below another (how deep: `indent`), or beside it (a column of its own). */
+export type Drag = { id: string; over: string | null; where: Where; indent?: number } | null;
 
 /** What the page around a run gives it: its blocks, how they are shown, and the menus its controls open. */
 export interface RunContext {
@@ -150,6 +159,12 @@ export function caretInText(): { id: string; at: number; text: string } | null {
   const i = c.caret();
   return i && isText(i.block) ? { id: i.block.id, at: i.off, text: i.block.text } : null;
 }
+/** The caret to the end of the page's name over this text, if it has one (the arrows at the text's start). */
+export function toTitle(from: Element): boolean {
+  if (!from.closest(".doc")?.querySelector(".doc-title")) return false;
+  setPageFocus({ title: true });
+  return true;
+}
 /**
  * The phone bar's «+» (KeyboardBar.tsx): in an empty block, «/» (its menu opens); else a new block after this one,
  * as Enter at its end, with «/» typed in it.
@@ -160,8 +175,10 @@ export function addFromBar(): boolean {
   const i = c.caret();
   if (!i || !isText(i.block)) return false;
   const view = c.view;
+  const was = beforeSlash({ block: i.block.id, at: i.off });
   if (!i.block.text) {
     view.dispatch(view.state.tr.insertText("/"));
+    putSlashIn({ id: i.block.id, ...was });
     return true;
   }
   let end = 0;
@@ -171,11 +188,17 @@ export function addFromBar(): boolean {
   c.enter(false);
   // The new block takes the caret when the page is drawn again.
   setTimeout(() => {
-    const now = active?.caret();
-    if (active?.view.hasFocus() && now && isText(now.block) && !now.block.text)
-      active.view.dispatch(active.view.state.tr.insertText("/"));
+    const run = active;
+    const now = run?.caret();
+    if (!run?.view.hasFocus() || !now || !isText(now.block) || now.block.text) return;
+    run.view.dispatch(run.view.state.tr.insertText("/"));
+    putSlashIn({ id: now.block.id, ...was });
   }, 60);
   return true;
+}
+/** The phone bar's «Sangrar» and «Quitar sangría»: what Tab and Shift+Tab do where the caret is. */
+export function nestFromBar(out: boolean) {
+  if (active?.view.hasFocus()) active.nest(out);
 }
 
 /** The phone's bar over the keyboard while it shows (KeyboardBar.tsx): it floats over the text's last lines. */
@@ -183,12 +206,20 @@ let bar: HTMLElement | null = null;
 export const setTextBar = (el: HTMLElement | null) => {
   bar = el;
 };
+/** Where that bar begins on the screen; its bottom edge when no bar shows. */
+export const barTop = () => bar?.getBoundingClientRect().top ?? window.innerHeight;
+/** The «/» menu while it is a sheet over that bar (PageView.tsx): the line being written stays above it too. */
+let overBar: { el: HTMLElement; follow: () => void } | null = null;
+export const setOverBar = (over: typeof overBar) => {
+  overBar = over;
+};
 /** The caret's line kept above that bar, with this much room under it; one already in view never moves. */
 const BAR_GAP = 8;
 function aboveBar(view: EditorView) {
   const sel = view.state.selection;
   if (!bar || !(sel instanceof TextSelection)) return;
-  const under = view.coordsAtPos(sel.head, 1).bottom + BAR_GAP - bar.getBoundingClientRect().top;
+  const top = barTop() - (overBar?.el.offsetHeight ?? 0);
+  const under = view.coordsAtPos(sel.head, 1).bottom + BAR_GAP - top;
   if (under <= 0) return;
   for (let p = view.dom.parentElement; p; p = p.parentElement)
     if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) {
@@ -203,6 +234,17 @@ export function caretAboveBar() {
   readScreen(view);
   aboveBar(view);
 }
+
+/** The bar itself moved (a keyboard that covers the page): what is over it goes with it, and the line above both. */
+export function barMoved() {
+  overBar?.follow();
+  caretAboveBar();
+}
+/** Told each time the caret goes into another block or out of the text (the phone's bar shows what that block takes). */
+let caretWatch: (() => void) | null = null;
+export const watchCaret = (f: typeof caretWatch) => {
+  caretWatch = f;
+};
 
 /** The live values the run's handlers read (the page as it was last drawn). */
 interface Live {
@@ -223,6 +265,20 @@ const NONE_OVER: readonly PageLimitPassed[] = [];
 /** The mentions opened so far (Ctrl+click): each its own request to the menu. */
 let mentionAsks = 0;
 
+/** The runs whose tables wait for the pressed pointer to lift, wherever in the window it is; null: none is down. */
+let pressed: Set<RunCore> | null = null;
+window.addEventListener("pointerdown", () => (pressed ??= new Set()), true);
+const lifted = () => {
+  const waiting = pressed ?? [];
+  pressed = null;
+  // After the click it ends in.
+  setTimeout(() => {
+    for (const run of waiting) if (!run.view.isDestroyed) run.selectionChanged();
+  }, 0);
+};
+window.addEventListener("pointerup", lifted, true);
+window.addEventListener("pointercancel", lifted, true);
+
 /** A run's engine: its ProseMirror view, its blocks as last written, and what its React part draws. */
 class RunCore {
   view: EditorView;
@@ -234,6 +290,8 @@ class RunCore {
   slash: { id: string; query: string } | null = null;
   slashOff: { id: string; text: string } | null = null;
   caretId: string | null = null;
+  /** The block written in, whose table shows as its text; every other table is painted (problem 272). */
+  writing: string | null = null;
   notify: () => void;
   /** The menu over selected text (FormatBar), drawn apart from the run: a selection moving draws only it. */
   bubble: Bubble | null = null;
@@ -348,6 +406,7 @@ class RunCore {
           focus: (v) => {
             active = this;
             onEditorLeaving(() => this.readScreen());
+            onTextCaret(() => this.changedAt());
             formatSeen(v, { focused: true });
             this.selectionChanged();
             return false;
@@ -400,7 +459,9 @@ class RunCore {
   destroy() {
     if (active === this) {
       active = null;
+      putSlashIn(null);
       onEditorLeaving(null);
+      onTextCaret(null);
     }
     this.view.destroy();
   }
@@ -413,10 +474,15 @@ class RunCore {
   apply(tr: Transaction) {
     const before = this.view.state;
     const state = before.apply(tr);
+    this.showText(state);
     this.view.updateState(state);
     if (state.doc !== before.doc) {
       if (tr.getMeta(FROM_PAGE)) this.emitted = blocksOfDoc(state.doc);
-      else this.write(state, tr.getMeta(FORMAT_EDIT) === true, tr.getMeta(PASTED) === true);
+      else {
+        this.was = before.selection;
+        this.write(state, tr.getMeta(FORMAT_EDIT) === true, tr.getMeta(PASTED) === true);
+        this.was = null;
+      }
     }
     this.selectionChanged();
   }
@@ -509,6 +575,17 @@ class RunCore {
     return a !== null && h !== null ? TextSelection.create(doc, a, h) : null;
   }
 
+  /** The selection before the change being written. */
+  private was: Selection | null = null;
+  /** Where a change is made (the end of what is selected), for its Undo; null without the keys in this text. */
+  changedAt() {
+    const sel = this.was ?? this.view.state.selection;
+    const p = this.view.hasFocus() ? this.place(sel) : null;
+    if (!p) return null;
+    const end = sel.head < sel.anchor ? p.anchor : p.head;
+    return { block: end.id, at: end.off };
+  }
+
   /** The caret's block (the head of a selection), its index in the run and its place in its text. */
   caret() {
     const sel = this.view.state.selection;
@@ -548,18 +625,77 @@ class RunCore {
     selectBlocks(from, to);
   }
 
+  /**
+   * A table shows as its text while the caret is in it, and painted again once it leaves. Not while a pointer is down
+   * (what it presses, in the text or below it, would move from under it), and before the engine puts the caret there:
+   * what is not shown has no place.
+   */
+  showText(state: EditorState) {
+    if (this.held) return;
+    const $h = state.selection.$head;
+    const here = $h.depth > 0 && (this.view.hasFocus() || this.bubble?.editing);
+    const id = here ? String($h.node(1).attrs.id) : null;
+    if (id === this.writing) return;
+    if (pressed) return void pressed.add(this);
+    const was = this.writing;
+    this.writing = id;
+    for (const v of this.views) if (v.block.id === was || v.block.id === id) v.refresh();
+  }
+
+  /** Where the caret goes in the painted table at this place of the run (its start or its end); null for any other. */
+  tableAt(index: number, end: boolean): number | null {
+    const doc = this.view.state.doc;
+    const node = index < 0 ? null : doc.maybeChild(index);
+    if (!node || !this.viewOf(String(node.attrs.id))?.table) return null;
+    let pos = 0;
+    for (let k = 0; k < index; k++) pos += doc.child(k).nodeSize;
+    return pos + (end ? node.nodeSize - 1 : 1);
+  }
+
+  /** The caret put at `off` of a painted table's text (a click in a cell); `extend`: the selection grown to there. */
+  intoTable(id: string, off: number, extend: boolean) {
+    const at = this.at(this.view.state.doc, { anchor: { id, off }, head: { id, off } });
+    if (!at) return;
+    this.view.focus();
+    this.goTo(at.head, extend);
+  }
+  private goTo(pos: number, extend: boolean) {
+    const s = this.view.state;
+    const from = extend ? s.selection.anchor : pos;
+    this.view.dispatch(s.tr.setSelection(TextSelection.create(s.doc, from, pos)).scrollIntoView());
+  }
+
+  /** The painted tables a selection takes whole, tinted as its text is. */
+  private tintTables() {
+    const { from, to, empty } = this.view.state.selection;
+    const on = new Set<string>();
+    if (!empty)
+      this.view.state.doc.forEach((n, pos) => {
+        if (from <= pos + 1 && to >= pos + n.nodeSize - 1) on.add(String(n.attrs.id));
+      });
+    for (const v of this.tables) v.table?.classList.toggle("taken", on.has(v.block.id));
+  }
+  /** The blocks painted as tables now. */
+  tables = new Set<BlockView>();
+
   selectionChanged() {
     const focused = this.view.hasFocus();
+    this.showText(this.view.state);
+    if (this.tables.size) this.tintTables();
     const i = this.caret();
     const id = focused && i ? i.block.id : null;
     if (id !== this.caretId) {
       const was = this.caretId;
       this.caretId = id;
       for (const v of this.views) if (v.block.id === was || v.block.id === id) v.refresh();
+      caretWatch?.();
     }
     // The «/» menu: in the block with the caret, while its text is «/» and what filters it.
     let slash: RunCore["slash"] = null;
     const b = i?.block;
+    // Closed for that «/» and not for the next one written there.
+    if (b && this.slashOff?.id === b.id && !(isText(b) && b.text.startsWith("/")))
+      this.slashOff = null;
     if (focused && b && isText(b) && this.view.state.selection.empty)
       if (b.type !== "code" && b.text.startsWith("/") && !b.text.includes("\n"))
         if (this.slashOff?.id !== b.id || this.slashOff.text !== b.text)
@@ -567,6 +703,7 @@ class RunCore {
     if (slash?.id !== this.slash?.id || slash?.query !== this.slash?.query) {
       this.slash = slash;
       this.notify();
+      if (!slash) this.takeSlashBack();
     }
     // The menu over selected text, or over the link the caret is in; kept while its field for an address is open.
     if (this.bubble?.editing) {
@@ -591,6 +728,47 @@ class RunCore {
     if (next || this.bubble) {
       this.bubble = next;
       this.bubbleSeen();
+    }
+  }
+
+  /**
+   * The menu the phone bar's «+» opened closed with nothing chosen: its «/» goes, with the line made for it, and the
+   * page is as it was (problem 257). What was typed after the «/» stays.
+   */
+  private takeSlashBack() {
+    const put = slashPut();
+    const full = blocksNow();
+    const clean = withoutPut(full);
+    putSlashIn(null);
+    if (!put || clean === full) return;
+    const b = full.find((x) => x.id === put.id);
+    const alone = !!b && isText(b) && b.text === "/";
+    const rest = full.filter((x) => x.id !== put.id);
+    const before = put.blocks.filter((x) => x.id !== put.id);
+    // Nothing typed after it and nothing else changed meanwhile (a box ticked by the tap that closed it): the line it
+    // came from is a copy, and a toggle opened to take the new one.
+    const as = (x: Block | undefined) => JSON.stringify({ ...x, open: null });
+    const only =
+      alone &&
+      rest.length === before.length &&
+      rest.every(
+        (x, i) => x === before[i] || (x.id === put.focus.block && as(x) === as(before[i])),
+      );
+    const inIt = this.caret()?.block.id === put.id;
+    if (!only || !pageBackTo(put)) setPageBlocks(clean);
+    // The caret where it was, unless what closed the menu was a tap on another line: it stays there.
+    if (alone && inIt && this.view.hasFocus()) setPageFocus(put.focus);
+  }
+
+  /** Tab and Shift+Tab: the blocks the selection touches one level in, or out. */
+  nest(out: boolean) {
+    const ids = this.touched();
+    const full = blocksNow();
+    const b = this.caret()?.block;
+    if (ids.length > 1) setPageBlocks(indented(full, ids, out ? -1 : 1));
+    else if (b) {
+      const next = tabIn(full, full.indexOf(b), this.near(b.id, -1), out);
+      if (next) setPageBlocks(next);
     }
   }
 
@@ -665,19 +843,23 @@ class RunCore {
     if (e.key === " " && !mod && sel instanceof NodeSelection) {
       const on = blockOfNode(sel.node);
       if (hasImage(on)) {
-        viewImage({ block: on.id, index: 0 });
+        viewImage(firstImage(on));
         return true;
       }
     }
     switch (e.key) {
       case "Tab": {
         const ids = this.touched();
-        const full = blocksNow();
-        if (ids.length > 1) setPageBlocks(indented(full, ids, e.shiftKey ? -1 : 1));
-        else {
-          const next = tabIn(full, full.indexOf(b), this.near(b.id, -1), e.shiftKey);
-          if (next) setPageBlocks(next);
+        if (ids.length < 2 && b.type === "code") {
+          // Always the block's own, also with nothing to take out: Esc is the way out of it.
+          const start = sel.$from.start(1);
+          const tr = view.state.tr;
+          for (const x of codeTab(b.text, sel.from - start, sel.to - start, e.shiftKey).reverse())
+            tr.insertText(x.put, start + x.at, start + x.at + x.cut);
+          if (tr.docChanged) view.dispatch(tr.setMeta(PASTED, true).scrollIntoView());
+          return true;
         }
+        this.nest(e.shiftKey);
         return true;
       }
       case "Enter":
@@ -704,6 +886,8 @@ class RunCore {
             setPageBlocks(edit.blocks);
             if (edit.focus) setPageFocus(edit.focus);
           }
+          // At the page's start, up to its name; held down, it stops here and never goes on deleting the name.
+          else if (!e.repeat && this.live.ctx.order[0] === b.id) toTitle(view.dom);
         }
         return true;
       case "Delete":
@@ -757,11 +941,18 @@ class RunCore {
         if (mod || e.altKey) return false;
         const up = e.key === "ArrowUp" || e.key === "ArrowLeft";
         const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
-        if (!(up ? first : last)) return false;
+        const edgeOfRun = up ? first : last;
+        // A painted table shows none of its text: the browser's own arrow would pass over it (problem 272).
+        const table = edgeOfRun ? null : this.tableAt(i.index + (up ? -1 : 1), up);
+        if (!edgeOfRun && table === null) return false;
         const edge = vertical
           ? view.endOfTextblock(up ? "up" : "down")
           : sel.empty && (up ? i.off === 0 : i.off === i.node.content.size);
         if (!edge || (e.shiftKey && !vertical)) return false;
+        if (table !== null) {
+          this.goTo(table, e.shiftKey);
+          return true;
+        }
         const other = this.near(b.id, up ? -1 : 1);
         if (e.shiftKey) {
           // Past the run's first or last line with Shift: whole blocks, from where the selection began.
@@ -769,7 +960,7 @@ class RunCore {
           this.selectBlocks(from, other?.id ?? b.id);
           return true;
         }
-        if (!other) return false;
+        if (!other) return up && toTitle(view.dom);
         if (isText(other)) setPageFocus({ block: other.id, at: up ? "end" : "start" });
         else this.selectBlocks(other.id, other.id);
         return true;
@@ -846,7 +1037,7 @@ class RunCore {
     if (view.state.selection instanceof NodeSelection) {
       const full = blocksNow();
       const after = full.indexOf(i.block) + 1;
-      const own = incoming.map((b) => ({ ...b, id: blockId() }) as Block);
+      const own = fresh(incoming, blockId, 0, i.block.at, full);
       setPageBlocks([...full.slice(0, after), ...own, ...full.slice(after)]);
       const last = own[own.length - 1];
       if (last) setPageFocus({ block: last.id, at: "end" });
@@ -918,7 +1109,7 @@ class RunCore {
 
 /** A transaction that brings the page's blocks in: nothing to write back. */
 const FROM_PAGE = "boni-from-page";
-/** A transaction that pastes: a step of Undo of its own, whatever was being typed (problem 71). */
+/** A transaction that pastes, or that indents code: a step of Undo of its own, whatever was being typed (problem 71). */
 const PASTED = "boni-pasted";
 
 /** On the clipboard beside the text: whole blocks copied here, whose Markdown comes back as it was. */
@@ -989,6 +1180,9 @@ class BlockView implements NodeView {
   private markerFor = "";
   private who: HTMLElement | null = null;
   private overMark: HTMLElement | null = null;
+  /** Its text painted as the table it is, and the block it was read from (null: its text shows). */
+  table: HTMLElement | null = null;
+  private tableFrom: Block | null = null;
   /** What it was last drawn from (`draw`). */
   private seen: { block: Block | null; stamp: object | null; own: string } = {
     block: null,
@@ -998,6 +1192,7 @@ class BlockView implements NodeView {
   private drawn = {
     cls: "",
     indent: -1,
+    out: 0,
     who: "",
     whoText: "",
     over: "",
@@ -1212,8 +1407,32 @@ class BlockView implements NodeView {
     this.refresh();
   }
 
+  /** The block's text painted as a table, when it is one and nobody writes in it. */
+  private drawTable() {
+    const core = this.core;
+    const b = this.block;
+    const from = b.type === "text" && core.writing !== b.id ? b : null;
+    if (from === this.tableFrom) return;
+    this.tableFrom = from;
+    this.table?.remove();
+    this.table = null;
+    core.tables.delete(this);
+    const read = from && tableOf(from.text);
+    if (!read || !this.body) return;
+    this.table = drawTable(read, {
+      write: (off, extend) => core.intoTable(this.block.id, off, extend),
+      mention: (off) => {
+        core.intoTable(this.block.id, off, false);
+        core.openMention(core.view.state.selection.head);
+      },
+    });
+    this.contentDOM?.after(this.table);
+    core.tables.add(this);
+  }
+
   /** What the page says of the block now: selected, dragged, its number, who wrote it, how it is pointed at. */
   refresh() {
+    this.drawTable();
     const core = this.core;
     const live = core.live;
     const ctx = live.ctx;
@@ -1231,13 +1450,20 @@ class BlockView implements NodeView {
       drag?.id === id ? " dragging" : ""
     }${target ? ` drop-${target}` : ""}${lit ? " by-who" : ""}${core.caretId === id ? " caret" : ""}${
       this.chosen ? " ProseMirror-selectednode" : ""
-    }${isText(b) && !b.text ? " empty" : ""}${over ? " over-limit" : ""}`;
+    }${isText(b) && !b.text ? " empty" : ""}${this.table ? " as-table" : ""}${over ? " over-limit" : ""}`;
     const d = this.drawn;
     if (cls !== d.cls) {
       this.dom.className = cls;
       d.cls = cls;
     }
     if (this.dom.dataset.block !== id) this.dom.dataset.block = id;
+    // Landing after what is nested under another: the line begins at that one's depth.
+    const out = target && drag?.indent !== undefined ? indentOf(b) - drag.indent : 0;
+    if (out !== d.out) {
+      if (out > 0) this.dom.style.setProperty("--drop-out", `${out * 26}px`);
+      else this.dom.style.removeProperty("--drop-out");
+      d.out = out;
+    }
     const indent = indentOf(b);
     if (indent !== d.indent) {
       this.dom.style.marginLeft = indent ? `${indent * 26}px` : "";
@@ -1373,7 +1599,7 @@ class BlockView implements NodeView {
     if (!target) return false;
     if (this.gutter.contains(target) || this.who?.contains(target)) return true;
     if (this.marker?.contains(target)) return true;
-    if (this.under?.contains(target)) return true;
+    if (this.under?.contains(target) || this.table?.contains(target)) return true;
     if (this.host?.contains(target)) return !!(target as Element).closest?.(OWN);
     return false;
   }
@@ -1399,6 +1625,7 @@ class BlockView implements NodeView {
 
   destroy() {
     this.core.views.delete(this);
+    this.core.tables.delete(this);
     if (this.host && this.block.type !== "divider") this.core.notify();
   }
 }
