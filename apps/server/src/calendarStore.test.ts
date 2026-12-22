@@ -1,9 +1,10 @@
 import { leaf, rec } from "@boni/agent";
-import type { Row } from "@boni/calendar";
-import { label } from "@boni/entities";
+import type { PropValue, Row } from "@boni/calendar";
+import { type FieldDef, label, type SchemaOp } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAction } from "./actions.ts";
+import { type CalendarEdit, editCalendar } from "./calendarEdit.ts";
 import {
   addCalendar,
   byRoles,
@@ -17,7 +18,7 @@ import {
   taskDoneField,
 } from "./calendarStore.ts";
 import { acceptEdits } from "./proposalEdits.ts";
-import { seed, type TypeSpec } from "./seed.test-util.ts";
+import { calendarDef, seed, type TypeSpec } from "./seed.test-util.ts";
 import { applySplit, splitPlan, undoSplit } from "./split.ts";
 
 /** Invented notes (never real ones): one calendar and its definition, as `_system/colecciones/` had it. */
@@ -1013,8 +1014,8 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
     });
     expect(snap.views[0]?.mapping.task).toEqual({ column: "lista" });
     expect(snap.collections[0]?.columns.filter((c) => c.id === "dia" || c.id === "lista")).toEqual([
-      { id: "dia", name: "dia", type: "date" },
-      { id: "lista", name: "lista", type: "checkbox" },
+      { id: "dia", name: "dia", type: "date", field: true },
+      { id: "lista", name: "lista", type: "checkbox", field: true },
     ]);
     expect(taskDoneField(store, "t_docencia")?.id).toBe("f_lista");
     // A row written with them lands in those fields, and comes back by their names.
@@ -1121,6 +1122,371 @@ describe("a calendar reads its collection's roles (docs/clases.md §6, D-20)", (
     expect(calendarDefs(store).map((p) => p.def.id)).toEqual([was?.id]);
     expect(store.schema().types.t_docencia?.roles?.date).toBeDefined();
     expect(taskDoneField(store, "t_docencia")?.key).toBe("completed");
+  });
+});
+
+/**
+ * Two calendars as the owner's: a mother with a list, a number and a daughter with fields of her own. `columns`: more
+ * columns of the first definition, as one kept from before task 210 has them; `give`: what it gives its new rows.
+ */
+function deviceEnv(columns: Record<string, unknown>[] = [], give: Record<string, PropValue> = {}) {
+  const store = openUserStore(":memory:");
+  const made = calendarDef("docencia", "Docencia", "agenda/docencia");
+  const properties = { ...made.newNote.properties, ...give };
+  const types: TypeSpec[] = [
+    {
+      key: "docencia",
+      name: "Docencia",
+      folder: "agenda/docencia/",
+      fields: { tipo: { type: "select", options: ["clase", "reunión"] }, creditos: "number" },
+      calendar: made,
+    },
+    {
+      key: "practicas",
+      name: "Prácticas",
+      folder: "agenda/practicas/",
+      parent: "docencia",
+      fields: { Grupos: "number", Aula: { type: "select", options: ["B-1", "B-2"] } },
+    },
+    {
+      key: "planes",
+      name: "Planes",
+      folder: "agenda/planes/",
+      calendar: calendarDef("planes", "Planes", "agenda/planes"),
+    },
+  ];
+  const ids = seed(store, types, {
+    "agenda/docencia/a.md":
+      '---\ntitle: "Clase de ejemplo"\ndate: "2026-10-22"\ntipo: clase\n---\n',
+    "agenda/docencia/b.md": '---\ntitle: "Tutoría"\ndate: "2026-10-23"\ntipo: "reunión"\n---\n',
+    "agenda/practicas/c.md":
+      '---\ntitle: "Práctica"\ndate: "2026-10-24"\nGrupos: 3\nAula: "B-1"\n---\n',
+    "agenda/planes/d.md": '---\ntitle: "Cena"\ndate: "2026-10-25"\n---\n',
+  });
+  const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+  cleanups.push(() => {
+    cal.close();
+    store.close();
+  });
+  /** More columns in a kept definition, never through the properties screen. */
+  const keep = (calendar: string, more: Record<string, unknown>[], extra = {}) => {
+    const add = (raw: Record<string, unknown>) => ({
+      ...raw,
+      ...extra,
+      columns: [...(raw.columns as unknown[]), ...more],
+    });
+    saveCalendarDefs(
+      store,
+      storedCalendarDefs(store).map((s) => (s.raw.id === calendar ? { ...s, raw: add(s.raw) } : s)),
+    );
+    cal.changed();
+  };
+  keep("docencia", columns, { newNote: { ...made.newNote, properties } });
+  const fields = (type = "t_docencia") => store.schema().types[type]?.fields ?? [];
+  const field = (name: string, type?: string) =>
+    fields(type).find((f) => f.name === name && !f.archived) as FieldDef;
+  const schema = (op: SchemaOp) => {
+    store.applySchema(op, { actor: "user", device: "boni" });
+    cal.changed();
+  };
+  return {
+    store,
+    cal,
+    keep,
+    fields,
+    field,
+    schema,
+    a: ids.get("agenda/docencia/a.md") as string,
+    b: ids.get("agenda/docencia/b.md") as string,
+    c: ids.get("agenda/practicas/c.md") as string,
+    d: ids.get("agenda/planes/d.md") as string,
+    edit: (e: CalendarEdit) => {
+      expect(editCalendar(store, "docencia", e)).toBe("ok");
+      cal.changed();
+    },
+    /** Boni's list «tipo» with other options. */
+    options: (
+      change: (o: NonNullable<FieldDef["options"]>) => NonNullable<FieldDef["options"]>,
+    ) => {
+      const f = field("tipo");
+      schema({
+        op: "set_options",
+        type: "t_docencia",
+        field: f.id,
+        options: change(f.options ?? []),
+      });
+    },
+    words: () => field("tipo").options?.map((o) => o.name),
+    version: async () => (await cal.snapshot()).version,
+    row: (id: string) => rowOf(cal, id),
+    /** Whole rows, as a device sends them; the ids of the ones it made. */
+    send: async (rows: Row[], base?: number) => {
+      const changes = rows.map((row) => ({ op: "upsert" as const, row }));
+      const r = await cal.apply(base ?? (await cal.snapshot()).version, changes, "t", "movil");
+      expect(r).toMatchObject({ ok: true });
+      return r.ok ? r.aliases : {};
+    },
+    /** A record as Boni shows it: by its fields' names, an option by its word. */
+    inBoni: (id: string) => {
+      const e = store.get(id)?.entity;
+      const word = (f: FieldDef, v: unknown) => f.options?.find((o) => o.id === v)?.name ?? v;
+      return Object.fromEntries(
+        fields(e?.type).flatMap((f) => {
+          const v = e?.values[f.id];
+          if (v === undefined || v === null) return [];
+          return [[f.name, Array.isArray(v) ? v.map((x) => word(f, x)) : word(f, v)]];
+        }),
+      );
+    },
+  };
+}
+const having = (row: Row, values: Record<string, PropValue>): Row => ({
+  ...row,
+  values: { ...row.values, ...values },
+});
+const P_TIPO: CalendarEdit = { set: [{ id: "p-tipo", name: "tipo", type: "select" }] };
+
+describe("a value a device writes is kept, or left out alone (task 210)", () => {
+  it("a calendar's default never takes the place of a value the event has by its property's id", async () => {
+    // A property added in the calendar, and an older definition's column: both show the field «tipo».
+    const old = { id: "clase-de", name: "tipo", type: "select", options: [] };
+    for (const id of ["p-tipo", "clase-de"]) {
+      const t = deviceEnv(id === "clase-de" ? [old] : [], { tipo: "clase" });
+      if (id === "p-tipo") t.edit(P_TIPO);
+      const b = await t.row(t.b);
+      expect(b.values[id]).toBe("reunión");
+      const made = await t.send([{ ...b, id: "tmp-copia" }]);
+      expect(t.inBoni(made["tmp-copia"] as string)).toMatchObject({ tipo: "reunión" });
+      await t.send([
+        { ...having(await t.row(t.d), { [id]: "reunión" }), collectionId: "docencia" },
+      ]);
+      expect(t.inBoni(t.d)).toMatchObject({ Título: "Cena", tipo: "reunión" });
+      // One that brings none has the default.
+      const none = { title: "Nueva", date: "2026-11-02" };
+      const plain = await t.send([{ ...b, id: "tmp-nueva", values: none }]);
+      expect(t.inBoni(plain["tmp-nueva"] as string)).toMatchObject({ tipo: "clase" });
+      expect(t.fields().filter((f) => f.name === "tipo")).toHaveLength(1);
+      // Both names in one row (a draft made before the property showed the field), in any order.
+      for (const values of [
+        { ...none, tipo: "clase", [id]: "reunión" },
+        { ...none, [id]: "reunión", tipo: "clase" },
+      ]) {
+        const both = await t.send([{ ...b, id: `tmp-${Object.keys(values)[2]}`, values }]);
+        expect(t.inBoni(Object.values(both)[0] as string)).toMatchObject({ tipo: "reunión" });
+      }
+    }
+  });
+
+  it("a default by the property's id gives way to the value a moved event brings from its calendar's own column", async () => {
+    const t = deviceEnv([], { "p-sala": "B-0" });
+    t.edit({ set: [{ id: "p-sala", name: "Sala", type: "text" }] });
+    t.keep("planes", [{ id: "sala", name: "Sala", type: "text" }]);
+    await t.send([having(await t.row(t.d), { sala: "B-12" })]);
+    await t.send([{ ...(await t.row(t.d)), collectionId: "docencia" }]);
+    expect(t.inBoni(t.d)).toMatchObject({ Sala: "B-12" });
+  });
+
+  it("a field of the column's name in other case is the column's when it holds the same; else the column gets its own", async () => {
+    const t = deviceEnv([
+      { id: "p1", name: "Sala", type: "text" },
+      { id: "cred", name: "Creditos", type: "text" },
+    ]);
+    await t.send([having(await t.row(t.a), { p1: "B-1" })]);
+    const sala = t.field("Sala");
+    const renamed = { op: "rename_field", type: "t_docencia", field: sala.id } as const;
+    t.schema({ ...renamed, key: sala.key, name: "SALA", label: sala.label });
+    // Renamed in Boni: still that column, with what it had, and what is written now goes there.
+    expect((await t.row(t.a)).values.p1).toBe("B-1");
+    await t.send([having(await t.row(t.b), { p1: "B-2", title: "Tutoría 2" })]);
+    expect(t.inBoni(t.b)).toMatchObject({ SALA: "B-2", Título: "Tutoría 2" });
+    expect(t.fields().filter((f) => /^sala$/i.test(f.name))).toHaveLength(1);
+    // «creditos» is a number: a text typed in «Creditos» is kept in a field of its own.
+    await t.send([having(await t.row(t.a), { cred: "Laboratorio" })]);
+    expect(t.inBoni(t.a)).toMatchObject({ Creditos: "Laboratorio" });
+    expect((await t.row(t.a)).values.cred).toBe("Laboratorio");
+    expect(t.field("creditos").type).toBe("number");
+  });
+
+  it("a hidden field of the column's name keeps nothing from it: the column has its own, and the hidden one stays", async () => {
+    const t = deviceEnv([{ id: "sala", name: "Sala", type: "text" }]);
+    const hidden: FieldDef = {
+      id: "f_sala",
+      key: "sala",
+      name: "Sala",
+      type: "text",
+      hidden: true,
+      label: t.field("tipo").label,
+    };
+    t.schema({ op: "add_field", type: "t_docencia", field: hidden });
+    for (const v of ["B-1", "B-2"]) await t.send([having(await t.row(t.a), { sala: v })]);
+    expect((await t.row(t.a)).values.sala).toBe("B-2");
+    const named = t.fields().filter((f) => f.name === "Sala");
+    expect(named).toHaveLength(2);
+    expect(named[0]).toEqual(hidden);
+    expect(t.store.get(t.a)?.entity.values.f_sala).toBeUndefined();
+  });
+
+  it("a field only a daughter has, live or archived, is never taken: the value is left out and the rest is written", async () => {
+    // By a column whose id is her field's key (before, hers became the mother's, with the mother's type), and another.
+    const columns = [
+      { id: "grupos", name: "Grupos", type: "text" },
+      { id: "x", name: "Aula", type: "text" },
+    ];
+    for (const archived of [false, true]) {
+      const t = deviceEnv(columns);
+      if (archived)
+        for (const name of ["Grupos", "Aula"]) {
+          const field = t.field(name, "t_practicas").id;
+          t.schema({ op: "archive_field", type: "t_practicas", field, archived: true });
+        }
+      const hers = t.fields("t_practicas");
+      const values = t.store.get(t.c)?.entity.values;
+      await t.send([having(await t.row(t.a), { grupos: "dos", x: "B-9", title: "Otra" })]);
+      expect(t.inBoni(t.a)).toEqual({ Título: "Otra", Fecha: "2026-10-22", tipo: "clase" });
+      expect(t.fields("t_practicas")).toEqual(hers);
+      expect(t.store.get(t.c)?.entity.values).toEqual(values);
+    }
+  });
+
+  it("a value its field cannot keep is left out alone, whatever else the write brings", async () => {
+    const t = deviceEnv([
+      { id: "lk", name: "Enlace", type: "url" },
+      { id: "cr", name: "creditos", type: "text" },
+    ]);
+    const b = having(await t.row(t.b), { title: "Tutoría 2" });
+    await t.send([
+      having(await t.row(t.a), { lk: "aula.example.com/1", cr: "seis", title: "Otra" }),
+      b,
+    ]);
+    expect(t.inBoni(t.a)).toEqual({ Título: "Otra", Fecha: "2026-10-22", tipo: "clase" });
+    expect(t.inBoni(t.b)).toMatchObject({ Título: "Tutoría 2" });
+    // Two new words that only differ in an accent are two options.
+    t.keep("docencia", [
+      {
+        id: "tm",
+        name: "Temas",
+        type: "multiselect",
+        options: [{ id: "x", label: "x", color: "#60a5fa" }],
+      },
+    ]);
+    await t.send([having(await t.row(t.b), { tm: ["Té", "Te"] })]);
+    expect((t.inBoni(t.b).Temas as string[]).sort()).toEqual(["Te", "Té"]);
+    // Moved to a calendar whose field of that name holds something else: kept by the name it came with, as before.
+    t.keep("planes", [{ id: "horas", name: "Creditos", type: "text" }]);
+    await t.send([having(await t.row(t.d), { horas: "dos" })]);
+    await t.send([{ ...(await t.row(t.d)), collectionId: "docencia" }]);
+    expect(Object.values(t.inBoni(t.d))).toContain("dos");
+  });
+
+  it("a list's options changed in Boni are no conflict for what a device has waiting, and its old words stay old", async () => {
+    const t = deviceEnv();
+    t.edit(P_TIPO);
+    const [a, b, base] = [await t.row(t.a), await t.row(t.b), await t.version()];
+    const label = t.field("tipo").label;
+    t.options((o) => [...o, { id: "o_taller", name: "taller", label }]);
+    const made = { ...a, id: "tmp-1", values: { title: "En el tren", date: "2026-11-01" } };
+    const ids = await t.send([having(a, { title: "Sin conexión" }), made], base);
+    expect(t.inBoni(t.a)).toMatchObject({ Título: "Sin conexión", tipo: "clase" });
+    expect(t.inBoni(ids["tmp-1"] as string)).toMatchObject({ Título: "En el tren" });
+
+    // Renamed: the record has it by its new name, and choosing the old word chooses the same option.
+    const then = [await t.row(t.a), await t.version()] as const;
+    t.options((o) => o.map((x) => (x.name === "clase" ? { ...x, name: "lección" } : x)));
+    await t.send(
+      [having(then[0], { title: "Otra vez" }), having(b, { "p-tipo": "clase" })],
+      then[1],
+    );
+    expect(t.inBoni(t.a)).toMatchObject({ Título: "Otra vez", tipo: "lección" });
+    expect(t.inBoni(t.b)).toMatchObject({ tipo: "lección" });
+    expect(t.words()).toEqual(["lección", "reunión", "taller"]);
+
+    // Taken out: never back by a device that had not heard, whose other changes are kept.
+    const later = [await t.row(t.a), await t.row(t.b), await t.version()] as const;
+    const kept = t.store.get(t.a)?.entity.values[t.field("tipo").id];
+    t.options((o) => o.filter((x) => x.name === "reunión"));
+    await t.send(
+      [having(later[0], { title: "Última" }), having(later[1], { "p-tipo": "taller", title: "T" })],
+      later[2],
+    );
+    expect(t.words()).toEqual(["reunión"]);
+    expect(t.inBoni(t.a)).toMatchObject({ Título: "Última" });
+    expect(t.store.get(t.a)?.entity.values[t.field("tipo").id]).toBe(kept);
+    expect(t.inBoni(t.b)).toMatchObject({ Título: "T" });
+    expect(t.store.get(t.b)?.entity.values[t.field("tipo").id]).toBe(kept);
+  });
+
+  it("an old word that names another option now is a conflict: what the device means is not what it says", async () => {
+    const t = deviceEnv();
+    t.edit(P_TIPO);
+    const [a, base] = [await t.row(t.a), await t.version()];
+    const swap: Record<string, string> = { clase: "reunión", reunión: "clase" };
+    t.options((o) => o.map((x) => ({ ...x, name: swap[x.name] ?? x.name })));
+    const change = { op: "upsert" as const, row: having(a, { title: "Otra" }) };
+    expect(await t.cal.apply(base, [change], "t", "movil")).toEqual({ ok: false, conflict: [t.a] });
+    expect(t.inBoni(t.a)).toMatchObject({ tipo: "reunión" });
+  });
+
+  it("an older definition's list: a renamed option is the same one; its own list still offers one taken out", async () => {
+    const options = ["clase", "reunión"].map((id) => ({ id, label: id, color: "#60a5fa" }));
+    const t = deviceEnv([{ id: "clase-de", name: "tipo", type: "select", options }]);
+    const [a, base] = [await t.row(t.a), await t.version()];
+    t.options((o) => o.map((x) => (x.name === "clase" ? { ...x, name: "lección" } : x)));
+    await t.send([having(a, { title: "Otra" })], base);
+    expect(t.inBoni(t.a)).toMatchObject({ Título: "Otra", tipo: "lección" });
+    expect(t.words()).toEqual(["lección", "reunión"]);
+    t.options((o) => o.filter((x) => x.name === "lección"));
+    await t.send([having(await t.row(t.a), { "clase-de": "reunión" })]);
+    expect(t.inBoni(t.a)).toMatchObject({ tipo: "reunión" });
+  });
+
+  it("an event a device deletes and takes back at once is no conflict; one another device deleted is", async () => {
+    const t = deviceEnv();
+    const row = await t.row(t.b);
+    const remove = [{ op: "remove" as const, collectionId: "docencia", id: t.b }];
+    // Its next write leaves before it hears of the deletion: with the version it had.
+    const base = (await t.cal.snapshot()).version;
+    expect(await t.cal.apply(base, remove, "token-a", "portatil")).toMatchObject({ ok: true });
+    const back = [{ op: "upsert" as const, row }];
+    expect(await t.cal.apply(base, back, "token-b", "movil")).toMatchObject({ ok: false });
+    const r = await t.cal.apply(base, back, "token-a", "portatil");
+    expect(r).toMatchObject({ ok: true });
+    const titles = (await t.cal.snapshot()).rows.map((x) => x.values.title);
+    expect(titles.filter((x) => x === "Tutoría")).toHaveLength(1);
+  });
+
+  it("an event moved without its note's text keeps it: a calendar does not show it", async () => {
+    const t = deviceEnv();
+    await t.send([{ ...(await t.row(t.a)), body: "La página de la nota." }]);
+    const { body: _, ...row } = await t.row(t.a);
+    await t.send([{ ...row, collectionId: "planes" }]);
+    expect(await t.row(t.a)).toMatchObject({ collectionId: "planes" });
+    expect(t.store.get(t.a)?.entity.body).toBe("La página de la nota.");
+  });
+
+  it("a property whose field is renamed in Boni only in its case is still changed there, not here", async () => {
+    const t = deviceEnv([{ id: "p1", name: "Sala", type: "text" }]);
+    await t.send([having(await t.row(t.a), { p1: "B-1" })]);
+    const f = t.field("Sala");
+    const renamed = { op: "rename_field", type: "t_docencia", field: f.id, key: f.key } as const;
+    t.schema({ ...renamed, name: "SALA", label: f.label });
+    const edit = { set: [{ id: "p1", name: "Aula" }] };
+    expect(editCalendar(t.store, "docencia", edit)).toBe("of-collection");
+  });
+
+  it("a late value by a field's name goes to that field, never to what another calendar calls by that id", async () => {
+    const t = deviceEnv();
+    t.keep("planes", [{ id: "tipo", name: "Tipo de plan", type: "text" }]);
+    t.edit(P_TIPO);
+    const was = t.fields().map((f) => f.name);
+    const values = { title: "Nueva", date: "2026-11-01", tipo: "clase", area: null };
+    const made = await t.send([{ ...(await t.row(t.a)), id: "tmp-1", values }]);
+    expect(t.inBoni(made["tmp-1"] as string)).toMatchObject({ tipo: "clase" });
+    expect(
+      t
+        .fields()
+        .map((f) => f.name)
+        .filter((n) => n !== "area"),
+    ).toEqual(was);
   });
 });
 

@@ -2,6 +2,7 @@ import {
   type CalEvent,
   type CollectionDef,
   type CollectionSnapshot,
+  type Column,
   defsToModel,
   diffRows,
   extendSeries,
@@ -20,13 +21,17 @@ import {
   withNewRowProperties,
 } from "@boni/calendar";
 import {
+  ancestors,
+  applySchemaOp,
   branch,
+  checkValue,
   type Entity,
   type FieldDef,
   type FieldType,
   label,
   rolesOf,
   type Schema,
+  type SchemaOp,
   type TypeDef,
 } from "@boni/entities";
 import { BODY, type UserStore, type Writes } from "@boni/store";
@@ -478,7 +483,84 @@ function readCalendarDefs(
       split.sig.set(e.id, sig);
       split.count.set(sig, (split.count.get(sig) ?? 0) + 1);
     }
-  return placed;
+  return placed.map((p) => withFields(schema, p));
+}
+
+/** The types the properties screen offers and a definition can keep (never a relation: it needs its target's rows). */
+export const KINDS = [
+  "text",
+  "number",
+  "select",
+  "multiselect",
+  "checkbox",
+  "date",
+  "url",
+] as const;
+export type PropertyKind = (typeof KINDS)[number];
+/** The property type a field of the collection is shown with (undefined: the screen has none for it). */
+export const kindOf = (t: FieldType): PropertyKind | undefined =>
+  KINDS.find((k) => k === t) ??
+  (t === "longtext" || t === "email" || t === "phone" ? "text" : undefined);
+export const isChoice = (type: string | undefined) => type === "select" || type === "multiselect";
+
+/** The live fields of what a calendar reads: its collection's and, when it reads the branch, every daughter's. */
+export function fieldsRead(schema: Schema, p: Pick<Placed, "type" | "where">): FieldDef[] {
+  const types = p.where
+    ? branch(schema, p.type).filter((t) => !schema.types[t]?.archived)
+    : [p.type];
+  return types
+    .flatMap((t) => schema.types[t]?.fields ?? [])
+    .filter((f) => !f.archived && !f.hidden);
+}
+
+/** An id the app made for a property («Propiedades del calendario»): the name of nothing. */
+const PROPERTY = /^p-[a-z0-9]+$/;
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether a column and a field hold the same kind of value (a property of the app's takes its field's). */
+const sameKind = (c: Column, f: FieldDef) =>
+  PROPERTY.test(c.id) || c.type === f.type || c.type === kindOf(f.type);
+
+/**
+ * The field each column shows (by the column's id): the one of its name; if none is, one whose name differs only in
+ * case (renamed so in Boni), when it holds the same kind of value and no other column has it.
+ */
+export function shownFields(columns: readonly Column[], fields: readonly FieldDef[]) {
+  const out = new Map<string, FieldDef>();
+  for (const c of columns) {
+    const f = fields.find((x) => x.name === c.name);
+    if (f) out.set(c.id, f);
+  }
+  const taken = new Set(out.values());
+  for (const c of columns) {
+    if (out.has(c.id)) continue;
+    const f = fields.find((x) => !taken.has(x) && sameName(x.name, c.name) && sameKind(c, x));
+    if (!f) continue;
+    out.set(c.id, f);
+    taken.add(f);
+  }
+  return out;
+}
+
+/**
+ * Which columns have a field of their name in the collection (`field`): those are changed in Boni, never in the
+ * calendar (task 210). A property the calendar added (its id is `p-…`) shows its field's type and options as Boni has
+ * them; an older definition's column stays as it was written.
+ */
+function withFields(schema: Schema, p: Placed): Placed {
+  const fields = shownFields(p.def.columns, fieldsRead(schema, p));
+  const columns = p.def.columns.map((c): Column => {
+    const f = fields.get(c.id);
+    if (!f) return c;
+    const type = kindOf(f.type);
+    if (!type || !c.id.startsWith("p-")) return { ...c, field: true };
+    const options = (f.options ?? []).map((o) => ({
+      id: o.name,
+      label: o.name,
+      color: o.color ?? "#94a3b8",
+    }));
+    return { id: c.id, name: c.name, type, ...(isChoice(type) ? { options } : {}), field: true };
+  });
+  return { ...p, def: { ...p.def, columns } };
 }
 
 /**
@@ -818,6 +900,22 @@ export function setCalendarReminders(
   return "ok";
 }
 
+/**
+ * The columns taken out of a definition («Quitar propiedad», calendarEdit.ts), kept beside it: a value another device
+ * wrote before hearing of it goes to the field of that name, never to a new one named by the id.
+ */
+export const goneColumns = (raw: Record<string, unknown>): Column[] =>
+  (Array.isArray(raw.gone) ? raw.gone : []).filter(
+    (c): c is Column =>
+      isObj(c) &&
+      typeof c.id === "string" &&
+      typeof c.name === "string" &&
+      typeof c.type === "string",
+  );
+
+/** An option's id as the properties screen makes one: it says nothing to anyone, so no record ever keeps it. */
+const NEW_OPTION = /^o-[a-z0-9]+$/;
+
 /** Keeps the calendars' definitions (as written: `parseCollectionDef` reads them back). */
 export function saveCalendarDefs(store: UserStore, list: readonly Stored[]): void {
   store.setSetting(
@@ -865,11 +963,20 @@ export interface CalendarSource {
   ensureLinkColumn(collectionId: string): Promise<string | null>;
   /** The field a record of `typeId` keeps that link in, made if missing (task 51: a card accepted with «Enlazar»). */
   ensureLinkField(typeId: string, device: string): Promise<{ key: string } | null>;
-  /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. */
-  changed(): void;
+  /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
+  changed(): number;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** The options of a list Boni has are not the calendar's: a choice is written by its word (`chosen`). */
+const sameColumn = (a: Column, b: Column) =>
+  a.id === b.id &&
+  a.name === b.name &&
+  a.type === b.type &&
+  (!!b.field || same(a.options, b.options));
+const isSet = (v: PropValue | undefined) =>
+  v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0);
+const sorted = (v: PropValue | undefined) => [v ?? []].flat().map(String).sort();
 const keyOf = (name: string) => {
   const k = name
     .normalize("NFD")
@@ -923,13 +1030,23 @@ export class StoreCalendar implements CalendarSource {
 
   // ------------------------------------------------------------ rows
 
+  /** `fieldsOf` as worked out (it is asked for every row): a collection and a calendar read are never changed in place. */
+  private shown = new WeakMap<TypeDef, WeakMap<Placed, { prop: string; field: FieldDef }[]>>();
   /** The fields a calendar shows of a record of `type` (her own collection's: a branch's daughters differ). */
   private fieldsOf(p: Placed, type = p.type): { prop: string; field: FieldDef }[] {
-    const def = this.store.schema().types[type];
+    const schema = this.store.schema();
+    const def = schema.types[type];
     if (!def) return [];
-    return def.fields
-      .filter((f) => !f.hidden && !f.archived)
-      .map((f) => ({ prop: p.def.columns.find((c) => c.name === f.name)?.id ?? f.name, field: f }));
+    const known = this.shown.get(def)?.get(p);
+    if (known) return known;
+    const fields = fieldsRead(schema, { type });
+    const shown = shownFields(p.def.columns, fields);
+    const out = fields.map((f) => ({
+      prop: p.def.columns.find((c) => shown.get(c.id) === f)?.id ?? f.name,
+      field: f,
+    }));
+    this.shown.set(def, (this.shown.get(def) ?? new WeakMap()).set(p, out));
+    return out;
   }
 
   /** The entity of `type` that `[[name]]` (or a plain name) names: by its title (any case). */
@@ -1001,6 +1118,24 @@ export class StoreCalendar implements CalendarSource {
     };
   }
 
+  /**
+   * Whether a row is the one there was, but for the words of options Boni renamed or removed. An old word that names
+   * another option now is a change: what a device means by it is not what it says.
+   */
+  private unchanged(p: Placed, type: string, was: Row | undefined, now: Row): boolean {
+    if (!was || same(was, now)) return !!was;
+    const values = { ...was.values };
+    for (const { prop, field } of this.fieldsOf(p, type)) {
+      if (!isChoice(field.type) || same(values[prop], now.values[prop])) continue;
+      const kept = sorted(now.values[prop]);
+      const old = sorted(values[prop]).filter((w) => !kept.includes(w));
+      if (old.length === 0 || field.options?.some((o) => old.includes(o.name))) return false;
+      values[prop] = now.values[prop] ?? null;
+    }
+    // Its `updated` too: a value changed in the record itself is a change.
+    return same({ ...was, values }, now);
+  }
+
   /** The calendar a record is in (the first that takes it), or none. */
   private placedOf(e: { type: string; values: Record<string, unknown> }) {
     const schema = this.store.schema();
@@ -1023,8 +1158,9 @@ export class StoreCalendar implements CalendarSource {
     return out;
   }
 
-  changed(): void {
+  changed(): number {
     this.poll();
+    return this.version;
   }
 
   /** Reads what changed in the store since the last look; a new version when anything did. */
@@ -1044,22 +1180,31 @@ export class StoreCalendar implements CalendarSource {
     const ghostKey = this.store.journal.pendingKey();
     const ghostsChanged = ghostKey !== this.ghostKey;
     if (!first && !full && storeVersion === this.seenStore && !ghostsChanged) return;
+    const was = new Map(this.placed.map((p) => [p.def.id, p.def.columns]));
     this.placed = placed;
     let upserts: Row[] = [];
     let removes: string[] = [];
     const who = new Map<string, string | null>();
+    /**
+     * The rows a change of the definitions leaves as they were, in a calendar whose columns are all still there (a
+     * property added, a name, a colour, a list's options): what a device has waiting for them is no conflict.
+     */
+    const asBefore = new Set<string>();
     if (first || full) {
       const next = new Map<string, Row>();
       this.entityOf.clear();
       this.rowIdOf.clear();
       const taken = new Set<string>();
-      for (const p of placed)
+      for (const p of placed) {
+        const calm = !!was.get(p.def.id)?.every((c) => p.def.columns.some((x) => sameColumn(c, x)));
         for (const e of this.entitiesOf(p, taken)) {
           const row = this.rowOf(e, p);
+          if (calm && this.unchanged(p, e.type, this.rows.get(row.id), row)) asBefore.add(row.id);
           next.set(row.id, row);
           this.entityOf.set(row.id, e.id);
           this.rowIdOf.set(e.id, row.id);
         }
+      }
       removes = [...this.rows.keys()].filter((id) => !next.has(id));
       upserts = [...next.values()];
       this.rows = next;
@@ -1130,7 +1275,7 @@ export class StoreCalendar implements CalendarSource {
     // stuck "ahead".
     this.version = first ? Math.max(Date.now(), this.version + 1) : this.version + 1;
     if (first) return;
-    for (const r of full ? [...this.rows.values()] : upserts)
+    for (const r of full ? [...this.rows.values()].filter((x) => !asBefore.has(x.id)) : upserts)
       this.changedAt.set(r.id, { version: this.version, by: who.get(r.id) ?? null });
     for (const id of removes) this.changedAt.set(id, { version: this.version, by: null });
     this.log.push({ version: this.version, upserts, removes, full });
@@ -1198,7 +1343,7 @@ export class StoreCalendar implements CalendarSource {
       const field = def?.fields.find((x) => x.id === f.id);
       const o = field?.options?.find((x) => x.name === name || x.id === name);
       if (o) return o.id;
-      const id = `o_${keyOf(name).replace(/-/g, "_").slice(0, 40)}_${Date.now().toString(36)}`;
+      const id = `o_${keyOf(name).replace(/-/g, "_").slice(0, 40)}_${Date.now().toString(36)}_${field?.options?.length ?? 0}`;
       this.store.applySchema(
         {
           op: "set_options",
@@ -1253,16 +1398,129 @@ export class StoreCalendar implements CalendarSource {
     );
   }
 
+  /** Whether a field can keep a device's value (a list keeps any: `chosen` and `fromProp`). */
+  private takes(type: string, f: FieldDef, v: PropValue, device: string): boolean {
+    if (isChoice(f.type)) return true;
+    if (f.type === "checkbox" && isSet(v) && !/^(true|false)$/.test(String(v))) return false;
+    const value = this.fromProp(type, f, v, device);
+    return value === undefined || checkValue(f, value).ok;
+  }
+
+  /** The option of a list Boni renamed or took out since, by the name it had (read in the schema's log). */
+  private formerly(type: string, f: FieldDef, name: string): string | undefined {
+    for (const row of this.store.log({ target: f.from ?? type }).reverse()) {
+      const op = (row.before as { op?: SchemaOp } | null)?.op;
+      if (!op || !("options" in op) || op.field !== f.id) continue;
+      const o = op.options?.find((x) => x.name === name);
+      if (o) return o.id;
+    }
+    return undefined;
+  }
+
   /**
-   * The field of a property for a record of `of`, made (from its value's shape) when it does not have one yet: in
-   * the calendar's own collection, so every daughter of a branch gets it too.
+   * What a device chose in a list, by the options' words (undefined: nothing to write). An option Boni renamed since
+   * is the same option, never its old name again. One it took out leaves what the record had, in a property that
+   * shows Boni's list; an older definition's own list still offers it. An option's id nobody can name is never written.
    */
-  private fieldFor(p: Placed, of: string, prop: string, v: PropValue, device: string): FieldDef {
-    const known = this.fieldsOf(p, of).find((x) => x.prop === prop)?.field;
-    if (known) return known;
-    const col = p.def.columns.find((c) => c.id === prop);
+  private chosen(
+    type: string,
+    f: FieldDef,
+    col: Column | undefined,
+    v: PropValue,
+    was: PropValue | undefined,
+  ): PropValue | undefined {
+    if (!isSet(v) || (!isChoice(col?.type) && !isChoice(f.type))) return v;
+    const had = sorted(was);
+    const out = new Set<string>();
+    const word = (x: string): string | undefined => {
+      if (f.options?.some((o) => o.name === x || o.id === x)) return x;
+      const said = NEW_OPTION.test(x) ? col?.options?.find((o) => o.id === x)?.label : x;
+      if (said === undefined || !isChoice(f.type)) return said;
+      if (f.options?.some((o) => o.name === said)) return said;
+      const id = this.formerly(type, f, said);
+      const now = id && f.options?.find((o) => o.id === id)?.name;
+      if (!id || now) return now || said;
+      if (!PROPERTY.test(col?.id ?? "") && !had.includes(id)) return said;
+      out.add(id);
+      return id;
+    };
+    if (typeof v !== "string" && !Array.isArray(v)) return v;
+    const words = [v].flat().map(word);
+    if (words.includes(undefined)) return undefined;
+    const said = words as string[];
+    // As the record is, once its options are called as now.
+    if (isSet(was) && same(sorted(said), had)) return undefined;
+    if (typeof v === "string") return out.has(said[0] ?? "") ? undefined : said[0];
+    const kept = said.filter((x) => !out.has(x));
+    return kept.length || !out.size ? kept : undefined;
+  }
+
+  /**
+   * What a device means by `prop` in a record of `of`: the field, or the name one would get (`name`), and the column.
+   * Its own column's first. One the calendar does not have (`late`) is one taken out of it, which never makes a field;
+   * or the name of a field of this collection, also once a property shows it; or another calendar's column (a record
+   * moved from there). Null: nothing; an id the app made for a property (`p-…`) that is nobody's names no field.
+   */
+  private meant(
+    p: Placed,
+    of: string,
+    prop: string,
+    v: PropValue,
+    device: string,
+  ): { name: string; field?: FieldDef; col?: Column | undefined; late?: boolean } | null {
+    const shown = this.fieldsOf(p, of);
+    const own = p.def.columns.find((c) => c.id === prop);
+    const known = shown.find((x) => x.prop === prop)?.field;
+    if (known) return { name: known.name, field: known, col: own };
+    const fields = shown.map((x) => x.field);
+    const gone = own ? undefined : goneColumns(p.raw).find((c) => c.id === prop);
+    const plain = !own && !gone && !PROPERTY.test(prop);
+    if (plain) {
+      const holds = (f: FieldDef) =>
+        isChoice(f.type)
+          ? [v].flat().every((x) => f.options?.some((o) => o.name === x))
+          : this.takes(of, f, v, device);
+      const field =
+        fields.find((f) => f.name === prop) ??
+        fields.find((f) => sameName(f.name, prop) && holds(f));
+      if (field) return { name: field.name, field, late: true };
+    }
+    const col = own ?? gone ?? this.placed.flatMap((x) => x.def.columns).find((c) => c.id === prop);
+    if (!col) return plain ? { name: prop } : null;
+    const field =
+      fields.find((f) => f.name === col.name) ??
+      (own ? undefined : fields.find((f) => sameName(f.name, col.name) && sameKind(col, f)));
+    if (field && this.takes(of, field, v, device))
+      return { name: field.name, field, col, late: true };
+    // The field of that name here holds something else: the value keeps the name it came with.
+    if (field) return plain ? { name: prop } : null;
+    return gone ? null : { name: col.name, col };
+  }
+
+  /**
+   * Where a device's value of `prop` goes in a record of `of` (`meant`). A field is made (from its column, or the
+   * value's shape) when there is none yet: in the calendar's own collection, so every daughter of a branch gets it
+   * too. Null: nowhere, and only this value is left out of the write.
+   */
+  private fieldFor(
+    p: Placed,
+    of: string,
+    prop: string,
+    v: PropValue,
+    device: string,
+  ): { field: FieldDef; col?: Column | undefined; late?: boolean } | null {
+    const to = this.meant(p, of, prop, v, device);
+    if (!to) return null;
+    const { name, col, field: known } = to;
+    if (known) return { ...to, field: known };
+    const words = (col?.options ?? []).map((o) => ({
+      ...o,
+      name: NEW_OPTION.test(o.id) ? o.label : o.id,
+    }));
     const type: FieldType =
-      col && ["text", "number", "checkbox", "date", "time", "dates", "url"].includes(col.type)
+      col &&
+      (["text", "number", "checkbox", "date", "time", "dates", "url"].includes(col.type) ||
+        (isChoice(col.type) && words.length))
         ? (col.type as FieldType)
         : typeof v === "boolean"
           ? "checkbox"
@@ -1280,19 +1538,70 @@ export class StoreCalendar implements CalendarSource {
             (t) => !t.system && !t.archived && this.linked(t.id, v) !== null,
           )
         : undefined;
-    const def = this.store.schema().types[p.type] as TypeDef;
-    let key = keyOf(prop);
-    while (def.fields.some((f) => f.key === key)) key = `${key}-2`.slice(0, 40);
+    const { types } = this.store.schema();
+    // Never the id or the key of a field of its mothers or its daughters: hers would become this one.
+    const taken = new Set(
+      [...ancestors({ types }, p.type), ...branch({ types }, p.type)].flatMap((t) =>
+        (types[t]?.fields ?? []).flatMap((f) => [f.id, f.key]),
+      ),
+    );
+    const idOf = (k: string) => `f_${k.replace(/-/g, "_")}`.slice(0, 64);
+    const base = keyOf(name);
+    let key = base;
+    for (let n = 2; taken.has(key) || taken.has(idOf(key)); n++) key = `${base}-${n}`;
     const field: FieldDef = {
-      id: `f_${key.replace(/-/g, "_")}`.slice(0, 64),
+      id: idOf(key),
       key,
-      name: col?.name ?? prop,
+      name,
       type: target ? "relation" : type,
       ...(target ? { relation: { target: target.id, many: false } } : {}),
+      // A list starts with its options, each with its colour, as the property has them.
+      ...(isChoice(type)
+        ? {
+            options: words.map((o, i) => ({
+              id: `o_${keyOf(o.name).replace(/-/g, "_")}_${i}`,
+              name: o.name,
+              color: o.color,
+              label: this.labelFor(p.type, null, device),
+            })),
+          }
+        : {}),
       label: this.labelFor(p.type, null, device),
     };
-    this.store.applySchema({ op: "add_field", type: p.type, field }, { actor: "user", device });
-    return field;
+    // Refused when a daughter has a field of that name, or the collection inherits one it does not show (archived ones
+    // count): only this value is left out. A new field with the daughter's own id would not be refused: the store
+    // makes hers this one, its type and options included (what happened before task 210).
+    const op = { op: "add_field", type: p.type, field } as const;
+    if (!applySchemaOp(this.store.schema(), op).ok) return null;
+    this.store.applySchema(op, { actor: "user", device });
+    return { field, col };
+  }
+
+  /**
+   * A new or moved row's values with its calendar's defaults (`filled`), less each default whose field the row has a
+   * value for by another name: a default is called by the field's name, and a property by its column's id.
+   */
+  private withDefaults(
+    p: Placed,
+    values: Record<string, PropValue>,
+    filled: Record<string, PropValue>,
+    device: string,
+  ): Record<string, PropValue> {
+    const type = this.homeOf(p, filled);
+    const target = (prop: string) => {
+      const to = this.meant(p, type, prop, filled[prop] ?? null, device);
+      return to ? (to.field?.id ?? to.name.toLowerCase()) : undefined;
+    };
+    const props = Object.keys(filled).filter((k) => isSet(filled[k]));
+    const added = props.filter((k) => !same(filled[k], values[k]));
+    if (added.length === 0) return filled;
+    const own = new Set(props.filter((k) => !added.includes(k)).map(target));
+    const out = { ...filled };
+    for (const k of added) {
+      const to = target(k);
+      if (to !== undefined && own.has(to)) delete out[k];
+    }
+    return out;
   }
 
   private writesFor(
@@ -1312,8 +1621,18 @@ export class StoreCalendar implements CalendarSource {
       // collection gives new rows, a project set in Boni) is one it never got back yet (its draft, sent again before
       // the server's copy arrived), never one it cleared.
       if (before && next === null && !p.def.columns.some((c) => c.id === prop)) continue;
-      const f = this.fieldFor(p, type, prop, next, device);
-      const value = this.fromProp(type, f, next, device);
+      const to = this.fieldFor(p, type, prop, next, device);
+      if (!to) continue;
+      const f = to.field;
+      // The same field by its older name, in a row written before a property showed it: never emptied by the new one.
+      if (next === null && writes[f.id]) continue;
+      // The value that came by the column's own id is the one that counts.
+      const shown = to.late && this.fieldsOf(p, type).find((x) => x.field.id === f.id)?.prop;
+      if (shown && isSet(after.values[shown])) continue;
+      const said = this.chosen(type, f, to.col, next, before?.values[shown || prop]);
+      // What the field cannot keep (an address with no http) is left out alone: the rest of the write is kept.
+      if (said === undefined || !this.takes(type, f, said, device)) continue;
+      const value = this.fromProp(type, f, said, device);
       if (value === undefined) continue;
       writes[f.id] = { value, label: this.labelFor(type, f, device) };
     }
@@ -1323,15 +1642,15 @@ export class StoreCalendar implements CalendarSource {
   }
 
   /** Whether a row is a task: its calendar's task column holds a value (done or not). */
-  private isTask(p: Placed, row: Row): boolean {
+  private isTask(p: Placed, values: Row["values"]): boolean {
     const col = p.def.mapping.task?.column;
-    return !!col && row.values[col] !== undefined && row.values[col] !== null;
+    return !!col && values[col] !== undefined && values[col] !== null;
   }
 
   /** The collection a row of calendar `p` belongs in: with `make`, its tasks' or its events'; else the calendar's. */
-  private homeOf(p: Placed, row: Row): string {
+  private homeOf(p: Placed, values: Row["values"]): string {
     if (!p.make) return p.type;
-    return this.isTask(p, row) ? (p.make.task ?? p.make.event) : p.make.event;
+    return this.isTask(p, values) ? (p.make.task ?? p.make.event) : p.make.event;
   }
 
   /** The field value that puts a record in calendar `p` (its `where`), when it does not hold it yet. */
@@ -1389,6 +1708,8 @@ export class StoreCalendar implements CalendarSource {
       if (c.op === "remove") {
         const eid = this.entityOf.get(id);
         if (eid) this.store.remove(eid, meta);
+        // This device's own too: taken back at once («Deshacer»), it is no conflict.
+        touched.push(id);
         continue;
       }
       const p = this.placed.find((x) => x.def.id === c.row.collectionId);
@@ -1401,24 +1722,30 @@ export class StoreCalendar implements CalendarSource {
         // share stays), in the collection it belongs in there (within one branch it may stay: only its field
         // changes), with that calendar's properties.
         const from = this.placed.find((x) => x.def.id === before.collectionId)?.def;
-        const values = withMovedRowProperties(row.values, from, p.def);
-        const home = this.homeOf(p, { ...row, values });
+        const moved = withMovedRowProperties(row.values, from, p.def);
+        const values = this.withDefaults(p, row.values, moved, device);
+        const home = this.homeOf(p, values);
         if (this.store.get(eid)?.entity.type !== home) this.store.retype(eid, home, meta);
         const writes = this.writesFor(p, home, null, { ...row, values }, device);
+        // The record's text goes with it: a move that brings none empties it only where it was the event's description
+        // in both calendars.
+        const texts = [from, p.def].every((d) => d?.mapping.description === "$body");
+        if (!row.body && !texts) delete writes[BODY];
         this.whereWrite(p, home, eid, writes, device);
         if (Object.keys(writes).length) this.store.update(eid, writes, meta);
         touched.push(id);
       } else if (eid && before) {
         // Marked as a task, or no longer one: to the collection of tasks or of events (same record).
         const type = this.store.get(eid)?.entity.type ?? p.type;
-        const home = this.homeOf(p, row);
+        const home = this.homeOf(p, row.values);
         if (p.make && home !== type) this.store.retype(eid, home, meta);
         const writes = this.writesFor(p, p.make ? home : type, before, row, device);
         if (Object.keys(writes).length) this.store.update(eid, writes, meta);
         touched.push(id);
       } else {
-        const fresh = { ...row, values: withNewRowProperties(row.values, p.def) };
-        const home = this.homeOf(p, fresh);
+        const filled = withNewRowProperties(row.values, p.def);
+        const fresh = { ...row, values: this.withDefaults(p, row.values, filled, device) };
+        const home = this.homeOf(p, fresh.values);
         const writes = this.writesFor(p, home, null, fresh, device);
         this.whereWrite(p, home, null, writes, device);
         const made = this.store.create(home, writes, meta);
@@ -1492,7 +1819,7 @@ export class StoreCalendar implements CalendarSource {
     if (!col) return null;
     this.pollNow();
     const now = this.placed.find((x) => x.def.id === p.def.id) ?? p;
-    return this.fieldFor(now, now.type, col, "", device);
+    return this.fieldFor(now, now.type, col, "", device)?.field ?? null;
   }
 
   async candidates(): Promise<CalendarCandidate[]> {

@@ -9,7 +9,13 @@ import { label, newId } from "@boni/entities";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
-import { BY_ROLES, calendarDefs, storedCalendarDefs } from "./calendarStore.ts";
+import {
+  addCalendar,
+  BY_ROLES,
+  calendarDefs,
+  saveCalendarDefs,
+  storedCalendarDefs,
+} from "./calendarStore.ts";
 import { notesInTree, rowUiOf } from "./data.ts";
 import { type Db, openDb } from "./db.ts";
 import { installed } from "./extensions.ts";
@@ -328,6 +334,47 @@ describe("the list of actions: «Calendarios», a collection's tabs and tree, «
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(!was);
     expect(await undo(token, tree.run)).toBe(1);
     expect(notesInTree(store, store.schema().types[VIAJE] as never)).toBe(was);
+  });
+
+  it("«llámalo Escapadas y añádele la propiedad Hotel»: done in his turn, a property of the collection is not renamed there, and Undo of the run takes each back", async () => {
+    const token = await login();
+    const store = host.store(1);
+    const was = storedCalendarDefs(store);
+    const calendar = addCalendar(store, VIAJE)?.id as string;
+    const names = () => mine()[0]?.def.columns.map((c) => c.name);
+    const { fields } = store.schema().types[VIAJE] ?? {};
+    const made = await turnOf(token, "llámalo Escapadas y añádele Hotel", "calendars.edit", {
+      calendar,
+      changes: { name: "Escapadas", set: [{ id: "p-hotel", name: "Hotel", type: "text" }] },
+    });
+    expect(made.status).toBe("done");
+    expect(mine()[0]?.def.name).toBe("Escapadas");
+    expect(names()).toContain("Hotel");
+    // A property of the collection («Tipo») is shown and taken out here; its name is changed in Boni.
+    const kind = await turnOf(token, "añade Tipo", "calendars.edit", {
+      calendar,
+      changes: { set: [{ id: "p-tipo", name: "Tipo", type: "select" }] },
+    });
+    expect(kind.status).toBe("done");
+    const defs = storedCalendarDefs(store);
+    for (const changes of [
+      { set: [{ id: "p-tipo", name: "Clase" }] },
+      { set: [{ id: "p-tipo", options: [{ label: "Otra" }] }] },
+      { remove: ["Título"] },
+    ]) {
+      const bad = await turnOf(token, "llama Clase a Tipo", "calendars.edit", {
+        calendar,
+        changes,
+      });
+      expect(bad.status).not.toBe("done");
+    }
+    expect(storedCalendarDefs(store)).toEqual(defs);
+    expect(store.schema().types[VIAJE]?.fields).toEqual(fields);
+    expect(await undo(token, kind.run)).toBe(1);
+    expect(await undo(token, made.run)).toBe(1);
+    expect(mine()[0]?.def.name).toBe("Viajes");
+    expect(names()).not.toContain("Hotel");
+    saveCalendarDefs(store, was);
   });
 
   it("an assistant by the MCP: the calendars, a tab and the tree, and its `undo` takes them back", async () => {

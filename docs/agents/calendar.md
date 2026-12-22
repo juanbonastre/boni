@@ -8,7 +8,10 @@ tests guard most of them.
 - **Rows are the truth.** The store keeps `collections`, `views` and `rows`; `data.events`, `data.calendars` and
   `data.projects` are derived (events are rows projected through each calendar's mapping, memoised per row object).
   Never write them: edit through the store actions, which turn event changes into row changes (`reconcileRows`) and
-  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`).
+  hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`);
+  «Descripción» is offered only where the mapping has a place for it (`supportsDescription`), and an edit that changes
+  no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
+  the rows as they are now: what arrived from elsewhere since is never written.
 - **A calendar is a view of a collection with a date** (`docs/clases.md`): nothing in the code names a user's
   collections or fields. Which collections show is the user's choice (D-23): the server offers every collection with
   a day and no calendar yet (`GET /api/collections/candidates`), «+ Añadir calendario» adds one
@@ -16,7 +19,18 @@ tests guard most of them.
   the records; the server's stream then brings a new snapshot. A definition **split by a field** (D-24) is one kept
   definition the server reads as a view per value: each view carries `group` (the definition and the field) and
   `split` (the field and the choices); `POST /api/collections/split` sets it, `POST /api/collections/color` keeps a
-  colour. The sidebar folds a group's views under its name (`CalendarList.tsx`); their properties are the
+  colour. `POST /api/collections/definition` saves its name, its properties (the definition's columns) and the column that
+  links a record to an external event, whole or refused with a reason (`calendarEdit.ts`). What the collection has is
+  changed in Boni; the calendar only changes what is its own: its day, times and tasks are the collection's roles (D-64),
+  and so is a property with a live field of its name in the collection or in a daughter the calendar reads (the snapshot's
+  column says `field`; `withFields` in `calendarStore.ts`): its name, type and options are shown and not changed, and it is
+  only added or taken out, its field and its values staying as they are. A property with no field yet is the calendar's,
+  whole; its first value makes the field. One added by the calendar (its id is `p-…`) shows its field's type and options as
+  Boni has them; an older definition's column stays as written. While an edit is on its way only the properties screen
+  shows it (`edits` in the store, `definitionEdits.ts`): everything else uses the definitions a snapshot brought, so
+  nobody writes in a property the server does not have, and no write waits for one. A snapshot whose columns or mapping
+  changed clears the undo history, which keeps values in their old form (`sameForms`).
+  The sidebar folds a group's views under its name (`CalendarList.tsx`); their properties are the
   definition's (`Modals.tsx`). A colour by a field without splitting was built and taken out the same day (2026-11-03,
   decided: only «Separar por», the colours from the swatches). The server reads the calendars (`calendarDefs`) from
   memory while the schema, the kept definitions and the records they read (a split collection's branch and its

@@ -128,8 +128,13 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   GET  /api/collections/candidates -> { candidates: [{ type, name, icon, count }] } (collections with a day and no calendar)
  *   POST /api/collections/add { type } -> { id } (with BONI_WRITE): the collection as a calendar
  *   POST /api/collections/remove { id } -> {} (with BONI_WRITE): the calendar's definition gone, its records kept
- *   POST /api/collections/split { id, field | null } -> {} (with BONI_WRITE): one calendar per value of the field
- *   POST /api/collections/color { id, color } -> {} (with BONI_WRITE): a calendar's colour, kept in its definition
+ *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
+ *        field; the version is the first whose snapshot has the change, here and in the two below
+ *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
+ *   POST /api/collections/definition { id, name?, set?: [{ id, name?, type?, options? }], remove?: [ids], external?: id | null }
+ *        -> { version } | 400 { error } (with BONI_WRITE): its name, its properties and the one that links a record to an
+ *        external event, saved whole in its definition or refused with the reason; a property with a field in the
+ *        collection is only added or taken out, and no field and no record is touched
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
@@ -1473,7 +1478,7 @@ export function makeApp(opts: ServerOptions): App {
               }
             : {}),
         }));
-        return "out" in r ? send(res, 200, {}) : r.status;
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
       }
       case "POST /api/collections/link-column": {
         // Task 50: the column a record keeps its link to an external calendar's event in, made and mapped if missing.
@@ -1492,7 +1497,15 @@ export function makeApp(opts: ServerOptions): App {
           calendar: b.id,
           color: b.color,
         }));
-        return "out" in r ? send(res, 200, {}) : r.status;
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
+      }
+      case "POST /api/collections/definition": {
+        // Task 210: «Propiedades del calendario» (calendarEdit.ts), one edit of the definition, whole or refused.
+        if (!calendar.writable) return send(res, 403, { error: "read-only" });
+        const { id, ...changes } = await bodyOf(req);
+        if (typeof id !== "string") return send(res, 400, { error: "bad-request" });
+        const r = await calendarAction(user, "calendars.edit", () => ({ calendar: id, changes }));
+        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
       }
       case "GET /api/reminders": {
         const q = url.searchParams;

@@ -2,12 +2,21 @@
  * Quick create: one line of text (e.g. «dentista mañana 10-11») read as an event: its title, day, times and calendar,
  * in Spanish or English.
  */
-import { type CivilDay, daysFromCivil, weekday } from "./time.ts";
+import {
+  type CivilDay,
+  civilFromDays,
+  daysFromCivil,
+  isCivilDate,
+  type Locale,
+  weekday,
+} from "./time.ts";
 
 export interface QuickContext {
   today: CivilDay;
   calendars: { id: string; name: string }[];
   defaultDuration: number;
+  /** The app's language: English reads 12/31 as month/day; anything else, or none, as day/month. */
+  locale?: Locale;
 }
 
 export interface QuickEvent {
@@ -99,6 +108,9 @@ const MONTHS: Record<string, number> = {
   dec: 12,
 };
 
+/** The month names of "dec 30", read in English only: there "mar" is March, not «martes». */
+const EN_MONTHS: Record<string, number> = { ...MONTHS, mar: 3 };
+
 function clock(h: string, m: string | undefined, suffix: string | undefined): number | null {
   let hh = Number(h);
   const mm = Number(m ?? 0);
@@ -171,28 +183,29 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
     }
   }
   if (!hasDate) {
-    const iso = text.match(/\s(\d{4})-(\d{2})-(\d{2})(?=\s)/);
-    const dm = text.match(/\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/);
-    const named = lower().match(
-      new RegExp(`\\s(\\d{1,2})\\s+(?:de\\s+)?(${Object.keys(MONTHS).join("|")})(?=\\s)`),
-    );
-    if (iso?.index !== undefined) {
-      day = daysFromCivil(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    const months = Object.keys(MONTHS).join("|");
+    const written =
+      firstDate(text, /\s(\d{4})-(\d{2})-(\d{2})(?=\s)/g, (m) => civilDate(m[1], m[2], m[3])) ??
+      firstDate(text, /\s(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s)/g, (m) => {
+        const [month, dayOfMonth] = ctx.locale === "en" ? [m[1], m[2]] : [m[2], m[1]];
+        if (!m[3]) return comingDate(ctx.today, month, dayOfMonth);
+        return civilDate(m[3].length === 2 ? 2000 + Number(m[3]) : m[3], month, dayOfMonth);
+      }) ??
+      firstDate(lower(), new RegExp(`\\s(\\d{1,2})\\s+(?:de\\s+)?(${months})(?=\\s)`, "g"), (m) =>
+        comingDate(ctx.today, MONTHS[m[2] ?? ""], m[1]),
+      ) ??
+      // "dec 30", in English only; in "dec 10 am" and "dec 10 - 12" the number is a time.
+      (ctx.locale === "en"
+        ? firstDate(
+            lower(),
+            /(?<!\s\d{1,2})\s(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?=\s)(?!\s*(?:am|pm|(?:-|–|to)\s*\d))/g,
+            (m) => comingDate(ctx.today, EN_MONTHS[m[1] ?? ""], m[2]),
+          )
+        : null);
+    if (written) {
+      day = written.day;
       hasDate = true;
-      cut(iso, iso[0].trim());
-    } else if (dm?.index !== undefined) {
-      const ty = civilYear(ctx.today);
-      const yy = dm[3] ? (dm[3].length === 2 ? 2000 + Number(dm[3]) : Number(dm[3])) : ty;
-      day = daysFromCivil(yy, Number(dm[2]), Number(dm[1]));
-      if (!dm[3] && day < ctx.today) day = daysFromCivil(yy + 1, Number(dm[2]), Number(dm[1]));
-      hasDate = true;
-      cut(dm, dm[0].trim());
-    } else if (named?.[2] && MONTHS[named[2]]) {
-      const ty = civilYear(ctx.today);
-      day = daysFromCivil(ty, MONTHS[named[2]] ?? 1, Number(named[1]));
-      if (day < ctx.today) day = daysFromCivil(ty + 1, MONTHS[named[2]] ?? 1, Number(named[1]));
-      hasDate = true;
-      cut(named, `${named[1]} ${named[2]}`);
+      cut(written.match, written.match[0].trim());
     } else {
       const wd = lower().match(
         new RegExp(
@@ -213,49 +226,88 @@ export function parseQuickEvent(input: string, ctx: QuickContext): QuickEvent {
   let start: number | null = null;
   let end: number | null = null;
   const T = "(\\d{1,2})(?:[:.h](\\d{2}))?\\s*(am|pm)?h?";
-  const range = take(
-    new RegExp(`\\s(?:de\\s+|from\\s+)?${T}\\s*(?:-|–|a|to|hasta)\\s*${T}(?=\\s)`, "i"),
-    (m) => m[0].trim(),
-  );
-  if (range) {
-    const [, h1, m1, s1, h2, m2, s2] = range;
+  const impossible: [from: number, to: number][] = [];
+  /** Cuts the first match whose hours exist; one that has none (a date, «31-02») stays whole in the title. */
+  const takeTime = (re: RegExp, read: (m: RegExpMatchArray) => [number, number] | null) => {
+    for (const m of text.matchAll(re)) {
+      const [from, to] = [m.index, m.index + m[0].length];
+      if (impossible.some(([a, b]) => from < b && a < to)) continue;
+      const times = read(m);
+      if (times) {
+        cut(m, m[0].trim());
+        [start, end] = times;
+        return true;
+      }
+      impossible.push([from, to]);
+    }
+    return false;
+  };
+  const readRange = ([, h1, m1, s1, h2, m2, s2]: RegExpMatchArray): [number, number] | null => {
     const rawEnd = h2 ?? "";
     const suffixShared = s2 ?? s1;
-    start = clock(
+    const from = clock(
       h1 ?? "",
       m1,
       s1 ?? (s2 && Number(h1) < 12 && Number(h1) < Number(rawEnd) ? s2 : undefined),
     );
-    end = clock(rawEnd, m2, suffixShared);
-    if (start === null || end === null) {
-      start = end = null;
-    } else if (end <= start) {
-      end = Math.min(1440, end + 12 * 60 > 1440 ? end : end + 12 * 60);
-      if (end <= start) end = start + ctx.defaultDuration;
+    let to = clock(rawEnd, m2, suffixShared);
+    if (from === null || to === null) return null;
+    if (to <= from) {
+      to = Math.min(1440, to + 12 * 60 > 1440 ? to : to + 12 * 60);
+      if (to <= from) to = from + ctx.defaultDuration;
     }
-  } else {
-    const single =
-      take(/\s(?:a las|a la|at|@)\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm)?h?(?=\s)/i, (m) =>
-        m[0].trim(),
-      ) ??
-      take(/\s(\d{1,2})[:.](\d{2})\s*(am|pm)?(?=\s)/i, (m) => m[0].trim()) ??
-      take(/\s(\d{1,2})\s*(am|pm)(?=\s)/i, (m) => m[0].trim());
-    if (single) {
-      const withMin = single[2] !== undefined && /^\d{2}$/.test(single[2]);
-      const suffix = (withMin ? single[3] : (single[2] ?? single[3]))?.toLowerCase();
-      start = clock(
-        single[1] ?? "",
-        withMin ? single[2] : undefined,
-        suffix === "am" || suffix === "pm" ? suffix : undefined,
-      );
-      if (start !== null) end = Math.min(1440, start + ctx.defaultDuration);
-    }
-  }
+    return [from, to];
+  };
+  const readSingle = (single: RegExpMatchArray): [number, number] | null => {
+    const withMin = single[2] !== undefined && /^\d{2}$/.test(single[2]);
+    const suffix = (withMin ? single[3] : (single[2] ?? single[3]))?.toLowerCase();
+    const at = clock(
+      single[1] ?? "",
+      withMin ? single[2] : undefined,
+      suffix === "am" || suffix === "pm" ? suffix : undefined,
+    );
+    return at === null ? null : [at, Math.min(1440, at + ctx.defaultDuration)];
+  };
+  takeTime(
+    new RegExp(`\\s(?:de\\s+|from\\s+)?${T}\\s*(?:-|–|a|to|hasta)\\s*${T}(?=\\s)`, "gi"),
+    readRange,
+  ) ||
+    takeTime(
+      /\s(?:a las|a la|at|@)\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm)?h?(?=\s)/gi,
+      readSingle,
+    ) ||
+    takeTime(/\s(\d{1,2})[:.](\d{2})\s*(am|pm)?(?=\s)/gi, readSingle) ||
+    takeTime(/\s(\d{1,2})\s*(am|pm)(?=\s)/gi, readSingle);
 
   const title = text.replace(/\s+/g, " ").trim();
   return { title, day, allDay, start, end, calendarId, hasDate, matched };
 }
 
-function civilYear(day: CivilDay): number {
-  return new Date(day * 86_400_000).getUTCFullYear();
+type Num = string | number | undefined;
+
+/** The day of a written date, or null when it does not exist: it is never rolled over to another one. */
+function civilDate(year: Num, month: Num, dayOfMonth: Num): CivilDay | null {
+  const [y, m, d] = [Number(year), Number(month), Number(dayOfMonth)];
+  return isCivilDate(y, m, d) ? daysFromCivil(y, m, d) : null;
+}
+
+/** A date written without its year: this year's, or next year's when it is already past. */
+function comingDate(today: CivilDay, month: Num, dayOfMonth: Num): CivilDay | null {
+  const now = civilFromDays(today);
+  const [m, d] = [Number(month), Number(dayOfMonth)];
+  const past = m < now.m || (m === now.m && d < now.d);
+  return civilDate(past ? now.y + 1 : now.y, m, d);
+}
+
+/** The first match that is a date that exists; the others are plain text and stay in the title. */
+function firstDate(
+  text: string,
+  re: RegExp,
+  read: (m: RegExpMatchArray) => CivilDay | null,
+): { match: RegExpMatchArray; day: CivilDay } | null {
+  for (const match of text.matchAll(re)) {
+    const day = read(match);
+    if (day !== null) return { match, day };
+  }
+  return null;
 }

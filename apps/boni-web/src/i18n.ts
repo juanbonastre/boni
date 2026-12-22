@@ -1865,6 +1865,7 @@ const es = {
     "Deja de enseñar un calendario (sus notas se quedan); tú lo confirmas.",
   "flow.desc.calendars.split": "Separa un calendario por una propiedad, o lo junta otra vez.",
   "flow.desc.calendars.color": "Cambia el color de un calendario.",
+  "flow.desc.calendars.edit": "Cambia el nombre y las propiedades de un calendario.",
   "flow.desc.calendars.reminders": "Cambia los avisos propios de un calendario.",
   "flow.desc.connectors.mail_view":
     "Cómo lee Boni tu correo: si está activo, a qué colecciones va y lo último que trajo.",
@@ -2488,6 +2489,7 @@ const es = {
   "audit.tool.calendars.remove": "Quitó un calendario",
   "audit.tool.calendars.split": "Separó un calendario",
   "audit.tool.calendars.color": "Cambió el color de un calendario",
+  "audit.tool.calendars.edit": "Cambió las propiedades de un calendario",
   "audit.tool.calendars.reminders": "Cambió los avisos de un calendario",
   "audit.tool.schema.set_view": "Guardó una pestaña de una colección",
   "audit.tool.schema.set_tree": "Cambió las notas en el árbol",
@@ -5647,6 +5649,7 @@ const en: Record<Key, string> = {
   "flow.desc.calendars.remove": "Stops showing a calendar (its notes stay); you confirm it.",
   "flow.desc.calendars.split": "Splits a calendar by a property, or makes it whole again.",
   "flow.desc.calendars.color": "Changes a calendar's colour.",
+  "flow.desc.calendars.edit": "Changes a calendar's name and properties.",
   "flow.desc.calendars.reminders": "Changes a calendar's own reminders.",
   "flow.desc.connectors.mail_view":
     "How Boni reads your mail: whether it is on, the collections it goes to and what it last brought.",
@@ -6276,6 +6279,7 @@ const en: Record<Key, string> = {
   "audit.tool.calendars.remove": "Removed a calendar",
   "audit.tool.calendars.split": "Split a calendar",
   "audit.tool.calendars.color": "Changed a calendar's colour",
+  "audit.tool.calendars.edit": "Changed a calendar's properties",
   "audit.tool.calendars.reminders": "Changed a calendar's reminders",
   "audit.tool.schema.set_view": "Saved a collection's tab",
   "audit.tool.schema.set_tree": "Changed the notes in the tree",

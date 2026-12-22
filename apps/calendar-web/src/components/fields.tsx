@@ -1,7 +1,55 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 
-/** Text input that keeps a local draft and commits on blur or Enter (one undo step per edit). */
+/**
+ * What is being typed in a field, apart from the value it edits. The field follows the value (also when it changes on
+ * another device) until something is typed in it: then the text typed stays until it is left, and `commit` is told
+ * when the value it replaces (`over`) came from elsewhere meanwhile. `discard` leaves the field with nothing saved.
+ */
+function useDraft(value: string, commit: (draft: string, over: boolean) => void) {
+  const [draft, setDraft] = useState(value);
+  const typing = useRef(false);
+  const discarding = useRef(false);
+  /** The value the text typed is known to replace: the one there when typing began. */
+  const known = useRef(value);
+  // The user's own edits (and their undo) change the undo history with the value; what comes from elsewhere does not.
+  const past = useApp((s) => s.past);
+  const seen = useRef({ value, past });
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = { value, past };
+    if (value === was.value) return;
+    if (!typing.current) setDraft(value);
+    if (!typing.current || past !== was.past) known.current = value;
+  }, [value, past]);
+  return {
+    draft,
+    setDraft,
+    onChange: (e: { target: { value: string } }) => {
+      typing.current = e.target.value !== value;
+      setDraft(e.target.value);
+    },
+    onBlur: () => {
+      const over = known.current !== value;
+      typing.current = false;
+      known.current = value;
+      if (!discarding.current) commit(draft, over);
+    },
+    discard: (el: HTMLElement) => {
+      // Leaving the field runs `onBlur` at once, still with the text typed: say first that it is not to be saved.
+      discarding.current = true;
+      setDraft(value);
+      el.blur();
+      discarding.current = false;
+    },
+  };
+}
+
+/**
+ * Text input that keeps a local draft and commits on blur or Enter (one undo step per edit); Esc discards it, unless
+ * `escKeeps` (a new event's title: the event would go with it).
+ */
 export function DraftInput({
   value,
   onCommit,
@@ -10,34 +58,39 @@ export function DraftInput({
   multiline = false,
   autoFocus = false,
   type = "text",
+  escKeeps = false,
+  maxLength,
 }: {
   value: string;
-  onCommit: (v: string) => void;
+  /** `over`: the value it replaces changed elsewhere while the text was being typed. */
+  onCommit: (v: string, over: boolean) => void;
   className?: string;
   placeholder?: string;
   multiline?: boolean;
   autoFocus?: boolean;
   type?: "text" | "number" | "url";
+  escKeeps?: boolean;
+  maxLength?: number;
 }) {
-  const [draft, setDraft] = useState(value);
+  const { draft, onChange, onBlur, discard } = useDraft(value, (v, over) => {
+    if (v !== value) onCommit(v, over);
+  });
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  useEffect(() => setDraft(value), [value]);
   useEffect(() => {
     if (autoFocus) {
       ref.current?.focus();
       ref.current?.select();
     }
   }, [autoFocus]);
-  const commit = () => {
-    if (draft !== value) onCommit(draft);
-  };
+  const onEscape = (el: HTMLElement) => (escKeeps ? el.blur() : discard(el));
   const common = {
     ref,
     className: `field-input ${className}`,
     placeholder,
+    maxLength,
     value: draft,
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: commit,
+    onChange,
+    onBlur,
   };
   if (multiline) {
     return (
@@ -45,10 +98,7 @@ export function DraftInput({
         {...common}
         rows={3}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setDraft(value);
-            (e.target as HTMLElement).blur();
-          }
+          if (e.key === "Escape") onEscape(e.currentTarget);
         }}
       />
     );
@@ -59,10 +109,7 @@ export function DraftInput({
       type={type}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLElement).blur();
-        if (e.key === "Escape") {
-          setDraft(value);
-          (e.target as HTMLElement).blur();
-        }
+        if (e.key === "Escape") onEscape(e.currentTarget);
       }}
     />
   );
@@ -89,29 +136,24 @@ export function TimeInput({
 }: {
   minute: number;
   format: (m: number) => string;
-  onCommit: (m: number) => void;
+  onCommit: (m: number, over: boolean) => void;
   className?: string;
 }) {
-  const [draft, setDraft] = useState(format(minute));
-  useEffect(() => setDraft(format(minute)), [minute, format]);
-  const commit = () => {
-    const p = parseTime(draft);
-    if (p === null) setDraft(format(minute));
-    else if (p !== minute) onCommit(p);
-    else setDraft(format(minute));
-  };
+  const { draft, setDraft, onChange, onBlur, discard } = useDraft(format(minute), (v, over) => {
+    const p = parseTime(v);
+    // «24:00» in a field that is at midnight already is the time it has.
+    if (p === null || p % 1440 === minute) setDraft(format(minute));
+    else onCommit(p, over);
+  });
   return (
     <input
       className={`field-input time-input ${className}`}
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onChange={onChange}
+      onBlur={onBlur}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLElement).blur();
-        if (e.key === "Escape") {
-          setDraft(format(minute));
-          (e.target as HTMLElement).blur();
-        }
+        if (e.key === "Escape") discard(e.currentTarget);
       }}
     />
   );

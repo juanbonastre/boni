@@ -1,4 +1,5 @@
 import type { CollectionSnapshot, Row, RowChange } from "@boni/calendar";
+import type { DefinitionEdit } from "./definitionEdits.ts";
 import type { ExternalCal } from "./external.ts";
 import { kvStore } from "./idb.ts";
 import { begin } from "./wait.ts";
@@ -35,6 +36,8 @@ export class RemoteError extends Error {
     message: string,
     /** The HTTP status for a server error: 502, 503 and 504 are a server on its way (a deploy, a proxy). */
     readonly status?: number,
+    /** Why the server refused it, by its code («name-taken»). */
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -48,6 +51,13 @@ export class RemoteError extends Error {
     );
   }
 }
+
+/** A change of a definition with no answer by then fails, as with no connection: its screen says «Guardando…» no more. */
+const inTime = (ms = 15_000): AbortSignal => {
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), ms);
+  return ctrl.signal;
+};
 
 const clean = (url: string) => url.trim().replace(/\/+$/, "");
 
@@ -76,8 +86,8 @@ async function answer<T>(url: string, init: RequestInit = {}): Promise<T> {
     );
   if (!r.ok) {
     // The server says why when it can (e.g. an external calendar it could not download).
-    const why = ((await r.json().catch(() => ({}))) as { message?: string }).message;
-    throw new RemoteError("server", why ?? `HTTP ${r.status}`, r.status);
+    const why = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
+    throw new RemoteError("server", why.message ?? `HTTP ${r.status}`, r.status, why.error);
   }
   return (await r.json()) as T;
 }
@@ -182,12 +192,20 @@ export class Remote {
   }
 
   /** A definition split by a field (null: whole again), and a calendar's colour kept in its definition (D-24). */
-  setSplit(id: string, field: string | null): Promise<unknown> {
+  setSplit(id: string, field: string | null): Promise<{ version: number }> {
     return this.post("/api/collections/split", { id, field });
   }
 
-  setColor(id: string, color: string): Promise<unknown> {
-    return this.post("/api/collections/color", { id, color });
+  setColor(id: string, color: string): Promise<{ version: number }> {
+    return this.post("/api/collections/color", { id, color }, inTime());
+  }
+
+  /**
+   * «Propiedades del calendario»: its name, its properties and its link column, saved in its definition or refused with
+   * a reason (task 210). `version` is the server's first with the change.
+   */
+  editDefinition(id: string, edit: Omit<DefinitionEdit, "color">): Promise<{ version: number }> {
+    return this.post("/api/collections/definition", { id, ...edit }, inTime());
   }
 
   /** The column that links a collection's records to external events, added to its definition if missing (task 50). */
@@ -195,11 +213,12 @@ export class Remote {
     return this.post("/api/collections/link-column", { collectionId });
   }
 
-  private post<T>(path: string, body: unknown): Promise<T> {
+  private post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
     return request(`${this.url}${path}`, {
       method: "POST",
       headers: { ...this.auth(), "content-type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   }
 

@@ -271,6 +271,8 @@ con Deshacer.
   enseña u oculta sus notas en el árbol. Las mismas funciones que las rutas (`setRowUi`, `setNotesInTree`).
 - **Calendarios:** `calendars.list` (los calendarios de Boni Calendar y las colecciones con fecha que podrían serlo),
   `calendars.add`, `calendars.split` (por una propiedad, o entero otra vez), `calendars.color`,
+  `calendars.edit` (su nombre y sus propiedades; las que la colección tiene solo se añaden o se quitan, y se cambian en
+  ella; sin herramienta del MCP: se ordenan en su pantalla),
   `calendars.reminders` (sus avisos propios, solo lo que se lee como avisos) y `calendars.remove` (con su tarjeta;
   la colección y sus notas se quedan). El mismo código que las rutas de Boni Calendar (`calendarStore.ts`); un
   calendario de una colección cerrada a los modelos no está para ellos (`apps/server/src/calendarActions.ts`). Los

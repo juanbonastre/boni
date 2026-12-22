@@ -26,6 +26,8 @@ export interface PropertyDef {
   name: string;
   type: PropertyType;
   options?: SelectOption[];
+  /** With a server: the collection has this property's field, so its name, type and options are changed in Boni. */
+  field?: boolean;
 }
 
 export type PropValue = string | number | boolean | string[] | null;
