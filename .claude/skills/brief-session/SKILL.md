@@ -11,12 +11,17 @@ A coordinating session never reads code: it briefs and checks results.
 
 ## What the brief says
 
-1. The task: its id in the queue and its note, to be read first; the criterion of done, in the owner's terms.
+A brief gives the goal and how the result will be judged, not the steps: the builder chooses those. The rules it must
+keep are cited by id, not copied.
+
+1. The task: its id in the queue and its note, to be read first; the criterion of done, in the owner's terms, and what
+   will be looked at to judge it (a screen, a test, a number).
 2. What exists and what the change extends (T-05); for a known hard part (the clock, a sandbox, an editor engine, a
    scheduler, a migration), that it looks up how it is solved elsewhere first and says what it took in the PR.
    Its tests follow `docs/agents/tests.md` (T-23): name a rule of it when the task bends one.
 3. The scope: what is its, and what is not (other sessions' files, the design docs others are editing, anything that
-   waits for the owner's decision: left out, built around, and listed in its report).
+   waits for the owner's decision: left out, built around, and listed in its report). What else it finds goes at the
+   end of the report, untouched. A later message that changes the brief says what changes; the rest stays as it was.
 4. The shared ground: the other sessions running and the files they touch (`docs/principios.md` and the design docs
    conflict: small edits), and any new repo-wide check one of them adds. The changelog line goes in a fragment
    (`changelog/`, T-20), never in `CHANGELOG.md`; `main` is merged into the branch only when GitHub reports the PR as
@@ -27,7 +32,8 @@ A coordinating session never reads code: it briefs and checks results.
    entries, before the phase's first PR (T-27, `docs/agents/conformance.md`).
 6. The hard rules that bite here: no personal data or secrets, nothing on the owner's machines, no release or
    deploy, no evaluation with a real model.
-7. The report: the task's note in Boni gets what was done, verified and not; the final message starts with
+7. Visual or hard work: that a critic looks at the result, two rounds at most (`AGENTS.md`, «Sessions and models»).
+8. The report: the task's note in Boni gets what was done, verified and not; the final message starts with
    «Pregunta para el coordinador: …» or «Sin preguntas», with the PR's link.
 
 ## A thread of the Claude project
@@ -36,9 +42,9 @@ The brief is the thread's first message, and says one thing more: where it runs 
 
 - **Cloud**, the default, for any task, code included (decided 2026-12-22).
 - **Local** (the owner's computer, its own worktree) only for work that needs the owner's machines.
-- A thread reads the task's note if Boni's tools are in its tool list. For one that may not have them, the brief
-  carries the criterion of done and what the thread needs, with nothing personal (the brief is kept outside the
-  owner's notes). It is told to stop and say what is missing, never to guess it.
+- A thread reads the task's note itself, local or cloud (`docs/agents/project.md`), so the brief names the note and
+  copies nothing personal from it: the brief is kept outside the owner's notes. If the note cannot be read, the thread
+  stops and says so, never guesses it.
 
 ## Mistakes already made
 

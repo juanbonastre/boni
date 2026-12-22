@@ -19,7 +19,8 @@ it whole).
    `apps/calendar-web` needs a desktop version newer than the CHANGELOG's last release, once per batch (item 5, I-05).
    The line for the next release goes in a fragment, `changelog/<task>-<words>.md` (its shape: `changelog/README.md`),
    never in `CHANGELOG.md` (T-20); a PR with nothing to say leaves none.
-4. `pnpm format` and the touched package's `typecheck` first, then
+4. While building, the tests of what changed, once (`AGENTS.md`, «Check once»). At the end, `pnpm format` and the
+   touched package's `typecheck` first, then
    `make check && git commit && git push`, one `&&` chain (`Makefile`, target `check`; T-15 refuses a commit of a
    tree it did not pass). With `ANTHROPIC_BASE_URL` set: `env -u ANTHROPIC_BASE_URL make check`.
 5. Touching `apps/boni-web`: the specs of `make e2e-boni` and `make e2e-boni-desktop` the change touches, with
@@ -60,9 +61,9 @@ The same order (`docs/agents/project.md` says where each kind of thread runs and
 
 - A fresh clone or worktree runs `make setup` before anything else: without the git hooks nothing is committed.
 - Before the first push, `git log -1 --format='%ae %ce'`: both noreply (T-17), or stop and say so.
-- Step 7: a thread watches its own PR with auto-fix already on. It still turns on auto-merge. Where
-  `gh pr merge --auto --squash` is refused (a cloud thread), it says so in its report and merges nothing by hand.
-  Once the PR is merged or closed it stops watching it.
+- Step 7: a thread watches its own PR with auto-fix already on. It still turns on auto-merge; in a cloud thread
+  `gh pr …` is refused and the same is done through `gh api`, as its own instructions say. If that is refused too, it
+  says so in its report and merges nothing by hand. Once the PR is merged or closed it stops watching it.
 - A cloud thread has no session hook: the commands it refuses (T-14, T-15, T-18) are not run there either. Its
   `make check` does not look for the private kinds of `scripts/counts.mjs`: it reads its
   own diff for anything personal before the push.

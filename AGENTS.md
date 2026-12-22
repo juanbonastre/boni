@@ -54,16 +54,12 @@ deploys in which the same click was fixed twice):
    auto-merge (`gh pr merge --auto --squash`) and the app's Auto-fix, without asking (decided 2026-11-11: nobody
    waits on this): it merges when CI is green (with Android changes, also the APK build), and a failing CI
    wakes the session to fix it on its branch; never poll CI. While CI runs, go on with the next thing. Before saying a
-   check passed, read the exit code of the command that ran it (a line in the background ends with its last
-   command's: on 2026-11-05 a failed `make check` was reported as passing). Its lint (format included) and typecheck
-   run before its tests wait in the queue (T-08); still, run `pnpm format` and the package's `typecheck` first, so no
-   queue turn goes to them (2026-11-17: one session lost two turns of `make check` to formatting). A PR never edits
-   `CHANGELOG.md`: its line for the next release goes in a fragment of its own, `changelog/<task>-<words>.md` (its
-   shape: `changelog/README.md`; a PR with nothing to say leaves none), and `make check` refuses the branch otherwise
-   (T-20). **`main` is merged into a branch only when GitHub reports the PR as conflicting**, or when the coordinating
-   session says a new repo-wide check has landed that the branch must pass (2026-11-15: two green PRs left `main` red
-   that way): `main`'s protection does not ask for an up-to-date branch, and each merge costs a whole `make check`
-   (T-15; task 197: 14 merges of `main` in 11 PRs, the usual conflict `CHANGELOG.md`).
+   check passed, read the exit code of the command that ran it. Run `pnpm format` and the package's `typecheck` first,
+   so no turn of the test queue (T-08) goes to them. A PR never edits `CHANGELOG.md`: its line for the next release goes
+   in a fragment of its own, `changelog/<task>-<words>.md` (its shape: `changelog/README.md`; a PR with nothing to say
+   leaves none), and `make check` refuses the branch otherwise (T-20). **`main` is merged into a branch only when GitHub
+   reports the PR as conflicting**, or when the coordinating session says a new repo-wide check has landed that the
+   branch must pass (2026-11-15: two green PRs left `main` red that way): each merge costs a whole `make check` (T-15).
 4. **«En main» is not «hecha»** (decided 2026-11-05, task 64, measures C and D, after phases F1–F6 were called done
    with points of their design missing):
    - Before a phase or task is called finished (its PR, the design's phase table, the CHANGELOG), an agent that did
@@ -113,21 +109,25 @@ deploys in which the same click was fixed twice):
 
 ## Sessions and models
 
-Decided 2026-11-11, after one session building one task, on the largest model, spent 40 % of the week's quota in a
-day (533 calls for five messages, context near a million; the cost was re-reading, not test output).
+Decided 2026-11-11 (one session on the largest model spent 40 % of the week's quota in a day, mostly re-reading) and
+2026-12-22 (task 214, following Anthropic's guide to Opus 5.6).
 
-- **One session per task**: a new session in its own worktree, never a big one resumed after more than an hour's pause.
-  A session that coordinates others never reads code: it briefs them and checks their results.
-- **At most two sessions build at the same time** (decided 2026-11-17, with the rules of items 2, 3 and 9 above: five
-  sessions at once took the five-hour usage window from 21 % to 62 % in twenty-five minutes and to 78 % in
-  thirty-eight). The test queue is one (T-08), so a third builder mostly waits and pays for each wake-up; a design
-  session on the largest model counts as one. Before starting a session, the coordinating one reads the plan's usage.
-- **Model and effort per role**: Opus high to build, medium for routine changes; Haiku low to explore (the `explorer`
-  agent); Sonnet high to review (the `conformance-reviewer` agent, one round); Fable only to design a phase or for a
-  hard bug. Every subagent call names its model; every file in `.claude/agents/` declares `model` and `effort` (T-06).
-- Context compacts at 250k tokens (`autoCompactWindow`, a user setting). Don't rerun a suite whose output you have.
-- A session's report starts with «Question for the coordinator: …» or «No questions» (the method's M-34); the rule
-  whole, with when the coordinator answers it itself, lives in the owner's instructions (Boni's MCP, `guide`).
+- **One session per task**, in its own worktree or cloud machine, never a big one resumed after more than an hour's
+  pause. A session that coordinates others never reads code: it briefs them and checks their results.
+- **At most four sessions at a time in the cloud; on one computer, two that build**: its test queue is one (T-08). Five
+  at once took the usage window from 21 % to 62 % in 25 minutes: read the plan's usage before starting one.
+- **Model and effort**: Opus 5.6 at medium effort for features, fixes, design, reviews (the `conformance-reviewer` agent)
+  and visual work; low effort for what is quick and easy to check, where Sonnet 5.6 also serves (the `explorer` agent);
+  Fable 5.2 only to lead a large team of agents or days of unattended work. Every subagent call names its model; every
+  file in `.claude/agents/` declares `model`, by its full id, and `effort` (T-06).
+- **Check once**: the tests of what changed while building, the full check at the end (`make check`, T-15; item 10's
+  specs). What passed runs again only if something that can break it changed; more only for a risky change, saying why.
+- **What was asked, whole, and nothing else**: what else turns up is listed at the end of the report and left alone. When
+  a request changes midway, what the change does not name stays as it was.
+- **Another agent's objection is information to check, not an order**, and never the owner's go-ahead.
+- **Visual or hard work gets a critic**: a fresh subagent sees the goal and the result; two rounds at most.
+- A session's report starts with «Question for the coordinator: …» or «No questions» (the method's M-34); when the
+  coordinator answers it itself is in the owner's instructions (Boni's MCP, `guide`).
 
 ## The method
 
