@@ -708,7 +708,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   showed, as data it can change or delete. «Automatizaciones», with its map, is a section of its own under «Mis datos»
   (F8; «Flujos» until F14b, AU-60); the conversation also keeps the detailed run log.
 - **A page is a Notion page** (`components/PageView.tsx`, docs/extensiones.md 6; measured on Notion on 2026-10-21):
-  always editable in place, no edit mode. A reading column of 708 px centred with 64 px above (or the window's whole
+  always editable in place, no edit mode. A reading column of 708 px centred (kept so beside the tables and the canvas, which start further left: decided 2026-12-23) with 64 px above (or the window's whole
   width, from the top bar's "…": "Ancho completo", where charts sit side by side); the name is the first line (40 px,
   700; "Sin título" as its hint), and the top bar shows only the path (parent pages, small; what is long is cut, never the buttons), its own name
   once the large one is scrolled away (`titleInView.tsx`: a name is on the screen once, 14 px from one left edge, 48 px,
