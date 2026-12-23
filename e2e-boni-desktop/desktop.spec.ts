@@ -211,7 +211,7 @@ test("the desktop app: logs in, makes a page, the agenda as a calendar, a note o
   await expect(db.locator(".db-cal-day.today")).toContainText("10:00");
   await shot(w, "week");
   await db.getByRole("radio", { name: "Mes" }).click();
-  // Opened as a page: its properties and the note's text, written and kept.
+  // Opened beside the calendar (I-45): its properties and the note's text, written and kept.
   await db.locator(".db-cal-day.today .db-cal-item").first().click();
   // Its text as a page (decided 2026-10-22): a paragraph, a heading, a bullet, a to-do.
   const doc = w.locator(".row-doc .doc-editor");
@@ -224,10 +224,17 @@ test("the desktop app: logs in, makes a page, the agenda as a calendar, a note o
   await w.keyboard.type("Llevar el proyector.", { delay: 15 });
   await shot(w, "row");
   await w.waitForTimeout(1200);
-  await w.locator(".topbar .crumb", { hasText: "Mi agenda" }).click();
+  const beside = w.locator(".row-side");
+  await beside.getByRole("button", { name: "Cerrar" }).click();
+  await expect(beside).toHaveCount(0);
   await db.locator(".db-cal-day.today .db-cal-item").first().click();
   await expect(doc.locator(".blk-input").last()).toHaveText("Llevar el proyector.");
   await expect(doc.locator(".blk-h2 .blk-input")).toHaveText("Material");
+  // In full, and back to the calendar.
+  await beside.getByRole("button", { name: "Agrandar" }).click();
+  await expect(w.locator(".main .row-doc .blk-input").last()).toHaveText("Llevar el proyector.");
+  await w.locator(".topbar .crumb", { hasText: "Mi agenda" }).click();
+  await expect(db.locator(".db-cal-day.today")).toBeVisible();
 });
 
 test("a page of numbers and charts from a collection: each block's panel from the catalogue, side by side on the grid", async () => {
@@ -546,6 +553,7 @@ test("«Mis datos» over the real server: a collection opened, its notes, a note
     .locator(".db-table")
     .getByRole("button", { name: "Título: Clase de ejemplo", exact: true })
     .click();
+  await w.locator(".row-side").getByRole("button", { name: "Agrandar" }).click();
   await expect(w.locator(".topbar .crumbs")).toContainText("Docencia");
   await w.getByRole("button", { name: "Historial" }).click();
   const h = w.locator(".history-panel");
