@@ -282,9 +282,13 @@ describe("T-20 · the script on a branch", () => {
     write(dir, `${DIR}/1-merged-second.md`, "- Merged second.\n");
     commit(dir, "#2", "2026-12-03T10:00:00Z");
     git(dir, "checkout", "-q", "-b", "release");
+    // The Node image is looked at too, and stops nothing (T-24; a tag alone is said without asking the registry).
+    write(dir, "box/Dockerfile", "FROM node:24-alpine\n");
+    git(dir, "add", "-A");
     const heading = "2026-12-05 (fifty-first) — server 0.8.2";
     const r = run(dir, "node", [SCRIPT, "collect", heading]);
     assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /box\/Dockerfile: .*T-24/);
     const out = readFileSync(join(dir, "CHANGELOG.md"), "utf8");
     assert.ok(out.includes("What it brings:\n- Merged first.\n- Merged second.\n"), out);
     assert.ok(!existsSync(join(dir, DIR, "9-merged-first.md")));

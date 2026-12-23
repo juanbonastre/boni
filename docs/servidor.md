@@ -327,7 +327,7 @@ comprueba. La app manda la versión y el commit que el dueño vio; si ya no es e
 **Node y Alpine, al día (2026-12-23, tarea 233).** Los dos `Dockerfile` nombran la imagen de Node por su versión exacta y su huella
 (T-24). Construir no vuelve a buscar una etiqueta que la máquina ya tiene, así que con `node:24-alpine` se quedaba en el Node del
 primer día; con una línea nueva en el repositorio, la siguiente actualización descarga esa imagen, y la pieza no cambia. `node
-scripts/node-image.mjs` dice si hay una más nueva, y con `--write` la pone en los dos. Si la máquina no puede descargarla, la
+scripts/node-image.mjs` dice si hay una más nueva, y con `--write` la pone en los dos; cada entrega lo mira (`changelog.mjs collect`). Si la máquina no puede descargarla, la
 construcción falla y el servidor sigue como estaba; si el script no llega al registro de Docker, lo dice y no escribe nada.
 
 **Qué no protege.** Quien pudiera publicar en `main` publicaría aquí también: es la misma confianza que al desplegar a

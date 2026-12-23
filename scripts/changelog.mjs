@@ -7,9 +7,10 @@
  * without adding a release heading, a branch that adds a release heading and leaves fragments (or «Not released
  * yet») behind, and a malformed fragment. Like T-19 (`scripts/method.mjs`, whose reading of git it reuses), a branch
  * is judged against its merge-base with main. `--report` lists the fragments in the order a release takes them;
- * `collect "<heading>"` writes the new release entry and removes the fragments (the `/release-prep` skill).
+ * `collect "<heading>"` writes the new release entry and removes the fragments (the `/release-prep` skill), and says
+ * whether the server's Node image is behind (`node-image.mjs`, T-24), which stops nothing.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -310,6 +311,8 @@ function main(argv) {
           ...prose.map((l) => `    ${l}`),
         ].join("\n"),
       );
+    const image = fileURLToPath(new URL("./node-image.mjs", import.meta.url));
+    spawnSync(process.execPath, [image], { cwd: root, stdio: "inherit" });
     process.exit(0);
   }
   const repo = readRepo(root);

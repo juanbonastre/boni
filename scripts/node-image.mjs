@@ -4,7 +4,8 @@
  * Dockerfiles name it by its exact version and digest: with a tag such as `node:24-alpine`, the machine that builds goes
  * on with the copy it already had, and Node's and Alpine's security fixes never arrive. A new line in the repository is
  * what brings them, with the next release. Without arguments it says whether Docker's registry has a newer one of the same
- * major; `--write` puts it in every Dockerfile, and fails if it could not. It is run by hand, before a release.
+ * major; `--write` puts it in every Dockerfile, and fails if it could not. `changelog.mjs collect`
+ * runs it at each release.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -85,6 +86,7 @@ export function dockerfiles(root) {
 /** What the command says and does to the Dockerfiles of `root`; the answer is its exit code. */
 export async function run(root, argv, get = fetch, say = console.log) {
   const files = dockerfiles(root);
+  if (!files.length) return 0;
   const write = argv.includes("--write");
   const { pin, problems } = pinOf(files);
   for (const p of problems) say(p);
