@@ -458,6 +458,8 @@ test("a note with every format, opened, clicked, selected and left, is not writt
     "Texto con __negrita__, _cursiva_, ~~tachado~~, `código` y [enlace](<https://example.com/a b>).\n\n" +
     "***Las dos*** y [[Nota enlazada|alias]] y https://example.com/x.\n";
   await openRayuela(page, body);
+  // In full, its first paragraph is one line: beside the table it wraps, and Home goes to the start of the line pressed.
+  await inFull(page);
   const text = page.locator(".row-doc .blk-input");
   await expect(text.first().locator(".md-strong")).toHaveText("negrita");
   expect(await seen(text.nth(1))).toBe("Las dos y alias y https://example.com/x.");
