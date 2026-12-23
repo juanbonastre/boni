@@ -317,6 +317,30 @@ test("problem 352 · a reload comes back to the screen it was on, and Back still
   await expect(docTitle(page)).toHaveValue("Curso");
 });
 
+test("problem 352 · reloaded right as a screen opens, each Back still goes to the one before", async ({
+  page,
+}) => {
+  await inBrowser(page);
+  await page.goto("about:blank");
+  await openApp(page, "/?still", { sharedPages: true, pages: TREE });
+  await expect(docTitle(page)).toHaveValue("Curso");
+  const names = ["Conversación", "Mis datos", "Automatizaciones"];
+  for (const name of names) {
+    // As the page goes, before the browser's history has the screen.
+    await place(page, name).evaluate((el: HTMLElement) =>
+      window.addEventListener("beforeunload", () => el.click(), { once: true }),
+    );
+    await page.reload();
+    await expect(page.locator(".nav-row.active")).toHaveText(name);
+  }
+  for (const name of names.slice(0, -1).reverse()) {
+    await page.goBack();
+    await expect(page.locator(".nav-row.active")).toHaveText(name);
+  }
+  await page.goBack();
+  await expect(docTitle(page)).toHaveValue("Curso");
+});
+
 test("problem 352 · another tab keeps its own screen, and a page deleted meanwhile gives way to another", async ({
   page,
 }) => {

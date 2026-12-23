@@ -16,6 +16,8 @@ import { androidBack, dialogsOpen, useStore, walk } from "./store.ts";
  * is also told to ask before the page goes (`beforeunload`), at any width: a reload would lose it on a computer too.
  */
 const KEY = "boniBack";
+/** How long the page may take to go once it is leaving; still here after it, it was not (a download, «Stay»). */
+const LEAVING_MS = 1000;
 
 export function installBrowserBack() {
   // The desktop app has no browser around it: the mouse's own Back and Forward.
@@ -33,6 +35,8 @@ export function installBrowserBack() {
   let taking = false;
   let guarded = false;
   let due = false;
+  /** Being reloaded or left: an entry added now makes the browser drop one, and a later Back would do nothing (352). */
+  let leaving: ReturnType<typeof setTimeout> | undefined;
 
   const ask = (e: BeforeUnloadEvent) => e.preventDefault();
   /** As the letter is typed, not once it is drawn: a reload right behind it would lose it unasked. */
@@ -49,7 +53,7 @@ export function installBrowserBack() {
     due = false;
     const s = useStore.getState();
     const phone = phoneLayout();
-    if (taking) return;
+    if (taking || leaving) return;
     // The discard question is a sheet of its own (`useBackLayer`), counted there.
     const want = phone
       ? stepsBack({ ...s, discardAsk: false }) + openLayers()
@@ -67,6 +71,13 @@ export function installBrowserBack() {
     setTimeout(follow, 0);
   };
 
+  window.addEventListener("beforeunload", () => {
+    clearTimeout(leaving);
+    leaving = setTimeout(() => {
+      leaving = undefined;
+      changed();
+    }, LEAVING_MS);
+  });
   window.addEventListener("popstate", () => {
     const from = at;
     at = entry();

@@ -151,10 +151,13 @@ test.describe("adding a step", () => {
     await expect(panel(page)).toContainText("Nada con «zzz»");
     // Under 1100 px: over the canvas, which keeps its width.
     await page.setViewportSize({ width: 1000, height: 800 });
+    // Both read at once: the page's margin for Boni's circle follows the new width a moment later.
+    const lost = await page
+      .locator(".auto-canvas")
+      .evaluate((el) => el.clientWidth - (el.querySelector(".auto-flow")?.clientWidth ?? 0));
+    expect(Math.abs(lost)).toBeLessThan(3);
     const flow = await page.locator(".auto-flow").boundingBox();
-    const canvas = await page.locator(".auto-canvas").boundingBox();
     const over = await panel(page).boundingBox();
-    expect(Math.abs((flow?.width ?? 0) - (canvas?.width ?? 0))).toBeLessThan(3);
     expect(over?.x ?? 0).toBeLessThan((flow?.x ?? 0) + (flow?.width ?? 0));
     // Nothing goes sideways, down to a phone's width.
     for (const width of [1000, 390]) {
