@@ -157,9 +157,18 @@ const readable = (name: string) => {
 };
 
 /** An Obsidian view embedded in a text (`![[person.base]]`, `![[x.base#Tabla|200]]`), alone on its line or not. */
-const VIEW = /!\[\[[^\]\n]*\.base(?:[#|][^\]\n]*)?\]\]/i;
-const VIEWS = new RegExp(VIEW.source, "gi");
-const VIEW_LINE = new RegExp(`^[ \\t]*${VIEW.source}[ \\t]*$`, "i");
+const VIEW = /\.base(?:[#|]|$)/i;
+const VIEW_LINE = /^[ \t]*!\[\[([^\]\n]*)\]\][ \t]*$/;
+/**
+ * `![[` up to where it stops: [1] what it holds, [2] its end. One left open is taken too, and is no embed: another
+ * `![[` inside it would stop at the same place, so a text is read in one pass (A-55).
+ */
+const EMBEDS = /!\[\[([^\]\n]*)(\]\])?/g;
+const isView = (m: RegExpMatchArray) => !!m[2] && VIEW.test(m[1] as string);
+const viewsIn = (text: string) => [...text.matchAll(EMBEDS)].filter(isView).length;
+/** A text without its embeds, or without those `gone` says. */
+const withoutEmbeds = (text: string, gone: (inside: string) => boolean = () => true) =>
+  text.replace(EMBEDS, (m: string, inside: string, end?: string) => (end && gone(inside) ? "" : m));
 const HEADING = /^(#{1,6})[ \t]/;
 
 /**
@@ -169,17 +178,23 @@ const HEADING = /^(#{1,6})[ \t]/;
 export function withoutViews(body: string): { text: string; views: number; headings: number } {
   const lines = body.split("\n");
   const out: string[] = [];
+  /** For each line of `out`, the last one with text up to it (-1: none). */
+  const texts: number[] = [];
+  const push = (line: string) => {
+    out.push(line);
+    texts.push(line.trim() ? out.length - 1 : (texts.at(-1) ?? -1));
+  };
   let views = 0;
   let headings = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
-    if (!VIEW_LINE.test(line)) {
-      const inline = line.match(VIEWS)?.length ?? 0;
+    const alone = VIEW_LINE.exec(line);
+    if (!alone || !VIEW.test(alone[1] as string)) {
+      const inline = viewsIn(line);
       views += inline;
-      out.push(
+      push(
         inline
-          ? line
-              .replace(VIEWS, "")
+          ? withoutEmbeds(line, (inside) => VIEW.test(inside))
               .replace(/[ \t]{2,}/g, " ")
               .trimEnd()
           : line,
@@ -187,8 +202,7 @@ export function withoutViews(body: string): { text: string; views: number; headi
       continue;
     }
     views++;
-    let k = out.length - 1;
-    while (k >= 0 && !(out[k] as string).trim()) k--;
+    const k = texts.at(-1) ?? -1;
     const h = k >= 0 ? HEADING.exec(out[k] as string) : null;
     if (!h) continue;
     let j = i + 1;
@@ -196,6 +210,7 @@ export function withoutViews(body: string): { text: string; views: number; headi
     const next = j < lines.length ? HEADING.exec(lines[j] as string) : null;
     if (j >= lines.length || (next && (next[1] as string).length <= (h[1] as string).length)) {
       out.splice(k);
+      texts.splice(k);
       headings++;
     }
   }
@@ -209,8 +224,11 @@ export function withoutViews(body: string): { text: string; views: number; headi
  */
 const FILE_EMBED_LINE =
   /^([ \t]*)(?:>[ \t]?)?!\[\[([^\]\n|#]+)(?:#[^\]\n|]*)?(?:\|([^\]\n]*))?\]\][ \t]*$/;
-/** An embed inside a sentence: [1] what it points to, [2] its alias (a width, or a name). */
-const FILE_EMBEDS_FULL = /!\[\[([^\]\n|#]+)(?:#[^\]\n|]*)?(?:\|([^\]\n]*))?\]\]/g;
+/**
+ * An embed inside a sentence: [1] what it points to, [2] its alias (a width, or a name), [3] its end (one left open is
+ * taken too, and is no embed: see `EMBEDS`).
+ */
+const FILE_EMBEDS_FULL = /!\[\[([^\]\n|#]+)(?:#[^\]\n|]*)?(?:\|([^\]\n]*))?(\]\])?/g;
 /** A file's name (an extension that is not a note's or a view's), not a note. */
 const isFileTarget = (target: string) => {
   const ext = /\.([a-z][a-z0-9]{0,4})$/i.exec(target.trim())?.[1]?.toLowerCase();
@@ -368,9 +386,28 @@ export function planErrors(plan: unknown): string[] {
 export function planFromNote(store: UserStore, id: string): unknown {
   const e = store.get(id)?.entity;
   if (!e || e.deleted !== undefined) throw new Error(`no note ${id}`);
-  const m = /```json\s*\n([\s\S]*?)```/.exec(e.body ?? "");
-  if (!m) throw new Error("the note has no ```json block");
-  return JSON.parse(m[1] as string);
+  const plan = jsonBlock(e.body ?? "");
+  if (plan === null) throw new Error("the note has no ```json block");
+  return JSON.parse(plan);
+}
+
+/**
+ * What the first ```json block of a text holds, or null. In one pass: a text with many blocks opened and none closed
+ * was read to its end from each one (A-55, task 165).
+ */
+export function jsonBlock(text: string): string | null {
+  const OPEN = "```json";
+  for (let at = text.indexOf(OPEN); at >= 0; at = text.indexOf(OPEN, at)) {
+    at += OPEN.length;
+    // Only spaces up to the end of its line; blank lines after it are left out too.
+    let from = -1;
+    for (; at < text.length && /\s/.test(text[at] as string); at++)
+      if (text[at] === "\n") from = at + 1;
+    if (from < 0) continue;
+    const end = text.indexOf("```", from);
+    return end < 0 ? null : text.slice(from, end);
+  }
+  return null;
 }
 
 /** Runs a plan: a dry run (everything done, then rolled back) unless `apply`. */
@@ -895,7 +932,9 @@ class Reshape {
           if (old.type === "select" || old.type === "multiselect")
             return [old.options?.find((o) => o.id === x)?.name ?? String(x)];
           const s = String(x);
-          const links = [...s.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => `[[${m[1]}]]`);
+          const links = [...s.matchAll(/\[\[([^\]]+)(\]\])?/g)]
+            .filter((m) => m[2])
+            .map((m) => `[[${m[1]}]]`);
           return links.length ? links : s.trim() ? [s] : [];
         });
       const found = new Map<string, string[]>();
@@ -1072,17 +1111,14 @@ class Reshape {
   }
 
   private embeds(): void {
-    const EMBED = /!\[\[[^\]\n]*\]\]/g;
     let notes = 0;
     let count = 0;
     for (const t of this.userTypes())
       for (const e of this.store.entities(t.id)) {
         const body = e.body ?? "";
-        const hits = body.match(EMBED);
-        if (!hits) continue;
-        const next = body
-          .replace(/^[ \t]*!\[\[[^\]\n]*\]\][ \t]*(\r?\n|$)/gm, "")
-          .replace(EMBED, "")
+        const hits = [...body.matchAll(EMBEDS)].filter((m) => m[2]);
+        if (!hits.length) continue;
+        const next = withoutEmbeds(body.replace(/^[ \t]*!\[\[[^\]\r\n]*\]\][ \t]*(\r?\n|$)/gm, ""))
           .replace(/\n{3,}/g, "\n\n")
           .trimEnd();
         this.store.update(
@@ -1109,7 +1145,7 @@ class Reshape {
     const folderOf = (id: string) => {
       const v = this.store.get(id)?.entity.values[FOLDER_FIELD];
       return String(v ?? "")
-        .replace(/\/+$/, "")
+        .replace(/(?<!\/)\/+$/, "")
         .toLowerCase();
     };
     let back = 0;
@@ -1182,7 +1218,7 @@ class Reshape {
       for (const e of this.store.entities(t.id)) {
         const name = String(e.values[t.titleField] ?? "").trim();
         if (e.values[file.id] === undefined || !name) continue;
-        const folder = String(e.values[FOLDER_FIELD] ?? "").replace(/\/+$/, "");
+        const folder = String(e.values[FOLDER_FIELD] ?? "").replace(/(?<!\/)\/+$/, "");
         exact.set(`${folder}/${name}`.toLowerCase(), e.id);
         named.set(name.toLowerCase(), [...(named.get(name.toLowerCase()) ?? []), e.id]);
         folderOf.set(e.id, folder.toLowerCase());
@@ -1258,8 +1294,8 @@ class Reshape {
             changed = true;
             return [`${m[1]}${block(target, m[3], r.id)}`];
           }
-          const inside = [...line.matchAll(FILE_EMBEDS_FULL)].filter((x) =>
-            isFileTarget(x[1] as string),
+          const inside = [...line.matchAll(FILE_EMBEDS_FULL)].filter(
+            (x) => x[3] && isFileTarget(x[1] as string),
           );
           if (!inside.length) return [line];
           // In a quote's sentence (a callout's text) it stays: the quote would be split.
@@ -1268,7 +1304,8 @@ class Reshape {
             return [line];
           }
           const below: string[] = [];
-          let rest = line;
+          let rest = "";
+          let from = 0;
           for (const x of inside) {
             const target = (x[1] as string).trim();
             const r = find(target, home);
@@ -1278,11 +1315,12 @@ class Reshape {
             }
             n.moved++;
             below.push(block(target, x[2], r.id));
-            rest = rest.replace(x[0], "");
+            rest += line.slice(from, x.index);
+            from = x.index + x[0].length;
           }
           if (!below.length) return [line];
           changed = true;
-          const text = rest.replace(/[ \t]{2,}/g, " ").trimEnd();
+          const text = (rest + line.slice(from)).replace(/[ \t]{2,}/g, " ").trimEnd();
           return text.trim() ? [text, ...below] : below;
         });
         if (!changed) continue;
@@ -1303,7 +1341,7 @@ class Reshape {
     for (const t of this.userTypes())
       for (const e of this.store.entities(t.id)) {
         const body = e.body ?? "";
-        if (!VIEW.test(body)) continue;
+        if (!viewsIn(body)) continue;
         const r = withoutViews(body);
         this.store.update(
           e.id,

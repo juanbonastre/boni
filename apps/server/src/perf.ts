@@ -74,11 +74,17 @@ export interface CpuProfile {
 }
 
 /** A frame of Boni's own code (the server or a package of the core): its file. */
-const OURS = /\/(?:apps|packages)\/[^/]+\/src\/(?:[^?#]*\/)?([^/?#]+\.ts)(?:[?#]|$)/;
+const OURS = /\/(?:apps|packages)\/[^/]+\/src\//;
+function ourFile(url: string): string | undefined {
+  const path = url.split(/[?#]/, 1)[0] as string;
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return OURS.test(path) && name.endsWith(".ts") ? name : undefined;
+}
 /** Any other script, short: a package by its name, else the file's name; Node's own (`node:`) are left out. */
 function scriptOf(url: string): string | null {
   if (!url || url.startsWith("node:")) return null;
-  const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*node_modules\/)/.exec(url)?.[1];
+  const at = url.lastIndexOf("node_modules/");
+  const pkg = at < 0 ? null : /^node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(url.slice(at))?.[1];
   return pkg ?? url.split(/[?#]/)[0]?.split("/").at(-1) ?? null;
 }
 
@@ -116,7 +122,7 @@ export function longestHold(p: CpuProfile): Hold | null {
     const chain: string[] = [];
     let last = "";
     for (let n = byId.get(id); n && chain.length < 3; n = byId.get(parent.get(n.id) ?? -1)) {
-      const file = OURS.exec(n.callFrame.url)?.[1];
+      const file = ourFile(n.callFrame.url);
       if (!file || file === "perf.ts" || file === last) continue;
       last = file;
       chain.push(`${file} ${n.callFrame.functionName || "(anonymous)"}`);

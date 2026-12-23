@@ -45,10 +45,10 @@ for (const [net, bits] of [
 
 /** The 16 bytes of an IPv6 address ("::ffff:1.2.3.4" and "fe80::1%eth0" included), or null. */
 export function ipv6Bytes(input: string): number[] | null {
-  const s = input.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const s = input.replace(/^\[|\]$/g, "").split("%", 1)[0] as string;
   if (isIP(s) !== 6) return null;
   // A trailing dotted IPv4 stands for the last two words: parse it apart and put zeros in its place.
-  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s)?.[1];
+  const dotted = /(?<!\d)(\d+\.\d+\.\d+\.\d+)$/.exec(s)?.[1];
   const tail = dotted ? dotted.split(".").map(Number) : null;
   const text = dotted ? `${s.slice(0, -dotted.length)}0:0` : s;
   const halves = text.split("::");

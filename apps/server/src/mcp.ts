@@ -764,7 +764,7 @@ const slug = (name: string, max = 36) => {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
+    .replace(/^_|_$/g, "")
     .slice(0, max);
   return /^[a-z]/.test(s) ? s : `c_${s}`.slice(0, max);
 };

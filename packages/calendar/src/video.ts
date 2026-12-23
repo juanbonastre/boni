@@ -26,7 +26,7 @@ export function linksOf(
   ];
   for (const text of texts) {
     for (const m of text.matchAll(URL_RE)) {
-      const url = m[0].replace(/[.,;:!?]+$/, "");
+      const url = m[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, "");
       try {
         const u = new URL(url);
         if ((u.protocol === "https:" || u.protocol === "http:") && !out.includes(url))

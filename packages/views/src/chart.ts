@@ -362,7 +362,7 @@ function num(v: unknown): number | null {
 
 const prefixMatch = (value: string, prefix: string, pathLike: boolean) => {
   if (!pathLike) return value.startsWith(prefix);
-  const p = prefix.replace(/\/+$/, "");
+  const p = prefix.replace(/(?<!\/)\/+$/, "");
   return value === p || value.startsWith(`${p}/`);
 };
 

@@ -20,11 +20,23 @@ const indentOf = (spaces: string): Indent | undefined => {
   return level ? level : undefined;
 };
 
+/** A heading's words without the marks that may close it («# Title #»). */
+const unclosed = (s: string): string =>
+  s
+    .trim()
+    .replace(/(?<!#)#+$/, "")
+    .trimEnd();
+
 /** The note's first-level heading when it opens the text: the note's real title (its file had a slug). */
 export function leadingTitle(md: string): { title: string; rest: string } | null {
-  const m = /^\s*#\s+(.+?)\s*#*\s*(?:\r?\n|$)/.exec(md);
+  const m = /^\s*#\s+(?!\s)(.+)/.exec(md);
   if (!m) return null;
-  return { title: (m[1] as string).trim(), rest: md.slice(m[0].length).replace(/^\s*\n/, "") };
+  const line = m[1] as string;
+  return {
+    // Only marks after the first one: they are its words.
+    title: unclosed(line) || (line[0] as string),
+    rest: md.slice(m[0].length).replace(/^\s*\n/, ""),
+  };
 }
 
 export function markdownToBlocks(md: string): Block[] {
@@ -110,7 +122,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     before = out.length;
     const line = lines[i] as string;
     // A code fence: its lines as they are, until a closing fence of the same character, at least as long (Markdown).
-    const fence = /^(\s*)(`{3,}|~{3,})\s*([\w+-]*)\s*$/.exec(line);
+    const fence = /^(\s*)(`{3,}|~{3,})\s*(?:([\w+-]+)\s*)?$/.exec(line);
     if (fence) {
       flush();
       const marker = fence[2] as string;
@@ -153,13 +165,13 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       flush();
       continue;
     }
-    const h = /^(#{1,3})\s+(.*?)\s*#*\s*$/.exec(line);
+    const h = /^(#{1,3})\s+(?!\s)(.*)$/.exec(line);
     if (h) {
       flush();
       out.push({
         id: id(),
         type: "heading",
-        text: h[2] as string,
+        text: unclosed(h[2] as string),
         level: (h[1] as string).length as 1 | 2 | 3,
       });
       continue;
@@ -182,7 +194,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       });
       continue;
     }
-    const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(line);
+    const bullet = /^(\s*)[-*+]\s+(?!\s)(.*)$/.exec(line);
     if (bullet) {
       flush();
       const ind = indentOf(bullet[1] as string);
@@ -194,7 +206,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       });
       continue;
     }
-    const num = /^(\s*)\d+[.)]\s+(.*)$/.exec(line);
+    const num = /^(\s*)\d+[.)]\s+(?!\s)(.*)$/.exec(line);
     if (num) {
       flush();
       const ind = indentOf(num[1] as string);
@@ -454,7 +466,7 @@ function imageEdited(written: string, key: string, b: Block): string | null {
   const was = JSON.parse(key) as { type?: unknown };
   if (was.type !== "file" && was.type !== "files") return null;
   const lead = (/^[ \t]*/.exec(written) as RegExpExecArray)[0];
-  const trail = (/[ \t]*$/.exec(written) as RegExpExecArray)[0];
+  const trail = (/(?<![ \t])[ \t]*$/.exec(written) as RegExpExecArray)[0];
   return `${lead}${b.type === "file" ? fileLink(b) : b.files.map(fileLink).join(" ")}${trail}`;
 }
 

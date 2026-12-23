@@ -32,9 +32,9 @@ export function slug(s: string, max = 60): string {
   return asciiText(s)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-|-$/g, "")
     .slice(0, max)
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
 }
 
 const titleOf = (d: MovementDraft) => d.concept.trim() || d.merchant.trim() || "Movimiento";

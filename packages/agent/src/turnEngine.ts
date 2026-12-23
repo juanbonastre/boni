@@ -331,7 +331,8 @@ const before = (reason: TurnBefore, detail?: string | string[]): TurnRoute => ({
  */
 export function turnDetail(what: string): string {
   if (what.startsWith("atom:ref")) return "atom:ref";
-  return /^[a-z][A-Za-z0-9_]*([.:@*-][A-Za-z0-9_*]+)*$/.test(what) && what.length <= 60
+  return what.length <= 60 &&
+    /^[a-z][A-Za-z0-9_]*(?:\*[A-Za-z0-9_*]+)?(?:[.:@-][A-Za-z0-9_*]+)*$/.test(what)
     ? what
     : "other";
 }

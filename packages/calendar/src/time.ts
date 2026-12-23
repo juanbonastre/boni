@@ -91,6 +91,8 @@ export function isoWeek(day: CivilDay): number {
 
 // ---------------------------------------------------------------- timezone
 
+/** Zones whose reader is kept: more than there are, and a feed may write one name in many ways («europe/MADRID»). */
+const ZONES_KEPT = 700;
 const dtfCache = new Map<string, Intl.DateTimeFormat>();
 
 function dtf(tz: string): Intl.DateTimeFormat {
@@ -106,6 +108,7 @@ function dtf(tz: string): Intl.DateTimeFormat {
       minute: "numeric",
       second: "numeric",
     });
+    if (dtfCache.size >= ZONES_KEPT) dtfCache.clear();
     dtfCache.set(tz, f);
   }
   return f;
@@ -117,6 +120,9 @@ export function systemTimeZone(): string {
 
 const OFFSET_BUCKET_MS = 15 * MS_MIN;
 const offsetCache = new Map<string, Map<number, number>>();
+/** Offsets kept, all the zones together. */
+const OFFSETS_KEPT = 200_000;
+let offsets = 0;
 
 function computeOffset(ms: number, tz: string): number {
   const p: Record<string, number> = {};
@@ -142,16 +148,23 @@ function computeOffset(ms: number, tz: string): number {
 export function tzOffsetMs(ms: number, tz: string): number {
   const bucket = Math.floor(ms / OFFSET_BUCKET_MS);
   let byBucket = offsetCache.get(tz);
+  if (offsets >= OFFSETS_KEPT) {
+    offsetCache.clear();
+    offsets = 0;
+    byBucket = undefined;
+  }
   if (!byBucket) {
     byBucket = new Map();
     offsetCache.set(tz, byBucket);
   } else if (byBucket.size > 20_000) {
+    offsets -= byBucket.size;
     byBucket.clear();
   }
   let off = byBucket.get(bucket);
   if (off === undefined) {
     off = computeOffset(bucket * OFFSET_BUCKET_MS, tz);
     byBucket.set(bucket, off);
+    offsets++;
   }
   return off;
 }

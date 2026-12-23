@@ -90,7 +90,7 @@ const HASH = /^[0-9a-f]{64}$/;
 export const ROW_FIELDS = ["$title", "$text"] as const;
 const isFieldKey = (f: unknown) =>
   typeof f === "string" && (KEY.test(f) || (ROW_FIELDS as readonly string[]).includes(f));
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const only = (o: Record<string, unknown>, keys: string[]) =>

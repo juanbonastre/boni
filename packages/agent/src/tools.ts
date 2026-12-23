@@ -1171,8 +1171,10 @@ export function coreTools(): ToolRegistry {
 export function neutralize(text: string): string {
   return text
     .replace(
-      /!\[([^\]]*)\]\(([^)]*)\)/g,
-      (_m, alt: string, url: string) => `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})`,
+      // One left open is taken to where it stops and given back: another inside it would stop there too.
+      /!\[([^\]]*)(?:\]\(([^)]*)(\))?)?/g,
+      (m, alt: string, url: string | undefined, end: string | undefined) =>
+        end && url !== undefined ? `${alt} (${url.replace(/:\/\//g, ":⁄⁄")})` : m,
     )
     .replace(
       /<(\/?)(img|iframe|video|audio|embed|object|link|script|source|style|svg|meta|base|form)\b/gi,

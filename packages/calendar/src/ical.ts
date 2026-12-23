@@ -9,7 +9,8 @@ import { type CivilDay, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time
  * with TZID, floating or UTC), SUMMARY, LOCATION, DESCRIPTION, RRULE (the subset `parseRule` knows),
  * EXDATE, RECURRENCE-ID (a changed occurrence becomes its own event) and STATUS:CANCELLED. A rule
  * outside the subset (e.g. "the second Tuesday") keeps only its first occurrence and is counted in
- * `unsupported`, so nothing is silently wrong.
+ * `unsupported`, so nothing is silently wrong. A feed comes from outside: reading one takes time and memory in
+ * proportion to its length, whatever it holds (A-55).
  */
 export interface IcalResult {
   /** X-WR-CALNAME, when the feed has one. */
@@ -18,6 +19,23 @@ export interface IcalResult {
   /** Repeating events whose rule could not be repeated (shown once). */
   unsupported: number;
 }
+
+/** The properties of an event that are read; the rest are not kept. */
+const READ = new Set(
+  "DTSTART DTEND DURATION SUMMARY LOCATION DESCRIPTION RRULE EXDATE RECURRENCE-ID STATUS UID CREATED LAST-MODIFIED DTSTAMP".split(
+    " ",
+  ),
+);
+/** Properties kept of one feed, at most: some 50,000 events. */
+const PROPS_MAX = 500_000;
+/** The name and the parameters of a property, at most: those read are a few words. */
+const HEAD_MAX = 4096;
+/** Different zones one feed may name, and the length of a name. */
+const ZONES_MAX = 200;
+const ZONE_LENGTH_MAX = 64;
+/** The last day and instant an event may end: past them no calendar can say the date. */
+const LAST_DAY = daysFromCivil(9999, 12, 31);
+const LAST_MS = LAST_DAY * MS_DAY;
 
 interface Prop {
   name: string;
@@ -47,7 +65,7 @@ function parseLine(line: string): Prop | null {
     if (c === '"') quoted = !quoted;
     else if (c === ":" && !quoted) break;
   }
-  if (i >= line.length) return null;
+  if (i >= line.length || i > HEAD_MAX) return null;
   const [name = "", ...rawParams] = line.slice(0, i).split(";");
   const params: Record<string, string> = {};
   for (const p of rawParams) {
@@ -60,17 +78,20 @@ function parseLine(line: string): Prop | null {
 const unescapeText = (s: string): string =>
   s.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c));
 
-const validTz = new Map<string, boolean>();
-function isTz(tz: string): boolean {
-  let ok = validTz.get(tz);
+/** The zones a feed has named, and whether each is one. */
+type Zones = Map<string, boolean>;
+/** Whether `tz` is a timezone. Asking costs, so past `ZONES_MAX` different names of one feed a new one is not. */
+function isTz(tz: string, zones: Zones): boolean {
+  let ok = zones.get(tz);
   if (ok === undefined) {
+    if (tz.length > ZONE_LENGTH_MAX || zones.size >= ZONES_MAX) return false;
     try {
       new Intl.DateTimeFormat("en", { timeZone: tz });
       ok = true;
     } catch {
       ok = false;
     }
-    validTz.set(tz, ok);
+    zones.set(tz, ok);
   }
   return ok;
 }
@@ -82,6 +103,7 @@ function parseStamp(
   value: string,
   params: Record<string, string>,
   defaultTz: string,
+  zones: Zones,
 ): Stamp | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(value.trim());
   if (!m) return null;
@@ -89,7 +111,7 @@ function parseStamp(
   if (params.VALUE === "DATE" || m[4] === undefined) return { kind: "date", day };
   const minute = Number(m[4]) * 60 + Number(m[5]) + Number(m[6] ?? 0) / 60;
   const tzid = params.TZID?.replace(/^\//, "");
-  const tz = tzid && isTz(tzid) ? tzid : defaultTz;
+  const tz = tzid && isTz(tzid, zones) ? tzid : defaultTz;
   if (m[7] === "Z") return { kind: "time", ms: day * MS_DAY + minute * 60_000, tz };
   return { kind: "time", ms: fromLocal(day, minute, tz), tz };
 }
@@ -118,13 +140,13 @@ function get(e: RawEvent, name: string): Prop | undefined {
   return e.props.find((p) => p.name === name);
 }
 
-function whenOf(e: RawEvent, defaultTz: string): When | null {
+function whenOf(e: RawEvent, defaultTz: string, zones: Zones): When | null {
   const dtstart = get(e, "DTSTART");
   if (!dtstart) return null;
-  const start = parseStamp(dtstart.value, dtstart.params, defaultTz);
+  const start = parseStamp(dtstart.value, dtstart.params, defaultTz, zones);
   if (!start) return null;
   const dtend = get(e, "DTEND");
-  const end = dtend ? parseStamp(dtend.value, dtend.params, defaultTz) : null;
+  const end = dtend ? parseStamp(dtend.value, dtend.params, defaultTz, zones) : null;
   const durProp = get(e, "DURATION");
   const dur = durProp ? parseDuration(durProp.value) : null;
   if (start.kind === "date") {
@@ -132,12 +154,13 @@ function whenOf(e: RawEvent, defaultTz: string): When | null {
     let last = start.day;
     if (end?.kind === "date") last = Math.max(start.day, end.day - 1);
     else if (dur !== null) last = start.day + Math.max(1, Math.round(dur / MS_DAY)) - 1;
-    return { kind: "allday", startDay: start.day, endDay: last };
+    return { kind: "allday", startDay: start.day, endDay: Math.min(last, LAST_DAY) };
   }
   let endMs = start.ms;
   if (end?.kind === "time") endMs = end.ms;
   else if (dur !== null) endMs = start.ms + dur;
-  return { kind: "timed", start: start.ms, end: Math.max(endMs, start.ms), tz: start.tz };
+  endMs = Math.max(Math.min(endMs, LAST_MS), start.ms);
+  return { kind: "timed", start: start.ms, end: endMs, tz: start.tz };
 }
 
 const stampMs = (v: string | undefined): number => {
@@ -166,6 +189,8 @@ export function parseIcal(
   let name: string | null = null;
   let calTz = defaultTz;
   const raw: RawEvent[] = [];
+  const zones: Zones = new Map();
+  let kept = 0;
   let current: RawEvent | null = null;
   let depth = 0; // nesting inside the current VEVENT (VALARM...)
   for (const line of unfold(text)) {
@@ -187,19 +212,20 @@ export function parseIcal(
       continue;
     }
     if (current) {
-      if (depth === 0) current.props.push(p);
+      if (depth === 0 && READ.has(p.name) && kept++ < PROPS_MAX) current.props.push(p);
     } else if (p.name === "X-WR-CALNAME") name = unescapeText(p.value);
-    else if (p.name === "X-WR-TIMEZONE" && isTz(p.value.trim())) calTz = p.value.trim();
+    else if (p.name === "X-WR-TIMEZONE" && isTz(p.value.trim(), zones)) calTz = p.value.trim();
   }
 
-  const masters = new Map<string, CalEvent>();
+  /** Each series by its UID: where it is in `events`, and the days taken out of it. */
+  const masters = new Map<string, { at: number; out: Set<CivilDay> }>();
   const overrides: { uid: string; day: CivilDay | null; ev: CalEvent | null }[] = [];
   const events: CalEvent[] = [];
   let unsupported = 0;
   let anon = 0;
 
   for (const e of raw) {
-    const when = whenOf(e, calTz);
+    const when = whenOf(e, calTz, zones);
     if (!when) continue;
     const uid = get(e, "UID")?.value.trim() || `anon-${anon++}`;
     const cancelled = get(e, "STATUS")?.value.trim().toUpperCase() === "CANCELLED";
@@ -220,7 +246,7 @@ export function parseIcal(
       updated: stampMs(get(e, "LAST-MODIFIED")?.value ?? get(e, "DTSTAMP")?.value),
     };
     if (recId) {
-      const s = parseStamp(recId.value, recId.params, calTz);
+      const s = parseStamp(recId.value, recId.params, calTz, zones);
       const day = s ? stampDay(s, tz) : null;
       overrides.push({
         uid,
@@ -237,13 +263,12 @@ export function parseIcal(
         const exdates: CivilDay[] = [];
         for (const ex of e.props.filter((p) => p.name === "EXDATE")) {
           for (const v of ex.value.split(",")) {
-            const s = parseStamp(v, ex.params, calTz);
+            const s = parseStamp(v, ex.params, calTz, zones);
             if (s) exdates.push(stampDay(s, tz));
           }
         }
-        const master: CalEvent = { ...base, recurrence: rule, exdates };
-        masters.set(uid, master);
-        events.push(master);
+        masters.set(uid, { at: events.length, out: new Set(exdates) });
+        events.push({ ...base, recurrence: rule, exdates });
         continue;
       }
       unsupported++;
@@ -254,11 +279,9 @@ export function parseIcal(
   // A changed or cancelled occurrence takes its day out of the series; a changed one shows on its own.
   for (const o of overrides) {
     const master = masters.get(o.uid);
-    if (master && o.day !== null && !master.exdates?.includes(o.day)) {
-      const i = events.indexOf(master);
-      const next = { ...master, exdates: [...(master.exdates ?? []), o.day] };
-      masters.set(o.uid, next);
-      events[i] = next;
+    if (master && o.day !== null && !master.out.has(o.day)) {
+      master.out.add(o.day);
+      events[master.at]?.exdates?.push(o.day);
     }
     if (o.ev) events.push(o.ev);
   }

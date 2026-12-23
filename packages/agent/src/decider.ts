@@ -1,3 +1,4 @@
+import { boundedFetch } from "./answerBody.ts";
 import { refusedCode } from "./anthropic.ts";
 import type { ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
 
@@ -73,7 +74,7 @@ export class JevProvider implements ModelProvider {
         ? "https://api.typesafe.ai/v1/systemone"
         : "https://openrouter.ai/api/alpha/decisions";
     this.model = o.model ?? (o.via === "typesafe" ? "jev-1.14.0" : "typesafe/jev-1.14");
-    this.fetch = o.fetch ?? fetch;
+    this.fetch = boundedFetch(o.fetch);
   }
   async complete(req: ModelRequest): Promise<ModelResponse> {
     const input = req.input as DecisionInput;

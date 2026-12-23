@@ -35,12 +35,15 @@ const unfold = (text: string) => text.replace(/\r?\n[ \t]/g, "");
 /** The invitation in a mail's calendar part, or null when it holds no event or cannot be read. */
 export function invitationOf(text: string, tz: string): Invitation | null {
   if (!/BEGIN:VEVENT/i.test(text)) return null;
-  let events: ReturnType<typeof parseIcal>["events"];
   try {
-    events = parseIcal(text, { calendarId: "inv", defaultTz: tz }).events;
+    return read(text, tz);
   } catch {
+    // The mail that brings it is kept all the same (A-55).
     return null;
   }
+}
+function read(text: string, tz: string): Invitation | null {
+  const { events } = parseIcal(text, { calendarId: "inv", defaultTz: tz });
   const flat = unfold(text);
   const method = /^METHOD:([A-Za-z-]+)/m.exec(flat)?.[1]?.toUpperCase() ?? null;
   const uid = /^UID:(.+)$/m.exec(flat)?.[1]?.trim() ?? "";
@@ -64,11 +67,11 @@ export function invitationOf(text: string, tz: string): Invitation | null {
     start = hhmm(s.minute);
     end = e.day === s.day && ev.when.end > ev.when.start ? hhmm(e.minute) : null;
   } else day = dayOf(ev.when.startDay);
-  const clean = (u: string) => u.replace(/[.,;:]+$/, "");
+  const clean = (u: string) => u.replace(/(?<![.,;:])[.,;:]+$/, "");
   const links = [...`${ev.location}\n${ev.description}`.matchAll(URL_RE)].map((m) => clean(m[0]));
   const inPlace = [...ev.location.matchAll(URL_RE)].map((m) => clean(m[0]));
   return {
-    uid: uid || ev.id.slice("ext:inv:".length),
+    uid: (uid || ev.id.slice("ext:inv:".length)).slice(0, 1000),
     title: ev.title.replace(/\s+/g, " ").trim().slice(0, 200),
     method,
     day,
@@ -76,7 +79,7 @@ export function invitationOf(text: string, tz: string): Invitation | null {
     end,
     tz,
     location: ev.location.replace(/\s+/g, " ").trim().slice(0, 500),
-    link: links.find((u) => CALL.test(u)) ?? inPlace[0] ?? null,
+    link: (links.find((u) => CALL.test(u)) ?? inPlace[0])?.slice(0, 2000) ?? null,
   };
 }
 

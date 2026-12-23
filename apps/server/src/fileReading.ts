@@ -5,7 +5,10 @@
  */
 import { readRows, type SheetLimits } from "./money/sheets.ts";
 import { readPdf } from "./pdf.ts";
+import { ReadingWork } from "./readingWork.ts";
 
+/** Bytes kept of one attachment of a mail (decided 2026-11-02). */
+export const ATTACHMENT_MAX = 8 * 1024 * 1024;
 /** Text handed to a reader of one file, at most (as of a mail's attachments together). */
 export const TEXT_MAX = 50_000;
 /** Bytes of a file opened to be read, at most: a bigger one stays a reference (its name, type, size and folder). */
@@ -31,7 +34,7 @@ export const SHEET_READ_MAX = 8 * 1024 * 1024;
  * reader's `TEXT_MAX`, so a wider sheet gives the reader nothing more; past it the sheet is not read.
  */
 export const SHEET_CELLS_READ_MAX = ROWS_MAX * 500;
-const ATTACHED: SheetLimits = {
+export const ATTACHED: SheetLimits = {
   bytes: SHEET_READ_MAX,
   cells: SHEET_CELLS_READ_MAX,
   rows: ROWS_MAX,
@@ -73,6 +76,29 @@ export interface FileReading {
   pages?: number;
 }
 
+/** What a byte of a sheet counts as work: its cells are laid out one by one, a PDF's bytes are mostly passed over. */
+const SHEET_COST = 4;
+/**
+ * Rows as text, a line each, up to a little over `TEXT_MAX`: every cell of a sheet may point at the same long text,
+ * and all of them together are thousands of times the file (task 165).
+ */
+function rowsText(rows: readonly (readonly (string | number)[])[]): string {
+  const out: string[] = [];
+  // The empty cells before the first with something are not text yet: a sheet may start far from its corner.
+  let size = 0;
+  for (const [i, r] of rows.entries()) {
+    if (i) out.push("\n");
+    for (const [k, c] of r.entries()) {
+      const s = String(c ?? "");
+      if (k) out.push("\t");
+      out.push(s);
+      if (size || s.trim()) size += s.length + 1;
+      if (size > TEXT_MAX + 1) return out.join("");
+    }
+  }
+  return out.join("");
+}
+
 /** A PDF whose pages say almost nothing is a scan: its pages' images are what can be read. */
 const SCAN_CHARS_PER_PAGE = 20;
 
@@ -84,7 +110,12 @@ export function readFile(name: string, mime: string, bytes: Uint8Array): FileRea
   if (before === "image") return { ...nothing("image"), images: [{ mime, data: bytes }] };
   const n = name.toLowerCase();
   if (isPdf(n, mime)) {
-    const p = readPdf(bytes);
+    let p: ReturnType<typeof readPdf>;
+    try {
+      p = readPdf(bytes);
+    } catch {
+      return nothing("unreadable");
+    }
     const scan = p.text.replace(/\s+/g, "").length < SCAN_CHARS_PER_PAGE * Math.max(1, p.pages);
     const images = scan
       ? p.images
@@ -100,31 +131,38 @@ export function readFile(name: string, mime: string, bytes: Uint8Array): FileRea
       pages: p.pages,
     };
   }
-  const text = attachmentText({ name, type: mime, content: bytes });
+  const all = attachmentText({ name, type: mime, content: bytes });
+  // A sheet that starts far from its corner: the empty cells before are not what is asked of it.
+  const text = all.slice(0, TEXT_MAX).trim() ? all : all.trimStart();
   if (!text.trim()) return nothing("unreadable");
   return { state: "text", text: text.slice(0, TEXT_MAX), images: [], cut: text.length > TEXT_MAX };
 }
 
 /**
  * What the code reads of an attachment for the reader: a sheet's rows (csv, xlsx, xls), a text file or a PDF's
- * text; else nothing. Nothing over `READ_MAX` is opened, a sheet is read within `ATTACHED`, and it never throws: a
- * file it cannot or may not read gives "".
+ * text; else nothing. Nothing over `READ_MAX` is opened, a sheet is read within `ATTACHED`, all of it within `work`
+ * (one for all the attachments of a mail), and it never throws: a file it cannot or may not read gives "".
  */
-export function attachmentText(a: { name: string; type: string; content?: Uint8Array }): string {
+export function attachmentText(
+  a: { name: string; type: string; content?: Uint8Array },
+  work = new ReadingWork(),
+): string {
   if (!a.content || a.content.byteLength > READ_MAX) return "";
   try {
     const name = a.name.toLowerCase();
-    if (SHEET.test(name) || a.type === "text/csv")
-      return readRows(
-        a.content,
-        name.endsWith(".csv") || a.type === "text/csv" ? "x.csv" : name,
-        ATTACHED,
-      )
-        .map((r) => r.map((c) => (c === null || c === undefined ? "" : String(c))).join("\t"))
-        .join("\n");
+    if (SHEET.test(name) || a.type === "text/csv") {
+      work.spend(a.content.byteLength * SHEET_COST);
+      return rowsText(
+        readRows(a.content, name.endsWith(".csv") || a.type === "text/csv" ? "x.csv" : name, {
+          ...ATTACHED,
+          unpacked: (bytes, read) => work.spend(read ? bytes * SHEET_COST : bytes),
+        }),
+      );
+    }
+    work.spend(a.content.byteLength);
     if (TEXT.test(name) || a.type === "text/plain")
       return new TextDecoder("utf-8").decode(a.content);
-    if (isPdf(name, a.type)) return readPdf(a.content).text;
+    if (isPdf(name, a.type)) return readPdf(a.content, work).text;
   } catch {
     // an attachment the reader cannot parse: its name is still in the mail
   }

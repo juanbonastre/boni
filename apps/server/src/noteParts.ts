@@ -69,7 +69,13 @@ export function charSlice(s: string, offset: number, length: number): string {
 }
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
-const ATX = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const ATX = /^ {0,3}(#{1,6})[ \t]+(?![ \t])(.*)$/;
+/** A heading's words, without the marks that may close it («## Title ##»). */
+const headingOf = (s: string) =>
+  s
+    .replace(/(?<![ \t])[ \t]+$/, "")
+    .replace(/(?<![ \t])[ \t]+#+$/, "")
+    .trim();
 
 /** The note's headings in order, each with its level, where it starts and its size (characters). */
 export function outlineOf(text: string): Heading[] {
@@ -91,7 +97,8 @@ export function outlineOf(text: string): Heading[] {
     } else if (f) fence = f[1] as string;
     else {
       const h = ATX.exec(line.replace(/\r$/, ""));
-      if (h?.[2]?.trim()) found.push({ heading: h[2].trim(), level: (h[1] as string).length, at });
+      const heading = h ? headingOf(h[2] as string) : "";
+      if (h && heading) found.push({ heading, level: (h[1] as string).length, at });
     }
     at += charCount(line) + 1;
   }

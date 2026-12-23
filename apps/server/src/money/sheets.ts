@@ -78,6 +78,10 @@ export function parseDt(v: unknown): [string, string, string] {
   throw new Error(`fecha no reconocida: '${s}'`);
 }
 
+/** Characters of one cell, at most: Excel's own limit. A sheet may point at one long text from every cell. */
+export const CELL_MAX = 32_767;
+const cellText = (s: string) => (s.length > CELL_MAX ? s.slice(0, CELL_MAX) : s);
+
 // ------------------------------------------------------------------ CSV
 
 function decodeText(raw: Uint8Array): string {
@@ -89,8 +93,8 @@ function decodeText(raw: Uint8Array): string {
   }
 }
 
-/** CSV with quotes, its separator guessed from the first lines (comma, semicolon or tab); `maxRows` at most. */
-export function readCsvRows(raw: Uint8Array, maxRows = Number.POSITIVE_INFINITY): Row[] {
+/** CSV with quotes, its separator guessed from the first lines (comma, semicolon or tab), within `limits`. */
+export function readCsvRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS): Row[] {
   const text = decodeText(raw);
   // The first 20 lines, found from the start (task 164: a split of the whole text held every line of a big file).
   let end = 0;
@@ -98,40 +102,65 @@ export function readCsvRows(raw: Uint8Array, maxRows = Number.POSITIVE_INFINITY)
     const nl = text.indexOf("\n", end);
     end = nl < 0 ? text.length : nl + 1;
   }
-  const sample = text.slice(0, end);
-  const count = (d: string) => sample.split(d).length - 1;
-  const delim = [",", ";", "\t"].reduce((a, b) => (count(b) > count(a) ? b : a));
+  const marks = [",", ";", "\t"];
+  const seen = [0, 0, 0];
+  for (let i = 0; i < end; i++) {
+    const k = marks.indexOf(text[i] as string);
+    if (k >= 0) seen[k] = (seen[k] as number) + 1;
+  }
+  const most = seen.reduce((a, b, i) => (b > (seen[a] as number) ? i : a), 0);
+  const delim = marks[most] as string;
   const rows: Row[] = [];
   let row: string[] = [];
+  let laid = 0;
+  // A cell is cut from the text whole, never built a character at a time: one of 20 MB took 30 times that (A-55).
   let cell = "";
+  let from = 0;
   let quoted = false;
-  for (let i = 0; i < text.length; i++) {
+  const put = (at: number) => {
+    row.push(cellText(cell + text.slice(from, at)));
+    cell = "";
+    if (++laid > limits.cells) throw new Error("hoja demasiado grande");
+  };
+  const endRow = () => {
+    rows.push(row.length === 1 && row[0] === "" ? [] : row);
+    row = [];
+  };
+  let i = 0;
+  for (; i < text.length; i++) {
     const ch = text[i] as string;
     if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else quoted = false;
-      } else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === delim) {
-      row.push(cell);
-      cell = "";
+      const q = text.indexOf('"', i);
+      if (q < 0) {
+        i = text.length;
+        break;
+      }
+      // Two together are one of the text; one alone ends the quotes. Either way what was read before it is kept.
+      const pair = text[q + 1] === '"';
+      if (cell.length <= CELL_MAX) cell += text.slice(from, pair ? q + 1 : q);
+      i = pair ? q + 1 : q;
+      from = i + 1;
+      quoted = pair;
+    } else if (ch === '"') {
+      if (cell.length <= CELL_MAX) cell += text.slice(from, i);
+      from = i + 1;
+      quoted = true;
+    } else if (ch === delim) {
+      put(i);
+      from = i + 1;
     } else if (ch === "\n" || ch === "\r") {
+      put(i);
+      endRow();
       if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-      if (rows.length >= maxRows) break;
-    } else cell += ch;
+      from = i + 1;
+      if (rows.length >= limits.rows) break;
+    }
   }
-  if ((cell !== "" || row.length) && rows.length < maxRows) {
-    row.push(cell);
-    rows.push(row);
+  if (rows.length < limits.rows && (row.length || cell || from < i)) {
+    put(i);
+    endRow();
   }
-  return rows.map((r) => (r.length === 1 && r[0] === "" ? [] : r));
+  return rows;
 }
 
 // ------------------------------------------------------------------ XLSX
@@ -145,6 +174,8 @@ export interface SheetLimits {
   bytes: number;
   cells: number;
   rows: number;
+  /** Told the bytes unpacked, and whether they are read, for who counts the work of several files together. */
+  unpacked?: (bytes: number, read: boolean) => void;
 }
 /** Unpacked bytes of one .xlsx, at most, for every reading: a statement of years is a few MB. */
 export const SHEET_UNPACKED_MAX = 32 * 1024 * 1024;
@@ -246,23 +277,34 @@ const pieces = (body: string) => {
   return out;
 };
 
+const SHEET_FILE = /^xl\/worksheets\/sheet(\d+)\.xml$/;
+
 /** The first worksheet of an .xlsx. */
 export function readXlsxRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS): Row[] {
   const files = unzip(raw);
   let left = limits.bytes;
   const take = (name: string) => {
-    const bytes = files.get(name)?.(left);
-    if (!bytes) return "";
+    const file = files.get(name);
+    if (!file) return "";
+    let bytes: Uint8Array;
+    try {
+      bytes = file(left);
+    } catch (e) {
+      // How far it got is not said: at most the limit, and at most what DEFLATE can make of the file (1,032 times).
+      limits.unpacked?.(Math.min(left, raw.byteLength * 1032), false);
+      throw e;
+    }
+    limits.unpacked?.(bytes.byteLength, true);
     if (bytes.byteLength > left) throw new Error("xlsx demasiado grande");
     left -= bytes.byteLength;
     return utf8(bytes);
   };
   const shared: string[] = [];
   const sst = take("xl/sharedStrings.xml");
-  for (const si of elements(sst, "si")) shared.push(pieces(si.body));
+  for (const si of elements(sst, "si")) shared.push(cellText(pieces(si.body)));
   const sheets = [...files.keys()]
-    .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
-    .sort((a, b) => Number(/(\d+)\.xml$/.exec(a)?.[1]) - Number(/(\d+)\.xml$/.exec(b)?.[1]));
+    .filter((n) => SHEET_FILE.test(n))
+    .sort((a, b) => Number(SHEET_FILE.exec(a)?.[1]) - Number(SHEET_FILE.exec(b)?.[1]));
   if (!sheets.length) throw new Error("xlsx sin hojas");
   const xml = take(sheets[0] as string);
   const rows: Row[] = [];
@@ -282,9 +324,9 @@ export function readXlsxRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS
       const v = vEnd < 0 ? undefined : c.body.slice(vAt + 3, vEnd);
       let val: Cell;
       if (t === "s") val = v !== undefined ? (shared[Number(v)] ?? "") : "";
-      else if (t === "inlineStr") val = pieces(c.body);
+      else if (t === "inlineStr") val = cellText(pieces(c.body));
       else if (v === undefined) val = "";
-      else if (t === "str" || t === "e" || t === "b") val = xmlText(v);
+      else if (t === "str" || t === "e" || t === "b") val = cellText(xmlText(v));
       else val = Number(v);
       cells.set(col, val);
     }
@@ -303,8 +345,14 @@ const END = 0xfffffffa;
 /** One stream of an OLE2 compound file (the container of an old .xls). */
 function oleStream(data: Uint8Array, names = ["Workbook", "Book"]): Uint8Array {
   if (!startsWith(data, OLE)) throw new Error("no es un archivo OLE2");
-  const ssz = 1 << u16(data, 0x1e);
-  const msz = 1 << u16(data, 0x20);
+  // Sectors are of 512 or 4,096 bytes, small ones of 64 ([MS-CFB] 2.2); any other size is a forged header, and a tiny
+  // one made each table as long as the file has bytes (task 165).
+  const shift = u16(data, 0x1e);
+  const miniShift = u16(data, 0x20);
+  if (shift < 7 || shift > 16 || miniShift < 4 || miniShift > shift)
+    throw new Error("el .xls está dañado");
+  const ssz = 1 << shift;
+  const msz = 1 << miniShift;
   const nFat = u32(data, 0x2c);
   const firstDir = u32(data, 0x30);
   const cutoff = u32(data, 0x38);
@@ -321,11 +369,15 @@ function oleStream(data: Uint8Array, names = ["Workbook", "Book"]): Uint8Array {
   const per = ssz / 4 - 1;
   for (let k = 0; k < Math.min(nDifat, sectors) && s < END; k++) {
     const vals = u32s(sector(s));
-    difat.push(...vals.slice(0, per));
+    for (const v of vals.slice(0, per)) difat.push(v);
     s = vals[per] ?? END;
   }
   const fat: number[] = [];
-  for (const x of difat.slice(0, Math.min(nFat, sectors))) fat.push(...u32s(sector(x)));
+  // A table names each sector of the file once: past that it repeats itself.
+  for (const x of difat.slice(0, Math.min(nFat, sectors))) {
+    if (fat.length > sectors) break;
+    for (const v of u32s(sector(x))) fat.push(v);
+  }
   const chain = (start: number, table: number[]) => {
     const out: number[] = [];
     const seen = new Set<number>();
@@ -342,7 +394,8 @@ function oleStream(data: Uint8Array, names = ["Workbook", "Book"]): Uint8Array {
   for (let off = 0; off + 128 <= dirs.length; off += 128) {
     const nlen = u16(dirs, off + 0x40);
     entries.push({
-      name: utf16le(dirs.subarray(off, off + Math.max(nlen - 2, 0))),
+      // A name has 64 bytes at most: a forged length read 64 KB for each of a hundred thousand entries (task 165).
+      name: utf16le(dirs.subarray(off, off + Math.min(Math.max(nlen - 2, 0), 64))),
       type: dirs[off + 0x42] as number,
       start: u32(dirs, off + 0x74),
       size: u32(dirs, off + 0x78),
@@ -353,7 +406,8 @@ function oleStream(data: Uint8Array, names = ["Workbook", "Book"]): Uint8Array {
     if (e.type !== 2 || !names.includes(e.name)) continue;
     if (e.size >= cutoff) return concat(chain(e.start, fat).map(sector)).subarray(0, e.size);
     const mfat: number[] = [];
-    for (const x of chain(firstMfat, fat).slice(0, nMfat)) mfat.push(...u32s(sector(x)));
+    for (const x of chain(firstMfat, fat).slice(0, nMfat))
+      for (const v of u32s(sector(x))) mfat.push(v);
     const mini = concat(chain(root?.start ?? END, fat).map(sector));
     return concat(chain(e.start, mfat).map((m) => mini.subarray(m * msz, (m + 1) * msz))).subarray(
       0,
@@ -402,6 +456,11 @@ class Pieces {
       }
       const cur = this.c[this.i] as Uint8Array;
       const per = high ? 2 : 1;
+      if (cur.length - this.p < per) {
+        // Half a character at a record's end: the length was forged, and it went round here for ever (task 165).
+        this.p = cur.length;
+        continue;
+      }
       const take = Math.min(cch, Math.floor((cur.length - this.p) / per));
       const raw = cur.subarray(this.p, this.p + take * per);
       out += high ? utf16le(raw) : latin1(raw);
@@ -437,31 +496,49 @@ function rk(raw: Uint8Array): number {
 /** The first worksheet of an old binary .xls (BIFF8). */
 export function readXlsRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS): Row[] {
   const wb = oleStream(raw);
-  const recs: [number, Uint8Array][] = [];
+  const sst: string[] = [];
+  /** Each row's cells by column; the rows past `limits.rows` count for the width alone. */
+  const cells = new Map<number, Map<number, Cell>>();
+  let count = 0;
+  let maxC = 0;
+  let maxR = 0;
+  const set = (r: number, c: number, v: Cell) => {
+    maxR = Math.max(maxR, r);
+    maxC = Math.max(maxC, c);
+    if (r >= limits.rows) return;
+    let row = cells.get(r);
+    if (!row) {
+      row = new Map();
+      cells.set(r, row);
+    }
+    if (!row.has(c) && ++count > limits.cells) throw new Error("hoja demasiado grande");
+    row.set(c, typeof v === "string" ? cellText(v) : v);
+  };
+  let sheet = -1;
+  let pending: [number, number] | null = null;
+  // Record by record, none kept: a file of empty ones held a hundred times its size (task 165).
   for (let pos = 0; pos + 4 <= wb.length; ) {
     const type = u16(wb, pos);
     const len = u16(wb, pos + 2);
-    recs.push([type, wb.subarray(pos + 4, pos + 4 + len)]);
+    const d = wb.subarray(pos + 4, pos + 4 + len);
     pos += 4 + len;
-  }
-  const sst: string[] = [];
-  const cells = new Map<string, Cell>();
-  let sheet = -1;
-  let pending: string | null = null;
-  const at = (r: number, c: number) => `${r},${c}`;
-  for (let k = 0; k < recs.length; k++) {
-    const [type, d] = recs[k] as [number, Uint8Array];
     if (type === 0x0809) {
       sheet++;
       continue;
     }
     if (type === 0x00fc) {
       const chunks = [d.subarray(8)];
-      for (let j = k + 1; j < recs.length && (recs[j] as [number, Uint8Array])[0] === 0x003c; j++)
-        chunks.push((recs[j] as [number, Uint8Array])[1]);
+      while (pos + 4 <= wb.length && u16(wb, pos) === 0x003c) {
+        const more = u16(wb, pos + 2);
+        chunks.push(wb.subarray(pos + 4, pos + 4 + more));
+        pos += 4 + more;
+      }
       const pieces = new Pieces(chunks);
       const n = u32(d, 4);
-      for (let i = 0; i < n; i++) sst.push(pieces.xlstring());
+      for (let i = 0; i < n; i++) {
+        if (sst.length >= limits.cells) throw new Error("hoja demasiado grande");
+        sst.push(cellText(pieces.xlstring()));
+      }
       continue;
     }
     if (sheet !== 1) {
@@ -470,50 +547,39 @@ export function readXlsRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS)
     }
     if (type === 0x00fd) {
       const idx = u32(d, 6);
-      cells.set(at(u16(d, 0), u16(d, 2)), sst[idx] ?? "");
+      set(u16(d, 0), u16(d, 2), sst[idx] ?? "");
     } else if (type === 0x0203) {
-      cells.set(at(u16(d, 0), u16(d, 2)), f64(d, 6));
+      set(u16(d, 0), u16(d, 2), f64(d, 6));
     } else if (type === 0x027e) {
-      cells.set(at(u16(d, 0), u16(d, 2)), rk(d.subarray(6, 10)));
+      set(u16(d, 0), u16(d, 2), rk(d.subarray(6, 10)));
     } else if (type === 0x00bd) {
       const r = u16(d, 0);
       const c0 = u16(d, 2);
       for (let n = 0; n < Math.floor((d.length - 6) / 6); n++)
-        cells.set(at(r, c0 + n), rk(d.subarray(4 + n * 6 + 2, 4 + n * 6 + 6)));
+        set(r, c0 + n, rk(d.subarray(4 + n * 6 + 2, 4 + n * 6 + 6)));
     } else if (type === 0x0204 || type === 0x00d6) {
-      cells.set(at(u16(d, 0), u16(d, 2)), new Pieces([d.subarray(6)]).xlstring());
+      set(u16(d, 0), u16(d, 2), new Pieces([d.subarray(6)]).xlstring());
     } else if (type === 0x0006) {
-      const key = at(u16(d, 0), u16(d, 2));
+      const [r, c] = [u16(d, 0), u16(d, 2)];
       const res = d.subarray(6, 14);
       if (res[6] === 0xff && res[7] === 0xff) {
-        pending = res[0] === 0 ? key : null;
-        if (res[0] !== 0) cells.set(key, "");
-      } else cells.set(key, f64(res, 0));
+        pending = res[0] === 0 ? [r, c] : null;
+        if (res[0] !== 0) set(r, c, "");
+      } else set(r, c, f64(res, 0));
     } else if (type === 0x0207 && pending) {
-      cells.set(pending, new Pieces([d]).xlstring());
+      set(pending[0], pending[1], new Pieces([d]).xlstring());
       pending = null;
     }
   }
   if (!cells.size) return [];
-  let maxR = 0;
-  let maxC = 0;
-  const filled = new Set<number>();
-  for (const k of cells.keys()) {
-    const [r, c] = k.split(",").map(Number) as [number, number];
-    maxR = Math.max(maxR, r);
-    maxC = Math.max(maxC, c);
-    filled.add(r);
-  }
   // Every row with a cell is as wide as the widest; empty ones are []. Counted before laying out (task 164).
-  const count = Math.min(maxR + 1, limits.rows);
-  let laid = 0;
-  for (const r of filled) if (r < count) laid += maxC + 1;
-  if (laid > limits.cells) throw new Error("hoja demasiado grande");
+  const many = Math.min(maxR + 1, limits.rows);
+  if (cells.size * (maxC + 1) > limits.cells) throw new Error("hoja demasiado grande");
   const rows: Row[] = [];
-  for (let r = 0; r < count; r++)
-    rows.push(
-      filled.has(r) ? Array.from({ length: maxC + 1 }, (_x, c) => cells.get(at(r, c)) ?? "") : [],
-    );
+  for (let r = 0; r < many; r++) {
+    const row = cells.get(r);
+    rows.push(row ? Array.from({ length: maxC + 1 }, (_x, c) => row.get(c) ?? "") : []);
+  }
   return rows;
 }
 
@@ -521,7 +587,7 @@ export function readXlsRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS)
 export function readRows(raw: Uint8Array, name: string, limits: SheetLimits = SHEET_LIMITS): Row[] {
   if (raw[0] === 0x50 && raw[1] === 0x4b) return readXlsxRows(raw, limits);
   if (startsWith(raw, OLE)) return readXlsRows(raw, limits);
-  if (name.toLowerCase().endsWith(".csv")) return readCsvRows(raw, limits.rows);
+  if (name.toLowerCase().endsWith(".csv")) return readCsvRows(raw, limits);
   const ext = /\.[^.]*$/.exec(name)?.[0] ?? "";
   throw new Error(`formato no soportado (${ext}): guardalo como .xlsx o .csv`);
 }

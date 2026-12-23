@@ -373,7 +373,7 @@ export function fieldsOf(v: Cell): ReaderField[] | null {
 }
 
 /** A link or HTML: what a reader's text never holds (packages/agent's readers refuse it too). */
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 /** Plain text of at most `max` characters: no link, no HTML (painted as text anyway, never as HTML). */
 const plain = (v: unknown, max: number): v is string =>
   typeof v === "string" && [...v].length <= max && !LINK_OR_HTML.test(v);

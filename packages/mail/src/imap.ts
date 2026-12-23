@@ -45,6 +45,11 @@ const ALLOWED = new Set([
   "LOGOUT",
 ]);
 const MAX_LITERAL = 30 * 1024 * 1024;
+/** Bytes of one line, at most (a search's answer is one line with every number). */
+const MAX_LINE = 8 * 1024 * 1024;
+/** Bytes a server may answer to one command, at most, each line counted as `LINE_COST` more: what is held of it. */
+const MAX_ANSWER = 64 * 1024 * 1024;
+const LINE_COST = 200;
 
 /**
  * A login refused for a reason that passes: RFC 5530's response codes, and what Gmail says without one. Never one whose
@@ -69,6 +74,15 @@ export const imapDate = (day: string) => {
 export class ImapReader {
   private socket: Duplex;
   private buf = Buffer.alloc(0);
+  /** What arrived after `buf` and cannot end a response yet, so it is joined once and not at each piece (A-55). */
+  private more: Buffer[] = [];
+  private size = 0;
+  /** Bytes a literal under way needs; 0 while a line's end is what is awaited. */
+  private need = 0;
+  /** The response under way: what was read of it is not read again when more arrives. */
+  private under: Line = { text: "", literals: [] };
+  /** What was held of the answer to the command under way. */
+  private held = 0;
   private lines: Line[] = [];
   private waiting: (() => void) | null = null;
   private failed: ImapError | null = null;
@@ -84,8 +98,19 @@ export class ImapReader {
     this.socket = socket;
     this.timeoutMs = timeoutMs;
     socket.on("data", (d: Buffer) => {
-      this.buf = Buffer.concat([this.buf, d]);
+      if (this.failed) return;
+      const last = this.more.at(-1) ?? this.buf;
+      const ends = d.includes("\r\n") || (d[0] === 10 && last[last.length - 1] === 13);
+      this.more.push(d);
+      this.size += d.length;
+      if (this.need ? this.size < this.need : !ends) {
+        if (!this.need && this.size > MAX_LINE) this.tooLarge("a line too large");
+        return;
+      }
+      this.buf = Buffer.concat([this.buf, ...this.more]);
+      this.more = [];
       this.parse();
+      this.size = this.buf.length;
     });
     socket.on("error", (e) => this.fail(new ImapError("network", e.message)));
     socket.on("close", () => this.fail(new ImapError("network", "connection closed")));
@@ -127,40 +152,47 @@ export class ImapReader {
     this.waiting?.();
   }
 
+  private tooLarge(what: string) {
+    this.fail(new ImapError("protocol", what));
+    this.socket.destroy();
+    this.buf = Buffer.alloc(0);
+    this.more = [];
+    this.lines = [];
+  }
+
   /** Splits what arrived into responses, a literal `{n}` at a line's end being the next n bytes. */
   private parse() {
+    let at = 0;
     for (;;) {
-      let text = "";
-      const literals: Buffer[] = [];
-      let at = 0;
-      let complete = false;
-      for (;;) {
-        const eol = this.buf.indexOf("\r\n", at);
-        if (eol < 0) break;
-        const piece = this.buf.subarray(at, eol).toString("latin1");
-        const m = /\{(\d{1,9})\}$/.exec(piece);
-        if (!m) {
-          text += piece;
-          at = eol + 2;
-          complete = true;
-          break;
-        }
-        const n = Number(m[1]);
-        if (n > MAX_LITERAL) {
-          this.fail(new ImapError("protocol", "a literal too large"));
-          this.socket.destroy();
-          return;
-        }
-        if (this.buf.length < eol + 2 + n) break;
-        text += piece;
-        literals.push(Buffer.from(this.buf.subarray(eol + 2, eol + 2 + n)));
-        at = eol + 2 + n;
+      if (this.need) {
+        if (this.buf.length < at + this.need) break;
+        this.under.literals.push(Buffer.from(this.buf.subarray(at, at + this.need)));
+        at += this.need;
+        this.need = 0;
       }
-      if (!complete) return;
-      this.buf = this.buf.subarray(at);
-      this.lines.push({ text, literals });
+      const eol = this.buf.indexOf("\r\n", at);
+      if (eol < 0) break;
+      const piece = this.buf.subarray(at, eol).toString("latin1");
+      const n = Number(/\{(\d{1,9})\}$/.exec(piece)?.[1] ?? -1);
+      if (n > MAX_LITERAL) {
+        this.tooLarge("a literal too large");
+        return;
+      }
+      this.under.text += piece;
+      this.held += eol + 2 - at + Math.max(n, 0) + LINE_COST;
+      at = eol + 2;
+      if (this.held > MAX_ANSWER) {
+        this.tooLarge("an answer too large");
+        return;
+      }
+      if (n === 0) this.under.literals.push(Buffer.alloc(0));
+      else if (n > 0) this.need = n;
+      if (n >= 0) continue;
+      this.lines.push(this.under);
+      this.under = { text: "", literals: [] };
       this.waiting?.();
     }
+    this.buf = this.buf.subarray(at);
   }
 
   private next(): Promise<Line> {
@@ -192,6 +224,7 @@ export class ImapReader {
     if (name === "UID FETCH" && /\bBODY\[/i.test(args))
       throw new ImapError("refused", "bodies are fetched with BODY.PEEK only");
     const tag = `B${++this.tag}`;
+    this.held = 0;
     this.socket.write(`${tag} ${name}${args ? ` ${args}` : ""}\r\n`);
     const untagged: Line[] = [];
     for (;;) {
@@ -331,7 +364,7 @@ export class ImapReader {
     if (!uid) return null;
     const lines = await this.command("UID FETCH", `${uid} (UID FLAGS)`);
     for (const l of lines) {
-      const m = /\bFLAGS \(([^)]*)\)/i.exec(l.text);
+      const m = /\bFLAGS \(([^()]*)\)/i.exec(l.text);
       if (m) return /(^|\s)\\Seen(\s|$)/i.test(m[1] as string);
     }
     return null;
