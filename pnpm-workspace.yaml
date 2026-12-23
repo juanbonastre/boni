@@ -6,3 +6,9 @@ allowBuilds:
   esbuild: true
   electron: true
   electron-winstaller: false
+# Security fixes (task 204) that electron-builder's own ranges do not reach: it only packages the desktop apps, so what
+# proves them is `make package-boni` and `make package`. Drop a line once electron-builder asks for that version itself.
+overrides:
+  "tar@<8.0.2": ^8.0.2
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
+  "semver@>=7.0.0 <7.8.6": ^7.8.6
