@@ -71,7 +71,8 @@ test("an event can have its own reminders, or none, instead of its calendar's", 
   await open(page);
   await page.locator(".ev", { hasText: "Dentista" }).first().click();
   const row = page.locator(".popover .prop-row", { hasText: "Avisos" });
-  await expect(row).toContainText("Como el calendario (Sin avisos)");
+  await expect(row).toContainText("Como el calendario");
+  await expect(row).toContainText("Sin avisos");
   await row.locator(".choice-btn").click();
   await page.locator(".choice-menu .menu-item", { hasText: "1 h antes" }).click();
   await page.keyboard.press("Escape");

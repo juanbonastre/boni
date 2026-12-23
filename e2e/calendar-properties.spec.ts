@@ -508,7 +508,7 @@ test.describe("on a phone, in English", () => {
       await properties(page).last().press("Enter");
     }
     const toast = page.locator(".toast");
-    await expect(toast).toHaveText("Name taken");
+    await expect(toast).toHaveText("Name already in use");
     await expect(toast).toBeInViewport({ ratio: 1 });
     await expect(properties(page).last()).toHaveValue("Untitled");
     for (const left of [1, 0]) {

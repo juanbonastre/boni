@@ -64,9 +64,9 @@ export function MonthGrid(p: Props) {
     grid.current?.querySelector<HTMLElement>(`[data-date="${at}"]`)?.focus({ preventScroll: true });
   });
 
-  const onKeyDown = (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const on = Number((e.target as HTMLElement).dataset.date);
+    const on = Number(e.currentTarget.dataset.date);
     const week = startOfWeek(on, firstDay);
     const to = {
       ArrowLeft: on - 1,
@@ -114,11 +114,7 @@ export function MonthGrid(p: Props) {
           </button>
         </span>
       </div>
-      <div
-        ref={grid}
-        className={`mini-grid ${p.weekNumbers ? "with-weeks" : ""}`}
-        onKeyDown={onKeyDown}
-      >
+      <div ref={grid} className={`mini-grid ${p.weekNumbers ? "with-weeks" : ""}`}>
         {p.weekNumbers && <span />}
         {Array.from({ length: 7 }, (_, i) => names[(firstDay + i) % 7] ?? "").map((name) => (
           <span key={name} className="mini-dow">
@@ -148,6 +144,7 @@ export function MonthGrid(p: Props) {
                 aria-pressed={p.chosen === undefined ? undefined : day === p.chosen}
                 className={`mini-day ${p.classOf?.(day) ?? ""} ${day === p.chosen ? "chosen" : ""} ${other ? "other" : ""} ${day === p.today ? "today" : ""}`}
                 onClick={() => p.onPick(day)}
+                onKeyDown={onKeyDown}
               >
                 {civilFromDays(day).d}
               </button>

@@ -74,9 +74,6 @@ export function RemindersPicker({
   const has = (r: Reminder) => value.some((x) => sameReminder(x, r));
   const toggle = (r: Reminder) =>
     onChange(sortReminders(has(r) ? value.filter((x) => !sameReminder(x, r)) : [...value, r]));
-  const label = inherit?.active
-    ? t("reminders.asCalendar", { summary: inherit.summary })
-    : remindersSummary(value, h24);
   return (
     <div className="choice reminders-picker">
       {named.name}
@@ -89,7 +86,14 @@ export function RemindersPicker({
         {...named.button}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className={value.length === 0 && !inherit?.active ? "muted" : ""}>{label}</span>
+        {inherit?.active ? (
+          <>
+            <span>{t("reminders.asCalendarShort")}</span>
+            <span className="muted small">{inherit.summary}</span>
+          </>
+        ) : (
+          <span className={value.length === 0 ? "muted" : ""}>{remindersSummary(value, h24)}</span>
+        )}
       </button>
       <Menu open={open} onClose={() => setOpen(false)} className="choice-menu">
         {inherit && (

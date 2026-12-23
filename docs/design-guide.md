@@ -228,7 +228,7 @@ slate `#94a3b8`.
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
   calendar, also external ones), reached too from a calendar's menu ("Reminders…"). An event's detail has a Reminders row:
-  "Same as the calendar (…)", "No reminders", or its own list. The desktop app shows them as system notifications while it runs
+  "Same as the calendar" with which ones under it, "No reminders", or its own list. The desktop app shows them as system notifications while it runs
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
   opens the calendar on that event; it asks for the notification permission the first time there is something to remind).

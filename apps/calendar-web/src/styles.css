@@ -1874,9 +1874,15 @@ select,
 .prop-value > .choice > .choice-btn {
   padding-inline: 7px;
 }
-/* Whose reminders and which: whole, on two lines if need be. */
+/* Whose reminders, and under it which: each whole on its line. */
+.prop-value .reminders-picker .choice-btn {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+}
 .prop-value .reminders-picker .choice-btn > span {
-  white-space: normal;
+  max-width: 100%;
 }
 .prop-value > :is(.check, .detail-links) {
   margin-left: 7px;
