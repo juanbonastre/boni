@@ -1,0 +1,62 @@
+/** The icon of each kind of block (problem 384): in the «/» menu, the «+» menu and a block's own («Convertir en»). */
+import {
+  AppWindow,
+  ChartBar,
+  ChartColumn,
+  CodeXml,
+  Database,
+  FileText,
+  Hash,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image,
+  Lightbulb,
+  Link2,
+  List,
+  ListCollapse,
+  ListOrdered,
+  type LucideIcon,
+  MessageSquare,
+  Minus,
+  Paperclip,
+  SlidersHorizontal,
+  Sparkles,
+  SquareCheck,
+  Table2,
+  TextQuote,
+  Type,
+} from "lucide-react";
+
+const ICONS: Readonly<Record<string, LucideIcon>> = {
+  text: Type,
+  h1: Heading1,
+  h2: Heading2,
+  h3: Heading3,
+  bullet: List,
+  numbered: ListOrdered,
+  todo: SquareCheck,
+  toggle: ListCollapse,
+  quote: TextQuote,
+  callout: Lightbulb,
+  code: CodeXml,
+  divider: Minus,
+  page: FileText,
+  image: Image,
+  files: Paperclip,
+  number: Hash,
+  bars: ChartBar,
+  graph: ChartColumn,
+  control: SlidersHorizontal,
+  action: AppWindow,
+  link: Link2,
+  chat: MessageSquare,
+  ai: Sparkles,
+  database: Database,
+  "new-database": Table2,
+};
+
+export function BlockIcon({ of }: { of: string }) {
+  const Icon = ICONS[of] ?? Type;
+  return <Icon size={15} strokeWidth={1.8} aria-hidden />;
+}

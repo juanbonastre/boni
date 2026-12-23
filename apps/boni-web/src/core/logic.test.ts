@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
-import { ApiError, OfflineError } from "./api.ts";
+import { ApiError, OfflineError, TimeoutError } from "./api.ts";
 import * as B from "./chartBuilder.ts";
 import * as M from "./chartMath.ts";
 import { nowIso, today } from "./clock.ts";
@@ -29,10 +29,10 @@ describe("chart math", () => {
     expect(M.euros(82.14)).toBe("82,14 €");
     expect(M.eurosAuto(1260.56)).toBe("1.261 €");
     expect(M.euros(-60)).toBe("-60,00 €");
-    expect(M.compact(2500)).toBe("2,5K");
-    expect(M.compact(1000)).toBe("1K");
-    expect(M.compact(1_000_000)).toBe("1M");
-    expect(M.compact(2_500_000)).toBe("2,5M");
+    expect(M.compact(2500)).toBe("2,5 mil");
+    expect(M.compact(1000)).toBe("1 mil");
+    expect(M.compact(1_000_000)).toBe("1 M");
+    expect(M.compact(2_500_000)).toBe("2,5 M");
     expect(M.compact(150)).toBe("150");
     expect(M.number(1234)).toBe("1.234");
     expect(M.number(2.5)).toBe("2,5");
@@ -181,7 +181,7 @@ describe("offline queue", () => {
   it("a held capture waits for its Undo: not sent, not pending, until its time", async () => {
     const q = new OfflineQueue(new MemoryStore());
     const now = Date.now();
-    await q.add(req("held"), now + 10_000);
+    await q.add(req("held"), { holdUntil: now + 10_000 });
     await q.add(req("now"));
     const sent: string[] = [];
     const send = async (r: ActionRequest) => {
@@ -195,9 +195,38 @@ describe("offline queue", () => {
     expect(sent).toEqual(["now", "held"]);
     expect(await q.items()).toEqual([]);
     // Undo takes it out before it is sent
-    await q.add(req("undone"), Date.now() + 60_000);
+    await q.add(req("undone"), { holdUntil: Date.now() + 60_000 });
     await q.dismiss("undone");
     expect(await q.items()).toEqual([]);
+  });
+  it("problem 409 · what is taken back while it is being sent says it was no longer here, so the server is asked", async () => {
+    const q = new OfflineQueue(new MemoryStore());
+    await q.add(req("late"));
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    const sending = q.flush(async () => {
+      await held;
+      return { status: "ok" };
+    });
+    const back = q.dismiss("late");
+    answer();
+    expect([await sending, await back]).toEqual([1, null]);
+    await q.add(req("waits"));
+    expect(await q.dismiss("waits")).toEqual({ request: req("waits") });
+    expect(await q.items()).toEqual([]);
+  });
+  it("problem 409 · one that left and was not heard of says so, so taking it back asks the server too", async () => {
+    const q = new OfflineQueue(new MemoryStore());
+    await q.add(req("a"));
+    await q.flush(async () => Promise.reject(new OfflineError("no network")));
+    expect((await q.items())[0]).not.toHaveProperty("tried");
+    await q.flush(async () => Promise.reject(new TimeoutError(30)));
+    expect(await q.dismiss("a")).toMatchObject({ tried: true });
+    await q.add(req("b"));
+    await q.flush(async () => Promise.reject(new ApiError(502, "bad_gateway", "")));
+    expect(await q.dismiss("b")).toMatchObject({ tried: true });
   });
   it("reads the first client's queue file", async () => {
     const store = new MemoryStore();
@@ -318,6 +347,14 @@ describe("shortcuts", () => {
     ),
   ).components[0] as FormComponent;
   const options = { categories: [{ value: "bebida/cafe", label: "bebida/cafe" }] };
+
+  it("problem 409 · a capture's notice says what it was and its amount as the app writes them", () => {
+    const values = { amount: 1234.56, category: "bebida/cafe", merchant: "Casa Inventada" };
+    expect(S.captured(form, values, "es")).toBe("Casa Inventada, 1.234,56 €");
+    expect(S.captured(form, { ...values, concept: "Cena" }, "es")).toBe("Cena, 1.234,56 €");
+    expect(S.captured(form, { amount: 3 }, "es")).toBe("3,00 €");
+    expect(S.captured(form, {}, "es")).toBe("");
+  });
 
   it("keep what was chosen or typed, never the date, empty fields or hidden ones", () => {
     const values = {

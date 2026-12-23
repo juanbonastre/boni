@@ -1,7 +1,7 @@
 {
   "chart_id": "monthly-spending",
   "title": "Gasto por mes",
-  "subtitle": "nov 2025 - oct 2026 - hasta hoy",
+  "subtitle": "nov 2025 - oct 2026",
   "kind": "bar",
   "measure": "spending",
   "unit": "EUR",
@@ -82,7 +82,7 @@
         },
         {
           "key": "2026-09",
-          "label": "sep 26",
+          "label": "sept 26",
           "value": 136.41,
           "partial": false,
           "no_data": false

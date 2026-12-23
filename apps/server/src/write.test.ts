@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { dayToIso, type Row, systemTimeZone, todayIn } from "@boni/calendar";
 import { label, MAX_TEXT } from "@boni/entities";
 import { openUserStore, StoreError, type UserStore } from "@boni/store";
+import { PAGE_LIMITS } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -289,6 +290,26 @@ describe("a request the server cannot take whole", () => {
       { op: "upsert", row: newRow(model, "ev-mdpqz5-e1q6g", "x".repeat(MAX_TEXT)) },
     ]);
     expect(ok.status).toBe(200);
+  });
+});
+
+describe("a body too large", () => {
+  it("problem 545 · is read to its end and answered 413 with its reason, on any route, and the server goes on", async () => {
+    const token = await session();
+    const text = "x".repeat(PAGE_LIMITS.size + 1);
+    for (const [method, path] of [
+      ["PUT", "/api/pages/e_01jfx3k9w2m4n6p8q0r2s4t6v8"],
+      ["POST", "/api/apply"],
+    ] as const) {
+      const r = await fetch(`${base}${path}`, {
+        method,
+        headers: auth(token),
+        body: JSON.stringify({ title: text }),
+      });
+      expect(r.status).toBe(413);
+      expect(await r.json()).toEqual({ error: "too-large", max: PAGE_LIMITS.size });
+    }
+    expect((await snapshot(token)).rows.length).toBeGreaterThan(0);
   });
 });
 

@@ -96,7 +96,7 @@ test("problems 138 and 299 · Boni's pages, collections, columns, options and bl
   await expect(page.locator(".blk-number").first()).toContainText("AI spending");
   await expect(page.locator(".blk-number .kpi-value").first()).toHaveText(/^€\d[\d,]*\.\d\d$/);
   await expect(page.locator(".blk-number").first()).toContainText(
-    /^AI spending€[\d.,]+[A-Z][a-z]+ \d{4} - so far$/,
+    /^AI spending€[\d.,]+[A-Z][a-z]+ \d{4}$/,
   );
   expect(await spanishOn(page)).toEqual([]);
 

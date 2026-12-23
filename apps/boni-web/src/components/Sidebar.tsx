@@ -1,4 +1,3 @@
-import { PAGE_LIMITS } from "@boni/views";
 import {
   ChevronRight,
   Database,
@@ -463,7 +462,6 @@ export function PageTree({
                 <RenameInput
                   name={p.title}
                   label={`${t("tree.rename")}: ${name}`}
-                  max={PAGE_LIMITS.title}
                   onDone={(next) => {
                     setRenaming(null);
                     if (next) renamePage(p.id, next);

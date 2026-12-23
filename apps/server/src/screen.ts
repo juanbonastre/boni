@@ -642,7 +642,7 @@ function screenReader(
   /** A chart's numbers as the planner may use them: its total, and its points as names and values, in their order. */
   const figures = (data: ChartData, l: Label): Record<string, Val> => {
     const out: Record<string, Val> = { unit: leaf(data.unit, code) };
-    // What it says under its name: the days it counts, in words («octubre 2026 - hasta hoy»).
+    // What it says under its name: the days it counts, in words («octubre 2026»).
     if (data.subtitle) out.span = leaf(data.subtitle, l);
     if (data.total !== null) out.total = leaf(data.total, l);
     if (data.previous_total !== null) out.previous_total = leaf(data.previous_total, l);

@@ -87,6 +87,10 @@ export function App() {
   useAskAboutCorrections();
   // A note over its limit is kept nowhere, whatever is on the screen now.
   useAskBeforeLeaving(useStore((s) => Object.keys(s.longNotes).length > 0));
+  // Nor may a browser have room for a page the server finds too large.
+  useAskBeforeLeaving(
+    useStore((s) => Object.values(s.pageHeld).some((over) => over.some((x) => x.limit === "size"))),
+  );
   const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const panelOpen = useStore((s) => s.panel != null);
@@ -151,7 +155,11 @@ export function App() {
         <div className="toast" role="status" key={toast.id}>
           <span>{toast.text}</span>
           {toast.action && (
-            <button type="button" data-boni-action={toast.action.boniAction} onClick={pressToast}>
+            <button
+              type="button"
+              data-boni-action={toast.action.boniAction}
+              onClick={() => pressToast()}
+            >
               {toast.action.label}
             </button>
           )}

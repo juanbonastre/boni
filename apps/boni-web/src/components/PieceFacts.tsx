@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import type { FlowStep } from "../core/agent.ts";
-import { deviceZone } from "../core/clock.ts";
+import { dayOfInstant, localeOf } from "../core/format.ts";
 import { loadDecisions, setDecisionAuto, useStore } from "../store.ts";
 
 /** The area of the procedure «Aceptar solas» decides in (the server's `AUTO_AREA`, autoAccept.ts). */
@@ -31,10 +31,7 @@ export function PieceFacts({ step }: { step: FlowStep }) {
     const state =
       a?.autoBy === "boni" && a.autoAt && !a.auto
         ? t("decisions.backedOff", {
-            when: new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-              dateStyle: "medium",
-              timeZone: deviceZone(),
-            }).format(a.autoAt),
+            when: dayOfInstant(a.autoAt, localeOf(lang)),
           })
         : !a?.auto && !a?.earned
           ? t("decisions.notYet")

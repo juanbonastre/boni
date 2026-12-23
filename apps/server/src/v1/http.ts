@@ -311,6 +311,15 @@ export async function serveV1(
             chartLang(url.searchParams.get("lang")),
           ),
         );
+      case "GET /api/v1/charts/:id/rows":
+        // Whole rows of a collection, as `/api/data/` gives them: to a personal device only.
+        if (s.trust !== "personal")
+          return err(res, 403, "personal-device-only", "Solo desde un dispositivo personal");
+        return send(
+          res,
+          200,
+          svc.chartRows(c, id, url.searchParams.get("drill"), url.searchParams.get("point")),
+        );
       case "GET /api/v1/shortcuts":
         return send(res, 200, { shortcuts: svc.store.shortcuts(c.account) });
       case "POST /api/v1/shortcuts":

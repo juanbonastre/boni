@@ -155,7 +155,7 @@ export interface ChartData {
   subtitle?: string | null;
   kind: string;
   measure?: string;
-  /** "EUR" or "" (counts). */
+  /** "EUR", "min" (a time, in minutes) or "" (counts). */
   unit?: string;
   series: ChartSeries[];
   total?: number | null;

@@ -21,10 +21,10 @@ import {
 import type { EditorView } from "prosemirror-view";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { deviceZone } from "../core/clock.ts";
 import { linkHref, type WrapKind } from "../core/inline.ts";
 import { openUrl } from "../host.ts";
 import { type MentionFound, openMention, openTitled, useStore } from "../store.ts";
+import { mentionLines } from "./mentionLines.ts";
 import {
   formatOn,
   linkAt,
@@ -71,7 +71,8 @@ export function FormatBar({
   const href = link?.span.href ?? "";
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(false);
-  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const lang = useStore((s) => s.settings.language);
+  const pages = useStore((s) => s.pages);
   const mention = bubble.mode === "mention" ? mentionAt(state) : null;
   const target = mention?.span.target ?? "";
   // What came of opening it, for the title it was asked for (the caret may have gone to another since).
@@ -116,7 +117,11 @@ export function FormatBar({
       const left = Math.max(4, Math.min(mid - w / 2, window.innerWidth - w - 4));
       const over = Math.min(a.top, b.top) - h - 8;
       const under = Math.max(a.bottom, b.bottom) + 8;
-      const top = finger() || over < 4 ? Math.min(under, window.innerHeight - h - 4) : over;
+      // A mention being opened shows what it names under it, as a menu: over it, it would cover the title of a note
+      // whose first lines hold it (problem 383); where there is no room under it, over it.
+      const room = window.innerHeight - h - 4;
+      const down = finger() || over < 4 || (bubble.open !== undefined && under <= room);
+      const top = down ? Math.min(under, room) : over;
       el.style.left = `${Math.round(left)}px`;
       el.style.top = `${Math.round(top)}px`;
       el.style.visibility = "visible";
@@ -252,8 +257,6 @@ export function FormatBar({
       </>
     );
   } else if (bubble.mode === "mention" && mention) {
-    const day = (ms: number) =>
-      new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: deviceZone() }).format(ms);
     body = (
       <div className="fmt-mention">
         <div className="fmt-row">
@@ -275,19 +278,18 @@ export function FormatBar({
         </div>
         {said !== "wait" && said?.kind === "many" && (
           <ul className="fmt-choices" aria-label={t("mention.many", { n: said.count })}>
-            {said.rows.map((r) => (
-              <li key={r.id}>
+            {mentionLines(said.rows, pages ?? [], lang, t).map((l) => (
+              <li key={l.row.id}>
                 <button
                   type="button"
                   className="fmt-choice"
                   onPointerDown={keep}
                   onMouseDown={keep}
-                  onClick={() => void openTitled(r, true)}
+                  onClick={() => void openTitled(l.row, true)}
                 >
-                  <span className="fmt-choice-where">
-                    {r.type === "page" ? t("mention.page") : r.collection}
-                  </span>
-                  {r.updated > 0 && <span className="fmt-choice-when">{day(r.updated)}</span>}
+                  <span>{l.where}</span>
+                  {l.when && <span className="fmt-choice-when">{l.when}</span>}
+                  {l.more && <span className="fmt-choice-more">{l.more}</span>}
                 </button>
               </li>
             ))}

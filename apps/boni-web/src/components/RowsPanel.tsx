@@ -1,9 +1,12 @@
 import { controlsOf, withPassed } from "@boni/views";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { DataRow, DataType, DataValue } from "../core/agent.ts";
+import type { ChartRows } from "../core/api.ts";
 import { isDataBlock } from "../core/blocks.ts";
+import { localeOf } from "../core/format.ts";
 import {
   agentApi,
+  chartRows,
   errorText,
   loadDataTypes,
   openBlockPanel,
@@ -32,7 +35,6 @@ export function RowsPanel({
   values?: Record<string, string | number>;
 }) {
   const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
   const doc = useEditing();
   const types = useStore((s) => s.dataTypes);
   const block = doc?.spec.blocks.find((b) => b.id === id);
@@ -75,7 +77,96 @@ export function RowsPanel({
       .catch((e) => setError(errorText(t, e)));
   }, [key, drill]);
   if (!data) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
-  const locale = lang === "en" ? "en-GB" : "es-ES";
+  return (
+    <Rows
+      type={type}
+      label={label}
+      rows={rows}
+      error={error}
+      retry={
+        <button type="button" className="btn small" onClick={() => openBlockPanel(id)}>
+          {t("block.problem.fix")}
+        </button>
+      }
+      field={data.measure && data.measure !== "count" ? data.field : undefined}
+      group={data.groupBy && !data.groupBy.startsWith("@") ? data.groupBy : undefined}
+      date={data.date}
+    />
+  );
+}
+
+/** What one point of a chart's detail counts (problem 459): the movements, as a block's rows are listed. */
+export function ChartRowsPanel({
+  id,
+  drill,
+  point,
+  label,
+}: {
+  id: string;
+  drill: string | null;
+  point: string;
+  label: string;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const tick = useStore((s) => s.refreshTick + (s.rowTicks[""] ?? 0));
+  const [rows, setRows] = useState<ChartRows | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!types) void loadDataTypes();
+  }, []);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    chartRows(id, drill, point)
+      .then((r) => live && setRows(r))
+      .catch((e) => live && setError(errorText(t, e)));
+    return () => {
+      live = false;
+    };
+  }, [id, drill, point, tick, again]);
+  const type = types?.find((x) => x.id === rows?.type);
+  return (
+    <Rows
+      type={type}
+      label={label}
+      rows={rows}
+      error={error}
+      retry={
+        <button type="button" className="btn small" onClick={() => setAgain(again + 1)}>
+          {t("load.again")}
+        </button>
+      }
+      field={type?.roles?.amount}
+      group={type?.roles?.category}
+    />
+  );
+}
+
+/** The panel's body: what is listed, how many, and the rows; or that they are coming, or why they are not here. */
+function Rows({
+  type,
+  label,
+  rows,
+  error,
+  retry,
+  field,
+  group,
+  date,
+}: {
+  type: DataType | undefined;
+  label?: string;
+  rows: { rows: DataRow[]; total: number; titles: Record<string, string> } | null;
+  error: string | null;
+  retry: ReactNode;
+  field?: string;
+  group?: string;
+  date?: string;
+}) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const locale = localeOf(lang);
   return (
     <div className="panel-body rows-panel">
       {type && (
@@ -87,10 +178,7 @@ export function RowsPanel({
       )}
       {error && (
         <p className="form-error">
-          {error}{" "}
-          <button type="button" className="btn small" onClick={() => openBlockPanel(id)}>
-            {t("block.problem.fix")}
-          </button>
+          {error} {retry}
         </p>
       )}
       {!rows && !error && <p className="muted">{t("chart.loading")}</p>}
@@ -99,9 +187,9 @@ export function RowsPanel({
           type={type}
           rows={rows.rows}
           titles={rows.titles}
-          field={data.measure && data.measure !== "count" ? data.field : undefined}
-          group={data.groupBy && !data.groupBy.startsWith("@") ? data.groupBy : undefined}
-          date={data.date}
+          field={field}
+          group={group}
+          date={date}
           locale={locale}
         />
       )}

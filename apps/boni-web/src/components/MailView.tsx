@@ -2,6 +2,7 @@
 import { Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
+import { dayAndTime, localeOf } from "../core/format.ts";
 import { IMAGE_FILE, splitQuote, withoutImagePlaceholders } from "../core/mailText.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { agentApi, fileInline, mailboxHost, openFile, openWebmail, useStore } from "../store.ts";
@@ -87,12 +88,7 @@ export function MailView({
   const from = byKey("de");
   const when = byKey("fecha");
   const at = Date.parse(when);
-  const date = Number.isFinite(at)
-    ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-        dateStyle: "full",
-        timeStyle: "short",
-      }).format(new Date(at))
-    : when;
+  const date = Number.isFinite(at) ? dayAndTime(at, localeOf(lang)) : when;
   const attachments = byKey("adjuntos")
     .split(",")
     .map((s) => s.trim())

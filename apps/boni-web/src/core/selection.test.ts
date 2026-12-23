@@ -9,6 +9,8 @@ import {
   pastedInto,
   rangeIds,
   replacedBy,
+  withBlocksBack,
+  withFolded,
   withoutBlocks,
 } from "./selection.ts";
 
@@ -23,6 +25,50 @@ const page: Block[] = [
 ];
 let n = 0;
 const newId = () => `n${++n}`;
+
+describe("a closed toggle and what it folds (problem 385)", () => {
+  const list: Block[] = [
+    text("a", "Uno"),
+    { id: "t", type: "toggle", text: "Lista", open: false } as Block,
+    text("t1", "Dentro", { indent: 1 }),
+    text("t2", "Más dentro", { indent: 2 }),
+    text("z", "Fuera"),
+  ];
+  const folded = new Set(["t1", "t2"]);
+  it("go together; an open one's blocks are chosen by themselves", () => {
+    expect(withFolded(list, ["t"])).toEqual(["t", "t1", "t2"]);
+    expect(withFolded(list, ["a", "z"])).toEqual(["a", "z"]);
+    const open = list.map((b) => (b.id === "t" ? ({ ...b, open: true } as Block) : b));
+    expect(withFolded(open, ["t"])).toEqual(["t"]);
+    expect(withoutBlocks(list, withFolded(list, ["t"]), newId).map((b) => b.id)).toEqual([
+      "a",
+      "z",
+    ]);
+  });
+  it("Tab takes them as far as it goes, and no further: at the margin nothing falls out of it", () => {
+    const depths = (b: Block[]) => b.map((x) => ("indent" in x && x.indent) || 0);
+    expect(depths(indented(list, withFolded(list, ["t"]), -1))).toEqual([0, 0, 1, 2, 0]);
+    const inner = indented(list, withFolded(list, ["t"]), 1);
+    expect(depths(inner)).toEqual([0, 1, 2, 3, 0]);
+    expect(indented(inner, withFolded(inner, ["t"]), -1)).toEqual(list);
+  });
+  it("in a column, what is nested is what is under it there", () => {
+    const at = (col: number) => ({ row: "r", col, w: 6 });
+    const placed = list.map((b, i) => ({ ...b, at: at(i < 3 ? 0 : 1) }) as Block);
+    expect(withFolded(placed, ["t"])).toEqual(["t", "t1"]);
+  });
+  it("a block moved past one goes past all of it, never into what is not seen", () => {
+    expect(moved(list, ["z"], -1, folded)?.map((b) => b.id)).toEqual(["a", "z", "t", "t1", "t2"]);
+    expect(moved(list, ["a"], 1, folded)?.map((b) => b.id)).toEqual(["t", "t1", "t2", "a", "z"]);
+    expect(moved(list, ["t", "t1", "t2"], 1, folded)?.map((b) => b.id)).toEqual([
+      "a",
+      "z",
+      "t",
+      "t1",
+      "t2",
+    ]);
+  });
+});
 
 describe("blocks selected as a whole (Notion's)", () => {
   it("a range is every block between two, in the page's order, whichever comes first", () => {
@@ -196,5 +242,47 @@ describe("problem 159 · a block dropped among nested ones is nested with them",
     const out = dropped([...list, placed], "c", "t1", "above");
     expect(seen(out)).toBe("t c1 t11 t22 q q11 z");
     expect(out?.blocks[1]).not.toHaveProperty("at");
+  });
+});
+
+describe("blocks deleted, put back after more was written (task 223)", () => {
+  const ids = (bs: readonly Block[]) => bs.map((b) => b.id).join(" ");
+  const without = (...gone: string[]) => page.filter((b) => !gone.includes(b.id));
+
+  it("each goes after the one before it, and what was written since stays", () => {
+    const left = without("b", "c");
+    const now = [text("a", "Uno y más"), left[1] as Block, text("n", "Nuevo")];
+    const back = withBlocksBack(now, page, left);
+    expect(ids(back)).toBe("a b c d n");
+    expect(back[0]).toMatchObject({ text: "Uno y más" });
+  });
+
+  it("the first goes first; one whose neighbour went too, beside the nearest that is left", () => {
+    expect(ids(withBlocksBack([...without("a"), text("n", "")], page, without("a")))).toBe(
+      "a b c d n",
+    );
+    expect(ids(withBlocksBack([text("a", "Uno")], page, without("c")))).toBe("a c");
+    expect(ids(withBlocksBack([text("n", ""), text("d", "Cuatro")], page, without("c")))).toBe(
+      "n c d",
+    );
+    expect(ids(withBlocksBack([text("n", "Nuevo")], page, []))).toBe("a b c d n");
+  });
+
+  it("one that is back already is not put twice", () => {
+    expect(ids(withBlocksBack(page, page, without("b")))).toBe("a b c d");
+  });
+
+  it("a row's text read again, its blocks numbered anew: by what they say, with ids of their own", () => {
+    // «c» is now the last one's number.
+    const again = [text("a", "Uno y más"), text("b", "Nuevo"), text("c", "Cuatro")];
+    const back = withBlocksBack(again, page, without("b", "c"), newId);
+    expect(back.map((b) => ("text" in b ? b.text : b.type))).toEqual([
+      "Uno y más",
+      "Nuevo",
+      "Dos",
+      "divider",
+      "Cuatro",
+    ]);
+    expect(new Set(back.map((b) => b.id)).size).toBe(5);
   });
 });

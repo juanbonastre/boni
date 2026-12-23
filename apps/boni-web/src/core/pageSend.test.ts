@@ -436,6 +436,27 @@ describe("a page's saves, one at a time, each on the version the last left (task
     expect(w.list).toEqual([]);
   });
 
+  it("problem 545 · a page the server says is too large is held with its text, not sent again until it changes, and said until it goes in", async () => {
+    const server = serverOf(first);
+    const { w, sender, save } = windowOf(server);
+    server.refuse = 413;
+    expect(await save({ spec: lineOne("enorme") })).toBeInstanceOf(Refused);
+    expect(w.held[ID]).toMatchObject([{ limit: "size", max: PAGE_LIMITS.size }]);
+    // The minute's turn: nothing goes, nothing is lost.
+    for (let i = 0; i < 3; i++) expect(await sender.send(ID)).toBeNull();
+    expect(server.saves).toBe(1);
+    expect(w.list).toMatchObject([{ patch: { spec: lineOne("enorme") } }]);
+    // Changed and still too large: asked once more, still said.
+    await save({ spec: lineOne("enorme aún") });
+    expect(server.saves).toBe(2);
+    expect(w.held[ID]).toMatchObject([{ limit: "size" }]);
+    server.refuse = 0;
+    await save({ spec: lineOne("corto") });
+    expect(texts(server.pages.get(ID) as Page)).toEqual(["corto", "Horarios"]);
+    expect(w.held).toEqual({});
+    expect(w.list).toEqual([]);
+  });
+
   it("10: a space typed at the end of the name does not undo another device's rename", async () => {
     const server = serverOf(first);
     const { w, save } = windowOf(server);

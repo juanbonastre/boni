@@ -4,7 +4,17 @@
  * filters (the order on the left, the filters on the right, a line between them), each a chip that opens its editor.
  */
 import { type DatabaseView, type FilterItem, isFilterGroup, type SavedView } from "@boni/views";
-import { ArrowDown, ArrowUp, ListFilter, Plus } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Copy,
+  ListFilter,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { type ReactNode, useContext, useState } from "react";
 import type { DataType } from "../core/agent.ts";
 import { useStore } from "../store.ts";
@@ -86,7 +96,7 @@ export function LayoutTab({
         }
       >
         {(close) => (
-          <div className="pop-section">
+          <div className="menu-list">
             <LayoutTiles
               layouts={layouts}
               current={view.layout}
@@ -180,7 +190,7 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
         label={<Plus size={14} strokeWidth={1.8} />}
       >
         {(close) => (
-          <div className="pop-section">
+          <div className="menu-list">
             <p className="menu-head">{t("db.view.new")}</p>
             <div className="db-layout-tiles">
               {layouts.map((l) => (
@@ -210,8 +220,9 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
           onClose={() => setMenu(null)}
         >
           {(close) => (
-            <>
+            <div className="menu-list" role="menu">
               <MenuRow
+                icon={<Pencil size={14} strokeWidth={1.8} />}
                 label={t("db.view.rename")}
                 onClick={() => {
                   setRenaming(menu.id);
@@ -219,6 +230,7 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
                 }}
               />
               <MenuRow
+                icon={<Copy size={14} strokeWidth={1.8} />}
                 label={t("db.view.duplicate")}
                 onClick={() => {
                   views.onDuplicate(menu.id);
@@ -228,11 +240,13 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
               {(["left", "right"] as const).map((side) => {
                 const at = views.list.findIndex((v) => v.id === menu.id);
                 const to = views.list[at + (side === "left" ? -1 : 1)];
+                const Icon = side === "left" ? ArrowLeft : ArrowRight;
                 return (
                   at >= 0 &&
                   to && (
                     <MenuRow
                       key={side}
+                      icon={<Icon size={14} strokeWidth={1.8} />}
                       label={t(`db.view.${side}`)}
                       onClick={() => {
                         views.onMove(menu.id, to.id);
@@ -246,7 +260,9 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
                 <>
                   <MenuSep />
                   <MenuRow
+                    icon={<Trash2 size={14} strokeWidth={1.8} />}
                     label={t("db.view.delete")}
+                    danger
                     onClick={() => {
                       views.onDelete(menu.id);
                       close();
@@ -254,7 +270,7 @@ export function ViewTabs({ views, layouts }: { views: ViewsControl; layouts: Lay
                   />
                 </>
               )}
-            </>
+            </div>
           )}
         </PointMenu>
       )}
@@ -305,8 +321,9 @@ export function ViewBar({
   );
   return (
     <div className="db-bar">
-      <div className="db-bar-sorts">
-        {(view.sort || focus.what === "sort") && (
+      {/* A diagram has no order to show (problem 401); the view keeps the one it has for its other layouts. */}
+      {view.layout !== "diagram" && (view.sort || focus.what === "sort") && (
+        <div className="db-bar-sorts">
           <PopButton
             key={`sort-${focus.what === "sort" ? focus.n : 0}`}
             className={`db-chip${view.sort ? " on" : ""}`}
@@ -328,9 +345,9 @@ export function ViewBar({
           >
             {sortEditor}
           </PopButton>
-        )}
-      </div>
-      <span className="db-bar-sep" aria-hidden="true" />
+          <span className="db-bar-sep" aria-hidden="true" />
+        </div>
+      )}
       <div className="db-bar-filters">
         {rules.map((r, i) => {
           const asked = focus.what === "rule" && i === rules.length - 1;

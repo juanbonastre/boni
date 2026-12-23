@@ -5,7 +5,7 @@ import * as M from "../core/chartMath.ts";
 import { type ChartState, emptyState } from "../core/charts.ts";
 import type { ChartData } from "../core/contract.ts";
 import { toneOf } from "../core/palette.ts";
-import { charts, setChartDrill, showChart, useStore } from "../store.ts";
+import { charts, openChartRows, setChartDrill, showChart, useStore } from "../store.ts";
 import { CardControls } from "./CardControls.tsx";
 import { ACCENT, Chart, seriesColors } from "./Chart.tsx";
 
@@ -25,7 +25,7 @@ export function ChartCard({
   compact?: boolean;
   /** The chart on its own (the main area): no "open" control. */
   focused?: boolean;
-  /** Without the card's own controls (the phone has them outside the card). */
+  /** Without the card's own controls and its way back (the phone has them outside the card). */
   bare?: boolean;
   className?: string;
   widgetMenu?: (close: () => void) => ReactNode;
@@ -56,7 +56,12 @@ export function ChartCard({
       className={`${className ?? ""}${editing ? " editing" : ""}${controlsOpen ? " controls-open" : ""}`}
       onTitle={!compact && !focused ? () => showChart(chartId) : undefined}
       onDrill={preview ? undefined : (key) => setDrill(key)}
-      onBack={drill && !preview ? () => setDrill(null) : undefined}
+      onBack={drill && !preview && !bare ? () => setDrill(null) : undefined}
+      onRows={
+        preview || widgetMenu
+          ? undefined
+          : (point, label) => openChartRows(chartId, drill, point, label)
+      }
       controls={
         spec && !editing && !bare ? (
           <CardControls
@@ -105,6 +110,7 @@ export function ChartCardContent({
   className,
   onTitle,
   onDrill,
+  onRows,
   onBack,
   controls,
 }: {
@@ -116,6 +122,8 @@ export function ChartCardContent({
   className?: string;
   onTitle?: () => void;
   onDrill?: (key: string) => void;
+  /** In the detail of a point, one of its own: what it counts. */
+  onRows?: (key: string, label: string) => void;
   onBack?: () => void;
   controls?: ReactNode;
 }) {
@@ -169,7 +177,13 @@ export function ChartCardContent({
             color={color}
             style={style}
             compact={compact}
-            onSelect={data.drilldown && onDrill ? (p) => onDrill(p.key) : undefined}
+            onSelect={
+              data.drilldown && onDrill
+                ? (p) => onDrill(p.key)
+                : data.drill && onRows
+                  ? (p) => onRows(p.key, p.label)
+                  : undefined
+            }
           />
         ) : (
           <div className="card-empty muted">

@@ -322,10 +322,14 @@ select {
   border-radius: 7px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
-  outline: none;
 }
-.input:focus {
-  border-color: var(--accent);
+/* A select's text has 4 px of the browser's own before it: with these, it starts where a field's does. */
+select.input {
+  padding-left: 4px;
+}
+/* Its focus is the frame of any control (problem 463), over its own edge. */
+.input:focus-visible {
+  outline-offset: -1px;
 }
 .input.invalid,
 .input[aria-invalid="true"],
@@ -712,6 +716,16 @@ select {
   display: grid;
   place-items: center;
 }
+/* No colour: an empty ring, struck through as the phone's. */
+.swatch.big.none {
+  border: 2px solid var(--muted);
+  background: linear-gradient(135deg, transparent 46%, var(--muted) 46% 54%, transparent 54%);
+}
+.swatch.big.none.on::after {
+  width: 10px;
+  height: 10px;
+  background: var(--text);
+}
 /* A colour takes no tint: the chosen one has a dot, as a frame round it is the focus. */
 .swatch.big.on::after {
   content: "";
@@ -937,7 +951,8 @@ select {
   display: none;
   align-items: center;
   gap: 2px;
-  padding: 2px;
+  /* 28 px in all, its border too, beside the title. */
+  padding: 1px;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -964,7 +979,7 @@ select {
   align-items: center;
   flex: none;
   gap: 6px;
-  height: 26px;
+  height: 24px;
   min-width: 26px;
   padding: 0 6px;
   border-radius: 6px;
@@ -1485,6 +1500,11 @@ select {
   border-radius: 24px 24px 0 0;
   animation: m-sheet-up 0.24s ease-out;
 }
+/* A menu of a few rows is as tall as they are (problem 456). */
+.pop-box.as-sheet.fit {
+  top: auto;
+  max-height: 80dvh;
+}
 .pop-box.as-sheet > .menu-list {
   flex: 1;
   min-height: 0;
@@ -1503,6 +1523,11 @@ select {
   min-height: 48px;
   font-size: 16px;
 }
+.pop-box.as-sheet .menu-option:has(> input[type="date"]) :is(input, .icon-btn) {
+  min-width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
 /* In the browser's top layer (Popover.tsx), with none of what the browser gives a popover of its own. */
 .pop-box[popover] {
   right: auto;
@@ -1519,6 +1544,10 @@ select {
 }
 .menu-list {
   padding: 5px;
+}
+/* A panel with fields inside a menu: its head at the edge of the rows, the fields as far in as in a chip's box. */
+.menu-list > .pop-section {
+  padding: 7px;
 }
 .menu-sep {
   height: 1px;
@@ -2402,6 +2431,9 @@ html.widget-page body {
   border-radius: 10px;
   font-size: 16px;
 }
+.m-app select.input {
+  padding-left: 10px;
+}
 .m-app .input.area {
   height: auto;
   min-height: 96px;
@@ -2572,6 +2604,15 @@ html.widget-page body {
 .m-app .toast button {
   flex: none;
   min-height: 40px;
+}
+/* With two things to do, they go under what is said, which has the whole width. */
+.m-app .toast:has(button + button) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 20px;
+}
+.m-app .toast:has(button + button) span {
+  flex: 1 0 100%;
 }
 .m-sheet-body > .form {
   flex: 1 0 auto;
@@ -3472,6 +3513,24 @@ span.page-icon {
 .page-loading.short {
   height: 64px;
 }
+/* A page's or a note's: a title and lines, where they will be (problem 483). */
+.page-loading.as-page {
+  height: auto;
+  border-radius: 0;
+  background: none;
+}
+.page-loading.as-page > span {
+  height: 14px;
+  margin-top: 14px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.page-loading.as-page > .title {
+  width: 45%;
+  height: 40px;
+  margin: 34px 0 16px;
+  border-radius: 8px;
+}
 /* What could not be read, in its place (task 220): why, and «Reintentar». */
 .load-failed {
   display: flex;
@@ -3688,6 +3747,13 @@ span.page-icon {
 .menu-option .menu-input {
   margin: 1px 0;
 }
+/* A day of several (task 223), in its row of the box. */
+.menu-option input[type="date"].input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 1px 0;
+}
 .menu-movable > .menu-option {
   flex: 1 1 100%;
   min-width: 0;
@@ -3890,6 +3956,10 @@ th.row-tools .add-col:hover {
   font-weight: 700;
   line-height: 1.2;
 }
+.doc-title.by-tab:focus {
+  border-radius: 6px;
+  outline: 2px solid var(--focus);
+}
 /* A page whose last change is not saved (task 209): said under its name; the block past a limit marked, its length at
    its corner, always shown (not on hover: it is why the page is not saved). */
 .doc-unsaved .link-btn {
@@ -4050,6 +4120,14 @@ th.row-tools .add-col:hover {
     grid-column: auto;
   }
 }
+/* A number is always read whole: in a narrow column it is written smaller, never cut (problem 405). */
+.blk-number .kpi-value {
+  font-size: clamp(11px, calc((100cqi - var(--pad, 34px)) / (var(--chars) * 0.6)), 26px);
+  line-height: 32px;
+}
+.blk-number:not(.blk-bg) .kpi-value {
+  --pad: 2px;
+}
 /* A number, a bar list or a chart from a collection; «Con fondo» puts it on a card. */
 .blk-number:not(.blk-bg) .kpi {
   padding-left: 0;
@@ -4196,10 +4274,11 @@ th.row-tools .add-col:hover {
   font-weight: 600;
   color: var(--muted);
 }
+/* All the colours on one row of the panel (problem 495). */
 .block-swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 4px;
 }
 select.input.invalid {
   border-color: var(--bad);
@@ -4450,8 +4529,9 @@ select.input.invalid {
 }
 .fmt-choice {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
   width: 100%;
   min-height: 30px;
   padding: 4px 8px;
@@ -4470,6 +4550,16 @@ select.input.invalid {
 .fmt-choice-when {
   color: var(--muted);
   white-space: nowrap;
+}
+/* What tells it from the others of its title (problem 383). */
+.fmt-choice-more {
+  flex: 1 0 100%;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
 }
 .fmt-choices .fmt-state {
   padding: 4px 8px;
@@ -4549,8 +4639,8 @@ select.input.invalid {
 }
 .blk-mark.num {
   font-variant-numeric: tabular-nums;
-  text-align: right;
-  padding-right: 6px;
+  text-align: end;
+  padding-inline-end: 6px;
 }
 .blk-fold {
   flex: none;
@@ -4568,12 +4658,15 @@ select.input.invalid {
 .blk-fold svg {
   transition: transform 120ms var(--ease-out);
 }
+.blk-fold.rtl svg {
+  transform: rotate(180deg);
+}
 .blk-fold.open svg {
   transform: rotate(90deg);
 }
 .blk-quote .blk-body {
-  border-left: 3px solid var(--text);
-  padding-left: 12px;
+  border-inline-start: 3px solid var(--text);
+  padding-inline-start: 12px;
   margin: 4px 0;
 }
 .blk-quote .blk-input {
@@ -4649,7 +4742,8 @@ select.input.invalid {
   flex: none;
   width: 16px;
   height: 16px;
-  margin: 7px 6px 0 3px;
+  margin-block: 7px 0;
+  margin-inline: 3px 6px;
   accent-color: var(--accent);
 }
 .blk-todo:has(.blk-check:checked) .blk-input {
@@ -4712,6 +4806,20 @@ select.input.invalid {
   border-radius: 10px;
   color: var(--muted);
 }
+.doc-gone.in-trash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.doc-gone.in-trash > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m-app .doc-gone.in-trash .btn {
+  min-height: 44px;
+}
 .doc-tail {
   flex: 1 0 120px;
   display: block;
@@ -4721,11 +4829,6 @@ select.input.invalid {
   text-align: left;
   cursor: text;
   align-self: stretch;
-}
-.doc-hint {
-  color: var(--muted);
-  opacity: 0.6;
-  font-size: 16px;
 }
 .slash-menu {
   position: absolute;
@@ -4856,11 +4959,10 @@ button.crumb:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--text);
-  outline: none;
 }
-.tree-new input:focus,
-.tree-rename:focus {
-  border-color: var(--accent);
+.tree-new input:focus-visible,
+.tree-rename:focus-visible {
+  outline-offset: -1px;
 }
 .page-icon-slot {
   display: grid;
@@ -5398,18 +5500,13 @@ body:has(.toast) .db-selinfo {
   font: inherit;
   font-size: 13px;
 }
-.db-view-rename {
-  width: calc(100% - 12px);
-  margin: 4px 6px 6px;
-}
-/* The bar of the view's order (left) and filters (right), a line between them (Notion's). */
+/* The bar of the view's order (left) and filters (right), a line between them when it has an order (Notion's). Under
+   it, only the table's own line (task 223). */
 .db-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--line);
 }
 .db-bar-sorts,
 .db-bar-filters {
@@ -5600,6 +5697,10 @@ body:has(.toast) .db-selinfo {
 .db-table td :is(.db-cell, .db-check, .db-file),
 .db-table td {
   scroll-margin: 40px 0 24px;
+}
+/* Its own text too long for its cell ends in «…», which a flex box does not draw. */
+.db-table td .db-cell:not(:has(> *)) {
+  display: block;
 }
 /* A number under a number (110): to the right, every digit as wide. */
 .db-table th.num,
@@ -6197,6 +6298,11 @@ textarea.db-input {
   gap: 4px;
   min-width: 0;
 }
+/* Only read, they are cut inside their cell too, as in one that is changed. */
+.db-ro > .db-pills {
+  max-width: 100%;
+  vertical-align: top;
+}
 .db-pill {
   display: inline-block;
   max-width: 100%;
@@ -6295,6 +6401,29 @@ textarea.db-input {
   padding: 3px 8px;
   font-size: 13px;
   color: var(--text-2);
+}
+/* What a value is, beside it, where it is not said by itself (task 223). */
+.db-card-prop:has(> .db-card-name) {
+  display: flex;
+  align-items: baseline;
+}
+.db-card-name {
+  flex: none;
+  max-width: 45%;
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-card-name + :not(.db-check) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.db-card-name + .db-check {
+  align-self: center;
+  margin-block: 4px;
 }
 .db-gallery {
   display: grid;
@@ -6421,9 +6550,11 @@ textarea.db-input {
   padding: 2px 6px;
 }
 
-/* A row opened as a page: the collection's name small, the title, the properties, the text. */
+/* A row opened as a page: the collection's name small, the title, the properties, the text; every line starts at the
+   title's edge, 2 px in (problem 484). */
 .row-kind {
   display: flex;
+  padding-left: 2px;
   align-items: center;
   gap: 6px;
   color: var(--muted);
@@ -6444,7 +6575,7 @@ textarea.db-input {
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  margin: 2px 0 10px -6px;
+  margin: 2px 0 10px -4px;
   padding: 4px 6px;
   border: 0;
   border-radius: 4px;
@@ -6459,7 +6590,9 @@ textarea.db-input {
   background: var(--hover);
   color: var(--text);
 }
+/* After its words, which start at the page's edge as the lines over and under them. */
 .row-props-toggle svg {
+  order: 1;
   transition: transform 0.15s ease;
 }
 .row-props-toggle.open svg {
@@ -6483,12 +6616,16 @@ textarea.db-input {
   gap: 8px;
   min-height: 34px;
   min-width: 0;
+  /* A name and its value, one size. */
+  font-size: 14px;
+}
+.row-prop-value :is(.db-pill, .db-file) {
+  font-size: inherit;
 }
 .row-prop-name {
-  flex: 0 0 160px;
-  padding: 7px 6px;
+  flex: 0 0 156px;
+  padding: 7px 6px 7px 2px;
   color: var(--muted);
-  font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6510,7 +6647,7 @@ textarea.db-input {
   opacity: 1;
 }
 .row-hidden-toggle {
-  margin: 6px 0 2px -6px;
+  margin: 6px 0 2px -4px;
 }
 .row-prop-hidden .row-prop-name {
   opacity: 0.7;
@@ -6648,19 +6785,19 @@ textarea.db-input {
 .protect-menu {
   display: flex;
   flex-direction: column;
-  padding: 4px 0;
+  padding: 5px;
 }
 .protect-option.off {
   opacity: 0.45;
 }
 .protect-help {
-  margin: -2px 10px 6px 34px;
+  margin: -2px 8px 6px 32px;
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.4;
 }
 .protect-note {
-  margin: 6px 10px;
+  margin: 6px 8px;
 }
 .unlock-box {
   gap: 12px;
@@ -6922,10 +7059,6 @@ textarea.db-input {
 }
 
 /* A calendar's week: seven tall days, every item with its time; and the view's filter rules. */
-.db-span {
-  display: inline-flex;
-  gap: 2px;
-}
 .db-cal-weekdays {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -8084,7 +8217,7 @@ button.kpi[aria-expanded="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* What the number covers («octubre 2026 - hasta hoy»): on a narrow tile it takes a second line, never losing its end. */
+/* What the number covers («22 nov 2026 - 21 dic 2026»): on a narrow tile it takes a second line, never losing its end. */
 .kpi-note {
   white-space: normal;
   display: -webkit-box;
@@ -8201,6 +8334,13 @@ button.kpi[aria-expanded="true"] {
   color: var(--text);
   font: inherit;
   text-align: left;
+}
+/* In a narrow column the label goes over its bar, which takes the row (problem 343: 24 px do not compare). */
+@container (max-width: 440px) {
+  .barlist-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 button.barlist-row {
   cursor: pointer;
@@ -9440,24 +9580,25 @@ body.dragging-image * {
   font-size: 12px;
 }
 
-/* Whole blocks selected (Notion's): tinted, the text not selectable while it lasts. */
+/* Whole blocks selected (Notion's): tinted, the text not selectable while it lasts; the one whose menu is open, too (384). */
 .doc-blocks:focus {
   outline: none;
 }
 .doc-blocks.selecting {
   user-select: none;
 }
-.blk.selected {
+.blk.selected,
+.blk.menu-open {
   border-radius: 4px;
   background: var(--accent-soft);
 }
 /* One that is not text paints over that colour (a card, an image): tinted over it, a line around it (problem 266). */
-.blk.selected:not(:has(> .blk-body)) {
+.blk:is(.selected, .menu-open):not(:has(> .blk-body)) {
   background: transparent;
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.blk.selected:not(:has(> .blk-body))::after {
+.blk:is(.selected, .menu-open):not(:has(> .blk-body))::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -9468,6 +9609,11 @@ body.dragging-image * {
 }
 .blk.selected .blk-input {
   caret-color: transparent;
+}
+/* A kind with a ground of its own would cover the tint. */
+.blk:is(.selected, .menu-open) > .blk-body.callout,
+.blk-code:is(.selected, .menu-open) > .blk-body {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
 }
 /* Where pasted files go, asked once. */
 .file-choice-list {
@@ -10787,15 +10933,14 @@ body.dragging-image * {
   stroke: var(--line-strong);
   fill: var(--line-strong);
 }
-.data-diagram .react-flow__edge-text {
-  fill: var(--muted);
-  font-size: 11px;
-}
-.data-diagram .react-flow__edge-textbg {
-  fill: var(--surface);
-}
-.dg-loop-label {
+.dg-edge-label {
   position: absolute;
+  /* Over a mother's frame it crosses. */
+  z-index: 1;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 4px;
   background: var(--surface);
   color: var(--muted);
@@ -11535,12 +11680,13 @@ body.dragging-image * {
 .dg-card.related {
   border-style: dashed;
 }
+/* Its dot is drawn on the edge; what is pressed is more (`HANDLE`, core/diagram.ts), most of it out of the card. */
 .data-diagram.editable .dg-card .react-flow__handle.source {
-  width: 10px;
-  height: 10px;
-  right: -5px;
-  border-radius: 50%;
-  background: var(--accent);
+  width: 24px;
+  height: 32px;
+  right: -17px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 7px 50%, var(--accent) 5.5px, transparent 6px);
   opacity: 0;
   cursor: crosshair;
 }
@@ -13166,9 +13312,8 @@ tr[data-boni-pointed] > td {
 .auto-name:hover:not(:disabled) {
   border-color: var(--line);
 }
-.auto-name:focus {
-  outline: none;
-  border-color: var(--accent);
+.auto-name:focus-visible {
+  outline-offset: -1px;
 }
 .auto-saved {
   color: var(--muted);
@@ -13433,9 +13578,8 @@ tr[data-boni-pointed] > td {
   border-radius: 6px;
   padding: 5px 8px;
 }
-.auto-panel-find:focus {
-  outline: none;
-  border-color: var(--accent);
+.auto-panel-find:focus-visible {
+  outline-offset: -1px;
 }
 .auto-panel-section h3 {
   font-size: 11px;
@@ -13600,8 +13744,7 @@ tr[data-boni-pointed] > td {
   border-color: var(--line);
 }
 .auto-view-name:focus {
-  outline: none;
-  border-color: var(--accent);
+  outline-offset: -1px;
   background: var(--surface);
 }
 .auto-view-summary {

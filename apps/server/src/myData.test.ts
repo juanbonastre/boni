@@ -159,6 +159,20 @@ describe("«Mis datos» as a collection", () => {
     restoreMyData(store, D.row + vacia, "portatil");
     expect(row(vacia)?.values[D.title]).toBe("Vacía");
     fails(() => deleteMyData(store, D.row + agenda, "portatil"), "not-empty");
+    // Problem 396: one with only an empty collection inside counts none, and says what it has.
+    const fuera = createCollection(store, { name: "Fuera" }, "portatil").id;
+    const dentro = createCollection(store, { name: "Dentro", parent: fuera }, "portatil").id;
+    expect(row(fuera)?.values[D.notes]).toBe(0);
+    let said: unknown;
+    try {
+      deleteMyData(store, D.row + fuera, "portatil");
+    } catch (e) {
+      said = e;
+    }
+    expect(said).toMatchObject({ message: "not-empty", detail: { inside: ["Dentro"] } });
+    deleteMyData(store, D.row + dentro, "portatil");
+    deleteMyData(store, D.row + fuera, "portatil");
+    expect(row(fuera)).toBeUndefined();
     deleteMyData(store, D.row + inicio, "portatil");
     expect(row(inicio)).toBeUndefined();
     restoreMyData(store, D.row + inicio, "portatil");

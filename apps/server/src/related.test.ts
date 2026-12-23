@@ -41,6 +41,10 @@ const NOTES: Record<string, string | Uint8Array> = {
   "adjuntos/rubrica.pdf": "%PDF-1.4 inventado",
 };
 
+const own = { integrity: "user", sensitivity: "normal", sources: [] } as never;
+const fieldOf = (store: UserStore, type: string, name: string) =>
+  store.schema().types[type]?.fields.find((f) => f.name === name)?.id as string;
+
 const stores: UserStore[] = [];
 afterEach(() => {
   for (const s of stores.splice(0)) s.close();
@@ -147,6 +151,19 @@ describe("a file pasted or dropped into a page", () => {
     });
   });
 
+  it("problem 334 · two files of one name are told apart, and neither is written over", () => {
+    const { store } = fresh();
+    const other = Buffer.from([137, 80, 78, 71, 5]).toString("base64");
+    const add = (name: string, data = png) =>
+      addFile(store, { name, data }, "portatil") as { id: string; name: string };
+    const names = [add("captura.png"), add("captura.png", other), add("captura.png")];
+    expect(names.map((x) => x.name)).toEqual(["captura.png", "captura (2).png", "captura (3).png"]);
+    const bytes = (id: string) =>
+      fileInline(store, store.get(id)?.entity.values.f_boni_file as string)?.data;
+    expect(names.map((x) => bytes(x.id))).toEqual([png, other, png]);
+    expect([add("LEEME"), add("LEEME")].map((x) => x.name)).toEqual(["LEEME", "LEEME (2)"]);
+  });
+
   it("with several, the app asks once and the account keeps the answer", () => {
     const store = openUserStore(":memory:");
     stores.push(store);
@@ -221,6 +238,24 @@ describe("the records a mention names (task 110, D-71)", () => {
     expect(r.count).toBe(25);
     expect(r.rows).toHaveLength(20);
     expect(new Set(r.rows.map((x) => x.id)).size).toBe(20);
+  });
+
+  it("several of one title each say something of their own: what their fields say and how their text starts (problem 383)", () => {
+    const { store, id } = fresh();
+    const make = (body: string) =>
+      createByName(store, "t_proyecto", { title: "Reunión", values: {}, body }, "portatil");
+    make("# Reunión\n\n- Presupuesto del **viaje**\n- Horarios\n");
+    make("");
+    store.update(
+      make("Orden del día"),
+      { [fieldOf(store, "t_proyecto", "Persona")]: { value: id("personas/ana.md"), label: own } },
+      { actor: "user", device: "portatil" },
+    );
+    expect(titledRows(store, "reunión").rows.map((r) => [r.says?.words, r.start])).toEqual([
+      [undefined, "Presupuesto del **viaje**"],
+      [undefined, undefined],
+      ["Ana Ejemplo", "Orden del día"],
+    ]);
   });
 
   it("a title empty or too long is refused", () => {

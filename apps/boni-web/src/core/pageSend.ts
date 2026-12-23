@@ -11,7 +11,7 @@
  * here with the kept write over it. A page past a limit is held, and one refused is kept with what comes after it:
  * both said on the page, by page.
  */
-import type { PageLimitPassed } from "@boni/views";
+import { PAGE_LIMITS, type PageLimitPassed } from "@boni/views";
 import type { Page } from "./agent.ts";
 import { landed, mergePages, type PageSide, pageMark, side } from "./pageMerge.ts";
 import {
@@ -77,6 +77,8 @@ export function pageSender(d: PageSendDeps): PageSender {
   /** The marks of what was sent for this window of a page with no kept write: its next one takes them. */
   const loose = new Map<string, string[]>();
   let held: Record<string, readonly PageLimitPassed[]> = {};
+  /** Each page the server answered is too large, and its kept write then (`at`): not sent again until it changes. */
+  const large = new Map<string, number>();
   const hold = (id: string, over: readonly PageLimitPassed[]) => {
     held = { ...held, [id]: over };
     d.held(held);
@@ -102,8 +104,9 @@ export function pageSender(d: PageSendDeps): PageSender {
     const w = entry(id);
     const over = w ? pageOver(w) : [];
     if (over.length) hold(id, over);
-    else if (held[id]?.length) release(id);
-    return over.length > 0;
+    // Too large, it stays said until a save of it goes in: only the server weighs it.
+    else if (held[id]?.length && !large.has(id)) release(id);
+    return over.length > 0 || (w !== undefined && large.get(id) === w.at);
   }
 
   /**
@@ -161,6 +164,7 @@ export function pageSender(d: PageSendDeps): PageSender {
             return { ...rest, base: baseOf(page) };
           }),
         );
+        large.delete(id);
         if (!limited(id)) release(id);
         return page;
       } catch (e) {
@@ -178,7 +182,10 @@ export function pageSender(d: PageSendDeps): PageSender {
           } else {
             // Refused as it is: kept, so it goes with the next change (its name or icon too), said not saved.
             change(id, (x) => ({ ...x, sent: (x.sent ?? []).filter((m) => m !== mark) }));
-            hold(id, []);
+            if (status === 413) {
+              large.set(id, w.at);
+              hold(id, [{ limit: "size", max: PAGE_LIMITS.size, length: 0 }]);
+            } else hold(id, []);
           }
         }
         throw e;
@@ -248,6 +255,7 @@ export function pageSender(d: PageSendDeps): PageSender {
       join(w.id, here, old, { ...side(there), ...w.patch }, onto, sent);
     },
     sentFor(id, patch) {
+      large.delete(id);
       const mark = pageMark(patch);
       if (entry(id)) return change(id, (x) => ({ ...x, sent: marked(x.sent, [mark]) }));
       loose.set(id, marked(loose.get(id), [mark]));

@@ -27,6 +27,22 @@ function toWindow(el: HTMLElement | null) {
     }
 }
 
+/** A sheet's title and its cross, on the phone. */
+function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
+  const t = useStore((s) => s.t);
+  return (
+    <div className="m-sheet-head">
+      <h2>{title}</h2>
+      <button type="button" className="m-icon" onClick={onClose} aria-label={t("settings.close")}>
+        <X size={22} strokeWidth={1.8} />
+      </button>
+    </div>
+  );
+}
+const Scrim = () => (
+  <div className="pop-scrim" aria-hidden="true" onPointerDown={(e) => e.stopPropagation()} />
+);
+
 /**
  * A button that opens a small floating box (a menu or a few controls), calendar style. The box is placed under the
  * button and kept inside the window (it must fit in a widget's small window too). Outside click or Esc closes it;
@@ -58,8 +74,11 @@ export function PopButton({
   onOpenChange?: (open: boolean) => void;
   /** Open as it appears (a chip the bar of a collection's view opens at once; task 69). */
   initialOpen?: boolean;
-  /** On the phone it opens as a sheet from below, with its title and what is searched in it kept in place (123). */
-  sheet?: boolean;
+  /**
+   * On the phone it opens as a sheet from below, with its title and what is searched in it kept in place (123); «fit»:
+   * as tall as what it holds, for a menu of a few rows (456).
+   */
+  sheet?: boolean | "fit";
   /** Not usable now (a flow's «Probar con…» while a test runs). */
   disabled?: boolean;
   children: (close: () => void) => ReactNode;
@@ -68,7 +87,6 @@ export function PopButton({
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const t = useStore((s) => s.t);
   const asSheet = sheet && phoneLayout();
 
   const change = (v: boolean) => {
@@ -154,13 +172,11 @@ export function PopButton({
       >
         {label}
       </button>
-      {open && asSheet && (
-        <div className="pop-scrim" aria-hidden="true" onPointerDown={(e) => e.stopPropagation()} />
-      )}
+      {open && asSheet && <Scrim />}
       {open && (
         <div
           ref={box}
-          className={`pop-box${asSheet ? " as-sheet" : ""}`}
+          className={`pop-box${asSheet ? " as-sheet" : ""}${asSheet && sheet === "fit" ? " fit" : ""}`}
           role="dialog"
           aria-label={title}
           style={
@@ -175,19 +191,7 @@ export function PopButton({
           }
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {asSheet && (
-            <div className="m-sheet-head">
-              <h2>{title}</h2>
-              <button
-                type="button"
-                className="m-icon"
-                onClick={() => change(false)}
-                aria-label={t("settings.close")}
-              >
-                <X size={22} strokeWidth={1.8} />
-              </button>
-            </div>
-          )}
+          {asSheet && <SheetHead title={title} onClose={() => change(false)} />}
           {children(() => {
             const inside = box.current?.contains(document.activeElement);
             change(false);
@@ -213,6 +217,7 @@ export function AnchoredBox({
   label,
   align = "start",
   width,
+  sheet = false,
   onClose,
   children,
 }: {
@@ -220,12 +225,17 @@ export function AnchoredBox({
   label: string;
   align?: "start" | "end";
   width?: number;
+  /** On the phone, a sheet from below as tall as what it holds (456). */
+  sheet?: boolean;
   onClose: () => void;
   children: (close: () => void) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const asSheet = sheet && phoneLayout();
   useLayoutEffect(() => {
+    // Out of the text: the phone's keyboard goes down and leaves its room to the sheet.
+    if (asSheet) return box.current?.focus({ preventScroll: true });
     const place = () => {
       const b = anchor.getBoundingClientRect();
       const el = box.current;
@@ -242,7 +252,7 @@ export function AnchoredBox({
     const ro = new ResizeObserver(place);
     if (box.current) ro.observe(box.current);
     return () => ro.disconnect();
-  }, [anchor, align]);
+  }, [anchor, align, asSheet]);
   useBackLayer();
   useMenuKeys(box, true, useRef(anchor));
   useEffect(() => {
@@ -266,21 +276,30 @@ export function AnchoredBox({
     };
   }, [anchor, onClose]);
   return (
-    <div
-      ref={box}
-      className="pop-box"
-      role="dialog"
-      aria-label={label}
-      style={{
-        left: pos?.left ?? 0,
-        top: pos?.top ?? 0,
-        visibility: pos ? "visible" : "hidden",
-        ...(width ? { width } : {}),
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      {children(onClose)}
-    </div>
+    <>
+      {asSheet && <Scrim />}
+      <div
+        ref={box}
+        className={`pop-box${asSheet ? " as-sheet fit" : ""}`}
+        tabIndex={-1}
+        role="dialog"
+        aria-label={label}
+        style={
+          asSheet
+            ? undefined
+            : {
+                left: pos?.left ?? 0,
+                top: pos?.top ?? 0,
+                visibility: pos ? "visible" : "hidden",
+                ...(width ? { width } : {}),
+              }
+        }
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {asSheet && <SheetHead title={label} onClose={onClose} />}
+        {children(onClose)}
+      </div>
+    </>
   );
 }
 

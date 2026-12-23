@@ -71,7 +71,6 @@ import {
   type RecordView,
   type RunDetail,
 } from "../core/agent.ts";
-import { deviceZone } from "../core/clock.ts";
 import { refsUsed, typeKeysOf } from "../core/flowEdit.ts";
 import {
   choiceOf,
@@ -84,6 +83,7 @@ import {
   stepLayout,
   withTold,
 } from "../core/flowLayout.ts";
+import { localeOf, moment } from "../core/format.ts";
 import { chipTitle, mapRef, pointAttrs, pointKey } from "../core/pointing.ts";
 import {
   mapNodeName,
@@ -1244,14 +1244,7 @@ function Canvas({
     );
   }, []);
   const money = (n: number) => moneyText(lang, n);
-  const when = (ms: number) =>
-    new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: deviceZone(),
-    }).format(ms);
+  const when = (ms: number) => moment(ms, localeOf(lang));
   const lens: Lens = { ...kept.lens, pages: kept.lens.pages || (pagesHere && !!center), center };
   const nameOf = useMemo(() => new Map(map.nodes.map((n) => [n.id, mapNodeName(t, n)])), [map, t]);
   // A collection's name by its key: what a trigger names.

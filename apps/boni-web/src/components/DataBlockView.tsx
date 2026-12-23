@@ -9,8 +9,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { ApiError, OfflineError, TimeoutError } from "../core/api.ts";
 import type { BlockResult, DataBlock } from "../core/blocks.ts";
+import * as M from "../core/chartMath.ts";
 import type { ChartData } from "../core/contract.ts";
-import { money, number } from "../core/format.ts";
 import { blockTitle, isOwnType, pointLabel } from "../core/ownNames.ts";
 import { PALETTE } from "../core/palette.ts";
 import { catText, type T } from "../i18n.ts";
@@ -155,7 +155,6 @@ export function DataBlockView({
     blockTitle(t, block.title ?? "", block.collection) ||
     collection ||
     catText(t, kindOf(block.type)?.name ?? "");
-  const fmt = (n: number, unit: string | undefined) => (unit === "EUR" ? money(n) : number(n));
   if (result && "problems" in result)
     return (
       <div className="data-blk-bad" role="note">
@@ -185,7 +184,9 @@ export function DataBlockView({
     return (
       <Kpi
         label={title}
-        value={data?.total != null ? fmt(data.total, data.unit) : "—"}
+        value={
+          data?.total != null ? M.alike([data.total], data.unit, { digits: 2 })(data.total) : "—"
+        }
         note={note ?? sub}
       />
     );
@@ -198,7 +199,11 @@ export function DataBlockView({
         <BarList
           rows={points.map((p) => ({ key: p.key, label: p.label, values: [p.value] }))}
           series={[{ name: title, color: "var(--accent)" }]}
-          format={(n) => fmt(n, data?.unit)}
+          format={M.alike(
+            points.map((p) => p.value),
+            data?.unit,
+            { digits: 2 },
+          )}
           onSelect={(key) => openRowsPanel(block.id, key, points.find((p) => p.key === key)?.label)}
           empty={data ? t("chart.empty") : note ? "" : t("chart.loading")}
         />
