@@ -80,7 +80,7 @@ describe("what is typed in a cell", () => {
     // Another currency's sign is not dropped in silence.
     expect(read("money", "$50", "en", { was })).toEqual(no("number"));
     expect(cellText(field("money"), { amount: 1.5, currency: "EUR" }, "es")).toBe("1,5");
-    expect(cellText(field("duration"), 90, "es")).toBe("1 h 30 min");
+    expect(cellText(field("duration"), 90, "es")).toBe("1h 30min");
   });
 
   it("problem 12 · a web without its scheme is completed; what the server would refuse is refused here", () => {

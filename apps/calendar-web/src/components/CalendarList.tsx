@@ -53,7 +53,11 @@ export function CalendarList() {
               }
             >
               <span className="account-name">{g.name}</span>
-              <ChevronDown size={13} className={closed ? "chev closed" : "chev"} />
+              <ChevronDown
+                size={13}
+                strokeWidth={1.8}
+                className={closed ? "chev closed" : "chev"}
+              />
             </button>
             {!closed && (
               <Level
@@ -73,7 +77,7 @@ export function CalendarList() {
         className="add-account"
         onClick={() => useApp.getState().set({ settingsOpen: true, settingsFocus: "external" })}
       >
-        <Plus size={15} />
+        <Plus size={15} strokeWidth={1.8} />
         <span>{t("sidebar.addAccount")}</span>
       </button>
     </div>
@@ -95,7 +99,7 @@ function AddCalendar() {
   return (
     <div className="add-calendar">
       <button type="button" className="add-account" onClick={() => void show()}>
-        <Plus size={15} />
+        <Plus size={15} strokeWidth={1.8} />
         <span>{t("sidebar.addCalendar")}</span>
       </button>
       <Menu open={open} onClose={() => setOpen(false)} className="add-calendar-menu">
@@ -193,7 +197,7 @@ function Level({
               })
             }
           >
-            <ChevronDown size={12} className={closed ? "chev closed" : "chev"} />
+            <ChevronDown size={12} strokeWidth={1.8} className={closed ? "chev closed" : "chev"} />
             <span className="cal-group-name">{node.name}</span>
             <span className="cal-group-by">{t("sidebar.groupBy", { field: node.fieldName })}</span>
           </button>
@@ -204,7 +208,7 @@ function Level({
             aria-label={t("sidebar.groupProperties", { name: node.name })}
             onClick={() => useApp.getState().set({ schemaCalendarId: node.id })}
           >
-            <SlidersHorizontal size={13} />
+            <SlidersHorizontal size={13} strokeWidth={1.8} />
           </button>
           <button
             type="button"
@@ -216,7 +220,11 @@ function Level({
               for (const m of inside) if (m.visible === anyVisible) toggle(m.id);
             }}
           >
-            {anyVisible ? <Eye size={14} /> : <EyeOff size={14} />}
+            {anyVisible ? (
+              <Eye size={14} strokeWidth={1.8} />
+            ) : (
+              <EyeOff size={14} strokeWidth={1.8} />
+            )}
           </button>
         </div>
         {!closed && (
@@ -246,7 +254,7 @@ function FailingCalendar({ c, status }: { c: CalendarDef; status: ExternalStatus
       aria-label={why}
       onClick={() => useApp.getState().set({ settingsOpen: true, settingsFocus: "feeds" })}
     >
-      <TriangleAlert size={14} />
+      <TriangleAlert size={14} strokeWidth={1.8} />
     </button>
   );
 }
@@ -264,6 +272,9 @@ function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
         type="button"
         className="cal-main"
         onClick={() => toggle(c.id)}
+        // Said with its name: «Personal, mostrado».
+        aria-pressed={c.visible}
+        aria-label={c.name}
         title={c.visible ? t("sidebar.hide") : t("sidebar.show")}
       >
         <span className="swatch" style={{ "--c": c.color } as React.CSSProperties} />
@@ -276,7 +287,7 @@ function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
         title={t("sidebar.properties")}
         onClick={() => useApp.getState().set(propertiesOf(c.id))}
       >
-        <SlidersHorizontal size={13} />
+        <SlidersHorizontal size={13} strokeWidth={1.8} />
       </button>
       <button
         type="button"
@@ -284,7 +295,7 @@ function CalRow({ c, depth = 0 }: { c: CalendarDef; depth?: number }) {
         title={c.visible ? t("sidebar.hide") : t("sidebar.show")}
         onClick={() => toggle(c.id)}
       >
-        {c.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+        {c.visible ? <Eye size={14} strokeWidth={1.8} /> : <EyeOff size={14} strokeWidth={1.8} />}
       </button>
     </div>
   );

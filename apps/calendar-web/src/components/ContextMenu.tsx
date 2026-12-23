@@ -1,4 +1,11 @@
-import { PALETTE, timedSpan } from "@boni/calendar";
+import {
+  type CalEvent,
+  type CivilDay,
+  daySegments,
+  formatMinute,
+  isProposalId,
+  timedSpan,
+} from "@boni/calendar";
 import {
   Bell,
   CalendarDays,
@@ -9,6 +16,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Inbox,
   Maximize2,
   Plus,
   RefreshCw,
@@ -26,6 +34,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { COLORS, colorName } from "../colors.ts";
 import { isExternalCalendar } from "../external.ts";
 import { appRect, eventTarget, findInApp, keyTarget, onKeys } from "../host.ts";
 import { t } from "../i18n.ts";
@@ -34,6 +43,7 @@ import { type CtxTarget, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 import { propertiesOf } from "./CalendarList.tsx";
 import { statusText } from "./ExternalSettings.tsx";
+import { openByKeys } from "./useEventKeys.ts";
 import { focusMenu, useMenuKeys } from "./useMenuKeys.ts";
 import { lastPointerWasTouch } from "./useTouch.ts";
 
@@ -50,6 +60,12 @@ export function useContextMenuTrigger() {
       const el = eventTarget(e);
       if (!el) return;
       if (el.closest("input, textarea, select, .popover, .scrim, .menu, .ctx")) return;
+      // The box of the events without room has one menu, its list.
+      const crowd = el.closest<HTMLElement>(".ev-crowd");
+      if (crowd) {
+        e.preventDefault();
+        return crowd.click();
+      }
       const app = useApp.getState();
       let target: CtxTarget | null = null;
 
@@ -169,7 +185,7 @@ export function ContextMenu() {
   return (
     <div
       ref={ref}
-      className={`ctx ${flip ? "flip" : ""}`}
+      className={`ctx ${flip ? "flip" : ""} ${menu.target.kind === "crowd" ? "list" : ""}`}
       role="menu"
       onKeyDown={onKeyDown}
       style={{
@@ -181,6 +197,9 @@ export function ContextMenu() {
       {menu.target.kind === "event" && <EventItems id={menu.target.id} close={close} />}
       {menu.target.kind === "slot" && (
         <SlotItems day={menu.target.day} minute={menu.target.minute} close={close} />
+      )}
+      {menu.target.kind === "crowd" && (
+        <CrowdItems ids={menu.target.ids} day={menu.target.day} close={close} />
       )}
       {menu.target.kind === "calendar" && <CalendarItems id={menu.target.id} close={close} />}
     </div>
@@ -228,6 +247,44 @@ function Item({
   );
 }
 
+/** The events a «+N» of the grid stands for, one under another in the order of the day; a press opens one. */
+function CrowdItems({ ids, day, close }: { ids: string[]; day: CivilDay; close: () => void }) {
+  const events = useApp((s) => s.expanded());
+  const calendars = useApp((s) => s.data.calendars);
+  const { h24, locale } = useApp((s) => s.settings);
+  const start = (e: CalEvent) => daySegments(e).find((x) => x.day === day)?.start ?? 0;
+  const list = events
+    .filter((e) => ids.includes(e.id))
+    .map((e) => ({ e, at: start(e) }))
+    .sort((a, b) => a.at - b.at || a.e.title.localeCompare(b.e.title, locale, { numeric: true }));
+  const color = new Map(calendars.map((c) => [c.id, c.color]));
+  return (
+    <>
+      {list.map(({ e, at }) => (
+        <Item
+          key={e.id}
+          icon={
+            <span
+              className="swatch sm"
+              style={{ "--c": color.get(e.calendarId) } as CSSProperties}
+            />
+          }
+          onClick={(click) => {
+            close();
+            const s = useApp.getState();
+            // From the keyboard the detail takes the focus, as from an event of the grid.
+            if (click.detail === 0) openByKeys(e.id);
+            else s.clickSelect(e.id, { ctrl: false, shift: false });
+          }}
+        >
+          <span className="ctx-time">{formatMinute(at, h24, locale)}</span>
+          <span className="grow ctx-title">{e.title || t("event.untitled")}</span>
+        </Item>
+      ))}
+    </>
+  );
+}
+
 function EventItems({ id, close }: { id: string; close: () => void }) {
   const events = useApp((s) => s.expanded());
   const calendars = useApp((s) => s.data.calendars);
@@ -253,14 +310,32 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
     (e) => calendars.find((c) => c.id === e.calendarId)?.readOnly === true,
   );
   const canTask = targets.every((e) => useApp.getState().supportsTasks(e.calendarId));
-  const allTasks = targets.every((e) => e.isTask);
-  const allDone = targets.every((e) => e.done);
-  const suffix = multi ? ` (${ids.length})` : "";
+  // Each line says how many it changes, not how many are selected.
+  const tasks = targets.filter((e) => e.isTask);
+  const plain = targets.filter((e) => !e.isTask);
+  const open = tasks.filter((e) => !e.done);
+  const count = (n: number) => (multi ? ` (${n})` : "");
+  const suffix = count(ids.length);
+  const of = (list: CalEvent[]) => list.map((e) => e.id);
   const app = useApp.getState();
   const run = (fn: () => void) => () => {
     close();
     fn();
   };
+  // A proposal is looked at here and decided in Boni: nothing else can be done with it.
+  if (isProposalId(id))
+    return (
+      <>
+        <Item icon={<Maximize2 size={14} />} onClick={run(() => app.select(id, true))}>
+          {t("ctx.open")}
+        </Item>
+        {app.canOpenInbox() && (
+          <Item icon={<Inbox size={14} />} onClick={run(() => app.openInbox(id))}>
+            {t("event.openInbox")}
+          </Item>
+        )}
+      </>
+    );
   return (
     <>
       {!multi && (
@@ -268,7 +343,7 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
           <Item icon={<Maximize2 size={14} />} onClick={run(() => app.select(id, true))}>
             {t("ctx.open")}
           </Item>
-          {(compact || lastPointerWasTouch()) && (
+          {(compact || lastPointerWasTouch()) && !locked && (
             <Item icon={<SquareDashedMousePointer size={14} />} onClick={run(() => app.pick(id))}>
               {t("ctx.select")}
             </Item>
@@ -281,13 +356,17 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
           {t(notesBridge()?.noteApp === "boni" ? "event.openInBoni" : "ctx.openNote")}
         </Item>
       )}
-      {canTask && allTasks && (
+      {canTask && tasks.length > 0 && (
         <Item
-          icon={allDone ? <Square size={14} /> : <CheckSquare size={14} />}
+          icon={open.length ? <CheckSquare size={14} /> : <Square size={14} />}
           disabled={locked}
-          onClick={run(() => app.editEvents(ids, { done: !allDone }))}
+          onClick={run(() =>
+            app.editEvents(of(open.length ? open : tasks), { done: open.length > 0 }),
+          )}
         >
-          {(allDone ? t("ctx.markUndone") : t("ctx.markDone")) + suffix}
+          {open.length
+            ? t("ctx.markDone") + count(open.length)
+            : t("ctx.markUndone") + count(tasks.length)}
         </Item>
       )}
       {canTask && (
@@ -295,10 +374,12 @@ function EventItems({ id, close }: { id: string; close: () => void }) {
           icon={<CalendarDays size={14} />}
           disabled={locked}
           onClick={run(() =>
-            app.editEvents(ids, allTasks ? { isTask: false, done: false } : { isTask: true }),
+            plain.length
+              ? app.editEvents(of(plain), { isTask: true })
+              : app.editEvents(ids, { isTask: false, done: false }),
           )}
         >
-          {(allTasks ? t("ctx.makeEvent") : t("ctx.makeTask")) + suffix}
+          {plain.length ? t("ctx.makeTask") + count(plain.length) : t("ctx.makeEvent") + suffix}
         </Item>
       )}
       <Item
@@ -457,11 +538,12 @@ function CalendarItems({ id, close }: { id: string; close: () => void }) {
         <>
           <div className="menu-sep" />
           <div className="ctx-colors" role="group" aria-label={t("ctx.color")}>
-            {Object.values(PALETTE).map((c) => (
+            {COLORS.map((c) => (
               <button
                 type="button"
                 key={c}
-                aria-label={c}
+                aria-label={colorName(c)}
+                aria-pressed={c === cal.color}
                 className={`swatch pick ${c === cal.color ? "on" : ""}`}
                 style={{ "--c": c } as CSSProperties}
                 onClick={run(() => app.updateCalendar(id, { color: c }))}

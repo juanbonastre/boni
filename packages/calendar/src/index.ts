@@ -8,6 +8,7 @@ export * from "./link.ts";
 export * from "./mappingRoles.ts";
 export * from "./model.ts";
 export * from "./notes.ts";
+export * from "./plainText.ts";
 export * from "./projection.ts";
 export * from "./provider.ts";
 export * from "./queries.ts";

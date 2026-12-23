@@ -54,7 +54,7 @@ test("a calendar's reminders are chosen in Settings and its events become notifi
   await expect.poll(async () => (await notices(page))?.length ?? 0).toBeGreaterThan(0);
   const list = (await notices(page)) as Notice[];
   const fup = list.find((n) => n.title === "Clase FUP");
-  expect(fup?.body).toBe("Vie 19 Sept, 11:00–13:00 · Aula A-201");
+  expect(fup?.body.replace(/\s/g, " ")).toBe("Vie 19 sept, 11:00–13:00 · Aula A-201");
   expect(fup?.at).toBe(Date.UTC(2025, 8, 19, 8, 50)); // 10:50 in Madrid
 
   // Clicking the notification shows that event.
@@ -71,7 +71,8 @@ test("an event can have its own reminders, or none, instead of its calendar's", 
   await open(page);
   await page.locator(".ev", { hasText: "Dentista" }).first().click();
   const row = page.locator(".popover .prop-row", { hasText: "Avisos" });
-  await expect(row).toContainText("Como el calendario (Sin avisos)");
+  await expect(row).toContainText("Como el calendario");
+  await expect(row).toContainText("Sin avisos");
   await row.locator(".choice-btn").click();
   await page.locator(".choice-menu .menu-item", { hasText: "1 h antes" }).click();
   await page.keyboard.press("Escape");

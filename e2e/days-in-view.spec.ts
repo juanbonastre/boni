@@ -234,7 +234,8 @@ for (const [width, sidebar] of [
   }) => {
     await page.setViewportSize({ width, height: 768 });
     await open(page, [{ title: "Vacuna", day: "2025-09-21", from: "10:00", to: "11:00" }]);
-    if (!sidebar) await page.keyboard.press("[");
+    // It folds by itself where it leaves no room (task 224).
+    await expect(page.locator(".sidebar")).toBeVisible({ visible: sidebar });
     await expect.poll(() => heads(page)).toHaveLength(7);
     await ev(page, "Vacuna").click();
     await page.locator(".popover").getByTitle("Abrir como panel").click();

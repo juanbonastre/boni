@@ -25,8 +25,9 @@ const PRESETS: Record<Reminder["kind"], Reminder[]> = {
 };
 
 export function reminderLabel(r: Reminder, h24: boolean): string {
+  const { locale } = useApp.getState().settings;
   if (r.kind === "day") {
-    const time = formatMinute(r.at, h24);
+    const time = formatMinute(r.at, h24, locale);
     if (r.days === 0) return t("reminders.sameDay", { time });
     if (r.days === 1) return t("reminders.dayBefore", { time });
     return t("reminders.daysBefore", { n: r.days, time });
@@ -73,9 +74,6 @@ export function RemindersPicker({
   const has = (r: Reminder) => value.some((x) => sameReminder(x, r));
   const toggle = (r: Reminder) =>
     onChange(sortReminders(has(r) ? value.filter((x) => !sameReminder(x, r)) : [...value, r]));
-  const label = inherit?.active
-    ? t("reminders.asCalendar", { summary: inherit.summary })
-    : remindersSummary(value, h24);
   return (
     <div className="choice reminders-picker">
       {named.name}
@@ -88,7 +86,14 @@ export function RemindersPicker({
         {...named.button}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className={value.length === 0 && !inherit?.active ? "muted" : ""}>{label}</span>
+        {inherit?.active ? (
+          <>
+            <span>{t("reminders.asCalendarShort")}</span>
+            <span className="muted small">{inherit.summary}</span>
+          </>
+        ) : (
+          <span className={value.length === 0 ? "muted" : ""}>{remindersSummary(value, h24)}</span>
+        )}
       </button>
       <Menu open={open} onClose={() => setOpen(false)} className="choice-menu">
         {inherit && (
@@ -156,7 +161,7 @@ export function RemindersSettings() {
   const list = calendars.filter((c) => !c.readOnly || isExternalCalendar(c.id));
   return (
     <div ref={ref} className="reminder-settings">
-      <p className="muted small">{t("reminders.hint")}</p>
+      <p className="muted small section-hint">{t("reminders.hint")}</p>
       {list.map((c) => {
         const d: ReminderDefaults = app.remindersOf(c.id);
         const set = (patch: Partial<ReminderDefaults>) =>

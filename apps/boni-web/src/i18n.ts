@@ -4577,9 +4577,9 @@ const en: Record<Key, string> = {
   "inbox.wouldAcceptHelp":
     "You accepted several like this one without changes. Boni accepts nothing alone yet: it only measures",
   "log.autoAccept":
-    "Of your last {decided} decisions on proposals taken from a mail, Boni would have accepted {would} alone and been right in {right}.",
+    "Of your last {decided} decisions about proposals taken from mail, Boni would have accepted {would} by itself, {right} of them correctly.",
   "log.autoAccept.none":
-    "Of your last {decided} decisions on proposals taken from a mail, Boni would not have accepted any alone yet.",
+    "Of your last {decided} decisions about proposals taken from mail, Boni would not have accepted any by itself yet.",
   "accuracy.title": "Accuracy",
   "accuracy.area.choice": "Collections",
   "accuracy.area.fill": "Fields",
@@ -5684,7 +5684,7 @@ const en: Record<Key, string> = {
   "auto.conv.change.undoWhole": "What a run writes is undone whole",
   "auto.conv.change.automationLimits": "Its limits are an automation's",
   "auto.conv.change.pageValueAsks": "It set a value on its page without asking; now it asks",
-  "auto.conv.change.permissionDecides": "It does not accept alone: «Permiso» decides",
+  "auto.conv.change.permissionDecides": "It does not accept by itself: «Permission» decides",
   "auto.conv.change.doubtAsks": "Its doubt is a question in the Inbox, and it expires",
   "auto.conv.change.other": "Another change",
   "auto.ver.converted": "Converted",
@@ -6045,13 +6045,13 @@ const en: Record<Key, string> = {
   "log.role.reader": "Reading",
   "log.role.decider": "Decider",
   "log.role.reviewer": "Reviewer",
-  "flow.desc.entities.get": "Reads a record (in «Leer correo», the mail that started it).",
+  "flow.desc.entities.get": "Reads a record (in «Read mail», the mail that started it).",
   "flow.desc.entities.create":
     "Makes the record; when what it carries comes from outside, it leaves it in the Inbox.",
   "flow.desc.entities.update": "Changes some fields of a record.",
   "flow.desc.entities.query": "Looks for records of a collection.",
   "flow.desc.entities.origin":
-    "Says where a record comes from: who made it and when, the automation, its mail and the «Aceptar».",
+    "Says where a record comes from: who made it and when, the automation, its mail and the «Accept».",
   "flow.desc.inbox.pending": "What waits in the Inbox, with who proposed it and from which mail.",
   "flow.desc.pages.create": "Makes one of your pages, empty, with its name.",
   "flow.desc.pages.add_block":
@@ -6108,7 +6108,7 @@ const en: Record<Key, string> = {
   "flow.desc.inbox.fold":
     "What a reply in the same thread repeats does not appear again in the Inbox.",
   "flow.desc.inbox.accept_alone":
-    "With «Solo» on, accepts alone the proposals like those you always accept.",
+    "With «Alone» on, accepts alone the proposals like those you always accept.",
   "flow.desc.guide.decisions":
     "Your decisions on the mail's proposals, as the reviewer reads them, and the rules the code already found.",
   "flow.desc.guide.measure":
@@ -6118,7 +6118,7 @@ const en: Record<Key, string> = {
   "flow.desc.function.run":
     "Runs an active extension's function in the box and says what it would change, writing nothing.",
   "flow.desc.function.apply":
-    "Applies what a «Función» gave: in the background it waits for you in the Inbox as one proposal.",
+    "Applies what a «Function» gave: in the background it waits for you in the Inbox as one proposal.",
   "flow.desc.mail.save":
     "Keeps the mailbox's new mail in Correos, with its attachments, its original, its invitation and its thread.",
   "flow.desc.read_message": "Reads the mail and finds what it asks you to do or to go to.",
@@ -6328,12 +6328,12 @@ const en: Record<Key, string> = {
   "flows.testWith": "Try with…",
   "flows.findMail": "Find a mail",
   "flows.problem.piece-needs-record": "Only in an automation a record starts",
-  "flows.problem.fetch-needs-save": "«Guardar en Correos» is missing, with no condition",
-  "flows.problem.piece-needs-mailbox": "Only in «Traer correo»",
-  "flows.problem.piece-needs-decisions": "Only in «Revisar la guía»",
+  "flows.problem.fetch-needs-save": "«Save in Mails» is missing, with no condition",
+  "flows.problem.piece-needs-mailbox": "Only in «Fetch mail»",
+  "flows.problem.piece-needs-decisions": "Only in «Review the guide»",
   "flows.problem.review-needs-steps":
-    "«Medir releyendo» and «Sugerencia» are missing, with no condition",
-  "flows.problem.budget-needs-notice": "«Avisar» is missing, with no condition",
+    "«Measure by repeating» and «Suggestion» are missing, with no condition",
+  "flows.problem.budget-needs-notice": "«Notify» is missing, with no condition",
   "flows.problem.collection-not-literal": "Pick its collection from the list",
   "flows.inputName.mail": "Mail",
   "flows.inputName.text": "Text",
@@ -6423,7 +6423,7 @@ const en: Record<Key, string> = {
   "flows.function.code": "Code",
   "flows.function.tests": "Tests ({n})",
   "flows.problem.function-unknown": "Not a function of an active extension",
-  "flows.problem.apply-needs-function": "Needs a «Función» step's result",
+  "flows.problem.apply-needs-function": "Needs a «Function» step's result",
   "flows.trigger.viaMail": "Comes from the Mail connector",
   "flows.piece.reads": "Boni's · reads",
   "flows.piece.changes": "Boni's · changes the Inbox",
@@ -6579,7 +6579,7 @@ const en: Record<Key, string> = {
   "history.putBack": "Put back",
   "history.putBackDone": "Value put back",
   "history.seenBy": "Who has seen it",
-  "history.nobody": "No AI nor anyone recorded.",
+  "history.nobody": "Nobody is recorded, neither a person nor an AI.",
   "history.openAudit": "See the collection's audit",
   "cols.kpi.rows": "Records",
   "cols.kpi.storage": "Storage",
@@ -7233,7 +7233,7 @@ const en: Record<Key, string> = {
   "cat.Anillo": "Ring",
   "cat.Color": "Colour",
   "cat.Título": "Heading",
-  "cat.Para escribir": "To write",
+  "cat.Para escribir": "Writing",
   "cat.Texto": "Text",
   "cat.Tamaño": "Size",
   "cat.Grande": "Large",
@@ -7571,7 +7571,7 @@ const en: Record<Key, string> = {
   "mail.proposeAgain": "Again",
   "mail.proposeNoCollections": "Choose in Settings › Mail where tasks go",
   "mail.proposeFailed": "The mail could not be read",
-  "mail.proposeFlowOff": "«Leer correo» is off in Automations",
+  "mail.proposeFlowOff": "«Read mail» is off in Automations",
   "mail.from": "From",
   "mail.to": "To",
   "mail.cc": "Cc",
@@ -7649,7 +7649,7 @@ const en: Record<Key, string> = {
   "page.refused": "Couldn't save the page",
   "page.loadError": "Couldn't open the page. Check the connection.",
   "page.name": "Page name",
-  "block.write": "To write",
+  "block.write": "Writing",
   "block.chartNew": "Spending chart…",
   "block.charts": "Charts",
   "block.actions": "Buttons",
@@ -7938,7 +7938,7 @@ const en: Record<Key, string> = {
   "settings.section.appearance": "Appearance",
   "settings.section.desktop": "Desktop",
   "mail.help":
-    "Boni reads your mailbox every few minutes without changing anything in it. Each new mail is kept in «Correos» and, if it asks you for something, leaves a proposal in the inbox.",
+    "Boni reads your mailbox every few minutes without changing anything in it. Each new mail is kept in «Mails» and, if it asks you for something, leaves a proposal in the inbox.",
   "mail.server": "IMAP server",
   "mail.folder": "Folder",
   "mail.user": "User",
@@ -8026,10 +8026,10 @@ const en: Record<Key, string> = {
   "mail.error.no-store": "The server has no core data.",
   "mail.error.offline": "No connection to the server.",
   "mail.error.failed": "It could not be done.",
-  "mail.error.fetch-off": "«Traer correo» is off.",
+  "mail.error.fetch-off": "«Fetch mail» is off.",
   "mail.authserv": "Authentication",
   "mail.authserv.help":
-    "The server that checks who sends your mail. With one chosen, a sender you accepted three times or more is saved alone when «Solo conocidos» is on «Sí»; if the mail only pretends to be them, Boni asks.",
+    "The server that checks who sends your mail. With one chosen, mail from a sender you accepted three times or more is saved without asking when «Known only» is on «Yes»; if the mail only pretends to be from them, Boni asks.",
   "mail.authserv.none": "None",
   "mail.authserv.option": "{id} · {n}",
   "mail.authserv.empty": "None of your last 200 mails says which server checked it.",
@@ -8037,8 +8037,8 @@ const en: Record<Key, string> = {
     "{id} does not appear in your last 200 mails: until it does, Boni always asks.",
   "mail.authserv.saved": "Authentication saved",
   "mail.error.bad-authserv": "That server does not appear in your last mails.",
-  "mail.error.fetch-stopped": "«Traer correo» stopped without bringing the mail.",
-  "mail.review.off": "«Revisar la guía» is off.",
+  "mail.error.fetch-stopped": "«Fetch mail» stopped without bringing the mail.",
+  "mail.review.off": "«Review the guide» is off.",
   "log.loading": "Loading…",
   "log.noDetail": "What it did cannot be shown.",
   "log.decision.allow": "done",

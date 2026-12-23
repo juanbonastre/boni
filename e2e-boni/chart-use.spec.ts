@@ -377,7 +377,7 @@ test.describe("on the phone", () => {
     await box.fill("-5");
     await box.press("Enter");
     await expect(page.locator(".toast")).toContainText("Duración no válida");
-    await expect(prop(page, "Lectura")).toHaveText("1 h 30 min");
+    await expect(prop(page, "Lectura")).toHaveText("1h 30min");
     expect((await requests(page, "PUT api/data/rows/r1")).join()).not.toContain("-5");
   });
 

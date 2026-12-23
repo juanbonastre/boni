@@ -100,4 +100,6 @@ describe("a duration typed in a cell (problem 18)", () => {
 
 it("problem 250 · a duration is said as people say it", () => {
   expect([15, 60, 90, 0].map(durationWords)).toEqual(["15 min", "1 h", "1 h 30 min", "0 min"]);
+  // As Boni Calendar writes them, without what is zero (360).
+  expect([15, 60, 75, 0].map(durationText)).toEqual(["15min", "1h", "1h 15min", "0min"]);
 });

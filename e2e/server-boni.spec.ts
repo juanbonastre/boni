@@ -456,7 +456,7 @@ test("«Separar por»: a calendar split by a field is a folded group with one ca
   await expect(modal.locator(".schema-member")).toHaveCount(await members.count());
   await modal
     .locator(".schema-member", { hasText: "Gestiones" })
-    .getByRole("button", { name: "Gestiones: #fb923c" })
+    .getByRole("button", { name: "Gestiones: Naranja" })
     .click();
   const h = { authorization: `Bearer ${await token()}` };
   await expect
@@ -539,7 +539,7 @@ test.describe("on a phone, in English", () => {
     };
     await page.route("**/api/collections/remove", (r) => r.abort("internetdisconnected"));
     await remove();
-    await expect(page.locator(".toast")).toContainText("Could not save");
+    await expect(page.locator(".toast")).toContainText("Couldn't save");
     await expect(row).toHaveCount(1);
     await page.unroute("**/api/collections/remove");
     await remove();

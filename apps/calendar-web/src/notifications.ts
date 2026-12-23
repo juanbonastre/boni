@@ -4,14 +4,12 @@ import {
   expandAll,
   formatMinute,
   isProposalId,
-  monthNames,
   type ReminderDefaults,
   todayIn,
   toLocal,
   upcomingAlerts,
-  weekday,
-  weekdayNames,
 } from "@boni/calendar";
+import { dayText } from "./dateText.ts";
 import { t } from "./i18n.ts";
 
 /**
@@ -34,9 +32,7 @@ export const NOTICE_HOURS = 48;
 function dayWord(day: number, today: number, locale: "es" | "en"): string {
   if (day === today) return t("notice.today", undefined, locale);
   if (day === today + 1) return t("notice.tomorrow", undefined, locale);
-  const d = civilFromDays(day);
-  const wd = weekdayNames(locale, "short")[weekday(day)] ?? "";
-  return `${wd} ${d.d} ${monthNames(locale, "short")[d.m - 1] ?? ""}`;
+  return dayText(day, locale, civilFromDays(today).y, { bare: true });
 }
 
 /**
@@ -66,7 +62,7 @@ export function noticesFor(
     if (ev && ev.when.kind === "timed") {
       const s = toLocal(ev.when.start, tz);
       const e = toLocal(ev.when.end, tz);
-      when += `, ${formatMinute(s.minute, h24)}–${formatMinute(e.minute, h24)}`;
+      when += `, ${formatMinute(s.minute, h24, locale)}–${formatMinute(e.minute, h24, locale)}`;
     } else when += `, ${t("notice.allDay", undefined, locale)}`;
     return {
       id: a.id,

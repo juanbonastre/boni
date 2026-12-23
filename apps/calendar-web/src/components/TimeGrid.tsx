@@ -6,6 +6,7 @@ import {
   type CalEvent,
   type CalendarDef,
   type CivilDay,
+  type Crowd,
   civilFromDays,
   type DaySegment,
   formatMinute,
@@ -23,7 +24,7 @@ import {
   videoLink,
   weekdayNames,
 } from "@boni/calendar";
-import { Check, Plus, Repeat, Video } from "lucide-react";
+import { Check, CornerDownRight, Plus, Repeat, Video } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -47,9 +48,15 @@ import { useTouchGestures } from "./useTouch.ts";
 const BLOCK = 1;
 /** While zooming, scale the committed layout on the compositor up to this stretch, then re-layout. */
 const ZOOM_STRETCH_LIMIT = 0.5;
-const GUTTER = 64;
+const GUTTER = 70;
+/** On a phone, where the days need the room. */
+const GUTTER_COMPACT = 64;
 /** The narrowest a day can be with its titles still readable: fewer days are shown before that. */
 const MIN_DAY_W = 70;
+/** The narrowest an event can be and still say something: with more at once than fit so, the last ones go in a «+N». */
+const MIN_EVENT_W = 26;
+/** How near the current time's label an hour's is left out: the height of a label (px). */
+const LABEL_H = 15;
 
 const snapPx = (v: number): number => {
   const dpr = window.devicePixelRatio || 1;
@@ -80,6 +87,9 @@ export function TimeGrid() {
   const linesRef = useRef<HTMLDivElement>(null);
 
   const [block, setBlock] = useState(() => Math.floor(vp.viewX / BLOCK) * BLOCK);
+  /** How many events fit side by side in a day, and the hours' height the labels are laid out for. */
+  const [maxCols, setMaxCols] = useState(20);
+  const [labelHh, setLabelHh] = useState(() => vp.hh);
   const renderStart = block - BLOCK;
   const renderCount = n + 3 * BLOCK;
   const renderStartRef = useRef(renderStart);
@@ -124,6 +134,8 @@ export function TimeGrid() {
         ln.classList.toggle("fine", hh >= 90);
       }
       root.classList.toggle("zoom-coarse", hh < 34);
+      // Only the labels near the current time read it, and it changes with the zoom, not with the scroll.
+      setLabelHh(hh);
       lastHh.current = hh;
     }
     // Whole device pixels only: a fractional offset on a GPU layer resamples (blurs) the text inside it.
@@ -208,6 +220,7 @@ export function TimeGrid() {
       const dpr = window.devicePixelRatio || 1;
       const colW = Math.floor((w * dpr) / n) / dpr; // whole device pixels: crisp column edges and text
       root.style.setProperty("--colw", `${colW}px`);
+      setMaxCols(Math.max(2, Math.floor(colW / MIN_EVENT_W)));
       vp.setSize(h, colW, n);
     };
     measure();
@@ -231,7 +244,8 @@ export function TimeGrid() {
         vp.reset({ viewX: target });
       } else {
         vp.reset({ viewX: target, hh: Math.min(72, Math.max(44, vp.bodyHeight / 14)) });
-        vp.scrollToMinute(7 * 60, false);
+        // Seven o'clock whole, with its label, which sits over its line.
+        vp.scrollToMinute(7 * 60 - (LABEL_H / vp.hh) * 60, false);
       }
       blockRef.current = Math.floor(target / BLOCK) * BLOCK;
       setBlock(blockRef.current);
@@ -336,6 +350,8 @@ export function TimeGrid() {
     ? Math.round((tzOffsetMs(shownAt, second) - tzOffsetMs(shownAt, tz)) / 60000)
     : 0;
   const names = weekdayNames(settings.locale, "short");
+  /** The day is one of those in view, not of those painted beside them for the scroll. */
+  const inView = (d: CivilDay) => d >= visStart && d < visStart + n;
 
   return (
     <div
@@ -345,7 +361,7 @@ export function TimeGrid() {
         {
           "--n": n,
           "--lanes": lanes,
-          "--gutter": `${GUTTER}px`,
+          "--gutter": `${compact ? GUTTER_COMPACT : GUTTER}px`,
           "--gutters": second ? 2 : 1,
         } as CSSProperties
       }
@@ -370,7 +386,7 @@ export function TimeGrid() {
           {second && <span className="tz-label">{gmtLabel(shownAt, second)}</span>}
           {settings.weekNumbers && (
             <span className="week-no">
-              {t("grid.week", { n: isoWeek(useVisible.getState().start) })}
+              {t("grid.week", { n: isoWeek(visStart + Math.floor((n - 1) / 2)) })}
             </span>
           )}
         </div>
@@ -382,6 +398,7 @@ export function TimeGrid() {
                 day={d}
                 index={d - renderStart}
                 isToday={d === today}
+                inView={inView(d)}
                 names={names}
               />
             ))}
@@ -455,6 +472,8 @@ export function TimeGrid() {
           <div className="gutter-inner" ref={gutterInnerRef}>
             <HourLabels
               h24={settings.h24}
+              locale={settings.locale}
+              hh={labelHh}
               shift={0}
               nowMinute={nowLocal.minute}
               showNow={showNow}
@@ -466,6 +485,8 @@ export function TimeGrid() {
             <div className="gutter-inner" ref={gutter2InnerRef}>
               <HourLabels
                 h24={settings.h24}
+                locale={settings.locale}
+                hh={labelHh}
                 shift={secondShift}
                 nowMinute={nowLocal.minute}
                 showNow={false}
@@ -493,6 +514,8 @@ export function TimeGrid() {
                 h24={settings.h24}
                 locale={settings.locale}
                 weekend={isWeekend(d)}
+                maxCols={maxCols}
+                inView={inView(d)}
               />
             ))}
           </div>
@@ -517,11 +540,14 @@ const DayHead = memo(function DayHead({
   day,
   index,
   isToday,
+  inView,
   names,
 }: {
   day: CivilDay;
   index: number;
   isToday: boolean;
+  /** On screen: only then does Tab stop at it. */
+  inView: boolean;
   names: string[];
 }) {
   const { d } = civilFromDays(day);
@@ -529,6 +555,7 @@ const DayHead = memo(function DayHead({
   return (
     <button
       type="button"
+      tabIndex={inView ? 0 : -1}
       className={`day-head ${isToday ? "today" : ""}`}
       style={{ left: `calc(${index} * var(--colw))` }}
       onClick={() => {
@@ -545,11 +572,16 @@ const DayHead = memo(function DayHead({
 
 const HourLabels = memo(function HourLabels({
   h24,
+  locale,
+  hh,
   shift,
   nowMinute,
   showNow,
 }: {
   h24: boolean;
+  locale: Locale;
+  /** The height of an hour. */
+  hh: number;
   shift: number;
   nowMinute: number;
   showNow: boolean;
@@ -564,10 +596,10 @@ const HourLabels = memo(function HourLabels({
         className="hour-label"
         style={{
           top: `${(h / 24) * 100}%`,
-          opacity: showNow && dist < 14 && shift === 0 ? 0 : undefined,
+          opacity: showNow && (dist / 60) * hh < LABEL_H && shift === 0 ? 0 : undefined,
         }}
       >
-        {formatMinute(minute, h24)}
+        {formatMinute(minute, h24, locale)}
       </span>,
     );
   }
@@ -576,7 +608,7 @@ const HourLabels = memo(function HourLabels({
       {labels}
       {showNow && shift === 0 && (
         <span className="now-label" style={{ top: `${(nowMinute / 1440) * 100}%` }}>
-          {formatMinute(nowMinute, h24)}
+          {formatMinute(nowMinute, h24, locale)}
         </span>
       )}
     </>
@@ -600,20 +632,30 @@ interface DayColumnProps {
   h24: boolean;
   locale: Locale;
   weekend: boolean;
+  /** How many events fit side by side. */
+  maxCols: number;
+  inView: boolean;
 }
 
 const DayColumn = memo(function DayColumn(p: DayColumnProps) {
-  const placed = useMemo(() => {
-    if (!p.segs) return [];
+  // What is in hand is never one of a «+N»: dragged, just made or selected. As text: the same ones, the same layout.
+  const inHand = [p.dragId, p.newId, ...p.selectedIds]
+    .filter((id) => id && p.segs?.some((s) => s.eventId === id))
+    .join("\n");
+  const { placed, crowds } = useMemo(() => {
+    if (!p.segs) return { placed: [], crowds: [] };
     const layout = layoutColumns(
       p.segs.map((s) => ({ id: s.eventId, start: s.start, end: s.end })),
+      p.maxCols,
+      inHand ? inHand.split("\n") : [],
     );
     const bySeg = new Map(p.segs.map((s) => [s.eventId, s]));
-    return layout.flatMap((l) => {
+    const placed = layout.placed.flatMap((l) => {
       const seg = bySeg.get(l.id);
       return seg ? [{ seg, l }] : [];
     });
-  }, [p.segs]);
+    return { placed, crowds: layout.crowds };
+  }, [p.segs, p.maxCols, inHand]);
 
   return (
     <div
@@ -643,16 +685,53 @@ const DayColumn = memo(function DayColumn(p: DayColumnProps) {
           />
         );
       })}
+      {crowds.map((c) => (
+        <CrowdBox key={c.ids[0]} crowd={c} day={p.day} inView={p.inView} />
+      ))}
       {p.isToday && <div className="now-line" style={{ top: `${(p.nowMinute / 1440) * 100}%` }} />}
     </div>
   );
 });
 
-function evTime(ev: CalEvent, seg: DaySegment, h24: boolean): string {
+/** The events at once that have no room side by side: how many, and all of them in a menu. */
+function CrowdBox({ crowd, day, inView }: { crowd: Crowd; day: CivilDay; inView: boolean }) {
+  const { ids, start, end, cols } = crowd;
+  const name = t("grid.crowd", { n: ids.length });
+  return (
+    <button
+      type="button"
+      className="ev-crowd"
+      data-crowd={ids.join(" ")}
+      tabIndex={inView ? 0 : -1}
+      aria-haspopup="menu"
+      aria-label={name}
+      title={name}
+      style={{
+        top: `${(start / 1440) * 100}%`,
+        height: `calc(${((end - start) / 1440) * 100}% - 2px)`,
+        left: `calc(${((cols - 1) / cols) * 100}% + 1px)`,
+        width: `calc(${100 / cols}% - 3px)`,
+      }}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const y = e.detail === 0 ? r.top : e.clientY;
+        useApp.getState().set({
+          popoverId: null,
+          ctxMenu: { x: r.right + 4, y, target: { kind: "crowd", ids, day } },
+        });
+      }}
+    >
+      <span>+{ids.length}</span>
+    </button>
+  );
+}
+
+/** Its hours: the real ones, also in the part of a day it only goes on in. */
+function evTime(ev: CalEvent, h24: boolean, locale: Locale): string {
   if (ev.when.kind !== "timed") return "";
-  const a = formatMinute(seg.start, h24);
-  const b = formatMinute(seg.end >= 1440 ? 0 : seg.end, h24);
-  return `${a}–${b}`;
+  const { start, end, tz } = ev.when;
+  const at = (ms: number) => formatMinute(toLocal(ms, tz).minute, h24, locale);
+  return `${at(start)}–${at(end)}`;
 }
 
 const EventBlock = memo(function EventBlock(p: {
@@ -690,7 +769,7 @@ const EventBlock = memo(function EventBlock(p: {
       className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
       // Several at once leave no room for the words.
-      title={[ev.title, evTime(ev, seg, p.h24)].filter(Boolean).join("\n")}
+      title={[ev.title, evTime(ev, p.h24, p.locale)].filter(Boolean).join("\n")}
       style={style}
     >
       <span className="ev-body">
@@ -700,6 +779,7 @@ const EventBlock = memo(function EventBlock(p: {
           </span>
         )}
         <span className="ev-head">
+          {seg.continuesBefore && <CornerDownRight size={11} className="goes-on" />}
           <span className="ev-title">{ev.title || t("event.untitled")}</span>
           {ev.recurrence && <Repeat size={10} className="rep" />}
           {p.join && (
@@ -708,7 +788,7 @@ const EventBlock = memo(function EventBlock(p: {
             </span>
           )}
         </span>
-        <span className="ev-time">{evTime(ev, seg, p.h24)}</span>
+        <span className="ev-time">{evTime(ev, p.h24, p.locale)}</span>
       </span>
       {!seg.continuesBefore && (
         <span className="ev-resize top" data-resize={ev.id} data-edge="start" />

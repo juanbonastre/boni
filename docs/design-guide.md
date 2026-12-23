@@ -67,7 +67,7 @@ behaviour covered by `e2e/`. Validated by the owner on the desktop app up to ver
 | `--accent` / `--accent-soft` | `#7b8cff` / 16 % accent | `#4b5ce0` / 12 % accent |
 | `--now` (current time, today) | `#ff5f5f` | `#e5383b` |
 | `--hover` | white 6 % | black 5 % |
-| Shadow (menus, popovers) | `0 12px 40px #0008, 0 2px 8px #0006` | softer, bluish |
+| Shadow (menus, popovers; `--shadow-drag` under a dragged event) | `0 12px 40px #0008, 0 2px 8px #0006` | softer, bluish |
 
 Calendar palette (colour of a calendar, always from this list): violet `#a78bfa`, orange `#fb923c`, coral `#f87171`,
 amber `#fbbf24`, green `#4ade80`, teal `#2dd4bf`, sky `#38bdf8`, blue `#60a5fa`, pink `#f472b6`, red `#ef4444`,
@@ -93,7 +93,9 @@ slate `#94a3b8`.
 - Top bar: title (month in bold, year muted), view picker, "Today", previous/next, detail-panel toggle. Its buttons never
   shrink: the title gives way, the year first; beside the detail's panel in a narrow window the month is in short (task 218).
 - Sidebar: mini month whose highlighted band is exactly the visible days, calendars grouped by account with colour
-  swatch, eye (and a properties gear on hover), search and new-event buttons on top, settings at the bottom.
+  swatch, eye (and a properties gear on hover), search and new-event buttons on top, settings and help at the bottom, as
+  in Boni. Its titles, squares and icons start on one line, 16 px in (task 224). The small month is one Tab stop: the
+  arrows, `Home`, `End`, `PageUp` and `PageDown` go over its days.
 - Event detail header: (open note in Obsidian, only for events that have a note), more, expand, close. The detail is a popover anchored to the event; the expand button turns it into a right side panel. Fields in order:
   title, date and times, repeat, calendar, type (Event / Task) and done (only when the calendar maps a task column),
   calendar properties, location, description (only when the calendar maps one, or an external event brings it),
@@ -117,8 +119,13 @@ slate `#94a3b8`.
   calendar of the user's); a linked record is one item in its own colour with the external calendar's colour on its
   right edge (half the month's dot), its time is the external event's and is not edited or dragged, and an «Enlace»
   row names the calendar it follows (the event's title and place as the tooltip), with «Quitar enlace» (task 50).
+- **The detail has two left edges** (task 224): the names (and the date's lines) 42 px in, what they are worth 153 px in,
+  whatever draws it. What is read only is one line, cut with «…». A task's head says «Tarea», and its whole «Hecha» line ticks
+  it. A date opens the app's own month (`DayPicker`, over the same `MonthGrid` as the sidebar's), on a phone the phone's own.
+  An address without «https://» is completed; a text that is no address stays, and is said.
 - Context menus (right click or long press) on events, empty time slots, month cells and calendars; the same actions as
-  the detail where they exist. Several selected events: actions apply to all and show "(n)". With an event selected or with
+  the detail where they exist. Several selected events: actions apply to all and show how many each line changes, "(n)": of an
+  event and a task, one turns into a task and one into an event. A proposal's menu only opens it (task 224). With an event selected or with
   the focus, `Shift+F10` or the menu key opens its menu.
 - Calendar properties dialog (sidebar gear, context menu): name, colour, **Calendar view** (which column of each row plays
   date, start and end time, end date and tasks; a status column also asks "Done when"), then **Other properties** (the
@@ -134,13 +141,21 @@ slate `#94a3b8`.
   card, under 110 px it takes up to three lines (the repeat icon goes to the card's corner), beside its hour the hour goes
   first, and every event has it whole in its tooltip; a bar that began before the days in view has its title where it starts being seen. In
   the month a day shows what fits in its week and «+N más», whole-day events too (task 218).
-- Command palette (`Ctrl+K`): commands, event search, "go to date" and natural-language quick create
+- **Many events at once** (task 224): none is under 26 px wide; the ones that do not fit go in a «+N» box in the last
+  column, whose menu lists them in time order; what is dragged, just made or selected keeps a column. **An event over midnight** has its real hours on both days, and on the second a
+  bent arrow says that it goes on.
+- **The hours:** the current time's label takes the place of an hour's that it would touch, and the grid opens with its first
+  hour whole. The days take whole pixels; what is left over at the right stays empty, never a strip of the next day.
+- **The week's number** (a setting) is that of most of its days, also with weeks from Sunday; it is in the corner of the
+  hours, in each row of the month (only the number on a phone) and in the small month (task 224).
+- Command palette (`Ctrl+K`), the same box as Boni's «Buscar» (12 % from the top, a line of 48 px with the glass and 16 px
+  text, rows of 36 px; task 224): commands, event search, "go to date" and natural-language quick create
   ("clase FUP manana 10-12 #docencia"). "12/31" is read in the order of the app's language (month first in English); a
   date that does not exist stays in the title; the preview gives the year of a day that is not in this one. It reads an
   hour, a day, a length and a repetition as they are said («21h», «a las 5 de la tarde», «en 3 días», «todos los lunes»,
   «22:30-01:00» over midnight), makes exactly what the preview says, and names a «#calendario» that does not exist
   (task 218; every form in `quick.test.ts`).
-- Toasts at the bottom centre with an Undo action; one stays while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
+- Toasts at the bottom centre with an Undo action; one stays 6 s, as in Boni, and while the pointer or the focus is on it (task 218). In Boni Calendar the one whose step is already taken back
   (`Ctrl+Z`, or something undone after it) goes with it: its «Deshacer» never takes back anything else (task 216). A floating selection bar appears with two or more selected events.
 - **Text never wraps inside a control** (buttons, segmented options, chips, menu items, selects) and never sticks out of
   its box. Layout makes room instead: a row that pairs a label with a control (settings, properties) puts the control under
@@ -157,8 +172,9 @@ slate `#94a3b8`.
 - **Switching views keeps the place:** to day or N days, today when it is on screen (from the month: in the month
   shown), otherwise the first visible day (from the month: the month's first day); to the week, today's week when today
   is in the month shown (from the month), otherwise the week in the middle of what was shown; to the month, the month of
-  the middle of what was shown. A pane or window narrower than 640 px closes the sidebar (a drawer there); wide again,
-  the sidebar is as it was.
+  the middle of what was shown, or that of the day asked for (a date gone to, the small month), also at the month's end or
+  its start (task 224). Days of two months are titled by both («Dic 2026 – Ene 2027»; «Dic–Ene ’27» in little room). A window of 860 px or less folds the sidebar (under 640 px it is a drawer, which `Esc` closes);
+  wide again, the sidebar is as it was.
 - **Going to other days** (task 218): every press of an arrow counts, also while the grid is still moving. What is no longer in
   sight is left behind: its detail closes, it is not selected any more, and `Delete` only acts on what is on screen.
   Midnight moves today in every view.
@@ -205,12 +221,14 @@ slate `#94a3b8`.
   the end of the day. A long press on an event opens its menu, with «Seleccionar»: from then a tap adds an event or takes it
   out, and the bar at the bottom counts them, deletes them and ends it. Menus say no keys, and the calendars of «Mover a
   calendario» open inside theirs. Settings takes the screen, a section at a time under a tab each. The month's days show
-  each event's title without its hour.
+  each event's title without its hour, «+N» is 28 px tall and the last week ends over the «+» button. A notice is one line
+  across the screen with a button of 48 px, the whole corner of the hours opens the time zones, in Settings all choices are as
+  wide as each other, and the help tells the gestures instead of the keys (task 224).
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per
   calendar, also external ones), reached too from a calendar's menu ("Reminders…"). An event's detail has a Reminders row:
-  "As the calendar (…)", "No reminders", or its own list. The desktop app shows them as system notifications while it runs
+  "Same as the calendar" with which ones under it, "No reminders", or its own list. The desktop app shows them as system notifications while it runs
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
   opens the calendar on that event; it asks for the notification permission the first time there is something to remind).
@@ -232,7 +250,8 @@ slate `#94a3b8`.
   a text being typed saves it too, as if its field were left.
 - **Selection:** click selects one and opens its detail; `Shift`+click adds the range from the anchor in chronological
   order; `Ctrl`+click (also with `Shift`) adds or removes one event. Dragging one selected event moves all of them. Click on empty space
-  or `Esc` clears. While `Ctrl`/`Shift` is held the popover lets clicks through, except while typing in a field (`Shift`
+  or `Esc` clears. Several are chosen only of what can be changed: a proposal or an event of a read-only calendar stays out and
+  a notice says so (task 224). While `Ctrl`/`Shift` is held the popover lets clicks through, except while typing in a field (`Shift`
   for a capital letter must not fade it).
 - **An event's note opens** from its right-button menu and its detail («Abrir en Boni»), and with a double click in
   its peek. `Ctrl`+click selects (decided 2026-11-03: it should select it); from 2026-10-16 to then it opened the
@@ -244,7 +263,8 @@ slate `#94a3b8`.
   following / all" question applies; "all" on a deletion keeps the past notes (the dialog says so); marking a task done only
   changes that note; changing the repetition rule replaces the later notes with the ones the new rule makes.
 - **Recurrence:** editing, moving or deleting an occurrence asks "Only this event / This and following events / All
-  events" (cancel is always possible). Changing the repetition rule itself applies to the whole series.
+  events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
+  went when a series is deleted (one with no end has no number). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -291,7 +311,9 @@ slate `#94a3b8`.
   encrypted. A repetition the app cannot repeat (e.g. "second Tuesday") shows once and Settings says how many.
   An account takes 50 of them, with names of 200 characters and addresses of 2000: the form says the limit that is
   passed, under its field, and does not save; when the server refuses the list all the same, a toast says that the
-  calendars are only on this device (task 216).
+  calendars are only on this device (task 216). «Añadir» can always be pressed and says what is missing; where to find the
+  address is folded under one line; «Quitar» has «Deshacer» (task 224). A description that comes as HTML is shown as its
+  plain text, with its lines and its links' addresses (`plainText.ts`).
 - **Data from a server** (Settings → Data; without a server, the invented sample): address (a missing `https://` is added),
   user, password; «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
@@ -302,8 +324,8 @@ slate `#94a3b8`.
   it, so it never passes over what the other device wrote; a deletion undone leaves the entry as it was, out of the
   trash. A read-only server sends its calendars read-only. External calendars and the
   shared preferences (language, clock, first day, second timezone, week numbers, default duration, snap) belong to the
-  account: every device shows the same, changes reach the others live, and the server downloads the calendars (the hint
-  under External calendars says so). Theme, density and timezone stay per device. The first time a device joins, its own
+  account: every device shows the same, changes reach the others live, and the server downloads the calendars (the form
+  to add one says so). Theme, density and timezone stay per device. The first time a device joins, its own
   external calendars join the account's, with a toast saying how many. «Cerrar sesión» takes the account's external
   calendars and their copies off the device; an account that logs in where another one was starts with only its own,
   and nothing of the other one is sent to it, also when the other's first sync failed half-way or another tab still
@@ -323,7 +345,8 @@ slate `#94a3b8`.
   remembers them until the app is closed (then, or with none, 9:00 and the default length; task 216).
 - **An event over the hour that spring's clock change skips** is moved by that hour and keeps its length: 2:30 to
   3:30 is, in Spain, 3:30 to 4:30 that day, in the grid, in quick create and in its preview (task 216).
-- Every edit is optimistic and undoable; one gesture is one undo step. In Boni Calendar undo and redo change only what
+- Every edit is optimistic and undoable; one gesture is one undo step, and one that ends where it began is none. Undo and redo
+  leave the detail open on its event (task 224). In Boni Calendar undo and redo change only what
   that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there. A
   change the server refused leaves no step to undo (task 209).
 - **What is typed in Boni is never lost by closing it** (task 100, D-65): a page's text and name, a note's text,
@@ -480,7 +503,9 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
 ## 5. Language and copy
 Spanish first, English second, all through `src/i18n.ts` (no hard-coded text). The UI uses proper Spanish with accents
 (the "no accents" rule belongs to generated vault notes and chat, not to the product). Labels are short and imperative;
-dates use the locale (`Mie 17 sep '25`); durations as `1h 15min`.
+dates put the day first and the month as a word, small in Spanish (`Mié 17 sept ’25`, `Wed 17 Sep ’25`; the year whole when
+it is not this one: `Lun 1 ene 1900`), a moment is `17 sept 2025, 18:44`, and twelve hours are `6:44 p. m.` and `6:44 PM`,
+never broken over two lines (`dateText.ts`, task 224); durations are `45min`, `1h`, `1h 15min` in both apps, with no zeros.
 
 **One format per language** (task 221): money, numbers and dates are written by `core/format.ts` in tables, charts,
 figures and records alike («1.234,50 €» in Spanish, «€1,234.50» in English, thousands always grouped), and change with
