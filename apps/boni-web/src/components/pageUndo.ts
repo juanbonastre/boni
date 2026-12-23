@@ -5,7 +5,7 @@
  * typed in ANY field of the window: with the focus on nothing, letters of the page's name (problems 13 and 24).
  */
 import { useEffect } from "react";
-import { stepIsLast, undoPage, undoStep } from "../store.ts";
+import { stepIsLast, undoPage, undoStep, writesText } from "../store.ts";
 
 /** Fields of `input` that hold no typed text: Ctrl+Z on them is the page's. */
 const NOT_TYPED = new Set(["button", "checkbox", "color", "file", "image", "radio", "range"]);
@@ -36,7 +36,7 @@ function run(at: Element | null, redo: boolean) {
   if (at?.closest('[role="dialog"]:not(.pop-box)') || document.querySelector(MODAL)) return;
   // In a table or a row's properties, their own last change (task 219); so is it when it came after the text's.
   const here = !at || at === document.body ? aside : !!at.closest(ASIDE);
-  if (here || stepIsLast(redo)) undoStep(redo);
+  if (here || !writesText() || stepIsLast(redo)) undoStep(redo);
   else undoPage(redo);
 }
 

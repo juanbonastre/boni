@@ -68,7 +68,8 @@ test("problem 63 · a note longer than 200,000 characters is saved; over the lon
   await paste(page, "x".repeat(20_000));
   await expect(notice).toContainText(/Sin guardar: 1\.0\d\d\.\d\d\d de 1\.000\.000 caracteres/);
   expect((await body()).length).toBeLessThan(1_000_000);
-  await openInTree(page, "Libros");
+  await page.locator(".db-table tbody tr").nth(1).locator(".db-title-open").click();
+  await expect(page.locator(".row-side .doc-title")).toHaveValue("Ficciones");
   await expect(page.locator(".db-table tbody tr")).toHaveCount(3);
   await page.locator(".db-table tbody tr").first().locator(".db-title-open").click();
   await expect(first(page)).toContainText("Acta de hoyxxx");

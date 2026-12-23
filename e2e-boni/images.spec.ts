@@ -1,6 +1,6 @@
 import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { emit, fault, type Options, openApp, recorded } from "./fixtures.ts";
+import { emit, fault, inFull, type Options, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The images of a note's text (task 2h): grown or shrunk by a corner, shown large with a click and passed with the
@@ -75,6 +75,8 @@ test("an image grown and shrunk by its corner: written at once with its width, o
 }) => {
   const body = "Antes.\n\n![foto-01.png](boni:i1)\n\nDespués.\n";
   await openNote(page, body, { count: 1 });
+  // As wide as it is.
+  await inFull(page);
   const frame = frames(page).first();
   const img = frame.locator("img");
   await drawn(img);
@@ -432,6 +434,7 @@ test("a note of three thousand paragraphs and sixty large images opens and is ty
   );
   await expect(text(page)).toHaveCount(2880, { timeout: OPENING_WAIT });
   const opened = clock() - clicked;
+  await inFull(page);
   const asked = async () =>
     (await recorded(page)).requests.filter((r) => /api\/data\/files\/[^ ]+\/inline/.test(r)).length;
   const at = text(page).nth(1501);

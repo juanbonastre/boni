@@ -91,6 +91,8 @@ import {
   clearBlockSel,
   createCollectionNamed,
   deleteBlocks,
+  editingDoc,
+  inDoc,
   loadDataTypes,
   loadTrashedPages,
   nameCollection,
@@ -110,6 +112,7 @@ import {
   type State,
   savePageAgain,
   selectBlocks,
+  selectedBlocks,
   setBlockView,
   setPageBlocks,
   setPageFocus,
@@ -118,12 +121,14 @@ import {
   showChat,
   showMap,
   toast,
+  usePageFocus,
   useStore,
   useVisibleCharts,
 } from "../store.ts";
 import { BlockIcon } from "./BlockIcon.tsx";
 import { kindName } from "./BlockPanel.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
+import { useBeside } from "./beside.ts";
 import { ACCENT } from "./Chart.tsx";
 import { ChartCard, ChartCardContent } from "./ChartCard.tsx";
 import { ControlView, withValue } from "./ControlView.tsx";
@@ -162,8 +167,7 @@ export type { TextKind };
  * text when it already is that kind: the phone's bar over the keyboard (KeyboardBar.tsx), wherever the caret is.
  */
 export function turnBlock(id: string, kind: TextKind) {
-  const s = useStore.getState();
-  const doc = s.view.kind === "row" ? s.rowDoc : s.page;
+  const doc = editingDoc();
   const b = doc?.spec.blocks.find((x) => x.id === id);
   if (!doc || !b || !isText(b)) return;
   const to = kindOf(b) === kind ? "text" : kind;
@@ -470,7 +474,7 @@ export const framedByTab = {
 /** The page's name, as its first line (Enter goes to the first block, and so do the arrows past its end). */
 function PageTitle({ page }: { page: Page }) {
   const t = useStore((s) => s.t);
-  const focus = useStore((s) => s.pageFocus);
+  const focus = usePageFocus(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutosize(ref, page.title);
   useLargeTitle(ref);
@@ -588,7 +592,8 @@ export function Blocks({ page }: { page: Page }) {
   const { results, failureOf, pending } = useBlockResults(dataBlocks, controls);
   // Whole blocks selected (Notion's, decided 2026-10-30): drawn here, made by a drag across blocks, Shift+click, Esc,
   // Shift+arrows at a block's edge or Ctrl+A twice; the keys then act on them (core/selection.ts).
-  const sel = useStore((s) => s.blockSel);
+  const beside = useBeside();
+  const sel = useStore((s) => selectedBlocks(beside, s));
   const selected = useMemo(
     () => new Set(sel ? rangeIds(blocks, sel.anchor, sel.focus) : []),
     [sel, blocks],
@@ -608,7 +613,7 @@ export function Blocks({ page }: { page: Page }) {
     return () => window.removeEventListener("mousedown", away);
   }, [sel]);
   // A menu's action done: the keys go on in the page (Ctrl+Z, the arrows), not on nothing.
-  const focus = useStore((s) => s.pageFocus);
+  const focus = usePageFocus(beside);
   useEffect(() => {
     if (!focus || !("blocks" in focus)) return;
     box.current?.focus({ preventScroll: true });
@@ -626,7 +631,7 @@ export function Blocks({ page }: { page: Page }) {
     if (before && isText(before)) setPageFocus({ block: before.id, at: "end" });
   };
   const onSelKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const s = useStore.getState().blockSel;
+    const s = selectedBlocks(beside);
     if (!s && e.key === "Tab" && e.target === box.current && !(e.ctrlKey || e.metaKey || e.altKey))
       leaveText(box.current, letGo.current, e.shiftKey);
     if (!s || e.target !== box.current || e.nativeEvent.isComposing) return;
@@ -697,7 +702,7 @@ export function Blocks({ page }: { page: Page }) {
     const el = e.target as HTMLElement;
     const id = el.closest<HTMLElement>(".blk[data-block]")?.dataset.block;
     if (!id || el.closest(".blk-gutter, .blk-resize")) return;
-    const s = useStore.getState().blockSel;
+    const s = selectedBlocks(beside);
     // In the text, a press and a drag select text, from one block to another (task 2g): the text's own.
     if (el.closest(".doc-run")) {
       if (s) clearBlockSel();
@@ -719,7 +724,7 @@ export function Blocks({ page }: { page: Page }) {
       const over = document
         .elementFromPoint(ev.clientX, ev.clientY)
         ?.closest<HTMLElement>(".blk[data-block]")?.dataset.block;
-      const now = useStore.getState().blockSel;
+      const now = selectedBlocks(beside);
       if (!over || !box.current?.querySelector(`[data-block="${over}"]`)) return;
       if (!now && over === id) return;
       if (!now) (document.activeElement as HTMLElement | null)?.blur();
@@ -734,7 +739,7 @@ export function Blocks({ page }: { page: Page }) {
     window.addEventListener("mouseup", up);
   };
   const onBoxPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    const s = useStore.getState().blockSel;
+    const s = selectedBlocks(beside);
     if (!s || e.target !== box.current) return;
     const chosen = rangeIds(blocks, s.anchor, s.focus);
     const files = [...e.clipboardData.files];
@@ -881,6 +886,7 @@ export function Blocks({ page }: { page: Page }) {
   };
   const ctx: RunContext = {
     page,
+    beside,
     byId,
     order,
     numbers,
@@ -1026,7 +1032,8 @@ function copyText(text: string) {
  * it in a sheet of its own (MobileApp.tsx).
  */
 function FileChoice() {
-  const choice = useStore((s) => s.fileChoice);
+  const beside = useBeside();
+  const choice = useStore((s) => (s.inSide === beside ? s.fileChoice : null));
   return choice && !document.querySelector(".m-app") ? <FileChoiceBox choice={choice} /> : null;
 }
 
@@ -1233,8 +1240,10 @@ function BlockRow({
     const grid = self.current?.closest(".grid-row, .doc-blocks")?.getBoundingClientRect();
     const r = self.current?.getBoundingClientRect();
     if (!grid || !r) return;
+    // The click that ends it is the handle's too, never the block's, which would list what it counts.
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const col = grid.width / 12;
-    let last = useStore.getState().page?.spec.blocks ?? blocks;
+    let last = editingDoc()?.spec.blocks ?? blocks;
     const onMove = (ev: PointerEvent) => {
       const want = (ev.clientX - r.left + 8) / col;
       const w = ALLOWED_WIDTHS.reduce(
@@ -1764,28 +1773,29 @@ type Choice =
  */
 async function newDatabase(block: string) {
   const before = useStore.getState();
-  const page = before.page?.id;
+  const page = editingDoc()?.id;
   const taken = new Set((before.dataTypes ?? []).map((d) => plain(d.name)));
   const base = before.t("db.newName");
   let name = base;
   for (let i = 2; taken.has(plain(name)); i++) name = `${base} ${i}`;
   const source = await createCollectionNamed(name);
-  const now = useStore.getState().page;
-  if (!source || !now || now.id !== page) return;
-  const blocks = now.spec.blocks;
-  const i = blocks.findIndex((b) => b.id === block);
-  const was = blocks[i];
-  if (!was) return;
-  const made = {
-    id: block,
-    type: "database",
-    source,
-    view: { layout: "table" },
-    ...(was.at ? { at: was.at } : {}),
-  } as Block;
-  const after = i === blocks.length - 1 ? [emptyText()] : [];
-  setPageBlocks([...blocks.slice(0, i), made, ...after, ...blocks.slice(i + 1)]);
-  nameCollection(source);
+  if (!source || !page) return;
+  // In the text it was asked for in, wherever the caret is by now (task 231).
+  inDoc(page, ({ spec: { blocks } }) => {
+    const i = blocks.findIndex((b) => b.id === block);
+    const was = blocks[i];
+    if (!was) return;
+    const made = {
+      id: block,
+      type: "database",
+      source,
+      view: { layout: "table" },
+      ...(was.at ? { at: was.at } : {}),
+    } as Block;
+    const after = i === blocks.length - 1 ? [emptyText()] : [];
+    setPageBlocks([...blocks.slice(0, i), made, ...after, ...blocks.slice(i + 1)]);
+    nameCollection(source);
+  });
 }
 
 /** What the "/" menu's choice does to the block where it was typed. */

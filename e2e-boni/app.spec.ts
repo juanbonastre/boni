@@ -5,6 +5,7 @@ import {
   addFilter,
   EXAMPLES,
   emit,
+  inFull,
   openApp,
   recorded,
   removeFilter,
@@ -612,12 +613,13 @@ test("a collection as a Notion database: table, board, calendar; cells edited in
     )
     .toBe(true);
   await page.screenshot({ path: `${SHOTS}/db-row.png` });
-  await page.locator(".topbar .crumb", { hasText: "Lecturas" }).click();
-  await expect(page.locator(".doc-title")).toHaveValue("Lecturas");
+  // Beside its table it is closed; in full, its page is a step above.
+  await page.locator(".row-side").getByRole("button", { name: "Cerrar" }).click();
   await rayuela.click();
   await expect(page.locator(".row-prop")).toHaveCount(5); // still unfolded for this collection
   await page.getByRole("button", { name: "Ocultar propiedades" }).click();
   await expect(page.locator(".row-prop")).toHaveCount(0);
+  await inFull(page);
   await page.locator(".topbar .crumb", { hasText: "Lecturas" }).click();
   // Notion's filter: only what matches every rule.
   await addFilter(page, db, "Estado", "Leído");

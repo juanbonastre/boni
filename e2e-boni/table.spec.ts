@@ -4,6 +4,7 @@ import {
   type FakePage,
   fault,
   grown,
+  inFull,
   type Options,
   openApp,
   recorded,
@@ -282,6 +283,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
   await expect(menu).toHaveCount(0);
   await opens(rayuela);
   await menu.getByRole("menuitem", { name: "Abrir" }).click();
+  await inFull(page);
   await expect(page.locator(".topbar .crumbs")).toHaveText(/Libros\s*\/\s*Rayuela/);
 });
 
@@ -576,6 +578,7 @@ test("what is open shows lit in «Páginas», unfolded down to it: a record, its
     .locator(".db-table")
     .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click();
+  await inFull(page);
   await expect(book).toHaveValue("Rayuela");
   await expect(tree.locator(".tree-row.active")).toHaveText("Rayuela");
   // A page inside a folded one: opened from «Recientes», the one above unfolds.

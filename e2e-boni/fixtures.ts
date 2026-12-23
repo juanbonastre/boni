@@ -103,6 +103,8 @@ export interface Options {
   /** Configured with a device token of the first clients (no user): the page asks to log in. */
   legacy?: boolean;
   language?: "es" | "en";
+  /** What points to each row from other collections, as the server groups it («Relacionado»). */
+  relatedGroups?: Record<string, unknown>[];
   /** The text of the book «Rayuela» (r1) in place of its own: a long note's, for the editor's timing (A-15). */
   rayuelaBody?: string;
   /**
@@ -3100,7 +3102,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [
             200,
             JSON.stringify({
-              groups: [],
+              groups: opts.relatedGroups ?? [],
               titles: {
                 ...titlesOf(),
                 ...(opts.mail
@@ -4108,6 +4110,15 @@ export async function elsewhere(page: Page, method: string, path: string, body?:
     },
     { method, path, body },
   );
+}
+
+/** The row open beside its table (task 231), in full. */
+export async function inFull(page: Page) {
+  await page
+    .locator(".row-side")
+    .getByRole("button", { name: /^(Agrandar|Enlarge)$/ })
+    .click();
+  await expect(page.locator(".main .row-doc")).toBeVisible();
 }
 
 /** Sends a shell event (tick, refresh, navigate) to the page. */

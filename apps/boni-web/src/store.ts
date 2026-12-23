@@ -347,7 +347,7 @@ export type Panel =
     }
   /** The rows one point of a chart's detail counts (problem 459). */
   | { kind: "chartRows"; id: string; drill: string | null; point: string; label: string }
-  /** A record opened from the conversation without leaving it (a mail, as a mail client shows it). */
+  /** A record opened from the conversation without leaving it (a mail, as a mail client shows it), or from a table (`side`). */
   | { kind: "row"; type: string; id: string };
 /**
  * The phone's places (decided 2026-10-31): Inicio (today), Páginas (his data), Boni (the conversation) and the Bandeja.
@@ -436,6 +436,15 @@ export type Held =
       now: DataValue;
       column?: { type: string; name: string };
     };
+
+/** A row open in the side panel: which, and once it is read, its values, its text as blocks and what points to it. */
+export interface SideRow {
+  type: string;
+  id: string;
+  row: DataRow | null;
+  doc: Page | null;
+  related: Related | null;
+}
 
 export interface State {
   /** What was typed and waits for the person's decision (task 211). */
@@ -548,11 +557,14 @@ export interface State {
    * PAGE_LIMITS (which, in which block) and is not sent until it is within them. What is on the screen stays.
    */
   pageHeld: Readonly<Record<string, readonly PageLimitPassed[]>>;
-  /** Where the caret goes next on the open page: a block (start or end of its text), the title, or its blocks (none). */
+  /**
+   * Where the caret goes next on the open page: a block (start or end of its text), the title, or its blocks (none).
+   * `beside`: in the row of the side panel, whose blocks may have the ids of the page's.
+   */
   pageFocus:
-    | { block: string; at: "start" | "end" | number }
-    | { title: true }
-    | { blocks: true }
+    | (({ block: string; at: "start" | "end" | number } | { title: true } | { blocks: true }) & {
+        beside?: true;
+      })
     | null;
   /** The collection just made in a page, whose block has its name open to be written. */
   naming: string | null;
@@ -576,12 +588,22 @@ export interface State {
   rowDoc: Page | null;
   /** What points to the open row (its «Relacionado») and the titles of what it points to. */
   related: Related | null;
+  /**
+   * The row open in the side panel, beside the table it was pressed in (task 231): it is there only while the panel
+   * shows it. Beside a page there are two texts to write in on the screen, and `inSide` says that the panel's is the
+   * one being written (the last pressed or with the focus).
+   */
+  side: SideRow | null;
+  inSide: boolean;
   /** The record just made with the phone's «+». */
   rowNew: string | null;
   /** With a record's History open, who wrote each block and property of its page, and whose to light. */
   historyMarks: HistoryMarks | null;
-  /** Blocks selected as a whole in the page being edited (Notion's): the block where it started, the one where it ends. */
-  blockSel: { anchor: string; focus: string } | null;
+  /**
+   * Blocks selected as a whole in the page being edited (Notion's): the block where it started, the one where it ends
+   * (`beside`: of the side panel's row).
+   */
+  blockSel: { anchor: string; focus: string; beside?: true } | null;
   /** A file pasted or dropped with several collections of files to keep it in: the app asks once. */
   fileChoice: {
     options: { type: string; name: string }[];
@@ -875,6 +897,8 @@ export const useStore = create<State>(() => ({
   rowDoc: null,
   rowNew: null,
   related: null,
+  side: null,
+  inSide: false,
   historyMarks: null,
   blockSel: null,
   fileChoice: null,
@@ -1050,10 +1074,10 @@ function stepPlaces(): string[] {
 export const stepIsLast = (redo = false) => {
   const step = lastStepAt(stepPlaces(), redo);
   if (!step) return false;
-  const { past, future } = history;
+  const { past, future } = historyNow();
   const value = !redo && lastStepIsValue(stepPlaces());
   const next = redo ? future.at(-1) : (past.at(-1) ?? (value ? future.at(-1) : undefined));
-  const text = history.page === editing()?.id ? next?.at : 0;
+  const text = next?.at;
   return !text || (redo ? step <= text : step >= text);
 };
 
@@ -1682,9 +1706,13 @@ async function readPlace(v: View) {
       // Deleted meanwhile: what the window opens on otherwise.
       await openStart(v);
 }
-/** On the computer, what is open over the screen that Back closes first. */
+/** On the computer, what is open over the screen, or a row beside its table, that Back closes first. */
 export const dialogsOpen = (s: State) =>
-  +s.settingsOpen + +s.findOpen + +(s.movingPage !== null) + +(s.trash !== null);
+  +s.settingsOpen +
+  +s.findOpen +
+  +(s.movingPage !== null) +
+  +(s.trash !== null) +
+  +(s.side !== null);
 /** The computer's Back (`-1`) and Forward (`1`), `steps` at a time: what is over the screen, then the screens. */
 export function walk(steps: number) {
   for (let n = Math.abs(steps); n > 0; n--) {
@@ -1693,7 +1721,8 @@ export function walk(steps: number) {
       if (s.settingsOpen) openSettings(false);
       else if (s.findOpen) openFind(false);
       else if (s.movingPage) askMovePage(null);
-      else closeTrash();
+      else if (s.trash) closeTrash();
+      else closePanel();
       continue;
     }
     const now = screenOf(s, false);
@@ -1724,6 +1753,7 @@ export const setChartDrill = (drill: string | null) =>
   set((s) => (s.view.kind === "chart" ? { view: { ...s.view, drill } } : {}));
 /** A server screen in the panel; `values` fill its form (a shortcut's), `shortcut` names the one that did. */
 export const openScreen = (id: string, values?: F.Values, shortcut?: string) => {
+  sideGivesWay();
   set({ panel: { kind: "screen", id, values, shortcut }, ...FRESH_PANEL });
   if (!get().screens[id]) void loadScreen(id);
 };
@@ -1742,9 +1772,14 @@ export async function inPages(open: () => unknown) {
     through = null;
   }
 }
-export const openEditor = (spec: ChartSpec, isNew = false) =>
+export const openEditor = (spec: ChartSpec, isNew = false) => {
+  sideGivesWay();
   set({ panel: { kind: "edit", spec: normalize(spec), isNew }, ...FRESH_PANEL });
-export const closePanel = () => set({ panel: null, chartForPage: null, ...FRESH_PANEL });
+};
+export const closePanel = () => {
+  if (get().side) void flushRowBody();
+  set({ panel: null, chartForPage: null, side: null, inSide: false, ...FRESH_PANEL });
+};
 /**
  * Ctrl+= or Ctrl++ (bigger), Ctrl+- (smaller) and Ctrl+0 (the page's own size): the size of everything, where the
  * host keeps a zoom (the desktop app; decided 2026-11-02). Elsewhere the browser's own zoom does it.
@@ -1767,7 +1802,10 @@ function zoomKeys(e: KeyboardEvent) {
 }
 
 /** A block's settings in the side panel («Modificar…»). */
-export const openBlockPanel = (id: string) => set({ panel: { kind: "block", id }, ...FRESH_PANEL });
+export const openBlockPanel = (id: string) => {
+  sideGivesWay();
+  set({ panel: { kind: "block", id }, ...FRESH_PANEL });
+};
 /**
  * The collection a reply names. The planner names a type by its key ("correo"); its table's id is another thing
  * (`t_01…`, decided 2026-11-02: the mail's lines opened nothing). A name or an id work too.
@@ -1787,6 +1825,7 @@ export async function openRecord(typeName: string, id: string, inside = false) {
   const peek = hostRef.desktop?.openPeek;
   if (type.view === "mail" && peek) peek(`note:${id}`);
   else if (type.view === "mail") set({ panel: { kind: "row", type: type.id, id }, ...FRESH_PANEL });
+  else if (inside && get().inSide) await openRowBeside(type.id, id);
   else await openRow(type.id, id, undefined, inside);
 }
 
@@ -1823,7 +1862,8 @@ export const openRowsPanel = (
   drill?: string,
   label?: string,
   values?: Record<string, string | number>,
-) =>
+) => {
+  sideGivesWay();
   set({
     panel: {
       kind: "rows",
@@ -1834,9 +1874,12 @@ export const openRowsPanel = (
     },
     ...FRESH_PANEL,
   });
+};
 /** What one point of a chart's detail counts, in the side panel. */
-export const openChartRows = (id: string, drill: string | null, point: string, label: string) =>
+export const openChartRows = (id: string, drill: string | null, point: string, label: string) => {
+  sideGivesWay();
   set({ panel: { kind: "chartRows", id, drill, point, label }, ...FRESH_PANEL });
+};
 export const chartRows = (id: string, drill: string | null, point: string) =>
   api.chartRows(id, drill, point);
 /**
@@ -2166,7 +2209,7 @@ export async function saveChart(spec: ChartSpec) {
   const saved = spec.id ? await api.updateChart(spec) : await api.createChart(spec);
   await loadCharts();
   afterChartChange();
-  const page = get().page;
+  const page = editing();
   const slot = get().chartForPage;
   if (!spec.id && saved?.id && page && slot?.page === page.id) {
     const chart: Block = { id: blockId(), type: "chart", chart: saved.id };
@@ -2257,31 +2300,32 @@ function takeBlocks(gone: (b: Block) => boolean): () => boolean {
   const before = page?.spec.blocks ?? [];
   const left = before.filter((b) => !gone(b));
   if (!page || left.length === before.length) return () => true;
-  const source = page.id.startsWith("row:") ? rowSource : null;
+  const source = rowSources.get(page.id);
   setPageBlocks(left);
-  return () => {
-    const now = editing();
-    if (now?.id !== page.id) return false;
-    // Nothing else changed on the page: the removal is what its undo takes back.
-    const untouched = JSON.stringify(now.spec.blocks) === JSON.stringify(left);
-    if (untouched && history.past.at(-1)?.spec === page.spec && undoPage()) return true;
-    // A row's text read again since numbers its blocks anew.
-    const again = source && source !== rowSource ? blockId : undefined;
-    setPageBlocks(withBlocksBack(now.spec.blocks, before, left, again));
-    return true;
-  };
+  return () =>
+    inDoc(page.id, (now) => {
+      // Nothing else changed on the page: the removal is what its undo takes back.
+      const untouched = JSON.stringify(now.spec.blocks) === JSON.stringify(left);
+      if (untouched && historyNow().past.at(-1)?.spec === page.spec && undoPage()) return true;
+      // A row's text read again since numbers its blocks anew.
+      const again = source !== rowSources.get(page.id) ? blockId : undefined;
+      setPageBlocks(withBlocksBack(now.spec.blocks, before, left, again));
+      return true;
+    }) ?? false;
 }
 
 /** Blocks deleted from the document's own menus, with their notice: `said`, and «Deshacer», from wherever it is asked. */
 export function deleteBlocks(ids: readonly string[], said: string) {
   const { view, row } = get();
+  const beside = get().inSide ? get().side : null;
   const back = takeBlocks((b) => ids.includes(b.id));
   toast(said, {
     label: get().t("toast.undo"),
     run: async () => {
       if (back()) return;
       // Another page is open by now: the one it was deleted from opens again, with it.
-      if (view.kind === "page") await openPage(view.id);
+      if (beside) await openRowBeside(beside.type, beside.id);
+      else if (view.kind === "page") await openPage(view.id);
       else if (view.kind === "row" && row?.type) await openRow(row.type, view.id);
       back();
     },
@@ -4510,7 +4554,7 @@ export async function openPageWith(id: string, values: Record<string, string | n
   const page = get().page;
   if (page?.id !== id || !Object.keys(values).length) return;
   const { blocks, changed } = withPassed(page.spec.blocks, values);
-  if (changed) setPageBlocks(blocks);
+  if (changed) inDoc(id, () => setPageBlocks(blocks));
 }
 
 /**
@@ -4694,7 +4738,7 @@ export const putSlashIn = (p: PutSlash | null) => {
 export const beforeSlash = (focus: PutSlash["focus"]): Omit<PutSlash, "id"> => ({
   blocks: editing()?.spec.blocks ?? [],
   focus,
-  redo: history.page === editing()?.id ? history.future : [],
+  redo: historyNow().future,
 });
 /** The blocks without that «/», and without its line when it was made for it; what was typed after it stays. */
 export function withoutPut(blocks: Block[]): Block[] {
@@ -4800,23 +4844,33 @@ interface PageStep {
   caret: Caret | null;
   at: number;
 }
-const history = {
-  page: "",
-  past: [] as PageStep[],
-  future: [] as PageStep[],
-  typing: "",
-  kind: "other" as EditKind,
-  at: 0,
-};
+interface PageHistory {
+  past: PageStep[];
+  future: PageStep[];
+  typing: string;
+  kind: EditKind;
+  at: number;
+}
+const NO_STEPS = (): PageHistory => ({ past: [], future: [], typing: "", kind: "other", at: 0 });
+/** The steps of each document, by its id: the open one's, and those of a row beside it. */
+const histories = new Map<string, PageHistory>();
+/** The steps of the document being edited; none before its first change. */
+const historyNow = (): PageHistory => histories.get(editing()?.id ?? "") ?? NO_STEPS();
 const HISTORY_LIMIT = 200;
 
 /** The steps of page `id` go: they are versions without what changed elsewhere. The next change starts them again. */
 function forgetHistory(id: string) {
-  if (history.page === id) Object.assign(history, { page: "", past: [], future: [], typing: "" });
+  histories.delete(id);
 }
 
 function remember(page: Page, typingIn = "", kind: EditKind = "other") {
-  if (history.page !== page.id) Object.assign(history, { page: page.id, past: [], future: [] });
+  let history = histories.get(page.id);
+  if (!history) {
+    history = NO_STEPS();
+    // A change in a document lets go of the steps of those no longer on the screen.
+    for (const id of histories.keys()) if (docSlot(id) === null) histories.delete(id);
+    histories.set(page.id, history);
+  }
   const now = Date.now();
   const same = sameStep(history, typingIn, kind, now);
   history.typing = typingIn;
@@ -4846,25 +4900,27 @@ export function setBlockView(id: string, view: DatabaseView) {
   setPageBlocks(blocks);
   const { filter } = block.view;
   if (!ruleGone(filter, view.filter)) return;
-  toastUndo(get().t("db.filterGone"), () => {
-    const now = editing();
-    if (now?.id !== page.id) return;
-    // Nothing else changed on the page: the removal is what its undo takes back.
-    if (now.spec.blocks === blocks && history.past.at(-1)?.spec === page.spec && undoPage()) return;
-    setPageBlocks(
-      now.spec.blocks.map((b) =>
-        b.id === id && b.type === "database"
-          ? { ...b, view: { ...b.view, filter: filterBack(filter, view.filter, b.view.filter) } }
-          : b,
-      ),
-    );
-  });
+  toastUndo(get().t("db.filterGone"), () =>
+    inDoc(page.id, (now) => {
+      // Nothing else changed on the page: the removal is what its undo takes back.
+      const untouched = now.spec.blocks === blocks;
+      if (untouched && historyNow().past.at(-1)?.spec === page.spec && undoPage()) return;
+      setPageBlocks(
+        now.spec.blocks.map((b) =>
+          b.id === id && b.type === "database"
+            ? { ...b, view: { ...b.view, filter: filterBack(filter, view.filter, b.view.filter) } }
+            : b,
+        ),
+      );
+    }),
+  );
 }
 
 /** A document's blocks kept: a page on the server; a row's text as Markdown, its row's body. */
 function putSpec(page: Page, spec: PageSpec) {
   if (page.id.startsWith("row:")) {
-    set({ rowDoc: { ...page, spec } });
+    const doc = { ...page, spec };
+    set((s) => (s.side && docSlot(page.id) ? { side: { ...s.side, doc } } : { rowDoc: doc }));
     setRowBlocks(page.id.slice(4), spec.blocks);
     return;
   }
@@ -4882,7 +4938,7 @@ export const onTextCaret = (f: (() => Caret | null) | null) => {
 function goToChange(blocks: readonly Block[], { focus, ids }: Changed) {
   const on = document.activeElement;
   if (on && on !== document.body && !on.closest(".doc")) return;
-  const sel = get().blockSel;
+  const sel = selectedBlocks(get().inSide);
   if (sel) {
     const chosen = rangeIds(blocks, sel.anchor, sel.focus);
     if (chosen.some((id) => ids.includes(id))) return;
@@ -4899,7 +4955,8 @@ function goToChange(blocks: readonly Block[], { focus, ids }: Changed) {
 
 export function undoPage(redo = false): boolean {
   const page = editing();
-  if (!page || history.page !== page.id) return false;
+  const history = historyNow();
+  if (!page) return false;
   const from = redo ? history.future : history.past;
   const step = from.pop();
   if (!step) return false;
@@ -4914,7 +4971,7 @@ export function undoPage(redo = false): boolean {
 
 /** Whether the page being edited has a step to undo, or to do again. */
 export const canUndoPage = (redo = false): boolean =>
-  history.page === editing()?.id && (redo ? history.future : history.past).length > 0;
+  (redo ? historyNow().future : historyNow().past).length > 0;
 
 /**
  * The page as it was before «+» put its «/», the steps since then gone from Undo too and those of Redo back. False
@@ -4922,8 +4979,8 @@ export const canUndoPage = (redo = false): boolean =>
  */
 export function pageBackTo({ blocks, redo }: PutSlash): boolean {
   const page = editing();
-  const i =
-    history.page === page?.id ? history.past.findLastIndex((s) => s.spec.blocks === blocks) : -1;
+  const history = historyNow();
+  const i = history.past.findLastIndex((s) => s.spec.blocks === blocks);
   const step = history.past[i];
   if (!page || !step) return false;
   history.past.length = i;
@@ -4944,11 +5001,21 @@ export function setPageFull(full: boolean) {
 
 /** A collection just made in a page, its name to be written in its block (`null`: it is written). */
 export const nameCollection = (naming: string | null) => set({ naming });
-export const setPageFocus = (f: State["pageFocus"]) => set({ pageFocus: f });
+export const setPageFocus = (f: State["pageFocus"]) =>
+  set({ pageFocus: f && get().inSide ? { ...f, beside: true } : f });
+/** Where the caret goes next in one of the documents on the screen: the open page's, or the side panel's row's. */
+export const usePageFocus = (beside: boolean) =>
+  useStore((s) => (s.pageFocus && !!s.pageFocus.beside === beside ? s.pageFocus : null));
 
 /** Whole blocks selected, from one to another (both in the page being edited). */
 export const selectBlocks = (anchor: string, focus: string) =>
-  set({ blockSel: { anchor, focus }, pageFocus: null });
+  set({
+    blockSel: { anchor, focus, ...(get().inSide ? { beside: true as const } : {}) },
+    pageFocus: null,
+  });
+/** The whole blocks selected in one of the documents on the screen (as `usePageFocus`). */
+export const selectedBlocks = (beside: boolean, s: Pick<State, "blockSel"> = get()) =>
+  s.blockSel && !!s.blockSel.beside === beside ? s.blockSel : null;
 export const clearBlockSel = () => {
   if (get().blockSel) set({ blockSel: null });
 };
@@ -5069,12 +5136,15 @@ export async function addFilesToPage(
     file: f.id,
     name: f.name,
   }));
-  const page = editing();
   // Another page is open by now: what was kept is in its collection, never in a page nobody dropped it on.
-  if (!page || page.id !== home) {
+  if (!home || docSlot(home) === null) {
     if (!r.lost) toast(get().t("file.kept", { n: r.kept.length }));
     return;
   }
+  inDoc(home, (page) => putAfter(page, made, after));
+}
+/** Blocks put after block `after` of the document being edited (its end without one), in its place when it is empty. */
+function putAfter(page: Page, made: Block[], after: string | null) {
   const blocks = page.spec.blocks;
   const i = after ? blocks.findIndex((b) => b.id === after) : blocks.length - 1;
   const here = blocks[i];
@@ -5254,8 +5324,12 @@ export async function newSubpageBlock(block: string) {
     // The page as it is by now: joined with another device's change meanwhile, or left for another one.
     const now = get().page;
     if (!sub || now?.id !== page.id) return;
-    setPageBlocks(
-      now.spec.blocks.map((b) => (b.id === block ? { id: block, type: "page", page: sub.id } : b)),
+    inDoc(page.id, () =>
+      setPageBlocks(
+        now.spec.blocks.map((b) =>
+          b.id === block ? { id: block, type: "page", page: sub.id } : b,
+        ),
+      ),
     );
     flushPage();
     set({ pages: [...(get().pages ?? []), sub] });
@@ -5281,11 +5355,13 @@ export async function newChatBlock(block: string) {
     set((s) => ({ pageChats: { ...s.pageChats, [c.flow]: c } }));
     const now = get().page;
     if (now?.id !== page.id) return;
-    setPageBlocks(
-      now.spec.blocks.map((b) =>
-        b.id === block
-          ? { id: block, type: "chat", flow: c.flow, ...(b.at ? { at: b.at } : {}) }
-          : b,
+    inDoc(page.id, () =>
+      setPageBlocks(
+        now.spec.blocks.map((b) =>
+          b.id === block
+            ? { id: block, type: "chat", flow: c.flow, ...(b.at ? { at: b.at } : {}) }
+            : b,
+        ),
       ),
     );
     await pageSaved(page.id);
@@ -5356,7 +5432,7 @@ export async function leavePageChat(id: string) {
 
 /** A new chart for a block of this page: the editor opens, and saving puts the chart in its place. */
 export function newChartForPage(spec: ChartSpec, block: string) {
-  const page = get().page;
+  const page = editing();
   if (!page) return;
   openEditor(spec, true);
   set({ chartForPage: { page: page.id, block } });
@@ -7072,6 +7148,14 @@ export async function openNewRow(type: string, id: string, known?: DataRow) {
   await openRow(type, id, known, true);
   if (get().view.kind === "row") set({ pageFocus: { title: true } });
 }
+/** The same of a row that its table does not show: beside it (task 231). */
+export async function openNewRowBeside(type: string, id: string) {
+  set({ rowNew: id });
+  await openRowBeside(type, id);
+  const { side, view } = get();
+  if (side?.id === id && side.row) set({ pageFocus: { title: true, beside: true } });
+  else if (view.kind === "row" && view.id === id) set({ pageFocus: { title: true } });
+}
 
 /** Whether files can be added to this collection (it keeps them as rows, and this device can send one). */
 export const takesFiles = (type: string) =>
@@ -7227,7 +7311,9 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   const t = get().t;
   // What was typed in the open one goes first, to come back with it.
   const v = get().view;
-  if (v.kind === "row" && ids.includes(v.id)) await flushRowBody();
+  const beside = get().side;
+  if ((v.kind === "row" && ids.includes(v.id)) || (beside && ids.includes(beside.id)))
+    await flushRowBody();
   const asked = placeNow();
   const gone: string[] = [];
   // It is said by its name (task 225, problem 521), as the editor's «Eliminar» says an automation's (task 222).
@@ -7262,6 +7348,8 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
   const at = get().view;
   const open = at.kind === "row" && gone.includes(at.id) ? at : null;
   if (open) leaveRow(open);
+  const wasBeside = beside && gone.includes(beside.id) && get().side?.id === beside.id;
+  if (wasBeside) closePanel();
   rowsChanged(type);
   void loadTree();
   // From its own page, the place left for: Ctrl+Z is pressed there now.
@@ -7287,6 +7375,8 @@ export async function deleteRows(type: string, ids: string[], quiet = false): Pr
     if (type === MY_DATA) await afterMyData();
     else await Promise.all([loadRows(type), loadTree()]);
     if (open && !left.includes(open.id)) await openRow(open.type, open.id);
+    if (wasBeside && !left.includes(beside.id) && !get().panel && placeNow() === place)
+      await openRowBeside(beside.type, beside.id);
   };
   // One notice at a time: what stays is said in the same one, with why.
   const said = failed
@@ -7553,32 +7643,129 @@ export async function openRow(
   await readRow(type, id, known, now);
 }
 
+/** Collections whose rows open what they stand for, or nothing: never as a row of their own. */
+const opensElse = (type: string) =>
+  type === SYS.flows.id || type === SYS.runs.id || type === MY_DATA || readOnly(type);
+/** Whether this collection's rows open beside their table here; otherwise, in full. */
+export const opensBeside = (type: string) => !opensElse(type) && mainWindow && !onPhone();
+/**
+ * A row opened from a table, in the side panel with the table still in sight (task 231, problem 390): the next one
+ * pressed takes its place there. Where there is no panel (the phone, a note's own window) it opens as its page.
+ */
+export async function openRowBeside(type: string, id: string) {
+  if (!opensBeside(type)) return openRow(type, id, undefined, true);
+  const { view, side } = get();
+  if (side?.id === id) return;
+  // The page that is open already.
+  if (view.kind === "row" && view.id === id) return closePanel();
+  flushPage();
+  void flushRowBody();
+  set({
+    side: { type, id, row: null, doc: null, related: null },
+    inSide: false,
+    panel: { kind: "row", type, id },
+    rowHistory: false,
+    chartForPage: null,
+    ...FRESH_PANEL,
+  });
+  void agent
+    .dataRelated(id)
+    .then((related) => {
+      const { side } = get();
+      if (side?.id === id) set({ side: { ...side, related } });
+    })
+    .catch(() => {});
+  if (!get().dataTypes) void loadDataTypes();
+  await readRow(type, id);
+}
+/**
+ * The row of the side panel in full, as it is there: what is typed in it goes on. `history`: with its History. Back
+ * returns to its table. Null with no row there.
+ */
+export function sideWhole(history = false): Partial<State> | null {
+  const { side, view } = get();
+  if (!side) return null;
+  void flushRowBody();
+  const { kind } = view;
+  const from = kind === "collection" || kind === "allPages" || kind === "page" ? kind : undefined;
+  const { type, id } = side;
+  return {
+    view: { kind: "row", type, id, ...(from ? { from } : {}) },
+    // As the flush left it.
+    row: get().side?.row ?? null,
+    rowDoc: side.doc,
+    related: side.related,
+    side: null,
+    inSide: false,
+    panel: null,
+    rowHistory: history,
+    trail: leftPlace(get().trail, screenOf(get(), false)),
+    ahead: [],
+    ...FRESH_PANEL,
+  };
+}
+export const openSideWhole = (history = false) => set(sideWhole(history) ?? {});
+/** Another panel asked for from the row beside its table (a block's settings, what a number counts) needs that row in
+ * sight: it takes the page. Asked for from anywhere else, it takes the row's place. */
+function sideGivesWay() {
+  if (get().inSide) openSideWhole();
+  else if (get().side) closePanel();
+}
+// The row beside its table is there while its panel is, and on the screen it was opened from.
+useStore.subscribe((s, prev) => {
+  if (!s.side) return;
+  const shown = s.panel?.kind === "row" && s.panel.id === s.side.id;
+  const [a, b] = [prev.view, s.view];
+  const same =
+    openKey(a) === openKey(b) ||
+    (a.kind === "page" && b.kind === "page" && sameMadePage(a.id, b.id));
+  if (shown && same) return;
+  void flushRowBody();
+  set({ side: null, inSide: false, ...(shown ? { panel: null } : {}) });
+});
+
+/** The last reading of each row being opened: pressed one after another, one that answers late is not the row's now. */
+const rowReads = new Map<string, number>();
+let rowReadN = 0;
 /** The row being opened read, or read again when it could not be. */
 export async function readRow(type: string, id: string, known?: DataRow, before?: View) {
+  const n = ++rowReadN;
+  rowReads.set(id, n);
+  const late = () => rowReads.get(id) !== n;
   try {
+    // What was typed in it a moment ago is on its way: read after it, never the text of before.
+    if (!known) await bodySends.get(id);
     const got = known ?? (await agent.dataRow(id));
+    if (late()) return;
     const long = get().longNotes[id];
     const row = got && { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
     if (got) void backAgain(id);
     const v = get().view;
-    if (row && v.kind === "row" && v.id === id) {
-      set({ row, rowDoc: rowDocOf(row) });
+    const { side } = get();
+    const beside = side?.id === id;
+    if (row && (beside || (v.kind === "row" && v.id === id))) {
+      if (beside) set({ side: { ...side, row, doc: rowDocOf(row) } });
+      else set({ row, rowDoc: rowDocOf(row) });
       sayLoaded(`row:${id}`, null);
       const def = get().dataTypes?.find((x) => x.id === type);
       const title = def ? row.values[def.titleField] : null;
       noteRecent({ kind: "row", id, type, title: typeof title === "string" ? title : "" });
     }
   } catch (e) {
+    if (late()) return;
     const v = get().view;
     if (!(e instanceof ApiError) || e.status !== 404) return sayLoaded(`row:${id}`, e);
     // Gone since (in the trash): out of «Recientes» too, and what was open comes back (task 220), and it says where to look.
     forgetRecent(id);
     toast(get().t("db.rowTrashed"), { label: get().t("page.trash"), run: () => void loadTrash() });
+    if (get().side?.id === id) return closePanel();
     if (v.kind !== "row" || v.id !== id) return;
     if (before?.kind === "row" && before.type && before.id !== id)
       void openRow(before.type, before.id);
     else if (!before || before.kind === "row") leaveRow(v);
     else set({ view: before });
+  } finally {
+    if (!late()) rowReads.delete(id);
   }
 }
 
@@ -7665,13 +7852,13 @@ export async function editRowValue(
   /** Undone or done again (Ctrl+Z), no new change: all it puts back, as it was. */
   again?: Record<string, DataValue>,
 ) {
-  const row = get().row;
-  const from = base !== undefined ? base : row?.id === id ? (row.values[field] ?? null) : undefined;
-  if (row?.id === id) set({ row: { ...row, values: { ...row.values, [field]: value } } });
+  const row = openedRow(id);
+  const from = base !== undefined ? base : row ? (row.values[field] ?? null) : undefined;
+  openRowTakes(id, { [field]: value });
   if (rowOf(type, id)) await editCell(type, id, field, value, from, again);
   else {
     const def = get().dataTypes?.find((x) => x.id === type);
-    const before = row?.id === id ? { ...row.values, [field]: from ?? null } : null;
+    const before = row ? { ...row.values, [field]: from ?? null } : null;
     const values =
       again ??
       (def && before ? withItsEnd(def, before, field, value, deviceZone()) : { [field]: value });
@@ -7701,10 +7888,12 @@ export async function editRowValue(
 
 /** Titles of records just chosen in a relation: the open row's and its table's names of what they point to (249). */
 export function knowTitles(type: string, titles: Record<string, string>) {
-  const { related, rows } = get();
+  const { related, side, rows } = get();
   const table = rows[type];
+  const known = (r: Related) => ({ ...r, titles: { ...r.titles, ...titles } });
   set({
-    ...(related ? { related: { ...related, titles: { ...related.titles, ...titles } } } : {}),
+    ...(related ? { related: known(related) } : {}),
+    ...(side?.related ? { side: { ...side, related: known(side.related) } } : {}),
     ...(table
       ? { rows: { ...rows, [type]: { ...table, titles: { ...table.titles, ...titles } } } }
       : {}),
@@ -7712,15 +7901,26 @@ export function knowTitles(type: string, titles: Record<string, string>) {
 }
 /** The open row shows what a change in it, or in its table, writes beside the changed value (an end with its start). */
 function openRowTakes(id: string, values: Record<string, DataValue>) {
-  const row = get().row;
-  if (row?.id === id) set({ row: { ...row, values: { ...row.values, ...values } } });
+  patchOpenRow(id, (row) => ({ ...row, values: { ...row.values, ...values } }));
+}
+/** Row `id` as it is open, as a page or beside its table; null when it is not. */
+const openedRow = (id: string): DataRow | null => {
+  const { row, side } = get();
+  return row?.id === id ? row : side?.row?.id === id ? side.row : null;
+};
+function patchOpenRow(id: string, patch: (row: DataRow) => DataRow) {
+  const { row, side } = get();
+  if (row?.id === id) set({ row: patch(row) });
+  if (side?.row?.id === id) set({ side: { ...side, row: patch(side.row) } });
 }
 
 /** The server refused `value`: the open row shows again what it has, unless it was changed again meanwhile. */
 function openRowBack(id: string, field: string, value: DataValue, was: DataValue) {
-  const row = get().row;
-  if (row?.id !== id || JSON.stringify(row.values[field] ?? null) !== JSON.stringify(value)) return;
-  set({ row: { ...row, values: { ...row.values, [field]: was } } });
+  patchOpenRow(id, (row) =>
+    JSON.stringify(row.values[field] ?? null) === JSON.stringify(value)
+      ? { ...row, values: { ...row.values, [field]: was } }
+      : row,
+  );
 }
 
 /**
@@ -7730,9 +7930,12 @@ function openRowBack(id: string, field: string, value: DataValue, was: DataValue
  */
 function rowDocOf(row: DataRow): Page {
   const { blocks, source } = readMarkdown(row.body ?? "");
-  rowSource = { id: row.id, source };
+  const id = `row:${row.id}`;
+  for (const old of rowSources.keys())
+    if (docSlot(old) === null && !bodiesPending.has(old.slice(4))) rowSources.delete(old);
+  rowSources.set(id, source);
   return {
-    id: `row:${row.id}`,
+    id,
     title: "",
     icon: "",
     parent: null,
@@ -7740,8 +7943,8 @@ function rowDocOf(row: DataRow): Page {
     spec: { version: 1, blocks },
   };
 }
-/** The open row's text as it was read: what its blocks are written over. */
-let rowSource: { id: string; source: MarkdownSource } | null = null;
+/** The text of each open row as it was read, by its document's id: what its blocks are written over. */
+const rowSources = new Map<string, MarkdownSource>();
 
 /**
  * What the open row held before change `seq` of its history, put back (task 220): a property (`field`) or its whole
@@ -7806,38 +8009,61 @@ export async function putBack(
   return true;
 }
 
-/** The document being edited (a page, a row's text), for the panels that show one of its blocks. */
-export const useEditing = () => useStore((s) => (s.view.kind === "row" ? s.rowDoc : s.page));
-/** The document being edited: the open row's text on a row, else the open page. */
-const editing = (): Page | null => {
-  const v = get().view.kind;
-  if (v === "row") return get().rowDoc;
-  return get().page;
-};
+/** The document of the main area: the open row's text on a row, else the open page. */
+const mainDoc = (s: State): Page | null => (s.view.kind === "row" ? s.rowDoc : s.page);
+/**
+ * The document being edited (a page, a row's text), for the panels that show one of its blocks; with `beside`, the one of
+ * the side panel or of the main area, wherever the focus is.
+ */
+export const useEditing = (beside?: boolean) =>
+  useStore((s) => ((beside ?? s.inSide) ? (s.side?.doc ?? null) : mainDoc(s)));
 /** The document being edited, as it is now (the text editor writes its blocks into it, TextRun.tsx). */
-export const editingDoc = (): Page | null => editing();
+export const editingDoc = (): Page | null => {
+  const s = get();
+  return s.inSide ? (s.side?.doc ?? null) : mainDoc(s);
+};
+const editing = editingDoc;
+/** Whether document `id` is the side panel's (true) or the main area's (false); null when it is not on the screen. */
+function docSlot(id: string): boolean | null {
+  const s = get();
+  return s.side?.doc?.id === id ? true : mainDoc(s)?.id === id ? false : null;
+}
+/** The document written in from now on: the side panel's, or the main area's. */
+export function writeInSide(inSide: boolean) {
+  if (get().inSide !== inSide && (!inSide || get().side)) set({ inSide });
+}
+/** `run` with document `id` as the one being edited, whichever is being written in; null when it is not on the screen. */
+export function inDoc<R>(id: string, run: (doc: Page) => R): R | null {
+  const slot = docSlot(id);
+  if (slot === null) return null;
+  const was = get().inSide;
+  writeInSide(slot);
+  try {
+    return run(editing() as Page);
+  } finally {
+    writeInSide(was);
+  }
+}
+/** Whether what is being edited shows a text of its own: not a collection's page, with a row beside it or without. */
+export const writesText = () => {
+  const { inSide, view } = get();
+  return inSide || view.kind === "page" || view.kind === "row";
+};
 
 // The text of the open row is sent after a pause in typing, and before leaving it.
 let bodyTimer: ReturnType<typeof setTimeout> | null = null;
 /**
- * What is to be sent: the row's blocks as they are now (their Markdown is written only when they are sent, never on
- * every key: a long note is not written whole as each letter is typed, A-15), or a text set as it is.
+ * What is to be sent of each row, by its id: its blocks as they are now. Their Markdown is written only when they are
+ * sent, never on every key: a long note is not written whole as each letter is typed (A-15).
  */
-let bodyPending: { id: string; blocks?: readonly Block[]; body?: string } | null = null;
+const bodiesPending = new Map<string, readonly Block[]>();
+/** What is being sent of each row right now. */
+const bodySends = new Map<string, Promise<boolean>>();
 
-export function setRowBody(body: string) {
-  const row = get().row;
-  if (!row) return;
-  set({ row: { ...row, body } });
-  bodyPending = { id: row.id, body };
-  if (bodyTimer) clearTimeout(bodyTimer);
-  bodyTimer = setTimeout(() => void flushRowBody(), 600);
-}
-
-/** The open row's blocks changed in its editor: its text is written from them when it is sent. */
+/** An open row's blocks changed in its editor: its text is written from them when it is sent. */
 function setRowBlocks(id: string, blocks: readonly Block[]) {
-  if (get().row?.id !== id) return;
-  bodyPending = { id, blocks };
+  if (!openedRow(id)) return;
+  bodiesPending.set(id, blocks);
   if (bodyTimer) clearTimeout(bodyTimer);
   bodyTimer = setTimeout(() => void flushRowBody(), 600);
 }
@@ -7846,16 +8072,27 @@ function setRowBlocks(id: string, blocks: readonly Block[]) {
 export async function flushRowBody(): Promise<boolean> {
   if (bodyTimer) clearTimeout(bodyTimer);
   bodyTimer = null;
-  const pending = bodyPending;
-  bodyPending = null;
-  if (!pending) return true;
-  const row = get().row;
-  const source = rowSource?.id === pending.id ? rowSource.source : null;
-  const body = pending.body ?? writeMarkdown(withoutPut([...(pending.blocks ?? [])]), source);
-  if (pending.blocks) {
+  const all = [...bodiesPending];
+  bodiesPending.clear();
+  const kept = await Promise.all(
+    all.map(([id, blocks]) => {
+      const sending = sendBody({ id, blocks }).finally(() => {
+        if (bodySends.get(id) === sending) bodySends.delete(id);
+      });
+      bodySends.set(id, sending);
+      return sending;
+    }),
+  );
+  return kept.every(Boolean);
+}
+async function sendBody(pending: { id: string; blocks: readonly Block[] }): Promise<boolean> {
+  const row = openedRow(pending.id);
+  const source = rowSources.get(`row:${pending.id}`) ?? null;
+  const body = writeMarkdown(withoutPut([...pending.blocks]), source);
+  if (row) {
     // Blocks changed and changed back say the same text: nothing is written.
-    if (row?.id === pending.id && (row.body ?? "") === body) return true;
-    if (row?.id === pending.id) set({ row: { ...row, body } });
+    if ((row.body ?? "") === body) return true;
+    patchOpenRow(pending.id, (r) => ({ ...r, body }));
   }
   // Longer than a note may be (task 217): the server would refuse it. It stays here, said on the note, until it fits.
   const { [pending.id]: long, ...rest } = get().longNotes;
@@ -8274,7 +8511,7 @@ function showGone() {
         ""
       );
     for (const def of s.dataTypes ?? []) {
-      const row = rowOf(def.id, w.id) ?? (s.row?.id === w.id ? s.row : undefined);
+      const row = rowOf(def.id, w.id) ?? openedRow(w.id) ?? undefined;
       const title = row?.values[def.titleField];
       if (typeof title === "string" && title) return title;
     }
@@ -8389,17 +8626,7 @@ function showChanged(
     const here = rowOf(type, w.id);
     if (here) putRow(type, here.type ? { ...row, type: here.type } : row);
   }
-  const open = get().row;
-  if (open?.id === w.id)
-    set({
-      row: {
-        ...open,
-        values: {
-          ...open.values,
-          ...Object.fromEntries(fields.map((f) => [f, changed.row.values[f] ?? null])),
-        },
-      },
-    });
+  openRowTakes(w.id, Object.fromEntries(fields.map((f) => [f, changed.row.values[f] ?? null])));
   return true;
 }
 
@@ -8565,6 +8792,7 @@ export function dropHeld(h: Held) {
   } else {
     for (const type of Object.keys(get().rows)) dropRows(type, [h.id]);
     if (v.kind === "row" && v.id === h.id) showStart();
+    if (get().side?.id === h.id) closePanel();
   }
 }
 
@@ -8636,9 +8864,16 @@ async function askChanges() {
         if (get().rows[type]) void loadRows(type);
         else reloadTables(type);
       }
+      const { side } = get();
+      if (side) await rowAgain(side.type, side.id);
       return;
     }
     for (const [type, c] of Object.entries(got.types)) takeChanges(type, c);
+    // The row beside its table says what the table does.
+    const { side } = get();
+    const c = side && got.types[side.type];
+    if (side && (c?.gone.includes(side.id) || c?.rows.some((r) => r.id === side.id)))
+      await rowAgain(side.type, side.id);
   } catch {
     // No connection, or a server that failed: the next one asks for the same.
   } finally {
@@ -8730,10 +8965,12 @@ async function catchUp() {
     await recentAgain(got);
     const v = get().view;
     if (v.kind === "page") await pageAgain(v);
-    else if (v.kind === "row" && v.type) await rowAgain(v);
+    else if (v.kind === "row" && v.type) await rowAgain(v.type, v.id);
     else if (v.kind === "allPages") await loadRows(MY_DATA);
     else if (v.kind === "collection" && get().dataTypes?.every((d) => d.id !== v.type))
       showAllPages();
+    const { side } = get();
+    if (side) await rowAgain(side.type, side.id);
     // «Papelera», open meanwhile; with more than its first ones on the screen it stays as it is.
     if (get().trash && !get().trashNext) await Promise.all([loadTrash(), loadTrashColumns()]);
   } catch {
@@ -8803,37 +9040,41 @@ async function pageAgain(v: Extract<View, { kind: "page" }>) {
   }
 }
 
-/** The open row again: its values, and its text unless something of it is being written here. */
-async function rowAgain(v: Extract<View, { kind: "row" }>) {
+/** The open row again, or the one beside its table: its values, and its text unless something of it is being written here. */
+async function rowAgain(type: string, id: string) {
+  const beside = () => get().side?.id === id;
+  const v = get().view;
+  const open = () => beside() || get().view === v;
   let got: DataRow | null;
   try {
-    got = await agent.dataRow(v.id);
+    got = await agent.dataRow(id);
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 404)) listsMissed = true;
-    else if (get().view === v) showAway("row", v.id);
+    else if (open()) showAway("row", id);
     return;
   }
-  const row = get().row;
-  if (get().view !== v || !got || row?.id !== v.id) return;
-  notAway(v.id);
-  if (got.type && got.type !== v.type) return openRow(got.type, v.id, got);
+  const row = openedRow(id);
+  if (!open() || !got || !row) return;
+  notAway(id);
+  if (got.type && got.type !== type) return beside() ? closePanel() : openRow(got.type, id, got);
   if (got.updated === row.updated || typingInCell()) return;
-  const writing =
-    bodyPending?.id === v.id || v.id in get().longNotes || unsent.some((w) => w.id === v.id);
+  const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
   const body = !writing && (got.body ?? "") !== (row.body ?? "");
-  if (body) forgetHistory(`row:${v.id}`);
-  set({
-    row: { ...overRow(got, unsent), body: body ? got.body : row.body },
-    ...(body ? { rowDoc: rowDocOf(got) } : {}),
-  });
+  if (body) forgetHistory(`row:${id}`);
+  const now = { ...overRow(got, unsent), body: body ? got.body : row.body };
+  const doc = body ? rowDocOf(got) : null;
+  const { side } = get();
+  if (side && beside()) set({ side: { ...side, row: now, ...(doc ? { doc } : {}) } });
+  else set({ row: now, ...(doc ? { rowDoc: doc } : {}) });
 }
 
 /** What is open here is in the trash, and nothing typed is kept for it: the notice says so while it is open. */
 function showAway(kind: "page" | "row", id: string) {
   const s = get();
   if (s.held.some((h) => h.id === id && h.kind !== "cell")) return;
-  const def = s.dataTypes?.find((d) => s.view.kind === "row" && d.id === s.view.type);
-  const title = kind === "page" ? s.page?.title : def && s.row?.values[def.titleField];
+  const at = s.side?.id === id ? s.side : s.view.kind === "row" ? s.view : null;
+  const def = s.dataTypes?.find((d) => d.id === at?.type);
+  const title = kind === "page" ? s.page?.title : def && openedRow(id)?.values[def.titleField];
   const path = kind === "page" ? pageWrite(id, {}, 0).path : rowWrite(id, {}, undefined, 0).path;
   set({
     held: [
@@ -8847,10 +9088,11 @@ const notAway = (id: string) => {
   if (held.length !== get().held.length) set({ held });
 };
 useStore.subscribe((s, prev) => {
-  if (s.view === prev.view) return;
+  if (s.view === prev.view && s.side?.id === prev.side?.id) return;
   const v = s.view;
   const left = s.held.find(
-    (h) => h.kind !== "cell" && h.away && !(v.kind === h.kind && v.id === h.id),
+    (h) =>
+      h.kind !== "cell" && h.away && !(v.kind === h.kind && v.id === h.id) && s.side?.id !== h.id,
   );
   if (left) notAway(left.id);
 });
@@ -8996,7 +9238,12 @@ export async function uploadFiles(files: File[]) {
   else if (kept.length && !r.lost) toast(t("file.kept", { n: kept.length }));
 }
 
-export const setRowHistory = (open: boolean) => set({ rowHistory: open });
+export function setRowHistory(open: boolean) {
+  // There is one place at the right: a row beside gives it up, in full when it is its own History.
+  if (open && get().inSide) return openSideWhole(true);
+  if (open && get().side) closePanel();
+  set({ rowHistory: open });
+}
 /** A record's History is on the screen: a side panel like the others. */
 export const historyOpen = (s: Pick<State, "rowHistory" | "view">) =>
   s.rowHistory && s.view.kind === "row";

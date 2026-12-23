@@ -1,7 +1,8 @@
 import { ChevronRight } from "lucide-react";
 import type { RelatedGroup } from "../core/agent.ts";
 import { titleShown } from "../core/fileName.ts";
-import { openRow, toggleRelated, toggleRelatedGroup, useStore } from "../store.ts";
+import { openRow, openRowBeside, toggleRelated, toggleRelatedGroup, useStore } from "../store.ts";
+import { useBeside } from "./beside.ts";
 
 /**
  * A row's «Relacionado» (decided 2026-10-29): what points to it from other collections, made from the relations (a
@@ -15,6 +16,8 @@ export function RelatedSection({ type, groups }: { type: string; groups: Related
   const lang = useStore((s) => s.settings.language);
   const ui = useStore((s) => s.dataTypes?.find((x) => x.id === type)?.rowUi);
   const types = useStore((s) => s.dataTypes);
+  // From the row beside its table, there too: the table stays.
+  const go = useBeside() ? openRowBeside : openRow;
   const open = ui?.related === true;
   const folded = new Set(ui?.folded ?? []);
   const day = (d: string) =>
@@ -73,7 +76,7 @@ export function RelatedSection({ type, groups }: { type: string; groups: Related
                           <button
                             type="button"
                             className="row-related-row"
-                            onClick={() => void openRow(g.type, r.id)}
+                            onClick={() => void go(g.type, r.id)}
                           >
                             <span className="row-related-title">
                               {titleShown(

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { openInTree } from "./fixtures.ts";
+import { inFull, openInTree } from "./fixtures.ts";
 
 /**
  * The checks the overflow and worst-case tests share: text fits its box and no control breaks its label over
@@ -227,6 +227,10 @@ export async function notesAudit(page: Page, l: { notes: string; history: string
     .locator(".db-table")
     .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click();
+  // Beside its table (task 231), and in full.
+  await page.locator(".row-side .doc-blocks").waitFor();
+  issues.push(...(await audit(page, `${where} beside`)));
+  await inFull(page);
   await page.getByRole("button", { name: l.history }).click();
   await page.locator(".history-panel .history-cols").waitFor();
   issues.push(...(await audit(page, `${where} history`)));

@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { caretInText } from "./components/TextRun.tsx";
 import { placeIn } from "./core/otherLayout.ts";
 import { PHONE_QUERY, phoneLayout } from "./host.ts";
-import { leaveTyping, setPageFocus, useStore, type View } from "./store.ts";
+import { leaveTyping, setPageFocus, sideWhole, useStore, type View } from "./store.ts";
 
 /** Puts the caret back in the field that had it, drawn again by the other layout. */
 type Again = () => void;
@@ -36,11 +36,13 @@ export function usePhoneLayout(): boolean {
     const m = window.matchMedia?.(PHONE_QUERY);
     if (!m) return;
     const change = () => {
-      const { tab, view } = useStore.getState();
       const inWindow = !!document.activeElement?.closest(".boni-window");
       again.current = caretNow();
       // What a cell or a name holds is saved as he leaves it: here its field goes without a word.
       leaveTyping();
+      // The row beside its table takes the whole of a phone's screen (task 231).
+      const whole = m.matches && !inWindow ? sideWhole() : null;
+      const { tab, view } = { ...useStore.getState(), ...whole };
       let next = placeIn(m.matches, { tab, view });
       if (m.matches) {
         under.current = inWindow ? view : null;
@@ -48,7 +50,7 @@ export function usePhoneLayout(): boolean {
       } else if (under.current && tab === "boni") next = { tab, view: under.current };
       // At once: no key is typed between the two.
       flushSync(() => {
-        useStore.setState(next);
+        useStore.setState({ ...whole, ...next });
         setPhone(m.matches);
       });
     };

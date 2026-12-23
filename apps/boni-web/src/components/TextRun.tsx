@@ -58,6 +58,7 @@ import {
   flushPage,
   flushRowBody,
   type HistoryMarks,
+  inDoc,
   onEditorLeaving,
   onTextCaret,
   pageBackTo,
@@ -67,8 +68,10 @@ import {
   setPageFocus,
   slashPut,
   undoPage,
+  usePageFocus,
   useStore,
   withoutPut,
+  writeInSide,
 } from "../store.ts";
 import { type Bubble, FormatBar } from "./FormatBar.tsx";
 import { historyColor, whoLabel } from "./History.tsx";
@@ -95,6 +98,8 @@ export type Drag = { id: string; over: string | null; where: Where; indent?: num
 /** What the page around a run gives it: its blocks, how they are shown, and the menus its controls open. */
 export interface RunContext {
   page: Page;
+  /** It is the row of the side panel. */
+  beside: boolean;
   /** The page's blocks by id. */
   byId: ReadonlyMap<string, Block>;
   /** The ids of the blocks on screen, in the page's order (the blocks before and after a run). */
@@ -408,6 +413,7 @@ class RunCore {
           },
           focus: (v) => {
             active = this;
+            writeInSide(this.live.ctx.beside);
             onEditorLeaving(() => this.readScreen());
             onTextCaret(() => this.changedAt());
             formatSeen(v, { focused: true });
@@ -490,7 +496,10 @@ class RunCore {
       if (tr.getMeta(FROM_PAGE)) this.emitted = blocksOfDoc(state.doc);
       else {
         this.was = before.selection;
-        this.write(state, tr.getMeta(FORMAT_EDIT) === true, tr.getMeta(PASTED) === true);
+        // In its own document: what the screen had is read as the text is left for the one beside it.
+        inDoc(this.live.ctx.page.id, () =>
+          this.write(state, tr.getMeta(FORMAT_EDIT) === true, tr.getMeta(PASTED) === true),
+        );
         this.was = null;
       }
     }
@@ -1700,7 +1709,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
   const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
   const onPage = useStore((s) => s.page?.id === ctx.page.id);
   const pages = useStore((s) => s.pages);
-  const focus = useStore((s) => s.pageFocus);
+  const focus = usePageFocus(ctx.beside);
   const over = useStore((s) => s.pageHeld[ctx.page.id] ?? NONE_OVER);
   const pageTitles = useRef<{ from: unknown; map: Map<string, string> }>({
     from: null,

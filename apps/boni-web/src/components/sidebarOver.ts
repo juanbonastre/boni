@@ -43,10 +43,12 @@ export function setSidebarWidth(to: number) {
 
 /** A side panel's width (`.side-panel`, styles.css), which is never over 60 % of the window. */
 const PANEL = 352;
+/** The one of a row beside its table (`.app.with-row`): there is a page to read in it. */
+const rowPanel = (window: number) => Math.min(620, Math.max(400, window * 0.34));
 
 /** How a window shares its width: the sidebar's, whether it has room beside a panel, whether the page is left snug. */
-export function shares(window: number, panel: boolean, asked: number, open: boolean) {
-  const taken = panel ? Math.min(PANEL, window * 0.6) : 0;
+export function shares(window: number, panel: boolean, asked: number, open: boolean, row = false) {
+  const taken = !panel ? 0 : row ? rowPanel(window) : Math.min(PANEL, window * 0.6);
   const room = window - taken - (panel ? PAGE : PAGE_ALONE);
   const width = Math.min(asked, Math.max(OWN_WIDTH, Math.floor(room)));
   const crowded = panel && room < Math.min(asked, OWN_WIDTH);
@@ -54,11 +56,11 @@ export function shares(window: number, panel: boolean, asked: number, open: bool
 }
 
 /** `shares` of this window, again when a change of its size changes them. */
-export function useShares(panel: boolean) {
+export function useShares(panel: boolean, row = false) {
   const [, again] = useReducer((n: number) => n + 1, 0);
   const asked = useRoom((s) => s.width);
   const open = useStore((s) => s.sidebarOpen);
-  const read = () => shares(window.innerWidth, panel, asked, open);
+  const read = () => shares(window.innerWidth, panel, asked, open, row);
   const now = read();
   const last = useRef({ now, read });
   last.current = { now, read };

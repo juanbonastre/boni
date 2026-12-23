@@ -44,6 +44,7 @@ import {
   Map as MapIcon,
   Maximize2,
   Network,
+  PanelRight,
   Paperclip,
   Pencil,
   Play,
@@ -133,9 +134,10 @@ import {
   nameCollection,
   newFiles,
   openFile,
-  openNewRow,
+  openNewRowBeside,
   openProposal,
-  openRowHere as openRow,
+  openRowBeside as openRow,
+  opensBeside,
   renameCollection,
   resetColumnWidth,
   rowJustLeft,
@@ -150,6 +152,7 @@ import {
   useStore,
   watchRows,
 } from "../store.ts";
+import { useRowBeside } from "./beside.ts";
 import { RenameInput } from "./CollectionTree.tsx";
 import { AddColumn, ColumnMenu, columnsEditable, FocusSoon } from "./ColumnMenu.tsx";
 import { useRecordChoices } from "./ControlView.tsx";
@@ -299,7 +302,8 @@ export function DatabaseBlock({
     if (!fresh) return;
     const frame = requestAnimationFrame(() => {
       setFresh(null);
-      if (!section.current?.querySelector(".db-edit .db-input")) void openNewRow(source, fresh);
+      if (!section.current?.querySelector(".db-edit .db-input"))
+        void openNewRowBeside(source, fresh);
     });
     return () => cancelAnimationFrame(frame);
   }, [fresh]);
@@ -2048,6 +2052,7 @@ function TableView({
   // On a collection's own page the whole margin left of the table, up to the sidebar, lights the row beside the
   // pointer and chooses it with a click (decided 2026-10-30). Anywhere else, a click outside the block lets go.
   const [lit, setLit] = useState<string | null>(null);
+  const beside = useRowBeside();
   useEffect(() => {
     const el = table.current;
     const block = el?.closest(".db");
@@ -2207,7 +2212,11 @@ function TableView({
         key={r.id}
         data-row={r.id}
         {...pointRow(t, type, r)}
-        className={[on && "selected", lit === r.id && "lit"].filter(Boolean).join(" ") || undefined}
+        className={
+          [on && "selected", lit === r.id && "lit", beside === r.id && "beside"]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         onContextMenu={(e) => {
           if (!pickable) return;
           e.preventDefault();
@@ -2893,9 +2902,10 @@ export function SystemPill() {
   );
 }
 
-/** Notion's "Open": the row as a page, with its properties and its text. */
+/** Notion's "Open": the row's page beside the table, or in full where there is no panel, as its icon says. */
 function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
   const t = useStore((s) => s.t);
+  const Icon = opensBeside(type.id) ? PanelRight : Maximize2;
   return (
     <button
       type="button"
@@ -2904,7 +2914,7 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
       aria-label={`${t("db.open")}: ${titleOf(type, row) || t("page.untitled")}`}
       onClick={() => void openRow(type.id, row.id)}
     >
-      <Maximize2 size={12} strokeWidth={2} />
+      <Icon size={12} strokeWidth={2} />
       {t("db.open")}
     </button>
   );
@@ -3851,6 +3861,7 @@ function BoardView({
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const cards = useCardMenu(type, fresh);
+  const beside = useRowBeside();
   // As a table's groups: each column's first cards, more on demand (a collection can hold thousands).
   const [shownIn, setShownIn] = useState<Record<string, number>>({});
   if (!group) return <p className="db-hint">{t("db.boardNeedsSelect")}</p>;
@@ -3899,7 +3910,7 @@ function BoardView({
               <div
                 key={r.id}
                 data-row={r.id}
-                className={`db-card${dragging === r.id ? " dragging" : ""}${cards.open === r.id ? " menu-open" : ""}`}
+                className={`db-card${dragging === r.id ? " dragging" : ""}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
                 {...pointRow(t, type, r)}
                 // A card moves to another column only when its value is one a person changes.
                 draggable={cards.renaming !== r.id && fieldEditable(type, group.id, r)}
@@ -4045,6 +4056,7 @@ function CardsView({
 }) {
   const t = useStore((s) => s.t);
   const cards = useCardMenu(type, fresh);
+  const beside = useRowBeside();
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   const some = rows.length > 0;
@@ -4087,7 +4099,7 @@ function CardsView({
         <div
           key={r.id}
           data-row={r.id}
-          className={`${gallery ? "db-card" : "db-list-row"}${cards.open === r.id ? " menu-open" : ""}`}
+          className={`${gallery ? "db-card" : "db-list-row"}${cards.open === r.id ? " menu-open" : ""}${beside === r.id ? " beside" : ""}`}
           {...pointRow(t, type, r)}
           onContextMenu={cards.onMenu(r)}
         >
@@ -4147,6 +4159,7 @@ function CalendarView({
   const dateOf = (type: DataType, chosen?: string) =>
     type.fields.find((f) => f.id === chosen && (f.type === "date" || f.type === "datetime")) ??
     type.fields.find((f) => f.type === "date" || f.type === "datetime");
+  const beside = useRowBeside();
   const main = sources[0];
   const mainDate = main ? dateOf(main.type, main.date) : undefined;
   // The day the view is on; the month or the week around it is shown.
@@ -4280,8 +4293,9 @@ function CalendarView({
               {visible.map((it) => (
                 <button
                   key={it.row.id}
+                  data-row={it.row.id}
                   type="button"
-                  className={`db-cal-item${week ? " tall" : ""}${it.later ? " later" : ""}${it.row.ghost ? " ghost" : ""}`}
+                  className={`db-cal-item${week ? " tall" : ""}${it.later ? " later" : ""}${it.row.ghost ? " ghost" : ""}${beside === it.row.id ? " beside" : ""}`}
                   {...pointRow(t, it.type, it.row)}
                   style={{ ["--c" as string]: it.color }}
                   title={it.row.ghost ? t("ghost.proposed") : undefined}

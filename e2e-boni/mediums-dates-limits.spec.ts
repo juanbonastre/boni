@@ -319,7 +319,7 @@ test("problem 320 · the calendar shows what lasts several days on each of them,
   // Any of its days opens it, with the keyboard too.
   await day("24").focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".topbar")).toContainText("Ficciones");
+  await expect(page.locator(".row-side .doc-title")).toHaveValue("Ficciones");
 });
 
 // ---------- what a refused save says ----------

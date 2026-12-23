@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { emit, openApp, recorded } from "./fixtures.ts";
+import { emit, inFull, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -640,6 +640,7 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   const text = page.locator(".row-doc .blk-input");
   await expect(text).toHaveCount(3000, { timeout: 15000 });
   const opened = clock() - started;
+  await inFull(page);
   const { usual, worst } = await typeTimed(page, text.nth(1501));
   console.info(
     `3000 paragraphs: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,

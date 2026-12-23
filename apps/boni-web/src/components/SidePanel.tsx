@@ -27,11 +27,12 @@ import { BlockPanel, kindName } from "./BlockPanel.tsx";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
 import { RowPanel } from "./RowPanel.tsx";
+import { RowSide } from "./RowSide.tsx";
 import { ChartRowsPanel, RowsPanel } from "./RowsPanel.tsx";
 
 /**
  * The right side panel (Boni Calendar's side panel): what is being captured or edited, next to the charts, which
- * stay in view. Esc or the close button closes it.
+ * stay in view. Esc or the close button closes it. A row opened from a table has its own (RowSide.tsx).
  */
 export function SidePanel() {
   const t = useStore((s) => s.t);
@@ -43,6 +44,7 @@ export function SidePanel() {
       : undefined,
   );
   const page = useEditing();
+  const beside = useStore((s) => s.side !== null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -58,6 +60,7 @@ export function SidePanel() {
   }, []);
 
   if (!panel) return null;
+  if (beside) return <RowSide />;
   const block =
     panel.kind === "block" ? page?.spec.blocks.find((b) => b.id === panel.id) : undefined;
   const blockTitle = block ? kindName(t, kindOf(block.type), block.type) : t("block.menuTitle");
