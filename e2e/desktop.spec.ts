@@ -35,6 +35,9 @@ test("Settings → Desktop keeps running in the tray and can open at login", asy
   await page.keyboard.press("Control+,");
   const section = page.locator(".desktop-settings");
   await expect(section).toContainText("Seguir en segundo plano");
+  // Each «Sí» and «No» is a group a screen reader calls by its line's name (task 228).
+  for (const name of ["Seguir en segundo plano", "Abrir al iniciar sesión"])
+    await expect(section.getByRole("radiogroup", { name })).toBeVisible();
   const autostart = section.locator(".setting", { hasText: "Abrir al iniciar sesión" });
   await expect(autostart.getByRole("radio", { name: "No" })).toBeChecked();
   await autostart.getByRole("radio", { name: "Sí" }).click();

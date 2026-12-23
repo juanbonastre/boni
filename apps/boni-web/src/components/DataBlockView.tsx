@@ -188,6 +188,8 @@ export function DataBlockView({
           data?.total != null ? M.alike([data.total], data.unit, { digits: 2 })(data.total) : "—"
         }
         note={note ?? sub}
+        // The whole block takes a click (PageView); this is the same for the keyboard and a screen reader.
+        onClick={() => openRowsPanel(block.id)}
       />
     );
   if (block.type === "bars") {

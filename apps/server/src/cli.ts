@@ -169,7 +169,9 @@ try {
     if (paths.system === ":memory:") throw new Error("No data folder (BONI_DB)");
     const users = join(dirname(paths.system), "users");
     mkdirSync(users, { recursive: true, mode: 0o700 });
-    const store = openUserStore(join(users, `${user.id}.db`));
+    const store = openUserStore(join(users, `${user.id}.db`), {
+      zone: process.env.BONI_TZ ?? "Europe/Madrid",
+    });
     ensureSystemTypes(store);
     try {
       if (cmd === "export") {

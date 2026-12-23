@@ -33,6 +33,7 @@ import { dayText } from "../dateText.ts";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
 import { findInApp, getHost } from "../host.ts";
 import { formatNumber, type Key, t } from "../i18n.ts";
+import { nearestFirst } from "../nearest.ts";
 import { recurrenceLabel } from "../recurrence.ts";
 import { useApp } from "../store.ts";
 import { DesktopSettings } from "./DesktopSettings.tsx";
@@ -842,12 +843,10 @@ export function Palette() {
     if (needle.length < 2) return [];
     const st = useApp.getState();
     const visible = new Set(st.data.calendars.filter((c) => c.visible).map((c) => c.id));
-    const now = Date.now();
-    const startOf = (e: (typeof st.data.events)[number]) =>
-      e.when.kind === "timed" ? e.when.start : e.when.startDay * 86_400_000;
-    return st.data.events
-      .filter((e) => visible.has(e.calendarId) && e.title.toLowerCase().includes(needle))
-      .sort((a, b) => Math.abs(startOf(a) - now) - Math.abs(startOf(b) - now))
+    const found = st.data.events.filter(
+      (e) => visible.has(e.calendarId) && e.title.toLowerCase().includes(needle),
+    );
+    return nearestFirst(found, Date.now(), tz)
       .slice(0, 8)
       .map((e) => {
         const first =
@@ -865,7 +864,7 @@ export function Palette() {
           },
         };
       });
-  }, [needle]);
+  }, [needle, tz]);
   const items = [
     ...(createItem ? [createItem] : []),
     ...(gotoItem ? [gotoItem] : []),

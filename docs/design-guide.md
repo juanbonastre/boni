@@ -1202,7 +1202,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     text), Space opens it. It takes no shortcut of Boni's: a key pressed elsewhere (the search box) is that box's.
   - **Crop:** the crop button under the pointer, the block's menu, or "Recortar" in the large view: the image whole with
     a box (drag it, or its corners; arrows nudge 1 %, with Shift 10 %), "Sin recorte", "Cancelar" (Esc) and "Hecho"
-    (Enter). The original stays; "Quitar el recorte" takes it off, and Undo gives back the crop whole. A small image is
+    (Enter). Each corner is a stop of Tab where the arrows resize the box from it, and a slider that says its name and
+    the box's size to a screen reader (task 228). The original stays; "Quitar el recorte" takes it off, and Undo gives back the crop whole. A small image is
     enlarged there, and on the page its button and its name are beside it, so that a click on it shows it large (task
     220). On a phone the crop is in the large view and the block's menu.
   - **Block menu** (⋮⋮): "Ver en grande", "Recortar", "Quitar el recorte" and "Tamaño original" for an image;

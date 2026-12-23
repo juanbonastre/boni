@@ -1436,7 +1436,7 @@ export function makeApp(opts: ServerOptions): App {
         ...CORS,
         ...SAFE,
         "content-type": "application/zip",
-        "content-disposition": `attachment; filename="boni-${new Date().toISOString().slice(0, 10)}.zip"`,
+        "content-disposition": `attachment; filename="boni-${dayToIso(todayIn(opts.tz ?? "Europe/Madrid"))}.zip"`,
         "cache-control": "no-store",
       });
       const release = releaseSent();

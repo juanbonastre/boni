@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
+import { QUARTER } from "./audit.ts";
 import { type AutomationRunsJournal, automationRunsJournal } from "./automationRuns.ts";
 import { type AutomationsJournal, automationsJournal } from "./automations.ts";
 import { type ConversionsJournal, conversionsJournal, NOT_CONVERTED_SQL } from "./conversions.ts";
@@ -399,10 +400,11 @@ export interface Journal extends AutomationsJournal, AutomationRunsJournal, Conv
    * is read, and no plan is kept after its turn of the loop.
    */
   turnPlans(from: number, to: number): Iterable<{ id: string; plan: unknown }>;
-  /** Their cost per UTC day ("YYYY-MM-DD"), in dollars. */
+  /** Their cost per day ("YYYY-MM-DD") as `dayOf` reads an instant (the account's zone), in dollars. */
   spendingByDay(
     from: number,
     to: number,
+    dayOf: (ms: number) => string,
   ): { day: string; cost: number; byModel: Record<string, number> }[];
   /** A waiting run's state (the agent's, as JSON), kept so it survives a restart. */
   saveRunState(run: string, state: unknown, at: number): void;
@@ -1053,21 +1055,23 @@ export function openJournal(db: DatabaseSync): Journal {
           cost: Number(r.cost),
           unpriced: Number(r.unpriced),
         })),
-    spendingByDay: (from, to) => {
+    spendingByDay: (from, to, dayOf) => {
       const days = new Map<
         string,
         { day: string; cost: number; byModel: Record<string, number> }
       >();
       for (const r of db
         .prepare(
-          `SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch') AS day, model,
-             coalesce(sum(json_extract(usage, '$.cost')), 0) AS cost
-           FROM model_calls WHERE at >= ? AND at < ? GROUP BY day, model ORDER BY day`,
+          // By quarters of an hour, the step of every zone's offset, then each quarter in its day.
+          `SELECT at / ${QUARTER} AS q, model, coalesce(sum(json_extract(usage, '$.cost')), 0) AS cost
+           FROM model_calls WHERE at >= ? AND at < ? GROUP BY q, model ORDER BY q`,
         )
         .all(from, to)) {
-        const d = days.get(r.day as string) ?? { day: r.day as string, cost: 0, byModel: {} };
+        const day = dayOf(Number(r.q) * QUARTER);
+        const d = days.get(day) ?? { day, cost: 0, byModel: {} };
+        const model = r.model as string;
         d.cost += Number(r.cost);
-        d.byModel[r.model as string] = Number(r.cost);
+        d.byModel[model] = (d.byModel[model] ?? 0) + Number(r.cost);
         days.set(d.day, d);
       }
       return [...days.values()];

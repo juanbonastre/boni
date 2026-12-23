@@ -8367,6 +8367,16 @@ button.kpi {
 button.kpi:hover {
   background: var(--hover);
 }
+/* A page's number, whose block shows the hover: the button is only for the keyboard and a screen reader. */
+.blk-number > button.kpi {
+  width: 100%;
+}
+.blk-number:not(.blk-bg) > button.kpi:hover {
+  background: transparent;
+}
+.blk-number.blk-bg > button.kpi:hover {
+  background: var(--surface);
+}
 button.kpi[aria-expanded="true"] {
   background: var(--chosen);
 }
@@ -9691,6 +9701,23 @@ body.dragging-image * {
   background: #fff;
   border: 2px solid var(--accent);
   touch-action: none;
+  /* A slider for the keyboard and a screen reader, drawn as the handle it is. */
+  margin: 0;
+  appearance: none;
+}
+.image-crop-corner::-webkit-slider-thumb {
+  appearance: none;
+  width: 0;
+}
+.image-crop-corner::-moz-range-thumb {
+  width: 0;
+  border: 0;
+}
+/* Filled: the stage would clip a ring around it. */
+.image-crop-corner:focus-visible {
+  outline: none;
+  background: var(--accent);
+  border-color: #fff;
 }
 .image-crop-corner.nw {
   left: 0;

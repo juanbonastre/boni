@@ -40,6 +40,7 @@ import {
   imagesOf,
   moveImage,
   reshaped,
+  SMALLEST_CROP,
   shownOf,
   sized,
   splitRow,
@@ -903,6 +904,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
 // ——— Cropped: a box over the whole image; the file stays as it is ———
 
 const WHOLE: Crop = { x: 0, y: 0, w: 100, h: 100 };
+const CORNERS = ["nw", "ne", "sw", "se"] as const;
 /** A small image is cropped enlarged, its long side and its short one at least this (CSS pixels), if the screen holds it. */
 const CROP_LONG = 320;
 const CROP_SHORT = 160;
@@ -953,11 +955,11 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
   };
   const nudge = (dx: number, dy: number) => (e: KeyboardEvent) => {
     const by = e.shiftKey ? 10 : 1;
-    setBox((b) => ({
-      ...b,
-      x: Math.min(100 - b.w, Math.max(0, b.x + dx * by)),
-      y: Math.min(100 - b.h, Math.max(0, b.y + dy * by)),
-    }));
+    // The corner with the focus, or the whole box.
+    const at = document.activeElement;
+    const part =
+      (at instanceof HTMLElement && CORNERS.find((c) => c === at.dataset.corner)) || "move";
+    setBox((b) => reshaped(b, part, dx * by, dy * by, own?.shape));
   };
   useBackLayer();
   useKeys(self, {
@@ -1032,15 +1034,39 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
           />
           <div
             className="image-crop-box"
+            // A finger drags a corner (`grab`): the slider in it would take where it is touched as its value too.
+            // By hand, for React listens to touches without being able to stop them.
+            ref={(el) => {
+              const stop = (e: TouchEvent) => e.preventDefault();
+              el?.addEventListener("touchstart", stop, { passive: false });
+              return () => el?.removeEventListener("touchstart", stop);
+            }}
             role="group"
             aria-label={t("image.cropHelp")}
             style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }}
             onPointerDown={(e) => grab(e, "move")}
           >
-            {(["nw", "ne", "sw", "se"] as const).map((c) => (
-              <span
+            {CORNERS.map((c) => (
+              // A slider for who does not see it: the keys above move it both ways, a screen reader's own gesture
+              // («more», «less») grows and shrinks the box from it.
+              <input
                 key={c}
+                type="range"
                 className={`image-crop-corner ${c}`}
+                data-corner={c}
+                aria-label={t(`image.cropCorner.${c}`)}
+                aria-valuetext={t("image.cropSize", {
+                  w: Math.round(box.w),
+                  h: Math.round(box.h),
+                })}
+                min={SMALLEST_CROP}
+                max={100}
+                value={Math.round(box.w)}
+                onChange={(e) => {
+                  const by = Number(e.target.value) - Math.round(box.w);
+                  const [x, y] = [c.endsWith("w") ? -by : by, c.startsWith("n") ? -by : by];
+                  setBox((b) => reshaped(b, c, x, y, own?.shape));
+                }}
                 onPointerDown={(e) => grab(e, c)}
               />
             ))}

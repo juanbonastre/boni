@@ -96,12 +96,17 @@ function env(movements = true): { store: UserStore; ids: Map<string, string> } {
   return { store, ids };
 }
 let n = 0;
-async function call(e: { store: UserStore }, name: string, args: Record<string, unknown>) {
+async function call(
+  e: { store: UserStore },
+  name: string,
+  args: Record<string, unknown>,
+  now = Date.UTC(2026, 9, 12),
+) {
   const out = (await mcpAnswer(
     e.store,
     "portatil",
     { jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } },
-    () => Date.UTC(2026, 9, 12),
+    () => now,
   )) as { result: { content: { text: string }[]; isError: boolean } };
   const text = out.result.content[0]?.text ?? "";
   return { isError: out.result.isError, text, json: out.result.isError ? null : JSON.parse(text) };
@@ -123,6 +128,25 @@ const movements = (s: UserStore) => {
 };
 
 describe("the reconciliation in Boni (MCP finanzas_import / finanzas_close)", () => {
+  it("a movement it makes just past midnight is of the owner's day, not UTC's", async () => {
+    // 0:05 in Madrid, in winter, in summer and the days the clocks change.
+    for (const [now, day] of [
+      ["2026-12-31T23:05:00Z", "2027-01-01"],
+      ["2026-07-14T22:05:00Z", "2026-07-15"],
+      ["2026-03-28T23:05:00Z", "2026-03-29"],
+      ["2026-10-24T22:05:00Z", "2026-10-25"],
+    ] as const) {
+      const e = env();
+      const before = new Set(e.store.list("t_movimiento").map((r) => r.entity.id));
+      const done = await call(e, "finanzas_import", { dry_run: false }, Date.parse(now));
+      expect(done.isError, done.text).toBe(false);
+      const made = e.store.list("t_movimiento").filter((r) => !before.has(r.entity.id));
+      const field = e.store.schema().types.t_movimiento?.fields.find((f) => f.key === "created");
+      expect(made.length).toBeGreaterThan(0);
+      expect([...new Set(made.map((r) => r.entity.values[field?.id ?? ""]))], now).toEqual([day]);
+    }
+  });
+
   it("dry run first, then the movements made in Boni, the app's joined; the month closed; all undone whole", async () => {
     const e = env();
     const dry = await call(e, "finanzas_import", {});

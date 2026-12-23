@@ -177,6 +177,24 @@ test("problem 144 · «Mover a…» moves a page without a mouse, and «Deshacer
   await expect.poll(() => tops(page)).not.toContain("Temas");
 });
 
+test("task 228 · with the keyboard alone, a page goes under another from its «Más opciones»", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { pages: TREE });
+  await inSide(page, "Viaje").focus();
+  await page.keyboard.press("Shift+F10");
+  const item = page.getByRole("menuitem", { name: "Mover a…" });
+  for (let i = 0; i < 8 && !(await item.evaluate((e) => e === document.activeElement)); i++)
+    await page.keyboard.press("ArrowDown");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Mover a… Viaje" })).toBeVisible();
+  await page.keyboard.type("tema uno", { delay: 20 });
+  await page.keyboard.press("Enter");
+  await expect(toast(page)).toContainText("Página movida");
+  await expect.poll(() => tops(page)).not.toContain("Viaje");
+});
+
 test("problem 145 · «Duplicar» copies the page with its subpages below it, numbers the next one, and can be undone", async ({
   page,
 }) => {

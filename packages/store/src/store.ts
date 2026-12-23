@@ -206,6 +206,11 @@ const touches = (op: SchemaOp, field: string): boolean =>
 const READABLE = new Set(["entities", "links", "types", "entities_fts", "field_prov"]);
 
 export interface UserStore {
+  /**
+   * The IANA zone the account's days are in: whoever reads the store and needs «hoy» (a protection rule by date,
+   * `readStore`; the export) takes it from here, so none can forget it.
+   */
+  readonly zone: string;
   schema(): Schema;
   applySchema(op: SchemaOp, meta: OpMeta): number;
   create(type: TypeId, writes: Writes, meta: OpMeta, id?: EntityId): StoredEntity;
@@ -412,6 +417,8 @@ const logRow = (r: Record<string, unknown>): LogRow => {
 
 export interface StoreOptions {
   now?: () => number;
+  /** The IANA zone the account's days are in (`UserStore.zone`); the server gives its own (BONI_TZ). */
+  zone?: string;
   /**
    * `false`: SQLite's automatic checkpoint is off, for a server that checkpoints from a thread of its own
    * (checkpoint.ts; task 43): with it on, the commit that crosses a thousand pages pays the checkpoint.
@@ -1133,6 +1140,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   // ------------------------------------------------------------ the API
 
   return {
+    zone: opts.zone ?? "Europe/Madrid",
     schema: () => fresh(),
     applySchema: (op, meta) => tx(() => doSchema(op, meta)),
     create: (type, writes, meta, id = newId("e")) => tx(() => doCreate(type, writes, meta, id)),

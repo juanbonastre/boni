@@ -59,6 +59,8 @@ export async function audit(page: Page, where: string): Promise<string[]> {
           if (!(n.textContent ?? "").trim()) continue;
           const host = n.parentElement?.closest(singleLine);
           if (!host || !surface.contains(host) || !visible(host)) continue;
+          // What a number covers takes a second line on a narrow tile, on purpose (styles.css); its name and figure do not.
+          if (n.parentElement?.closest(".kpi-note")) continue;
           const range = document.createRange();
           range.selectNodeContents(n);
           const tops = new Set(

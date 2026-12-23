@@ -1222,12 +1222,12 @@ const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "e
  * (a field gone, a bad shape) closes every row; one that opens and cannot be read opens nothing.
  * A collection is at least as closed as its mother, and her rules reach her daughters' records (A-06): a list of a
  * mother never gives, nor counts, a record of a daughter closed to the models. A rule's «hoy», and the day of a
- * date-time it asks for, are the owner's in `zone`.
+ * date-time it asks for, are the owner's in `zone` (the store's own when not given).
  */
 export function readStore(
   store: UserStore,
   now: () => number = Date.now,
-  zone = "Europe/Madrid",
+  zone = store.zone,
 ): ReadStore {
   const kept = (l: Label | undefined): Label => ({ ...(l ?? codeLabel("store")), noModel: true });
   const snapshot = () => ({

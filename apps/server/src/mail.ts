@@ -28,7 +28,7 @@ import {
   BONI_TRIGGERS,
   type StepError,
 } from "@boni/automations";
-import { systemTimeZone } from "@boni/calendar";
+import { dayToIso, systemTimeZone, todayIn } from "@boni/calendar";
 import { type FieldDef, label, newId, rolesOf, type TypeDef } from "@boni/entities";
 import type { ExtensionManifest, RouteSpec } from "@boni/extensions";
 import { wrappedKeysIn } from "@boni/identity";
@@ -3371,7 +3371,7 @@ export class Mails {
   private tellSkipped(account: number, st: MailState): void {
     if (!st.skipped || st.skipped.day >= dayOf(this.now(), this.tz)) return;
     const { day, by } = st.skipped;
-    const yesterday = dayOf(this.now() - 86_400_000, this.tz) === day;
+    const yesterday = dayToIso(todayIn(this.tz, this.now()) - 1) === day;
     delete st.skipped;
     this.saveState(account, st);
     for (const { name, n } of Object.values(by))
