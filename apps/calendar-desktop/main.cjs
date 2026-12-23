@@ -412,6 +412,27 @@ function peekClick() {
     void shell.openExternal("boni://peek?hide=1");
   }, 250);
 }
+/**
+ * Boni has just installed a new version of this app (A-52): it starts again, in the tray if it was there. An event being
+ * written (a field with the cursor, a new one with no title yet), or a question open, is not cut: it waits until that is
+ * done or the window put away. An event only being looked at does not hold it.
+ */
+async function startUpdated() {
+  if (quitting) return;
+  const shown = BrowserWindow.getAllWindows().filter((w) => w.isVisible());
+  const writing =
+    '!!document.querySelector("[aria-modal=true], .title-input:placeholder-shown") || !!document.activeElement?.matches("input, textarea, [contenteditable]")';
+  const busy = await Promise.all(
+    shown.map((w) => w.webContents.executeJavaScript(writing).catch(() => false)),
+  );
+  if (busy.includes(true)) {
+    setTimeout(startUpdated, 3000);
+    return;
+  }
+  app.relaunch({ args: shown.length > 0 ? [] : ["--hidden"] });
+  quitting = true;
+  app.quit();
+}
 ipcMain.on("save-bench", (_e, json) => {
   const out = process.env.BONI_BENCH_OUT;
   if (out) fs.writeFileSync(out, json);
@@ -421,12 +442,16 @@ ipcMain.on("save-bench", (_e, json) => {
 if (
   !process.env.BONI_BENCH_OUT &&
   !process.env.BONI_SCREENSHOT &&
-  !app.requestSingleInstanceLock()
+  (!app.requestSingleInstanceLock() || process.argv.includes("--updated"))
 ) {
+  // Another one runs and has been told; or this one was started only to tell it, and there was none.
   app.quit();
 } else {
   // Opening the app again (the menu, the dock) shows the one that runs, also from the tray.
-  app.on("second-instance", showWindow);
+  app.on("second-instance", (_e, argv) => {
+    if (!argv.includes("--updated")) return showWindow();
+    void startUpdated();
+  });
   // Quitting waits half a second for what the page is sending (a change made right before: task 56), once.
   let graced = false;
   app.on("before-quit", (e) => {
