@@ -197,7 +197,7 @@ export function splitRow(
 }
 
 /** The smallest crop the box is made (% of the image's width and height). */
-const SMALLEST = 5;
+export const SMALLEST_CROP = 5;
 
 /**
  * What of a crop is seen in a place it has to fill (a cell of a row): the biggest box of that shape in it, centred, as
@@ -230,16 +230,17 @@ export function reshaped(
   let top = b.y;
   let right = b.x + b.w;
   let bottom = b.y + b.h;
-  if (part === "nw" || part === "sw") left = Math.min(right - SMALLEST, Math.max(0, left + dx));
-  else right = Math.max(left + SMALLEST, Math.min(100, right + dx));
-  if (part === "nw" || part === "ne") top = Math.min(bottom - SMALLEST, Math.max(0, top + dy));
-  else bottom = Math.max(top + SMALLEST, Math.min(100, bottom + dy));
+  if (part === "nw" || part === "sw")
+    left = Math.min(right - SMALLEST_CROP, Math.max(0, left + dx));
+  else right = Math.max(left + SMALLEST_CROP, Math.min(100, right + dx));
+  if (part === "nw" || part === "ne") top = Math.min(bottom - SMALLEST_CROP, Math.max(0, top + dy));
+  else bottom = Math.max(top + SMALLEST_CROP, Math.min(100, bottom + dy));
   if (shape) {
     // The corner opposite stays; the box follows the pointer the way it moved most, inside the image.
     const west = part === "nw" || part === "sw";
     const north = part === "nw" || part === "ne";
     const room = north ? b.y + b.h : 100 - b.y;
-    const least = Math.max(SMALLEST, SMALLEST * shape);
+    const least = Math.max(SMALLEST_CROP, SMALLEST_CROP * shape);
     const across = right - left;
     const down = (bottom - top) * shape;
     const asked = Math.abs(down - b.w) > Math.abs(across - b.w) ? down : across;

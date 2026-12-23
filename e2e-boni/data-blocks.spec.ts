@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { TEXT_REPLY } from "./agent-scenarios.ts";
-import { type FakePage, openApp, openInTree, recorded } from "./fixtures.ts";
+import { type FakePage, fault, openApp, openInTree, recorded } from "./fixtures.ts";
 import { F, MOV, type MoneyEdits, moneyEngine } from "./money-records.ts";
 
 /**
@@ -68,6 +68,76 @@ test("«Desde siempre» counts every row and a chart over time says how many hav
   await expect(page.locator('[data-block="b_chart"] .card-sub')).toHaveText(
     "All time · 2 without a date",
   );
+});
+
+test("task 228 · a number says its name and its value, and opens the rows it counts with the keyboard alone, as with a click", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  for (const language of ["es", "en"] as const) {
+    await openApp(page, "/?still", {
+      money: true,
+      language,
+      pages: [pageOf("p", "P", { ...count, bg: true, period: "all" })],
+    });
+    const block = page.locator('[data-block="b_n"]');
+    await expect(block.locator(".kpi-value")).not.toHaveText("—");
+    const total = await block.locator(".kpi-value").innerText();
+    const since = language === "es" ? "Desde siempre" : "All time";
+    const number = block.getByRole("button", { name: `Cuántos ${total} ${since}`, exact: true });
+    // From the block's menu, the stop of Tab before it.
+    await block.locator(".blk-handle button").focus();
+    await page.keyboard.press("Tab");
+    await expect(number).toBeFocused();
+    await page.screenshot({ path: `e2e-boni/screenshots/number-focus-${language}.png` });
+    // As wide as its block, as it was before it was a button.
+    expect((await boxOf(number)).width).toBeCloseTo((await boxOf(block)).width, 0);
+    await page.keyboard.press("Enter");
+    // Its rows, as many as it says; closed with Esc, the keyboard goes on from the number.
+    const panel = page.locator(".side-panel");
+    const rows = `Movimientos · ${total} ${language === "es" ? "filas" : "rows"}`;
+    await expect(panel).toContainText(rows);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(number).toBeFocused();
+    await number.click();
+    await expect(panel).toContainText(rows);
+    await page.keyboard.press("Escape");
+    // The server failing, and no connection: the panel says it, and Esc still goes back to the number.
+    for (const [way, says] of [
+      [{ status: 500, error: "disk" }, "disk"],
+      [{ cutAfter: 100 }, language === "es" ? "Sin conexión" : "Offline"],
+    ] as const) {
+      await fault(page, { on: "POST api/data/blocks/rows", ...way });
+      await number.press("Enter");
+      await expect(panel).toContainText(says);
+      await page.keyboard.press("Escape");
+      await expect(number).toBeFocused();
+    }
+  }
+});
+
+test("task 228 · on a phone, a number opens its rows with a finger and with a key", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [pageOf("p", "Cuentas", { ...count, bg: true, period: "all" })],
+  });
+  await page
+    .locator(".m-tabs")
+    .getByRole("button", { name: /^Páginas/ })
+    .click();
+  await page.locator(".m-item-main", { hasText: "Cuentas" }).click();
+  const number = page.getByRole("button", { name: /^Cuántos \d+ Desde siempre$/ });
+  const sheet = page.getByRole("dialog");
+  for (const open of [() => number.click(), () => number.press("Enter")]) {
+    await open();
+    await expect(sheet).toContainText("Movimientos · ");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  }
 });
 
 test("a chart on its own is drawn in the whole window, tall or low", async ({ page }) => {
