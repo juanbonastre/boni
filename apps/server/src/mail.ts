@@ -51,6 +51,12 @@ import {
   followBoniFlow,
   keepBoniFlows,
 } from "./automations/convert.ts";
+import {
+  countedAgain,
+  mayReadAgain,
+  type UnreadMail,
+  unreadMails,
+} from "./automations/mailAgain.ts";
 import { drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP, mailCapLeft, mailSender } from "./automations/mailCap.ts";
 import { type MailHooks, mailLabel } from "./automations/mailPieces.ts";
@@ -193,6 +199,13 @@ export interface MailState {
    * does once «Leer correo» has had its turn with it (the latest 500). Mail queued again («Volver a leer») is not in it.
    */
   fresh?: string[];
+  /**
+   * The mails of `pending` whose run the day's cap cut halfway (task 229): one read since by his hand («Reintentar»)
+   * leaves the queue without being read twice.
+   */
+  cut?: string[];
+  /** When he last asked for mail to be read again («Volver a leer»): no failure from before counts as a try. */
+  rereadAt?: number;
   /**
    * The mails of one day that did not go through one of his automations, past its cap (AU-253), by automation: told
    * once the day is over, at the first check of a later day, and then cleared.
@@ -2351,6 +2364,9 @@ export class Mails {
       }
     }
     st.pending = [...new Set([...(st.pending ?? []), ...mails])].slice(-500);
+    // His to read again whatever read them last, and however often it failed before.
+    delete st.cut;
+    st.rereadAt = this.now();
     this.saveState(account, st);
     if (withdrawn) this.o.host.emit(account, "proposals", { n: 0 });
     void this.check(account);
@@ -3362,6 +3378,49 @@ export class Mails {
       if (n > 0) this.o.host.notify(account, skippedNotice(name, n, day, yesterday), "own");
   }
 
+  /** A mail not read after all: in the queue again where it was in `order`, as if it had not left it. */
+  private backInQueue(account: number, st: MailState, id: string, order: readonly string[]): void {
+    const queue = new Set(st.pending).add(id);
+    st.pending = order.filter((x) => queue.has(x));
+    const back = { ...(st.readWith ?? {}) };
+    delete back[id];
+    st.readWith = back;
+    this.saveState(account, st);
+  }
+
+  /** The mails left unread by a passing failure (mailAgain.ts) that may be read again now, out of the queue. */
+  private toReadAgain(account: number, store: UserStore, st: MailState): UnreadMail[] {
+    if (!onNewEngine(store, MAIL_FLOW) || !boniEnabled(store, MAIL_FLOW)) return [];
+    const now = this.now();
+    const day = dayOf(now, this.tz);
+    const queue = new Set(st.pending ?? []);
+    return unreadMails(store, MAIL_FLOW, now, st.rereadAt).filter(
+      (m) =>
+        !queue.has(m.mail) &&
+        this.mailRow(account, m.mail) !== null &&
+        mayReadAgain(store, MAIL_FLOW, m, day, now) &&
+        mailCapLeft(store, MAIL_FLOW, mailSender(store, m.mail), this.tz, now),
+    );
+  }
+
+  /** Reads them, each asked again just before its turn: the one before may have taken the room or the calls. */
+  private async readAgain(account: number, c: PlanContext, st: MailState): Promise<number> {
+    let n = 0;
+    let read = 0;
+    for (const { mail } of this.toReadAgain(account, c.store, st)) {
+      if (!this.toReadAgain(account, c.store, st).some((m) => m.mail === mail)) continue;
+      const day = dayOf(this.now(), this.tz);
+      const r = await countedAgain(c.store, MAIL_FLOW, day, () =>
+        this.proposeOne(account, c, mail),
+      );
+      if (r.stopped && r.stopped !== "failed") break;
+      n += r.n;
+      read++;
+    }
+    if (read) console.log(`mail ${account}: ${read} mails left unread by a failure read again`);
+    return n;
+  }
+
   /**
    * Runs the mail plan for the pending mail (up to `perCheck` each time), each one taken off the list once its
    * plan ran; the proposals land in the inbox (and the devices are told). Waits while there is no agent or
@@ -3370,7 +3429,8 @@ export class Mails {
   private async propose(account: number, s: MailSettings, st: MailState): Promise<void> {
     if (!this.o.host.on || !this.enabled(account)) return;
     this.tellSkipped(account, st);
-    if (!st.pending?.length) return;
+    if (!st.pending?.length && !this.toReadAgain(account, this.o.host.store(account), st).length)
+      return;
     const c = this.planContext(account, s);
     if (!c) return;
     const version = this.readingVersion(account);
@@ -3391,7 +3451,12 @@ export class Mails {
     // His own automations that start with «Llega un correo» (AU-220), read once for the whole check.
     const fresh = new Set(st.fresh ?? []);
     const his = fresh.size ? mailAutomations(c.store) : [];
-    for (const id of st.pending.slice(0, this.o.perCheck ?? 50)) {
+    const perCheck = this.o.perCheck ?? 50;
+    const unread = () => unreadMails(c.store, MAIL_FLOW, this.now(), st.rereadAt);
+    st.pending ??= [];
+    const order = [...st.pending];
+    const more = order.length > perCheck;
+    for (const id of order.slice(0, perCheck)) {
       // The day's cap (AU-253): past it no run starts and the mail waits in the queue for the next day.
       if (
         byAutomation &&
@@ -3401,6 +3466,14 @@ export class Mails {
         continue;
       }
       st.pending = st.pending.filter((x) => x !== id);
+      if (st.cut?.includes(id)) {
+        st.cut = st.cut.filter((x) => x !== id);
+        if (!unread().some((m) => m.mail === id)) {
+          this.saveState(account, st);
+          if (fresh.has(id)) await this.passFresh(account, c.store, st, his, id);
+          continue;
+        }
+      }
       const read = { ...(st.readWith ?? {}) };
       delete read[id];
       read[id] = version;
@@ -3410,6 +3483,19 @@ export class Mails {
       this.saveState(account, st);
       const r = await this.proposeOne(account, c, id);
       n += r.n;
+      // The cap reached in the middle of its run (task 229): the mail keeps its turn in the queue for the next day,
+      // as the ones no run started for, up to its tries (mailAgain.ts, which has the other passing failures).
+      if (
+        byAutomation &&
+        r.stopped === "failed" &&
+        unread().some((m) => m.mail === id && m.why === "cap")
+      ) {
+        ran = true;
+        capped = true;
+        st.cut = [...(st.cut ?? []), id];
+        this.backInQueue(account, st, id, order);
+        continue;
+      }
       const passes =
         !byAutomation || !r.stopped || r.stopped === "failed" || r.stopped === "flow-off";
       if (passes && fresh.has(id)) await this.passFresh(account, c.store, st, his, id);
@@ -3420,15 +3506,13 @@ export class Mails {
       }
       if (r.stopped && r.stopped !== "failed") {
         held = r.stopped;
-        st.pending = [id, ...st.pending.filter((x) => x !== id)];
-        const back = { ...(st.readWith ?? {}) };
-        delete back[id];
-        st.readWith = back;
-        this.saveState(account, st);
+        this.backInQueue(account, st, id, order);
         break;
       }
       ran = true;
     }
+    // Then what a passing failure left unread (task 229), once every mail of the queue that could be read was.
+    if (byAutomation && !off && !held && !more) n += await this.readAgain(account, c, st);
     if (off) console.log(`mail ${account}: «Leer correo» is off: mail kept, not read`);
     if (held)
       console.warn(

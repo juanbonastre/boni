@@ -36,6 +36,7 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, onNewEngine, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { revertFlow as backToFlow, convertBoniFlows } from "./automations/convert.ts";
 import { CELL_AREA, learnAnswer } from "./automations/learning.ts";
+import { AGAIN, unreadMails } from "./automations/mailAgain.ts";
 import { drawReadMail } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
 import { setEnabled as setAutomationEnabled } from "./automations/publish.ts";
@@ -46,7 +47,8 @@ import {
   REVIEW_NAME,
   takeInstructions,
 } from "./automations/review.ts";
-import { cite, made, ok, ran, START, type StepSpec } from "./automations/run.test-util.ts";
+import { cite, made, OWNER, ok, ran, START, type StepSpec } from "./automations/run.test-util.ts";
+import { retryRun, settled } from "./automations/runs.ts";
 import { duplicateAutomation, open as openAutomation, publishedOf } from "./automations/service.ts";
 import { saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
@@ -4414,6 +4416,10 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
   async function account(
     o: {
       fail?: boolean;
+      /** What the reader answers instead of its one task, asked at each call. */
+      answers?: () => unknown;
+      /** Two collections and no decision model: every thing found is a doubt, and is asked (AU-252). */
+      doubts?: boolean;
       /** A new account: Boni's code wired from its first look, as main.ts wires it before any account opens. */
       fresh?: boolean;
       /**
@@ -4498,6 +4504,12 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
               async complete(req) {
                 sent.push(req.role);
                 if (o.fail) throw new Error("ejemplo: 404 model not found");
+                if (o.answers)
+                  return {
+                    json: o.answers(),
+                    usage: { input: 100, output: 10, cost: 0.001 },
+                    model: v.model,
+                  };
                 return {
                   json: {
                     items: [
@@ -4542,6 +4554,27 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       },
       { actor: "user" },
     );
+    if (o.doubts)
+      store.applySchema(
+        {
+          op: "create_type",
+          type: {
+            id: "t_citas",
+            key: "citas",
+            name: "Citas",
+            fields: [
+              { id: "t_citas_t", key: "titulo", name: "Título", type: "text", label: own },
+              { id: "t_citas_d", key: "fecha", name: "Fecha", type: "date", label: own },
+            ],
+            titleField: "t_citas_t",
+            roles: { date: "t_citas_d" },
+            sensitivity: "personal",
+            schemaVersion: 1,
+            label: own,
+          },
+        },
+        { actor: "user" },
+      );
     /** The mail's clock, moved by `at` (a later day, AU-253). */
     let t = NOW;
     const m = new Mails({
@@ -4558,7 +4591,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       host: "imap.example.com",
       user: "elena@example.com",
       password: APP_PASSWORD,
-      collections: ["t_agenda"],
+      collections: o.doubts ? ["t_agenda", "t_citas"] : ["t_agenda"],
     });
     m.saveGuide(1, {
       instructions: "Lo que pida la jefa es una tarea.",
@@ -4977,6 +5010,270 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(a.runs()).toEqual([]);
       expect(hisRuns(a, mine.id).map((r) => r.state)).toEqual(["done"]);
       expect(a.m.state(1).fresh).toEqual([]);
+    } finally {
+      a.done();
+    }
+  });
+
+  // A mail whose reading failed for a passing reason is read again by itself (task 229, mailAgain.ts).
+  const HOUR = 3_600_000;
+  const ONE_TASK = {
+    items: [
+      {
+        quote: "",
+        actor: "recipient",
+        kind: "task",
+        title: "Enviar el informe",
+        due: "2026-10-23",
+      },
+    ],
+  };
+  /** An account whose runs and mail share one clock, which the test moves. */
+  async function clocked(o: Parameters<typeof account>[0]) {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const a = await account(o);
+    return {
+      ...a,
+      async checkAt(now: number) {
+        vi.setSystemTime(now);
+        a.at(now);
+        await a.m.check(1);
+      },
+      states: () => a.runs().map((r) => r.state),
+      spend: (now: number, key: string, n: number) =>
+        a.store.journal.spend(dayOf(now, "Europe/Madrid"), `${key}\u0000${MAIL_FLOW}`, n),
+      spent: (now: number, key: string) =>
+        a.store.journal.spent(dayOf(now, "Europe/Madrid"), `${key}\u0000${MAIL_FLOW}`),
+      done() {
+        vi.useRealTimers();
+        a.done();
+      },
+    };
+  }
+
+  it("AU-253 · the day's cap reached in the middle of a mail's run: the mail keeps its turn for the next day, his automations wait with it, and after three days it is left as failed", async () => {
+    const a = await clocked({ doubts: true });
+    try {
+      const mine = his(a);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      // One call left: the «Lectora» takes it, the «Decisora» finds none.
+      a.spend(NOW, "mail-cap", MAIL_CAP.perDay - 1);
+      await a.checkAt(NOW);
+      expect(a.states()).toEqual(["failed"]);
+      expect(a.pending()).toHaveLength(1);
+      expect(hisRuns(a, mine.id)).toEqual([]);
+      expect(a.notices.filter((x) => /llegó a su tope de hoy/.test(x))).toHaveLength(1);
+      await a.checkAt(NOW + HOUR);
+      expect(a.states()).toHaveLength(1);
+      // The next day it has calls: it is read, and asks where it goes.
+      await a.checkAt(NOW + DAY);
+      expect(a.states()).toEqual(["waiting", "failed"]);
+      expect(a.pending()).toEqual([]);
+      expect(hisRuns(a, mine.id)).toHaveLength(1);
+
+      // One that meets the cap three days in a row does not try a fourth.
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      for (const d of [2, 3, 4]) {
+        a.spend(NOW + d * DAY, "mail-cap", MAIL_CAP.perDay - 1);
+        await a.checkAt(NOW + d * DAY);
+      }
+      expect(a.states().slice(0, 3)).toEqual(["failed", "failed", "failed"]);
+      expect(a.pending()).toEqual([]);
+      await a.checkAt(NOW + 5 * DAY);
+      expect(a.states()).toHaveLength(5);
+      expect(hisRuns(a, mine.id)).toHaveLength(2);
+
+      // One his hand read meanwhile leaves the queue without being read twice, and goes through his.
+      a.arrive("Una más", "Y el del martes.");
+      a.spend(NOW + 6 * DAY, "mail-cap", MAIL_CAP.perDay - 1);
+      await a.checkAt(NOW + 6 * DAY);
+      expect(a.pending()).toHaveLength(1);
+      const hand = { ...OWNER, now: NOW + 7 * DAY };
+      // Past the cap his hand fails too, and takes none of the mail's tries.
+      for (let i = 0; i < 3; i++) {
+        vi.setSystemTime(NOW + 6 * DAY + (i + 1) * HOUR);
+        await retryRun(a.store, MAIL_FLOW, a.runs()[0]?.id as string, {}, hand);
+        await settled(a.store);
+      }
+      expect(a.states().slice(0, 4)).toEqual(["failed", "failed", "failed", "failed"]);
+      vi.setSystemTime(NOW + 7 * DAY);
+      await retryRun(a.store, MAIL_FLOW, a.runs()[0]?.id as string, {}, hand);
+      await settled(a.store);
+      expect(a.states().slice(0, 2)).toEqual(["waiting", "failed"]);
+      await a.checkAt(NOW + 7 * DAY);
+      expect(a.states()).toHaveLength(10);
+      expect(a.pending()).toEqual([]);
+      expect(hisRuns(a, mine.id)).toHaveLength(3);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 AU-203 · a mail with a doubt when 20 runs already wait is read again once there is room, and no call is made for it before", async () => {
+    const a = await clocked({ doubts: true });
+    try {
+      const j = a.store.journal;
+      const waiting = vi.spyOn(j, "automationWaiting").mockReturnValue(20);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const [failed] = a.runs();
+      expect([failed?.state, failed?.step]).toEqual(["failed", "p-ask"]);
+      expect(stepErrorCode(JSON.parse(failed?.error ?? "{}"))).toBe("ask.waiting");
+      const calls = a.sent.length;
+      await a.checkAt(NOW + 5 * DAY);
+      expect(a.states()).toHaveLength(1);
+      expect(a.sent).toHaveLength(calls);
+      // He answers one: its place is taken by the mail that waited.
+      waiting.mockRestore();
+      await a.checkAt(NOW + 6 * DAY);
+      expect(a.states()).toEqual(["waiting", "failed"]);
+      await a.checkAt(NOW + 7 * DAY);
+      expect(a.states()).toHaveLength(2);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · a model's bad answer is asked again an hour later, then two, and no more; a good one leaves the mail read", async () => {
+    let answer: unknown = { nada: true };
+    const a = await clocked({ answers: () => answer });
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      expect(a.states()).toEqual(["failed"]);
+      await a.checkAt(NOW + HOUR / 2);
+      expect(a.states()).toHaveLength(1);
+      answer = ONE_TASK;
+      await a.checkAt(NOW + HOUR + 1);
+      expect(a.states()).toEqual(["done", "failed"]);
+      expect(a.store.journal.proposals("pending")).toHaveLength(1);
+
+      answer = { nada: true };
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      for (const h of [2, 3, 4, 5, 6, 30, 60]) await a.checkAt(NOW + h * HOUR + h);
+      // Three tries and the first mail's two runs.
+      const five = ["failed", "failed", "failed", "done", "failed"];
+      expect(a.states()).toEqual(five);
+      // Nor when its first tries are too old to be read again and its last one is not.
+      for (const h of [2.5, 3.5, 5.5, 7]) await a.checkAt(NOW + 30 * DAY + h * HOUR);
+      expect(a.states()).toEqual(five);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · what is read again goes after new mail and has its own share of the day: past it, new mail is still read and the rest waits for another day", async () => {
+    let answer: unknown = { nada: true };
+    const a = await clocked({ answers: () => answer });
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const [failed] = a.runs();
+      answer = ONE_TASK;
+      a.spend(NOW, "mail-again", AGAIN.callsPerDay);
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + 2 * HOUR);
+      expect(a.states()).toEqual(["done", "failed"]);
+      expect(a.runs()[0]?.fields).not.toBe(failed?.fields);
+      // The next day: the new one first, then the one that failed, whose call is counted in both.
+      a.arrive("Tercera entrega", "Y el del martes.");
+      await a.checkAt(NOW + DAY);
+      expect(a.states()).toEqual(["done", "done", "done", "failed"]);
+      expect(a.runs()[0]?.fields).toBe(failed?.fields);
+      expect(a.spent(NOW + DAY, "mail-again")).toBe(1);
+      expect(a.spent(NOW + DAY, "mail-cap")).toBe(2);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · which failures pass and which are final: an answer that is not JSON and an AI step's own codes are read again, a key or a model that is not there is not; runs his hand started and those before «Volver a leer» take no tries", async () => {
+    const a = await clocked({});
+    try {
+      const boni = (code: string) => ({ message: `boni: ${code}`, failure: { code: "other" } });
+      const ai = (code: string, detail?: object) => ({
+        message: code,
+        failure: { code: "other" },
+        ai: { code, ...(detail ? { detail } : {}) },
+      });
+      let n = 0;
+      const failed = (mail: string, error: object, o: { by?: string; of?: string } = {}) => {
+        const id = `r_ejemplo_${++n}`;
+        a.store.journal.createAutomationRun({
+          id,
+          automation: MAIL_FLOW,
+          version: 1,
+          test: false,
+          state: "queued",
+          trigger: "trigger",
+          fields: JSON.stringify({ id: mail, subject: "Ejemplo" }),
+          startedBy: o.by ?? "schedule",
+          device: null,
+          retryOf: o.of ?? null,
+          at: NOW + n,
+          started: null,
+          doc: null,
+        });
+        a.store.journal.endAutomationRun(id, {
+          state: "failed",
+          ended: NOW + n,
+          ms: 1,
+          step: "p-reader",
+          error: JSON.stringify(error),
+          line: null,
+        });
+      };
+      failed("no-json", boni("model-not-json"));
+      failed("cuerpo", boni("model-bad-body"));
+      failed("paso-tope", ai("ai.refused", { why: "daily-cap" }));
+      failed("paso-respuesta", ai("ai.reply"));
+      failed("clave", boni("model-bad-key-account"));
+      failed("modelo", boni("model-http-404"));
+      for (let i = 0; i < 3; i++) failed("mano", boni("daily-cap"), i ? { of: "r_ejemplo_7" } : {});
+      for (let i = 0; i < 3; i++) failed("tres", boni("daily-cap"));
+      const of = (from?: number) =>
+        unreadMails(a.store, MAIL_FLOW, NOW + DAY, from).map((m) => [m.mail, m.why, m.tries]);
+      const left = [
+        ["no-json", "answer", 1],
+        ["cuerpo", "answer", 1],
+        ["paso-tope", "cap", 1],
+        ["paso-respuesta", "answer", 1],
+        ["mano", "cap", 1],
+      ];
+      expect(of()).toEqual(left);
+      expect(of(NOW + HOUR).at(-1)).toEqual(["tres", "cap", 0]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-100 · «Reintentar» on a mail's run reads that mail again, from outside as the first time, and it is not read once more by itself; a mail deleted since is not there", async () => {
+    let answer: unknown = { nada: true };
+    const a = await clocked({ answers: () => answer });
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const [failed] = a.runs();
+      answer = ONE_TASK;
+      const hand = { ...OWNER, now: NOW };
+      const r = await retryRun(a.store, MAIL_FLOW, failed?.id as string, {}, hand);
+      expect("run" in r).toBe(true);
+      await settled(a.store);
+      const [again] = a.runs();
+      expect([again?.state, again?.retryOf, again?.fields]).toEqual([
+        "done",
+        failed?.id,
+        failed?.fields,
+      ]);
+      const [p] = a.store.journal.proposals("pending");
+      expect(p?.sources.some((x) => x.startsWith("mail:"))).toBe(true);
+      await a.checkAt(NOW + 2 * HOUR);
+      expect(a.states()).toHaveLength(2);
+
+      a.store.remove(JSON.parse(failed?.fields ?? "{}").id, { actor: "user" });
+      expect(await retryRun(a.store, MAIL_FLOW, failed?.id as string, {}, hand)).toEqual({
+        error: "not-found",
+      });
     } finally {
       a.done();
     }

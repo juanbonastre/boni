@@ -147,12 +147,13 @@ export class BoniFault extends Error {
 
 /**
  * Why a step failed, as a code for a model (the MCP's `automations_runs` and `automations_test`, task 189): an AI
- * step's (`ai.*`), the code of one of Boni's pieces («Lectora»: `no-model`, `budget`, `model-404`…, which the
- * engine keeps only in its message, `boni: <code>`), else the step's failure or the policy's rule. A code only: a
- * message that is not one of Boni's is never read.
+ * step's (`ai.*`), a «Preguntar»'s or an «Avisar»'s (`ask.waiting`…), the code of one of Boni's pieces («Lectora»:
+ * `no-model`, `budget`, `model-404`…, which the engine keeps only in its message, `boni: <code>`), else the step's
+ * failure or the policy's rule. A code only: a message that is not one of Boni's is never read.
  */
 export function stepErrorCode(e: StepError): string {
   if (e.ai?.code) return e.ai.code;
+  if (e.people?.code) return e.people.code;
   const boni = /^boni: ([a-z0-9.-]{1,40})$/.exec(e.message)?.[1];
   if (boni && (e.failure?.code ?? "other") === "other") return `boni.${boni}`;
   return e.failure?.code ?? e.rule ?? "other";

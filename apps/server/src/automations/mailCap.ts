@@ -50,6 +50,10 @@ export function mailCapLeft(
   return !k.sender || store.journal.spent(day, k.sender) < MAIL_CAP.perSender;
 }
 
+/** How many model calls the runs of `automation` that a mail started have made on `day`. */
+export const mailCallsOf = (store: UserStore, automation: string, day: string): number =>
+  store.journal.spent(day, keysOf(automation, null).all);
+
 /** The sender of the mail `id`, as the connector kept it; null without one. */
 export function mailSender(store: UserStore, id: unknown): string | null {
   const hooks = mailHooksOf(store);
