@@ -16,6 +16,7 @@ import {
   type Step,
   validatePlan,
 } from "./plan.ts";
+import type { Instead } from "./standby.ts";
 import {
   atOrNull,
   codeLabel,
@@ -111,7 +112,7 @@ export interface AgentCall {
   /** Before retry `n`: waits, then counts the call and checks the run's time; throws to stop the run. */
   retry?(n: number): Promise<void>;
   /** After every answer of the model: which one answered and how long it took (AU-54). */
-  called(model: string | undefined, ms: number): void;
+  called(model: string | undefined, ms: number, instead?: Instead): void;
   now(): number;
   /** A call of the plan, for the engine to narrow, decide and make, or to gather (writes). Throwing fails the unit. */
   tool(name: AgentTool | string, args: Readonly<Record<string, Labelled>>): Promise<ToolReply>;
@@ -146,7 +147,8 @@ export interface AgentRequest {
 export type Planner = (
   request: AgentRequest,
 ) => Promise<
-  { plan: unknown; model: string } | { refused: string; model?: string; transient?: true }
+  | { plan: unknown; model: string; instead?: Instead }
+  | { refused: string; model?: string; transient?: true; instead?: Instead }
 >;
 
 /** What the view of a round left out: at a path, how many of how many. */
@@ -436,7 +438,7 @@ class Rounds {
     const once = async () => {
       const start = this.call.now();
       const got = await this.planner(request);
-      this.call.called(got.model, this.call.now() - start);
+      this.call.called(got.model, this.call.now() - start, got.instead);
       return got;
     };
     let got = await once();

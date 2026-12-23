@@ -512,6 +512,16 @@ describe("«Parámetros»", () => {
     // «Responder» stays its own step, with no «Acción».
     const reply: Step = { id: "s_r", name: "Responder", type: "reply", params: {} };
     expect(rowsOf(reply).map((r) => r.param.key)).toEqual(["text"]);
+    // «Etiqueta» and «Valor» of a «Gráfica» go under «Se ve como», the option they hang from (AU-222), and out of the
+    // card's summary, as it does.
+    const chart: Step = { ...reply, params: { text: "Por año", as: "chart", label: "anio" } };
+    expect(rowsOf(chart).map((r) => [r.param.key, r.added])).toEqual([
+      ["text", false],
+      ["as", true],
+      ["label", false],
+      ["value", false],
+    ]);
+    expect(summaryOf(chart, (_, v) => String(v))).toEqual(["Por año"]);
   });
 });
 

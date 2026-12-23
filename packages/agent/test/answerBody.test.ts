@@ -4,7 +4,7 @@ import { AnthropicProvider } from "../src/anthropic.ts";
 import { JevProvider } from "../src/decider.ts";
 import { OpenAIProvider } from "../src/openai.ts";
 
-/** A model's server that never stops answering (A-54): no provider holds more of it than an answer may be. */
+/** A model's server that never stops answering (A-55): no provider holds more of it than an answer may be. */
 const MB = 1 << 20;
 function endless(status = 200) {
   const sent = { bytes: 0, stopped: false };
@@ -32,7 +32,7 @@ const req = {
 };
 const KEY = "clave-de-prueba-inventada";
 
-describe("A-54 · a model's answer is read up to a size", () => {
+describe("A-55 · a model's answer is read up to a size", () => {
   for (const [name, provider] of [
     [
       "the OpenAI-compatible provider",

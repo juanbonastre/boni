@@ -113,7 +113,7 @@ export function readCsvRows(raw: Uint8Array, limits: SheetLimits = SHEET_LIMITS)
   const rows: Row[] = [];
   let row: string[] = [];
   let laid = 0;
-  // A cell is cut from the text whole, never built a character at a time: one of 20 MB took 30 times that (A-54).
+  // A cell is cut from the text whole, never built a character at a time: one of 20 MB took 30 times that (A-55).
   let cell = "";
   let from = 0;
   let quoted = false;

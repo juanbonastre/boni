@@ -4,7 +4,7 @@
  * content (text shown with its font's ToUnicode map, or its simple encoding) and the JPEG images a scanner leaves;
  * an encrypted PDF gives nothing. Everything it reads is capped: pages, bytes inflated, images, and the work of it all
  * (`ReadingWork`): what says the same thing twice, points at itself or lies about its length ends there, and the
- * reading gives what it had until then (A-54, task 165).
+ * reading gives what it had until then (A-55, task 165).
  */
 import { constants, inflateSync } from "node:zlib";
 import { ReadingWork, WorkSpent } from "./readingWork.ts";

@@ -17,7 +17,7 @@
  * outside the operation log, and said in the server's log by its key and code, never by a name or an address.
  */
 import { randomUUID } from "node:crypto";
-import type { ModelProvider } from "@boni/agent";
+import { ACCOUNT_REFUSED, type Kind, type ModelProvider } from "@boni/agent";
 import { MS_DAY } from "@boni/calendar";
 import { languageOf, type UserStore } from "@boni/store";
 import type { Feeds } from "./feeds.ts";
@@ -69,6 +69,8 @@ export interface Thing {
   name?: string;
   /** Whose key a model goes with: the server's, not one he can change in the app. */
   server?: boolean;
+  /** The model Boni uses meanwhile, when the account is refused and another he admitted may stand in (A-54). */
+  instead?: { model: string; kind: Kind };
 }
 
 export interface Failing extends Omit<Thing, "key"> {
@@ -508,7 +510,13 @@ export function watched(
   health: Health,
   account: number,
   p: ModelProvider,
-  o: { connection: string; model: string; server: boolean },
+  o: {
+    connection: string;
+    model: string;
+    server: boolean;
+    /** The model that would stand in while the account is refused (A-54); undefined: none. */
+    instead?: () => Thing["instead"];
+  },
 ): ModelProvider {
   const all: Thing = {
     key: `models:${o.connection}`,
@@ -534,7 +542,10 @@ export function watched(
           (call.signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError";
         const code = late ? "timeout" : typeof said === "string" ? said : "";
         if (ONE_MODEL.has(code)) health.failed(account, one, code);
-        else if (AT_ONCE.has(code) || DOWN.test(code)) health.failed(account, all, code);
+        else if (ACCOUNT_REFUSED.has(code))
+          health.failed(account, { ...all, instead: o.instead?.() }, code);
+        else if (AT_ONCE.has(code) || DOWN.test(code))
+          health.failed(account, { ...all, instead: undefined }, code);
         else if (ANSWERED.has(code)) health.works(account, all.key);
         throw e;
       }

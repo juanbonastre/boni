@@ -481,7 +481,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
             maxLength={NAME_MAX}
             value={cal.name}
             label={t("schema.calendarName")}
-            onCommit={(v) => v.trim() && update(cal.id, { name: v.trim() })}
+            onCommit={(v, over) => v.trim() && update(cal.id, { name: v.trim() }, over)}
           />
           {saving((e) => e.name)}
         </Setting>

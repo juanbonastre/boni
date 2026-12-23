@@ -98,6 +98,14 @@ export function readCalendarEdit(v: unknown): CalendarEdit | null {
   return Object.keys(out).length ? out : null;
 }
 
+/** The name of the definition `calendarId` belongs to, as kept (undefined: no such calendar). */
+export function calendarName(store: UserStore, calendarId: string): string | undefined {
+  const p = calendarDefs(store).find(
+    (x) => x.def.id === calendarId || x.path?.some((n) => n.id === calendarId),
+  );
+  return p?.path?.[0]?.name ?? p?.def.name;
+}
+
 /**
  * Changes the definition `calendarId` belongs to (its own id, or a calendar or a node its split makes: there is one
  * definition, and its properties are every calendar's). "ok", or why nothing changed.

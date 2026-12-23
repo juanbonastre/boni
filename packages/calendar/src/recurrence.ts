@@ -16,7 +16,7 @@ import {
 const MAX_STEPS = 60_000;
 /**
  * Occurrences after which `expandAll` opens no more series: years of hundreds of daily series. A calendar from outside may
- * hold thousands of series, each with every one of its days lasting a century, and all of them touch any window (A-54).
+ * hold thousands of series, each with every one of its days lasting a century, and all of them touch any window (A-55).
  */
 export const EXPANDED_MAX = 200_000;
 
@@ -31,7 +31,7 @@ export function parseOccurrenceId(id: string): { seriesId: string; day: CivilDay
 
 /**
  * Start days of a series in order, honouring `until` and `count` (not the exdates). With `from`, the ones before it may
- * be left out: they are counted, not walked, so a series begun a century ago answers for today at once (A-54).
+ * be left out: they are counted, not walked, so a series begun a century ago answers for today at once (A-55).
  */
 function* seriesDays(
   start: CivilDay,

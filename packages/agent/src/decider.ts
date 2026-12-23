@@ -1,4 +1,5 @@
 import { boundedFetch } from "./answerBody.ts";
+import { refusedCode } from "./anthropic.ts";
 import type { ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
 
 /**
@@ -83,7 +84,11 @@ export class JevProvider implements ModelProvider {
       body: JSON.stringify({ model: this.model, state: input.state, questions: input.questions }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (!r.ok) throw Object.assign(new Error("decider"), { code: `http-${r.status}` });
+    // The same closed codes as the other providers': only the code goes on, never what it said.
+    if (!r.ok)
+      throw Object.assign(new Error("decider"), {
+        code: refusedCode(r.status, null, await r.text().catch(() => "")),
+      });
     const b = (await r.json()) as {
       answers?: unknown;
       model?: unknown;

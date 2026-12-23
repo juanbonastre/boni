@@ -116,7 +116,7 @@ const END_OF = new Map([...SKIP].map((tag) => [tag, new RegExp(`</${tag}`, "gi")
 /**
  * Where the tag opened before `from` ends: its «>» outside quotes, or -1. `failed` marks the places a search that
  * found none went through outside quotes: another search that reaches one finds none either, so all the searches of a
- * text together read it once (A-54, task 165: a mail of tags left open was read to its end from each one).
+ * text together read it once (A-55, task 165: a mail of tags left open was read to its end from each one).
  */
 function tagEnd(src: string, from: number, failed: Uint8Array): number {
   let i = from;

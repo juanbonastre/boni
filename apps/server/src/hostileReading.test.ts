@@ -17,7 +17,7 @@ import { jsonBlock } from "./reshape.ts";
 
 /**
  * What comes from outside is read within a bound of time and size, and a failure reading it never loses what brings
- * it (A-54, task 165): files, mails and calendars made to take the most, each of which hung the server, filled its
+ * it (A-55, task 165): files, mails and calendars made to take the most, each of which hung the server, filled its
  * memory or took several times as long before (measured on the code before, 2026-12-23). Built here, invented.
  */
 
@@ -171,7 +171,7 @@ const MAILS: Record<string, () => unknown> = {
     parseMessage(mail(`Authentication-Results: a; ${fill("-")}`)),
 };
 
-describe("A-54 · what comes from outside is read within its bound", () => {
+describe("A-55 · what comes from outside is read within its bound", () => {
   const within = (what: string, read: () => unknown) => {
     const t = cpu();
     const got = read();
@@ -246,7 +246,7 @@ describe("A-54 · what comes from outside is read within its bound", () => {
   );
 });
 
-describe("A-54 · an ordinary file, however long, is read as it was", () => {
+describe("A-55 · an ordinary file, however long, is read as it was", () => {
   it("a report with 120,000 marks of its outline, packed as writers pack them", () => {
     const N = 120_000;
     const PER = 200;
@@ -327,7 +327,7 @@ describe("A-54 · an ordinary file, however long, is read as it was", () => {
   });
 });
 
-describe("A-54 · what a bound cuts, and what a failure leaves", () => {
+describe("A-55 · what a bound cuts, and what a failure leaves", () => {
   it("a PDF stopped halfway gives what it had read, and says it is cut", () => {
     const r = readPdf(
       page(

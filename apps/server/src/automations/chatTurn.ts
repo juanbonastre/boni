@@ -213,8 +213,9 @@ const valOf = (value: Cell, l: Label): Val => leaf(value as Json, l, true);
  * A reply of the run as the chat keeps it (AU-202, AU-222): by its «Se ve como», with what each part is labelled as.
  * «Texto» is its words in a fixed template, or, with figures, the model's template and each figure in its slot as code
  * gave it, with the rows it is (AU-137, D-62); «Número» the number; «Lista» and «Tabla» the rows that came in, with
- * «Respuesta» as their caption; «Gráfica» each row's first text against its first number. Nothing of it is read as
- * code: the screen paints every part as plain text.
+ * «Respuesta» as their caption; «Gráfica» the field its step names as «Etiqueta», a text or a number (a year), against
+ * the one it names as «Valor», and for one it does not name, each row's first text or first number. Nothing of it is
+ * read as code: the screen paints every part as plain text.
  */
 export function replyOf(e: Execution | null): HistoryTurn["replies"] {
   const r = e?.reply;
@@ -251,14 +252,27 @@ export function replyOf(e: Execution | null): HistoryTurn["replies"] {
     }
     case "chart": {
       const rows = r.rows ?? [];
-      const first = rows[0] ?? {};
-      const keys = Object.keys(first);
-      const name = keys.find((k) => typeof first[k]?.value === "string");
-      const figure = keys.find((k) => typeof first[k]?.value === "number");
+      const chosen = r.chart ?? {};
+      // The first field that holds such a value: in the first row, as a chart that names none was always drawn; when
+      // its other field is named, in the first row that has one.
+      const firstOf = (type: "string" | "number", other: string | undefined) => {
+        for (const row of other === undefined ? rows.slice(0, 1) : rows) {
+          const k = Object.keys(row).find((x) => x !== other && typeof row[x]?.value === type);
+          if (k) return k;
+        }
+        return undefined;
+      };
+      const name = chosen.label ?? firstOf("string", chosen.value);
+      const figure = chosen.value ?? firstOf("number", chosen.label);
       if (!name || !figure) return [{ component: "text", data: plainText(r) }];
       const points = rows.filter(
-        (x) => typeof x[name]?.value === "string" && typeof x[figure]?.value === "number",
+        (x) =>
+          // A number is a label only when he chose that field as «Etiqueta».
+          (typeof x[name]?.value === "string" ||
+            (chosen.label !== undefined && typeof x[name]?.value === "number")) &&
+          typeof x[figure]?.value === "number",
       );
+      if (!points.length) return [{ component: "text", data: plainText(r) }];
       const labels = list(
         points.map((x) => valOf(x[name]?.value ?? "", x[name]?.label ?? r.label)),
         r.label,
@@ -385,6 +399,12 @@ function turnOf(
   };
 }
 
+/** The models that answered in a chat's run in place of its steps' own (A-54), as a turn says them; nothing if none. */
+const others = (store: UserStore, run: string): Pick<TurnResult, "instead"> => {
+  const instead = store.journal.standIns(run);
+  return instead.length ? { instead } : {};
+};
+
 /**
  * A message of a page's chat that is an automation (`chatIsAutomation`): its run, and the turn kept in the
  * conversation. Refused before it ran (the chat is gone, off, or a run of it is under way), nothing is kept.
@@ -433,6 +453,7 @@ export async function chatTurn(
       pending: t.pending,
       proposals: t.pending?.kind === "confirm" ? [t.pending.id] : [],
       notices: t.notices,
+      ...others(store, r.run),
       error: t.error,
       changed: false,
     },
@@ -477,6 +498,7 @@ export function chatCardAnswered(
     pending: card,
     proposals: [],
     notices: [],
+    ...others(store, run),
     error: o.error,
     changed: !o.error && store.runUndoable(run),
   };
@@ -533,6 +555,7 @@ export async function chatAskAnswered(
       pending,
       proposals: pending?.kind === "confirm" ? [pending.id] : [],
       notices: [],
+      ...others(store, run),
       error,
       changed: false,
     };

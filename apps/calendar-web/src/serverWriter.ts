@@ -1,5 +1,5 @@
 import type { CollectionProvider, CollectionSnapshot, Row, RowChange } from "@boni/calendar";
-import { type Outbox, type Remote, RemoteError } from "./remote.ts";
+import { type LeftOut, type Outbox, type Remote, RemoteError } from "./remote.ts";
 
 /** Ids the app gave to rows before the server made them, and the id the server gave them (a note's path). */
 export const aliases = new Map<string, string>();
@@ -11,7 +11,8 @@ export const aliases = new Map<string, string>();
  * device had when it was made: the server refuses it (conflict) when one of its notes changed
  * elsewhere after that version, and then the device's change is dropped and the server's copy shown.
  * Only that change: when a request of several batches is refused, they go again one by one and the
- * others are kept.
+ * others are kept. A queue that could not be sent is sent again by itself (`held`, task 215); one that did arrive
+ * though its answer was lost is taken once (the server knows the ids this device gave).
  */
 export interface WriterHooks {
   /** The connection to send through (null while there is none). */
@@ -28,7 +29,20 @@ export interface WriterHooks {
    * the refused one.
    */
   rejected: (why: "conflict" | "failed", error: unknown, refused: readonly RowChange[]) => void;
+  /**
+   * The queue waits: there is no connection, the server is on its way or the session ended. `first`: the send before
+   * this one had gone well. It is sent again by itself, but for a session that ended.
+   */
+  held?: (error: RemoteError, first: boolean) => void;
+  /** The server took a batch but for these values, which their fields cannot keep. */
+  left?: (left: readonly LeftOut[], sent: readonly RowChange[]) => void;
 }
+
+/** A queue that could not be sent goes again after this long, twice as long each time up to a minute. */
+export const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 60_000;
+/** A request with no answer by then is let go and sent again: a cut can leave one waiting for ever. */
+export const ANSWER_MS = 30_000;
 
 /** A change with the note path in place of a temporary id, once the server said which it is. */
 export function withPath(c: RowChange): RowChange {
@@ -117,6 +131,43 @@ export class ServerWriter implements CollectionProvider {
    */
   private alone = 0;
 
+  /** The next send of a queue that waits, and how long the one after it would. */
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private wait = RETRY_FIRST_MS;
+  private holding = false;
+  /** The request on its way, and whether the connection came back while it was. */
+  private asked: AbortController | null = null;
+  private back = false;
+
+  /** How many changes wait after a send that failed (0 while all goes well: one on its way is no news). */
+  get waiting(): number {
+    return this.holding ? this.outbox.length : 0;
+  }
+
+  /** The device has a connection again: what waits goes now, also what hangs in a request from before the cut. */
+  again(): void {
+    this.wait = RETRY_FIRST_MS;
+    this.back = this.sending !== null;
+    this.asked?.abort();
+    void this.flush();
+  }
+
+  /** No more sends by itself (another session's, or none, takes its place). */
+  stop(): void {
+    clearTimeout(this.retry);
+  }
+
+  private hold(e: RemoteError): void {
+    const first = !this.holding;
+    this.holding = true;
+    if (e.transient) {
+      clearTimeout(this.retry);
+      this.retry = setTimeout(() => void this.flush(), this.wait);
+      this.wait = Math.min(RETRY_MAX_MS, this.wait * 2);
+    }
+    this.hooks.held?.(e, first);
+  }
+
   /**
    * A refused change's records: the batches after it that touch them were made on top of it, so they lack the other
    * device's edit too, whatever version the device had by then. They go with the refused one's version, and the server
@@ -129,6 +180,8 @@ export class ServerWriter implements CollectionProvider {
   }
 
   private async send(): Promise<void> {
+    clearTimeout(this.retry);
+    this.back = false;
     for (;;) {
       const remote = this.hooks.remote();
       if (!remote || this.outbox.length === 0) return;
@@ -138,8 +191,13 @@ export class ServerWriter implements CollectionProvider {
       const batches = this.outbox.slice(0, n);
       const base = Math.min(...batches.map((b) => b.base));
       const changes = batches.flatMap((b) => b.changes.map(withPath));
+      const ctrl = new AbortController();
+      this.asked = ctrl;
+      const late = setTimeout(() => ctrl.abort(), ANSWER_MS);
+      let left: readonly LeftOut[] = [];
       try {
-        const r = await remote.apply(base, changes);
+        const r = await remote.apply(base, changes, ctrl.signal);
+        left = r.left ?? [];
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
         this.taken.push({ version: r.version, changes });
         for (const c of changes) {
@@ -150,8 +208,18 @@ export class ServerWriter implements CollectionProvider {
         }
       } catch (e) {
         // No connection, no session, or a server on its way (a 502 from the proxy while it restarts: on 2026-11-04
-        // a deploy's 502 dropped an event the owner had just made): kept for when the stream is live again.
-        if (e instanceof RemoteError && (e.transient || e.kind === "unauthorized")) return;
+        // a deploy's 502 dropped an event the owner had just made): kept, and sent again in a while (`hold`).
+        if (e instanceof RemoteError && (e.transient || e.kind === "unauthorized")) {
+          // The connection came back while this one hung.
+          if (this.back) {
+            this.back = false;
+            continue;
+          }
+          return this.hold(e);
+        }
+        // It answered: the next failure is a new cut.
+        this.holding = false;
+        this.wait = RETRY_FIRST_MS;
         // Several batches refused at once: each goes again on its own, in order, and only the one the server refuses
         // is dropped (task 209: an old change another tab had already sent took a new event with it). The
         // server takes a resent new row once (it knows the device's id), so sending again is safe.
@@ -167,11 +235,18 @@ export class ServerWriter implements CollectionProvider {
         this.hooks.rejected(conflict ? "conflict" : "failed", e, changes);
         await saved;
         continue;
+      } finally {
+        clearTimeout(late);
+        this.asked = null;
       }
+      this.back = false;
+      this.holding = false;
+      this.wait = RETRY_FIRST_MS;
       if (this.alone > 0) this.alone--;
       this.outbox.splice(0, n);
       await this.hooks.save(this.outbox);
       this.hooks.sent();
+      if (left.length) this.hooks.left?.(left, changes);
     }
   }
 }

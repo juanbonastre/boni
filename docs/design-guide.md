@@ -306,7 +306,8 @@ slate `#94a3b8`.
   changed on its page in Boni: the day, the times and the tasks of «Vista de calendario», and the name, the type and the
   options of a property it has a column for (that one can still be taken out). There a name takes 80 characters (its field
   takes no more); Enter, `Tab` or a click elsewhere, also outside the dialog, saves it, and `Esc` closes the dialog without
-  what was being typed. These changes have no Undo: `Ctrl+Z` is the events'. Under a finger (the phone's drawer), the row buttons are always visible and
+  what was being typed. A name that replaces another one given meanwhile in another tab or device says which: «También
+  cambió en otro sitio: se llamaba «Clases»» (task 215). These changes have no Undo: `Ctrl+Z` is the events'. Under a finger (the phone's drawer), the row buttons are always visible and
   36 px wide, the rows 40 px tall.
 - **External calendars** (Settings → External calendars, or "Add external calendar" under the sidebar's calendars):
   other services' calendars (Google Calendar...) by their iCal address, read-only, in their own sidebar group with
@@ -326,7 +327,10 @@ slate `#94a3b8`.
   user, password; «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
-  is back. A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy; only
+  is back, and then go by themselves. While it is cut (for over a second), or changes could not be sent, a muted line under
+  the month says so: «Sin conexión · 2 cambios por enviar»; Settings adds the count to its state (task 215). A value its
+  property cannot keep goes back to what it was and a toast says it: «No se guardó «seis»: no vale para «Créditos»»
+  (several at once: «No se guardó lo escrito en: Créditos, Enlace»). A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy; only
   that change is dropped, the others waiting with it are sent, in order, and removing what another device already
   removed is no conflict (task 209). A later change of the same entry, made on top of the refused one, is refused with
   it, so it never passes over what the other device wrote; a deletion undone leaves the entry as it was, out of the
@@ -353,6 +357,11 @@ slate `#94a3b8`.
   remembers them until the app is closed (then, or with none, 9:00 and the default length; task 216).
 - **An event over the hour that spring's clock change skips** is moved by that hour and keeps its length: 2:30 to
   3:30 is, in Spain, 3:30 to 4:30 that day, in the grid, in quick create and in its preview (task 216).
+- **A repeated event being typed as the window closes** (task 215): what was typed is kept, and when the calendar opens
+  the detail is open on that event with the same question («¿A cuáles afecta el cambio?»), under «Al cerrar quedó sin
+  guardar: «…»» (three lines at most). «Cancelar» lets it go. If the event is deleted meanwhile, its toast
+  offers it back («Conservar») with that text, or says what was not saved where there is no copy of it.
+- «Lugar» shows only in a calendar with a place for it, as «Descripción» does (task 215).
 - Every edit is optimistic and undoable; one gesture is one undo step, and one that ends where it began is none. Undo and redo
   leave the detail open on its event (task 224). In Boni Calendar undo and redo change only what
   that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there. A
@@ -2127,7 +2136,9 @@ AU-222). Who answers it or puts it away is what the server
   como» of «Responder», «Texto» (born), «Número», «Lista», «Tabla» or «Gráfica». In a page's chat the reply is drawn
   by code with the chat's own components: «Texto» is the model's words with each figure in its slot (the figure keeps
   the rows it is, as the assistant's do), «Número» the big figure, «Lista» and «Tabla» the rows that came in with
-  «Respuesta» as their caption, «Gráfica» bars of each row's first text and first number. A «Preguntar» of the chat's
+  «Respuesta» as their caption, «Gráfica» bars of the two fields its step names. Under «Se ve como: Gráfica» the panel shows
+  «Etiqueta» and «Valor», a select each with the fields of the rows that arrive; not chosen they say what is drawn,
+  «Primer texto» and «Primer número» (task 185), and a label that is a number (a year) is written with no thousands. A «Preguntar» of the chat's
   run is the chat's own question card, the prompt as plain text, with only its own controls: no «Otra…», «Nueva…»
   or «Más…» («Una fila de…» its rows' titles as pills; «Un archivo» the chat's upload card, the file kept in
   «Archivos» and answered as its row); answered, the turn shows the question with its answer and then what the run said after. On a device
@@ -2269,7 +2280,7 @@ AU-222). Who answers it or puts it away is what the server
   ejecución»; before a test, the cap alone), `--bad` when «Una vez por fila» needs more calls than the cap (AU-55,
   AU-206). In SALIDA, «Lo que hizo» above the answer: a small heading, its cost in `--muted` («2 rondas · 3 llamadas
   al modelo · claude-… · 3,6 s», and «recortó 2 textos» when it cut long texts; a reader's step says only this line,
-  AU-57),
+  AU-57; a model that answered for the step's own has «(en lugar de …: why)» after its name, A-54),
   then each unit (with «Una vez por fila», «Fila 3» as a 13 px heading) with its lines as a list; at most 20 units,
   then «y 4980 filas más». Every line is plain text. In «Publicar», «Lo que podrá hacer» adds «· decidido por un modelo · como
   mucho 20» to the line. On the phone everything is disabled and there is no «Conectar» (AU-74).
@@ -2551,7 +2562,10 @@ AU-222). Who answers it or puts it away is what the server
   it, with the words of the request it took («Buscar «informe»»), what came of it («Hecho», «Propuesto», «No se
   ejecutó», «No llegó», «Acaba aquí», «Parado: una regla de seguridad lo impide», «Parado: lo paraste tú») and what it
   does in one muted line; a model's answer folded under its step, as text; then «Leyó», «Hizo», «Propuso»,
-  «Decisiones» and «Modelos» («Planificador · m-ejemplo · 1200 → 80 · 0,004 US$»). No tool id, `$` reference or
+  «Decisiones» and «Modelos» («Planificador · m-ejemplo · 1200 → 80 · 0,004 US$», and «· en lugar de m-elegido: la
+  cuenta del proveedor no tiene saldo» when it answered for the chosen one, A-54; the chat says it too, as a line of
+  the turn's notices, also when the conversation is opened again; the same model through two connections says
+  «(OpenRouter)» on that one). No tool id, `$` reference or
   rule code on screen: «Copiar» alone adds the code after why it stopped («(P2-untrusted-destination)»), to fix it,
   with each step's line of what it does under it and the run's own status in words on its first line. A stop says
   why in words: «una regla de seguridad lo impide» (the policy's rules and what a model may read), «se llegó al límite
@@ -2583,7 +2597,10 @@ AU-222). Who answers it or puts it away is what the server
   («Barato · deepseek-v4.1-flash», «Del servidor · claude-…», or «Sin modelo» in `--bad`), and «Cambiar · Agente»;
   «Cambiar» opens under the row a select of what is valid for that kind (the same optgroups as a step's «Modelo»,
   with «Del servidor» first) and, muted, how many follow the row («La usan 6 automatizaciones»), with «Guardar» and
-  «Cancelar». **The list** («Modelos cargados»): one row per model in his order, each with a grip (drag a row onto
+  «Cancelar». While a provider refuses the account and another admitted model answers (task 133, A-54), one muted
+  sentence under the row says which, until when and why («Contesta deepseek-v4.1-flash hasta que Anthropic (directa)
+  vuelva a aceptar la cuenta: la cuenta del proveedor no tiene saldo.»); the row keeps the chosen one, and nothing is
+  pressed. **The list** («Modelos cargados»): one row per model in his order, each with a grip (drag a row onto
   another to move it) and a button that is the row: the model's name without its provider, its connection, the
   route's privacy pill (as before: `--good` «No guarda tus datos», muted «Borra lo que recibe en 30 días», `--bad`
   «Puede guardar tus datos»), its tags as small pills, the evaluation («22 de 24», with «Caducada» or «Parcial», or

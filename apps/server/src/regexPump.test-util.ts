@@ -1,5 +1,5 @@
 /**
- * Looks for regular expressions whose time grows faster than the text they read (A-54, task 165): every literal of a
+ * Looks for regular expressions whose time grows faster than the text they read (A-55, task 165): every literal of a
  * source file, and for each one the texts most likely to make it try again and again. A text of outside chooses its own
  * shape, so a pattern that is quick on ordinary text and takes the square of its length on another one hangs the
  * server (task 164: a sheet attached to a mail).

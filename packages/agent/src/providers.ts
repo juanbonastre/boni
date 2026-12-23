@@ -4,6 +4,8 @@
  * code checks both. `fake` answers deterministically; `adversary` answers what an attacker would want,
  * for the injection corpus. The real provider (Anthropic) comes in plan PR 11.
  */
+import type { Instead } from "./standby.ts";
+
 export interface Usage {
   input: number;
   output: number;
@@ -32,6 +34,9 @@ export interface ModelResponse {
   json: unknown;
   usage: Usage;
   model: string;
+  /** Another model than the one chosen answered, its provider refusing the account (standby.ts): by whom, and why. */
+  by?: string;
+  instead?: Instead;
 }
 /** How a call may be cut short: the owner pressed «Parar» (docs/conversacion.md 3.5). */
 export interface CallOptions {

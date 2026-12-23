@@ -510,8 +510,23 @@ function useExternalRefresh() {
   }, []);
 }
 
+/** The device's connection, as the browser tells it: gone it is said, back what waits is sent (task 215). */
+function useNetwork() {
+  useEffect(() => {
+    const up = () => useApp.getState().networkChanged(true);
+    const down = () => useApp.getState().networkChanged(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
+}
+
 export function App() {
   useTheme();
+  useNetwork();
   useCompact();
   useLeaveBehind();
   useExternalRefresh();

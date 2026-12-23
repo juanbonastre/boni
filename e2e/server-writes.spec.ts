@@ -587,7 +587,7 @@ test("«Todos los eventos» refused by another device's edit is said and changes
   expect((await boni.read(noteOf("fabio", YOGA)))?.properties.Lugar).toBe("Gimnasio");
 });
 
-test("a change of a whole series without a connection waits on the device over a reload; one still asking which events changes none (task 209)", async ({
+test("a change of a whole series without a connection waits on the device over a reload; one still asking which events changes none, and is asked again (tasks 209, 215)", async ({
   page,
 }) => {
   await connect(page, "gala");
@@ -612,6 +612,11 @@ test("a change of a whole series without a connection waits on the device over a
   await ask("Seminario de acentos");
   await page.reload();
   await expect(ev(page, "Cena con Marta")).toHaveCount(1);
+  const again = page.getByRole("dialog", { name: "Editar evento recurrente" });
+  await expect(again).toContainText("Al cerrar quedó sin guardar: «Seminario de acentos»");
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await page.locator(".popover").getByTitle("Cerrar").click();
   await expect.poll(() => onScreen(page, "Seminario")).toBe(2);
   expect(await onScreen(page, "Seminario de acentos")).toBe(0);
   await ask("Seminario de acentos");

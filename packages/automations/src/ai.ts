@@ -85,8 +85,17 @@ export interface ReaderCall {
  * retried. `model`: the name of the model that answered, as «Modelos» shows it.
  */
 export type ReaderReply =
-  | { answer: unknown; model: string }
-  | { refused: string; model?: string; transient?: true };
+  | { answer: unknown; model: string; instead?: Instead }
+  | { refused: string; model?: string; transient?: true; instead?: Instead };
+
+/**
+ * Another model than the step's answered, because the provider of that one refused the account (task 133, A-54): the
+ * model it was asked of, and why, a key. The port decides it; the engine only keeps it in the step's record.
+ */
+export interface Instead {
+  of: string;
+  why: string;
+}
 
 /**
  * «Reintentar si el modelo falla» (decided 2026-11-18, decision 28 of §10), behind «Añadir opción» in the five AI steps: how many
@@ -264,6 +273,18 @@ export interface AiRecord {
    * Of `calls`, the ones «Reintentar si el modelo falla» asked again after a timeout or a provider's 5xx (`AI_RETRY`).
    */
   retried?: number;
+  /** The models among `models` that answered in place of the step's own (`Instead`), each once. */
+  instead?: (Instead & { model: string })[];
+}
+
+/** Keeps in a step's record which model answered a call and, when it was not the step's own, in place of which. */
+export function noteModel(record: AiRecord, model: string | undefined, instead?: Instead): void {
+  if (!model) return;
+  if (!record.models.includes(model)) record.models.push(model);
+  if (!instead) return;
+  record.instead ??= [];
+  if (!record.instead.some((x) => x.model === model && x.of === instead.of))
+    record.instead.push({ model, ...instead });
 }
 
 /** What a reader step gives for one row of its input: the output row's new values, or its failure. */
@@ -573,7 +594,7 @@ export async function readRows(
       const start = input.now();
       const reply = await port.read(asked);
       record.ms += input.now() - start;
-      if (reply.model && !record.models.includes(reply.model)) record.models.push(reply.model);
+      noteModel(record, reply.model, reply.instead);
       return reply;
     };
     for (let attempt = 0; attempt < 2 && !values; attempt++) {
@@ -781,7 +802,7 @@ export async function pieceRead(input: PieceInput): Promise<PieceReply> {
   const start = input.now();
   const reply = await port.piece(call);
   record.ms += input.now() - start;
-  if (reply.model && !record.models.includes(reply.model)) record.models.push(reply.model);
+  noteModel(record, reply.model, reply.instead);
   if ("refused" in reply) return { refused: reply.refused };
   return { answer: reply.answer, label: join(input.model, ...read) };
 }

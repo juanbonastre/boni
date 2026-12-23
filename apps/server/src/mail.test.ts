@@ -775,7 +775,7 @@ describe("the mailbox", () => {
         subject === "Hoja buena" ? "[hoja.xlsx]\n7" : undefined,
       );
     }
-    // Neither a PDF that never ended nor an invitation no date can hold keep the mail from being kept (A-54, task 165).
+    // Neither a PDF that never ended nor an invitation no date can hold keep the mail from being kept (A-55, task 165).
     const endless = pdf([
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",

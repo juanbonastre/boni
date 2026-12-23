@@ -1,7 +1,13 @@
 import type { Row, RowChange } from "@boni/calendar";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Outbox, type Remote, RemoteError } from "./remote.ts";
-import { aliases, ServerWriter } from "./serverWriter.ts";
+import {
+  ANSWER_MS,
+  aliases,
+  RETRY_FIRST_MS,
+  ServerWriter,
+  type WriterHooks,
+} from "./serverWriter.ts";
 
 const row = (id: string, title: string): Row => ({
   id,
@@ -26,7 +32,7 @@ function fakeServer(answer: (base: number, changes: readonly RowChange[]) => unk
   return { remote, sent };
 }
 
-function writer(remote: Remote | null, version = 7) {
+function writer(remote: Remote | null, version = 7, more: Partial<WriterHooks> = {}) {
   const saved: Outbox[][] = [];
   const rejected: string[] = [];
   const w = new ServerWriter({
@@ -37,6 +43,7 @@ function writer(remote: Remote | null, version = 7) {
     },
     sent: () => {},
     rejected: (why) => rejected.push(why),
+    ...more,
   });
   return { w, saved, rejected };
 }
@@ -312,6 +319,98 @@ describe("ServerWriter", () => {
     expect(rejected).toEqual(["failed"]);
     expect(w.outbox).toEqual([]);
     expect(w.over([], 7).map((r) => r.id)).toEqual(["ev-bien"]);
+  });
+
+  describe("a queue that could not be sent (task 215)", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("goes again by itself, waiting longer each time, and once it goes nothing more is asked", async () => {
+      let online = false;
+      const { remote, sent } = fakeServer(() =>
+        online ? { version: 9, aliases: {} } : new RemoteError("network", "Failed to fetch"),
+      );
+      const held: boolean[] = [];
+      const { w } = writer(remote, 7, { held: (_, first) => held.push(first) });
+      await w.apply([up(row("a.md", "Uno"))]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.waiting).toBe(1);
+      // At 2, 6, 14 and 30 seconds.
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(sent).toHaveLength(5);
+      expect(held).toEqual([true, false, false, false, false]);
+      online = true;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sent).toHaveLength(6);
+      expect([w.outbox, w.waiting]).toEqual([[], 0]);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(sent).toHaveLength(6);
+    });
+
+    it("a request that never answers is let go, and at once when the connection is back; a session that ended is not asked again", async () => {
+      let answers = false;
+      let asked = 0;
+      const remote = {
+        apply: (_b: number, _c: unknown, signal: AbortSignal) => {
+          asked++;
+          if (answers) return Promise.resolve({ version: 9, aliases: {} });
+          return new Promise((_, no) => {
+            signal.addEventListener("abort", () => no(new RemoteError("network", "aborted")));
+          });
+        },
+      } as unknown as Remote;
+      const { w } = writer(remote);
+      await w.apply([up(row("a.md", "Uno"))]);
+      await vi.advanceTimersByTimeAsync(ANSWER_MS - 1);
+      expect([asked, w.waiting]).toEqual([1, 0]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(w.waiting).toBe(1);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(asked).toBe(2);
+      answers = true;
+      w.again();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([asked, w.outbox.length, w.waiting]).toEqual([3, 0, 0]);
+
+      const ended = fakeServer(() => new RemoteError("unauthorized", "unauthorized"));
+      const { w: out } = writer(ended.remote);
+      await out.apply([up(row("a.md", "Uno"))]);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect([ended.sent.length, out.outbox.length]).toEqual([1, 1]);
+    });
+
+    it("a queue the server refused as it came back is no longer held: the next cut is a new one", async () => {
+      const answers = [
+        new RemoteError("network", "cut"),
+        new RemoteError("conflict", "a.md"),
+        new RemoteError("network", "cut"),
+      ];
+      const { remote } = fakeServer(() => answers.shift() ?? { version: 9, aliases: {} });
+      const held: boolean[] = [];
+      const { w, rejected } = writer(remote, 7, { held: (_, first) => held.push(first) });
+      await w.apply([up(row("a.md", "Uno"))]);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect([rejected, w.waiting]).toEqual([["conflict"], 0]);
+      await w.apply([up(row("b.md", "Dos"))]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(held).toEqual([true, true]);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(w.outbox).toEqual([]);
+    });
+
+    it("what the server left out of a batch it took is told, with what was sent", async () => {
+      const { remote } = fakeServer(() => ({
+        version: 8,
+        aliases: {},
+        left: [{ id: "a.md", prop: "cr" }],
+      }));
+      const told: unknown[] = [];
+      const { w } = writer(remote, 7, { left: (left, sent) => told.push([left, sent]) });
+      const change = up(row("a.md", "Uno"));
+      await w.apply([change]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(told).toEqual([[[{ id: "a.md", prop: "cr" }], [change]]]);
+    });
   });
 
   it("drops a batch the server refuses and says why", async () => {

@@ -8,7 +8,7 @@ import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 
 /** `![[` up to where it stops: [1] what it holds, [2] its end. One left open is taken too, and is no embed. */
 const OPEN = /!\[\[([^\]\n]*)(\]\])?/g;
-/** The `![[…]]` of a text, in one pass (A-54). */
+/** The `![[…]]` of a text, in one pass (A-55). */
 const embedsOf = (text: string) => [...text.matchAll(OPEN)].filter((m) => m[2]);
 const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "bmp", "avif"]);
 type Kind = "imagen" | "pdf" | "fichero" | "nota" | "vista";

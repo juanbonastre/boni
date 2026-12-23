@@ -455,7 +455,8 @@ function server() {
     providers: { planner: fake, reader: fake },
     now: () => NOW,
   });
-  const answers: { plan?: (n: number) => unknown; seen: string[] } = { seen: [] };
+  /** `refused`: the connection whose account is refused (A-54). */
+  const answers: { plan?: (n: number) => unknown; seen: string[]; refused?: string } = { seen: [] };
   let n = 0;
   const models = new AccountModels({
     db: sys,
@@ -471,6 +472,7 @@ function server() {
       id: v.connection,
       privacy: "external-api",
       async complete(req) {
+        if (v.connection === answers.refused) throw new ProviderError("no-credit");
         if (req.role !== "planner" || !answers.plan) throw new Error(`no answer for a ${req.role}`);
         n++;
         answers.seen.push(JSON.stringify(req));
@@ -492,7 +494,7 @@ function server() {
     host.close();
     sys.close();
   });
-  return { host, s, answers };
+  return { host, s, answers, models };
 }
 
 /** One call of the agent's routes on account 1, from the owner's device with this trust (ai.test.ts `serve`). */
@@ -759,6 +761,28 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     n % 2 === 1
       ? plan(call("s1", PAGE_TOOLS.value.name, { control: lit("Mes"), value: lit(value) }))
       : plan(call("s1", "answer", { texto: lit(texto) }));
+
+  it("AU-137 · a message that another model answered, because the «Agente»'s own was refused by its provider (A-54), says so in its turn, and again when the conversation is opened later", async () => {
+    const t = server();
+    const c = converted(t);
+    t.models.setKey(1, "openrouter", "clave-de-openrouter-inventada-0002");
+    t.models.addModel(1, { connection: "openrouter", model: "ejemplo/modelo-a", zdr: false });
+    const part = { right: 9, total: 10, wrong: 1, tokens: 900, cost: 0.01, cases: [], at: NOW };
+    t.s.setSetting(
+      "models/evaluation",
+      JSON.stringify({ "openrouter:ejemplo/modelo-a": { parts: { agent: part } } }),
+    );
+    t.answers.refused = "anthropic";
+    t.answers.plan = () => plan(call("s1", "answer", { texto: lit("Dos pedidos") }));
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "cuántos pedidos", conversation: c.conversation, page: null, screen: null },
+    });
+    const turn = sent.json as unknown as TurnResult;
+    const instead = [{ model: "ejemplo/modelo-a", of: "claude-opus-5-5", why: "no-credit" }];
+    expect(turn).toMatchObject({ status: "done", error: null, instead });
+    const later = await serve(t.host, "GET /api/agent/conversations/:id", { id: c.conversation });
+    expect(later.json.turns).toEqual([expect.objectContaining({ run: turn.run, instead })]);
+  });
 
   it("AU-137 · a message is one run of the published version: its answer is the reply, its change a card in the chat; a shared device cannot accept it, a personal one saves it, and the run's Undo takes it back; the next message carries the last ones in `$chat`", async () => {
     const t = server();
@@ -1373,6 +1397,50 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
       data: { template: { value: "{a}" }, a: { value: "Por mes" } },
     });
     expect(replyOf(null)).toEqual([]);
+  });
+
+  it("AU-222 · a chart of years and amounts draws the amounts by year when its step names «Etiqueta» and «Valor»; one named alone leaves the other to the rest of the fields, and with neither it is drawn as before", () => {
+    const own = label("own", "personal", []);
+    const cell = (value: unknown) => ({ value, label: own });
+    const rows = [
+      { anio: cell(2024), importe: cell(1200), nota: cell("Uno") },
+      { anio: cell(2025), importe: cell(900), nota: cell("Dos") },
+      { anio: cell(null), importe: cell(50), nota: cell("Tres") },
+    ];
+    const drawn = (chart?: { label?: string; value?: string }, r: unknown[] = rows) => {
+      const [x] = replyOf({
+        reply: { step: "s_r", text: "Por año", label: own, as: "chart", rows: r, chart },
+      } as unknown as Execution);
+      const values = (v: unknown) =>
+        (v as { items: { value: unknown }[] } | undefined)?.items.map((i) => i.value);
+      return [x?.component, values(x?.data.labels), values(x?.data.values)];
+    };
+    const byYear = ["chart", [2024, 2025], [1200, 900]];
+    expect(drawn({ label: "anio", value: "importe" })).toEqual(byYear);
+    expect(drawn({ label: "anio" })).toEqual(byYear);
+    expect(drawn({ value: "importe" })).toEqual(["chart", ["Uno", "Dos", "Tres"], [1200, 900, 50]]);
+    // As before: the first text against the first number, which here is the year; a label that is no text is left out.
+    expect(drawn()).toEqual(["chart", ["Uno", "Dos"], [2024, 2025]]);
+    const sizes = [
+      { talla: cell("M"), n: cell(3) },
+      { talla: cell(42), n: cell(5) },
+    ];
+    expect(drawn(undefined, sizes)).toEqual(["chart", ["M"], [3]]);
+    expect(drawn({ label: "talla" }, sizes)).toEqual(["chart", ["M", 42], [3, 5]]);
+    // With one named, a gap in the first row does not hide the other field; a caption alone with no rows.
+    expect(drawn({ label: "anio" }, [{ ...rows[0], importe: cell(null) }, rows[1]])).toEqual([
+      "chart",
+      [2025],
+      [900],
+    ]);
+    expect(drawn({ label: "anio" }, [])[0]).toBe("text");
+    // The first row's gap hides nothing; a field that no row has is the answer's words, never another field.
+    expect(drawn({ label: "anio", value: "importe" }, [...rows].reverse())).toEqual([
+      "chart",
+      [2025, 2024],
+      [900, 1200],
+    ]);
+    expect(drawn({ label: "anio", value: "otro" })[0]).toBe("text");
   });
 
   /** A chat whose «Agente» reads its page's figures (the default chats do), converted. */

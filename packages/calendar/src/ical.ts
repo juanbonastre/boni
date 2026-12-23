@@ -10,7 +10,7 @@ import { type CivilDay, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time
  * EXDATE, RECURRENCE-ID (a changed occurrence becomes its own event) and STATUS:CANCELLED. A rule
  * outside the subset (e.g. "the second Tuesday") keeps only its first occurrence and is counted in
  * `unsupported`, so nothing is silently wrong. A feed comes from outside: reading one takes time and memory in
- * proportion to its length, whatever it holds (A-54).
+ * proportion to its length, whatever it holds (A-55).
  */
 export interface IcalResult {
   /** X-WR-CALNAME, when the feed has one. */

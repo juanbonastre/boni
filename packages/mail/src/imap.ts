@@ -74,7 +74,7 @@ export const imapDate = (day: string) => {
 export class ImapReader {
   private socket: Duplex;
   private buf = Buffer.alloc(0);
-  /** What arrived after `buf` and cannot end a response yet, so it is joined once and not at each piece (A-54). */
+  /** What arrived after `buf` and cannot end a response yet, so it is joined once and not at each piece (A-55). */
   private more: Buffer[] = [];
   private size = 0;
   /** Bytes a literal under way needs; 0 while a line's end is what is awaited. */

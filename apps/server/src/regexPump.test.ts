@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { literalsOf, slowOn } from "./regexPump.test-util.ts";
 
 /**
- * No regular expression of the server takes more than the time of reading its text once (A-54, task 165). A text from
+ * No regular expression of the server takes more than the time of reading its text once (A-55, task 165). A text from
  * outside chooses its own shape, and a pattern that goes back over it again and again hangs the server for minutes: in
  * task 164 one over a sheet attached to a mail, in task 165 forty-nine more. Every pattern written in the server and
  * in the packages it runs is tried, whether or not what it reads today comes from outside.
@@ -32,7 +32,7 @@ const sources = (dir: string): string[] =>
         : [],
   );
 
-describe("A-54 · the server's regular expressions read a text in one pass", () => {
+describe("A-55 · the server's regular expressions read a text in one pass", () => {
   const files = ["apps/server/src", ...PACKAGES.map((p) => `packages/${p}/src`)].flatMap(sources);
 
   // Some 450 patterns, each on up to some thousand texts: ten seconds here, longer beside the other packages' tests.

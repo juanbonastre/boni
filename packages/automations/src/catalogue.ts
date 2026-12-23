@@ -118,6 +118,11 @@ interface ParamBase {
   changesRows?: true;
   /** Painted, and counted, only while that parameter (a `shape` one) holds one of these values. */
   when?: { param: string; in: readonly string[] };
+  /**
+   * With no value the code decides, and the choice says how in its own words («Primer texto») instead of asking for
+   * one. Only for a choice of a field.
+   */
+  unset?: true;
   /** What it holds in a new step. A list only for a choice of `many` («Por dónde», AU-246). */
   default?: string | number | boolean | string[];
 }
@@ -1422,6 +1427,19 @@ const REPLY_MODE: ParamSpec = {
   shape: true,
   default: "all",
 };
+/**
+ * «Etiqueta» and «Valor» of a «Gráfica» (AU-222): a field of the rows that arrive, fixed. Not required: a chart saved
+ * without them draws the first text and the first number, as it did.
+ */
+const chartField = (key: string): ParamSpec => ({
+  key,
+  control: "choice",
+  options: INPUT,
+  place: "shown",
+  shape: true,
+  unset: true,
+  when: { param: REPLY_PARAMS.as, in: ["chart"] },
+});
 /** «Responder» (AU-202): **Respuesta**, once per run of the step; no recipient either. The rows pass on. */
 const REPLY_STEP: StepTypeSpec = {
   type: REPLY_TYPE,
@@ -1446,6 +1464,8 @@ const REPLY_STEP: StepTypeSpec = {
           shape: true,
           default: "text",
         },
+        chartField(REPLY_PARAMS.label),
+        chartField(REPLY_PARAMS.value),
         REPLY_MODE,
       ],
     },

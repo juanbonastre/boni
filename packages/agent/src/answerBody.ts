@@ -1,5 +1,5 @@
 /**
- * What a model's server answers, read only up to a size (A-54, task 165): the answer of a call has at most its tokens,
+ * What a model's server answers, read only up to a size (A-55, task 165): the answer of a call has at most its tokens,
  * and a server that sends more (a local one gone wrong, someone in between) would fill the memory before the call's
  * time is up. Every provider asks through this one.
  */

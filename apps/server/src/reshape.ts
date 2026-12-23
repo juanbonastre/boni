@@ -161,7 +161,7 @@ const VIEW = /\.base(?:[#|]|$)/i;
 const VIEW_LINE = /^[ \t]*!\[\[([^\]\n]*)\]\][ \t]*$/;
 /**
  * `![[` up to where it stops: [1] what it holds, [2] its end. One left open is taken too, and is no embed: another
- * `![[` inside it would stop at the same place, so a text is read in one pass (A-54).
+ * `![[` inside it would stop at the same place, so a text is read in one pass (A-55).
  */
 const EMBEDS = /!\[\[([^\]\n]*)(\]\])?/g;
 const isView = (m: RegExpMatchArray) => !!m[2] && VIEW.test(m[1] as string);
@@ -393,7 +393,7 @@ export function planFromNote(store: UserStore, id: string): unknown {
 
 /**
  * What the first ```json block of a text holds, or null. In one pass: a text with many blocks opened and none closed
- * was read to its end from each one (A-54, task 165).
+ * was read to its end from each one (A-55, task 165).
  */
 export function jsonBlock(text: string): string | null {
   const OPEN = "```json";

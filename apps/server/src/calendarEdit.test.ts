@@ -306,7 +306,10 @@ describe("a calendar's name and properties, kept in its definition (task 210)", 
     const own = fieldsNamed(store, "Aula", PRACTICE)[0] as FieldDef;
     const renamed = { op: "rename_field", type: PRACTICE, field: own.id, key: own.key } as const;
     store.applySchema({ ...renamed, name: "Laboratorio", label: own.label }, { actor: "user" });
-    await write({ "p-aula": "B-2" });
+    // The property follows it (task 215), so the old name is free for one of the calendar's.
+    expect(await nodeColumn("p-aula")).toMatchObject({ name: "Laboratorio", field: true });
+    expect(edit({ set: [{ id: "p-otra", name: "Aula", type: "text" }] })).toBe("ok");
+    await write({ "p-otra": "B-2" });
     expect(inBoni(id)).toContainEqual(["Aula", "B-2"]);
     expect(store.schema().types[PRACTICE]?.fields.find((f) => f.id === own.id)).toEqual({
       ...own,

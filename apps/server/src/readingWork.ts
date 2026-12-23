@@ -1,5 +1,5 @@
 /**
- * How much work reading what comes from outside may take (A-54, task 165): a count that goes down with each byte read
+ * How much work reading what comes from outside may take (A-55, task 165): a count that goes down with each byte read
  * and each thing made, and stops the reading when it is spent. A file chooses its own shape: one of a few KB may point
  * at the same megabytes a thousand times, or say it has more than it holds, and a limit on its size says nothing of
  * the time it takes. Counted and not timed, so the same file gives the same reading on any machine.

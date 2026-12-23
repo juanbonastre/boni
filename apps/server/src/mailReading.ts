@@ -1,5 +1,5 @@
 /**
- * A mail's bytes read so that a failure never loses it (A-54, task 165): what cannot be read whole is kept with its
+ * A mail's bytes read so that a failure never loses it (A-55, task 165): what cannot be read whole is kept with its
  * headers, or with nothing but the words that say so. Its original is kept beside it as any mail's (task 26).
  */
 import { type Message, parseMessage } from "@boni/mail";

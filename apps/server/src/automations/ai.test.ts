@@ -12,7 +12,7 @@ import { mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { fakePlanner, type ModelProvider, type ModelRequest } from "@boni/agent";
+import { fakePlanner, type ModelProvider, type ModelRequest, ProviderError } from "@boni/agent";
 import {
   type Automation,
   type Box,
@@ -587,6 +587,87 @@ describe("«Modelo» with a model, a tag or nothing (§5.16)", () => {
     expect(off.publish()).toMatchObject({
       refused: "blocked",
       problems: [expect.objectContaining({ code: "param.value", param: "model" })],
+    });
+  });
+
+  it("AU-54 · a step whose provider refuses the account is done by another model he evaluated (A-54), a reader and an «Agente» alike: «Lo que hizo» and the journal say which one, the chosen one and why; with none evaluated it fails saying why", async () => {
+    // The server's account has no credit; whatever goes through his key works.
+    const refusing =
+      (then: Answer): Answer =>
+      (req, n) => {
+        if (t.sent.at(-1)?.model.startsWith("claude")) throw new ProviderError("no-credit");
+        return then(req, n);
+      };
+    const t = server();
+    t.answers.read = refusing(() => ({ text: "Un resumen inventado" }));
+    t.answers.plan = refusing(() => plan(answer("s1")));
+    const reader = made(t.s, [START, WRITE(null)]);
+    const agent = made(t.s, [START, AGENT([conn("pedido")])]);
+    ok(reader.publish());
+    ok(agent.publish());
+    const go = (a: typeof reader) => ran(t.s, a.id, a.step("Inicio"), { nota: "x" });
+    // Loaded and not evaluated: never used, and the step says what has to be put right.
+    t.models.addModel(1, { connection: "openrouter", model: "modelo-a", zdr: false });
+    expect((await go(reader)).error).toMatchObject({
+      ai: { code: "ai.refused", detail: { why: "model-no-credit-server" } },
+    });
+    expect(t.sent.map((x) => x.model)).toEqual(["claude-haiku-4-5"]);
+    t.evaluated("reading", "modelo-a");
+    t.evaluated("agent", "modelo-a");
+    for (const [a, name, of] of [
+      [reader, "Redactar", "claude-haiku-4-5"],
+      [agent, "Analista", "claude-opus-5-5"],
+    ] as const) {
+      const instead = { of, why: "no-credit" };
+      const r = await go(a);
+      expect(r.state).toBe("done");
+      expect(runOf(t.s, a.id, r.id).steps[a.step(name)]?.ai).toMatchObject({
+        models: ["modelo-a"],
+        instead: [{ model: "modelo-a", ...instead }],
+      });
+      expect(t.s.journal.modelCalls(r.id)).toEqual([
+        expect.objectContaining({ provider: "openrouter", model: "modelo-a", instead }),
+      ]);
+    }
+  });
+
+  it("AU-249 · a piece whose provider refuses the account is read by another model he evaluated (A-54), with the same request, and says which one and why; one that answers badly is named as the one that failed", async () => {
+    const t = server({ read: () => ({ items: [] }) });
+    t.evaluated("reading", "modelo-a");
+    const port = serverAi({
+      models: t.models,
+      account: 1,
+      store: t.s,
+      run: "r_ejemplo",
+      test: true,
+    });
+    const read = () =>
+      port.piece?.({
+        use: "reading",
+        model: null,
+        reader: "read_message",
+        texts: ["un correo de ejemplo"],
+        now: t.at.now,
+        zone: ZONE,
+      });
+    t.answers.read = () => {
+      if (t.sent.at(-1)?.model.startsWith("claude")) throw new ProviderError("spend-limit");
+      return { items: [] };
+    };
+    const instead = { of: "claude-haiku-4-5", why: "spend-limit" };
+    expect(await read()).toEqual({ answer: { items: [] }, model: "modelo-a", instead });
+    expect(t.sent.map((x) => x.model)).toEqual(["claude-haiku-4-5", "modelo-a"]);
+    // The same request, word for word: nothing more goes to the one that stands in (AU-240).
+    expect(t.sent[1]?.req).toEqual(t.sent[0]?.req);
+    t.answers.read = () => {
+      throw new ProviderError(
+        t.sent.at(-1)?.model.startsWith("claude") ? "spend-limit" : "max-tokens",
+      );
+    };
+    expect(await read()).toMatchObject({
+      refused: "model-max-tokens",
+      model: "modelo-a",
+      instead,
     });
   });
 

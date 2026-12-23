@@ -112,9 +112,18 @@ export function EventDetail() {
   );
   // The window going (closed, reloaded) leaves the field too: what is typed in it is saved, to be sent when it opens.
   useEffect(() => {
-    const onHide = () => findInApp(".detail :focus")?.blur();
+    // Of a repeated event, it asks which ones: the question is asked again when it opens (`keepHalf`).
+    const onHide = () => {
+      findInApp(".detail :focus")?.blur();
+      useApp.getState().keepHalf();
+    };
+    const onShow = (e: PageTransitionEvent) => e.persisted && useApp.getState().forgetHalf();
     window.addEventListener("pagehide", onHide);
-    return () => window.removeEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, []);
   useFollowEvent(ev);
   if (!ev || (drag && drag.kind !== "create" && drag.id === ev.id && mode === "popover"))
@@ -242,6 +251,7 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
   const close = () => app.clearSelection();
   const tasks = app.supportsTasks(ev.calendarId);
   // Only where it can be kept; an external event's own is shown, read only.
+  const places = app.supportsLocation(ev.calendarId) || !!ev.location;
   const describes = app.supportsDescription(ev.calendarId) || !!ev.description;
   const locked = app.isLocked(ev.id);
   // A proposal of Boni's inbox (plan b2): shown as it would be, decided in Boni.
@@ -472,21 +482,23 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
               onChange={(v, over) => setProp(p.id, v, over)}
             />
           ))}
-          <div className="prop-row">
-            <span className="prop-icon">
-              <MapPin size={15} strokeWidth={1.8} />
-            </span>
-            <span className="prop-name">{t("event.location")}</span>
-            <div className="prop-value">
-              <DraftInput
-                value={ev.location}
-                limit={MAX_TEXT}
-                label={t("event.location")}
-                placeholder={t("event.empty")}
-                onCommit={(v, over) => update({ location: v }, over)}
-              />
+          {places && (
+            <div className="prop-row">
+              <span className="prop-icon">
+                <MapPin size={15} strokeWidth={1.8} />
+              </span>
+              <span className="prop-name">{t("event.location")}</span>
+              <div className="prop-value">
+                <DraftInput
+                  value={ev.location}
+                  limit={MAX_TEXT}
+                  label={t("event.location")}
+                  placeholder={t("event.empty")}
+                  onCommit={(v, over) => update({ location: v }, over)}
+                />
+              </div>
             </div>
-          </div>
+          )}
           <EventReminders ev={ev} locked={locked} />
           {describes && (
             <div className="prop-row top">
@@ -983,7 +995,8 @@ export function PropEditor({
       control = (
         <DraftInput
           label={def.name}
-          value={typeof value === "string" ? value : ""}
+          // A number, where Boni keeps one under a property that is a text here.
+          value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
           limit={MAX_TEXT}
           placeholder={t("event.empty")}
           onCommit={(v, over) => onChange(v || null, over)}

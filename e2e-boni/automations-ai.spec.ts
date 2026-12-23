@@ -394,6 +394,31 @@ test.describe("an «Agente»'s connections (F15)", () => {
   });
 });
 
+/** `a` tested, its «Agente» done by another model than its own, whose provider refused the account (A-54). */
+const stoodIn = (a: ReturnType<typeof ordering>) =>
+  testOf(
+    {
+      s_inicio: ALL_DONE.s_inicio,
+      [AGENT_ID]: {
+        rows: {
+          "in:main": ALL_DONE.s_inicio.rows["out:main"],
+          "out:main": [{ json: { texto: "Ordenadas" }, label: {} }],
+        },
+        ms: 2100,
+        agent: { units: [{ rounds: 1, more: 0, seen: [], lines: [] }] },
+        ai: {
+          calls: 1,
+          models: ["modelo-suplente"],
+          ms: 2100,
+          cut: 0,
+          instead: [{ model: "modelo-suplente", of: "claude-ejemplo-grande", why: "no-credit" }],
+        },
+      },
+    },
+    { kept: FIVE_MIN },
+    a,
+  );
+
 test.describe("«Probar» of an «Agente» (F15)", () => {
   test("AU-54 · AU-57 · its test shows «Lo que hizo» above its answer in «Salida»: its cost first, with the texts it cut, then the lines the engine recorded, as plain text, and «y 12 más»", async ({
     page,
@@ -462,6 +487,17 @@ test.describe("«Probar» of an «Agente» (F15)", () => {
       .boundingBox();
     expect(didBox && out && didBox.y + didBox.height <= out.y).toBe(true);
   });
+  test("AU-54 · «Lo que hizo» of a step that another model did says which one, the step's own and why (A-54)", async ({
+    page,
+  }) => {
+    const a = ordering("a_01jx8x0t2v4x6z8b0d2f4h6a07");
+    const tested = stoodIn(a);
+    await openAgent(page, tested);
+    const did = salida(page).getByRole("region", { name: "Lo que hizo" });
+    await expect(did.locator(".auto-did-head")).toHaveText(
+      "1 ronda · 1 llamada al modelo · modelo-suplente (en lugar de claude-ejemplo-grande: la cuenta del proveedor no tiene saldo) · 2,1 s",
+    );
+  });
   test("AU-55 · AU-206 · beside «Se ejecuta» it says the rows of its last test and the run's limit of calls, red when «Una vez por fila» cannot reach them, and only the limit before a test", async ({
     page,
   }) => {
@@ -522,6 +558,33 @@ test.describe("an «Agente» on the phone (F15)", () => {
     for (const c of await limitsOf(page, "tareas").locator("select, input").all())
       await expect(c).toBeDisabled();
     expect(await drafts(page, a.id)).toEqual([]);
+  });
+  test("AU-54 · «Lo que hizo» of a step that another model did (A-54) is read whole at a phone's width, in English", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", {
+      language: "en",
+      automations: [stoodIn(ordering("a_01jx8x0t2v4x6z8b0d2f4h6a09")) as never],
+      agent: AGENT(),
+      agenda: true,
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText("Ordenar tareas", { exact: true }).first().tap();
+    await card(page, AGENT_ID).tap();
+    await view(page).getByRole("tab", { name: "Output" }).tap();
+    const head = view(page).locator(".auto-did-head");
+    await expect(head).toContainText(
+      "modelo-suplente (in place of claude-ejemplo-grande: the provider's account has no credit)",
+    );
+    await head.scrollIntoViewIfNeeded();
+    const box = await head.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+    expect(await head.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 });
 
@@ -697,6 +760,26 @@ const automationAsk = (
   ...more,
 });
 const ANSWER_DONE = { run: "r_x", status: "done", replies: [], proposals: [], notices: [] };
+/** Rows of years and amounts, both numbers, into a «Responder»; its two fields come from the trigger's. */
+const yearly = () => ({
+  id: "a_01jx8x0t2v4x6z8b0d2f4h6p02",
+  name: "Gasto por año",
+  updated: 1761990000000,
+  steps: [
+    step("s_inicio", "Disparado por el usuario", "manual", {
+      fields: [
+        { key: "f_01janio", name: "Año", type: "number" },
+        { key: "f_01jimporte", name: "Importe", type: "number" },
+      ],
+    }),
+    step(REPLY_ID, "Responder", "reply", { text: "Por año" }),
+  ],
+  arrows: [arrow("s_inicio", REPLY_ID)],
+  places: [
+    { step: "s_inicio", x: 0, y: 0 },
+    { step: REPLY_ID, x: 300, y: 0 },
+  ],
+});
 
 test.describe("the steps that talk to him (F15, P2)", () => {
   test("AU-125 · a «Preguntar» of a run waits as a card in the Bandeja that names its automation, painted as plain text; «Sí o no» and «Varias opciones» send their answer; a device the server says may not answer (`mayAnswer`) gets neither its controls nor «Descartar», and the reason", async ({
@@ -955,6 +1038,77 @@ test.describe("the steps that talk to him (F15, P2)", () => {
         return last?.steps.find((x) => x.id === ASK_ID)?.params.options;
       })
       .toEqual(["Pendiente"]);
+  });
+
+  test("AU-222 · «Se ve como: Gráfica» asks under it for «Etiqueta» and «Valor» among the fields that arrive, by name; not chosen they say «Primer texto» and «Primer número», and they go with «Gráfica»", async ({
+    page,
+  }) => {
+    const a = yearly();
+    await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
+    await openCanvas(page, "Gasto por año", 2);
+    await openStep(page, REPLY_ID);
+    await expect(param(page, "label")).toHaveCount(0);
+    await view(page).getByRole("button", { name: "Añadir opción" }).click();
+    await page.getByRole("menuitem", { name: "Se ve como" }).click();
+    const as = param(page, "as").getByRole("combobox");
+    await as.selectOption({ label: "Gráfica" });
+    const label = view(page).getByRole("combobox", { name: "Etiqueta" });
+    const value = view(page).getByRole("combobox", { name: "Valor" });
+    await expect(label.locator("option")).toHaveText(["Primer texto", "Año", "Importe"]);
+    await expect(value.locator("option")).toHaveText(["Primer número", "Año", "Importe"]);
+    // From the keyboard: Tab goes from «Etiqueta» to «Valor».
+    await label.focus();
+    await label.selectOption({ label: "Año" });
+    await page.keyboard.press("Tab");
+    await expect(value).toBeFocused();
+    await value.selectOption({ label: "Importe" });
+    const saved = async () => {
+      const last = (await drafts(page, a.id)).at(-1);
+      return last?.steps.find((x) => x.id === REPLY_ID)?.params;
+    };
+    await expect
+      .poll(saved)
+      .toEqual({ text: "Por año", as: "chart", label: "f_01janio", value: "f_01jimporte" });
+    // Esc leaves the field and the next closes the step; opened again, both are there.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(view(page)).toHaveCount(0);
+    await openStep(page, REPLY_ID);
+    await expect(label).toHaveValue("f_01janio");
+    await expect(value).toHaveValue("f_01jimporte");
+    await as.selectOption({ label: "Tabla" });
+    await expect(label).toHaveCount(0);
+    await expect.poll(saved).toEqual({ text: "Por año", as: "table" });
+    // «Deshacer» brings the chart back with its two fields.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+z");
+    await expect
+      .poll(saved)
+      .toEqual({ text: "Por año", as: "chart", label: "f_01janio", value: "f_01jimporte" });
+  });
+
+  test("AU-222 · where the draft does not know the fields that arrive, «Etiqueta» and «Valor» take a field's key in a line that says «Primer texto» and «Primer número» while empty", async ({
+    page,
+  }) => {
+    const a = yearly();
+    a.steps[0] = step("s_inicio", "Disparado por el usuario", "manual");
+    a.steps[1] = step(REPLY_ID, "Responder", "reply", { text: "Por año", as: "chart" });
+    await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
+    await openCanvas(page, "Gasto por año", 2);
+    await openStep(page, REPLY_ID);
+    const label = view(page).getByRole("textbox", { name: "Etiqueta" });
+    await expect(label).toHaveAttribute("placeholder", "Primer texto");
+    await expect(view(page).getByRole("textbox", { name: "Valor" })).toHaveAttribute(
+      "placeholder",
+      "Primer número",
+    );
+    await label.pressSequentially("anio", { delay: 30 });
+    await expect
+      .poll(async () => {
+        const last = (await drafts(page, a.id)).at(-1);
+        return last?.steps.find((x) => x.id === REPLY_ID)?.params;
+      })
+      .toEqual({ text: "Por año", as: "chart", label: "anio" });
   });
 
   test("AU-203 · a card of a cancelled run says «Pregunta cancelada» when answered, an expired one «Pregunta caducada», and either leaves the list", async ({
@@ -1370,6 +1524,40 @@ test.describe("the steps that talk to him (F15, P2)", () => {
       { run: "r_01jnumero", step: ASK_ID, i: 0, answer: { number: 84.5 } },
       { run: "r_01jfecha", step: ASK_ID, i: 0, answer: { date: "2026-12-15" } },
     ]);
+  });
+});
+
+test.describe("a «Responder» on the phone (AU-222)", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("AU-222 · AU-74 · on the phone, in English, a «Gráfica» with no fields chosen says what it draws, there to read and whole within the screen", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const a = yearly();
+    a.steps[1] = step(REPLY_ID, "Responder", "reply", { text: "Por año", as: "chart" });
+    await openApp(page, "/?still", {
+      automations: [a as never],
+      agent: BEFORE(),
+      language: "en",
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText("Gasto por año", { exact: true }).first().tap();
+    await card(page, REPLY_ID).tap();
+    for (const [name, says] of [
+      ["Label", "First text"],
+      ["Value", "First number"],
+    ] as const) {
+      const choice = view(page).getByRole("combobox", { name, exact: true });
+      await expect(choice.locator("option:checked")).toHaveText(says);
+      await expect(choice).toBeDisabled();
+      const box = await choice.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
+    }
   });
 });
 

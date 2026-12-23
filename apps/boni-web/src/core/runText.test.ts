@@ -192,6 +192,27 @@ describe("a run in words", () => {
     ]);
     expect(w.read).toEqual(["Correos: «Informe mensual» +2"]);
     expect(w.models).toEqual(["Planificador · m-ejemplo · 1200 → 80 · 0,004 US$"]);
+    // One that answered in place of the chosen one says which that was and why (task 133), in words.
+    const [m] = d.models;
+    if (!m) throw new Error("the sample has a call");
+    const other = (why: string) =>
+      runWords(t, { ...d, models: [{ ...m, instead: { of: "m-elegido", why } }] }, usd).models[0];
+    expect(other("no-credit")).toBe(
+      "Planificador · m-ejemplo · 1200 → 80 · 0,004 US$ · en lugar de m-elegido: la cuenta del proveedor no tiene saldo",
+    );
+    // The same model through another connection: the one through OpenRouter says so.
+    const same = { ...m, model: "anthropic/claude-opus-5.5" };
+    expect(
+      runWords(
+        t,
+        { ...d, models: [{ ...same, instead: { of: "claude-opus-5-5", why: "no-credit" } }] },
+        usd,
+      ).models[0],
+    ).toContain(
+      "· Claude Opus 5.5 (OpenRouter) · 1200 → 80 · 0,004 US$ · en lugar de Claude Opus 5.5:",
+    );
+    for (const why of ["bad-key", "spend-limit", "uno-nuevo"])
+      expect(other(why)).not.toContain(why);
     // «Copiar»: the same words; the rule's code only there, in brackets, to fix what failed.
     const copied = runCopy(t, d, w, "20 oct 13:30");
     // Its first line: the run's status in words, its code beside it (never «{why}» or a raw status).

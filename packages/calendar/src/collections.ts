@@ -168,6 +168,11 @@ export function supportsDescription(model: Model, calendarId: string): boolean {
   return !!model.views.get(calendarId)?.mapping.description;
 }
 
+/** Whether events of this calendar can keep a place (the view maps a column to it). */
+export function supportsLocation(model: Model, calendarId: string): boolean {
+  return !!model.views.get(calendarId)?.mapping.location;
+}
+
 /** The longest name of a calendar, a property or an option: its field takes no more, and the server keeps no more. */
 export const NAME_MAX = 80;
 

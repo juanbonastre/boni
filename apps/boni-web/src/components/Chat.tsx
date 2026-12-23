@@ -47,9 +47,9 @@ import { focusAtEnd } from "../core/caret.ts";
 import { deviceZone, today } from "../core/clock.ts";
 import { fileName } from "../core/fileName.ts";
 import { dayAndTime, localeOf, moment } from "../core/format.ts";
-import { modelOptions } from "../core/modelChoices.ts";
+import { modelOptions, standInNames } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
-import { moneyText, runCopy, runWords } from "../core/runText.ts";
+import { moneyText, refusedWhy, runCopy, runWords } from "../core/runText.ts";
 import { filterOf, litKeys, litNames } from "../core/screenReplies.ts";
 import { percent } from "../core/uploads.ts";
 import { phoneLayout } from "../host.ts";
@@ -1387,9 +1387,19 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
 
 function Notices({ t, result }: { t: T; result: NonNullable<ChatEntry["result"]> }) {
   const shown = result.notices.filter((n) => n.code !== "denied");
-  if (!shown.length) return null;
+  const others = result.instead ?? [];
+  if (!shown.length && !others.length) return null;
   return (
     <ul className="turn-notices">
+      {/* Another model than the chosen one answered, and why (task 133). */}
+      {others.map((x) => {
+        const [model, of] = standInNames(x.model, x.of);
+        return (
+          <li key={`${x.model} ${x.of}`}>
+            {t("turn.instead", { model, of, why: refusedWhy(t, x.why) })}
+          </li>
+        );
+      })}
       {shown.map((n, i) => (
         <li key={i}>
           {n.code === "proposals" ? (

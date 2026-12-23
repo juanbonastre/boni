@@ -61,6 +61,8 @@ export const KEY = {
   param: (type: string, param: string) => `auto.param.${paramScope(type)}.${param}`,
   choice: (type: string, param: string, value: string) =>
     `auto.choice.${paramScope(type)}.${param}.${value}`,
+  /** What a choice of a field with no value does (`unset`): «Primer texto». */
+  unset: (type: string, param: string) => `auto.unset.${paramScope(type)}.${param}`,
   output: (output: string) => `auto.output.${output}`,
   /** An input, said only where a step has more than one («Combinar»: A and B). */
   input: (input: string) => `auto.input.${input}`,
@@ -145,6 +147,7 @@ export function catalogueKeys(): string[] {
     for (const p of list) {
       if (p.place === "hidden") continue;
       keys.add(KEY.param(type, p.key));
+      if (p.unset) keys.add(KEY.unset(type, p.key));
       if (p.control === "choice" && Array.isArray(p.options) && p.key !== ACTION)
         for (const o of p.options) keys.add(KEY.choice(type, p.key, o));
       if (p.control === "list") params(type, p.columns);

@@ -2,6 +2,7 @@
  * The words of what stopped working and of its return (health.ts, task 208): what it is, why, and what to do about it,
  * in the person's language. Only from the code of the failure and the owner's own names; never what a server answered.
  */
+import type { Kind } from "@boni/agent";
 import type { AppLanguage } from "@boni/store";
 
 export type HealthKind =
@@ -22,6 +23,7 @@ export interface Said {
   since: number;
   name?: string;
   server?: boolean;
+  instead?: { model: string; kind: Kind };
 }
 
 const CONNECTIONS: Record<string, string> = {
@@ -73,6 +75,26 @@ const when = (at: number, en: boolean, tz: string) => {
   const time = f({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return en ? `${day} at ${time}` : `el ${day} a las ${time}`;
 };
+
+/** The kinds of call as Ajustes → Modelos names them. */
+const KINDS_SAID: Record<Kind, [es: string, en: string]> = {
+  agent: ["Agente", "Agent"],
+  reading: ["Lectura", "Reading"],
+  decision: ["Decisión", "Decision"],
+};
+/**
+ * Which model Boni uses while the account of another is refused (A-54), and for which kind of call, since another kind
+ * may have none; nothing when none may stand in.
+ */
+function meanwhile(s: Said, en: boolean): string {
+  if (s.kind !== "models" || !s.instead) return "";
+  const { model, kind } = s.instead;
+  const m = model.length > 60 ? `${model.slice(0, 59)}…` : model;
+  const [es, english] = KINDS_SAID[kind];
+  return en
+    ? ` Meanwhile, for “${english}” Boni uses ${m}, which you already evaluated.`
+    : ` Mientras tanto, para «${es}» Boni usa ${m}, que ya evaluaste.`;
+}
 
 /** Why, and what to do: a sentence or two. */
 function why(s: Said, en: boolean): string {
@@ -186,8 +208,8 @@ export function downText(things: readonly Said[], language: AppLanguage, tz: str
   const since = when(Math.min(...things.map((x) => x.since)), en, tz);
   if (things.length === 1)
     return en
-      ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}`
-      : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}`;
+      ? `Not working: ${what(one, en)}, since ${since}. ${why(one, en)}${meanwhile(one, en)}`
+      : `Ha dejado de funcionar: ${what(one, en)}, desde ${since}. ${why(one, en)}${meanwhile(one, en)}`;
   const names = list(some(things, en), en);
   return en
     ? `Boni cannot connect since ${since}. Not working: ${names}. Check that the server has internet; Boni keeps trying and tells you when it is back.`

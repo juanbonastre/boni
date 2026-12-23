@@ -20,7 +20,8 @@ import {
   type WriteAction,
   type WriteMode,
 } from "@boni/automations";
-import { calledModel } from "../core/modelChoices.ts";
+import { calledModel, standInNames } from "../core/modelChoices.ts";
+import { insteadText } from "../core/runText.ts";
 import type { T } from "../i18n.ts";
 import type { CodeWould, StepTest } from "./client.ts";
 import { isCode, sourceOf } from "./code.ts";
@@ -418,7 +419,14 @@ export function aiCost(t: T, ai: AiRecord | undefined, ms: number, locale: strin
     parts.push(t(counted("auto.did.calls", ai.calls), { n: num(ai.calls) }));
     // Of those calls, the ones «Reintentar si el modelo falla» asked again (decision 28): said beside them.
     if (ai.retried) parts.push(t(counted("auto.did.retried", ai.retried), { n: num(ai.retried) }));
-    if (ai.models.length > 0) parts.push(ai.models.map(calledModel).join(", "));
+    // One that answered in place of the step's own says in place of which and why (task 133).
+    const named = (m: string) => {
+      const x = ai.instead?.find((i) => i.model === m);
+      if (!x) return calledModel(m);
+      const [name, of] = standInNames(m, x.of, calledModel);
+      return `${name} (${insteadText(t, of, x.why)})`;
+    };
+    if (ai.models.length > 0) parts.push(ai.models.map(named).join(", "));
   }
   parts.push(
     `${((ai?.ms ?? ms) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,

@@ -453,7 +453,7 @@ describe("the read-only IMAP client", () => {
   });
 });
 
-/** A server that greets, takes the login and then answers what `after` writes, whatever it is asked (A-54). */
+/** A server that greets, takes the login and then answers what `after` writes, whatever it is asked (A-55). */
 const rude = async (after: (s: Socket, tag: string) => void) => {
   const server = createServer((s) => {
     s.on("error", () => {});
@@ -476,7 +476,7 @@ const rude = async (after: (s: Socket, tag: string) => void) => {
   });
 };
 
-describe("A-54 · a mail server cannot fill the memory nor hold the reader", () => {
+describe("A-55 · a mail server cannot fill the memory nor hold the reader", () => {
   it("a line with no end, and an answer with no end, are refused", async () => {
     // Without end: one line, many of them, and one response made of texts with a length (two sizes of them).
     for (const piece of [

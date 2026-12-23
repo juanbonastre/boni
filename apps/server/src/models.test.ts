@@ -1302,6 +1302,9 @@ describe("«Modelos» without uses (§5.16)", () => {
       now: () => clock.now,
     });
     const asked: string[] = [];
+    /** The connections that refuse, each with its code. */
+    const refuses: Record<string, string> = {};
+    const answers: { json: unknown } = { json: { items: [] } };
     const m = new AccountModels({
       db: sys,
       key: randomBytes(32),
@@ -1318,8 +1321,10 @@ describe("«Modelos» without uses (§5.16)", () => {
         privacy: "external-api",
         complete: async () => {
           asked.push(`${v.role}:${v.model}`);
+          const code = refuses[v.connection];
+          if (code) throw new ProviderError(code);
           return {
-            json: { items: [] },
+            json: answers.json,
             usage: { input: 100, output: 10, cost: 0.002 },
             model: v.model,
           };
@@ -1397,7 +1402,19 @@ describe("«Modelos» without uses (§5.16)", () => {
     const load = (...ids: string[]) => {
       for (const id of ids) expect(m.addModel(1, route(id))).toBe("added");
     };
-    return { host: h, models: m, clock, store, evaluated, ask, load, asked, route };
+    return {
+      host: h,
+      models: m,
+      clock,
+      store,
+      evaluated,
+      ask,
+      load,
+      asked,
+      refuses,
+      answers,
+      route,
+    };
   }
 
   it(
@@ -1915,6 +1932,193 @@ describe("«Modelos» without uses (§5.16)", () => {
     expect(t.models.resolveModel(1, "agent", tag)).toEqual({ refused: "no-model" });
     t.models.setKey(1, "openrouter", null);
     expect(t.models.resolveModel(1, "reading", tag)).toEqual({ refused: "no-model" });
+  });
+
+  describe("when a provider refuses the account (A-54, task 133)", () => {
+    const req = { role: "reader" as const, system: "", input: {}, schema: {}, maxTokens: 10 };
+    /** What a step's call answers, or the code it fails with. */
+    const answer = async (
+      t: ReturnType<typeof fresh>,
+      kind: "agent" | "reading" | "decision",
+      value: string | null = null,
+    ) => {
+      const p = t.models.stepProvider(1, kind, value);
+      if ("refused" in p) return p.refused;
+      return p.provider.complete(req).then(
+        (r) => ({ model: r.model, ...(r.instead ? { instead: r.instead } : {}) }),
+        (e: { code: string }) => e.code,
+      );
+    };
+
+    it("only a model he evaluated stands in: loaded, for that kind, not expired, with its key, through another connection", async () => {
+      const t = fresh();
+      t.refuses.anthropic = "no-credit";
+      const gone = { of: "claude-haiku-4-5", why: "no-credit" };
+      // Loaded and never evaluated, evaluated for another kind, or expired: none was admitted for this call.
+      t.load(A, B, C);
+      expect(await answer(t, "reading")).toBe("no-credit");
+      t.evaluated(A, ["agent"]);
+      t.evaluated(B, ["reading"], 31);
+      expect(await answer(t, "reading")).toBe("no-credit");
+      expect(t.asked).toEqual(["reader:claude-haiku-4-5", "reader:claude-haiku-4-5"]);
+      // Evaluated: it answers, and only it.
+      t.evaluated(C, ["reading"]);
+      expect(await answer(t, "reading")).toEqual({ model: "ejemplo/modelo-c", instead: gone });
+      // Taken off the list, or without its key: not any more.
+      t.models.setKey(1, "openrouter", null);
+      expect(await answer(t, "reading")).toBe("no-credit");
+      t.models.setKey(1, "openrouter", MY_KEY);
+      expect(await answer(t, "reading")).toMatchObject({ model: "ejemplo/modelo-c" });
+      expect(t.models.removeModel(1, C, true)).toMatchObject({ done: true });
+      expect(await answer(t, "reading")).toBe("no-credit");
+      // Any other failure of the provider is that call's: nobody else is asked.
+      t.evaluated(A, ["reading"]);
+      for (const code of ["forbidden", "overloaded", "rate-limit", "network", "no-model"]) {
+        t.refuses.anthropic = code;
+        t.asked.length = 0;
+        expect(await answer(t, "reading")).toBe(code);
+        expect(t.asked).toEqual(["reader:claude-haiku-4-5"]);
+      }
+    });
+
+    it("never one of the same connection, nor the server's he did not evaluate, and never a third", async () => {
+      const t = fresh();
+      t.load(A, B);
+      t.evaluated(A, ["reading"]);
+      t.evaluated(B, ["reading"]);
+      expect(t.models.setAccountRow(1, "reading", A)).toBe("done");
+      t.refuses.openrouter = "spend-limit";
+      // B goes with the same account; the server's reader works, and nobody evaluated it.
+      expect(await answer(t, "reading")).toBe("spend-limit");
+      expect(t.asked).toEqual(["reader:ejemplo/modelo-a"]);
+      t.evaluated(SERVER_READING, ["reading"]);
+      expect(await answer(t, "reading")).toEqual({
+        model: "claude-haiku-4-5",
+        instead: { of: "ejemplo/modelo-a", why: "spend-limit" },
+      });
+      // Both accounts refused: one change, and the failure said is the chosen one's.
+      t.refuses.anthropic = "bad-key";
+      t.asked.length = 0;
+      expect(await answer(t, "reading")).toBe("spend-limit");
+      expect(t.asked).toEqual(["reader:ejemplo/modelo-a", "reader:claude-haiku-4-5"]);
+      // Nor does the row promise the one that is refused too.
+      const row = t.models.listView(1).account.find((r) => r.kind === "reading");
+      expect(row).not.toHaveProperty("instead");
+      // Accepted again, the chosen one answers from the next call, with nothing to say.
+      delete t.refuses.openrouter;
+      expect(await answer(t, "reading")).toEqual({ model: "ejemplo/modelo-a" });
+    });
+
+    it("the first in his order, those of the tag it was chosen by before the rest; an evaluation never goes to another", async () => {
+      const t = fresh();
+      t.load(A, SERVER_AGENT, SERVER_READING);
+      t.evaluated(A, ["reading"]);
+      t.evaluated(SERVER_AGENT, ["reading"]);
+      t.evaluated(SERVER_READING, ["reading"]);
+      expect(t.models.setAccountRow(1, "reading", A)).toBe("done");
+      t.refuses.openrouter = "bad-key";
+      expect(await answer(t, "reading")).toMatchObject({ model: "claude-opus-5-5" });
+      const tag = (t.models.addTag(1, "Barato") as { id: string }).id;
+      for (const id of [A, SERVER_READING])
+        expect(t.models.tagModel(1, id, [tag], false)).toEqual({ done: true });
+      expect(await answer(t, "reading", tag)).toMatchObject({
+        model: "claude-haiku-4-5",
+        instead: { of: "ejemplo/modelo-a", why: "bad-key" },
+      });
+      expect(await answer(t, "reading")).toMatchObject({ model: "claude-opus-5-5" });
+      // «Evaluar» measures that model: refused, it says so and nobody answers in its place.
+      t.asked.length = 0;
+      expect(t.models.evaluateModel(1, A)).toBe("started");
+      await vi.waitFor(() => expect(t.models.listView(1).evaluating).toBeNull());
+      expect(t.asked.length).toBeGreaterThan(0);
+      expect(t.asked.filter((x) => !x.endsWith("modelo-a"))).toEqual([]);
+    });
+
+    it("«Decisión» never leaves Jev: only Jev through another connection stands in, and it stands in for nothing else", async () => {
+      const t = fresh();
+      const TYPESAFE = "typesafe:jev-1.14.0";
+      t.load(A, JEV);
+      t.evaluated(A, ["agent"]);
+      t.evaluated(JEV, ["decision"]);
+      t.evaluated(SERVER_READING, ["reading"]);
+      expect(t.models.setAccountRow(1, "decision", JEV)).toBe("done");
+      t.refuses.openrouter = "no-credit";
+      expect(await answer(t, "decision")).toBe("no-credit");
+      expect(t.asked).toEqual(["decider:typesafe/jev-1.14"]);
+      t.models.setKey(1, "typesafe", MY_KEY);
+      t.load(TYPESAFE);
+      t.evaluated(TYPESAFE, ["decision"]);
+      expect(await answer(t, "decision")).toMatchObject({ model: "jev-1.14.0" });
+      // The other way: a reader refused does not go to Jev.
+      t.refuses.anthropic = "no-credit";
+      t.asked.length = 0;
+      expect(await answer(t, "reading")).toBe("no-credit");
+      expect(t.asked).toEqual(["reader:claude-haiku-4-5"]);
+    });
+
+    it("the row of the account says who answers meanwhile and why, and stops when the provider accepts it; the notice says it too", async () => {
+      const t = fresh();
+      const said: string[] = [];
+      t.host.pushNotice = (_a, text) => said.push(text);
+      const row = () => t.models.listView(1).account.find((r) => r.kind === "reading");
+      t.load(A);
+      t.evaluated(A, ["reading"]);
+      expect(row()).not.toHaveProperty("instead");
+      t.refuses.anthropic = "no-credit";
+      expect(await answer(t, "reading")).toMatchObject({ model: "ejemplo/modelo-a" });
+      expect(row()).toMatchObject({
+        answers: SERVER_READING,
+        instead: { id: A, connection: "anthropic", why: "no-credit" },
+      });
+      expect(said).toEqual([
+        expect.stringContaining(
+          "Mientras tanto, para «Lectura» Boni usa ejemplo/modelo-a, que ya evaluaste.",
+        ),
+      ]);
+      // «Agente», with the same account refused and nobody to stand in, promises nothing.
+      const agent = t.models.listView(1).account.find((r) => r.kind === "agent");
+      expect(agent).not.toHaveProperty("instead");
+      delete t.refuses.anthropic;
+      expect(await answer(t, "reading")).toEqual({ model: "claude-haiku-4-5" });
+      expect(row()).not.toHaveProperty("instead");
+    });
+
+    it("the chat's planner, the account's or one chosen for the conversation, and the server's models have one too", async () => {
+      const t = fresh();
+      t.load(A);
+      t.evaluated(A, ["agent"]);
+      t.refuses.anthropic = "spend-limit";
+      t.answers.json = {
+        version: 1,
+        steps: [
+          {
+            id: "r",
+            op: "reply",
+            component: "number",
+            data: { value: { lit: 2 }, caption: { lit: "tareas" } },
+          },
+        ],
+      };
+      // Nothing of his own but his key: the server's planner, and the turn says who answered.
+      const origin = { kind: "turn", device: "d1", trust: "personal" } as const;
+      const turn = await t.host.agent(1).turn({ text: "Hola", origin });
+      const instead = { of: "claude-opus-5-5", why: "spend-limit" };
+      expect(turn).toMatchObject({
+        status: "done",
+        instead: [{ model: "ejemplo/modelo-a", ...instead }],
+      });
+      expect(t.store().journal.modelCalls(turn.run)).toEqual([
+        expect.objectContaining({ provider: "openrouter", model: "ejemplo/modelo-a", instead }),
+      ]);
+      t.evaluated(SERVER_AGENT, ["agent"]);
+      delete t.refuses.anthropic;
+      t.refuses.openrouter = "bad-key";
+      const chosen = t.models.plannerProvider(1, A);
+      expect(await chosen?.complete({ ...req, role: "planner" })).toMatchObject({
+        model: "claude-opus-5-5",
+        instead: { of: "ejemplo/modelo-a", why: "bad-key" },
+      });
+    });
   });
 
   it("AU-244 · with settings shaped like a person's, every use, conversation and step answers with the same connection and model before and after, every model is offered where it was and nowhere else, twice run changes nothing, and the keys are not read", () => {

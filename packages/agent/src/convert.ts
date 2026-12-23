@@ -1712,6 +1712,7 @@ class Translator {
       }
     }
     let from = feed;
+    let drawn = {};
     if (shown && this.input.rows !== "planner") {
       const keep = this.add(
         helper(s.id, "shown", "edit", {
@@ -1721,6 +1722,9 @@ class Translator {
         feed,
       );
       from = [{ step: keep.id, output: MAIN }];
+      // Said, not left to what each field holds: a label that is a number (a year) is no value.
+      if (as === "chart")
+        drawn = { [REPLY_PARAMS.label]: shown[0], [REPLY_PARAMS.value]: shown[1] };
     }
     // Every row that reaches it, none dropped: no «Solo la primera fila»; with none, the caption alone.
     const step = this.add(
@@ -1731,6 +1735,7 @@ class Translator {
         params: {
           [REPLY_PARAMS.text]: this.value(d.caption),
           [REPLY_PARAMS.as]: as,
+          ...drawn,
         },
         settings: { continueEmpty: true },
       },

@@ -9331,6 +9331,10 @@ button.rows-panel-row:hover {
 .models-account-uses {
   flex: 1 1 100%;
 }
+.models-account-instead {
+  flex: 1 1 100%;
+  order: 1;
+}
 .models-items {
   display: flex;
   flex-direction: column;

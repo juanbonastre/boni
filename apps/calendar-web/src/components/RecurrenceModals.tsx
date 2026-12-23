@@ -37,6 +37,11 @@ export function ScopeModal() {
           </button>
         </div>
         <div className="modal-body">
+          {prompt.left !== undefined && (
+            <p className="scope-left">
+              {t(prompt.left ? "scope.left" : "scope.leftOther", { text: prompt.left })}
+            </p>
+          )}
           <p className="muted">{t(many ? "scope.hintMany" : "scope.hint")}</p>
           {prompt.notes && prompt.kind === "delete" && (
             <p className="muted">{t("scope.keepPast")}</p>

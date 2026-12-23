@@ -38,7 +38,7 @@ export function invitationOf(text: string, tz: string): Invitation | null {
   try {
     return read(text, tz);
   } catch {
-    // The mail that brings it is kept all the same (A-54).
+    // The mail that brings it is kept all the same (A-55).
     return null;
   }
 }

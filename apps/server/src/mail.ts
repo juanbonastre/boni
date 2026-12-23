@@ -2305,7 +2305,7 @@ export class Mails {
       }
       values.f_archivos = w(ids);
     }
-    // One count of work for them all, and none is opened once there is text enough (A-54).
+    // One count of work for them all, and none is opened once there is text enough (A-55).
     const work = new ReadingWork();
     const texts: string[] = [];
     let size = 0;

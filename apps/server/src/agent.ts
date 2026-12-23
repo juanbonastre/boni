@@ -10,6 +10,7 @@ import {
   createConversation,
   deleteConversation,
   ensureSystemTypes,
+  KIND_OF_ROLE,
   type LiveEvent,
   leaf,
   listConversations,
@@ -328,11 +329,11 @@ export class AgentHost {
     if (!mine) {
       const on = (role: Role, x: ModelProvider) => {
         const c = this.models?.serverChoice(role);
-        return watched(this.health, account, x, {
-          connection: c?.connection ?? x.id,
-          model: c?.model ?? x.id,
-          server: true,
-        });
+        const of = { connection: c?.connection ?? x.id, model: c?.model ?? x.id, server: true };
+        // «Modelos» gives who stands in when the server's account is refused (A-54); without it, nobody.
+        return this.models && c
+          ? this.models.standing(account, KIND_OF_ROLE[role], x, { ...of, ...c })
+          : watched(this.health, account, x, of);
       };
       mine = {
         planner: on("planner", p.planner),
