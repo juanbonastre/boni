@@ -306,7 +306,8 @@ slate `#94a3b8`.
   changed on its page in Boni: the day, the times and the tasks of «Vista de calendario», and the name, the type and the
   options of a property it has a column for (that one can still be taken out). There a name takes 80 characters (its field
   takes no more); Enter, `Tab` or a click elsewhere, also outside the dialog, saves it, and `Esc` closes the dialog without
-  what was being typed. These changes have no Undo: `Ctrl+Z` is the events'. Under a finger (the phone's drawer), the row buttons are always visible and
+  what was being typed. A name that replaces another one given meanwhile in another tab or device says which: «También
+  cambió en otro sitio: se llamaba «Clases»» (task 215). These changes have no Undo: `Ctrl+Z` is the events'. Under a finger (the phone's drawer), the row buttons are always visible and
   36 px wide, the rows 40 px tall.
 - **External calendars** (Settings → External calendars, or "Add external calendar" under the sidebar's calendars):
   other services' calendars (Google Calendar...) by their iCal address, read-only, in their own sidebar group with
@@ -326,7 +327,10 @@ slate `#94a3b8`.
   user, password; «Conectar» says what is missing and goes to its field, or why it did not connect and what to look at; the device keeps only a session token. The calendar opens on the last copy kept on the device, then follows the
   server live; Settings says "Live", "Offline: showing the last copy" or "The session ended: log in again". When the server
   writes, the gestures change its entries, also offline: changes show at once and wait on the device until the connection
-  is back. A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy; only
+  is back, and then go by themselves. While it is cut (for over a second), or changes could not be sent, a muted line under
+  the month says so: «Sin conexión · 2 cambios por enviar»; Settings adds the count to its state (task 215). A value its
+  property cannot keep goes back to what it was and a toast says it: «No se guardó «seis»: no vale para «Créditos»»
+  (several at once: «No se guardó lo escrito en: Créditos, Enlace»). A change the server refuses (the entry changed elsewhere) shows a conflict toast and the server's copy; only
   that change is dropped, the others waiting with it are sent, in order, and removing what another device already
   removed is no conflict (task 209). A later change of the same entry, made on top of the refused one, is refused with
   it, so it never passes over what the other device wrote; a deletion undone leaves the entry as it was, out of the
@@ -353,6 +357,11 @@ slate `#94a3b8`.
   remembers them until the app is closed (then, or with none, 9:00 and the default length; task 216).
 - **An event over the hour that spring's clock change skips** is moved by that hour and keeps its length: 2:30 to
   3:30 is, in Spain, 3:30 to 4:30 that day, in the grid, in quick create and in its preview (task 216).
+- **A repeated event being typed as the window closes** (task 215): what was typed is kept, and when the calendar opens
+  the detail is open on that event with the same question («¿A cuáles afecta el cambio?»), under «Al cerrar quedó sin
+  guardar: «…»» (three lines at most). «Cancelar» lets it go. If the event is deleted meanwhile, its toast
+  offers it back («Conservar») with that text, or says what was not saved where there is no copy of it.
+- «Lugar» shows only in a calendar with a place for it, as «Descripción» does (task 215).
 - Every edit is optimistic and undoable; one gesture is one undo step, and one that ends where it began is none. Undo and redo
   leave the detail open on its event (task 224). In Boni Calendar undo and redo change only what
   that gesture changed: what arrived from elsewhere since stays, also a value it changed that changed again there. A

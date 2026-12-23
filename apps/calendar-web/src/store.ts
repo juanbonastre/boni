@@ -47,6 +47,7 @@ import {
   type Reminder,
   type ReminderDefaults,
   type Row,
+  type RowChange,
   reconcileRows,
   resolveOccurrence,
   type Scope,
@@ -55,6 +56,7 @@ import {
   startOfMonth,
   startOfWeek,
   supportsDescription,
+  supportsLocation,
   supportsTasks,
   systemTimeZone,
   todayIn,
@@ -96,7 +98,9 @@ import { serverProblem } from "./problems.ts";
 import {
   applyChanges,
   type CalendarCandidates,
+  type Following,
   forgetSnapshot,
+  type LeftOut,
   login,
   Remote,
   type RemoteChanges,
@@ -163,12 +167,25 @@ export interface DragState {
   group?: Record<string, When>;
 }
 
+/**
+ * A change of events of a series whose question («which ones?») has no answer yet. Of the properties, in `patch.props`,
+ * only what was typed: the others may have changed elsewhere by the time it is answered.
+ */
+interface HalfEdit {
+  ids: string[];
+  patch: Partial<CalEvent>;
+}
+
 export interface ScopePrompt {
   kind: "edit" | "delete";
   /** The events are a series kept as separate notes (a deletion keeps the past ones). */
   notes?: boolean;
   /** How many events it is asked of. */
   count: number;
+  /** The change it is asked for, when it is one typed in the detail: kept if the window closes before the answer. */
+  half?: HalfEdit;
+  /** Asked again of a change left without its answer when the window closed: what was typed (empty: not a text). */
+  left?: string;
   onChoose: (scope: Scope) => void;
   onCancel: () => void;
 }
@@ -215,6 +232,8 @@ const ACCOUNT_PREFS = [
   "snap",
 ] as const satisfies readonly (keyof Settings)[];
 /** Device storage: changes to the account made without a connection, still to be sent. */
+/** The change of a repeated event the window closed on before its question was answered, and its account (task 215). */
+const HALF_KEY = "boni-calendar:half-edit";
 const ACCOUNT_PENDING_KEY = "boni-calendar:account-pending";
 /** Device storage: the server account this device already merged its own calendars with. */
 const ACCOUNT_SYNCED_KEY = "boni-calendar:account-synced";
@@ -272,6 +291,8 @@ export interface AppState {
   source: "sample" | "server";
   /** The connection to Boni Calendar Server (source "server"). */
   remote: RemoteState;
+  /** How many changes made here wait for the server after a send that failed: they go by themselves (task 215). */
+  unsent: number;
   /**
    * External calendars (read-only, by iCal address): merged into `data` but never rows, so they are
    * never written anywhere. `events` per calendar, in the order of `settings.externals`.
@@ -349,6 +370,8 @@ export interface AppState {
   updateCalendar: (
     id: string,
     patch: Partial<Pick<CalendarDef, "name" | "color" | "schema">>,
+    /** The name it replaces came from elsewhere while the new one was being typed: said. */
+    over?: boolean,
   ) => Promise<void>;
   setSchema: (id: string, schema: PropertyDef[]) => Promise<void>;
   /**
@@ -360,6 +383,8 @@ export interface AppState {
   supportsTasks: (calendarId: string) => boolean;
   /** Whether events of this calendar can keep a description (it maps a column, or the note's body, to it). */
   supportsDescription: (calendarId: string) => boolean;
+  /** Whether events of this calendar can keep a place (it maps a column to it). */
+  supportsLocation: (calendarId: string) => boolean;
   /** Whether events of this calendar can repeat (a recurrence column, or series kept as separate notes). */
   supportsRecurrence: (calendarId: string) => boolean;
   /** Whether repeating an event creates one note per occurrence (the calendar maps a series). */
@@ -444,7 +469,12 @@ export interface AppState {
     kind: "edit" | "delete",
     run: (scope: Scope) => void,
     onCancel?: () => void,
+    half?: HalfEdit,
   ) => void;
+  /** The window goes: a change that waits for its question's answer is kept, to be asked again when it opens. */
+  keepHalf: () => void;
+  /** The window came back as it was, its question still there. */
+  forgetHalf: () => void;
   duplicateEvent: (id: string) => string | null;
   duplicateEvents: (ids: string[]) => string[];
   showOnlyCalendar: (id: string) => void;
@@ -471,6 +501,8 @@ export interface AppState {
   disconnectServer: () => Promise<void>;
   /** Shows the server's calendar (the last copy first) and follows its changes live. */
   loadServer: () => Promise<void>;
+  /** The device lost its connection, or has one again: what waits is sent and the server followed at once. */
+  networkChanged: (up: boolean) => void;
   /** The account logged out of since the app opened, to fill in its form again; never kept on the device. */
   lastServer: { url: string; user: string } | null;
   /** Downloads external calendars again (all, or one), showing the last copy until it arrives. */
@@ -677,11 +709,13 @@ let losing: { id: string; typed: Partial<CalEvent> } | null = null;
 const server: {
   version: number;
   snap: RemoteSnapshot | null;
-  stop: (() => void) | null;
+  stream: Following | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   remote: Remote | null;
   /** The account `remote` is a session of (`serverKey`; "" while there is none). */
   key: string;
+  /** The account whose events are shown, also once its session ended ("" with the sample). */
+  shown: string;
   writer: ServerWriter | null;
   /** Reads the snapshot again over the same connection (`loadServer` makes another, the stream stays with the first). */
   refresh: (() => Promise<void>) | null;
@@ -691,10 +725,11 @@ const server: {
   version: 0,
   snap: null,
   known: new Set(),
-  stop: null,
+  stream: null,
   saveTimer: undefined,
   remote: null,
   key: "",
+  shown: "",
   writer: null,
   refresh: null,
 };
@@ -707,10 +742,11 @@ const REFUSED: Record<string, string> = {
 };
 function stopFollowing() {
   lastEdit = Promise.resolve();
-  useApp.setState({ edits: [] });
-  server.stop?.();
+  useApp.setState({ edits: [], unsent: 0 });
+  server.stream?.stop();
+  server.writer?.stop();
   clearTimeout(server.saveTimer);
-  server.stop = null;
+  server.stream = null;
   server.snap = null;
   server.version = 0;
   server.remote = null;
@@ -725,6 +761,23 @@ function stopFollowing() {
 export function firstId(id: string | null): string | null {
   for (const [before, now] of aliases) if (now === id) return firstId(before);
   return id;
+}
+/** `patch` with only the properties that are not as `ev` has them (the detail sends them all). */
+function typedIn(ev: CalEvent, patch: Partial<CalEvent>): Partial<CalEvent> {
+  if (!patch.props) return patch;
+  const changed = Object.entries(patch.props).filter(
+    ([k, v]) => JSON.stringify(v) !== JSON.stringify(ev.props[k] ?? null),
+  );
+  return { ...patch, props: Object.fromEntries(changed) };
+}
+
+/** `HalfEdit` as the device keeps it: of an account, and only for it. */
+type KeptHalf = HalfEdit & { account: string };
+function keptHalf(account: string): HalfEdit | null {
+  const kept = load<KeptHalf>(HALF_KEY);
+  return kept.account === account && Array.isArray(kept.ids) && kept.patch
+    ? (kept as KeptHalf)
+    : null;
 }
 const serverKey = (c: { url: string; user: string }) => `${c.url}|${c.user}`;
 /** The longest a logout waits for the server to take what is not sent, and for its session's end. */
@@ -816,6 +869,44 @@ export const useApp = create<AppState>((set, get) => {
     if (get().source === "server") void (server.refresh ?? get().loadServer)();
   };
 
+  /** Values the server could not keep in a change it took: said, with what was typed, which is nowhere else. */
+  const sayLeft = (left: readonly LeftOut[], sent: readonly RowChange[]) => {
+    const s = get();
+    const mine = left.flatMap(({ id, prop }): { name: string | null; value: string }[] => {
+      const change = sent.findLast((c) => c.op === "upsert" && c.row.id === id);
+      const row = change?.op === "upsert" ? change.row : undefined;
+      if (!row) return [];
+      if (prop === undefined) return [{ name: null, value: "" }];
+      // A whole row goes, also with a value of before that its list lost meanwhile: only what was changed here is said.
+      const steps = s.past.flat().filter((r) => {
+        const of = (r.after ?? r.before)?.id;
+        return of !== undefined && firstId(of) === firstId(id);
+      });
+      const touched = ({ before, after }: Step[number]) =>
+        before?.collectionId !== after?.collectionId ||
+        JSON.stringify(before?.values[prop] ?? null) !==
+          JSON.stringify(after?.values[prop] ?? null);
+      if (steps.length > 0 && !steps.some(touched)) return [];
+      const columns = s.collections.find((c) => c.id === row.collectionId)?.columns;
+      const text = [row.values[prop] ?? ""].flat().join(", ");
+      return [
+        {
+          name: columns?.find((c) => c.id === prop)?.name ?? prop,
+          value: text.length > 60 ? `${text.slice(0, 60)}…` : text,
+        },
+      ];
+    });
+    const gone = mine.some((x) => x.name === null);
+    const named = mine.flatMap((x) => (x.name === null ? [] : [{ ...x, name: x.name }]));
+    const [one] = named;
+    if (gone) s.showToast("value.calendarGone");
+    else if (one && named.length === 1) s.showToast("value.notKept", false, one);
+    else if (one)
+      s.showToast("value.notKeptMany", false, {
+        names: [...new Set(named.map((x) => x.name))].join(", "),
+      });
+  };
+
   /** Applies an edited event list as row changes, with undo history. False, and no undo step, when no row changes. */
   const commit = (next: CalEvent[]): boolean => {
     const s = get();
@@ -898,7 +989,12 @@ export const useApp = create<AppState>((set, get) => {
    * screen meanwhile (`edits`) and done when a snapshot has it. Refused, without a connection or with no answer in
    * time, that screen shows the server's definitions again.
    */
-  const saveDefinition = async (calendar: string, edit: DefinitionEdit): Promise<void> => {
+  const saveDefinition = async (
+    calendar: string,
+    edit: DefinitionEdit,
+    /** The name this device knew it by: another one there now came from elsewhere, and is said. */
+    was?: string,
+  ): Promise<void> => {
     const remote = server.remote;
     if (!remote) return writeFailed(new Error("no connection to the server"));
     const mine: PendingEdit = { calendar, edit };
@@ -908,12 +1004,15 @@ export const useApp = create<AppState>((set, get) => {
       .catch(() => {})
       .then(() =>
         color === undefined
-          ? remote.editDefinition(calendar, edit)
+          ? remote.editDefinition(calendar, edit, was)
           : remote.setColor(calendar, color),
       );
     lastEdit = answer;
     try {
-      await nextLoad((await answer).version);
+      const r = await answer;
+      if (r.over !== undefined && server.remote === remote)
+        get().showToast("schema.nameOver", false, { name: r.over });
+      await nextLoad(r.version);
     } catch (e) {
       if (server.remote === remote) writeFailed(e);
     }
@@ -996,7 +1095,13 @@ export const useApp = create<AppState>((set, get) => {
       views.some((v) => v.id === open.calendarId) &&
       !resolveOccurrence(d.data.events, now(open.id));
     // Closing the detail leaves its field, and leaving a field saves it (`editEvents`): into here.
-    losing = deleted ? { id: open.id, typed: {} } : null;
+    // So does what still waited for which events of its series: there is nothing left to ask.
+    const half = deleted && s.scopePrompt?.half?.ids[0] === open.id ? s.scopePrompt.half : null;
+    const { props, ...typed } = half?.patch ?? {};
+    if (half) set({ scopePrompt: null });
+    losing = deleted
+      ? { id: open.id, typed: props ? { ...typed, props: { ...open.props, ...props } } : typed }
+      : null;
     set({
       ...snap,
       ...d,
@@ -1294,6 +1399,7 @@ export const useApp = create<AppState>((set, get) => {
     ...derive(snapshot, settings.tz),
     source: wantServer ? "server" : "sample",
     remote: { status: wantServer ? "connecting" : "off" },
+    unsent: 0,
     loaded: {
       status: wantServer ? "loading" : "idle",
       root: null,
@@ -1469,7 +1575,7 @@ export const useApp = create<AppState>((set, get) => {
       persistUi();
     },
 
-    updateCalendar: async (id, patch) => {
+    updateCalendar: async (id, patch, over) => {
       const { name, schema, ...viewPatch } = patch;
       const s = get();
       const view = s.views.find((v) => v.id === id);
@@ -1484,7 +1590,9 @@ export const useApp = create<AppState>((set, get) => {
           ...(name !== undefined && name !== cal?.name ? { name } : {}),
           ...(schema && cal ? schemaEdit(cal.schema, schema) : {}),
         };
-        if (Object.keys(edit).length) await saveDefinition(id, edit);
+        // Changed elsewhere while it was typed, the name shown is not the one it was typed over: it is said the same.
+        const was = edit.name === undefined ? undefined : over ? "" : cal?.name;
+        if (Object.keys(edit).length) await saveDefinition(id, edit, was);
         return;
       }
       let collections = s.collections;
@@ -1516,6 +1624,7 @@ export const useApp = create<AppState>((set, get) => {
 
     supportsTasks: (calendarId) => supportsTasks(get().projector.model, calendarId),
 
+    supportsLocation: (calendarId) => supportsLocation(get().projector.model, calendarId),
     supportsDescription: (calendarId) => supportsDescription(get().projector.model, calendarId),
 
     supportsRecurrence: (calendarId) => {
@@ -1991,12 +2100,38 @@ export const useApp = create<AppState>((set, get) => {
       }
       // Changing the repetition rule itself always applies to the whole series.
       if ("recurrence" in patch) return get().updateEvents(ids, patch, "all");
-      get().askScope(ids, "edit", (scope) => {
-        const { past } = get();
-        get().updateEvents(ids, patch, scope);
-        if (over && get().past !== past) get().showToast("event.changedElsewhere", true);
-      });
+      const half = { ids, patch: first ? typedIn(first, patch) : patch };
+      get().askScope(
+        ids,
+        "edit",
+        (scope) => {
+          const { past } = get();
+          // Its other properties are the ones it has now: they may have changed elsewhere while it was asked.
+          const props = { ...get().getEvent(ids[0] ?? "")?.props, ...half.patch.props };
+          get().updateEvents(ids, patch.props ? { ...patch, props } : patch, scope);
+          if (over && get().past !== past) get().showToast("event.changedElsewhere", true);
+        },
+        undefined,
+        half,
+      );
     },
+
+    keepHalf: () => {
+      const half = get().scopePrompt?.half;
+      // Also when the session ended with the question open: it is asked when the account is back.
+      // Never for an account another tab took off the device.
+      const cfg = load<Settings>(SETTINGS_KEY).server;
+      if (!half || !cfg || serverKey(cfg) !== server.shown) return;
+      // By the ids the server gave: this window's go with it.
+      const now = (id: string) => {
+        const p = parseOccurrenceId(id);
+        return p ? occurrenceId(aliasOf(p.seriesId) ?? p.seriesId, p.day) : (aliasOf(id) ?? id);
+      };
+      const kept: KeptHalf = { account: server.shown, ids: half.ids.map(now), patch: half.patch };
+      getHost().storage.set(HALF_KEY, JSON.stringify(kept));
+    },
+
+    forgetHalf: () => getHost().storage.set(HALF_KEY, ""),
 
     deleteEvent: (id) => get().removeEvents([id]),
 
@@ -2032,7 +2167,7 @@ export const useApp = create<AppState>((set, get) => {
 
     setScopePrompt: (p) => set({ scopePrompt: p }),
 
-    askScope: (ids, kind, run, onCancel) => {
+    askScope: (ids, kind, run, onCancel, half) => {
       const events = get().data.events;
       const notes = ids.some((id) => inSeries(events, id));
       const recurring = ids.some((id) => {
@@ -2045,6 +2180,7 @@ export const useApp = create<AppState>((set, get) => {
           kind,
           notes,
           count: ids.length,
+          ...(half ? { half } : {}),
           onChoose: (scope) => {
             set({ scopePrompt: null });
             run(scope);
@@ -2240,6 +2376,8 @@ export const useApp = create<AppState>((set, get) => {
       const unsent = pending();
       stopFollowing();
       getHost().storage.set(SERVER_TOKEN_KEY, "");
+      server.shown = "";
+      get().forgetHalf();
       // The account's external calendars leave the device with it (task 209): the next account, or this device on
       // its own, starts without them. A change to them (or to the account's preferences) that could not be sent goes
       // too, said: logging out without a connection must still leave nothing of the account here. The device's own,
@@ -2283,7 +2421,22 @@ export const useApp = create<AppState>((set, get) => {
           remote: () => (server.remote === remote ? remote : null),
           version: () => server.version,
           save: (o) => saveOutbox(key, o),
-          sent: () => server.snap && show(server.snap),
+          sent: () => {
+            count();
+            // It answers again: the stream need not wait for its next try.
+            if (get().remote.status === "offline") server.stream?.again();
+            if (server.snap) show(server.snap);
+          },
+          held: (e, first) => {
+            if (!following(remote)) return;
+            if (e.kind === "unauthorized") return fail(e);
+            count();
+            // The stream may look open over a connection that is gone: it finds out now, and Settings says so.
+            if (first && e.kind === "network") server.stream?.again();
+          },
+          left: (left, sent) => {
+            if (following(remote)) sayLeft(left, sent);
+          },
           rejected: (why, e, refused) => {
             console.error("server write failed", e);
             // What never happened can not be undone: its undo would write over the other device's edit.
@@ -2291,6 +2444,7 @@ export const useApp = create<AppState>((set, get) => {
             const isRefused = (id: string) => ids.has(id) || ids.has(aliasOf(id) ?? id);
             const kept = (st: Step) => !st.some((r) => isRefused((r.before ?? r.after)?.id ?? ""));
             set((s) => ({ past: s.past.filter(kept), future: s.future.filter(kept) }));
+            count();
             get().showToast(why === "conflict" ? "vault.conflict" : "vault.saveFailed");
             if (server.snap) show(server.snap);
             void remote.snapshot().then(reload).catch(fail);
@@ -2298,8 +2452,13 @@ export const useApp = create<AppState>((set, get) => {
         },
         waiting,
       );
+      const count = () => {
+        if (server.writer === writer && get().unsent !== writer.waiting)
+          set({ unsent: writer.waiting });
+      };
       server.remote = remote;
       server.key = key;
+      server.shown = key;
       server.writer = writer;
       const show = (snap: RemoteSnapshot) => {
         if (!following(remote)) return;
@@ -2317,9 +2476,37 @@ export const useApp = create<AppState>((set, get) => {
           () => writer,
         );
         for (const r of snap.rows) server.known.add(r.id);
+        askHalf();
+      };
+      /** The question the window closed on (`keepHalf`), once its events are here; and whether all there are, are. */
+      let half = keptHalf(key);
+      let whole = false;
+      const askHalf = () => {
+        const s = get();
+        if (!half || s.scopePrompt || s.popoverId) return;
+        const { ids, patch } = half;
+        const first = s.getEvent(ids[0] ?? "");
+        const { title, location, description, props = {} } = patch;
+        const typed = [title, location, description, ...Object.values(props).flat()];
+        const text = String(typed.find((x) => x && x !== true) ?? "");
+        if (!first || !ids.every((id) => s.getEvent(id))) {
+          // One made just before closing has the id its device gave it until the server takes it.
+          if (!whole || writer.outbox.length > 0) return;
+          half = null;
+          s.forgetHalf();
+          return s.showToast(text ? "half.gone" : "half.goneOther", false, { text });
+        }
+        half = null;
+        s.forgetHalf();
+        s.goTo(whenStartDay(first.when), false);
+        if (ids.length === 1) s.select(first.id, true);
+        s.editEvents(ids, patch.props ? { ...patch, props: { ...first.props, ...props } } : patch);
+        const { scopePrompt } = get();
+        if (scopePrompt) set({ scopePrompt: { ...scopePrompt, left: text } });
       };
       const reload = (snap: RemoteSnapshot) => {
         if (!following(remote)) return;
+        whole = true;
         show(snap);
         void saveSnapshot(key, snap);
       };
@@ -2340,7 +2527,6 @@ export const useApp = create<AppState>((set, get) => {
       }
       try {
         reload(await remote.snapshot());
-        void writer.flush();
         // Then the account's calendars, downloaded by the server (the app's start could not yet).
         void syncAccount(remote, key)
           .catch((e) => console.warn("account", e))
@@ -2350,7 +2536,9 @@ export const useApp = create<AppState>((set, get) => {
       } catch (e) {
         fail(e);
       }
-      if (!following(remote) || server.stop) return;
+      // Without a connection too: what waited from before is counted, and tried again until it goes.
+      void writer.flush();
+      if (!following(remote) || server.stream) return;
       /** New rows, or a new snapshot when the server says so (definitions changed, too far behind). */
       const apply = async (c: RemoteChanges) => {
         if (!following(remote) || c.version <= server.version) return;
@@ -2367,7 +2555,7 @@ export const useApp = create<AppState>((set, get) => {
         }, 2000);
       };
       let behind = false;
-      server.stop = remote.follow(
+      server.stream = remote.follow(
         (c) => {
           if (!following(remote)) return;
           // A version skipped (the connection dropped between two) is caught up from the log.
@@ -2395,6 +2583,14 @@ export const useApp = create<AppState>((set, get) => {
         // The account changed on another device: its calendars or preferences.
         () => void syncAccount(remote, key).catch((e) => console.warn("account", e)),
       );
+    },
+
+    networkChanged: (up) => {
+      if (!server.stream) return;
+      // The browser says it before any request fails: what is shown is the last copy from now on.
+      if (!up) return set({ remote: { status: "offline" } });
+      server.stream.again();
+      server.writer?.again();
     },
 
     loadExternal: async (only, o = {}) => {

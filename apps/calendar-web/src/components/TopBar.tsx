@@ -1,11 +1,23 @@
 /** The calendar's top bar: the month shown, today, previous and next, the kind of view and the panels. */
 import { civilFromDays, monthNames } from "@boni/calendar";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../i18n.ts";
 import { useApp, useVisible, type ViewKind, visibleDays, wholeDays } from "../store.ts";
 import { Menu } from "./Menu.tsx";
 import { WaitLine } from "./WaitLine.tsx";
+
+/** `text` once it has lasted a second, and nothing as soon as it is empty: a cut nobody notices moves nothing. */
+function useLasting(text: string): string {
+  const [lasting, setLasting] = useState(false);
+  const some = text !== "";
+  useEffect(() => {
+    if (!some) return setLasting(false);
+    const timer = setTimeout(() => setLasting(true), 1000);
+    return () => clearTimeout(timer);
+  }, [some]);
+  return lasting ? text : "";
+}
 
 export function TopBar() {
   const view = useApp((s) => s.view);
@@ -46,6 +58,15 @@ export function TopBar() {
 
   const compact = useApp((s) => s.compact);
   const sample = useApp((s) => s.source === "sample");
+  const offline = useApp((s) => s.source === "server" && s.remote.status === "offline");
+  const unsent = useApp((s) => s.unsent);
+  // What is shown is the last copy, and what is changed waits: said while it lasts (task 215).
+  const cut = useLasting(
+    [
+      ...(offline ? [t("server.offline")] : []),
+      ...(unsent ? [t("server.unsent", { n: unsent })] : []),
+    ].join(" · "),
+  );
   const long = monthNames(settings.locale, "long");
   const short = monthNames(settings.locale, "short");
   const name = two
@@ -81,6 +102,11 @@ export function TopBar() {
         </h1>
         {/* Without a server the calendar is the invented sample, made anew at every start. */}
         {sample && <span className="title-note">{t("sample.notSaved")}</span>}
+        {cut && (
+          <span className="title-note" role="status" title={cut}>
+            {cut}
+          </span>
+        )}
       </div>
       <span className="spacer" />
       <div className="view-picker">

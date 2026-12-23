@@ -69,9 +69,18 @@ export interface Changes {
   removes: string[];
 }
 
+/**
+ * What a device sent and was left out of a write that was taken: the value of a property of a row (its id as the device
+ * sent it) or, with no property, the whole change of a row whose calendar is gone. The device says so (task 215).
+ */
+export interface LeftOut {
+  id: string;
+  prop?: string;
+}
+
 /** What a write through the server came to. */
 export type ApplyResult =
-  | { ok: true; version: number; aliases: Record<string, string> }
+  | { ok: true; version: number; aliases: Record<string, string>; left?: LeftOut[] }
   | { ok: false; conflict: string[] }
   /** A value the store refuses (over a limit, of the wrong kind): nothing of the request was written. */
   | { ok: false; invalid: string };
@@ -166,7 +175,136 @@ function parseSplit(v: unknown, depth = 0): SplitNode | undefined {
   return { field: v.field, ...(Object.keys(by).length ? { by } : {}) };
 }
 
-/** The definitions as kept, checked against the schema (a type gone, gone with it); never expanded. */
+/**
+ * The field each column of a definition shows, by the definition's id and the column's (a default of its new records,
+ * by `new:` and its name): what `followed` goes by when Boni renames the field. Kept beside the definitions and not in
+ * them: an action's Undo gives a definition back only while its text is as the action left it (runUndo.ts).
+ */
+const BOUND_FIELDS = "calendar/fields";
+type Bound = Record<string, Record<string, string>>;
+function boundFields(store: UserStore): Bound {
+  try {
+    const v: unknown = JSON.parse(store.setting(BOUND_FIELDS) ?? "{}");
+    return isObj(v) ? (v as Bound) : {};
+  } catch {
+    return {};
+  }
+}
+/** The ids devices gave to rows they made, with the record each became (`madeFrom`). */
+const MADE_FROM = "calendar/made";
+function madeRows(store: UserStore): Map<string, string> {
+  try {
+    const v: unknown = JSON.parse(store.setting(MADE_FROM) ?? "[]");
+    return new Map(Array.isArray(v) ? (v as [string, string][]) : []);
+  } catch {
+    return new Map();
+  }
+}
+const newDefaults = (raw: Record<string, unknown>): Record<string, unknown> => {
+  const n = raw.newNote;
+  return isObj(n) && isObj(n.properties) ? n.properties : {};
+};
+const fieldsOfStored = (schema: Schema, s: Stored): FieldDef[] =>
+  fieldsRead(schema, { type: s.type, ...(s.where || s.split ? { where: s.where ?? ANY } : {}) });
+/** A split definition reads its whole branch, as one with a condition does. */
+const ANY: Where = { field: "", value: "" };
+const asColumns = (v: unknown): Column[] =>
+  (Array.isArray(v) ? v : []).filter(
+    (c): c is Column => isObj(c) && typeof c.id === "string" && typeof c.name === "string",
+  );
+
+/** The field that had this name before Boni gave it the one it has (read in the schema's log), if it is still live. */
+function renamedFrom(
+  store: UserStore,
+  schema: Schema,
+  type: string,
+  fields: readonly FieldDef[],
+  name: string,
+): FieldDef | undefined {
+  for (const t of [type, ...ancestors(schema, type), ...branch(schema, type)])
+    for (const row of store.log({ target: t }).reverse()) {
+      const op = (row.before as { op?: SchemaOp } | null)?.op;
+      if (op?.op !== "rename_field" || op.name !== name) continue;
+      const f = fields.find((x) => x.id === op.field);
+      if (f) return f;
+    }
+  return undefined;
+}
+
+/**
+ * A definition with the names its fields have now (task 215): a column shows the field of its name, so a field renamed
+ * in Boni left it empty, and the next value typed in it made another field. A definition whose fields were never kept
+ * (`bindFields`) goes by the schema's log. A daughter's own field is followed only while no other field read has the
+ * name it had (her sister's, which the column then goes on showing).
+ */
+function followed(store: UserStore, schema: Schema, s: Stored, bound: Bound): Stored {
+  const known = bound[String(s.raw.id)];
+  const fields = fieldsOfStored(schema, s);
+  const own = new Set(fieldsRead(schema, { type: s.type }).map((f) => f.id));
+  const nameNow = (key: string, name: string): string => {
+    const f = known
+      ? fields.find((x) => x.id === known[key])
+      : fields.some((x) => sameName(x.name, name))
+        ? undefined
+        : renamedFrom(store, schema, s.type, fields, name);
+    if (!f || (!own.has(f.id) && fields.some((x) => x !== f && x.name === name))) return name;
+    return f.name;
+  };
+  const rename = (list: unknown): Column[] => {
+    const was = asColumns(list);
+    const out = was.map((c) => ({ ...c, name: nameNow(c.id, c.name) }));
+    // Two columns are never left with one name: it is the one's that had it already, or the first's; another keeps the
+    // name it had, which may be in turn the new one of a third.
+    for (let again = true; again; ) {
+      again = false;
+      for (const [i, c] of out.entries()) {
+        const before = was[i]?.name ?? c.name;
+        const taken = out.some(
+          (x, j) => j !== i && sameName(x.name, c.name) && (j < i || x.name === was[j]?.name),
+        );
+        if (c.name === before || !taken) continue;
+        out[i] = { ...c, name: before };
+        again = true;
+      }
+    }
+    return out;
+  };
+  const columns = rename(s.raw.columns);
+  const was = asColumns(s.raw.columns);
+  const defaults = Object.entries(newDefaults(s.raw)).map(
+    ([k, v]) => [nameNow(`new:${k}`, k), v] as const,
+  );
+  const raw: Record<string, unknown> = { ...s.raw };
+  if (columns.some((c, i) => c.name !== was[i]?.name)) raw.columns = columns;
+  if (Array.isArray(raw.gone)) raw.gone = rename(raw.gone);
+  if (defaults.some(([k]) => !(k in newDefaults(s.raw))))
+    raw.newNote = { ...(raw.newNote as object), properties: Object.fromEntries(defaults) };
+  return { ...s, raw };
+}
+
+/** Keeps which field each column shows now, for when it is renamed; one that shows none keeps the one it had. */
+function bindFields(store: UserStore): void {
+  const schema = store.schema();
+  const was = boundFields(store);
+  const next: Bound = { ...was };
+  for (const s of storedCalendarDefs(store)) {
+    const fields = fieldsOfStored(schema, s);
+    const columns = [...asColumns(s.raw.columns), ...goneColumns(s.raw)];
+    const mine = Object.fromEntries([...shownFields(columns, fields)].map(([id, f]) => [id, f.id]));
+    for (const k of Object.keys(newDefaults(s.raw))) {
+      const f = fields.find((x) => x.name === k);
+      if (f) mine[`new:${k}`] = f.id;
+    }
+    next[String(s.raw.id)] = { ...was[String(s.raw.id)], ...mine };
+  }
+  const text = JSON.stringify(next);
+  if (text !== store.setting(BOUND_FIELDS)) store.setSetting(BOUND_FIELDS, text);
+}
+
+/**
+ * The definitions as kept, checked against the schema (a type gone, gone with it) and with the names their fields have
+ * now (`followed`); never expanded.
+ */
 export function storedCalendarDefs(store: UserStore, key = CALENDAR_DEFS): Stored[] {
   const text = store.setting(key);
   if (!text) return [];
@@ -180,6 +318,7 @@ export function storedCalendarDefs(store: UserStore, key = CALENDAR_DEFS): Store
     }[];
     const schema = store.schema();
     const types = schema.types;
+    const bound = boundFields(store);
     return list.flatMap((x) => {
       if (typeof x.type !== "string" || !types[x.type] || !x.raw || typeof x.raw !== "object")
         return [];
@@ -198,7 +337,7 @@ export function storedCalendarDefs(store: UserStore, key = CALENDAR_DEFS): Store
         s.make = { event: m.event, ...(inBranch(m.task) ? { task: m.task } : {}) };
       const sp = parseSplit(x.split);
       if (sp) s.split = sp;
-      return [s];
+      return [followed(store, schema, s, bound)];
     });
   } catch {
     return [];
@@ -586,6 +725,13 @@ export function shownFields(columns: readonly Column[], fields: readonly FieldDe
   return out;
 }
 
+/**
+ * What a row calls a field no column shows: its name, or its id where that name is the id of another field's column (a
+ * calendar's own columns are called as their fields were when it was added; renamed since, the old name may be another's).
+ */
+const propOf = (columns: readonly Column[], f: FieldDef): string =>
+  columns.some((c) => c.id === f.name && !sameName(c.name, f.name)) ? f.id : f.name;
+
 /** The colours an option of Boni's may have by name (data.ts, OPTION_COLORS), as the calendar paints them. */
 const OPTION_HEX: Readonly<Record<string, string>> = {
   gray: "#9b9a97",
@@ -671,8 +817,9 @@ export function withRoles(
     if (!f) return undefined;
     const c = columns.find((x) => x.name === f.name);
     if (c) return c.id;
-    columns.push({ id: f.name, name: f.name, type: columnTypeOf(f.type) });
-    return f.name;
+    const made = propOf(columns, f);
+    columns.push({ id: made, name: f.name, type: columnTypeOf(f.type) });
+    return made;
   };
   const was = def.mapping.when;
   const timezone = was.timezone ? { timezone: was.timezone } : {};
@@ -1076,7 +1223,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 /** The options of a list Boni has are not the calendar's: a choice is written by its word (`chosen`). */
 const sameColumn = (a: Column, b: Column) =>
   a.id === b.id &&
-  a.name === b.name &&
+  // A field of Boni's under another name: what a device has waiting goes by the column's id all the same.
+  (a.name === b.name || (!!a.field && !!b.field)) &&
   a.type === b.type &&
   (!!b.field || same(a.options, b.options));
 const isSet = (v: PropValue | undefined) =>
@@ -1108,8 +1256,11 @@ export class StoreCalendar implements CalendarSource {
   private log: { version: number; upserts: Row[]; removes: string[]; full: boolean }[] = [];
   private listeners = new Set<(c: Changes) => void>();
   private ghostKey = "";
-  /** A device's temporary id of a row it made -> the record (a resend before it heard back makes no second one). */
-  private madeFrom = new Map<string, string>();
+  /**
+   * A device's temporary id of a row it made -> the record (a resend before it heard back makes no second one). Kept
+   * with the record (`MADE_FROM`): the answer may be lost in the very restart that ends this server (task 215).
+   */
+  private madeFrom: Map<string, string>;
   private ghostIds = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private daily: ReturnType<typeof setInterval> | null = null;
@@ -1120,6 +1271,7 @@ export class StoreCalendar implements CalendarSource {
   constructor(store: UserStore, opts: { write?: boolean; pollMs?: number } = {}) {
     this.store = store;
     this.writable = !!opts.write;
+    this.madeFrom = madeRows(store);
     // The calendar never outlives its store (task 123): closing the store stops the poll first, whoever owns them
     // and in whatever order they are closed; a poll that found the database closed threw from its timer.
     this.offStoreClose = store.onClose(() => this.close());
@@ -1147,7 +1299,7 @@ export class StoreCalendar implements CalendarSource {
     const fields = fieldsRead(schema, { type });
     const shown = shownFields(p.def.columns, fields);
     const out = fields.map((f) => ({
-      prop: p.def.columns.find((c) => shown.get(c.id) === f)?.id ?? f.name,
+      prop: p.def.columns.find((c) => shown.get(c.id) === f)?.id ?? propOf(p.def.columns, f),
       field: f,
     }));
     this.shown.set(def, (this.shown.get(def) ?? new WeakMap()).set(p, out));
@@ -1280,6 +1432,7 @@ export class StoreCalendar implements CalendarSource {
     // The same definitions as last time (calendarDefs answers from memory): nothing to compare.
     const defsKey =
       placed === this.placed && this.seenStore >= 0 ? this.defsKey : JSON.stringify(placed);
+    if (this.writable && placed !== this.placed) bindFields(this.store);
     this.titles.clear();
     const first = this.seenStore < 0;
     const redefined = !first && defsKey !== this.defsKey;
@@ -1543,6 +1696,7 @@ export class StoreCalendar implements CalendarSource {
    * What a device chose in a list, by the options' words (undefined: nothing to write). An option Boni renamed since
    * is the same option, never its old name again. One it took out leaves what the record had, in a property that
    * shows Boni's list; an older definition's own list still offers it. An option's id nobody can name is never written.
+   * `lost`: something chosen is not written.
    */
   private chosen(
     type: string,
@@ -1550,6 +1704,7 @@ export class StoreCalendar implements CalendarSource {
     col: Column | undefined,
     v: PropValue,
     was: PropValue | undefined,
+    lost: () => void,
   ): PropValue | undefined {
     if (!isSet(v) || (!isChoice(col?.type) && !isChoice(f.type))) return v;
     const had = sorted(was);
@@ -1568,10 +1723,14 @@ export class StoreCalendar implements CalendarSource {
     };
     if (typeof v !== "string" && !Array.isArray(v)) return v;
     const words = [v].flat().map(word);
-    if (words.includes(undefined)) return undefined;
+    if (words.includes(undefined)) {
+      lost();
+      return undefined;
+    }
     const said = words as string[];
     // As the record is, once its options are called as now.
     if (isSet(was) && same(sorted(said), had)) return undefined;
+    if (out.size) lost();
     if (typeof v === "string") return out.has(said[0] ?? "") ? undefined : said[0];
     const kept = said.filter((x) => !out.has(x));
     return kept.length || !out.size ? kept : undefined;
@@ -1732,6 +1891,8 @@ export class StoreCalendar implements CalendarSource {
     before: Row | null,
     after: Row,
     device: string,
+    /** Told each property whose value is not written, none of its fields being able to keep it. */
+    leave: (prop: string) => void,
   ): Writes {
     const writes: Writes = {};
     const props = new Set([...Object.keys(after.values), ...Object.keys(before?.values ?? {})]);
@@ -1744,19 +1905,27 @@ export class StoreCalendar implements CalendarSource {
       // the server's copy arrived), never one it cleared.
       if (before && next === null && !p.def.columns.some((c) => c.id === prop)) continue;
       const to = this.fieldFor(p, type, prop, next, device);
-      if (!to) continue;
+      if (!to) {
+        leave(prop);
+        continue;
+      }
       const f = to.field;
       // The same field by its older name, in a row written before a property showed it: never emptied by the new one.
       if (next === null && writes[f.id]) continue;
       // The value that came by the column's own id is the one that counts.
       const shown = to.late && this.fieldsOf(p, type).find((x) => x.field.id === f.id)?.prop;
       if (shown && isSet(after.values[shown])) continue;
-      const said = this.chosen(type, f, to.col, next, before?.values[shown || prop]);
+      const said = this.chosen(type, f, to.col, next, before?.values[shown || prop], () =>
+        leave(prop),
+      );
       if (said === undefined) continue;
       // What the field cannot keep (an address with no http) is left out alone: the rest of the write is kept. Not a
       // text over its limit: the store refuses it and the device says so, never a text gone without a word (task 209).
       const long = f.type === "text" && typeof said === "string" && said.length > MAX_TEXT;
-      if (!long && !this.takes(type, f, said, device)) continue;
+      if (!long && !this.takes(type, f, said, device)) {
+        leave(prop);
+        continue;
+      }
       const value = this.fromProp(type, f, said, device);
       if (value === undefined) continue;
       writes[f.id] = { value, label: this.labelFor(type, f, device) };
@@ -1836,33 +2005,44 @@ export class StoreCalendar implements CalendarSource {
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
     // written before it, and the device is told why (a client error, never a server failure).
     let touched: string[];
+    const left: LeftOut[] = [];
+    let made = this.madeFrom;
     try {
-      touched = this.store.batch(() => this.write(batch, idOf, aliases, device));
+      touched = this.store.batch(() => {
+        const written = this.write(batch, idOf, aliases, device, left);
+        made = this.keepMade(aliases);
+        return written;
+      });
     } catch (e) {
       if (e instanceof StoreError && e.code === "invalid") return { ok: false, invalid: e.message };
       throw e;
     }
+    this.madeFrom = made;
     this.poll();
     // What this device just wrote is not a conflict for its next write.
     for (const id of touched) {
       const c = this.changedAt.get(id);
       if (c) c.by = device;
     }
-    for (const c of batch)
-      if (c.op === "upsert" && aliases[c.row.id] && !this.madeFrom.has(c.row.id)) {
-        this.madeFrom.set(c.row.id, aliases[c.row.id] as string);
-        if (this.madeFrom.size > 1000)
-          this.madeFrom.delete(this.madeFrom.keys().next().value as string);
-      }
-    return { ok: true, version: this.version, aliases };
+    return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
   }
 
-  /** Writes a request's changes (one per record) to the store; the ids of the rows it touched. */
+  /** The devices' ids of the rows made, with the ones of this request, kept in its transaction: the last 1,000. */
+  private keepMade(aliases: Readonly<Record<string, string>>): Map<string, string> {
+    const fresh = Object.entries(aliases).filter(([id]) => !this.madeFrom.has(id));
+    if (!fresh.length) return this.madeFrom;
+    const made = new Map([...this.madeFrom, ...fresh].slice(-1000));
+    this.store.setSetting(MADE_FROM, JSON.stringify([...made]));
+    return made;
+  }
+
+  /** Writes a request's changes (one per record) to the store; the ids of the rows it touched, and in `left` what not. */
   private write(
     batch: readonly RowChange[],
     idOf: (c: RowChange) => string,
     aliases: Record<string, string>,
     device: string,
+    left: LeftOut[],
   ): string[] {
     const meta = { actor: "user" as const, device };
     const touched: string[] = [];
@@ -1880,7 +2060,14 @@ export class StoreCalendar implements CalendarSource {
         continue;
       }
       const p = this.placed.find((x) => x.def.id === c.row.collectionId);
-      if (!p) continue;
+      if (!p) {
+        left.push({ id: c.row.id });
+        continue;
+      }
+      // Of what the device sent: a default the calendar gives is nobody's to miss.
+      const leave = (prop: string) => {
+        if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
+      };
       const row = id === c.row.id ? c.row : { ...c.row, id };
       let eid = this.entityOf.get(id);
       let before = eid ? (this.rows.get(id) ?? null) : null;
@@ -1902,7 +2089,7 @@ export class StoreCalendar implements CalendarSource {
         const values = this.withDefaults(p, row.values, moved, device);
         const home = this.homeOf(p, values);
         if (this.store.get(eid)?.entity.type !== home) this.store.retype(eid, home, meta);
-        const writes = this.writesFor(p, home, null, { ...row, values }, device);
+        const writes = this.writesFor(p, home, null, { ...row, values }, device, leave);
         // The record's text goes with it: a move that brings none empties it only where it was the event's description
         // in both calendars.
         const texts = [from, p.def].every((d) => d?.mapping.description === "$body");
@@ -1915,14 +2102,14 @@ export class StoreCalendar implements CalendarSource {
         const type = this.store.get(eid)?.entity.type ?? p.type;
         const home = this.homeOf(p, row.values);
         if (p.make && home !== type) this.store.retype(eid, home, meta);
-        const writes = this.writesFor(p, p.make ? home : type, before, row, device);
+        const writes = this.writesFor(p, p.make ? home : type, before, row, device, leave);
         if (Object.keys(writes).length) this.store.update(eid, writes, meta);
         touched.push(id);
       } else {
         const filled = withNewRowProperties(row.values, p.def);
         const fresh = { ...row, values: this.withDefaults(p, row.values, filled, device) };
         const home = this.homeOf(p, fresh.values);
-        const writes = this.writesFor(p, home, null, fresh, device);
+        const writes = this.writesFor(p, home, null, fresh, device, leave);
         this.whereWrite(p, home, null, writes, device);
         const made = this.store.create(home, writes, meta);
         aliases[c.row.id] = made.entity.id;

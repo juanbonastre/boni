@@ -34,6 +34,7 @@ import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } f
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
+import { calendarName } from "./calendarEdit.ts";
 import {
   type CalendarSource,
   calendarDefs,
@@ -145,7 +146,7 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   GET  /api/snapshot  -> the calendar now (definitions, rows, version, ignored notes)
  *   GET  /api/changes?since=N -> rows changed or removed after version N (or { full: true })
  *   GET  /api/stream    -> Server-Sent Events: one "changes" event per new version
- *   POST /api/apply     { base, changes } -> { version, aliases } | 409 { conflict }
+ *   POST /api/apply     { base, changes } -> { version, aliases, left? } (`left`: values left out) | 409 { conflict }
  *                       | 400 { error: "invalid", message } (with BONI_WRITE)
  *   GET  /api/account   -> { prefs, externals, updated }: what the account shares among its devices
  *   PUT  /api/account/prefs     { prefs }      -> { updated }
@@ -159,10 +160,11 @@ import { type PushKeys, validKeys } from "./webpush.ts";
  *   POST /api/collections/split { id, field | null } -> { version } (with BONI_WRITE): one calendar per value of the
  *        field; the version is the first whose snapshot has the change, here and in the two below
  *   POST /api/collections/color { id, color } -> { version } (with BONI_WRITE): a calendar's colour, kept in its definition
- *   POST /api/collections/definition { id, name?, set?: [{ id, name?, type?, options? }], remove?: [ids], external?: id | null }
- *        -> { version } | 400 { error } (with BONI_WRITE): its name, its properties and the one that links a record to an
- *        external event, saved whole in its definition or refused with the reason; a property with a field in the
- *        collection is only added or taken out, and no field and no record is touched
+ *   POST /api/collections/definition { id, name?, was?, set?: [{ id, name?, type?, options? }], remove?: [ids],
+ *        external?: id | null } -> { version, over? } (`over`: the name replaced, when it is not `was`) | 400 { error }
+ *        (with BONI_WRITE): its name, its properties and the one that links a record to an external event, saved whole
+ *        in its definition or refused with the reason; a property with a field in the collection is only added or taken
+ *        out, and no field and no record is touched
  *   POST /api/collections/link-column { collectionId } -> { column } (with BONI_WRITE): the column a record keeps
  *        its link to an external calendar's event in, made and mapped if missing (task 50)
  *   PUT  /api/collections/reminders { collectionId, reminders?, eventColumn? } -> {} (with BONI_WRITE):
@@ -1656,10 +1658,16 @@ export function makeApp(opts: ServerOptions): App {
       case "POST /api/collections/definition": {
         // Task 210: «Propiedades del calendario» (calendarEdit.ts), one edit of the definition, whole or refused.
         if (!calendar.writable) return send(res, 403, { error: "read-only" });
-        const { id, ...changes } = await bodyOf(req);
+        const { id, was, ...changes } = await bodyOf(req);
         if (typeof id !== "string") return send(res, 400, { error: "bad-request" });
+        // The name it replaces, when it is not the one the device knew: said there, since the last one stays (task 215).
+        const store = opts.agent?.store(user.id);
+        const name = store && typeof was === "string" ? calendarName(store, id) : undefined;
         const r = await calendarAction(user, "calendars.edit", () => ({ calendar: id, changes }));
-        return "out" in r ? send(res, 200, { version: calendar.changed() }) : r.status;
+        if (!("out" in r)) return r.status;
+        const over =
+          name !== undefined && name !== was && store && calendarName(store, id) !== name;
+        return send(res, 200, { version: calendar.changed(), ...(over ? { over: name } : {}) });
       }
       case "GET /api/reminders": {
         const q = url.searchParams;
