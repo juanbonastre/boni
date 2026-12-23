@@ -483,7 +483,7 @@ export function withPublishActions(r: ToolRegistry): ToolRegistry {
 }
 
 /**
- * «Volver al flujo de antes» and «Convertir otra vez» (decision 21), and «Cerrar» on the conversion's band (F16 P1,
+ * «Volver al formato anterior» and «Convertir otra vez» (decision 21), and «Cerrar» on the conversion's band (F16 P1,
  * AU-225; conversion.ts). The owner's touch, from a personal device only (decision 13): neither way sets a «Sí».
  */
 export function withConversionActions(r: ToolRegistry): ToolRegistry {
@@ -494,7 +494,7 @@ export function withConversionActions(r: ToolRegistry): ToolRegistry {
     area: "flows",
     service: "automations",
     undo: undoOf("automations.convert"),
-    title: "Volver al flujo de antes o a la automatización",
+    title: "Volver al formato anterior o a la automatización",
     describe:
       "do back: a converted flow runs again as it was and its automation is off; do again: back to its automation, on from now; do close (no id): the conversion's band is not shown again",
     args: {

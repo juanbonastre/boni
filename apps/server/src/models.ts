@@ -583,7 +583,7 @@ export class AccountModels {
    * Boni's «Aviso del presupuesto» at its latest version: the user's when he saved one, else Boni's, saved only when
    * it changed (as the mail's flows are kept). Then, as one of Boni's automations (F16 S2c): converted while it is not
    * yet, and Boni's version kept current with that flow version (`keepBoniFlows`); a version the owner published stays,
-   * and one he sent back to the flow («Volver al flujo de antes») runs on the engine of before.
+   * and one he sent back to the flow («Volver al formato anterior») runs on the engine of before.
    */
   private noticeFlow(store: UserStore): FlowRow {
     const now = this.now();

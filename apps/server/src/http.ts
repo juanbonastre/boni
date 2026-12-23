@@ -503,7 +503,7 @@ export function makeApp(opts: ServerOptions): App {
         case "GET /api/agent/automations/:id":
           return automation("automations.read", { id });
         // F16 P1 (automations/conversion.ts): the conversion's band and «⋯ → Conversión», by any of his devices;
-        // «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» on the band, from a personal one only.
+        // «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band, from a personal one only.
         case "GET /api/agent/automations/conversion":
           return automation("automations.read", { id: "conversion", part: "conversion" });
         case "POST /api/agent/automations/conversion":

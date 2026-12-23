@@ -99,8 +99,8 @@ export function boniOf(store: UserStore, id: string): BoniAutomation | undefined
 }
 
 /**
- * Whether Boni's flow `id` runs as its automation (F16 S2c): converted, and the automation Boni's. «Volver al flujo
- * de antes» (reverted) or a flow that could not be converted yet (kept) runs on the engine of before, as it did.
+ * Whether Boni's flow `id` runs as its automation (F16 S2c): converted, and the automation Boni's. «Volver al formato
+ * anterior» (reverted) or a flow that could not be converted yet (kept) runs on the engine of before, as it did.
  */
 export function onNewEngine(store: UserStore, id: string): boolean {
   return store.journal.flowConversion(id)?.state === "converted" && boniOf(store, id) !== undefined;

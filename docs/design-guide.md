@@ -1869,12 +1869,12 @@ AU-222). Who answers it or puts it away is what the server
   «⋯» gains «Conversión» under «Eliminadas»: a modal with the same rows. The app gives one notice, once per device,
   wherever it opens but on the list: «Convertidas en automatizaciones» with «Ver», which opens the list (on the
   phone, under «Páginas»). In «Versiones» a version that came from the flow's has a muted pill «Convertida» beside
-  whose, and « · Convertida» in its bar. In the editor's «⋯», above «Duplicar»: «Volver al flujo de antes» on a
+  whose, and « · Convertida» in its bar. In the editor's «⋯», above «Duplicar»: «Volver al formato anterior» on a
   converted one, which turns it off and leaves the flow running, the header saying «Formato anterior» in a muted
   pill where the switch was (on the phone too, where nothing switches it); then «Convertir otra vez», which leaves
   the switch as the owner had it before going back (off stays off). Neither changes a version or the draft. One of
   Boni's says «De: Boni» in a muted pill after its name, has no «Eliminar», and «Volver al de Boni» while the one that runs is not Boni's last: it opens «Publicar» about that
-  version, as «Volver a esta». From a shared device «Cerrar», «Volver al flujo de antes» and «Convertir otra vez»
+  version, as «Volver a esta». From a shared device «Cerrar», «Volver al formato anterior» and «Convertir otra vez»
   say «Solo desde un dispositivo personal.» and change nothing.
 - **«Ejecuciones»** (F14d P2, `AutomationRuns.tsx`, `automations/runs.ts`, `automations/runWords.ts`; AU-18, AU-93,
   AU-97, AU-99 to AU-101, AU-103, AU-190; the sketch's screen 8). «Ejecutar» (the header, «⋯», the notice of

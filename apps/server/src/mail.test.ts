@@ -3869,7 +3869,7 @@ describe("«Leer correo» converted (AU-249, AU-254)", () => {
     expect(after.made).toEqual(["code:mail", "model:leer-correo:p-reader"]);
   });
 
-  it("AU-249 AU-254 AU-251 · converted as the mail keeps it current: Ajustes names the automation, the conversation's guide comes from its published panels, a failed run withdraws no card of its thread, and «Volver al flujo de antes» brings back the flow and the guide as they were", async () => {
+  it("AU-249 AU-254 AU-251 · converted as the mail keeps it current: Ajustes names the automation, the conversation's guide comes from its published panels, a failed run withdraws no card of its thread, and «Volver al formato anterior» brings back the flow and the guide as they were", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-converted-"));
     const sdb = openDb(join(d, "system.db"));
     addUser(sdb, "elena", PASSWORD);

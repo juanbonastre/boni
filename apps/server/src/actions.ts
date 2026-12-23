@@ -146,7 +146,7 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   "PUT /api/agent/automations/:id/pins/:step": ["automations.pin"],
   "DELETE /api/agent/automations/:id/pins/:step": ["automations.pin"],
   "POST /api/agent/automations/:id/runs/:run/pin": ["automations.pin"],
-  // F16 P1: «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» on the band (automations/conversion.ts).
+  // F16 P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band (automations/conversion.ts).
   "POST /api/agent/automations/:id/conversion": ["automations.convert"],
   "POST /api/agent/automations/conversion": ["automations.convert"],
   // A page's chat (pageChat.ts, D-61) is a flow: made for its page and changed in its block's panel.

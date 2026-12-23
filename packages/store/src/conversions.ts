@@ -14,7 +14,7 @@ import type { DatabaseSync } from "node:sqlite";
  *     id TEXT PRIMARY KEY,                -- the flow's id, which is also its automation's (AU-225)
  *     at INTEGER NOT NULL,                -- when it was converted (or last found not convertible)
  *     state TEXT NOT NULL CHECK (state IN ('converted', 'reverted', 'kept')),
- *     changed INTEGER NOT NULL,           -- when the state last changed («Volver al flujo de antes», «Convertir otra vez»)
+ *     changed INTEGER NOT NULL,           -- when the state last changed («Volver al formato anterior», «Convertir otra vez»)
  *     versions TEXT NOT NULL,             -- JSON [{ n, flow }]: each automation version and its flow version
  *     skipped INTEGER NOT NULL,           -- versions of before that could not be converted
  *     changes TEXT NOT NULL,              -- JSON: the keys of «Lo que cambia» (`CHANGES` of @boni/agent)
@@ -28,7 +28,7 @@ import type { DatabaseSync } from "node:sqlite";
  *
  *   ALTER TABLE flow_conversions ADD COLUMN was_on INTEGER;   -- while reverted: its switch when it went back
  *
- * States: `converted`, the automation runs and the flow does not; `reverted` («Volver al flujo de antes»), the flow
+ * States: `converted`, the automation runs and the flow does not; `reverted` («Volver al formato anterior»), the flow
  * runs again as it was and its automation is off, not deleted; `kept`, the flow's running version could not be
  * converted (its `reasons`): a flow of the person's is off while so, on neither engine (`flowOff`, AU-150), one of
  * Boni's goes on in the engine of before; the conversion tries again at the next opening, with a translator that may
@@ -123,7 +123,7 @@ export interface ConversionsJournal {
     k: { reasons: ConversionReason[]; skipped: number; changes: string[] },
   ): void;
   /**
-   * «Volver al flujo de antes» (AU-225): the flow runs again, its automation is off, and its switch as it was is kept
+   * «Volver al formato anterior» (AU-225): the flow runs again, its automation is off, and its switch as it was is kept
    * for «Convertir otra vez». False when not converted.
    */
   revertFlow(id: string, at: number): boolean;

@@ -1,13 +1,13 @@
 /**
  * The screens of the conversion (F16 P1; docs/automatizaciones.md AU-225, AU-221, decision 21): the band «Tus flujos
  * son ahora automatizaciones» and «⋯ → Conversión», which list each flow the conversion reached with «Lo que cambia»
- * and its runs since; and the editor's «Volver al flujo de antes» and «Convertir otra vez». What it reads is the
+ * and its runs since; and the editor's «Volver al formato anterior» and «Convertir otra vez». What it reads is the
  * conversion's own rows (`flow_conversions`, packages/store/src/conversions.ts) and two counts per automation by the
  * runs' covering index (A-29: never a run read), so the band costs the same with a year of runs (A-15).
  *
  * Going back and forth is the owner's touch from a personal device only (decision 13), as the switch: a shared device and
- * the phone see the state and cannot change it. Neither way sets a «Sí» or gives a step more reach: «Volver al flujo
- * de antes» turns the automation off and leaves its versions as they are, and «Convertir otra vez» turns the same
+ * the phone see the state and cannot change it. Neither way sets a «Sí» or gives a step more reach: «Volver al formato
+ * anterior» turns the automation off and leaves its versions as they are, and «Convertir otra vez» turns the same
  * versions on again, or leaves them off when the owner had them off (AU-228: one id, one engine). Closing the band is kept for the account (a store setting), so no
  * device shows it again; the list stays in «⋯ → Conversión».
  */
@@ -79,11 +79,11 @@ export function conversionList(store: UserStore): ConversionList {
   return { closed: Number.isFinite(closed) && closed > 0 ? closed : null, items };
 }
 
-/** What the editor's «⋯» and the band ask: `back` «Volver al flujo de antes», `again` «Convertir otra vez». */
+/** What the editor's «⋯» and the band ask: `back` «Volver al formato anterior», `again` «Convertir otra vez». */
 export type ConversionStep = "back" | "again";
 
 /**
- * «Volver al flujo de antes» and «Convertir otra vez» (decision 21): the state, and the automation's switch after it
+ * «Volver al formato anterior» and «Convertir otra vez» (decision 21): the state, and the automation's switch after it
  * (off going back; coming again, as the owner left it before going back). Refused from a device that is not personal;
  * `changed` when the flow got a version while it ran as before (its automation does not have it).
  */

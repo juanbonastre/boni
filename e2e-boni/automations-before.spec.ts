@@ -10,7 +10,7 @@ import { type FakeRun, openApp } from "./fixtures.ts";
  * from the assistant, and the old editor gone (AU-127, AU-137, AU-140, AU-152, AU-221, AU-225, AU-229).
  *
  * P1 makes the screens of the conversion real: the band «Convertidas en automatizaciones» and «⋯ → Conversión»,
- * the app's one notice, «Convertida» in «Versiones», «⋯ → Volver al flujo de antes» and «Convertir otra vez», Boni's
+ * the app's one notice, «Convertida» in «Versiones», «⋯ → Volver al formato anterior» and «Convertir otra vez», Boni's
  * «De: Boni» and «Volver al de Boni», on a shared device and at phone size. They run over the mocked server of
  * fixtures.ts with ids shaped like the user's and a name that would be HTML if it were painted as such. The rest stay
  * pending, each kept with its rule's id in its name (`make check` reads them, T-10).
@@ -240,7 +240,7 @@ test.describe("what came from before, as automations (F16)", () => {
     expect(await recorded(page, "__automations")).not.toContain("GET conversion");
   });
 
-  test("AU-225 · a converted automation opens in the canvas with its steps, «Versiones» marks the converted ones, and «Volver al flujo de antes» leaves it off with the flow running", async ({
+  test("AU-225 · a converted automation opens in the canvas with its steps, «Versiones» marks the converted ones, and «Volver al formato anterior» leaves it off with the flow running", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [CONVERTED], agent: BEFORE() });
@@ -256,14 +256,14 @@ test.describe("what came from before, as automations (F16)", () => {
     await page.getByRole("button", { name: "Volver al editor" }).click();
     // Back to the flow: off, its state instead of the switch, and «Convertir otra vez» in «⋯».
     await expect(toggle(page)).toBeChecked();
-    expect(await menuItems(page)).toContain("Volver al flujo de antes");
-    await more(page, "Volver al flujo de antes");
+    expect(await menuItems(page)).toContain("Volver al formato anterior");
+    await more(page, "Volver al formato anterior");
     await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await expect(toggle(page)).toHaveCount(0);
-    await expect(toast(page)).toContainText("«Revisar pendientes»: en el flujo de antes");
+    await expect(toast(page)).toContainText("«Revisar pendientes»: en el formato anterior");
     const items = await menuItems(page);
     expect(items).toContain("Convertir otra vez");
-    expect(items).not.toContain("Volver al flujo de antes");
+    expect(items).not.toContain("Volver al formato anterior");
     // And back again: on, as it was.
     await more(page, "Convertir otra vez");
     await expect(toggle(page)).toBeChecked();
@@ -291,7 +291,7 @@ test.describe("what came from before, as automations (F16)", () => {
     });
     await openCanvas(page, CONVERTED.name);
     await expect(toggle(page)).not.toBeChecked();
-    await more(page, "Volver al flujo de antes");
+    await more(page, "Volver al formato anterior");
     await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await more(page, "Convertir otra vez");
     await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
@@ -312,7 +312,7 @@ test.describe("what came from before, as automations (F16)", () => {
     await expect(band(page)).toBeVisible();
     await page.locator(".db-table tbody tr").getByText(CONVERTED.name, { exact: true }).click();
     await expect(nameBox(page)).toHaveValue(CONVERTED.name);
-    await more(page, "Volver al flujo de antes");
+    await more(page, "Volver al formato anterior");
     await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
     await expect(toggle(page)).toBeChecked();
     await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
