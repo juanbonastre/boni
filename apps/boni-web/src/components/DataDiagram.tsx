@@ -354,7 +354,11 @@ function Canvas({
         height: stage.current?.clientHeight ?? 0,
       };
       const l = layoutOf(diagram, size.width || undefined);
-      setNodes(nodesOf(diagram, l, usage));
+      // What was measured is kept: a card with no size is not drawn, and one in a frame goes to its corner meanwhile.
+      setNodes((before) => {
+        const sizes = new Map(before.map((n) => [n.id, n.measured]));
+        return nodesOf(diagram, l, usage).map((n) => ({ ...n, measured: sizes.get(n.id) }));
+      });
       setEdges(edgesOf(diagram, l, t("data.many")));
       const was = drawn.current;
       drawn.current = new Set(l.cards.map((c) => c.id));
