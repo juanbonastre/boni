@@ -2,6 +2,7 @@ import { type Browser, expect, type Locator, type Page, test } from "@playwright
 import {
   EXAMPLES,
   emit,
+  entered,
   type FakePage,
   fault,
   type Options,
@@ -242,6 +243,8 @@ test("problem 493 · the column of the month that has not ended says so under th
   ] as const) {
     await openApp(page, "/?still", { language });
     const months = page.locator(".doc-charts .chart-card", { hasText: "Gasto por mes" });
+    await expect(months.locator(".chart svg")).toBeVisible();
+    await entered(page);
     const plot = (await months.locator(".chart svg").boundingBox())!;
     await page.mouse.move(plot.x + plot.width - 20, plot.y + plot.height / 2);
     await expect(months.locator(".chart-tip")).toContainText(said);
@@ -308,6 +311,8 @@ test("problem 361 · a control's box holds its label and its select, and a chat 
     { id: "c2", type: "control", name: "Periodo", kind: "period" },
     { id: "chat", type: "chat", flow: "chat-gastos-3fa9c1" },
   );
+  await expect(block(page, "chat")).toBeVisible();
+  await entered(page);
   for (const [id, under] of [
     ["c1", "c2"],
     ["c2", "chat"],

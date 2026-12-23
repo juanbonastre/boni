@@ -23,7 +23,16 @@ import {
   VIEWED,
   view,
 } from "./automations-kit.ts";
-import { addFilter, elsewhere, fault, grown, openApp, openInTree, TEMPLATE } from "./fixtures.ts";
+import {
+  addFilter,
+  elsewhere,
+  entered,
+  fault,
+  grown,
+  openApp,
+  openInTree,
+  TEMPLATE,
+} from "./fixtures.ts";
 
 /**
  * The small faults of «Automatizaciones», its editor and its canvas, and of Boni's own «Actividad», «Ejecuciones» and
@@ -375,6 +384,7 @@ test.describe("on the computer", () => {
     const table = (await sideways(page.locator(".flows-page").first()))[0];
     await openCanvas(page, VIEWED.name, 5);
     const canvas = page.locator(".auto-canvas");
+    await entered(page);
     const main = await box(page.locator(".content.page-doc"));
     const b = await box(canvas);
     expect([Math.round(b.x - main.x), Math.round(main.x + main.width - b.x - b.width)]).toEqual([
