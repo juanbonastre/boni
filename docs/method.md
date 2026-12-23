@@ -70,6 +70,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-22 · project · docs/agents/calendar.md · what the calendar's queue does when the server refuses one of several waiting changes, what a logout takes off the device, and that a write that changes the schema is told to every open device
 - 2026-12-22 · project · docs/agents/calendar.md · two times on a clock become an event through `timedSpan`, a toast's «Deshacer» goes with its step, and an event deleted elsewhere while it is open is kept in `lost` (task 216)
 - 2026-12-23 · project · .github/workflows/desktop.yml, scripts/ci.test.mjs · each release publishes the two desktop packages as GitHub releases by itself, once per version, from a build job that only reads and a publishing job that runs no code (T-24); the desktop apps update themselves from there with one button (A-52), and a package built by hand reached only the computer it was copied to
+- 2026-12-23 · method · scripts/changelog.mjs, .claude/skills/release-prep/SKILL.md · each release looks whether the base image of the server's containers has a newer build, and takes it in by its exact version and digest; a tag the machine already had was never fetched again, so security fixes did not arrive with an update
 
 ## Last audit
 
