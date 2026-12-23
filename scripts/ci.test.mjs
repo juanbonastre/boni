@@ -684,6 +684,7 @@ test("T-24 · every workflow's token reads at most by default, and only the jobs
   assert.deepEqual(writes.sort(), [
     ".github/workflows/android.yml release contents: write",
     ".github/workflows/boni-android.yml release contents: write",
+    ".github/workflows/desktop.yml release contents: write",
   ]);
 });
 

@@ -17,7 +17,7 @@ const {
   shell,
   Tray,
 } = require("electron");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -34,6 +34,7 @@ const { pipeline } = require("node:stream/promises");
 const W = require("./widgets.cjs");
 const { createUnsent, taken } = require("./unsent.cjs");
 const autostart = require("./autostart.cjs");
+const { createUpdates } = require("./update.cjs");
 
 const PACKAGED_UI = path.join(__dirname, "web", "index.html");
 const DEV_UI = path.join(__dirname, "..", "boni-web", "dist", "index.html");
@@ -224,6 +225,7 @@ function openMain(screenId) {
     // Closing the window frees it; Boni goes on in the tray with its widgets.
     mainWindow.on("closed", () => {
       mainWindow = null;
+      startUpdated();
     });
     // What to show waits until the page listens (it says so after starting): sent when it has only loaded, a
     // boni:// link that started Boni (Boni Calendar's "Abrir en Boni") was lost and had to be clicked twice.
@@ -857,6 +859,44 @@ ipcMain.on("unsent:keep", (e, text) => {
 ipcMain.handle("store:remove", (_e, name) => {
   fs.rmSync(storeFile(name), { force: true });
 });
+
+// ---------- «Actualizar» of the desktop apps (A-52) ----------
+const updates = createUpdates({
+  dir: path.join(app.getPath("userData"), "updates"),
+  fetch: (url, init) => net.fetch(url, init),
+  log,
+  changed: (state) => broadcast({ type: "apps", state }),
+});
+ipcMain.handle("apps:installed", async () => (packaged() ? await updates.installed() : null));
+ipcMain.handle("apps:state", () => updates.state());
+ipcMain.handle("apps:restart", () => startUpdated());
+ipcMain.handle("apps:update", async (_e, wanted) => {
+  if (!packaged()) return;
+  const r = await updates.update(wanted);
+  // Boni Calendar's new program tells the one running to start again. Boni's window says when Boni does: it alone knows
+  // whether something typed there would be lost. With no window there is nothing to lose.
+  if (r.updated.includes("calendar") && calendarRuns())
+    spawn("/usr/bin/boni-calendar", ["--updated"], { detached: true, stdio: "ignore" })
+      .on("error", (e) => log(`calendar: ${e.message}`))
+      .unref();
+  if (!mainWindow) startUpdated();
+});
+/** Boni starts again as the version just installed: with its window if it was open, else in the tray as it was. */
+function startUpdated() {
+  if (updates.state().phase !== "restart" || quitting) return;
+  app.relaunch({ args: mainWindow ? [] : ["--background"] });
+  app.quit();
+}
+/** Boni Calendar is running: Chromium's lock of its one instance, a link named «computer-pid». */
+function calendarRuns() {
+  try {
+    const lock = path.join(app.getPath("appData"), "boni-calendar-desktop", "SingletonLock");
+    process.kill(Number(fs.readlinkSync(lock).split("-").at(-1)), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // ---------- settings and shell actions ----------
 ipcMain.handle("settings:get", () => clientSettings());

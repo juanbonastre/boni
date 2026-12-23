@@ -2,7 +2,7 @@
 // failed, «Correo»'s form, the server's address in a browser, the first paint, and what is chosen apart from the focus.
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { GLM_ID, MODELS, MODELS_LIST } from "./agent-scenarios.ts";
-import { openApp, recorded } from "./fixtures.ts";
+import { grown, openApp, recorded } from "./fixtures.ts";
 
 const LISTED = (list: unknown = MODELS_LIST) => ({
   "GET api/agent/models": [MODELS],
@@ -12,6 +12,9 @@ async function openSettings(page: Page, tab: string) {
   await page.locator(".topbar").waitFor();
   await page.keyboard.press("Control+,");
   await page.locator(".modal").getByRole("tab", { name: tab }).click();
+  // The window and its tab rise some px as they come in, and the boxes below are read one by one.
+  await grown(page.locator(".modal"));
+  await grown(page.locator(".settings-pane"));
 }
 const box = async (l: Locator) => {
   const b = await l.boundingBox();
