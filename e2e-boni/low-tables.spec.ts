@@ -100,6 +100,33 @@ test("problem 336 · what is typed at once after a click on a text cell, or afte
   await expect(titles(page).nth(1)).not.toContainText("Ficciones");
 });
 
+test("problem 336 · the cursor moved to a title's end at once after its double click stays there", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { sharedPages: true });
+  await openInTree(page, "Libros");
+  const title = row(page, "Ficciones").locator("td.is-title .db-title-open");
+  await expect(title).toBeVisible();
+  // «Fin» as soon as the field is there, before the next frame: what is typed then goes after the title.
+  await title.evaluate((el) => {
+    const cell = el.closest("td") as HTMLElement;
+    new MutationObserver((_, seen) => {
+      const field = cell.querySelector<HTMLInputElement>("input.db-input");
+      if (!field) return;
+      seen.disconnect();
+      field.setSelectionRange(99, 99);
+    }).observe(cell, { childList: true, subtree: true });
+  });
+  await title.dblclick();
+  const field = page.locator(".db-table input.db-input");
+  await expect(field).toBeFocused();
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await page.keyboard.type(" (relectura)", { delay: 15 });
+  await expect(field).toHaveValue("Ficciones (relectura)");
+});
+
 test("problem 345 · a view's menu, a chart's and a row's have icons and actions, and what deletes is last and red", async ({
   page,
 }) => {
