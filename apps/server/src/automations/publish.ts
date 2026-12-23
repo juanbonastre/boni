@@ -524,7 +524,7 @@ export async function resumePublished(
 }
 
 /** Whether `trigger` is a «Llega un correo» of the version of `id` that runs (AU-220). */
-function mailTriggered(store: UserStore, id: string, trigger: unknown): boolean {
+export function mailTriggered(store: UserStore, id: string, trigger: unknown): boolean {
   if (typeof trigger !== "string") return false;
   const row = store.journal.automation(id);
   if (!row || row.deleted || row.published === null) return false;

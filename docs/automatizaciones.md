@@ -2018,6 +2018,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   no guardó nada; si no, un cuadro dice la versión («Correrá la versión 2, no la 1.») y lo que guardó, con «Deshacer
   y reintentar» primero cuando se puede deshacer. «Abrir en el editor con estos datos» fija la salida del disparador
   y abre el editor en él. Una prueba solo tiene este último; en el teléfono no está (AU-74).
+  Hecho (tarea 229): «Reintentar» en una ejecución que empezó con «Llega un correo» vuelve a leer ese correo, con su
+  fila hecha por el código y su etiqueta de fuera; antes se rechazaba siempre. Si el correo ya no está, lo dice
+  (`apps/server/src/mail.test.ts`, «AU-100 · «Reintentar» on a mail's run…»).
 - **AU-101** (F14d, hecho) · El «Registro» del editor, desplegado, enseña la última prueba como un árbol: una
   línea por paso y, dentro de un paso de IA, sus lecturas y escrituras.
   En la F14d: es un solo componente para el «Registro» del editor y para una ejecución de «Ejecuciones», sobre el
@@ -4351,7 +4354,18 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   línea del registro del servidor; una ejecución que no empieza (rechazada, sin documento que pueda correr, un error
   antes del primer paso) deja el correo en la cola, acaba esa vuelta y lo dice una vez por racha y en el registro,
   hasta que una ejecución pasa; una que falla deja su ejecución con el porqué, avisa como un fallo (AU-102) y el
-  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). La prueba:
+  registro dice el paso y su código. Lo sostiene `apps/server/src/mail.test.ts` («… (task 189)»). Un correo cuya
+  lectura falla por algo que pasa se vuelve a leer solo (tarea 229, `mailAgain.ts`), y son tres casos: el tope del día
+  alcanzado a mitad de su ejecución (conserva su sitio en la cola para el día siguiente, y las del dueño lo esperan);
+  20 ejecuciones ya esperando cuando tenía una duda (se lee cuando se contesta o caduca una, tarde lo que tarde); y una
+  respuesta del modelo que no vale o no se entiende (una hora después, y luego dos). Los casos del tope y de la
+  respuesta se intentan tres veces en total y luego quedan como fallo (no cuentan las que inicia la mano del dueño, ni
+  las de antes de un «Volver a leer»); cualquier otro fallo es final. Qué correos son sale de las propias
+  ejecuciones (la última de cada correo, de los últimos 30 días), sin guardarlo aparte: así entran también los que
+  fallaron antes de esta regla, y sale el que se leyó por otro camino. Se leen después de los correos nuevos, y
+  no empieza otro cuando ya han gastado 50 de las 150 llamadas del día, para no dejar sin leer a los nuevos. Lo sostiene `apps/server/src/mail.test.ts`
+  («AU-253 · the day's cap reached in the middle…», «· a model's bad answer…», «· what is read again…» y «AU-253
+  AU-203 · a mail with a doubt…»). La prueba:
   `apps/server/src/automations/mail.test.ts` («AU-253 · …»). Hecho (S2b, PR 2a): el tope de 150 y 20 por remitente contado antes de cada llamada (`mailCap.ts`), el correo que espera en la cola al pasarlo con un aviso por racha, «Proponer tarea» y «Otra vez» como ejecuciones de su mano, «Volver a leer» que retira las tarjetas pendientes y pone los correos a la cola, `logRead` solo en el camino de antes, y lo que cada correo pide al registro medido con un año de propuestas. Hecho (S2b, PR 2b): «Volver a leer» sobre ejecuciones, y empezar la siguiente, listar y recortar con 11.000 ejecuciones medidos con `@boni/pace` («AU-253 AU-220 · …»: listar 40 ms y recortar 200 ms de CPU, empezar 500 ms). Hecho (E2, primer PR): el panel de «Llega un correo» dice el tope («Tope»: «150 llamadas al día · 20 por remitente · 500 en cola», de `MAIL_CAP` en el núcleo, que el servidor usa), sin nada que cambiar («AU-253 · …» en `apps/boni-web/src/automations/mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`). Hecho (tarea 187, PR de lo decidido): pasado el tope de una del dueño, el correo no pasa por ella, no queda en ninguna cola, y el primer vistazo al buzón de un día siguiente da un aviso por automatización con la cuenta del día (`mailRuns.ts` `skippedNotice`; `apps/server/src/mail.test.ts`, «AU-253 · past his automation's day cap…»). Falta: que el panel de «Llega un correo» de una del dueño no diga «500 en cola», que solo vale para «Leer correo».
 - **AU-254** (F16, hecho) · La conversión del correo: nada se pierde, nada se manda, nada entra solo. Una vez,
   en la transacción de AU-226, «Traer correo» y «Leer correo» a la vez:

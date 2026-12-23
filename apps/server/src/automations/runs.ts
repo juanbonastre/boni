@@ -63,6 +63,7 @@ import { handLabel } from "../actions.ts";
 import { isFileRow } from "../fileActions.ts";
 import { getPage } from "../pages.ts";
 import { runRowOf } from "./acceptRunName.ts";
+import { boniTestRow } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { chatRunEnded } from "./chatTurn.ts";
 import { pruneRuns } from "./keep.ts";
@@ -72,6 +73,7 @@ import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
 import {
   type BoniStart,
   isRefusal,
+  mailTriggered,
   type Refusal,
   type RunRequest,
   resumePublished,
@@ -379,7 +381,7 @@ export async function startRun(
   id: string,
   request: RunRequest,
   hand: RunHand,
-  o: { box?: Box; retryOf?: string; startedBy?: StartedBy } = {},
+  o: { box?: Box; retryOf?: string; startedBy?: StartedBy; boni?: BoniStart } = {},
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
   const no = cannotStart(store, id, hand);
   if (no) return no;
@@ -1287,13 +1289,22 @@ export async function retryRun(
   if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
   const no = cannotStart(store, id, hand);
   if (no) return no;
+  const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
+  // A mail's run (AU-220, AU-249) starts with that mail's row as Boni's code makes it, from outside, never with its
+  // fields as if his hand had typed them; the mail gone, there is nothing to run it with.
+  let row: BoniStart["row"] | null = null;
+  if (mailTriggered(store, id, r.trigger)) {
+    if (typeof request.fields.id !== "string") return NOT_FOUND;
+    row = boniTestRow(store, id, BONI_TRIGGERS.mail, request.fields);
+    if (!row) return NOT_FOUND;
+  }
   if (o.undo && r.undone === null && store.runUndoable(r.id)) {
     const refused = undoAll(store, r, hand);
     if (refused) return refused;
   }
-  const request = { trigger: r.trigger, fields: JSON.parse(r.fields) as Record<string, Cell> };
   const started = await startRun(store, id, request, hand, {
     retryOf: r.id,
+    ...(row ? { boni: { row } } : {}),
     // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
     startedBy: r.startedBy === "schedule" ? "schedule" : "user",
     ...(box ? { box } : {}),

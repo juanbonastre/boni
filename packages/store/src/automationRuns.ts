@@ -67,6 +67,10 @@ export const AUTOMATION_RUNS_IN_SQL = `SELECT count(*) AS n FROM automation_runs
 export const AUTOMATION_FAILED_IN_SQL = `SELECT count(*) AS n FROM automation_runs INDEXED BY automation_runs_count
   WHERE automation = ? AND test = 0 AND at >= ? AND at < ? AND state = 'failed'`;
 
+/** How an automation's runs from an instant on went (`automationRunsSince`), by the list's index. */
+export const AUTOMATION_RUNS_SINCE_SQL = `SELECT state, at, ended, fields, error, started_by, retry_of FROM automation_runs INDEXED BY automation_runs_list
+  WHERE automation = ? AND at >= ? AND test = 0 ORDER BY at, id`;
+
 /** How a run ends (AU-99, AU-190): it is `queued` and `running` before. */
 export type AutomationRunState =
   | "queued"
@@ -83,6 +87,12 @@ export type AutomationRunState =
   | "waiting"
   /** It waited and was cancelled (AU-203): its automation was turned off or deleted, or the run undone, meanwhile. */
   | "cancelled";
+
+/** How a run went, with what it started with: a part of its row. */
+export type AutomationRunEnd = Pick<
+  AutomationRunRow,
+  "state" | "at" | "ended" | "fields" | "error" | "startedBy" | "retryOf"
+>;
 
 /** One run, real or a whole «Probar» (AU-99), without its steps and rows. */
 export interface AutomationRunRow {
@@ -278,6 +288,11 @@ export interface AutomationRunsJournal {
     automation: string,
     q: { filter: AutomationRunFilter; before?: string; limit: number },
   ): AutomationRunRow[];
+  /**
+   * How an automation's real runs asked from `since` on went, in the order they were asked, by the index: what they
+   * started with and why they failed, no step and no row (AU-253: which mails were not read).
+   */
+  automationRunsSince(automation: string, since: number): AutomationRunEnd[];
   /** The records of a run's steps (JSON), in the order they were decided. */
   automationRunSteps(run: string): { step: string; n: number; record: string }[];
   /** Some rows of one output of a run's step, in order, each parsed once from its chunk. */
@@ -728,6 +743,18 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
         ) as Record<string, unknown>[];
       return rows.map(runOf);
     },
+    automationRunsSince: (automation, since) =>
+      (
+        db.prepare(AUTOMATION_RUNS_SINCE_SQL).all(automation, since) as Record<string, unknown>[]
+      ).map((r) => ({
+        state: r.state as AutomationRunState,
+        at: Number(r.at),
+        ended: num(r.ended),
+        fields: r.fields as string,
+        error: (r.error as string | null) ?? null,
+        startedBy: r.started_by as string,
+        retryOf: (r.retry_of as string | null) ?? null,
+      })),
     automationRunSteps: (run) =>
       (
         db

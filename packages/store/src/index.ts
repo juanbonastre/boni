@@ -13,6 +13,7 @@ export {
 } from "./audit.ts";
 export type {
   AutomationPinRow,
+  AutomationRunEnd,
   AutomationRunFilter,
   AutomationRunMark,
   AutomationRunRow,
