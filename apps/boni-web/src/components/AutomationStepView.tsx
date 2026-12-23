@@ -1751,6 +1751,8 @@ export function AutomationStepView({
                 />
               )}
               {summary && <p className="auto-view-summary">{summary}</p>}
+              {/* Its fields are drawn as on the computer: it says nothing here changes (task 222). */}
+              {phone && <p className="auto-look-only">{t("auto.lookOnly")}</p>}
             </div>
             <div className="auto-view-test">
               {(why || blocked) && !still && (

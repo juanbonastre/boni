@@ -1,0 +1,96 @@
+/**
+ * When a record is, for what a person changes by hand in it: a table's cell, a property, a correction on a card. A
+ * start that moves takes its end with it, so it lasts the same, as Boni Calendar does; an end before its start is not
+ * taken (task 222, problems 116, 132, 137 and 302). By the roles its fields play (docs/clases.md §6).
+ */
+import {
+  dayToIso,
+  END_PARTS,
+  endsBeforeStart,
+  isoToDay,
+  minuteToHhmm,
+  moveEnd,
+  parseInstant,
+  START_PARTS,
+  toLocal,
+  WHEN_PARTS,
+  type WhenPart,
+  type WhenParts,
+} from "@boni/calendar";
+import type { DataType, DataValue } from "./agent.ts";
+
+/** The parts of a record's when among its values, by field id. */
+export const whenOf = (type: DataType, values: Record<string, DataValue>): WhenParts =>
+  Object.fromEntries(
+    WHEN_PARTS.map((part) => [part, values[type.roles?.[part] ?? ""] ?? null] as const),
+  );
+
+/**
+ * What one changed value writes: itself and, when it moves the start, the end that goes with it. Null when it would leave
+ * the end before the start; a record that was already so may have its start corrected in steps.
+ */
+export function withItsEnd(
+  type: DataType,
+  before: Record<string, DataValue>,
+  field: string,
+  value: DataValue,
+  tz: string,
+): Record<string, DataValue> | null {
+  const part = WHEN_PARTS.find((p) => type.roles?.[p] === field);
+  const out: Record<string, DataValue> = { [field]: value };
+  if (!part) return out;
+  const was = whenOf(type, before);
+  const starts = START_PARTS.includes(part);
+  if (starts) {
+    const now = whenOf(type, { ...before, ...out });
+    const moved = moveEnd(was, now, { tz, endDay: !!type.roles?.endDate });
+    for (const end of END_PARTS) {
+      const id = type.roles?.[end];
+      if (id && end in moved && (moved[end] ?? null) !== (before[id] ?? null))
+        out[id] = moved[end] ?? null;
+    }
+  }
+  if (!endsBeforeStart(whenOf(type, { ...before, ...out }), tz)) return out;
+  return starts && endsBeforeStart(was, tz) ? out : null;
+}
+
+/** A when as a card says it: its day and its hours on the clock, whichever kind of field holds them. */
+export function saidWhen(
+  v: WhenParts,
+  tz: string,
+): { day: string | null; start: string | null; end: string | null } {
+  const text = (part: WhenPart) => (typeof v[part] === "string" ? (v[part] as string) : null);
+  const day = isoToDay(v.date);
+  if (day !== null) return { day: dayToIso(day), start: text("time"), end: text("endTime") };
+  const at = (part: WhenPart) => {
+    const s = text(part);
+    if (!s) return null;
+    if (s.trim().length === 10) return { day: isoToDay(s), hour: null };
+    const i = parseInstant(s, tz);
+    if (i === null) return null;
+    const l = toLocal(i, tz);
+    return { day: l.day, hour: minuteToHhmm(l.minute) };
+  };
+  const start = at("start");
+  return {
+    day: start?.day != null ? dayToIso(start.day) : null,
+    start: start?.hour ?? null,
+    end: start?.hour ? (at("end")?.hour ?? null) : null,
+  };
+}
+
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** Whether two entries of one day coincide: an entry with no end lasts an hour, as the server reads it. */
+export function coincide(
+  a: { start: string | null; end: string | null },
+  b: { start: string | null; end: string | null },
+): boolean {
+  if (!a.start || !b.start) return false;
+  const span = (x: { start: string | null; end: string | null }): [number, number] => {
+    const s = minutes(x.start as string);
+    return [s, Math.max(x.end ? minutes(x.end) : s + 60, s + 1)];
+  };
+  const [as, ae] = span(a);
+  const [bs, be] = span(b);
+  return as < be && bs < ae;
+}

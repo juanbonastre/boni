@@ -110,6 +110,7 @@ import {
   inboxContext,
   judgeTime,
   recheckOnAccept,
+  rejectedSince,
   timeOnAccept,
 } from "./inboxCard.ts";
 import { learningOn, setLearning } from "./learning.ts";
@@ -1786,6 +1787,7 @@ async function answerAgent(
     }
     case "GET /api/agent/runs": {
       const store = host.store(who.account);
+      const runs = store.journal.runs(50);
       const proposals = proposalsByRun(store);
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
       let autoAccept: ReturnType<typeof measure> | null = null;
@@ -1798,7 +1800,8 @@ async function answerAgent(
       }
       return send(res, 200, {
         ...(autoAccept ? { autoAccept } : {}),
-        runs: store.journal.runs(50).map((r) => {
+        rejected: rejectedSince(store, runs.length < 50 ? 0 : (runs.at(-1)?.started ?? 0)),
+        runs: runs.map((r) => {
           let info: RunInfo | null = null;
           try {
             info = runInfo(store, r, { proposals, mailAccount, alone });

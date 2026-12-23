@@ -38,6 +38,20 @@ export interface ByName {
   body?: string;
 }
 
+/**
+ * The kind mark every record of a collection made from notes carries (`type: movement`), for one written into it now:
+ * without it, a filter by «type» would leave the new one out. Nothing when there is no such field, or its records
+ * do not all say the same.
+ */
+export function sharedKind(store: UserStore, typeId: string): Record<string, PropValue> {
+  const f = store.schema().types[typeId]?.fields.find((x) => x.key === "type" && !x.archived);
+  if (!f || (f.type !== "text" && f.type !== "select")) return {};
+  const said = new Set(store.entities(typeId).flatMap((e) => e.values[f.id] ?? []));
+  const [only] = said;
+  if (said.size !== 1 || typeof only !== "string") return {};
+  return { [f.name]: f.options?.find((o) => o.id === only)?.name ?? only };
+}
+
 /** A new record of a type from its title, its properties by name and its text; returns its id. */
 export function createByName(
   store: UserStore,

@@ -510,38 +510,21 @@ test("problem 312 · a text of before the server refuses is never said to be put
   expect((await book(page)).body).toContain("Texto de ahora");
 });
 
+const hand = (seq: number, kind: string) => {
+  const { seq: _, ...c } = change(seq, kind);
+  return { ...c, seqs: [seq], target: "r1", type: "t_libro" };
+};
 const AUDITED: Options = {
   agent: {
     "GET api/data/audit/rows/:id": [HISTORY],
     "GET api/data/audit/actions": [
       {
-        actions: [
-          {
-            ...change(5, "update"),
-            tool: "data.update",
-            decision: "allow",
-            seen: [],
-            wrote: [{ kind: "update", target: "r1" }],
-            change: { type: "t_libro", fields: ["f_paginas"], body: true },
-          },
-        ],
+        actions: [],
+        changes: [{ ...hand(5, "update"), fields: ["f_paginas"], body: true, undoable: true }],
         names: NAMES,
-        next: { before: null, beforeOp: 5 },
+        more: true,
       },
-      {
-        actions: [
-          {
-            ...change(3, "create"),
-            tool: "data.create",
-            decision: "allow",
-            seen: [],
-            wrote: [{ kind: "create", target: "r1" }],
-            change: { type: "t_libro", fields: [], body: false },
-          },
-        ],
-        names: NAMES,
-        next: null,
-      },
+      { actions: [], changes: [hand(3, "create")], names: NAMES, more: false },
     ],
     "GET api/data/audit/summary": [
       { from: 0, to: 0, activity: [], byType: [], totals: { reads: 0, writes: 2 } },
@@ -556,8 +539,8 @@ test("problem 312 · from «Historial», «Auditoría» shows the changes made b
   await page.getByRole("button", { name: "Ver la auditoría de la colección" }).click();
   const rows = page.locator(".audit-tr:not(.audit-th)");
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("Editó");
-  await expect(rows.first()).toContainText("Libros · Rayuela · Páginas · el texto");
+  await expect(rows.first()).toContainText("Cambió · Páginas, el texto");
+  await expect(rows.first()).toContainText("Libros · Rayuela");
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText("Creó");
@@ -566,9 +549,7 @@ test("problem 312 · from «Historial», «Auditoría» shows the changes made b
   expect(calls[0]).toContain("changes=1");
   expect(calls[0]).toContain("type=t_libro");
   expect(calls.at(-1)).toContain("beforeOp=5");
-  await rows.first().click();
-  await expect(page.locator(".audit-panel")).not.toContainText("Lo que le llegó");
-  await page.locator(".audit-panel").getByRole("button", { name: "Abrir" }).click();
+  await rows.first().getByRole("button", { name: "Rayuela", exact: true }).click();
   await expect(rowTitle(page)).toHaveValue("Rayuela");
 });
 

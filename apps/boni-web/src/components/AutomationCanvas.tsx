@@ -539,7 +539,7 @@ function Canvas({
   const still = useStill();
   const look = useLook();
   /** How «Encajar» fits it; on the phone never so small that a card cannot be read: its middle, the rest a finger away. */
-  const fit = phone ? { padding: 0.2, maxZoom: 1, minZoom: 0.5 } : { padding: 0.2, maxZoom: 1 };
+  const fit = phone ? { padding: 0.2, maxZoom: 1, minZoom: 0.8 } : { padding: 0.2, maxZoom: 1 };
   const collections = useCollectionNames();
   const names = useMemo(() => namer(t, collections), [t, collections]);
   const locale = localeOf(lang);

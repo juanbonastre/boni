@@ -1,8 +1,9 @@
+import { dayToIso, isoToDay, parseQuickEvent } from "@boni/calendar";
 import { checkValue, FIELD_TYPES, type FieldType, MAX_LONGTEXT, MAX_TEXT } from "@boni/entities";
 import type { T } from "../i18n.ts";
 import type { DataField, DataValue } from "./agent.ts";
 import { durationText, numberText, parseDuration, parseNumber } from "./answers.ts";
-import { deviceZone, fromLocalInput, localInput } from "./clock.ts";
+import { deviceZone, fromLocalInput, localInput, today } from "./clock.ts";
 
 /**
  * What a person types in a collection's cell, read as its value before it is sent: by the language's rules, and
@@ -38,6 +39,24 @@ const fullYear = (day: string) => /^[1-9]\d{3}-/.test(day);
 export function readDay(text: string): string | null {
   const day = withCentury(text.trim());
   return fullYear(day) && checkValue({ type: "date" }, day).ok ? day : null;
+}
+
+/**
+ * A day said in words («mañana», «el lunes», «3 de marzo»), as Boni Calendar's quick create reads it; null when the
+ * text says anything else too.
+ */
+export function dayInWords(text: string, lang: string, now = today()): string | null {
+  const from = isoToDay(now);
+  // In figures alone it is a date half typed, which `readDay` already refused.
+  if (from === null || !/\p{L}/u.test(text)) return null;
+  const read = parseQuickEvent(text, {
+    today: from,
+    calendars: [],
+    defaultDuration: 60,
+    locale: lang === "en" ? "en" : "es",
+  });
+  const only = read.hasDate && read.start === null && !read.allDay && !read.title.trim();
+  return only ? dayToIso(read.day) : null;
 }
 
 /** «ejemplo.com» as the address it is; what already has a scheme, or is no web name, as it was typed. */
@@ -110,7 +129,7 @@ export function readCell(
       value = parseDuration(v);
       break;
     case "date":
-      value = readDay(v);
+      value = readDay(v) ?? dayInWords(v, lang);
       break;
     case "datetime": {
       const local = withCentury(v);

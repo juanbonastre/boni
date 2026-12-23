@@ -3,6 +3,7 @@
  * it ended, who started it and with which version, what it did in one line, and the words of a refused touch. All in
  * words of `i18n.ts`, from the run's summary (never its rows); a step is said by its name in the version that ran.
  */
+import { type Automation, BONI_TRIGGER_OWNER, isTrigger, type Step } from "@boni/automations";
 import type { Refused, RunCount, RunSummary } from "./client.ts";
 import { stepFailure } from "./failure.ts";
 import { localeOf, rowsWords, said, secsWords } from "./words.ts";
@@ -160,6 +161,13 @@ export function failureWords(t: T, lang: Lang, r: RunSummary): string | null {
   if (!f || typeof f.code !== "string") return null;
   return said(t, "failure", f as never, localeOf(lang));
 }
+
+/**
+ * The triggers «Ejecutar» may start from (AU-97): every one but those only Boni's code fires, which the server refuses
+ * by hand (AU-220). None: nothing offers «Ejecutar» (task 222).
+ */
+export const handTriggers = (doc: Automation): Step[] =>
+  doc.steps.filter((s) => isTrigger(s) && !BONI_TRIGGER_OWNER[s.type]);
 
 /** The words of a refused touch of a run (S2's `RunRefusal`): «No se pudo deshacer: «Comprar pan» cambió después». */
 export function runRefusedWords(t: T, r: Refused): string {

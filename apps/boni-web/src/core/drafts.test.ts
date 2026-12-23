@@ -1,6 +1,6 @@
 /** (test) The message being written to each conversation (F9, task 85): kept apart, never lost, never another's. */
 import { describe, expect, it } from "vitest";
-import { type Drafts, draftIn, draftToNew, madeDraft, withDraft } from "./drafts.ts";
+import { type Drafts, draftIn, draftToNew, madeDraft, withDraft, withQueued } from "./drafts.ts";
 import type { Pointed } from "./pointing.ts";
 
 const chart: Pointed = {
@@ -55,5 +55,18 @@ describe("drafts (F9, task 85)", () => {
     const mine = { ...d, new: { text: "mía", pointed: [] } };
     expect(draftToNew(mine, "k_gone")).toEqual({ k_2: d.k_2, new: mine.new });
     expect(draftToNew({}, "k_gone")).toEqual({});
+  });
+
+  it("problem 120 · messages that waited go back to their own conversation's bar, in order and before what is written there", () => {
+    const drafts = withQueued(typed({}, "c1", "a medio escribir"), [
+      { conversation: "c1", request: "primero", pointed: [chart] },
+      { conversation: "c1", request: "segundo", pointed: [] },
+      { conversation: "c2", request: "de otra", pointed: [] },
+    ]);
+    expect(draftIn(drafts, "c1")).toEqual({
+      text: "primero\nsegundo\na medio escribir",
+      pointed: [chart],
+    });
+    expect(draftIn(drafts, "c2").text).toBe("de otra");
   });
 });

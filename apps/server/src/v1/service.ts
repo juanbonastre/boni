@@ -25,7 +25,7 @@ import {
   validateCapture,
 } from "./capture.ts";
 import { CATALOG, Invalid, PALETTE, type V1ChartSpec } from "./contract.ts";
-import { asciiText, movementRecord, slug } from "./movement.ts";
+import { asciiText, movementRecord, saidMovement, slug } from "./movement.ts";
 import type { DeletedChart, Shortcut, V1Store, Widget } from "./store.ts";
 import type { MoneySource } from "./storeMoney.ts";
 
@@ -604,7 +604,7 @@ export class V1Service {
       );
       return queued;
     }
-    const res = result("ok", `Guardado: ${movement.title}`, { navigate: "home" });
+    const res = result("ok", `Guardado: ${saidMovement(draft)}`, { navigate: "home" });
     this.store.finishCapture(
       c.account,
       clientId,

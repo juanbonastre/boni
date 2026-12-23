@@ -12,6 +12,7 @@ import {
   judgeTime,
   recheck,
   recheckOnAccept,
+  rejectedSince,
   TIME_AREA,
   timeOnAccept,
 } from "./inboxCard.ts";
@@ -774,4 +775,18 @@ describe("a card checked again each time it is seen (task 73)", () => {
     under(first, 1000, "cpu", "first");
     under(again, 200, "cpu", "again");
   });
+});
+
+it("problem 241 · what the owner refused is there for the «Registro», newest first and by its title, from a moment on", () => {
+  const store = env();
+  proposalAt(store, "p-uno", { title: "Clase de yoga inventada" });
+  proposalAt(store, "p-dos", { title: "Reunión inventada" });
+  proposalAt(store, "p-tres", { title: "Aún sin decidir" });
+  store.journal.setProposal("p-uno", "rejected", 100, null);
+  store.journal.setProposal("p-dos", "rejected", 200, null);
+  expect(rejectedSince(store, 0)).toEqual([
+    { id: "p-dos", at: 200, title: "Reunión inventada", collection: "Docencia" },
+    { id: "p-uno", at: 100, title: "Clase de yoga inventada", collection: "Docencia" },
+  ]);
+  expect(rejectedSince(store, 150).map((r) => r.id)).toEqual(["p-dos"]);
 });

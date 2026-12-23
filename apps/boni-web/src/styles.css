@@ -2679,9 +2679,6 @@ html.widget-page body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.turn-again {
-  align-self: flex-start;
-}
 .turn-undo {
   align-self: flex-start;
   font-size: 12px;
@@ -3215,6 +3212,29 @@ html.widget-page body {
 .chat-item.on .icon-btn,
 .chat-item .icon-btn:focus-visible {
   visibility: visible;
+}
+/* The conversation Boni answers in: its button's own turn, small, while the rest of the list is used. */
+.chat-item-working {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin: 0 6px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  border-right-color: transparent;
+  animation: decide-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-item-working {
+    animation-duration: 2s;
+  }
+}
+/* A message that waits for the turn going on: there, not sent yet. */
+.turn-waiting .turn-request {
+  opacity: 0.65;
+}
+.turn-retry {
+  align-self: flex-start;
 }
 .chat-rename .input {
   width: 100%;
@@ -6299,6 +6319,27 @@ textarea.db-input {
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
+/* «Automatizaciones» on the phone (task 222): each one's name over what starts it and its state. */
+.m-app .flows-page .db-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  padding: 6px 0;
+}
+.m-app .flows-page .db-list-row .db-card-title {
+  flex: 1 1 100%;
+}
+.m-app .flows-page .db-list-row .db-title-open {
+  min-height: 32px;
+}
+.m-app .flows-page .db-list-row .db-card-prop {
+  max-width: 100%;
+}
+.m-app .flows-page .db-card-prop .db-ro {
+  min-height: 0;
+  padding: 0 8px 4px;
+  color: var(--muted);
+}
 .db-list-row .db-card-title,
 .db-list-row .db-card-prop {
   min-width: 0;
@@ -8352,6 +8393,32 @@ button.audit-tr:hover {
     gap: 4px 12px;
     padding-block: 10px;
   }
+}
+/* What it was, cut when long (whole in its tooltip), and «(deshecho)» always read. */
+.audit-change-what {
+  display: flex;
+  gap: 4px;
+}
+.audit-change-what > .muted {
+  flex: none;
+}
+/* A change made by hand: its record opens, and «Deshacer» sits at the end of its line. */
+.audit-change-on {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.audit-change-on > .audit-ellipsis {
+  flex: 1;
+}
+.audit-change-on > .btn {
+  flex: none;
+}
+.audit-change.undone {
+  color: var(--muted);
+}
+.log-mine {
+  margin: 0;
 }
 .audit-more {
   align-self: center;
@@ -12316,6 +12383,9 @@ body.dragging-image * {
   margin: 2px 0 0;
   padding-left: 16px;
 }
+.mp-way-stop {
+  color: var(--bad);
+}
 .mp-way-tools {
   display: flex;
   gap: 12px;
@@ -13540,6 +13610,15 @@ tr[data-boni-pointed] > td {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.auto-look-only {
+  align-self: flex-start;
+  margin: 4px 0 0;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-2);
+}
 .auto-view-test {
   flex: none;
   display: flex;
@@ -13981,12 +14060,17 @@ tr[data-boni-pointed] > td {
   gap: 8px;
   align-items: start;
 }
+/* The field over its value, which has the whole width but the trash's, as a condition's does (task 222: side by side
+   the value was left 53 px and nothing in it could be read). */
 .auto-field-row {
   align-self: stretch;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   align-items: start;
+}
+.auto-field-row > :first-child {
+  grid-column: 1 / -1;
 }
 .auto-conditions {
   min-width: 0;
@@ -14478,6 +14562,13 @@ button.auto-log-line {
   }
   .auto-view-head {
     flex-wrap: wrap;
+  }
+  /* The phone's has no «Probar paso»: its ✕ stays at the top right, in the name's line (task 222). */
+  .auto-view.phone .auto-view-head {
+    flex-wrap: nowrap;
+  }
+  .auto-view.phone .auto-view-test:empty {
+    display: none;
   }
   .auto-view-cols,
   .auto-view.narrow .auto-view-cols {
@@ -15169,6 +15260,11 @@ button.auto-log-line {
   justify-content: flex-start;
   max-width: max-content;
 }
+/* Over the versions, in their column, it is a button of one line (task 222: its basis was its height there). */
+.auto-vers-list .auto-runs-back {
+  flex: none;
+  align-self: flex-start;
+}
 .auto-run-what {
   display: flex;
   flex-direction: column;
@@ -15451,9 +15547,14 @@ button.auto-log-line {
   margin: 8px 0 0;
   padding: 0;
   display: grid;
+  /* A long name is cut and «Recuperar» stays in the window (task 222). */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   max-height: 60vh;
   overflow: auto;
+}
+.auto-deleted-item .btn {
+  flex: none;
 }
 .auto-deleted-item {
   display: flex;

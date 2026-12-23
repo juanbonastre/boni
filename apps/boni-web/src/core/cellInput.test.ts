@@ -2,7 +2,14 @@ import { MAX_TEXT } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import type { DataValue } from "./agent.ts";
-import { cellText, completeUrl, problemText, readCell, withCentury } from "./cellInput.ts";
+import {
+  cellText,
+  completeUrl,
+  dayInWords,
+  problemText,
+  readCell,
+  withCentury,
+} from "./cellInput.ts";
 import type { FormComponent } from "./contract.ts";
 import { clientErrors, payload } from "./formLogic.ts";
 
@@ -99,5 +106,20 @@ describe("what is typed in a cell", () => {
     expect(problemText(translator("en"), "long", field("text"), "en")).toBe(
       "Maximum 10,000 characters",
     );
+  });
+
+  it("problem 304 · a day is taken in words, as Boni Calendar's quick create reads them, when it is all that is written", () => {
+    // 22 December 2026 is a Tuesday.
+    const say = (text: string, lang = "es") => dayInWords(text, lang, "2026-12-22");
+    expect(say("mañana")).toBe("2026-12-23");
+    expect(say("Hoy")).toBe("2026-12-22");
+    expect(say("el viernes")).toBe("2026-12-25");
+    expect(say("en 3 días")).toBe("2026-12-25");
+    expect(say("3 de marzo")).toBe("2027-03-03");
+    expect(say("tomorrow", "en")).toBe("2026-12-23");
+    for (const more of ["dentista mañana", "mañana a las 10", "mañana 9-10", "pronto", "202", ""])
+      expect(say(more), more).toBeNull();
+    expect(read("date", "mañana").ok).toBe(true);
+    expect(read("date", "algún día")).toEqual(no("date"));
   });
 });

@@ -73,7 +73,8 @@ describe("the Boni API v1 gives the Python server's answers", () => {
         if (!draft) continue;
         const rec = movementRecord(draft, "2026-10-19");
         const note = parseNote(c.note);
-        expect(rec.title, what).toBe(/^# (.+)$/m.exec(note.body)?.[1]);
+        // Its title was the concept and the amount; now the concept alone (problem 308).
+        expect(rec.title, what).toBe(/^# (.+) [\d.,]+ EUR$/m.exec(note.body)?.[1]);
         // People are records (here, their ids are the slugs the form offered).
         const { type: _type, ...props } = note.values as Record<string, unknown>;
         const want = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, unlink(v)]));

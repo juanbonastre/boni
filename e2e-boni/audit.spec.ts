@@ -5,6 +5,7 @@ import {
   AUDIT_DETAIL,
   AUDIT_SUMMARY,
   RUN_2,
+  RUNS,
   RUNS_EXPLAINED,
 } from "./agent-scenarios.ts";
 import { openApp, openInTree, openLog, recorded, TEMPLATE } from "./fixtures.ts";
@@ -101,4 +102,203 @@ test("Registro does not require audit access: the runs, as before", async ({ pag
   await openLog(page);
   await expect(page.locator(".log-list li").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Deshacer lo que hizo" })).toBeVisible();
+});
+
+const toAudit = async (page: Page) => {
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^Conversación/ })
+    .click();
+  await page.locator(".chat-tools").getByRole("button", { name: "Auditoría" }).click();
+};
+const action = (over: Record<string, unknown>) => ({
+  seq: 9,
+  at: Date.UTC(2026, 9, 24, 10, 41),
+  by: "boni",
+  run: "r1",
+  tool: "entities.create",
+  target: null,
+  decision: "allow",
+  rule: null,
+  call: null,
+  result: null,
+  seen: [],
+  wrote: [],
+  ...over,
+});
+/** A change made by hand, as `handChanges` (apps/server/src/audit.ts) says it. */
+const hand = (over: Record<string, unknown>) => ({
+  seqs: [21, 22],
+  at: Date.UTC(2026, 9, 24, 11, 0),
+  by: "user:portatil",
+  kind: "update",
+  target: "r1",
+  type: "t_libro",
+  fields: ["f_titulo"],
+  body: false,
+  undoing: false,
+  undone: false,
+  undoable: true,
+  ...over,
+});
+const NAMES = {
+  types: { t_libro: "Libros" },
+  fields: { f_titulo: "Título" },
+  titles: { r1: "Rayuela", r2: "Ficciones" },
+};
+
+test("problems 242 and 243 · «Auditoría» says who accepted, what failed in words, and never a code for a title", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const actions = [
+    action({ seq: 9, wrote: [{ kind: "create", target: "r1" }], accepted: "person" }),
+    action({ seq: 8, wrote: [{ kind: "create", target: "r2" }], accepted: "alone" }),
+    action({
+      seq: 7,
+      by: "model:planner:anthropic/claude-opus-5-5",
+      tool: "model.planner",
+      result: { error: "model-network" },
+    }),
+    action({ seq: 6, wrote: [{ kind: "create", target: "e_01jborrado" }] }),
+  ];
+  await openApp(page, "/?still", {
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [{ actions, changes: [], more: false, names: NAMES }],
+    },
+  });
+  await toAudit(page);
+  const rows = page.locator(".audit-tr:not(.audit-th)");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toContainText("aceptado por ti");
+  await expect(rows.nth(1)).toContainText("aceptado por Boni solo");
+  await expect(rows.nth(2)).toContainText(/falló, .+/);
+  await expect(rows.nth(2)).toHaveClass(/denied/);
+  await expect(page.locator("body")).not.toContainText("model-network");
+  await expect(rows.nth(3)).not.toContainText("e_01j");
+  await expect(rows.nth(3)).toContainText("Un registro");
+});
+
+test("problems 243 and 310 · what he changed by hand is read in «Auditoría», the newest first, with «Deshacer» where it can be; refused, it says why and stays", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const page1 = {
+    actions: [action({ seq: 9 })],
+    changes: [
+      hand({}),
+      hand({ seqs: [20], kind: "delete", target: "r2", at: Date.UTC(2026, 9, 24, 10, 0) }),
+      hand({ seqs: [19], undone: true, undoable: false, at: Date.UTC(2026, 9, 24, 9, 0) }),
+    ],
+    more: false,
+    names: NAMES,
+  };
+  await openApp(page, "/?still", {
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [page1],
+      "POST api/data/audit/undo": [{ __status: 409, error: "changed" }, { ok: true }],
+    },
+  });
+  // From the «Registro», which is Boni's: his own changes are a press away, only his.
+  await openLog(page);
+  await page.getByRole("button", { name: "Tus cambios" }).click();
+  expect((await requests(page, "GET api/data/audit/actions")).at(-1)).toContain("who=user%3A");
+  const rows = page.locator(".audit-tr:not(.audit-th)");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0)).toContainText("Cambió · Título");
+  await expect(rows.nth(0)).toContainText("Libros · Rayuela");
+  await expect(rows.nth(2)).toContainText("Borró");
+  await expect(rows.nth(3)).toContainText("(deshecho)");
+  await expect(rows.nth(3).getByRole("button", { name: /^Deshacer/ })).toHaveCount(0);
+  const undo = rows.nth(0).getByRole("button", { name: "Deshacer: Cambió Rayuela" });
+  await undo.click();
+  await expect(page.locator(".toast")).toBeVisible();
+  await expect(page.locator(".toast")).not.toContainText("Deshecho");
+  await undo.click();
+  await expect(page.locator(".toast")).toContainText("Deshecho");
+  expect(await requests(page, "POST api/data/audit/undo")).toEqual([
+    'POST api/data/audit/undo {"seqs":[21,22]}',
+    'POST api/data/audit/undo {"seqs":[21,22]}',
+  ]);
+});
+
+test("problem 243 · his pages and collections are among his changes: each opens its own place, with no «Deshacer» of its own", async ({
+  page,
+}) => {
+  const none = { fields: [], undoable: false };
+  await openApp(page, "/?still", {
+    pages: [TEMPLATE("actividad")],
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [
+        {
+          actions: [],
+          changes: [
+            hand({ ...none, seqs: [30], type: "page", target: "p_actividad" }),
+            hand({ ...none, seqs: [29], kind: "schema", type: "t_libro", target: "t_libro" }),
+          ],
+          more: false,
+          names: { types: { page: "Páginas", t_libro: "Libros" }, fields: {}, titles: {} },
+        },
+      ],
+    },
+  });
+  await openLog(page);
+  await page.getByRole("button", { name: "Tus cambios" }).click();
+  const rows = page.locator(".audit-tr:not(.audit-th)");
+  await expect(rows.nth(0)).toContainText("Páginas · Sin título");
+  await expect(rows.nth(1)).toContainText("Cambió la colección");
+  await expect(rows.getByRole("button", { name: /^Deshacer/ })).toHaveCount(0);
+  await rows.nth(1).getByRole("button", { name: "Libros" }).click();
+  await expect(page.locator(".topbar h1")).toHaveText("Libros");
+});
+
+test("problem 241 · the «Registro» has what he refused in the Bandeja, between the runs, where it was", async ({
+  page,
+}) => {
+  const at = Date.UTC(2026, 9, 20, 9, 2);
+  await openApp(page, "/?still", {
+    agent: {
+      ...AUDIT,
+      "GET api/agent/runs": [
+        {
+          runs: [...RUNS.runs].reverse(),
+          rejected: [{ id: "c7", at, title: "Reunión de ejemplo", collection: "Agenda" }],
+        },
+      ],
+    },
+  });
+  await openLog(page);
+  const lines = page.locator(".log-list li.log-run");
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(1)).toContainText("Propuesta rechazada · «Reunión de ejemplo»");
+  await expect(lines.nth(1).locator(".log-result")).toContainText("· Agenda");
+});
+
+test("task 222 · in a narrow window, in English: his own changes, one undone said whole and «Undo» in the window", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: {
+      ...AUDIT,
+      "GET api/data/audit/actions": [
+        {
+          actions: [],
+          changes: [hand({}), hand({ seqs: [19], undone: true, undoable: false })],
+          more: false,
+          names: NAMES,
+        },
+      ],
+    },
+  });
+  await openLog(page, { chat: "Conversation", log: "Log" });
+  await page.getByRole("button", { name: "Your changes" }).click();
+  await page.setViewportSize({ width: 700, height: 860 });
+  const rows = page.locator(".audit-tr:not(.audit-th)");
+  await expect(rows.nth(0)).toContainText("Changed");
+  await expect(rows.nth(0).getByRole("button", { name: /^Undo/ })).toBeInViewport({ ratio: 1 });
+  await expect(rows.nth(1).getByText("(undone)")).toBeInViewport({ ratio: 1 });
 });

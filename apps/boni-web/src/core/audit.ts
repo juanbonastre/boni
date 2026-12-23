@@ -27,13 +27,22 @@ export interface AuditAction {
   result: Record<string, unknown> | null;
   seen: AuditSeen[];
   wrote: { kind: string; target: string }[];
-  /** A change of a record's history that no action tells of (a person's edit), `seq` its operation (task 220). */
-  change?: { type: string; fields: string[]; body: boolean };
+  /** It took a proposal: he accepted it, or Boni did it alone («Solo»). */
+  accepted?: "person" | "alone";
 }
-/** Where the next page of «Auditoría» starts: after the last action, and the last change, of this one. */
-export interface AuditNext {
-  before?: number;
-  beforeOp?: number;
+/** What a person changed by hand: the saves of one sitting in a record are one (apps/server/src/audit.ts). */
+export interface HandChange {
+  seqs: number[];
+  at: number;
+  by: string;
+  kind: string;
+  target: string;
+  type: string;
+  fields: string[];
+  body: boolean;
+  undoing: boolean;
+  undone: boolean;
+  undoable: boolean;
 }
 export interface AuditNames {
   types: Record<string, string>;
@@ -151,15 +160,7 @@ export const parseAction = (a: Record<string, unknown>): AuditAction => ({
   wrote: arr(a.wrote)
     .slice(0, 200)
     .map((w) => ({ kind: str(w.kind, 20), target: str(w.target, 80) })),
-  ...(isObj(a.change)
-    ? {
-        change: {
-          type: str(a.change.type, 80),
-          fields: strs(a.change.fields),
-          body: a.change.body === true,
-        },
-      }
-    : {}),
+  ...(a.accepted === "person" || a.accepted === "alone" ? { accepted: a.accepted } : {}),
 });
 export function parseSummary(b: unknown): AuditSummary {
   const o = isObj(b) ? b : {};
@@ -194,22 +195,34 @@ export function parseSummary(b: unknown): AuditSummary {
     },
   };
 }
-/** `next` null: there is no more; undefined, a server from before task 220, which does not say. */
 export function parseActions(b: unknown): {
   actions: AuditAction[];
+  changes: HandChange[];
+  /** There are older ones; an older server does not say (null: a full page says so). */
+  more: boolean | null;
   names: AuditNames;
-  next?: AuditNext | null;
 } {
   const o = isObj(b) ? b : {};
-  const from = (v: unknown) => (typeof v === "number" ? v : undefined);
   return {
     actions: arr(o.actions).slice(0, 500).map(parseAction),
+    changes: arr(o.changes)
+      .slice(0, 500)
+      .map((c) => ({
+        seqs: (Array.isArray(c.seqs) ? c.seqs : []).filter((x): x is number => Number.isInteger(x)),
+        at: num(c.at),
+        by: str(c.by, 200),
+        kind: str(c.kind, 20),
+        target: str(c.target, 80),
+        type: str(c.type, 80),
+        fields: strs(c.fields, 200),
+        body: c.body === true,
+        undoing: c.undoing === true,
+        undone: c.undone === true,
+        undoable: c.undoable === true,
+      }))
+      .filter((c) => c.seqs.length > 0),
+    more: typeof o.more === "boolean" ? o.more : null,
     names: parseNames(o.names),
-    ...(isObj(o.next)
-      ? { next: { before: from(o.next.before), beforeOp: from(o.next.beforeOp) } }
-      : o.next === null
-        ? { next: null }
-        : {}),
   };
 }
 export function parseDetail(b: unknown): AuditDetail | null {

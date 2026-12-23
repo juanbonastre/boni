@@ -442,3 +442,76 @@ describe("the export comes back", () => {
     expect(() => readZip(zip)).toThrow();
   });
 });
+
+describe("the user's pages (problem 321)", () => {
+  const page = (s: UserStore, title: string, blocks: unknown[], parent = "", by = "user") =>
+    s.create(
+      "page",
+      Object.fromEntries(
+        Object.entries({
+          f_title: title,
+          f_icon: "",
+          f_parent: parent,
+          f_position: "0",
+          f_spec: JSON.stringify({ version: 1, blocks }),
+        }).map(([k, value]) => [
+          k,
+          { value, label: label(by as "user" | "model", "personal", [{ kind: "code", id: "x" }]) },
+        ]),
+      ) as Writes,
+      { actor: "system" },
+    ).entity.id;
+  const notes = (s: UserStore) =>
+    new Map(
+      exportFiles(s, { now: NOW })
+        .filter((e) => e.path.startsWith("paginas/") || e.path === "README.md")
+        .map((e) => [e.path, entryData(e).toString("utf8")]),
+    );
+
+  it("each is a Markdown file, its subpages and tables as links, and the README names them", () => {
+    const s = store();
+    makeType(s, "tarea", "Tareas", []);
+    const home = page(s, "Huerto: plan", []);
+    const sub = page(s, "Semillas", [{ id: "a", type: "todo", text: "Comprar", done: true }], home);
+    page(s, "Semillas", [
+      { id: "h", type: "heading", level: 2, text: "Notas" },
+      { id: "t", type: "text", text: "Regar los lunes." },
+      { id: "p", type: "page", page: sub },
+      { id: "d", type: "database", source: "t_tarea", view: { layout: "table" } },
+      { id: "n", type: "number", collection: "t_tarea" },
+    ]);
+    const made = notes(s);
+    expect([...made.keys()].sort()).toEqual([
+      "README.md",
+      "paginas/Huerto plan.md",
+      "paginas/Semillas 2.md",
+      "paginas/Semillas.md",
+    ]);
+    const inner = [...made].find(([, t]) => t.includes("- [x] Comprar"))?.[1] ?? "";
+    expect(inner).toContain("# Semillas\n");
+    expect(inner).toContain("[[Huerto plan]]");
+    const other = [...made].find(([, t]) => t.includes("Regar"))?.[1] ?? "";
+    expect(other).toContain("## Notas\n\nRegar los lunes.");
+    expect(other).toMatch(/\[\[Semillas( 2)?\]\]/);
+    expect(other).toContain("[Tareas](../csv/tarea.csv)");
+    // What Markdown cannot say is kept whole, as a block of code.
+    expect(other).toContain('"type":"number"');
+    expect(made.get("README.md")).toContain("`paginas/*.md`: tus páginas (3)");
+  });
+
+  it("text a model wrote in one has its remote images turned off; a collection called «paginas» keeps its own folder", () => {
+    const s = store();
+    const type = makeType(s, "paginas", "Páginas de un libro", []);
+    entry(s, type, "x.md", { title: "Cubierta" });
+    page(
+      s,
+      "Del modelo",
+      [{ id: "t", type: "text", text: "![x](https://example.com/espia.png)" }],
+      "",
+      "model",
+    );
+    const all = exportFiles(s, { now: NOW }).map((e) => e.path);
+    expect(all).toContain("paginas-notas/Cubierta.md");
+    expect(notes(s).get("paginas/Del modelo.md")).not.toContain("![x](https://");
+  });
+});

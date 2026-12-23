@@ -132,7 +132,7 @@ test.describe("the list", () => {
     for (const text of ["Leer correo", "Encendida", "Boni", "42"])
       await expect(rows.nth(2)).toContainText(text);
     await expect(rows.nth(3)).toContainText("Apagada");
-    await expect(page.locator(".db-table tbody")).not.toContainText("Encendido");
+    await expect(page.locator(".db-table[data-boni-action]")).not.toContainText("Encendido");
     await page.screenshot({ path: `${SHOTS}/automations-list.png` });
   });
   test("AU-61 · with no automation the page says what any empty collection says, with its «Nueva»; «Mapa» shows the flows of before and no automation that is not published", async ({

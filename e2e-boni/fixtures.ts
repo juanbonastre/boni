@@ -73,6 +73,8 @@ export interface FakeRun {
   fields?: Record<string, unknown>;
   steps?: Record<string, Record<string, unknown>> | null;
   rows?: Record<string, Record<string, Record<string, unknown>[]>>;
+  /** The titles of the records its rows point to, by id (`withTitles`, apps/server/src/automations/service.ts). */
+  titles?: Record<string, string>;
   wrote?: boolean;
   /** What it told when it ended (S4): a failure of a streak, or what a run that started alone saved. */
   notice?: { kind: "failed" | "wrote"; text: string } | null;
@@ -1370,8 +1372,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             a.prints[s.id] = printOf(s);
           }
       const autoTrigger = (a: AutoHere) => {
-        const first = a.doc.steps[0]?.type;
-        return first === "manual" ? "Disparado por el usuario" : (first ?? "—");
+        const first = a.doc.steps[0]?.type ?? "—";
+        // As the server says them (`TRIGGER_NAMES`).
+        const said: Record<string, string> = {
+          manual: "Disparado por el usuario",
+          "boni.mailbox": "Llega correo al buzón",
+          "boni.decisions": "Cuando tus decisiones lo piden",
+          "boni.spending": "El gasto llega al aviso",
+        };
+        return said[first] ?? first;
       };
       const liveAutos = () => autos.filter((a) => !a.deleted).sort((a, z) => z.updated - a.updated);
       const autoView = (a: AutoHere) =>
@@ -1860,6 +1869,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               JSON.stringify({
                 rows: all.slice(offset, offset + 50).map((r) => ({ label: {}, ...r })),
                 total: all.length,
+                titles: fr.titles ?? {},
               }),
             ];
           }
@@ -2291,6 +2301,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           },
           updated: a.updated,
           fixed: ["f_titulo", "f_estado"],
+          // One only Boni's code starts (apps/server/src/flowTriggers.ts `startsByBoni`).
+          ...(["boni.mailbox", "boni.decisions", "boni.spending"].includes(
+            a.doc.steps[0]?.type ?? "",
+          )
+            ? { byBoni: true }
+            : {}),
         }));
       const flowRows = () => [...autoRows(), ...oldFlowRows()];
       const deletedAutoRows = () =>
@@ -2829,7 +2845,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (extraRow && method === "GET")
           return [200, JSON.stringify({ row: { updated: 0, body: "", ...extraRow } })];
         const madeList =
-          /^api\/data\/types\/(t_hecha_\d+|t_private_documentos|t_agenda)\/rows$/.exec(p);
+          /^api\/data\/types\/(t_hecha_\d+|t_private_documentos|t_agenda|t_tareas|t_eventos)\/rows$/.exec(
+            p,
+          );
         if (madeList && method === "GET" && madeList[1] !== documentos.id)
           return [
             200,

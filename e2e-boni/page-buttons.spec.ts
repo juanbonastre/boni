@@ -179,6 +179,44 @@ test("a page's buttons start a flow with its values, run an action with Undo or 
   expect(await sent(page, "POST api/agent/press ")).toHaveLength(3);
 });
 
+test("problem 120 · another conversation opened while a button's turn runs stays open; its answer is said there", async ({
+  page,
+}) => {
+  const lisbon = { id: "k_1", title: "Viaje a Lisboa", model: "", last: 1762900000000 };
+  const pressed = { id: "k_2", title: "", model: "", last: 1762900000001 };
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [gastos, detalle],
+    slow: { path: "api/agent/press", ms: 2500 },
+    agent: {
+      "GET api/agent/conversations": [{ conversations: [lisbon] }],
+      "GET api/agent/conversations/k_1": [{ conversation: lisbon, turns: [] }],
+      "POST api/agent/conversations": [{ conversation: pressed }],
+      "POST api/agent/press": [confirmTurn("c-b3")],
+      "GET api/agent/flows": [flows],
+    },
+  });
+  await page.getByRole("button", { name: "Quitar categoría" }).click();
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^Conversación/ })
+    .click();
+  await page
+    .locator(".chat-item")
+    .filter({ hasText: "Viaje a Lisboa" })
+    .getByRole("button")
+    .first()
+    .click();
+  await expect(page.locator(".chat-item.on")).toContainText("Viaje a Lisboa");
+  // On another screen when it answers: said there, and Boni's window does not come out on the wrong conversation.
+  await page
+    .locator(".sidebar")
+    .getByRole("button", { name: /^Mis datos/ })
+    .click();
+  await expect(page.locator(".toast")).toContainText("Boni ha contestado en");
+  await expect(page.getByRole("dialog", { name: "Boni" })).toHaveCount(0);
+});
+
 test("a button's panel: what it does, the flow it starts and where each input comes from", async ({
   page,
 }) => {

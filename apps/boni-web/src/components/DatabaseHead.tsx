@@ -16,6 +16,7 @@ import {
   newGroup,
   opsFor,
   PageControls,
+  useFilterTitles,
 } from "./DatabaseBlock.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
 import { useReorder } from "./reorder.ts";
@@ -291,6 +292,7 @@ export function ViewBar({
   // A filter just added opens its editor, for its value (Notion's).
   const [fresh, setFresh] = useState<number | null>(null);
   const rules = view.filter ?? [];
+  useFilterTitles(type, rules);
   const done = (open: boolean) => {
     if (!open) onDone();
   };

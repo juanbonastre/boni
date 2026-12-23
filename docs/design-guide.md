@@ -780,7 +780,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   are counted like any collection. «Mis datos» is the one a person changes (its rows are his collections and pages:
   the item «Mis datos» below), so it has no pill.
 - **Databases as Notion's** (plan PR 19, `components/DatabaseBlock.tsx`, its head in `DatabaseHead.tsx`): "/" + a
-  collection's name puts it on a page. **The head as Notion's** (task 69; decided 2026-11-05, with Notion's «Tareas BD»
+  collection's name puts it on a page; «Tabla nueva», the first of «Bases de datos», makes a collection («Tabla», «Tabla
+  2»…) and puts it there with its name open to be written (task 222). **The head as Notion's** (task 69; decided 2026-11-05, with Notion's «Tareas BD»
   as the reference: cleaner, less text): on the left a collection's **views as tabs** (its own page and «Mis
   datos»), each its layout's icon and its name, the open one lit; a click opens one, a double click renames it in
   place (Enter or leaving keeps the name, Esc does not), the right button opens its menu (Cambiar nombre, Duplicar
@@ -845,7 +846,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **Ctrl+Z** (and Ctrl+Shift+Z) takes back what was changed here last, after its notice is gone too: a cell, a row
   made or deleted (and a page, task 220: from where its deletion left the user), a view, a column, what «Mis datos»
   changed, a chart; each place its own, so nothing changes where
-  the user is not looking (`core/steps.ts`). While a text is being written, the key is that text's.
+  the user is not looking (`core/steps.ts`). While a text is being written, the key is that text's. On a row's page,
+  with nothing of its text left to undo, the key does not go on to the row's title or values changed before it.
   A row open as
   a page has a page's «…» in the top bar (task 220): «Historial», «Ver en el mapa», «Copiar enlace» and «Borrar», which
   goes back to where it was opened from; «Deshacer» opens it again. A row's
@@ -936,6 +938,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   the width. The title sits over the first column (a table's boxes in the margin), the head's options end where the
   content ends, and the views' tabs keep only their icons when the head is narrow.
   Boni's own tables have no boxes, menu or delete column; their widths and their views are kept too.
+  A table of more than 150 lines draws only those near the screen, in blocks of 25 (`TableLines.tsx`, task 222): the
+  rest keep their height, and what is being written stays drawn. A filter by a related record says its title wherever it
+  is read, asked for alone when that collection is not on screen, never «un registro».
   What is typed in a cell is never lost or changed in silence (task 211): numbers and amounts are read and shown by
   Boni's language, not the browser's («2.500» and «2,5» in Spanish, «2,500» and «2.5» in English), a duration as its
   cell writes it or as people do («1h30», «1:30», «2h», «1,5h»; a bare number is minutes), a year of two digits is this
@@ -944,7 +949,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   válida», «Duración no válida: escribe «1h 30min»»); a link, an e-mail, a phone or a text over the limit stays in its open
   field, outlined in `--bad` with why under it and the form it needs («Correo no válido: escribe «nombre@ejemplo.com»»,
   «Máximo 10.000 caracteres»), and so does the title of a row's page. A day with its hour is written in the device's
-  hour, the one its cell shows. Left open and taken off the screen (another place opened, its
+  hour, the one its cell shows. **A day is also typed in words** (task 222): a letter in a day's cell turns it into a
+  text, read as the calendar's quick create does («mañana», «el viernes», «3 mar»). **A start and its end go together**
+  in every place a record is edited (a cell, its page, the calendar, a correction): a start or a day that moves takes
+  its end with it, and an end before its start is not taken, with «Fin anterior al inicio»; an hour taken away takes the
+  end's too. Left open and taken off the screen (another place opened, its
   row gone from the view) it says the same in a toast, and its field opens again with what was typed. Only an emptied
   field clears the value; Esc always goes back. A long text, or one with lines, is written in a box of lines: Enter
   saves, Shift+Enter adds a line. Enter and Esc leave the focus on the cell's value; Tab saves and goes on to the next
@@ -978,7 +987,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Tareas, Dinero, one word each, filled when it has it and faint (an outline) when it only could (it has a date, a
   checkbox, or a number and a date). A tag opens its roles, a row each with its field on the right (Día, Hora, Hora de
   fin, Día de fin or Fin; Hecha; Importe, Categoría), each row a panel of the fields that can play it («Ninguno» for
-  the optional ones); a role its mother gives shows «…, de Madre» and is not a row to open. «Quitar» takes the tag
+  the optional ones; without «Hora», «Hora de fin» goes with it, said in one line, task 222); a role its mother gives shows «…, de Madre» and is not a row to open. «Quitar» takes the tag
   away at once with «Deshacer» in a toast; if that hides something (the collection from Boni Calendar, its tasks) one
   line under it says so before the click, and a field list whose choice moves its records in Boni Calendar says that
   in one line under the fields. No dialog.
@@ -1218,7 +1227,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   «Boni» with three icons: «Llevar a la derecha» (it becomes a side panel in the Bandeja's place, and the button turns
   into «Que flote sobre la pantalla»; docked, it gives way to any other panel on the right, floating beside it until
   that closes, what was being written kept), «Ampliar» (the Conversación screen) and «Cerrar · Esc». `Esc` with the
-  focus in it closes it before anything under it goes back; with the focus elsewhere `Esc` is that place's. `Ctrl+E`
+  focus in it closes it before anything under it goes back; with the focus elsewhere `Esc` is that place's. Closed, the focus and the caret go back to
+  where they were, or to the circle when that is gone (task 222). `Ctrl+E`
   does nothing under Ajustes, the search or the trash. With a panel on the right (the Bandeja, a record), the circle
   and the window stay beside it, never over its cards, and the window is narrower (280 px at the least, while they fit) so
   that some of the page is seen on its left. Each message goes with what is on the
@@ -1323,7 +1333,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     a thing wholly inside it as one (a table, not its rows), and one it only crosses gives way to what it has inside
     (three rows, not their table).
   - **Nothing else answers the pointer** meanwhile but Boni's own window: no click opens, no drag moves, no menu
-    comes, and a block's handles and a chart's controls stay away. The wheel scrolls; a click on nothing keeps
+    comes, and a block's handles and a chart's controls stay away. **With the keyboard** (task 222): `Tab` and
+    `Shift+Tab` go through what can be pointed at in the order it is read, from where the focus was, each outlined,
+    brought into view and said to a screen reader; `Enter` takes it. The wheel scrolls; a click on nothing keeps
     pointing; `Esc` stops and does nothing else. A gesture that began pointing is the pointer's to its end: the
     click that takes something, the second click of a double click (for half a second, within 10 px) and the
     release after an `Esc` in the middle of a drag reach nothing under them; a click anywhere else is heard at once.
@@ -1346,7 +1358,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   últimos 7 días», «Este mes», «Antes»); the open one is shaded, and a row shows its pencil (rename in place: Enter or
   leaving saves it, Esc does not; one that cannot be saved stays open as typed) and its
   bin (to the trash, with «Deshacer» in its notice; it comes back with its turns and with what was being written to it on
-  this device) on hover, and before them a pin («Fijar»): a pinned conversation goes to a «Fijadas» group above
+  this device) on hover; the search does without accents and capitals, as «Buscar», and says «Sin resultados» (task 222).
+  **While Boni answers** (task 222) the list is used as ever: the conversation it answers in has a small spinner in the
+  place of its buttons («Boni está contestando») and is the only one not deleted; an answer that comes where he is not
+  looking is a toast, «Boni ha contestado en «Viaje a Lisboa»» with «Abrir». Before a row's buttons a pin («Fijar»): a pinned conversation goes to a «Fijadas» group above
   the dates and keeps its pin shown in `--accent` («Dejar de fijar» takes it back among the rest); the pin is the
   conversation's, kept on the server, so it is the same after a restart and on the phone (task 27; ChatGPT's and
   Slack's pinned chats, a group of their own on top). A new conversation starts empty and is made with its first message, whose first words
@@ -1366,7 +1381,15 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   never a tag, and on a personal device off the phone ends in «Añadir modelo», which opens Ajustes → Modelos; §5.16
   AU-242; what it offers follows a change in Modelos with the chat left open, as a step's «Modelo» does) and a round
   button on the right: an arrow that sends, or a square that stops the turn («Parar»; the turn then says «Parado.» in
-  muted text, never as an error). The owner's turns on the right in an `--accent-soft` bubble; the answers are painted by the code from the reply components
+  muted text, never as an error). **What is sent while Boni answers waits its turn** (task 222): its bubble at 65 %
+  with «En espera» and an «×» («No enviar») that takes it back to the bar; each message is a turn of its own, in order,
+  never joined to the next. It goes with what was on the screen as it was written. When a turn fails, is stopped or asks something, what
+  waited in its conversation goes back to the bar, each on its own line; another conversation's messages go on. One
+  written in a new conversation waits there, and those of a conversation deleted become its draft. **A message that
+  failed** has «Reintentar» (small button) under its error, unless the model's key has no credit or is refused: the same message again in its place, only the last try kept
+  on screen (a failure that changed something stays, with its «Deshacer lo que hizo»); a correction is tried again as a
+  correction, and when only the answer was lost it is shown and nothing is sent. The model's menu closes with `Esc`, the phone's Back or a press
+  outside, and nothing else closes with it. The owner's turns on the right in an `--accent-soft` bubble; the answers are painted by the code from the reply components
   (text with slots, a big number in tabular figures, a list, a table, and a chart: bars across, label, bar and value on
   one line, or a line with its first and last values, of numbers the tools gave, never the model's). The planner is
   asked to answer as a person would: a sentence first, then what helps see it. «Deshacer lo que hizo» follows an
@@ -1449,7 +1472,8 @@ AU-222). Who answers it or puts it away is what the server
   and a new question opens the panel as a new proposal does. The **inbox** (decided 2026-10-22) is a panel on the right
   (the top bar's "Bandeja (N)"; it comes out by itself when a new proposal arrives, checked every minute; in a narrow
   window the sidebar gives it room) and the same cards in Conversación → Bandeja. Opened by the user (its button,
-  Ctrl+K) the panel takes the focus, and Esc or the cross inside it closes it and gives the focus back to the button
+  Ctrl+K) the panel takes the focus, and Esc, wherever the focus is, or its cross closes it and gives the focus back to
+  the button, the page behind it as it was (task 222)
   (in a field of a card, Esc leaves the field first, and a proposal opened from its card closes before the panel; a
   card answered leaves the focus in the panel); come out by itself it never takes the focus. A card is titled by the
   proposal («Revisar actas») and under it says where it goes and when («Docencia · jue, 29 oct, 12:00–13:00»; decided
@@ -1495,7 +1519,9 @@ AU-222). Who answers it or puts it away is what the server
   «Propiedades» (decided 2026-11-02: there, but not all at once), the chosen collection's other properties, each with
   the same cell the table edits it with (an option from its menu, a relation from its picker, a box); accepting
   sends only what he changed, by the field's key. What is being corrected is kept while the proposal waits: Back,
-  another place or a folded card, and it is there again, until «Deshacer cambios» or deciding it (task 217). The day, the hours and the end day (or the two ends) are always in
+  another place or a folded card, and it is there again, until «Deshacer cambios» or deciding it (task 217). The card
+  follows it while it is typed (task 222): its title, its day and hours, «Se solapa con» and the day drawn are those it
+  would be accepted with. The day, the hours and the end day (or the two ends) are always in
   view: a start that moves takes its end with it, seen at once, as in Boni Calendar, and an end before the start is
   not taken: the cell keeps what it had, with «Fin anterior al inicio» under it (`.field-error`); a proposal that came
   that way says it there and is not accepted until corrected (problem 26). In a card every correction not taken says why
@@ -1519,7 +1545,7 @@ AU-222). Who answers it or puts it away is what the server
   2026-10-23): the ✎ button beside ⤢ (on its page, beside the title) opens a small boxed form under the card's
   content: Título (a text field), Colección (Boni's searchable list, the one of relations and forms: the chosen
   collection as a chip, typing filters, the collections under Tareas, Eventos and Otras by what each keeps, a done
-  box or a day, so «tarea o evento» is that one choice, and a last row «Crear «nombre»» makes a collection that does
+  box or a day (one with an amount is under Otras, and one that may last days is an event though it has a box; task 222), so «tarea o evento» is that one choice, and a last row «Crear «nombre»» makes a collection that does
   not exist yet and leaves it chosen; tasks 47 and 53, 2026-11-04: as elsewhere in Boni, with a search
   bar and an option to create a collection), then the chosen collection's
   day and hours as its own rows (each a cell, like a table's), the rest folded under «Propiedades», and "Deshacer
@@ -1625,8 +1651,9 @@ AU-222). Who answers it or puts it away is what the server
   «Apagada» or «Sin publicar») · Última ejecución · Ejecuciones · De («Tú», «Boni», «Boni tiene una versión nueva» while a version Boni added waits in «Versiones» over a drawing he changed (AU-221), or «Página «Gastos»»). The
   automations of the new format come first, the newest first, each «Sin publicar» with no runs (published and run
   from F14d); then the flows of before, those on first. What starts an automation is kept at save, so the list never
-  reads a draft (1,000 automations and 40 flows are listed in 8 ms of the server's CPU). An automation's row only
-  opens and is deleted (with «Deshacer»); a flow of before's name and state change in place as before, a flow of
+  reads a draft (1,000 automations and 40 flows are listed in 8 ms of the server's CPU). An automation's row
+  opens, runs («Ejecutar», not on one that only Boni starts, as «Aviso del presupuesto») and is deleted («Nombre»
+  eliminada, with «Deshacer»); its menu has no «Cambiar nombre», which is its editor's (task 222); a flow of before's name and state change in place as before, a flow of
   Boni's keeps its name and is turned off, never deleted. **«Nueva»** (in the head and under the table; «Buscar» has
   it as «Nueva automatización (Automatizaciones)») opens the new editor on an empty canvas and asks the server for
   nothing: the automation is made by its first step, named «Nueva automatización» until the owner renames it. With nothing
@@ -1635,7 +1662,8 @@ AU-222). Who answers it or puts it away is what the server
   A row's name opens it: an automation in the new editor (below), a flow of before in the editor of before, its page
   of always. Its row in «Mis datos» opens «Automatizaciones». No «Modelos» tab (decision 3 of F8): what configures the
   models is Ajustes → Modelos, what they do and cost is on the map. On the phone «Páginas» lists «Automatizaciones»
-  under «De Boni»: there the map is looked at and a flow of before tried or run, never changed (no «Nueva», in the
+  under «De Boni», its table drawn as a list (task 222): the name, and under it in `--muted` what starts it and its
+  state; there the map is looked at and a flow of before tried or run, never changed (no «Nueva», in the
   header or under the table; its rows only open, nothing chosen, renamed, deleted or edited in a cell; the editor of
   before read only, with «Probar»); the map opens no smaller than half its size, so its cards can be read, the rest a
   finger or a pinch away.
@@ -1674,7 +1702,8 @@ AU-222). Who answers it or puts it away is what the server
   with the upload icon. «⋯» gains «Ejecutar» (published only) and «Ajustes» above a separator, then Duplicar and
   Eliminar. The phone shows none of them but the switch and «Ejecutar», a small button, once published: the name has its
   own line and they go under it, the tabs on the left and the switch and «Ejecutar» on the right (AU-74, decision 15:
-  there it is looked at, tested, run and turned off or on, never edited or published). **«Publicar»** saves what is
+  there it is looked at, tested, run and turned off or on, never edited or published; one tap on the switch is all it
+  takes, so its notice says «Encendida» or «Apagada» with «Deshacer», task 222). **«Publicar»** saves what is
   owed, then opens a 600 px modal titled «Publicar «nombre»»: «Será la versión 5.» («Será la versión 1 y quedará
   encendida.» the first time); «Qué cambia respecto a la versión 4», one line per change (a step added or changed is
   a link that closes the modal and opens it); «Antes de publicar», what stops it first in `--bad`, then what is worth
@@ -1698,7 +1727,7 @@ AU-222). Who answers it or puts it away is what the server
   same commit as the window, `useLayoutEffect`, not in an effect the browser may run after the key).
 - **«Versiones»** (F14d P3b, `AutomationVersions.tsx`, `automations/versions.ts`; AU-98, decision 12; the sketch's
   screen 8 as a model). «⋯» has «Versiones» under «Ajustes» once it is published (not on the phone). It takes the
-  canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» over the versions, the newest
+  canvas's place, laid out as «Ejecuciones»: on the left, 330 px, «Volver al editor» (a button of one line) over the versions, the newest
   first, each a row of two lines: «Versión 3 · hace 2 días» and whose, «Tú» or «De Boni», with «La que corre» in a pill
   of `--accent-soft` on the one that runs. On the right the one chosen (the one that runs at first): a bar with «Versión 3»,
   its date in full · whose, «Comparar con» (a small select, «Ninguna» and the other versions) and «Volver a esta» (not
@@ -1882,13 +1911,14 @@ AU-222). Who answers it or puts it away is what the server
   the tabs wrap. A key typed in the view redraws only its step's card (A-15).
   **On the phone** (under 640 px, the app's phone layout; F14b G, AU-74; `PhoneContext` in `AutomationTest.tsx`) an
   automation is looked at and tested, never changed. The header is its name as text (the app's own bar goes back; no
-  «Guardado», no «⋯»); the canvas fills what is left above the tab bar and opens never smaller than half size (its
-  middle, the rest a finger away). One finger moves it, two zoom it, a finger on a step moves the canvas and not the
+  «Guardado», no «⋯»); the canvas fills what is left above the tab bar and opens never smaller than 80 %, so its
+  names are read (task 222; its middle, the rest a finger away). One finger moves it, two zoom it, a finger on a step moves the canvas and not the
   step, and a tap on a step opens its view. Nothing that changes is drawn: no «+», no step bar, no arrow's bar, no
   «Ordenar», no menus. At the bottom «Probar» and «Registro» take the whole width, the zoom's three buttons just above
   them on the left. The step's view covers the canvas, one column with three tabs, «Entrada | Parámetros | Salida»
   («Parámetros» first; no «Ajustes»): the name is text, the parameters are drawn as on the computer but disabled
-  (a disabled fieldset, and an expression's box is not editable), each name above its control, which takes the whole
+  (a disabled fieldset, and an expression's box is not editable) under a pill «Solo lectura», the cross at the top right
+  in the name's line (task 222), each name above its control, which takes the whole
   width, and there is no «Probar paso»; an ENTRADA or a
   SALIDA with nothing tested says «Sin probar» and nothing else. A trigger's «Datos de prueba» can be typed: they are
   the next test's, never the draft's.
@@ -1930,7 +1960,9 @@ AU-222). Who answers it or puts it away is what the server
   focus in it), and a step changed since its test says «desactualizada» with «Probar paso» above its rows. Moving
   a box or renaming a step ages nothing. A failed step's arrows and its outputs with no arrow have no count. Wherever
   a row's value is shown («Esquema», «Tabla», «Haría esto», a chip, a preview), a choice is its option's name, never
-  its id; «JSON» shows the row as it is.
+  its id, and in the first three a related record is its title, a box «Sí» or «No», a day «31 dic 2026» and a list its
+  values one after another (task 222); «JSON» shows the row as it is. In «Campo · Valor» each value is under its field,
+  as wide as the row, and a card's summary says a text with citations by each one's name, never «{{ … }}».
 - **«Preguntar», «Avisar» and «Responder»** (F15 P2, `AutomationPeople.tsx`; AU-125, AU-201, AU-202, AU-203): the
   category «Preguntar o avisar» of «+». «Preguntar» shows «Pregunta», «Respuesta» («Sí o no», «Una opción», «Varias
   opciones», «Texto», «Un número», «Una fecha», «Una fila de…», «Un archivo») and «Días de espera»; «Opciones» only with «Una opción» or «Varias opciones», one input per
@@ -2223,7 +2255,9 @@ AU-222). Who answers it or puts it away is what the server
   over the top left corner, **«Explicación»** (task 91, formerly «Por dónde fue»), with «×» to hide it (kept hidden on
   the device; a chip «Explicación» brings it back, and the map fits below it while it is there), tells it in words («Empezó con «Reunión con secretaría el
   jueves» (Correos)», «Leer correo (v3) · 20 oct, 11:05», «Propuso «Preparar la reunión» · aceptada», «Escribió
-  «Café» en Gastos»; three of each, then «y 2 más»), with **«Detalles»** (each step in the Registro's words and what it
+  «Café» en Gastos»; three of each, then «y 2 más»), with one that stopped says so there in `--bad`, «Se paró en «Leer»: el modelo no respondió» («Se paró antes del primer
+  paso: …» when nothing ran), and one opened from the conversation has «Volver a la conversación», as `Esc` does (task
+  222); with **«Detalles»** (each step in the Registro's words and what it
   does, what a model answered, «Leyó», «Decisiones», «Modelos»; «Menos» folds it) and «Copiar»; and a chip «Ejecución · 6 nov,
   00:52 ×» that takes both away. **«¿De dónde viene?»**, in a
   row's right-click menu (not in Boni's own collections), asks the server who made the record: one a flow or the
@@ -2430,14 +2464,23 @@ AU-222). Who answers it or puts it away is what the server
   models did is the page «Uso de la IA».
 - **Registro** (Boni): an ordinary template page over the read-only «Ejecuciones» collection, with total runs, time and
   cost, a daily chart and the runs table. «Actividad» links to that page. The conversation's «Registro» keeps the
-  detailed run list with each step and Undo; it does not require access to the audit.
-- **Auditoría** (Boni, from the conversation; crumbs «Registro / Auditoría»): read-only, as a collection: «Verificar la
+  detailed run list with each step and Undo; it does not require access to the audit. Between the runs, where it was,
+  what he refused («Propuesta rechazada · «Reunión»», task 222); on top, «Tus cambios» opens «Auditoría» on
+  his own changes.
+- **Auditoría** (Boni, from the conversation; crumbs «Registro / Auditoría»): as a collection, where only a change by hand is taken back: «Verificar la
   cadena» (then `--good` «Cadena verificada» or `--bad` «La cadena no cuadra»), filters (a segmented Todos / Modelos /
   MCP / Boni / Personas and a select of collections; «Una ejecución ✕» when it shows one run), and a table of actions
   (Cuándo, Quién with its colour dot, Acción in words — «Buscó «dentista»», «Leyó», «Descargó una web», a refused one
   in `--bad` «Intentó: …» — and Sobre: the collections and records it saw, «con la nota» when the text reached it, what
-  it changed). What a person created, edited, deleted or restored is among them, by when, from the records' own history
-  (task 220): «Editó», and its collection, record and fields; its panel has «Abrir». Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
+  it changed). **What a person changed by hand** is among them, by when, from the records' own history
+  (tasks 220 and 222): «Creó», «Cambió · Título, Fecha»,
+  «Borró», «Recuperó» or «Deshizo», the collection and the record (a link to it), and «Deshacer» at the end of the line
+  while nothing changed it since; one undone says «(deshecho)» in `--muted`, never cut. The saves of one sitting are one
+  line, unless Boni changed the record between them. What an import wrote is there too, with no «Deshacer». A page («Páginas · «Título»») and a collection («Cambió la
+  colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
+  aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
+  («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
+  Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
   title, its collection and fields, «con la nota» in amber or «sin la nota» in `--good`, the fields seen only as their
   shape), «Lo que escribió» (a model's own answer as plain text, or the records it changed), «Argumentos», whether it
   was allowed, and «Ver toda la ejecución». On the phone the five filters are read whole and each row says what was done

@@ -101,6 +101,15 @@ describe("when Boni would accept a proposal alone (measured, not done)", () => {
     expect([...history.keys()].every((k) => k.includes("mail:"))).toBe(true);
   });
 
+  it("problem 241 · counts only what was taken from a mail, as the «Registro» says", () => {
+    const store = env();
+    proposal(store, "ana.ejemplo@example.com", { accept: true });
+    const p = proposal(store, "ana.ejemplo@example.com");
+    store.journal.addProposal({ ...p, id: "p-sin-correo", sources: ["user:portatil-ejemplo"] });
+    store.journal.setProposal("p-sin-correo", "accepted", 9, null);
+    expect(measure(store).decided).toBe(1);
+  });
+
   it("the rule: at least MIN decided like it, the last WINDOW all accepted as proposed", () => {
     expect(MIN).toBe(3);
     expect(WINDOW).toBe(5);

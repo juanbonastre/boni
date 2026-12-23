@@ -242,6 +242,13 @@ export interface RowView {
  * and its first and last rows. Asked once when a step is opened and after each test; every keystroke is then
  * resolved in the app with `resolve` of `@boni/automations`, with no call (A-15).
  */
+/** Some rows of a step, how many there are, and the titles of the records their values point to, by id. */
+export interface RowsPage {
+  rows: RowView[];
+  total: number;
+  titles?: Readonly<Record<string, string>>;
+}
+
 export interface Sample {
   current: RowView | null;
   /** How many rows came in. */
@@ -528,7 +535,7 @@ export interface AutomationsClient {
   rows(
     id: string,
     at: { step: string; side: "in" | "out"; name: string; offset: number },
-  ): Promise<{ rows: RowView[]; total: number }>;
+  ): Promise<RowsPage>;
   /** `GET automations/:id/test/sample`. */
   sample(id: string, step: string): Promise<Sample>;
   /**
@@ -566,7 +573,7 @@ export interface AutomationsClient {
     id: string,
     run: string,
     at: { step: string; side: "in" | "out"; name: string; offset: number },
-  ): Promise<{ rows: RowView[]; total: number }>;
+  ): Promise<RowsPage>;
   /** `GET automations/:id/runs/:run/asked` (AU-193): «Ver todo» of what a run asked, 50 from `offset`. */
   asked(id: string, run: string, offset: number): Promise<{ asked: AskedRow[]; total: number }>;
   /** `POST automations/:id/runs/:run/retry` (AU-100): another run with its data; `undo` undoes that one first. */
@@ -729,9 +736,15 @@ export function runViewOf(x: unknown): RunView {
   };
 }
 
-const rowsOf = (r: unknown) => {
+const rowsOf = (r: unknown): RowsPage => {
   const o = isObj(r) ? r : {};
+  const titles = isObj(o.titles)
+    ? Object.fromEntries(
+        Object.entries(o.titles).filter((x): x is [string, string] => typeof x[1] === "string"),
+      )
+    : {};
   return {
+    titles,
     rows: Array.isArray(o.rows) ? (o.rows.filter(isObj) as unknown as RowView[]) : [],
     total: typeof o.total === "number" ? o.total : 0,
   };

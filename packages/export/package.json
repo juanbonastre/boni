@@ -22,7 +22,8 @@
     "@boni/agent": "workspace:*",
     "@boni/calendar": "workspace:*",
     "@boni/entities": "workspace:*",
-    "@boni/store": "workspace:*"
+    "@boni/store": "workspace:*",
+    "@boni/views": "workspace:*"
   },
   "devDependencies": {
     "@boni/pace": "workspace:*",

@@ -76,20 +76,6 @@ export interface AccessRow extends Seen {
   run: string | null;
 }
 
-/** A change to a record that no action tells of (a person's hand, an import): what it was on and which fields, never values. */
-export interface LoneChange {
-  seq: number;
-  at: number;
-  by: By;
-  run: string | null;
-  kind: string;
-  target: string;
-  type: string;
-  /** The fields an edit changed; whether it changed the text. */
-  fields: string[];
-  body: boolean;
-}
-
 export interface Verification {
   ok: boolean;
   ops: number;
@@ -131,18 +117,6 @@ export interface Audit {
     before?: number;
     limit?: number;
   }): ActionRow[];
-  /**
-   * The changes to records of `types` that are in no action (a person's edits, an import), newest first and before
-   * operation `before`: with `actions`, everything anyone did (task 220). Ids only, as the audit.
-   */
-  loneChanges(q: {
-    types: readonly string[];
-    by?: string;
-    byPrefix?: string;
-    run?: string;
-    before?: number;
-    limit?: number;
-  }): LoneChange[];
   /** How many actions in [from, to) by actors whose `by` starts with `byPrefix`, of one tool: counted, never read. */
   countActions(q: { from: number; to: number; byPrefix: string; tool: string }): number;
   /** What each action saw, for some actions. */
@@ -683,44 +657,6 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
         )
         .all(...args, Math.min(q.limit ?? 100, 1000))
         .map(actionOf);
-    },
-    loneChanges: (q) => {
-      // Older rows say who only by the actor and the device (`byOf`).
-      const who =
-        "coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END)";
-      const where = ["o.action IS NULL", "o.kind != 'schema'"];
-      const args: (string | number)[] = [];
-      const add = (sql: string, ...v: (string | number)[]) => {
-        where.push(sql);
-        args.push(...v);
-      };
-      add(`e.type IN (${q.types.map(() => "?").join(", ") || "NULL"})`, ...q.types);
-      if (q.by) add(`${who} = ?`, q.by);
-      if (q.byPrefix) add(`substr(${who}, 1, ?) = ?`, q.byPrefix.length, q.byPrefix);
-      if (q.run) add("o.run = ?", q.run);
-      if (q.before !== undefined) add("o.seq < ?", q.before);
-      // What an MCP call wrote is said by the call, through its run.
-      where.push("(o.run IS NULL OR NOT EXISTS (SELECT 1 FROM actions a WHERE a.run = o.run))");
-      return db
-        .prepare(
-          `SELECT o.seq, o.at, ${who} AS who, o.run, o.kind, o.target, e.type,
-             CASE o.kind WHEN 'update' THEN (SELECT json_group_array(key) FROM json_each(o.after, '$.values')) END AS fields,
-             CASE o.kind WHEN 'update' THEN json_type(o.after, '$.body') IS NOT NULL ELSE 0 END AS body
-           FROM ops o JOIN entities e ON e.id = o.target
-           WHERE ${where.join(" AND ")} ORDER BY o.seq DESC LIMIT ?`,
-        )
-        .all(...args, Math.min(q.limit ?? 100, 1000))
-        .map((r) => ({
-          seq: Number(r.seq),
-          at: Number(r.at),
-          by: r.who as string,
-          run: (r.run as string | null) ?? null,
-          kind: r.kind as string,
-          target: r.target as string,
-          type: r.type as string,
-          fields: p(r.fields) ?? [],
-          body: r.body === 1,
-        }));
     },
     accessOf: (seqs) => {
       const out = new Map<number, Seen[]>();

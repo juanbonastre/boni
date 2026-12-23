@@ -7,7 +7,7 @@ import type { KeyboardEvent } from "react";
 
 const CONTROL = ".db-cell, .db-check, .db-file, .th-button, button";
 /** The lines the arrows go through: the head, the rows and the foot; not a group's name nor its «Cargar más». */
-const LINES = "thead tr, tr[data-row], tr.db-calc-row";
+const LINES = "thead tr, tr[data-row], tr.db-calc-row, .db-lines-away tr";
 
 /** A letter, a digit or a sign: what starts writing a value. */
 export const isTyping = (e: {
@@ -60,7 +60,10 @@ export function gridKeys(e: KeyboardEvent<HTMLTableElement>, rename: (row: strin
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") to = line.cells[cell.cellIndex + step];
   else {
     const lines = [...e.currentTarget.querySelectorAll<HTMLTableRowElement>(LINES)];
-    to = lines[lines.indexOf(line) + step]?.cells[cell.cellIndex];
+    const next = lines[lines.indexOf(line) + step];
+    // Rows far from the screen are not in the page (TableLines.tsx): back to where he was, which brings them.
+    if (next?.closest(".db-lines-away")) cell.scrollIntoView({ block: "center" });
+    else to = next?.cells[cell.cellIndex];
   }
   // At the table's edge the key does nothing, and the page does not move under it.
   e.preventDefault();

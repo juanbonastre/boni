@@ -327,12 +327,10 @@ describe("the Boni API v1", () => {
     const req = example("action-request");
     const ok = await json("POST", "/api/v1/actions", req);
     expect(ok.body).toEqual(example("action-result-ok"));
-    // A record of Movimiento with the capture's values, titled by its concept and amount; the person by the
+    // A record of Movimiento with the capture's values, titled by its concept alone (problem 308); the person by the
     // name this (older) request gives her, as her record.
     const made = () =>
-      store
-        .list("t_movimiento")
-        .filter((s) => s.entity.values.f_title === "Menu con Lucia 12,50 EUR");
+      store.list("t_movimiento").filter((s) => s.entity.values.f_title === "Menu con Lucia");
     expect(made()).toHaveLength(1);
     expect(made()[0]?.entity.values).toMatchObject({
       f_amount: -12.5,
@@ -340,6 +338,9 @@ describe("the Boni API v1", () => {
       f_created: "2026-10-12",
     });
     expect(made()[0]?.labels.f_amount?.integrity).toBe("user");
+    // Marked as every other movement is, so a filter by «type» finds it (problem 306).
+    const kinds = store.list("t_movimiento").map((s) => s.entity.values.f_type);
+    expect(new Set(kinds)).toEqual(new Set(["movement"]));
     const event = new TextDecoder().decode((await reader.read()).value);
     expect(event).toMatch(/^event: changed\ndata: \{"what":"data","at":"[^"]+"\}\n\n$/);
     await reader.cancel();
@@ -360,7 +361,7 @@ describe("the Boni API v1", () => {
       ...req,
       client_id: "1f8a4c9e-3b5d-4e1a-9c2f-7d6b5a4e3c21",
     });
-    expect(again.body.message).toBe("Guardado: Menu con Lucia 12,50 EUR");
+    expect(again.body.message).toBe("Guardado: Menu con Lucia, 12,50 €");
     expect(made()).toHaveLength(2);
   });
 
@@ -377,7 +378,7 @@ describe("the Boni API v1", () => {
       client_id: id,
       values: { amount: "3,2", account: "efectivo", category: "bebida/cafe", concept: "Café" },
     });
-    expect(good.body).toMatchObject({ status: "ok", message: "Guardado: Café 3,20 EUR" });
+    expect(good.body).toMatchObject({ status: "ok", message: "Guardado: Café, 3,20 €" });
     expect(
       (await json("POST", "/api/v1/actions", { action: "otra.cosa", client_id: id, values: {} }))
         .body,

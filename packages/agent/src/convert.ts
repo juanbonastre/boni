@@ -231,6 +231,9 @@ export const TRANSLATION: Readonly<Record<string, string>> = {
   "fn:case@type": "untranslated:chooses",
 };
 
+/** The types whose internal name a plan of Boni's uses as a step's id, as the editor names them (`nameFor`). */
+const SAID_TYPES: Readonly<Record<string, string>> = { [NOTIFY_TYPE]: "Avisar" };
+
 /** The names the four triggers of before and the four of Boni's give their step: what citations name. */
 export const TRIGGER_NAMES: Readonly<Record<string, string>> = {
   manual: "Disparado por el usuario",
@@ -897,7 +900,16 @@ class Translator {
     }
   }
 
-  /** The step of a plan step, by its id and its name, which is the plan step's id: what citations name. */
+  /**
+   * A step's name: the plan step's id, but one that is only the internal name of its type is said as the editor says
+   * that type («Avisar», never «notify»; task 222), unless another step of the plan goes by that name.
+   */
+  private nameFor(s: Step, type: string): string {
+    const said = s.id === type ? SAID_TYPES[type] : undefined;
+    return said && !this.input.plan.steps.some((x) => x.id === said) ? said : s.id;
+  }
+
+  /** The step of a plan step, by its id and its name (`nameFor`): what citations name. */
   private main(
     s: Step,
     type: string,
@@ -908,7 +920,7 @@ class Translator {
     return this.add(
       {
         id: `p-${s.id}`,
-        name: s.id,
+        name: this.nameFor(s, type),
         type,
         params,
         settings: {

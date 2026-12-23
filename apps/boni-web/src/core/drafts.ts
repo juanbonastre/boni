@@ -50,3 +50,18 @@ export function draftToNew(drafts: Drafts, conversation: string): Drafts {
   const { [conversation]: draft, ...rest } = drafts;
   return draft && !rest[NEW_DRAFT] ? { ...rest, [NEW_DRAFT]: draft } : rest;
 }
+
+/** Messages that waited for the turn going on, back in their conversations' bars, before what is written there now. */
+export function withQueued(
+  drafts: Drafts,
+  queue: readonly { conversation: string | null; request: string; pointed: Pointed[] }[],
+): Drafts {
+  return [...queue].reverse().reduce(
+    (all, q) =>
+      withDraft(all, q.conversation, (d) => ({
+        text: d.text ? `${q.request}\n${d.text}` : q.request,
+        pointed: [...q.pointed, ...d.pointed],
+      })),
+    drafts,
+  );
+}

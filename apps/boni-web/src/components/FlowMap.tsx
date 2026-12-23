@@ -96,12 +96,14 @@ import {
   stepName,
   stopStep,
   valueText,
+  whyText,
 } from "../core/runText.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
 import { phoneLayout } from "../host.ts";
 import {
   agentApi,
   errorText,
+  leaveRun,
   lightKeys,
   openCollection,
   openPage,
@@ -1005,6 +1007,23 @@ function RunWay({
     ...xs.slice(0, NAMED).map(line),
     ...(xs.length > NAMED ? [t("way.more", { n: xs.length - NAMED })] : []),
   ];
+  // One that stopped says it: at which step (none yet, while it was thought out) and why, as «Copiar» does.
+  const stopped = run.status === "stopped" || run.status.startsWith("stopped:");
+  const at = stopped ? stopStep(run.steps) : null;
+  const why = whyText(
+    t,
+    run.steps.find((s) => s.id === at)?.error ?? run.status.slice("stopped:".length),
+  );
+  const name = w.steps.find((s) => s.id === at)?.name;
+  const stop = !stopped
+    ? null
+    : name
+      ? t("way.stoppedAt", { step: name, why })
+      : t(run.steps.length ? "way.stopped" : "way.stoppedFirst", { why });
+  // Asked from the conversation, the way back to it.
+  const fromChat = useStore(
+    (s) => s.view.kind === "flows" && s.view.map?.back?.view.kind === "chat",
+  );
   const lines = [
     ...(run.input
       ? [t("way.from", { title: run.input.title || "…", collection: run.input.collection })]
@@ -1060,6 +1079,7 @@ function RunWay({
         {lines.map((l, i) => (
           <li key={i}>{l}</li>
         ))}
+        {stop && <li className="mp-way-stop">{stop}</li>}
       </ol>
       {more && (
         <div className="mp-way-more">
@@ -1106,6 +1126,11 @@ function RunWay({
         <button type="button" className="link-btn small" onClick={copy}>
           {t("log.copy")}
         </button>
+        {fromChat && (
+          <button type="button" className="link-btn small" onClick={leaveRun}>
+            {t("way.back")}
+          </button>
+        )}
       </div>
     </section>
   );

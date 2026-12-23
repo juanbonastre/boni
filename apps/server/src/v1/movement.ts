@@ -3,8 +3,9 @@ import { abs, type Dec, money, neg } from "./decimal.ts";
 
 /**
  * The movement a capture makes (ported from the first Boni's expenses/note.py, itself a port of gastos-app's
- * MovementNote): its title (the concept or the merchant, and the amount), its properties by name and the people
- * it was with as records of Persona (their ids).
+ * MovementNote): its title (the concept or the merchant; the amount is only in its own field, or a corrected one
+ * would leave the title saying the old), its properties by name and the people it was with as records of Persona
+ * (their ids).
  */
 export interface MovementDraft {
   kind: "gasto" | "ingreso";
@@ -36,14 +37,17 @@ export function slug(s: string, max = 60): string {
     .replace(/^-+|-+$/g, "");
 }
 
-const euros = (x: Dec) => money(abs(x)).replace(".", ",");
+const titleOf = (d: MovementDraft) => d.concept.trim() || d.merchant.trim() || "Movimiento";
+
+/** A captured movement as its notice names it: «Menú con Ana, 12,50 €». */
+export const saidMovement = (d: MovementDraft) =>
+  `${titleOf(d)}, ${money(abs(d.amount)).replace(".", ",")} €`;
 
 export function movementRecord(d: MovementDraft, created: string): ByName {
   const signed = d.kind === "gasto" ? neg(abs(d.amount)) : abs(d.amount);
   const merchant = d.merchant.trim();
-  const title = d.concept.trim() || merchant || "Movimiento";
   return {
-    title: `${title} ${euros(d.amount)} EUR`,
+    title: titleOf(d),
     values: {
       date: d.date,
       time: d.time,

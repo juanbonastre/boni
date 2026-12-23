@@ -28,11 +28,12 @@ import {
   recordUserRead,
   setAuditSettings,
   systemColumns,
+  undoHand,
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks } from "./blocks.ts";
-import { createByName } from "./byName.ts";
+import { createByName, sharedKind } from "./byName.ts";
 import {
   type CalendarSource,
   calendarDefs,
@@ -369,7 +370,9 @@ export function makeApp(opts: ServerOptions): App {
     // "Apuntar gasto": the movement goes into Boni as a record of Movimiento.
     intoBoni: (account, movement, device) => {
       const store = moneyStore(account);
-      return store ? createByName(store, "t_movimiento", movement, device) : null;
+      if (!store) return null;
+      const values = { ...sharedKind(store, "t_movimiento"), ...movement.values };
+      return createByName(store, "t_movimiento", { ...movement, values }, device);
     },
     outOfBoni: (account, record, device) => {
       const store = moneyStore(account);
@@ -1032,6 +1035,12 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, auditSummary(store, url, now()));
         if (route === "GET /api/data/audit/actions")
           return send(res, 200, auditActions(store, url));
+        if (route === "POST /api/data/audit/undo") {
+          const n = undoHand(store, s.device, await bodyOf(req));
+          return n === null
+            ? send(res, 409, { error: "cannot-undo" })
+            : send(res, 200, { undone: n });
+        }
         if (route === "GET /api/data/audit/actions/:seq") {
           const a = auditAction(store, Number(params.seq));
           return a ? send(res, 200, a) : send(res, 404, { error: "not-found" });

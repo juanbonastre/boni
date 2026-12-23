@@ -9,7 +9,7 @@
  * header says of the version that runs, the switch «Encendida», «Publicar» with its screen, «⋯ → Ejecutar» and
  * «⋯ → Ajustes» (AU-95, AU-96, AU-97, AU-194, AU-17; AutomationPublish.tsx).
  */
-import { type Automation, type Cell, DRAFT_MAX, isTrigger } from "@boni/automations";
+import { type Automation, type Cell, DRAFT_MAX } from "@boni/automations";
 import { SYS } from "@boni/views";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +28,7 @@ import {
   publishWord,
   refusedWords,
 } from "../automations/publishing.ts";
-import { runRefusedWords } from "../automations/runWords.ts";
+import { handTriggers, runRefusedWords } from "../automations/runWords.ts";
 import {
   askTest,
   change,
@@ -664,7 +664,7 @@ export function AutomationPage({
     }
   };
   /** The switch (AU-194): on or off, nothing runs on turning it on. */
-  const toggle = async (on: boolean) => {
+  const toggle = async (on: boolean, undoing = false) => {
     const s = latest.current;
     if (!s?.id || !published) return;
     try {
@@ -672,13 +672,20 @@ export function AutomationPage({
       if (isRefused(r)) return toast(refusedWords(t, r.refused));
       setPublished((p) => (p ? { ...p, enabled: r.enabled } : p));
       void loadRows(SYS.flows.id);
+      // On the phone one tap is all it takes (decision 15): it says it, with the way back (task 222).
+      if (phone && !undoing)
+        toast(t(r.enabled ? "flows.enabled" : "flows.disabled"), {
+          label: t("toast.undo"),
+          boniAction: "automations.enable",
+          run: () => void toggle(!on, true),
+        });
     } catch (e) {
       toast(touchError(t, e));
     }
   };
   /** The version's document and whether «Ejecutar» runs at once: one trigger asking no field, no unpublished change. */
   const atOnce = (doc: Automation): string | null => {
-    const triggers = doc.steps.filter(isTrigger);
+    const triggers = handTriggers(doc);
     const only = triggers.length === 1 ? triggers[0] : undefined;
     const draft = latest.current?.draft;
     const changes = !!draft && publishWord(draft, published) === "changes";
@@ -692,6 +699,7 @@ export function AutomationPage({
     const p = publishedRef.current;
     // Until the version's document arrives (a moment after opening) its trigger is not known.
     if (!p || p.running === null || !p.doc) return;
+    if (!handTriggers(p.doc).length) return toast(t("auto.run.byBoni"));
     if (!p.enabled) {
       toast(t("auto.run.off"), {
         label: t(DO.turnOn),
@@ -727,6 +735,7 @@ export function AutomationPage({
               lostNames(useStore.getState().dataTypes),
             ),
           );
+        else if (r.refused === "invalid") toast(t("auto.run.byBoni"));
         else toast(refusedWords(t, r.refused));
         return;
       }
@@ -935,6 +944,8 @@ function Header({
   const words = over ? tooLarge(t, over) : t(SAVE_WORDS[save]);
   const pub = state && exists ? publishWord(state.draft, published) : null;
   const isPublished = published !== null && published.running !== null;
+  // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
+  const byHand = isPublished && (!published.doc || handTriggers(published.doc).length > 0);
   // On the flow of before (decision 21): its state instead of the switch, which would be refused (AU-228).
   const reverted = conversion?.state === "reverted";
   return (
@@ -1063,7 +1074,7 @@ function Header({
           </label>
         )}
         {/* AU-74: the phone looks, tests and, once published, runs and turns it off or on; it neither edits nor publishes. */}
-        {exists && phone && isPublished && (
+        {exists && phone && byHand && (
           <button
             type="button"
             className="btn small auto-run-phone"
@@ -1087,7 +1098,7 @@ function Header({
           <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
             {(close) => (
               <>
-                {isPublished && (
+                {byHand && (
                   <MenuRow
                     label={t(DO.run)}
                     boniAction="automations.run"
