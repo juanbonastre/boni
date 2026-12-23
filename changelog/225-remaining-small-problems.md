@@ -1,4 +1,4 @@
-- 86 more small problems of the test campaign no longer happen in Boni: the sidebar and getting around, «Buscar»,
+- 83 more small problems of the test campaign no longer happen in Boni: the sidebar and getting around, «Buscar»,
   «Automatizaciones», «Ajustes», the conversation, the Bandeja, the phone, the light theme, dates and speed (task 225).
   - **The sidebar**: its right edge is dragged (double click puts it back), what is folded stays folded after a reload,
     «Buscar» and Boni's places stay in sight, and every row has one edge and one size. A reload comes back to the screen
