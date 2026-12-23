@@ -53,6 +53,7 @@ import { useDialogFocus } from "./dialogFocus.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ModelsSettings } from "./ModelsSettings.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
+import { ServerUpdate } from "./ServerUpdate.tsx";
 
 /** Settings (Boni Calendar's modal): account, appearance and, on the desktop, the tray and the widgets. */
 export function SettingsModal() {
@@ -69,6 +70,7 @@ export function SettingsModal() {
     | "extensions"
     | "mail"
     | "data"
+    | "server"
     | "appearance"
     | "desktop";
   const sections: Section[] = [
@@ -76,6 +78,7 @@ export function SettingsModal() {
     // What was the page «Modelos» (design audit, 2026-10-25): what configures Boni lives here.
     ...(linked ? (["models", "ai", "decisions", "extensions", "mail"] as const) : []),
     ...(linked && (host.saveExport || settings.backup) ? (["data"] as const) : []),
+    ...(linked ? (["server"] as const) : []),
     "appearance",
     ...(host.desktop ? (["desktop"] as const) : []),
   ];
@@ -172,6 +175,7 @@ export function SettingsModal() {
                 {settings.backup && <BackupSettings />}
               </>
             )}
+            {section === "server" && <ServerUpdate />}
             {section === "appearance" && <Appearance />}
             {section === "desktop" && <DesktopSettings />}
           </div>
@@ -416,7 +420,7 @@ function DesktopSettings() {
  * A group that opens and closes (a disclosure): its title and a one-line summary of what is inside, so
  * the section shows the common things first and the rest one click away.
  */
-function Disclosure({
+export function Disclosure({
   title,
   summary,
   defaultOpen = false,
@@ -1679,7 +1683,7 @@ function Extensions() {
 }
 
 /** A section still coming from the server keeps its room with the pulsing placeholder (docs/design-guide.md «Waiting»). */
-function Loading() {
+export function Loading() {
   const t = useStore((s) => s.t);
   return (
     <div

@@ -3414,7 +3414,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))
           rowLog.push("$types");
         if (method !== "GET" && p.startsWith("api/pages")) rowLog.push("$page");
-        const audited = p.startsWith("api/data/audit/");
+        // The audit's and the server's own update (A-51) answer as the test says, like the agent's.
+        const audited = p.startsWith("api/data/audit/") || /^api\/data\/server(\/|$)/.test(p);
         if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body, path);
         if (p === "api/pages-trash")
           return [

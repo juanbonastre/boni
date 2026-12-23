@@ -1850,6 +1850,18 @@ select.input {
 .setting-note {
   margin: 0 0 8px;
 }
+/* «Servidor» (A-51): the one-time code is six digits wide; the changelog's text keeps its lines. */
+.server-code {
+  width: 11rem;
+}
+.server-ended {
+  margin: 8px 0;
+}
+.server-needs {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .setting {
   display: flex;
@@ -8004,7 +8016,8 @@ button.ghost-open:hover {
 }
 
 /* The daily copy's state: in --bad when the last try failed. */
-.backup-status.bad {
+.backup-status.bad,
+.setting-note.bad {
   color: var(--bad);
 }
 /* Modelos: sections of folded rows; a click shows a row's detail, «Cambiar» the panel beside the page. */

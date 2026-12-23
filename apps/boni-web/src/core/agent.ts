@@ -2848,6 +2848,43 @@ function parseAuthserv(b: unknown): MailAuthserv | null {
   return { servers, trusted, seen: !!trusted && b.seen === true };
 }
 
+/** The server's version and its update, as `GET /api/data/server` says it (apps/server/src/update.ts). */
+export interface ServerUpdateView {
+  on: boolean;
+  current: string | null;
+  release: {
+    version: string;
+    commit: string;
+    date: string;
+    needs: string;
+    ci: "green" | "red" | "running";
+  } | null;
+  lookedAt: number | null;
+  lookError: string | null;
+  run: {
+    id: string | null;
+    version: string;
+    previous: string;
+    phase: string;
+    outcome: string | null;
+    reason: string | null;
+    startedAt: number;
+    endedAt: number | null;
+  } | null;
+}
+
+function parseServerUpdate(b: unknown): ServerUpdateView {
+  const v = isObj(b) && b.on === true ? (b as unknown as ServerUpdateView) : null;
+  return {
+    on: v !== null,
+    current: v?.current ?? null,
+    release: v?.release ?? null,
+    lookedAt: v?.lookedAt ?? null,
+    lookError: v?.lookError ?? null,
+    run: v?.run ?? null,
+  };
+}
+
 export interface MailView {
   host: string;
   port: number;
@@ -5000,6 +5037,15 @@ export class AgentApi {
     parseAuthserv(await this.call("GET", "/authserv", undefined, "api/mail"));
   setMailAuthserv = async (id: string | null) =>
     parseAuthserv(await this.call("PUT", "/authserv", { id }, "api/mail"));
+  /** The server's own update (A-51): what is running, what is published, how the last one went. Asked every few
+   * seconds while one goes on, so with no line at the top. */
+  serverUpdate = async () =>
+    parseServerUpdate(await this.call("GET", "", undefined, "api/data/server", true));
+  lookServerUpdate = async () => void (await this.call("POST", "/look", {}, "api/data/server"));
+  installServer = async (version: string, commit: string, code: string): Promise<string> => {
+    const b = await this.call("POST", "/install", { version, commit, code }, "api/data/server");
+    return isObj(b) && typeof b.id === "string" ? b.id : "";
+  };
   saveMailGuide = async (input: {
     instructions?: string;
     rules?: Omit<MailRule, "id">[] | MailRule[];

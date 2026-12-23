@@ -228,6 +228,10 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/audit/rows/:id": "tailnet",
   "GET /api/data/audit/verify": "tailnet",
   "GET /api/data/audit/storage": "tailnet",
+  // The server's own update (update.ts, A-51): what is published, and what the owner asks with his code.
+  "GET /api/data/server": "tailnet",
+  "POST /api/data/server/look": "tailnet",
+  "POST /api/data/server/install": "tailnet",
   "GET /api/data/audit/settings": "tailnet",
   "PUT /api/data/audit/settings": "tailnet",
   "PUT /api/data/language": "tailnet",
