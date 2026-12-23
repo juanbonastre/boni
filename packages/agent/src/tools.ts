@@ -1091,7 +1091,8 @@ export function coreTools(): ToolRegistry {
     effect: "memory",
     area: "data",
     title: "Recordar",
-    describe: "Remember something for later turns",
+    describe:
+      "Remember something for later turns. In the user's own words (a quote of the request) it is kept; in yours, a card asks the user first and it is kept only if they say yes, so never say it is remembered: say that you ask",
     args: { text: { role: "content", required: true, describe: "what to remember" } },
     run({ memory }, a, extra) {
       return memory.save(a.text as Val, extra);

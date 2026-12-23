@@ -115,7 +115,12 @@ import {
   type Shortcut,
   type Widget,
 } from "./core/contract.ts";
-import { keepCorrections, setCorrection } from "./core/corrections.ts";
+import {
+  type Correction,
+  correctionNow,
+  keepCorrections,
+  setCorrection,
+} from "./core/corrections.ts";
 import { onCutPaste } from "./core/cutPaste.ts";
 import { inRun } from "./core/docModel.ts";
 import {
@@ -4028,19 +4033,22 @@ export function acceptProposal(
           run: () => showAutomation(asked.automation, { run: asked.run }),
         });
       } else {
+        const his = memoryWords(id);
         dropProposal(id);
         // A while to take it back (decided 2026-11-02): the toast's «Deshacer» undoes what it made and the card returns.
         decidedToast(
           opts.same
             ? t("inbox.acceptedSame", { title: opts.same })
             : t(
-                opts.done
-                  ? "inbox.acceptedDone"
-                  : edits
-                    ? "inbox.acceptedCorrected"
-                    : "inbox.accepted",
+                card?.tool === "memory.save"
+                  ? "inbox.memory.kept"
+                  : opts.done
+                    ? "inbox.acceptedDone"
+                    : edits
+                      ? "inbox.acceptedCorrected"
+                      : "inbox.accepted",
               ),
-          () => restoreProposal(id, r.run),
+          () => restoreProposal(id, r.run, his),
         );
       }
     } catch (e) {
@@ -4163,11 +4171,17 @@ export async function openWebmail(id: string) {
 export function rejectProposal(id: string) {
   return decide(id, "reject", async () => {
     try {
+      const memory = get().inbox.find((p) => p.id === id)?.tool === "memory.save";
       await agent.reject(id);
+      const his = memoryWords(id);
       dropProposal(id);
-      decidedToast(get().t("inbox.rejected"), () => restoreProposal(id));
+      decidedToast(get().t(memory ? "inbox.memory.refused" : "inbox.rejected"), () =>
+        restoreProposal(id, undefined, his),
+      );
     } catch (e) {
-      decideFailed(id, { text: errorText(get().t, e) });
+      // Accepted meanwhile on another device: what it made stays, and it says so.
+      if (e instanceof ApiError && DECIDE_CODES.has(e.code)) decideFailed(id, e.code);
+      else decideFailed(id, { text: errorText(get().t, e) });
     }
   });
 }
@@ -4178,13 +4192,18 @@ function decidedToast(text: string, undo: () => unknown) {
   inboxNotice = toastSeq;
 }
 
+/** What he wrote in a «¿Lo recuerdo?» as it is decided: «Deshacer» brings it back with the question (task 157). */
+const memoryWords = (id: string): Correction | null =>
+  get().inbox.find((p) => p.id === id)?.tool === "memory.save" ? correctionNow(id) : null;
+
 /** A decision taken back: the proposal waits again (its acceptance undone), the inbox reloads and it is said. */
-async function restoreProposal(id: string, run?: string) {
+async function restoreProposal(id: string, run?: string, his: Correction | null = null) {
   dismissToast();
   try {
     await agent.restore(id, run);
     rowsChanged();
     await loadInbox();
+    if (his && get().inbox.some((p) => p.id === id)) setCorrection(id, his);
     if (stepPlaces().includes(INBOX)) set({ cardFocus: { id, at: 0 } });
     // The notice of the decision before it, which this one covered, is back: it stays.
     if (!get().toast) toast(get().t("audit.undone"));
@@ -4192,7 +4211,7 @@ async function restoreProposal(id: string, run?: string) {
     toast(errorText(get().t, e));
     // It did not get there: Ctrl+Z tries again. One the server refuses would only be refused again.
     if (!(e instanceof ApiError) || e.status >= 500)
-      addStep(INBOX, { undo: () => restoreProposal(id, run) });
+      addStep(INBOX, { undo: () => restoreProposal(id, run, his) });
   }
 }
 

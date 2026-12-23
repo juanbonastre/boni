@@ -48,6 +48,9 @@ function proposedTitle(p: ProposalRow, def?: TypeDef): string {
   const row =
     rows.find((r) => r.arg === "values.title") ??
     (key ? rows.find((r) => r.arg === `values.${key}`) : undefined);
+  // «¿Lo recuerdo?» (task 157): the words it would remember, whole, since his yes from a turn's card is to them.
+  const words = row ? undefined : rows.find((r) => r.arg === "text")?.value;
+  if (words !== undefined) return text(words, Number.POSITIVE_INFINITY);
   return text(row?.value ?? v.title);
 }
 

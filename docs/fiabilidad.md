@@ -217,9 +217,9 @@ sugerencia es una decisión del procedimiento (ámbito `mail.guide`, «Revisora�
 siempre preguntada; `p` = lo que la guía candidata acertó de lo medido) y la respuesta del dueño la juzga: sí o
 «Cambiarlo…», acierto; no, fallo. Las sugerencias se contestan con una sola forma, [Descartar] [Cambiarlo…] [Añadir a
 la guía]: «Cambiarlo…» pone la sugerencia dicha como una persona al final de sus indicaciones, para que la escriba
-como quiera y la guarde (sus palabras, nunca las del modelo), y lo propuesto no vuelve a proponerse. Queda: la tarjeta
-«¿Lo recuerdo?» de `memory.save` (P1 de `docs/preferencias.md`) y los aprendices de otras áreas (interfaz,
-conciliación), que entrarán sobre este mismo procedimiento.
+como quiera y la guarde (sus palabras, nunca las del modelo), y lo propuesto no vuelve a proponerse. La tarjeta
+«¿Lo recuerdo?» de `memory.save` se contesta igual desde el 2026-12-23 (`docs/preferencias.md` §8). Quedan los
+aprendices de otras áreas (interfaz, conciliación), que entrarán sobre este mismo procedimiento.
 
 Fuentes: [Horvitz, «Principles of Mixed-Initiative User Interfaces» (CHI 1999)](https://erichorvitz.com/chi99horvitz.pdf),
 [Parasuraman, Sheridan y Wickens (2000), los niveles de automatización](https://www.mitre.org/sites/default/files/2021-11/pr-16-3426-lessons-lost-automation-in-aviation-definition-of-automation.pdf)

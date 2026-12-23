@@ -142,9 +142,10 @@ evaluación. El planificador las recibe **solo cuando la petición toca «Correo
 
 Por las vías que ya existen, ordenadas en `docs/preferencias.md` §5:
 - **De sus decisiones:** la revisora propone reglas y ejemplos para los ajustes de Correo, y el dueño dice sí o no.
-- **De lo que dice en el chat:** el planificador ya puede guardar recuerdos (`memory.save`). Ahora lo propone con una
-  tarjeta, «¿Lo recuerdo?», que el dueño acepta, rechaza o reescribe con sus palabras, y lo guarda donde toca. «Los boletines
-  de la universidad no me interesan» va a los ajustes de Correo. Nunca se guarda solo.
+- **De lo que dice en el chat:** lo que el planificador quiere recordar (`memory.save`) lo propone con una tarjeta, «¿Lo
+  recuerdo?» (hecha el 2026-12-23), que el dueño acepta, rechaza o reescribe con sus palabras. Hoy va siempre a Memoria;
+  que «los boletines de la universidad no me interesan» vaya a los ajustes de Correo queda para la P2 de
+  `docs/preferencias.md`. Nunca se guarda solo.
 
 ### 4.4 Respuestas con forma
 

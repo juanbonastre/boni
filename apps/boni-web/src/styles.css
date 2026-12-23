@@ -7494,6 +7494,10 @@ textarea.db-input {
   flex: none;
   margin-top: -4px;
 }
+/* «¿Lo recuerdo?» (task 157): what it would remember, whole, its lines kept. */
+.memory-said {
+  white-space: pre-wrap;
+}
 /* On the phone its icons are as tall as two lines: the title sits in their middle. */
 .m-app .inbox-card-head {
   align-items: center;

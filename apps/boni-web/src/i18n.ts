@@ -2665,6 +2665,11 @@ const es = {
   "chat.saveAsAutomation": "Guardar como automatización",
   "chat.saveAsAutomation.cannot": "No se puede guardar como automatización",
   "inbox.kind.proposal": "Propuesta",
+  "inbox.kind.memory": "¿Lo recuerdo?",
+  "inbox.memory.words": "Qué recordar",
+  "inbox.memory.change": "Cambiarlo…",
+  "inbox.memory.kept": "Recordado",
+  "inbox.memory.refused": "No se recuerda",
   "inbox.expiresIn": "caduca en {n} días",
   "inbox.expiresIn.one": "caduca en 1 día",
   "inbox.expiresToday": "caduca hoy",
@@ -3729,8 +3734,11 @@ const es = {
   "arg.limit": "Límite",
   "arg.page": "Página",
   "arg.proposal": "Propuesta",
+  // Of a server before «¿Lo recuerdo?» (task 157), which kept the model's words unused.
   "notice.memory-unconfirmed":
     "Boni ha guardado un recuerdo escrito por el modelo: no lo usará hasta que lo confirmes.",
+  "notice.memory-refused":
+    "Ya dijiste que no a recordar esto. Para que lo recuerde, escríbelo con tus palabras: «recuerda que…».",
   "notice.schema-changed": "Boni ha cambiado tus tipos o campos (puedes deshacerlo).",
   "notice.proposals": "{n} propuestas en la bandeja",
   "notice.proposals.one": "1 propuesta en la bandeja",
@@ -6897,6 +6905,11 @@ const en: Record<Key, string> = {
   "chat.saveAsAutomation": "Save as an automation",
   "chat.saveAsAutomation.cannot": "Can't be saved as an automation",
   "inbox.kind.proposal": "Proposal",
+  "inbox.kind.memory": "Shall I remember it?",
+  "inbox.memory.words": "What to remember",
+  "inbox.memory.change": "Change it…",
+  "inbox.memory.kept": "Remembered",
+  "inbox.memory.refused": "Not remembered",
   "inbox.expiresIn": "expires in {n} days",
   "inbox.expiresIn.one": "expires in 1 day",
   "inbox.expiresToday": "expires today",
@@ -7963,6 +7976,8 @@ const en: Record<Key, string> = {
   "arg.proposal": "Proposal",
   "notice.memory-unconfirmed":
     "Boni saved a memory the model wrote: it won't use it until you confirm it.",
+  "notice.memory-refused":
+    "You already said no to remembering this. To have it remembered, write it in your own words: “remember that…”.",
   "notice.schema-changed": "Boni changed your types or fields (you can undo it).",
   "notice.proposals": "{n} proposals in the inbox",
   "notice.proposals.one": "1 proposal in the inbox",

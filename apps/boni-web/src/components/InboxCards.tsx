@@ -13,6 +13,7 @@ import {
 import { markdownToBlocks } from "@boni/views";
 import {
   BellRing,
+  Brain,
   ChevronDown,
   ChevronRight,
   HelpCircle,
@@ -23,7 +24,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { abilityLine } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
@@ -38,8 +39,9 @@ import type {
   Proposal,
   RunProposal,
 } from "../core/agent.ts";
-import { textOf } from "../core/agent.ts";
+import { reveal, textOf } from "../core/agent.ts";
 import { parseNumber } from "../core/answers.ts";
+import { focusAtEnd } from "../core/caret.ts";
 import { deviceZone, today } from "../core/clock.ts";
 import {
   type Corrected,
@@ -77,7 +79,7 @@ import {
   toggleInbox,
   useStore,
 } from "../store.ts";
-import { CallRows, functionRowName, ValueText } from "./Chat.tsx";
+import { CallRows, functionRowName, Marks, ValueText } from "./Chat.tsx";
 import { Cell } from "./DatabaseBlock.tsx";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
@@ -659,10 +661,116 @@ export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean 
   // What a run of an automation asked (AU-193): its own card, painted from the run's view.
   if (p.runAsked) return <RunProposalCard p={p} asked={p.runAsked} />;
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
+  if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
   return p.flow ? (
     <FlowProposalCard p={p} flow={p.flow} />
   ) : (
     <RecordProposalCard p={p} wide={wide} />
+  );
+}
+
+/** What the model wants to remember (packages/agent `memory.save`), and the longest it may be as he writes it (the server's). */
+export const MEMORY = "memory.save";
+const MAX_MEMORY = 2000;
+
+/**
+ * «¿Lo recuerdo?» (task 157, docs/preferencias.md §5): what the model wants to remember, whole, and his answer. «Sí»
+ * keeps it as his, «No» keeps nothing and these words are not asked again; «Cambiarlo…» opens them to be written as he
+ * wants, and then «Sí» keeps his. What he is writing is kept while it waits, as a correction is (`corrections.ts`).
+ */
+function MemoryProposalCard({ p }: { p: Proposal }) {
+  const t = useStore((s) => s.t);
+  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const busy = useStore((s) => !!s.deciding[p.id] || !!s.decideErrors[p.id]?.gone);
+  const row = p.view?.rows.find((r) => r.arg === "text");
+  const said = typeof row?.value === "string" ? row.value : "";
+  const edit = useCorrectionOf(p.id);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const name = useId();
+  const box = useRef<HTMLElement>(null);
+  const his = edit ? edit.title.trim() : said;
+  const changed = his !== said;
+  const over = changed && his.length > MAX_MEMORY;
+  const bad = !his || over;
+  const accept = () => {
+    if (bad) return field.current?.focus();
+    // On the wire it is the card's title: a server before this card refuses it instead of keeping the model's words.
+    void acceptProposal(p.id, changed ? { title: his } : undefined);
+  };
+  const change = () => {
+    if (edit) return setCorrection(p.id, null);
+    setCorrection(p.id, correctionOf({ title: said, collection: "", values: {} }));
+    requestAnimationFrame(() => focusAtEnd(field.current));
+  };
+  return (
+    <section
+      ref={box}
+      tabIndex={-1}
+      className="card proposal inbox-card detailed memory-proposal"
+      // The question and the words, also once the Bandeja names the card it takes the focus to (inboxFocus.ts).
+      aria-labelledby={`${name}-kind ${name}-said`}
+      {...pointAttrs({ kind: "proposal", id: p.id }, chipTitle(t("inbox.kind.memory"), said))}
+    >
+      <p className="inbox-kind" id={`${name}-kind`}>
+        <Brain size={12} strokeWidth={1.8} aria-hidden="true" />
+        {t("inbox.kind.memory")}
+      </p>
+      {edit ? (
+        <>
+          <textarea
+            ref={field}
+            className="input area memory-words"
+            aria-label={t("inbox.memory.words")}
+            aria-invalid={bad || undefined}
+            value={edit.title}
+            disabled={busy}
+            onChange={(e) => setCorrection(p.id, { ...edit, title: e.target.value })}
+            onKeyDown={(e) => {
+              // Esc only leaves the box, what is written kept, in the Bandeja and in the conversation.
+              if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              box.current?.focus();
+            }}
+          />
+          {over && (
+            <span className="over-limit-count" role="status">
+              {t("limit.message", {
+                n: his.length.toLocaleString(locale),
+                max: MAX_MEMORY.toLocaleString(locale),
+              })}
+            </span>
+          )}
+        </>
+      ) : (
+        <header className="inbox-card-head">
+          <h3 className="memory-said" id={`${name}-said`}>
+            {reveal(said)}
+          </h3>
+        </header>
+      )}
+      {!edit && row && <Marks marks={row.marks} />}
+      {p.card?.why && <Why why={p.card.why} />}
+      <div className="inbox-actions">
+        <DecideButtons
+          id={p.id}
+          accept={accept}
+          acceptLabel={t("ask.yes")}
+          reject={() => void rejectProposal(p.id)}
+          rejectLabel={t("ask.no")}
+        />
+        <button
+          type="button"
+          className="btn ghost decide-btn"
+          data-boni-action="inbox.correct"
+          disabled={busy}
+          onClick={change}
+        >
+          <span className="decide-label">
+            {t(edit ? "inbox.cancelCorrect" : "inbox.memory.change")}
+          </span>
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -1393,6 +1501,7 @@ function DecideButtons({
   same,
   done,
   reject,
+  rejectLabel,
 }: {
   id: string;
   accept: () => void;
@@ -1405,6 +1514,8 @@ function DecideButtons({
   /** "Marcar como hecha": only where the proposal can be made already done. */
   done?: () => void;
   reject: () => void;
+  /** «No» of «¿Lo recuerdo?». */
+  rejectLabel?: string;
 }) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.deciding[id]);
@@ -1456,7 +1567,7 @@ function DecideButtons({
         data-boni-action="inbox.reject"
         onClick={reject}
       >
-        <span className="decide-label">{t("inbox.reject")}</span>
+        <span className="decide-label">{rejectLabel ?? t("inbox.reject")}</span>
         {busy === "reject" && <span className="spinner" aria-hidden="true" />}
       </button>
       {failed && (
@@ -1672,6 +1783,12 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
     return (
       <div className="content proposal-page">
         <AutomationProposalCard p={p} auto={p.automation} />
+      </div>
+    );
+  if (p.tool === MEMORY)
+    return (
+      <div className="content proposal-page">
+        <MemoryProposalCard p={p} />
       </div>
     );
   if (p.runAsked)

@@ -34,7 +34,7 @@ el dueño lo acepta (A11).
 | | Qué guarda | Quién lo escribe | Quién lo lee | Dónde lo ve el dueño |
 |---|---|---|---|---|
 | **Prompts del producto** | Cómo planear, cómo leer un correo, sus módulos | El código | Los modelos | El repo |
-| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que escribió un modelo, solo cuando el dueño lo confirma (A11) | La colección «Memoria» y un aviso en el turno |
+| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que quiere guardar un modelo, solo con el «sí» del dueño (A11) | La colección «Memoria»; lo que espera su «sí», en el turno y en la Bandeja |
 | **Guía del correo** | Sus indicaciones (hasta 2.000 caracteres), reglas de un catálogo cerrado y ejemplos de correos que decidió | El dueño; la revisora, con su visto bueno | El lector de correos en segundo plano y, desde el 2026-11-03, los lectores de correo de la conversación | Ajustes → Correo |
 | **La revisora** | Sugerencias de reglas y ejemplos a partir de lo que el dueño acepta, corrige o rechaza; un «no» no se repite | El código (las reglas que muestran sus correcciones repetidas) y un modelo, sobre sus decisiones; como mucho una al día que él no pida (`docs/fiabilidad.md` F4) | — | Ajustes → Correo; su acierto en Ajustes → Decisiones |
 | **Pseudoaceptación** | Si Boni acertaría al aceptar solo: mismo remitente y colección, 3 decisiones, las 5 últimas sin corregir. Solo se mide | El código | — | La Bandeja y el Registro |
@@ -64,7 +64,7 @@ confirmó). Una fuente nueva rompe una prueba hasta que se apunta aquí (A-12).
 
 1. **Memoria mezcla dos cosas:** hechos («Ana es mi hermana») e instrucciones («contéstame corto»).
 2. **Lo que escribe el planificador se pierde:** queda guardado y sin usar, con un aviso en el turno, pero no hay dónde
-   confirmarlo de un toque.
+   confirmarlo de un toque. (Resuelto el 2026-12-23 con «¿Lo recuerdo?», §8.)
 3. **Dos sitios para lo mismo:** la guía del correo y los ajustes de chat de la maqueta 3b dicen ambos cómo quiere
    el dueño que Boni lea su correo y hable de él. Y «aprender del chat» repetiría `memory.save`.
 4. **Sugerencias en tres sitios y con tres formas:** la revisora en Ajustes → Correo, la pseudoaceptación en la
@@ -179,8 +179,32 @@ contesta con [Descartar] [Cambiarlo…] [Añadir a la guía]; «Cambiarlo…» l
 «Tus indicaciones», para escribirla como él quiera y guardarla (sus palabras), y nada se añade a las reglas. El
 interruptor **«Aprender»** abre Ajustes › Decisiones: apagado, ningún aprendiz sugiere nada por su cuenta («Revisar
 ahora» sigue). Como mucho una sugerencia al día que no nazca del chat. La de la pseudoaceptación es la fila de
-«Aceptar propuestas» con su interruptor (F3). Queda de P1 la tarjeta «¿Lo recuerdo?» de `memory.save`, que tomará la
+«Aceptar propuestas» con su interruptor (F3). La tarjeta «¿Lo recuerdo?» de `memory.save` (P1) tomó la
 misma forma.
+
+**Hecho, de P1: «¿Lo recuerdo?» (2026-12-23, tarea 157).** Lo que el modelo quiere recordar con palabras suyas ya no se
+guarda en silencio: pregunta, en el turno del que sale y en la Bandeja, con lo que recordaría entero y [Sí] [No]
+[Cambiarlo…]. «Sí» lo guarda con integridad `user`, «Cambiarlo…» guarda lo escrito en la tarjeta, y «No» no guarda nada. Las palabras del
+dueño citadas de su petición se guardan sin preguntar, como antes: ya son suyas (A-11). Dónde se decide: P9 de
+`docs/nucleo.md` §7.5.
+
+Queda de P1: Memoria en «Sobre ti» y «Hechos»; que el «sí» lleve lo aceptado a los ajustes de una extensión cuando habla
+de ella (hoy va siempre a Memoria); contestar la tarjeta escribiendo en la barra: hoy un «sí» escrito pasa por un turno
+que confirma la propuesta, y «sí, pero…» no cambia sus palabras (para eso está «Cambiarlo…»); y las descripciones para
+el decisor.
+
+**Cuando falla («¿Lo recuerdo?»):**
+- **Límites**: un recuerdo escrito por el dueño tiene como mucho 2.000 caracteres; al pasarse, la tarjeta dice cuántos
+  lleva y «Sí» no envía nada ni corta el texto. Sin texto tampoco se envía.
+- **Errores**: si el servidor lo rechaza o no hay red, la tarjeta se queda con lo que el dueño escribió y dice por qué;
+  nada se ha guardado. Un servidor anterior rechaza el texto cambiado en vez de guardar el del modelo.
+- **Conflicto**: aceptada en otro dispositivo, al contestarla aquí con «Sí» o con «No» la tarjeta dice «Decidida», con
+  «Quitar», y nunca que se recuerda ni que no. Si la Bandeja se vuelve a leer antes, la tarjeta se va, también con lo
+  que se estaba escribiendo en ella, como al corregir cualquier propuesta. Si el modelo quiere recordar lo mismo
+  mientras espera, es la misma tarjeta, también en el turno nuevo. Tras un «No» a esas palabras (sin mirar
+  mayúsculas ni espacios), no se pregunta y el turno lo dice.
+- **Vacío**: sin nada que preguntar no hay tarjeta; Memoria vacía es que no se recuerda nada.
+- **Móvil**: la pregunta y sus tres respuestas caben en una fila, en la Bandeja y en la conversación.
 
 Fuentes: [memoria e instrucciones de ChatGPT](https://iceberglakehouse.com/posts/2026-03-context-chatgpt/) (resumen de
 un tercero), [memoria de Claude](https://claude.com/blog/memory),

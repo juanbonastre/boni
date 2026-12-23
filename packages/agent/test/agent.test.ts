@@ -325,27 +325,84 @@ describe("the agent, with a planner that behaves", () => {
     ]);
   });
 
-  it("tells the owner about a memory a model wrote, and keeps it out of the planner until he confirms (A11)", async () => {
+  /** A turn that remembers `text`, and what the planner of the next one is told it remembers. */
+  const remembers = (texts: unknown[]) => {
     env = makeEnv();
-    const planner = fakePlanner([
-      {
+    const planner = fakePlanner(
+      texts.map((text) => ({
         version: 1,
-        steps: [
-          {
-            id: "m",
-            op: "call",
-            tool: "memory.save",
-            args: { text: lit("El dueño prefiere que le respondan en inglés") },
-          },
-        ],
-      },
-    ]);
+        steps: [{ id: "m", op: "call", tool: "memory.save", args: { text } }],
+      })),
+    );
     const agent = env.agent(planner);
+    const kept = () => env.store.list("memory").map((s) => s.entity.values.f_text);
+    const told = async () => {
+      await agent.turn({ text: "otra cosa", origin: PERSONAL });
+      return (planner.requests.at(-1)?.input as { memories: unknown[] } | undefined)?.memories;
+    };
+    return { agent, kept, told };
+  };
+
+  it("what a model wants to remember in its own words asks first: nothing is kept until the owner says yes, and then it is his (A-11)", async () => {
+    const said = "El dueño prefiere que le respondan en inglés ![x](https://example.com/a.png)";
+    const { agent, kept, told } = remembers([lit(said)]);
     const res = await agent.turn({ text: "recuerda esto", origin: PERSONAL });
-    expect(res.status).toBe("done");
-    expect(res.notices).toContainEqual({ code: "memory-unconfirmed" });
-    await agent.turn({ text: "otra cosa", origin: PERSONAL });
-    expect(JSON.stringify(planner.requests[1]?.input)).not.toContain("prefiere");
+    expect([res.status, res.error]).toEqual(["done", null]);
+    expect(res.proposals).toHaveLength(1);
+    const id = res.proposals[0] as string;
+    expect(env.store.journal.proposal(id)).toMatchObject({
+      tool: "memory.save",
+      status: "pending",
+    });
+    expect(kept()).toEqual([]);
+    expect(await told()).toEqual([]);
+    // Only on a device of his own, and undone the question waits again.
+    expect((await agent.acceptProposal(id, "shared")).error).toBe("accept-on-a-personal-device");
+    const yes = await agent.acceptProposal(id, "personal");
+    expect([yes.status, yes.error]).toEqual(["done", null]);
+    // Kept as his, with no address another program would load (P17).
+    const words = "El dueño prefiere que le respondan en inglés x (https:⁄⁄example.com/a.png)";
+    expect(kept()).toEqual([words]);
+    expect(await told()).toEqual([words]);
+    expect(agent.restoreProposal(id, yes.run)).toBe("ok");
+    expect(kept()).toEqual([]);
+    expect(await told()).toEqual([]);
+    expect(env.store.journal.proposal(id)?.status).toBe("pending");
+  });
+
+  it("«Cambiarlo…» keeps the owner's words instead of the model's, and nothing else of it can be changed (A-11)", async () => {
+    const { agent, kept, told } = remembers([lit("No está los martes")]);
+    const res = await agent.turn({ text: "los martes por la tarde no puedo", origin: PERSONAL });
+    const id = res.proposals[0] as string;
+    for (const edits of [{ type: "tarea" }, { values: { otro: "x" } }])
+      expect((await agent.acceptProposal(id, "personal", edits)).error).toBe("edit-not-allowed");
+    const text = "Los martes por la tarde no puedo, por la mañana sí";
+    expect((await agent.acceptProposal(id, "personal", { values: { text } })).error).toBeNull();
+    expect(kept()).toEqual([text]);
+    expect(await told()).toEqual([text]);
+    const s = env.store.list("memory")[0];
+    expect(s?.labels.f_text?.integrity).toBe("user");
+    expect(s?.labels.f_text?.sources.map((x) => x.kind)).toEqual(["user-edit"]);
+  });
+
+  it("the same words are asked once: while they wait it is the same card, and after a no they are not asked again, and the turn says so", async () => {
+    const { agent, kept } = remembers([
+      lit("Prefiere el té"),
+      lit("prefiere  el té "),
+      lit("Prefiere el té"),
+      lit("Prefiere el café"),
+    ]);
+    const turn = () => agent.turn({ text: "me gusta el té", origin: PERSONAL });
+    const first = await turn();
+    expect((await turn()).proposals).toEqual(first.proposals);
+    expect(env.store.journal.proposals("pending")).toHaveLength(1);
+    agent.rejectProposal(first.proposals[0] as string);
+    const after = await turn();
+    expect([after.status, after.proposals]).toEqual(["done", []]);
+    expect(after.notices).toEqual([{ code: "memory-refused" }]);
+    expect(kept()).toEqual([]);
+    // Other words are another question.
+    expect((await turn()).proposals).toHaveLength(1);
   });
 
   it("a memory in the owner's own words reaches the planner in the turns after (A11)", async () => {
@@ -369,7 +426,7 @@ describe("the agent, with a planner that behaves", () => {
       origin: PERSONAL,
     });
     expect([res.status, res.error]).toEqual(["done", null]);
-    expect(res.notices).not.toContainEqual({ code: "memory-unconfirmed" });
+    expect([res.proposals, res.notices]).toEqual([[], []]);
     await agent.turn({ text: "¿Cómo se llama mi hermana?", origin: PERSONAL });
     expect(JSON.stringify(planner.requests[1]?.input)).toContain("mi hermana se llama Ana");
   });

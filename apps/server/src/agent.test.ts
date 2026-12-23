@@ -17,6 +17,7 @@ import { Feeds } from "./feeds.ts";
 import { ensureFlow, flowCatalog } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { pendingFacts } from "./origin.ts";
 import { createPage } from "./pages.ts";
 import { keep } from "./runUndo.ts";
 
@@ -1594,5 +1595,58 @@ describe("the inbox checked again when it is seen and when it is accepted (task 
     const taken = await post(base, token, `/api/agent/proposals/${id}/accept`, { seen: "past" });
     expect(taken.status).toBe(200);
     expect(store.journal.proposal(id)?.status).toBe("accepted");
+  });
+});
+
+describe("«¿Lo recuerdo?»: what the model wants to remember (task 157, A-11)", () => {
+  it("waits in the Bandeja with its words whole, and is kept as the owner answers: his words, or none", async () => {
+    const token = await login(base, "elena");
+    const get = async (path: string) =>
+      (await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` } })).json();
+    const kept = () =>
+      host
+        .store(1)
+        .list("memory")
+        .map((e) => e.entity.values.f_text);
+    const said = `Los martes no está. ${"Muy largo. ".repeat(30)}Fin`;
+    const ask = async (text: string) => {
+      plans.push({
+        version: 1,
+        steps: [{ id: "m", op: "call", tool: "memory.save", args: { text: lit(text) } }],
+      });
+      const r = await (await post(base, token, "/api/agent/turn", { text: "no puedo" })).json();
+      return (r as { proposals: string[] }).proposals[0] as string;
+    };
+    const id = await ask(said);
+    expect(kept()).toEqual([]);
+    const { proposals } = (await get("/api/agent/proposals")) as {
+      proposals: { id: string; card: { title: string } }[];
+    };
+    expect(proposals.find((p) => p.id === id)?.card.title).toBe(said);
+    // «acepta eso» from a turn: its card names it with every word, never cut, since his yes is to them.
+    expect(pendingFacts(host.store(1), { mailAccount: null })[0]?.title).toBe(said);
+    const accept = (which: string, edits?: unknown) =>
+      post(base, token, `/api/agent/proposals/${which}/accept`, edits ? { edits } : {});
+    // What does not fit is refused, and the question still waits.
+    for (const [edits, error] of [
+      [{ title: "  " }, "bad-title"],
+      [{ title: "a".repeat(2001) }, "bad-title"],
+      [{ collection: "t_tarea" }, "edit-not-allowed"],
+      [{ title: "x", done: true }, "edit-not-allowed"],
+    ] as const) {
+      const r = await accept(id, edits);
+      expect([r.status, await r.json()]).toEqual([400, { error }]);
+    }
+    expect(kept()).toEqual([]);
+    expect((await accept(id, { title: " Los martes por la tarde no puedo\n" })).status).toBe(200);
+    expect(kept()).toEqual(["Los martes por la tarde no puedo"]);
+    // A «No» from another device that still shows it does not say it was not remembered: it stays kept.
+    const late = await post(base, token, `/api/agent/proposals/${id}/reject`);
+    expect([late.status, await late.json()]).toEqual([409, { error: "no-such-proposal" }]);
+    expect(kept()).toHaveLength(1);
+    // «No» keeps nothing.
+    const other = await ask("Prefiere el té");
+    expect((await post(base, token, `/api/agent/proposals/${other}/reject`)).status).toBe(200);
+    expect(kept()).toHaveLength(1);
   });
 });

@@ -122,6 +122,7 @@ import { FileButton } from "./FileButton.tsx";
 import {
   InboxEmpty,
   learningKey,
+  MEMORY,
   ProposalCard,
   RequestCard,
   useDayFormat,
@@ -1194,11 +1195,20 @@ function Turn({ entry, last }: { entry: ChatEntry; last: boolean }) {
   // Editing the message to correct it (§3.1): its text, and the state word when the correction could not go.
   const [edit, setEdit] = useState<{ text: string; state: string | null } | null>(null);
   const canEdit = !!r?.run && !entry.corrected && !live;
-  // The automations this turn proposed (AU-140): their cards in the conversation, inert until «Abrir borrador».
+  // What this turn proposed that is answered here too: its automations (AU-140), inert until «Abrir borrador», and what
+  // it would remember («¿Lo recuerdo?», task 157).
   const inbox = useStore((s) => s.inbox);
   const proposed = useMemo(
-    () => (r?.run ? inbox.filter((p) => p.automation && p.run === r.run) : []),
-    [inbox, r?.run],
+    () =>
+      r?.run
+        ? inbox.filter((p) =>
+            // The same words asked in an earlier turn and still waiting are this turn's question too.
+            p.tool === MEMORY
+              ? p.run === r.run || r.proposals.includes(p.id)
+              : p.automation && p.run === r.run,
+          )
+        : [],
+    [inbox, r?.run, r?.proposals],
   );
   // «Guardar como automatización» (AU-143): what this turn did, as a draft the canvas opens; the words of a refusal.
   const [saving, setSaving] = useState<{ busy: boolean; state: string | null }>({
@@ -2519,7 +2529,7 @@ function provenance(t: T, integrity: string, sources: string[]): string {
   return from ? `${t(`prov.${integrity}`)} · ${from}` : t(`prov.${integrity}`);
 }
 
-function Marks({ marks }: { marks: string[] }) {
+export function Marks({ marks }: { marks: string[] }) {
   const t = useStore((s) => s.t);
   if (!marks.length) return null;
   return (
