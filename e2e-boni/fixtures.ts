@@ -242,6 +242,11 @@ export interface Options {
   sharedPages?: boolean;
   /** Pending proposals of Libros drawn as ghost rows (`{ id, proposal, values }`); deciding one takes it out. */
   ghosts?: { id: string; proposal: string; values: Record<string, unknown>; updated: number }[];
+  /** The desktop apps installed here (A-52), and how an update goes as the page opens; none: a shell without it. */
+  apps?: {
+    here: { boni: string | null; calendar: string | null };
+    state?: { phase: string | null; percent: number; error: string | null };
+  };
   /** How long accepting a proposal takes (ms; default as any request, 20). */
   acceptMs?: number;
   /**
@@ -3727,6 +3732,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         return expr.includes(slow.expr) ? slow.ms : 20;
       };
       w.boniDesktop = {
+        // The desktop apps of this computer (A-52): their versions, and how their update answers.
+        ...(opts.apps
+          ? {
+              appsInstalled: async () => opts.apps?.here,
+              // Each step comes when the test emits it: `{ type: "apps", state }`.
+              appsUpdate: async (wanted: unknown) => {
+                record("__calls", `appsUpdate ${JSON.stringify(wanted)}`);
+              },
+              appsState: async () => opts.apps?.state ?? { phase: null, percent: 0, error: null },
+              appsRestart: async () => record("__calls", "appsRestart"),
+            }
+          : {}),
         async request(method: string, path: string, body?: unknown) {
           record(
             "__requests",

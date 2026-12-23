@@ -2535,6 +2535,15 @@ AU-222). Who answers it or puts it away is what the server
   with each step's line of what it does under it and the run's own status in words on its first line. A stop says
   why in words: «una regla de seguridad lo impide» (the policy's rules and what a model may read), «se llegó al límite
   de gasto de hoy», «se llegó a un límite de la petición», «lo paraste tú», «un fallo al hacerlo».
+- **Ajustes → Escritorio, «Las apps de este ordenador»** (2026-12-23, task 232, A-52; its first row, only in the desktop
+  app installed as a package): the versions here, «al día con tu servidor». Older than the server's: «Versión nueva: Boni … ·
+  Boni Calendar …», what will happen in one muted sentence (GitHub, the password once, they open again by themselves) and
+  «Actualizar» as the primary; both apps go at once. While it goes, that sentence is the step («Descargando… 45 %»,
+  «Instalando. Escribe tu contraseña en la ventana del sistema.»); an error is said under the row and the button stays.
+  Installed, Boni starts again at once; with something typed that is saved nowhere, the sentence says so and the button is
+  «Reiniciar ahora». Closing Ajustes does not stop it: opened again it shows the step, and closed, how it ended is a
+  notice. A notice says once per version and window that there is one, with «Ver»; it never updates by itself, and there
+  is no undo: an app is replaced by the next version.
 - **Ajustes → Servidor** (2026-12-23, task 230, A-51; only linked to a server): first row, «Versión 0.8.131», under
   it muted «Es la última publicada · mirado el …», and «Buscar ahora». A newer one is a second row, «Hay una versión
   nueva: …», with the field «Código de 6 cifras» (`.server-code`: numeric keyboard, `one-time-code`, takes a pasted «123

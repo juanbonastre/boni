@@ -69,6 +69,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-22 · project · docs/agents/calendar.md · the calendar's rules name the route that saves a calendar's name and properties, and say that «Descripción» shows only where the mapping has a place for it; what the page said had become incomplete with task 210
 - 2026-12-22 · project · docs/agents/calendar.md · what the calendar's queue does when the server refuses one of several waiting changes, what a logout takes off the device, and that a write that changes the schema is told to every open device
 - 2026-12-22 · project · docs/agents/calendar.md · two times on a clock become an event through `timedSpan`, a toast's «Deshacer» goes with its step, and an event deleted elsewhere while it is open is kept in `lost` (task 216)
+- 2026-12-23 · project · .github/workflows/desktop.yml, scripts/ci.test.mjs · each release publishes the two desktop packages as GitHub releases by itself, once per version, from a build job that only reads and a publishing job that runs no code (T-24); the desktop apps update themselves from there with one button (A-52), and a package built by hand reached only the computer it was copied to
 
 ## Last audit
 

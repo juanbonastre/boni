@@ -54,6 +54,7 @@ import {
   type MailView,
   type ModelChoices,
   type ModelKind,
+  newerApps,
   type Origin,
   type Page,
   type PageChat,
@@ -135,6 +136,7 @@ import {
 } from "./core/filesNotKept.ts";
 import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
+import { onlyHere } from "./core/leaving.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -232,6 +234,7 @@ import {
 import { filterBack, movedTo, withoutField } from "./core/viewColumns.ts";
 import { withItsEnd } from "./core/when.ts";
 import {
+  type AppsState,
   type ClientSettings,
   host as defaultHost,
   type Host,
@@ -447,6 +450,8 @@ export interface State {
   panel: Panel;
   /** Something was typed or chosen in the open panel: closing it by hand asks first (`dismissPanel`). */
   panelEdited: boolean;
+  /** The update of the desktop apps (A-52), as the shell says it goes; null: none asked for yet. */
+  apps: AppsState | null;
   /** The phone asks whether to discard what the open panel holds. */
   discardAsk: boolean;
   tab: Tab;
@@ -801,6 +806,7 @@ export const useStore = create<State>(() => ({
   t: translator("es"),
   view: { kind: "home" },
   panel: null,
+  apps: null,
   panelEdited: false,
   discardAsk: false,
   tab: "home",
@@ -1245,6 +1251,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     else if (e.type === "refresh") void onChanged("all", role);
     else if (e.type === "navigate") navigate(e.screen);
     else if (e.type === "settings") onSettingsChanged(e.settings);
+    else if (e.type === "apps" && role === "main") onAppsState(e.state);
   });
   // The network came or went, or the window shows again after being left without it.
   window.addEventListener("offline", reach.check);
@@ -1283,6 +1290,9 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
     void restoreBoniWindow();
     void countQueue();
     void reloadAll();
+    // Boni may have been in the tray while its server was updated, or the window closed while the apps were.
+    void lookApps().catch(() => undefined);
+    void readAppsState().catch(() => undefined);
     if (place) void readPlace(place.view);
     if (!h.embed)
       useStore.subscribe((s, prev) => {
@@ -1521,6 +1531,48 @@ async function reloadAll() {
   refresh();
 }
 
+/** The versions already said to be newer: once each, while the window is open. */
+let saidApps = "";
+/** The desktop apps are older than the server's (A-52): a notice, that opens where they are updated. */
+async function lookApps() {
+  const here = await hostRef.desktop?.apps?.installed();
+  if (!here || away || !configured(get().settings)) return;
+  const news = newerApps(here, (await agentApi.serverUpdate()).desktop);
+  const list = [
+    ...(news.boni ? [`Boni ${news.boni}`] : []),
+    ...(news.calendar ? [`Boni Calendar ${news.calendar}`] : []),
+  ].join(" · ");
+  if (!list || list === saidApps) return;
+  saidApps = list;
+  const t = get().t;
+  toast(t("apps.notice", { list }), {
+    label: t("apps.see"),
+    run: () => openSettings(true, "desktop"),
+  });
+}
+
+/**
+ * How the update of the desktop apps goes (A-52). Once installed, Boni starts again at once, unless something typed here is
+ * saved nowhere: then he says when. What Ajustes would say is said in a notice while its row is not on the screen.
+ */
+function onAppsState(state: AppsState) {
+  const was = get().apps;
+  set({ apps: state });
+  const t = get().t;
+  const restart = () => hostRef.desktop?.apps?.restart();
+  if (state.phase === "restart") {
+    if (!onlyHere() && !(get().panel && get().panelEdited)) restart();
+    else if (!appsRow.shown)
+      toast(t("apps.phase.restart"), { label: t("apps.restart"), run: restart });
+  } else if (state.error && was?.phase && !appsRow.shown) toast(t(`apps.error.${state.error}`));
+}
+async function readAppsState() {
+  const state = await hostRef.desktop?.apps?.state();
+  if (state) onAppsState(state);
+}
+/** «Las apps de este ordenador» is on the screen (AppsUpdate.tsx). */
+export const appsRow = { shown: false };
+
 /** The server said something changed (live), or everything after a (re)connection. */
 async function onChanged(what: string, role: "main" | "widget") {
   if (away || !configured(get().settings)) return;
@@ -1536,6 +1588,8 @@ async function onChanged(what: string, role: "main" | "widget") {
   } else if (what === "shortcuts") {
     if (role === "main") await loadShortcuts().catch(() => undefined);
   } else if (role === "main") {
+    // A server that comes back may be a newer one.
+    void lookApps().catch(() => undefined);
     await reloadAll();
   } else {
     await loadCharts().catch(() => undefined);
