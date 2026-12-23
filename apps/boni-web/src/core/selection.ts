@@ -3,7 +3,7 @@
  * what is done to them (copy, cut, delete, duplicate, move, indent, paste) made here on the page's list of blocks, by
  * code with no screen, so it is tested alone. The editor (PageView.tsx) draws it and turns keys into these.
  */
-import { TEXT_BLOCKS } from "@boni/views";
+import { blockKey, TEXT_BLOCKS } from "@boni/views";
 import type { Page } from "./agent.ts";
 import { compact, moveTo, newRowId } from "./grid.ts";
 import { tableOf } from "./mdTable.ts";
@@ -35,6 +35,51 @@ export function withFolded(blocks: readonly Block[], ids: readonly string[]): st
       for (const c of withChildren(blocks, i)) all.add(c.id);
   });
   return blocks.filter((b) => all.has(b.id)).map((b) => b.id);
+}
+
+/**
+ * Blocks deleted put back into the page as it is now (`before` without them was `left`): each beside the nearest one
+ * that was beside it, and what was written since stays (task 223). `newId`: the page was read again and numbers its
+ * blocks anew (a row's text), so they are told by what they say, and those put back get an id of their own.
+ */
+export function withBlocksBack(
+  now: readonly Block[],
+  before: readonly Block[],
+  left: readonly Block[],
+  newId?: () => string,
+): Block[] {
+  const out = [...now];
+  // Where each block of before is now, by its id there.
+  const here = new Map<string, string>();
+  if (!newId) for (const b of now) here.set(b.id, b.id);
+  else {
+    const says = (b: Block) => blockKey({ ...b, id: "" });
+    let from = 0;
+    for (const b of left) {
+      const at = now.findIndex((x, k) => k >= from && says(x) === says(b));
+      if (at < 0) continue;
+      here.set(b.id, (now[at] as Block).id);
+      from = at + 1;
+    }
+  }
+  const placeOf = (i: number): number => {
+    const find = (b: Block | undefined) =>
+      b && here.has(b.id) ? out.findIndex((x) => x.id === here.get(b.id)) : -1;
+    for (let d = 1; d < before.length; d++) {
+      const above = find(before[i - d]);
+      if (above >= 0) return above + 1;
+      const below = find(before[i + d]);
+      if (below >= 0) return below;
+    }
+    return Math.min(i, out.length);
+  };
+  before.forEach((b, i) => {
+    if (left.some((x) => x.id === b.id) || here.has(b.id)) return;
+    const put = newId ? { ...b, id: newId() } : b;
+    out.splice(placeOf(i), 0, put);
+    here.set(b.id, put.id);
+  });
+  return out;
 }
 
 /** The page without these blocks; a page is never left with none (one empty text). */

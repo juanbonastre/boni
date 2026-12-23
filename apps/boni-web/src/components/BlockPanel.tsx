@@ -35,6 +35,7 @@ import { catText, type T } from "../i18n.ts";
 import {
   agentApi,
   closePanel,
+  deleteBlocks,
   editingDoc,
   loadDataTypes,
   loadScreen,
@@ -204,8 +205,7 @@ export function BlockPanel({ id }: { id: string }) {
           className="btn danger"
           onClick={() => {
             closePanel();
-            setPageBlocks(blocks.filter((b) => b.id !== id));
-            toast(t("block.removed"), { label: t("toast.undo"), run: () => setPageBlocks(blocks) });
+            deleteBlocks([id], t("block.removed"));
           }}
         >
           {t("block.panel.remove")}

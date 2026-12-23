@@ -82,6 +82,36 @@ const phone = async (browser: Browser, options: Options = {}) => {
   return page;
 };
 
+test("task 223 · a block taken off from its panel comes back with «Deshacer», and what was written since stays", async ({
+  page,
+}) => {
+  await money(
+    page,
+    { id: "t", type: "text", text: "Antes" },
+    {
+      id: "r",
+      type: "graph",
+      title: "Por mes",
+      shape: "bar",
+      collection: MOV,
+      groupBy: "@month",
+      measure: "count",
+      period: "all",
+    },
+    { id: "z", type: "text", text: "Después" },
+  );
+  await modify(page, "r");
+  await page.getByRole("button", { name: "Quitar de la página" }).click();
+  await expect(block(page, "r")).toHaveCount(0);
+  await expect(toast(page)).toContainText("Bloque quitado");
+  await block(page, "z").locator(".blk-input").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" y más");
+  await undo(page).click();
+  await expect(block(page, "r")).toBeVisible();
+  await expect(block(page, "z")).toContainText("Después y más");
+});
+
 test("problem 404 · on a line, no value is written over another nor over the average's name, in Spanish and in English", async ({
   page,
 }) => {

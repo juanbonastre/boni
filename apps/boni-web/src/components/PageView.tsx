@@ -89,6 +89,7 @@ import {
   choosePageFiles,
   clearBlockSel,
   createCollectionNamed,
+  deleteBlocks,
   loadDataTypes,
   loadTrashedPages,
   nameCollection,
@@ -1461,14 +1462,14 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
   };
   const remove = () => {
     const next = blocks.filter((b) => !ids.includes(b.id));
-    put(next);
+    close();
+    deleteBlocks(ids, t("block.deleted"));
     // The text before it, or after it; a block that is not text is not selected: a key typed would take its place.
     const before = blocks[i - 1];
     const after = blocks[i + group.length];
     if (before && isText(before)) keysTo(next, before.id);
     else if (after && isText(after)) keysTo(next, after.id, "start");
     else keysTo(next, undefined);
-    toast(t("block.deleted"), { label: t("toast.undo"), run: () => setPageBlocks(blocks) });
   };
   const turnInto = isText(block) && (
     <>

@@ -171,7 +171,7 @@ import {
 } from "./core/rowParts.ts";
 import { whyText } from "./core/runText.ts";
 import { filterOf, litKeys, typeOfKey } from "./core/screenReplies.ts";
-import { isTextBlock, rangeIds } from "./core/selection.ts";
+import { isTextBlock, rangeIds, withBlocksBack } from "./core/selection.ts";
 import { canSaveDirectly, captured, filledValues, formOf } from "./core/shortcuts.ts";
 import { wasCut, watchTransport } from "./core/slow.ts";
 import { addStep, clearSteps, lastStepAt, lastStepIsValue, runStep } from "./core/steps.ts";
@@ -2181,26 +2181,46 @@ export function deleteChart(id: string) {
 }
 
 /** Takes chart `id`'s blocks off the page being edited; what is given back puts them there again. */
-function takeChartBlocks(id: string): () => void {
+const takeChartBlocks = (id: string) => takeBlocks((b) => b.type === "chart" && b.chart === id);
+
+/**
+ * Takes blocks off the document being edited; what is given back puts them there again, and nothing else: what was
+ * written since stays (task 223). False when another document is open, which is left as it is.
+ */
+function takeBlocks(gone: (b: Block) => boolean): () => boolean {
   const page = editing();
   const before = page?.spec.blocks ?? [];
-  const left = before.filter((b) => b.type !== "chart" || b.chart !== id);
-  if (!page || left.length === before.length) return () => undefined;
+  const left = before.filter((b) => !gone(b));
+  if (!page || left.length === before.length) return () => true;
+  const source = page.id.startsWith("row:") ? rowSource : null;
   setPageBlocks(left);
   return () => {
     const now = editing();
-    if (now?.id !== page.id) return;
+    if (now?.id !== page.id) return false;
     // Nothing else changed on the page: the removal is what its undo takes back.
     const untouched = JSON.stringify(now.spec.blocks) === JSON.stringify(left);
-    if (untouched && history.past.at(-1)?.spec === page.spec && undoPage()) return;
-    const blocks = [...now.spec.blocks];
-    before.forEach((b, i) => {
-      if (left.includes(b) || blocks.some((x) => x.id === b.id)) return;
-      const after = before.slice(0, i).findLast((x) => blocks.some((y) => y.id === x.id));
-      blocks.splice(after ? blocks.findIndex((x) => x.id === after.id) + 1 : 0, 0, b);
-    });
-    setPageBlocks(blocks);
+    if (untouched && history.past.at(-1)?.spec === page.spec && undoPage()) return true;
+    // A row's text read again since numbers its blocks anew.
+    const again = source && source !== rowSource ? blockId : undefined;
+    setPageBlocks(withBlocksBack(now.spec.blocks, before, left, again));
+    return true;
   };
+}
+
+/** Blocks deleted from the document's own menus, with their notice: `said`, and «Deshacer», from wherever it is asked. */
+export function deleteBlocks(ids: readonly string[], said: string) {
+  const { view, row } = get();
+  const back = takeBlocks((b) => ids.includes(b.id));
+  toast(said, {
+    label: get().t("toast.undo"),
+    run: async () => {
+      if (back()) return;
+      // Another page is open by now: the one it was deleted from opens again, with it.
+      if (view.kind === "page") await openPage(view.id);
+      else if (view.kind === "row" && row?.type) await openRow(row.type, view.id);
+      back();
+    },
+  });
 }
 
 /** A new order (dragged in the sidebar): at once, then saved. */

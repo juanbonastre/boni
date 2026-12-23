@@ -679,7 +679,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (`PageLoading`). On hover every block shows in its left gutter
   "+" (the block menu with a box to filter it, no "/" to type; the block goes after this one) and its handle (its
   menu, an icon on each row and the block tinted while it is open: turn into, «Modificar…», duplicate, up, down, delete
-  with Undo; on the phone a sheet from below as tall as its rows, «Convertir en» last, task 223; drag it to move it, as
+  with Undo, which puts back that block and keeps what was written since, and opens its page again from another one; on the phone a sheet from below as tall as its rows, «Convertir en» last, task 223; drag it to move it, as
   deep as the line that shows where it lands: into a toggle or a nested list, or after all of it from the block that
   holds it, task 220); side by side, a chart's gutter sits above its top left corner. A click under the last block
   writes at the end. Changes show at once and go to the server together half a second later (and before the window

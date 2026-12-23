@@ -9,6 +9,7 @@ import {
   pastedInto,
   rangeIds,
   replacedBy,
+  withBlocksBack,
   withFolded,
   withoutBlocks,
 } from "./selection.ts";
@@ -241,5 +242,47 @@ describe("problem 159 · a block dropped among nested ones is nested with them",
     const out = dropped([...list, placed], "c", "t1", "above");
     expect(seen(out)).toBe("t c1 t11 t22 q q11 z");
     expect(out?.blocks[1]).not.toHaveProperty("at");
+  });
+});
+
+describe("blocks deleted, put back after more was written (task 223)", () => {
+  const ids = (bs: readonly Block[]) => bs.map((b) => b.id).join(" ");
+  const without = (...gone: string[]) => page.filter((b) => !gone.includes(b.id));
+
+  it("each goes after the one before it, and what was written since stays", () => {
+    const left = without("b", "c");
+    const now = [text("a", "Uno y más"), left[1] as Block, text("n", "Nuevo")];
+    const back = withBlocksBack(now, page, left);
+    expect(ids(back)).toBe("a b c d n");
+    expect(back[0]).toMatchObject({ text: "Uno y más" });
+  });
+
+  it("the first goes first; one whose neighbour went too, beside the nearest that is left", () => {
+    expect(ids(withBlocksBack([...without("a"), text("n", "")], page, without("a")))).toBe(
+      "a b c d n",
+    );
+    expect(ids(withBlocksBack([text("a", "Uno")], page, without("c")))).toBe("a c");
+    expect(ids(withBlocksBack([text("n", ""), text("d", "Cuatro")], page, without("c")))).toBe(
+      "n c d",
+    );
+    expect(ids(withBlocksBack([text("n", "Nuevo")], page, []))).toBe("a b c d n");
+  });
+
+  it("one that is back already is not put twice", () => {
+    expect(ids(withBlocksBack(page, page, without("b")))).toBe("a b c d");
+  });
+
+  it("a row's text read again, its blocks numbered anew: by what they say, with ids of their own", () => {
+    // «c» is now the last one's number.
+    const again = [text("a", "Uno y más"), text("b", "Nuevo"), text("c", "Cuatro")];
+    const back = withBlocksBack(again, page, without("b", "c"), newId);
+    expect(back.map((b) => ("text" in b ? b.text : b.type))).toEqual([
+      "Uno y más",
+      "Nuevo",
+      "Dos",
+      "divider",
+      "Cuatro",
+    ]);
+    expect(new Set(back.map((b) => b.id)).size).toBe(5);
   });
 });

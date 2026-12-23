@@ -35,6 +35,7 @@ const line = (page: Page, id: string) => blk(page, id).locator(".blk-input");
 const lines = (page: Page) => page.locator(".doc-blocks .blk-input");
 const slash = (page: Page) => page.locator(".slash-menu");
 const title = (page: Page) => page.locator(".doc-title");
+const toast = (page: Page) => page.locator(".toast");
 const handle = (page: Page, id: string) =>
   blk(page, id).getByRole("button", { name: /^Mover o modificar/ });
 const row = (page: Page, name: string) =>
@@ -170,6 +171,65 @@ test.describe("on a computer", () => {
     await page.keyboard.type("sigue");
     await expect(lines(page).last()).toHaveText("sigue");
     expect(errors).toEqual([]);
+  });
+
+  test("task 223 · a block deleted from its menu comes back with «Deshacer», and what was written since stays", async ({
+    page,
+  }) => {
+    await open(page, TOGGLE);
+    const texts = async () => (await saved(page)).map((b) => b.text);
+    const remove = async (id: string) => {
+      await blk(page, id).hover();
+      await handle(page, id).click();
+      await row(page, "Borrar").click();
+      await expect(blk(page, id)).toHaveCount(0);
+    };
+    await remove("t");
+    // The keys go to the end of the line before it: a word more, and a line of its own.
+    await page.keyboard.type(" y medio");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Nueva");
+    await expect.poll(texts).toEqual(["Uno y medio", "Nueva", "Fuera"]);
+    await toast(page).getByRole("button", { name: "Deshacer" }).click();
+    await expect
+      .poll(texts)
+      .toEqual(["Uno y medio", "Lista", "Dentro", "Más dentro", "Nueva", "Fuera"]);
+    // Ctrl+Z takes back that alone, and nothing written is gone with it.
+    await page.keyboard.press("Control+z");
+    await expect.poll(texts).toEqual(["Uno y medio", "Nueva", "Fuera"]);
+  });
+
+  test("task 223 · with nothing written since, «Deshacer» leaves the page as it was; from another page it opens the block's own, and that other one is not touched", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      pages: [
+        ...(PAGE([TEXT("a", "Uno"), TEXT("b", "Dos"), TEXT("c", "Tres")]).pages as FakePage[]),
+        { id: "p2", title: "Otra", spec: { version: 1, blocks: [TEXT("o", "De otra")] } },
+      ] as FakePage[],
+    });
+    await openInTree(page, "Notas");
+    const remove = async () => {
+      await blk(page, "b").hover();
+      await handle(page, "b").click();
+      await row(page, "Borrar").click();
+      await expect.poll(() => ids(page)).toEqual(["a", "c"]);
+    };
+    const back = toast(page).getByRole("button", { name: "Deshacer" });
+    await remove();
+    await back.click();
+    await expect.poll(() => ids(page)).toEqual(["a", "b", "c"]);
+    await remove();
+    await openInTree(page, "Otra");
+    await expect(title(page)).toHaveValue("Otra");
+    await expect(line(page, "o")).toHaveText("De otra");
+    await back.click();
+    await page.waitForTimeout(800); // Past the pause a change waits before it is saved.
+    const other = (await elsewhere(page, "GET", "api/pages/p2")).body.page.spec.blocks;
+    expect(other.map((b: Blk) => b.text)).toEqual(["De otra"]);
+    await expect(title(page)).toHaveValue("Notas");
+    await expect.poll(() => ids(page)).toEqual(["a", "b", "c"]);
+    await expect.poll(async () => (await saved(page)).map((b) => b.id)).toEqual(["a", "b", "c"]);
   });
 
   test("problem 380 · Backspace after a line across the page, and Supr before it, choose it; again, it goes and the text stays", async ({
