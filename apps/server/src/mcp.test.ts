@@ -169,6 +169,8 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "flows_propose",
       "flows_test",
       "flows_runs",
+      "server_status",
+      "server_update",
       "undo",
     ]);
     expect((await rpc("tools/list", undefined, "nada")).status).toBe(401);

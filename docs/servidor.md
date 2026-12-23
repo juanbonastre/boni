@@ -304,6 +304,21 @@ Lo que hay en `in` se trata como de fuera: ni enlaces, ni tuberías, ni nada de 
 límite: con cinco códigos malos en una hora, la pieza no prueba más hasta que pase, y a GitHub le pregunta como mucho diez
 veces por hora a petición de la app.
 
+**Por un asistente (2026-12-23, tarea 233).** El dueño también puede pedírselo a un asistente, que lo hace por el MCP con la misma
+petición, la misma pieza y el mismo código; no hay nada más que instalar en la máquina.
+- `server_status` dice la versión en marcha, la publicada con lo que necesita y su `ci`, y cómo va o cómo acabó la última
+  actualización: lo lee de lo que escribe la pieza, así que sirve también después de que el servidor se pare y vuelva.
+- `server_update` pide la versión publicada con el código que el dueño acaba de dar. Espera a saber si el código es bueno, un
+  segundo o dos, y contesta; el resto se mira con `server_status`.
+- **Lo que da permiso es el código, no lo que el asistente haya leído**: un correo, una página o una nota que pidan actualizar no
+  traen uno bueno, y agent-sudo es el único que lo sabe. Con uno bueno, lo más que se puede instalar es la versión publicada
+  con su `ci` en verde.
+- El código no queda en la auditoría ni en ningún archivo del servidor. Un asistente tiene dos códigos malos por hora, para que
+  uno confundido no gaste los cinco del dueño (la cuenta empieza de nuevo si el servidor se reinicia; la de cinco, no). Con un
+  token solo de lectura se ve cómo va, y no se puede pedir ni hacer que se mire GitHub.
+- **Cuando falla**: lo que no llegó a empezar se contesta como error, con su motivo; si en quince segundos no se sabe si el código
+  era bueno, se dice así, nunca que se está instalando.
+
 **Qué es una versión publicada.** La entrada más nueva del `CHANGELOG.md` de `main` que nombre al servidor: ahí solo
 escribe una entrega (T-20), y a `main` solo se llega con las comprobaciones en verde. Se instala el commit que escribió esa
 entrada, si su `ci` de `main` está en verde, y no otro posterior. GitHub escribe el commit dentro del archivo que da, y se
