@@ -373,6 +373,20 @@ describe("a step's parameters and its name", () => {
     // Taking away what is not there changes nothing.
     expect(removeOption(gone, "s_buscar", "related")).toBe(gone);
   });
+  it("AU-222 · «Etiqueta» and «Valor» go when «Se ve como» stops being «Gráfica» or is taken away, and stay with any other change", () => {
+    const params = { text: "Por año", as: "chart", label: "anio", value: "importe" };
+    const draft = automation([step("s_r", "reply", "Responder", params)]);
+    const kept = (d: Automation) => d.steps[0]?.params;
+    expect(kept(setParam(draft, "s_r", "text", "Total", names))).toEqual({
+      ...params,
+      text: "Total",
+    });
+    expect(kept(setParam(draft, "s_r", "as", "table", names))).toEqual({
+      text: "Por año",
+      as: "table",
+    });
+    expect(kept(removeOption(draft, "s_r", "as"))).toEqual({ text: "Por año" });
+  });
   it("AU-82 · changing the action keeps the parameters the two share and names the ones that go, in the panel's order: only those that had a value the owner wrote", () => {
     const written = automation([
       step("s_buscar", "collection", "Buscar filas en Gastos", {

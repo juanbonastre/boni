@@ -374,7 +374,7 @@ describe("the people steps (F15)", () => {
     const keys = (type: string) => specOf(type)?.actions.flatMap((a) => a.params.map((p) => p.key));
     expect(keys(NOTIFY_TYPE)).toEqual(["text", "via", "mode", "where"]);
     // «Responder»'s mode is hidden: only a turn's plan sets it (AU-143).
-    expect(keys(REPLY_TYPE)).toEqual(["text", "as", "mode"]);
+    expect(keys(REPLY_TYPE)).toEqual(["text", "as", "label", "value", "mode"]);
     expect(specOf(REPLY_TYPE)?.actions[0]?.params.find((p) => p.key === "mode")?.place).toBe(
       "hidden",
     );

@@ -351,7 +351,11 @@ function ChoiceControl(p: ControlProps) {
       value={now}
       onChange={(e) => set(e.target.value)}
     >
-      {!now && <option value="">{v.t("auto.view.choose")}</option>}
+      {(!now || param.unset) && (
+        <option value="">
+          {v.t(param.unset ? KEY.unset(v.step.type, param.key) : "auto.view.choose")}
+        </option>
+      )}
       {now && !fields.some((f) => f.key === now) && (
         <option value={now}>{lostField(v.collections, now).name}</option>
       )}

@@ -59,10 +59,19 @@ export function rowsOf(step: Step): PanelRow[] {
   const people = peopleAction(step);
   return [
     ...(people ? [{ param: people, value: step.type, added: false }] : []),
-    ...all.filter((p) => p.place === "shown").map((p) => row(p, false)),
-    ...all.filter((p) => p.place === "option" && p.key in step.params).map((p) => row(p, true)),
+    ...all.filter((p) => p.place === "shown" && !ofOption(p, all)).map((p) => row(p, false)),
+    ...all
+      .filter((p) => p.place === "option" && p.key in step.params)
+      .flatMap((p) => [
+        row(p, true),
+        ...all.filter((q) => ofOption(q, [p])).map((q) => row(q, false)),
+      ]),
   ];
 }
+
+/** Whether a shown parameter hangs from an option among `all` («Etiqueta» of «Se ve como»): it goes under it. */
+const ofOption = (p: ParamSpec, all: readonly ParamSpec[]): boolean =>
+  p.place === "shown" && all.some((q) => q.place === "option" && q.key === p.when?.param);
 
 /**
  * «Avisar» and «Preguntar» are one step with «Acción» (AU-248, decision 29 of §10), as «Colección» is: the engine
@@ -178,9 +187,11 @@ export function summaryOf(
   say: (param: ParamSpec, value: ParamValue) => string,
 ): string[] {
   const parts: string[] = [];
-  for (const p of paramsOf(step)) {
-    // The action is the step's name already (AU-86): the summary says what it works on.
-    if (p.place !== "shown" || p.key === ACTION) continue;
+  const all = paramsOf(step);
+  for (const p of all) {
+    // The action is the step's name already (AU-86): the summary says what it works on. An option is a label of the
+    // card, not of its summary, and so is what hangs from it.
+    if (p.place !== "shown" || p.key === ACTION || ofOption(p, all)) continue;
     const v = step.params[p.key];
     if (v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0)) continue;
     const part = say(p, v);

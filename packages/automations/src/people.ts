@@ -116,15 +116,32 @@ export type NotifyWhere = (typeof NOTIFY_WHERE)[number];
 /** «Avisar»'s limits (AU-201): 5 notices per step and run, then one that groups the rest; 300 characters each. */
 export const NOTIFY_LIMITS = { notices: 5, chars: 300 } as const;
 
-/** «Responder»'s parameters (AU-202): **Respuesta**, and «Se ve como» behind «Añadir opción» (AU-222). */
-export const REPLY_PARAMS = { text: "text", as: "as", mode: "mode" } as const;
+/**
+ * «Responder»'s parameters (AU-202): **Respuesta**, and «Se ve como» behind «Añadir opción» (AU-222); with «Gráfica»,
+ * «Etiqueta» and «Valor», the fields of the rows that are each point's.
+ */
+export const REPLY_PARAMS = {
+  text: "text",
+  as: "as",
+  label: "label",
+  value: "value",
+  mode: "mode",
+} as const;
 /**
  * «Se ve como» (AU-222): how a chat paints the answer, always by code. `text` (born): «Respuesta», each `{a}`…`{d}` a
  * figure the «Agente» cited; `number`: «Respuesta» is the number; `list`, `table` and `chart`: the rows that come in,
- * «Respuesta» their caption (a chart: each row's first text is its label, its first number its value).
+ * «Respuesta» their caption (a chart: `ReplyChart` says which fields it draws).
  */
 export const REPLY_AS = ["text", "number", "list", "table", "chart"] as const;
 export type ReplyAs = (typeof REPLY_AS)[number];
+/**
+ * The fields a «Gráfica» draws (AU-222), by key: «Etiqueta», which may be a number (a year), and «Valor». One not given
+ * is the first text (the first number) of the rows, the other one's field aside.
+ */
+export interface ReplyChart {
+  label?: string;
+  value?: string;
+}
 /** The rows a list, table or chart keeps of what comes in (AU-222): the first 200. */
 export const REPLY_ROWS = 200;
 /** What the run's line shows of its answer (AU-202): its first 200 characters. The answer itself is kept whole. */
@@ -223,6 +240,8 @@ export interface RunReply {
   value?: ReplySlot;
   /** «Lista», «Tabla», «Gráfica»: the rows that came in, at most `REPLY_ROWS`, each field with its label. */
   rows?: ReplyRow[];
+  /** «Gráfica»: the fields its step names. Absent when it names none. */
+  chart?: ReplyChart;
 }
 /** A figure of a reply: its value, its label, and which rows it is when a block's numbers gave it (D-62). */
 export interface ReplySlot {
@@ -350,13 +369,15 @@ const REPLY_FIELDS = 12;
  * The answer of a «Responder» of a run that started in a chat (AU-222), painted by code: «Respuesta» `said` and the
  * rows that came in. «Texto» puts each `{a}`…`{d}` of the words with the field of that name of the first row (the
  * figure the «Agente» cited, D-62), its label and its rows; «Número» is `said`, which must be a number; a list, a table
- * and a chart are the rows, at most `REPLY_ROWS`, with `said` as their caption. Null: «Número» with no number.
+ * and a chart are the rows, at most `REPLY_ROWS`, with `said` as their caption, the chart with the fields it draws
+ * (`chart`). Null: «Número» with no number.
  */
 export function chatReplyOf(
   step: string,
   as: ReplyAs,
   said: Labeled<Cell>,
   rows: readonly Row[],
+  chart: ReplyChart = {},
 ): RunReply | null {
   const text = asPlainText(said.value);
   if (as === "number") {
@@ -382,15 +403,17 @@ export function chatReplyOf(
     };
   }
   if (as !== "text") {
+    const named = as === "chart" ? [chart.label, chart.value].filter((k) => k !== undefined) : [];
     const kept = rows.slice(0, REPLY_ROWS).map((r) =>
       Object.fromEntries(
         Object.entries(r.json)
-          .slice(0, REPLY_FIELDS)
+          // A field the chart names is kept wherever it comes.
+          .filter(([k], i) => i < REPLY_FIELDS || named.includes(k))
           .map(([k, v]) => [k, { value: v, label: r.fields?.[k]?.label ?? r.label }]),
       ),
     );
     const label = join(said.label, ...rows.slice(0, REPLY_ROWS).map((r) => r.label));
-    return { step, text, label, as, rows: kept };
+    return { step, text, label, as, rows: kept, ...(named.length ? { chart } : {}) };
   }
   const first = rows[0];
   const slots: Record<string, ReplySlot> = {};

@@ -30,6 +30,8 @@ import {
   type ParamSpec,
   type ParamValue,
   PERMISSION,
+  REPLY_PARAMS,
+  REPLY_TYPE,
   type ReadLimits,
   renameStep,
   SETTINGS_DEFAULTS,
@@ -501,7 +503,18 @@ export function setParam(
 ): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before) return draft;
-  return followed(draft, before, { ...before, params: { ...before.params, [key]: value } }, names);
+  const params = chartFieldsKept({ ...before.params, [key]: value }, before.type);
+  return followed(draft, before, { ...before, params }, names);
+}
+
+/**
+ * «Etiqueta» and «Valor» go with «Gráfica» (AU-222): with any other «Se ve como» they are not parameters of the step, and
+ * validation refuses a step that holds one.
+ */
+function chartFieldsKept(params: Step["params"], type: string): Step["params"] {
+  if (type !== REPLY_TYPE || params[REPLY_PARAMS.as] === "chart") return params;
+  const { [REPLY_PARAMS.label]: _label, [REPLY_PARAMS.value]: _value, ...rest } = params;
+  return rest;
 }
 
 /**
@@ -546,7 +559,8 @@ function renamed(draft: Automation, step: string, name: string): Automation {
 export function removeOption(draft: Automation, step: string, key: string): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before || !(key in before.params)) return draft;
-  const { [key]: _gone, ...params } = before.params;
+  const { [key]: _gone, ...left } = before.params;
+  const params = chartFieldsKept(left, before.type);
   return { ...draft, steps: draft.steps.map((s) => (s.id === step ? { ...s, params } : s)) };
 }
 

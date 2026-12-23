@@ -186,6 +186,56 @@ describe("what a chat's run says and asks, and how much of the chat it reads (AU
     }
   });
 
+  it("AU-222 · «Gráfica» names its «Etiqueta» and its «Valor», fixed fields of the rows that arrive: only with «Gráfica», not required, one that no row brings is a problem, and the answer keeps them however many fields come before", () => {
+    const step = (params: Record<string, unknown>) =>
+      ({ id: "s_r", name: "Responder", type: REPLY_TYPE, params }) as never;
+    const keys = (params: Record<string, unknown>) =>
+      paramsOf(step(params))
+        .filter((p) => p.place === "shown")
+        .map((p) => p.key);
+    expect(keys({ as: "chart" })).toEqual(["text", "label", "value"]);
+    for (const as of REPLY_AS.filter((x) => x !== "chart")) expect(keys({ as })).toEqual(["text"]);
+    expect(keys({})).toEqual(["text"]);
+    const problems = (params: Record<string, unknown>) =>
+      validate(
+        sketch(614)
+          .step("Mensaje", BONI_TRIGGERS.chat, { page: "p_ejemplo", welcome: "", buttons: [] })
+          .step("Buscar", "collection", { collection: items.key, action: "find" })
+          .step("Responder", REPLY_TYPE, { text: "Por año", ...params } as never)
+          .arrow("Mensaje", "Buscar")
+          .arrow("Buscar", "Responder")
+          .build(),
+        { ...knowing(items), boni: {}, people: true },
+      ).map((p) => `${p.code}:${p.param}`);
+    // A chart saved before them has none, and is as valid as it was.
+    expect(problems({ as: "chart" })).toEqual([]);
+    expect(problems({ as: "chart", label: "", value: "" })).toEqual([]);
+    expect(problems({ as: "chart", label: note, value: items.fields[0]?.key })).toEqual([]);
+    expect(problems({ as: "chart", label: "otro" })).toEqual(["field.unknown:label"]);
+    expect(problems({ as: "chart", value: { expr: "{{ $json.x }}" } })).toEqual([
+      "param.shape:value",
+    ]);
+    expect(problems({ as: "table", label: note })).toEqual(["param.unknown:label"]);
+
+    const wide: Row = {
+      path: null,
+      parent: null,
+      json: {
+        ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`c${i}`, i])),
+        importe: 1200,
+      },
+      label: ROW,
+    };
+    const said = labeled<Cell>("Por año", SAID);
+    const named = chatReplyOf("s_r", "chart", said, [wide], { label: "c1", value: "importe" });
+    expect(named?.chart).toEqual({ label: "c1", value: "importe" });
+    expect(Object.keys(named?.rows?.[0] ?? {})).toHaveLength(13);
+    expect(named?.rows?.[0]?.importe).toEqual({ value: 1200, label: ROW });
+    const bare = chatReplyOf("s_r", "chart", said, [wide]);
+    expect(bare).not.toHaveProperty("chart");
+    expect(Object.keys(bare?.rows?.[0] ?? {})).toHaveLength(12);
+  });
+
   it("AU-222 · «Preguntar» takes a number and a date: a finite number, a civil day that exists", () => {
     const q = { text: "¿Cuántos?", label: ROW };
     expect(answerFits(q, "number", 3.5)).toBe(true);

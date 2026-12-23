@@ -976,6 +976,32 @@ test("a turn in the owner's words: each step says what it does, on what and what
   await page.screenshot({ path: `${SHOTS}/agent-words-chart.png` });
 });
 
+test("AU-222 · a chart whose label is a number writes the year as it is and its amounts as amounts", async ({
+  page,
+}) => {
+  const list = (values: number[]) => ({
+    t: "list",
+    integrity: "own",
+    items: values.map((value) => ({ t: "v", value, integrity: "own" })),
+  });
+  const chart = {
+    component: "chart",
+    data: {
+      caption: { t: "v", value: "Gasto por año", integrity: "own" },
+      labels: list([2024, 2025]),
+      values: list([12000, 9000.5]),
+    },
+  };
+  await openApp(page, "/?still", {
+    agent: { "POST api/agent/turn": [{ ...CHART_REPLY, replies: [chart] }] },
+  });
+  await ask(page, "¿cuánto gasté cada año?");
+  await expect(page.locator(".turn-answer .reply-bars li")).toHaveText([
+    "202412.000",
+    "20259000,5",
+  ]);
+});
+
 test("a slow look at a turn still going never shows its steps twice", async ({ page }) => {
   // The turn answers while a look is on its way: the last look starts after it, from where it ended.
   await openApp(page, "/?still", {

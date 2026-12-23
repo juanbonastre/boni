@@ -213,8 +213,9 @@ const valOf = (value: Cell, l: Label): Val => leaf(value as Json, l, true);
  * A reply of the run as the chat keeps it (AU-202, AU-222): by its «Se ve como», with what each part is labelled as.
  * «Texto» is its words in a fixed template, or, with figures, the model's template and each figure in its slot as code
  * gave it, with the rows it is (AU-137, D-62); «Número» the number; «Lista» and «Tabla» the rows that came in, with
- * «Respuesta» as their caption; «Gráfica» each row's first text against its first number. Nothing of it is read as
- * code: the screen paints every part as plain text.
+ * «Respuesta» as their caption; «Gráfica» the field its step names as «Etiqueta», a text or a number (a year), against
+ * the one it names as «Valor», and for one it does not name, each row's first text or first number. Nothing of it is
+ * read as code: the screen paints every part as plain text.
  */
 export function replyOf(e: Execution | null): HistoryTurn["replies"] {
   const r = e?.reply;
@@ -253,12 +254,18 @@ export function replyOf(e: Execution | null): HistoryTurn["replies"] {
       const rows = r.rows ?? [];
       const first = rows[0] ?? {};
       const keys = Object.keys(first);
-      const name = keys.find((k) => typeof first[k]?.value === "string");
-      const figure = keys.find((k) => typeof first[k]?.value === "number");
+      const chosen = r.chart ?? {};
+      const name =
+        chosen.label ?? keys.find((k) => k !== chosen.value && typeof first[k]?.value === "string");
+      const figure =
+        chosen.value ?? keys.find((k) => k !== chosen.label && typeof first[k]?.value === "number");
       if (!name || !figure) return [{ component: "text", data: plainText(r) }];
       const points = rows.filter(
-        (x) => typeof x[name]?.value === "string" && typeof x[figure]?.value === "number",
+        (x) =>
+          ["string", "number"].includes(typeof x[name]?.value) &&
+          typeof x[figure]?.value === "number",
       );
+      if (!points.length) return [{ component: "text", data: plainText(r) }];
       const labels = list(
         points.map((x) => valOf(x[name]?.value ?? "", x[name]?.label ?? r.label)),
         r.label,

@@ -2109,7 +2109,9 @@ AU-222). Who answers it or puts it away is what the server
   como» of «Responder», «Texto» (born), «Número», «Lista», «Tabla» or «Gráfica». In a page's chat the reply is drawn
   by code with the chat's own components: «Texto» is the model's words with each figure in its slot (the figure keeps
   the rows it is, as the assistant's do), «Número» the big figure, «Lista» and «Tabla» the rows that came in with
-  «Respuesta» as their caption, «Gráfica» bars of each row's first text and first number. A «Preguntar» of the chat's
+  «Respuesta» as their caption, «Gráfica» bars of the two fields its step names. Under «Se ve como: Gráfica» the panel shows
+  «Etiqueta» and «Valor», a select each with the fields of the rows that arrive; not chosen they say what is drawn,
+  «Primer texto» and «Primer número» (task 185), and a label that is a number (a year) is written with no thousands. A «Preguntar» of the chat's
   run is the chat's own question card, the prompt as plain text, with only its own controls: no «Otra…», «Nueva…»
   or «Más…» («Una fila de…» its rows' titles as pills; «Un archivo» the chat's upload card, the file kept in
   «Archivos» and answered as its row); answered, the turn shows the question with its answer and then what the run said after. On a device
