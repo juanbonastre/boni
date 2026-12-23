@@ -31,6 +31,8 @@ export type NoticeKind = "failed" | "wrote" | "paused" | "suggested";
 export interface RunNotice {
   kind: NoticeKind;
   text: string;
+  /** It was not sent: something already told explained it (health.ts, task 208). The streak is still to be told. */
+  explained?: boolean;
 }
 
 /** A notice on the account's stream: what told it, so the app opens that run. */
@@ -135,7 +137,11 @@ export function noticeOf(store: UserStore, r: AutomationRunRow): RunNotice | nul
   if (!alone(r)) return null;
   if (FAILED.has(r.state)) {
     const before = store.journal.streakMark(r.id);
-    const opens = !before || before.state === "done" || before.version !== r.version;
+    const opens =
+      !before ||
+      before.state === "done" ||
+      before.version !== r.version ||
+      !!before.notice?.includes('"explained":true');
     if (opens) return { kind: "failed", text: failureText(store, r) };
   }
   let line: RunLine | null = null;

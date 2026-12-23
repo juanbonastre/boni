@@ -90,6 +90,7 @@ import {
   REVIEW_FLOW,
   stepsOf,
 } from "./flows.ts";
+import type { Thing } from "./health.ts";
 import { feedHas, invitationLine, invitationOf } from "./invitation.ts";
 import {
   GUIDE_AREA,
@@ -192,8 +193,6 @@ export interface MailState {
   capped?: number;
   /** When «Leer correo» was first found off with mail to read in this streak (task 189): told once, cleared when it reads. */
   off?: number;
-  /** When a run of «Leer correo» first did not start in this streak (task 189): told once, cleared when one starts. */
-  held?: number;
   /**
    * Mail brought in that has not yet gone through his own automations that start with «Llega un correo» (AU-220): it
    * does once «Leer correo» has had its turn with it (the latest 500). Mail queued again («Volver a leer») is not in it.
@@ -810,6 +809,10 @@ const EMPTY: MailState = {
   lastError: null,
   count: 0,
 };
+/** The mailbox as something that may stop working (health.ts, task 208). */
+const MAILBOX: Thing = { key: "mail", kind: "mail" };
+/** «Leer correo» when its run cannot start and the mail waits in the queue (task 189). */
+const READING: Thing = { key: "reading", kind: "reading" };
 const CODE = label("own", "personal", [{ kind: "code", id: "mail" }]);
 /** What the code tells a reader of outside text about the mail itself (where the user is, what waits): nothing of the owner's (A14, R1). */
 const PUBLIC = label("own", "public", [{ kind: "code", id: "mail" }]);
@@ -1479,6 +1482,7 @@ export class Mails {
       }
     }
     this.set(account, "mail", JSON.stringify(s));
+    if (!s.on) for (const x of [MAILBOX, READING]) this.o.host.health.drop(account, x.key);
     if (!sameBox) {
       const st = this.state(account);
       this.saveState(account, { ...EMPTY, type: st.type, count: 0 });
@@ -2033,6 +2037,7 @@ export class Mails {
   forget(account: number): void {
     this.set(account, "mail", null);
     this.set(account, "mail-state", null);
+    for (const x of [MAILBOX, READING]) this.o.host.health.drop(account, x.key);
   }
 
   private async open(s: MailSettings): Promise<ImapReader> {
@@ -2376,7 +2381,10 @@ export class Mails {
   private async run(account: number): Promise<MailState> {
     const s = this.settings(account);
     const st = this.state(account);
-    if (!s || !this.o.host.hasData || !this.enabled(account)) return st;
+    if (!s || !this.o.host.hasData || !this.enabled(account)) {
+      this.o.host.health.drop(account, MAILBOX.key);
+      return st;
+    }
     const store = this.o.host.store(account);
     // Boni's «Traer correo» (docs/sistema.md §4.2): turned off, the mailbox is not looked at and nothing is brought;
     // what waits to be read is read all the same («Leer correo» is a flow of its own).
@@ -2403,6 +2411,9 @@ export class Mails {
     if (idle) {
       st.lastError = idle;
       this.saveState(account, st);
+      // Off by his hand is no failure; stopped, it is told (once) however it got there.
+      if (idle === "fetch-off") this.o.host.health.drop(account, MAILBOX.key);
+      else this.o.host.health.failed(account, MAILBOX, idle);
       await this.propose(account, s, st);
       return st;
     }
@@ -2535,6 +2546,8 @@ export class Mails {
       st.lastCheck = this.now();
       this.saveState(account, st);
     }
+    // One notice when it stops coming in and one when it is back, and a line in the log of each (task 208).
+    this.o.host.health.report(account, MAILBOX, st.lastError);
     if (made.length) this.o.onNew?.(account, made);
     // Every mail waits in `pending` until a plan has read it; a state from before `pending` existed gets
     // the mail of the first days (what the first check brought in) once.
@@ -2749,6 +2762,16 @@ export class Mails {
    * «Traer correo» as an automation (F16 S2b): its published version run by `runBoni`, its trigger's row empty (the
    * code's); its «Guardar en Correos» takes the bring set for this account, as the flow's did.
    */
+  /**
+   * Whether this run of «Traer correo» fails for what the look at the mailbox tells by itself (`MAILBOX`): it could not
+   * bring the mail, or it stopped before it tried. A step he added after that is not.
+   */
+  bringingFails(account: number, automation: string): boolean {
+    return (
+      automation === FETCH_FLOW && (this.bringing.has(account) || this.bringError.has(account))
+    );
+  }
+
   private async fetchByAutomation(store: UserStore): Promise<{ status: string }> {
     const trigger =
       publishedOf(store, FETCH_FLOW)?.automation.steps.find((x) => x.type === BONI_TRIGGERS.mailbox)
@@ -3323,7 +3346,7 @@ export class Mails {
   private saidOnce(
     account: number,
     st: MailState,
-    key: "off" | "held",
+    key: "off",
     happened: boolean,
     over: boolean,
     tell: () => void,
@@ -3525,13 +3548,10 @@ export class Mails {
         "own",
       ),
     );
-    this.saidOnce(account, st, "held", !!held, ran && !held, () =>
-      this.o.host.notify(
-        account,
-        `«Leer correo» no pudo empezar (${held}): el correo espera en la cola y se leerá en cuanto pueda.`,
-        "own",
-      ),
-    );
+    // Its mail waits: told once, and once more when it goes on (health.ts).
+    if (held) this.o.host.health.failed(account, READING, "not-started");
+    else if (ran) this.o.host.health.works(account, READING.key);
+    else if (off) this.o.host.health.drop(account, READING.key);
     // Said once per streak: the first check that finds the cap reached, until a day reads again.
     if (capped && !st.capped) {
       st.capped = this.now();

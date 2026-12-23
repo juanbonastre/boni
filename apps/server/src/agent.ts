@@ -27,7 +27,7 @@ import {
   updateConversation,
   type Val,
 } from "@boni/agent";
-import type { Box, Cell } from "@boni/automations";
+import type { Box, Cell, StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
 import { openUserStore, type StoreOptions, type UserStore } from "@boni/store";
@@ -42,6 +42,7 @@ import {
   isAutomationProposal,
   saveTurnAsAutomation,
 } from "./automations/assistant.ts";
+import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
 import {
   automatedChatView,
@@ -61,6 +62,7 @@ import {
   askGivenOf,
   interruptRuns,
   onRunEvent,
+  type RunEvent,
   startRun,
   tellLearned,
 } from "./automations/runs.ts";
@@ -102,6 +104,7 @@ import {
   WHOLE_FLOW_ONLY,
 } from "./flows.ts";
 import type { Runner } from "./functions.ts";
+import { Health, watched } from "./health.ts";
 import type { InboxService } from "./inboxActions.ts";
 import {
   type CardState,
@@ -314,7 +317,32 @@ export class AgentHost {
     return !!this.o.dataDir && !!this.providersOf(account);
   }
   private providersOf(account: number): Providers | null {
-    return this.providersFor?.(account) ?? this.o.providers;
+    return this.providersFor?.(account) ?? this.serverProviders(account);
+  }
+  /** The server's own, each call of this account watched (health.ts); the same objects every time. */
+  private readonly ownProviders = new Map<number, Providers>();
+  private serverProviders(account: number): Providers | null {
+    const p = this.o.providers;
+    if (!p) return null;
+    let mine = this.ownProviders.get(account);
+    if (!mine) {
+      const on = (role: Role, x: ModelProvider) => {
+        const c = this.models?.serverChoice(role);
+        return watched(this.health, account, x, {
+          connection: c?.connection ?? x.id,
+          model: c?.model ?? x.id,
+          server: true,
+        });
+      };
+      mine = {
+        planner: on("planner", p.planner),
+        reader: on("reader", p.reader),
+        ...(p.decider ? { decider: on("decider", p.decider) } : {}),
+        ...(p.reviewer ? { reviewer: on("reviewer", p.reviewer) } : {}),
+      };
+      this.ownProviders.set(account, mine);
+    }
+    return mine;
   }
 
   /** The account an open store is of (the AI steps of automations spend its «Modelos»); null for any other. */
@@ -338,10 +366,9 @@ export class AgentHost {
       ensurePresets(s);
       // A run that started alone and failed tells once per streak, to the app and the phone; what one saved goes to
       // the app only, with its last event (AU-102, AU-167, decision 12; automations/notices.ts).
-      onRunEvent(s, (e) => {
-        if (e.notice?.kind === "failed")
-          this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
-      });
+      // One on a schedule that failed is told to work again too, once it does (task 208, health.ts); and a failure
+      // that something already told explains (the mailbox, a key refused) is not told twice.
+      onRunEvent(s, (e) => this.runTold(account, s as UserStore, e));
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
@@ -695,6 +722,48 @@ export class AgentHost {
     });
   }
 
+  /** What an automation's run that ended tells his devices: its failure, or that it works again. */
+  private runTold(account: number, store: UserStore, e: RunEvent): void {
+    const r =
+      e.state === "failed" || e.state === "done" ? store.journal.automationRun(e.run) : null;
+    // One on its hour, by the trigger it started in: a failure of one that a mail started is that mail's.
+    const key = `automation:${e.automation}:${r?.trigger ?? ""}`;
+    const onItsHour = !!r && !r.test && r.slot !== null && r.retryOf === null;
+    const failed = () => {
+      const name = store.journal.automationDraft(e.automation)?.name ?? "";
+      this.health.failed(account, { key, kind: "automation", name }, "failed", true);
+    };
+    if (e.notice?.kind === "failed") {
+      // Cut or missed because Boni was off: over once it is on (and told as the store opens, before `health` may ask it).
+      let why: string | null = null;
+      try {
+        why = refusalCode(r?.error ? (JSON.parse(r.error) as StepError) : undefined);
+      } catch {
+        why = null;
+      }
+      if (
+        r &&
+        (this.mails?.bringingFails(account, e.automation) || this.health.explains(account, why))
+      ) {
+        const { kind, text } = e.notice;
+        store.journal.setAutomationRunNotice(
+          e.run,
+          JSON.stringify({ kind, text, explained: true }),
+        );
+        return;
+      }
+      this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
+      if (onItsHour) failed();
+    } else if (e.state === "failed" && onItsHour) {
+      // Its streak was told already (by an hour Boni was off for, or by this one before): its return is to be told.
+      failed();
+    } else if (e.state === "done" && r && !r.test && this.health.failing(account)[key]) {
+      // By his own hand he sees it on the screen.
+      if (onItsHour) this.health.works(account, key);
+      else this.health.drop(account, key);
+    }
+  }
+
   subscribe(account: number, l: (event: string, data: unknown) => void): () => void {
     const set = this.listeners.get(account) ?? new Set();
     this.listeners.set(account, set);
@@ -705,8 +774,18 @@ export class AgentHost {
     for (const l of this.listeners.get(account) ?? []) l(event, data);
   }
 
-  /** How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62). */
-  pushNotice: ((account: number, text: string) => void) | null = null;
+  /** Whether an app of the account listens to what `emit` says now (the desktop's keeps it open, task 62). */
+  listening(account: number): boolean {
+    return (this.listeners.get(account)?.size ?? 0) > 0;
+  }
+
+  /**
+   * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62). A
+   * promise of false when it has some and none took it.
+   */
+  pushNotice: ((account: number, text: string) => unknown) | null = null;
+  /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
+  readonly health = new Health(this);
   /**
    * A notice of Boni's for this account's devices (the agent's `notify`, a flow's «Avisar», the month's budget): to
    * those connected now («notify» on GET /api/agent/events, the desktop app's) and, by UnifiedPush, to the phone
@@ -777,6 +856,7 @@ export class AgentHost {
   }
 
   close(): void {
+    this.health.close();
     for (const s of this.stores.values()) s.close();
     this.stores.clear();
     this.flowsKept.clear();

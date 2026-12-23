@@ -4621,6 +4621,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     let n = 70;
     return {
       before,
+      host: h,
       store,
       m,
       sent,
@@ -4751,20 +4752,26 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
 
   it("a run that does not start leaves the mail in the queue, said once, and it is read once it can", async () => {
     const a = await account();
+    const pushed: string[] = [];
+    a.host.pushNotice = (_account, text) => pushed.push(text);
     try {
       a.store.journal.setAutomationDeleted(MAIL_FLOW, true);
       a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
       await a.m.check(1);
       expect(a.runs()).toEqual([]);
       expect(a.pending()).toHaveLength(1);
-      expect(a.notices.filter((t) => /no pudo empezar/.test(t))).toHaveLength(1);
+      expect(pushed.filter((t) => /«Leer correo», desde .* No puede empezar/.test(t))).toHaveLength(
+        1,
+      );
       expect(
         a.said.some((l) => /«Leer correo» did not start \(unavailable\): 1 mails wait/.test(l)),
       ).toBe(true);
       // The next check: still waiting, not said again.
       await a.m.check(1);
       expect(a.pending()).toHaveLength(1);
-      expect(a.notices.filter((t) => /no pudo empezar/.test(t))).toHaveLength(1);
+      expect(pushed.filter((t) => /«Leer correo», desde .* No puede empezar/.test(t))).toHaveLength(
+        1,
+      );
       // Back (recovered, it comes back off: AU-191; so on again): the mail that waited is read, the streak ends.
       a.store.journal.setAutomationDeleted(MAIL_FLOW, false);
       a.store.journal.setAutomationEnabled(MAIL_FLOW, true, NOW);
@@ -4772,7 +4779,9 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(a.runs().map((r) => r.state)).toEqual(["done"]);
       expect(a.pending()).toEqual([]);
       expect(a.store.journal.proposals("pending")).toHaveLength(1);
-      expect(a.m.state(1).held).toBeUndefined();
+      expect(
+        pushed.filter((t) => /^Vuelve a funcionar: la automatización «Leer correo»\./.test(t)),
+      ).toHaveLength(1);
     } finally {
       a.done();
     }
@@ -4857,6 +4866,44 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(a.keys).toEqual(["server"]);
       expect(stepErrorCode(JSON.parse(run?.error ?? "{}"))).toBe("boni.model-bad-key-server");
     } finally {
+      a.done();
+    }
+  });
+
+  it("A-53 · one failure is one notice: a key refused is not told again by «Leer correo», nor a cut while the mail comes in by «Traer correo»", async () => {
+    const a = await account({
+      router: { server: "sk-or-ejemplo-servidor", accepts: "sk-or-ejemplo-otra" },
+    });
+    try {
+      const h = a.host;
+      h.mails = a.m;
+      const pushed: string[] = [];
+      h.pushNotice = (_account, text) => pushed.push(text);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.m.check(1);
+      expect(a.runs().map((r) => r.state)).toEqual(["failed"]);
+      expect(pushed).toEqual([
+        expect.stringMatching(
+          /^Ha dejado de funcionar: los modelos de OpenRouter, desde el .+? a las \d\d:\d\d\. No acepta la clave del servidor\./,
+        ),
+      ]);
+      // Its line in «Ejecuciones» says it all the same.
+      expect(a.runs()[0]?.notice).toMatch(/Leer correo falló/);
+      // The mailbox hangs up in the middle of a mail: a cut that passes, and nothing is told.
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      box.dropOn = Math.max(...box.mails.keys());
+      await a.m.check(1);
+      box.dropOn = 0;
+      expect(a.m.state(1).lastError).toBe("network");
+      expect(
+        a.store.journal.automationRuns(FETCH_FLOW, { filter: "all", limit: 20 })[0]?.state,
+      ).toBe("failed");
+      await a.m.check(1);
+      expect(a.m.state(1).lastError).toBeNull();
+      expect(a.notices).toEqual([]);
+      expect(pushed).toHaveLength(1);
+    } finally {
+      box.dropOn = 0;
       a.done();
     }
   });
