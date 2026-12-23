@@ -1,0 +1,109 @@
+name: desktop
+
+# The desktop apps' packages (A-52): at each release (the only change that writes the CHANGELOG, T-20), Boni's and Boni
+# Calendar's .deb, each published once per version as a GitHub release. «Actualizar» of the apps downloads them from there
+# (apps/boni-desktop/update.cjs), by these tags and names, and checks them against the SHA-256 GitHub keeps of each.
+# A version is published only once the newest CHANGELOG entry that names the app gives it: a batch bumps it days before
+# (I-05), and a run by hand then would publish it unfinished, for good. On a pull request that changes this file, the
+# packages are only built.
+on:
+  pull_request:
+    paths: [".github/workflows/desktop.yml"]
+  push:
+    branches: [main]
+    paths: ["CHANGELOG.md"]
+  workflow_dispatch:
+
+# The token reads the code (T-24); only `release`, which publishes, may write to the repository.
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25 # new on 2026-12-23: about 3 minutes a package in a cloud machine
+    # Each app's version when it is not published yet; empty when it is.
+    outputs:
+      boni: ${{ steps.versions.outputs.boni }}
+      calendar: ${{ steps.versions.outputs.calendar }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Versions not published yet
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for app in boni calendar; do
+            version=$(node -p "require('./apps/$app-desktop/package.json').version")
+            [ "$app" = boni ] && name="Boni desktop" || name="Boni Calendar desktop"
+            released=$(grep -oEm1 "$name [0-9]+\.[0-9]+\.[0-9]+" CHANGELOG.md | grep -oE '[0-9.]+$')
+            if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$released" != "$version" ]; then
+              echo "$app $version is not released yet (the CHANGELOG says $released)"
+              continue
+            fi
+            tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$app-desktop-v$version" --jq '.[].ref')
+            if printf '%s\n' "$tags" | grep -qxF "refs/tags/$app-desktop-v$version"; then
+              echo "$app $version is published already"
+            else
+              echo "$app=$version" >> "$GITHUB_OUTPUT"
+            fi
+          done
+      - run: pnpm install --frozen-lockfile
+      # electron-builder looks for the repository in the remote, which a checkout without its token does not give it.
+      - name: Boni's package
+        if: steps.versions.outputs.boni != ''
+        env:
+          TRAVIS_REPO_SLUG: ${{ github.repository }}
+        run: make package-boni
+      - name: Boni Calendar's package
+        if: steps.versions.outputs.calendar != ''
+        env:
+          TRAVIS_REPO_SLUG: ${{ github.repository }}
+        run: make package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.versions.outputs.boni != '' || steps.versions.outputs.calendar != ''
+        with:
+          name: desktop-packages
+          retention-days: 14
+          if-no-files-found: error
+          path: release/*.deb
+
+  # Its own job, so the build never runs with a token that can write to the repository (T-24).
+  release:
+    needs: packages
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (needs.packages.outputs.boni != '' || needs.packages.outputs.calendar != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10 # new on 2026-12-23: a download and an upload of two packages of about 100 MB
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-packages
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        if: needs.packages.outputs.boni != ''
+        with:
+          tag_name: boni-desktop-v${{ needs.packages.outputs.boni }}
+          name: Boni desktop ${{ needs.packages.outputs.boni }}
+          files: boni_*_amd64.deb
+          fail_on_unmatched_files: true
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        if: needs.packages.outputs.calendar != ''
+        with:
+          tag_name: calendar-desktop-v${{ needs.packages.outputs.calendar }}
+          name: Boni Calendar desktop ${{ needs.packages.outputs.calendar }}
+          files: boni-calendar-desktop_*_amd64.deb
+          fail_on_unmatched_files: true
+          target_commitish: ${{ github.sha }}
+          make_latest: false

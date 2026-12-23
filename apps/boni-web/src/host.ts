@@ -117,6 +117,8 @@ export type ShellEvent =
   | { type: "settings"; settings: ClientSettings }
   /** How much of a file chosen on the phone has gone (Android, task 114): its key, as `chooseFiles` gave it. */
   | { type: "upload"; key: string; sent: number }
+  /** How the update of the desktop apps goes (A-52), for every window. */
+  | { type: "apps"; state: AppsState }
   /**
    * An automation's run as it goes (F14d P2, AU-97, AU-99): the desktop passes on the server's `run` events. Its
    * state, the step that ended and its counts by output; never its rows, which «Ejecuciones» asks for apart.
@@ -129,6 +131,16 @@ export type ShellEvent =
       step?: string;
       out?: Record<string, number>;
     };
+
+/**
+ * An update of the desktop apps (A-52): its `phase`, "downloading" (with its `percent`), "installing", "restart"
+ * (installed: Boni has to start again), null for none; and why the last one failed.
+ */
+export interface AppsState {
+  phase: string | null;
+  percent: number;
+  error: string | null;
+}
 
 export interface DesktopHost {
   /** This device's widget list changed (from the server): the shell opens, closes and resizes their windows. */
@@ -147,6 +159,18 @@ export interface DesktopHost {
   pageReady?(): void;
   /** What a link asked of the main window while it was being made (once; task 169): "note:<id>", "proposal:<id>". */
   takeLaunch?(): Promise<string | null>;
+  /**
+   * The desktop apps installed on this computer (A-52): their versions (null: that one is not here; "0.0.0": an
+   * installation left it half done), and their update to those versions, with the password asked by the system. How it
+   * goes comes in "apps" events, and `state` for a window that opens meanwhile; `restart` once it is installed. None: nothing to update so (an
+   * older shell, one run from the source).
+   */
+  apps?: {
+    installed(): Promise<{ boni: string | null; calendar: string | null } | null>;
+    update(wanted: { boni: string; calendar: string }): Promise<void>;
+    state(): Promise<AppsState>;
+    restart(): void;
+  };
   /** Widget windows: moved or resized by the user (the shell follows the real pointer), hidden from the menu. */
   widget: {
     dragStart(kind: "move" | "resize"): void;
@@ -284,6 +308,10 @@ declare global {
       openPeek?(screen: string): void;
       pageReady?(): void;
       takeLaunch?(): Promise<string | null>;
+      appsInstalled?(): Promise<{ boni: string | null; calendar: string | null } | null>;
+      appsUpdate?(wanted: { boni: string; calendar: string }): Promise<void>;
+      appsState?(): Promise<AppsState>;
+      appsRestart?(): Promise<void>;
       openFile?(sha256: string, name: string): Promise<"opened" | "shown" | "offline" | "error">;
       openUrl?(url: string): Promise<"opened" | "error">;
       uploadFile?(
@@ -321,6 +349,17 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
       pageReady: () => b.pageReady?.(),
       // A shell from before 0.4.92 has none: the link's note comes after the page, as a "navigate" event.
       takeLaunch: () => b.takeLaunch?.().catch(() => null) ?? Promise.resolve(null),
+      ...(b.appsInstalled && b.appsUpdate
+        ? {
+            apps: {
+              installed: () => b.appsInstalled?.() ?? Promise.resolve(null),
+              update: (wanted) => b.appsUpdate?.(wanted) ?? Promise.resolve(),
+              state: () =>
+                b.appsState?.() ?? Promise.resolve({ phase: null, percent: 0, error: null }),
+              restart: () => void b.appsRestart?.(),
+            },
+          }
+        : {}),
       widget: {
         dragStart: (kind) => b.widgetDragStart(kind),
         dragMove: () => b.widgetDragMove(),

@@ -304,6 +304,21 @@ Lo que hay en `in` se trata como de fuera: ni enlaces, ni tuberías, ni nada de 
 límite: con cinco códigos malos en una hora, la pieza no prueba más hasta que pase, y a GitHub le pregunta como mucho diez
 veces por hora a petición de la app.
 
+**Por un asistente (2026-12-23, tarea 233).** El dueño también puede pedírselo a un asistente, que lo hace por el MCP con la misma
+petición, la misma pieza y el mismo código; no hay nada más que instalar en la máquina.
+- `server_status` dice la versión en marcha, la publicada con lo que necesita y su `ci`, y cómo va o cómo acabó la última
+  actualización: lo lee de lo que escribe la pieza, así que sirve también después de que el servidor se pare y vuelva.
+- `server_update` pide la versión publicada con el código que el dueño acaba de dar. Espera a saber si el código es bueno, un
+  segundo o dos, y contesta; el resto se mira con `server_status`.
+- **Lo que da permiso es el código, no lo que el asistente haya leído**: un correo, una página o una nota que pidan actualizar no
+  traen uno bueno, y agent-sudo es el único que lo sabe. Con uno bueno, lo más que se puede instalar es la versión publicada
+  con su `ci` en verde.
+- El código no queda en la auditoría ni en ningún archivo del servidor. Un asistente tiene dos códigos malos por hora, para que
+  uno confundido no gaste los cinco del dueño (la cuenta empieza de nuevo si el servidor se reinicia; la de cinco, no). Con un
+  token solo de lectura se ve cómo va, y no se puede pedir ni hacer que se mire GitHub.
+- **Cuando falla**: lo que no llegó a empezar se contesta como error, con su motivo; si en quince segundos no se sabe si el código
+  era bueno, se dice así, nunca que se está instalando.
+
 **Qué es una versión publicada.** La entrada más nueva del `CHANGELOG.md` de `main` que nombre al servidor: ahí solo
 escribe una entrega (T-20), y a `main` solo se llega con las comprobaciones en verde. Se instala el commit que escribió esa
 entrada, si su `ci` de `main` está en verde, y no otro posterior. GitHub escribe el commit dentro del archivo que da, y se
@@ -353,3 +368,34 @@ antes de actualizar.
 los datos de después ya son suyos; se arregla con otra versión.
 
 Actualizar la app no cambia esta pieza: se instala a mano, a propósito.
+
+## Las apps de escritorio (2026-12-23, tarea 232, A-52)
+Boni y Boni Calendar se actualizan juntas desde Boni (Ajustes → Escritorio), con un botón y la contraseña del sistema una vez.
+
+- **Qué versión.** `GET /api/data/server` dice en `desktop` las versiones de las dos apps que hay en el código del servidor:
+  las de su misma entrega. Así una app nunca va por delante de su servidor, y el aviso sale solo cuando este ya está
+  actualizado.
+- **De dónde.** `.github/workflows/desktop.yml` construye los dos `.deb` en cada entrega (el único cambio que escribe el
+  CHANGELOG) y publica cada versión una vez, y solo si es la que nombra el CHANGELOG: `boni-desktop-v…` y
+  `calendar-desktop-v…`.
+- **Cómo.** `apps/boni-desktop/update.cjs` los descarga, comprueba su SHA-256 con el que da GitHub y llama a `pkexec`, que pide
+  la contraseña en la ventana del sistema. Como root se copian donde nadie más escribe, se comprueban otra vez y los instala
+  `apt`. Boni se vuelve a abrir solo, en la bandeja si estaba ahí; con algo escrito que no se guarda en ningún sitio, espera
+  a que se pulse «Reiniciar ahora». Si Boni Calendar estaba abierto, el programa nuevo se lo dice y también se reinicia,
+  en cuanto no se esté escribiendo en él. Uno de antes de esta versión no lo entiende: la primera se instala a mano, las dos.
+- **Qué se dice.** Un aviso al abrir Boni o cuando su servidor vuelve, una vez por versión y ventana. Cómo va lo guarda la
+  app, no la página: se puede cerrar Ajustes y volver, y cómo acabó se dice también con Ajustes cerrado.
+- **Lo que no hace.** No actualiza sin que se pulse, ni una app que no esté instalada como paquete (el AppImage, una
+  ejecutada desde el código).
+
+Cuando falla:
+- **Límites**: 400 MB por archivo (más no es el publicado, y se dice así), 60 s sin recibir nada (una conexión lenta tarda lo
+  que necesite; pasado eso, «no se pudo descargar») y 60 s de espera a otro programa que esté instalando («el sistema no
+  pudo»).
+- **Errores**: sin conexión, sin publicar todavía, un archivo que no es el publicado, la contraseña cancelada o `apt` que se
+  niega: se dice cuál, y siguen las versiones de antes. Si `apt` falla con uno solo, vale lo que haya quedado instalado: se
+  termina de configurar, se dice que falta el otro y el botón sigue. Una app a medio instalar se dice y se ofrece otra vez.
+- **Conflicto**: una actualización a la vez, desde cualquier ventana, y todas ven cómo va. Lo que se estuviera escribiendo se
+  guarda como al salir de la app; lo que no se puede guardar hace esperar al reinicio.
+- **Vacío**: con las dos al día, solo sus versiones; con un servidor de antes, que no las dice, igual.
+- **Móvil**: no aplica: solo está en la app de escritorio, también con la ventana estrecha; las de Android tienen su camino.
