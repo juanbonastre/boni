@@ -22,6 +22,19 @@ export interface RemoteChanges {
   removes: string[];
 }
 
+/** A value of a row (`id`, as the device sent it) that its field cannot keep; with no `prop`, its calendar is gone. */
+export interface LeftOut {
+  id: string;
+  prop?: string;
+}
+
+/** A connection that follows the server (`Remote.follow`). */
+export interface Following {
+  stop: () => void;
+  /** Lets go of the connection there is, which a cut may have left dead though it looks open, and connects now. */
+  again: () => void;
+}
+
 /** What the account shares among its devices (phase 4): preferences and external calendars. */
 export interface RemoteAccount {
   prefs: Record<string, string | number | boolean | null>;
@@ -82,14 +95,19 @@ async function answer<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (r.status === 409)
     throw new RemoteError(
       "conflict",
-      ((await r.json()) as { conflict?: string[] }).conflict?.join(", ") ?? "conflict",
+      ((await r.json().catch(() => ({}))) as { conflict?: string[] }).conflict?.join(", ") ??
+        "conflict",
     );
   if (!r.ok) {
     // The server says why when it can (e.g. an external calendar it could not download).
     const why = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
     throw new RemoteError("server", why.message ?? `HTTP ${r.status}`, r.status, why.error);
   }
-  return (await r.json()) as T;
+  // Cut half-way it is no answer; one that is not JSON is not Boni's.
+  const text = await r.text().catch((e: unknown) => {
+    throw new RemoteError("network", e instanceof Error ? e.message : String(e));
+  });
+  return JSON.parse(text) as T;
 }
 
 /** A new session on this device, and the account's name as the server has it (typed with other capitals, it is that one). */
@@ -146,19 +164,28 @@ export class Remote {
     return request(`${this.url}/api/changes?since=${since}`, { headers: this.auth() });
   }
 
-  /** Writes row changes; `base` is the version this device had. New rows come back with their path. */
+  /**
+   * Writes row changes; `base` is the version this device had. New rows come back with their path, and what the server
+   * could not keep of a row it took comes in `left` (a server before task 215 does not say).
+   */
   apply(
     base: number,
     changes: readonly RowChange[],
-  ): Promise<{ version: number; aliases: Record<string, string> }> {
+    signal?: AbortSignal,
+  ): Promise<{ version: number; aliases: Record<string, string>; left?: LeftOut[] }> {
     const body = JSON.stringify({ base, changes });
-    return request(`${this.url}/api/apply`, {
+    const sent = request<Awaited<ReturnType<Remote["apply"]>>>(`${this.url}/api/apply`, {
       method: "POST",
       headers: { ...this.auth(), "content-type": "application/json" },
       body,
       // A change sent as the window closes still arrives (keepalive outlives the page; only for the small
       // bodies the browser allows it, 64 KB: a long batch goes as before, kept on the device anyway).
       ...(body.length < 60_000 ? { keepalive: true } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    // Another's page in the server's place (the sign-in of a public network) refuses nothing: sent again later.
+    return sent.catch((e: unknown) => {
+      throw e instanceof SyntaxError ? new RemoteError("network", e.message) : e;
     });
   }
 
@@ -207,16 +234,22 @@ export class Remote {
     return this.post("/api/collections/split", { id, field });
   }
 
-  setColor(id: string, color: string): Promise<{ version: number }> {
+  setColor(id: string, color: string): Promise<{ version: number; over?: string }> {
     return this.post("/api/collections/color", { id, color }, inTime());
   }
 
   /**
    * «Propiedades del calendario»: its name, its properties and its link column, saved in its definition or refused with
-   * a reason (task 210). `version` is the server's first with the change.
+   * a reason (task 210). `version` is the server's first with the change; `over`, the name it replaced when that is not
+   * the one this device knew (`was`): another tab or device had given it.
    */
-  editDefinition(id: string, edit: Omit<DefinitionEdit, "color">): Promise<{ version: number }> {
-    return this.post("/api/collections/definition", { id, ...edit }, inTime());
+  editDefinition(
+    id: string,
+    edit: Omit<DefinitionEdit, "color">,
+    was?: string,
+  ): Promise<{ version: number; over?: string }> {
+    const known = was === undefined ? {} : { was };
+    return this.post("/api/collections/definition", { id, ...edit, ...known }, inTime());
   }
 
   /** The column that links a collection's records to external events, added to its definition if missing (task 50). */
@@ -249,17 +282,20 @@ export class Remote {
 
   /**
    * Follows the live stream until `stop` is called: `onChanges` for every new version. When the
-   * connection drops it waits (longer each time, up to a minute) and connects again; `onState` says
-   * whether it is live.
+   * connection drops it waits (longer each time, up to a minute, or until `again`) and connects again;
+   * `onState` says whether it is live.
    */
   follow(
     onChanges: (c: RemoteChanges) => void,
     onState: (live: boolean, error?: RemoteError) => void,
     onAccount: () => void = () => {},
-  ): () => void {
+  ): Following {
     let stopped = false;
     let ctrl: AbortController | null = null;
     let wait = 1000;
+    /** Asked to connect now: the next wait is skipped, or the one there is ends. */
+    let now = false;
+    let wake = () => {};
     const run = async () => {
       while (!stopped) {
         ctrl = new AbortController();
@@ -303,14 +339,27 @@ export class Remote {
         }
         if (stopped) return;
         onState(false);
-        await new Promise((r) => setTimeout(r, wait));
-        wait = Math.min(60_000, wait * 2);
+        if (stopped) return;
+        if (!now)
+          await new Promise<void>((r) => {
+            wake = r;
+            setTimeout(r, wait);
+          });
+        wait = now ? 1000 : Math.min(60_000, wait * 2);
+        now = false;
       }
     };
     void run();
-    return () => {
-      stopped = true;
-      ctrl?.abort();
+    return {
+      stop: () => {
+        stopped = true;
+        ctrl?.abort();
+      },
+      again: () => {
+        now = true;
+        ctrl?.abort();
+        wake();
+      },
     };
   }
 }

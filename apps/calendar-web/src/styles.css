@@ -2442,6 +2442,15 @@ textarea.field-input {
 .scope {
   width: min(440px, 92cqw);
 }
+/* What was typed when the window closed, before the question: three lines of it at most. */
+.scope-left {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
 .scope-options {
   display: flex;
   flex-direction: column;

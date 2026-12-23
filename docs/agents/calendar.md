@@ -9,7 +9,8 @@ tests guard most of them.
   `data.projects` are derived (events are rows projected through each calendar's mapping, memoised per row object).
   Never write them: edit through the store actions, which turn event changes into row changes (`reconcileRows`) and
   hand them to the `CollectionProvider`. `isTask` and `done` come from the calendar's task column (`supportsTasks`);
-  «Descripción» is offered only where the mapping has a place for it (`supportsDescription`), and an edit that changes
+  «Descripción» and «Lugar» are offered only where the mapping has a place for them (`supportsDescription`,
+  `supportsLocation`), and an edit that changes
   no row is no undo step. A step of the undo history is what an edit changed in the rows (`history.ts`), taken back on
   the rows as they are now: what arrived from elsewhere since is never written, and a change the server refused leaves
   no step (task 209). A toast's `undo` is such a step, and goes when the step leaves `past`. An event that a snapshot
@@ -29,7 +30,10 @@ tests guard most of them.
   and so is a property with a live field of its name in the collection or in a daughter the calendar reads (the snapshot's
   column says `field`; `withFields` in `calendarStore.ts`): its name, type and options are shown and not changed, and it is
   only added or taken out, its field and its values staying as they are. A property with no field yet is the calendar's,
-  whole; its first value makes the field. One added by the calendar (its id is `p-…`) shows its field's type and options as
+  whole; its first value makes the field. A column and its field are joined by name, and the server keeps which field each
+  one shows (setting `calendar/fields`, beside the definitions: an action's Undo compares a definition's text), so a field
+  renamed in Boni gives its column its new name as the definitions are read (`followed` in `calendarStore.ts`, task 215).
+  One added by the calendar (its id is `p-…`) shows its field's type and options as
   Boni has them; an older definition's column stays as written. While an edit is on its way only the properties screen
   shows it (`edits` in the store, `definitionEdits.ts`): everything else uses the definitions a snapshot brought, so
   nobody writes in a property the server does not have, and no write waits for one. A snapshot whose columns or mapping
@@ -84,11 +88,17 @@ tests guard most of them.
   IndexedDB writes only after its database opens, and an event titled and closed at once was lost). A batch
   carries the version the device had, and the server refuses it (409) only when one of its records changed
   elsewhere after that version. The queue waits while there is no connection, no session, the
-  server is on its way (502, 503, 504: a deploy, the proxy) or it says too many (429), and goes when the stream is
-  live again; any other failure drops the batch and says so (2026-11-04: a deploy's 502 dropped a new event). When a
+  server is on its way (502, 503, 504: a deploy, the proxy) or it says too many (429); any other failure drops the batch
+  and says so (2026-11-04: a deploy's 502 dropped a new event). A queue that waits is sent by whichever comes first (task
+  215): its own tries (2 s, twice as long each time up to a minute), the stream live again, or the browser's `online`
+  (`networkChanged`, which also lets go of a stream and of a request left from before the cut; a request with no answer
+  in 30 s is let go anyway). `unsent` in the store is how many changes wait after a send that failed, never one on its
+  way. A new row whose answer was lost is taken once: the server keeps the ids devices gave to the last 1,000 rows made
+  (setting `calendar/made`, in the row's own transaction). When a
   request of several batches is refused, they go again one per request, in order, and only the refused one is dropped
   (task 209: one stale removal used to drop every change queued with it); the server answers 400 `invalid` for a
-  text over its limit (any other value its field cannot keep is left out alone), writes nothing of that request, and
+  text over its limit (any other value its field cannot keep is left out alone and told in the answer's `left`, by row
+  and property, which the app says if it was changed here: `sayLeft`), writes nothing of that request, and
   takes a removal of what is already removed. After a conflict, the waiting batches on the same records take the refused one's version (`staleSince`): they were made on
   top of it. A request's version is the oldest of its batches. A record removed and brought back by an undo is taken
   out of the trash, the same record, and a device's own removal is no conflict for it.
@@ -96,6 +106,9 @@ tests guard most of them.
   collection, same id); the server takes a batch's changes one per record, the last of each, so that pair is one
   move and a row made, titled and moved before the server answered is one record (2026-11-04: it went to the
   trash, or was made twice).
+- **A change of a repeated event still being asked about as the window closes** (`pagehide`) is kept with its account
+  (`keepHalf`, `HALF_KEY`; of the properties, only the one typed), and the question is asked again once a snapshot has its event; answered, cancelled or logged
+  out, it goes (task 215).
 - **Every version is told to who follows the stream** (`pollNow` in `calendarStore.ts`). A change of the calendars'
   definitions goes as `full`, and the devices take a new snapshot. A change of the schema alone (a new event that
   brings a column, a field added in Boni) reads every record again once and tells only the rows that came out
