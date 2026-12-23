@@ -4,10 +4,16 @@ import {
   Database,
   Eye,
   EyeOff,
+  FilePlus,
   FileText,
+  FolderPlus,
+  Link,
   Lock,
   MoreHorizontal,
+  Pencil,
   Plus,
+  Trash2,
+  Workflow,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TreeCollection } from "../core/agent.ts";
@@ -148,6 +154,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
   const items = (close: () => void) => (
     <div className="menu-list" role="menu">
       <MenuRow
+        icon={<FilePlus size={14} strokeWidth={1.8} />}
         label={t("tree.newNote")}
         onClick={() => {
           close();
@@ -155,6 +162,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
+        icon={<FolderPlus size={14} strokeWidth={1.8} />}
         label={t("tree.newInside")}
         onClick={() => {
           close();
@@ -162,6 +170,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
+        icon={<Pencil size={14} strokeWidth={1.8} />}
         label={t("tree.rename")}
         onClick={() => {
           close();
@@ -169,6 +178,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
+        icon={<Workflow size={14} strokeWidth={1.8} />}
         label={t("map.show")}
         onClick={() => {
           close();
@@ -177,6 +187,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
       />
       <MenuSep />
       <MenuRow
+        icon={<Trash2 size={14} strokeWidth={1.8} />}
         label={t("tree.delete")}
         danger
         boniAction="schema.delete_type"
@@ -395,8 +406,8 @@ export function RenameInput({
 }: {
   name: string;
   label: string;
-  /** The longest it may be, in characters. */
-  max: number;
+  /** The longest it may be, in characters; none when a longer one is kept and said (a page's). */
+  max?: number;
   className?: string;
   /** The action it runs (F10), for Boni over the screen. */
   boniAction?: string;
@@ -472,6 +483,7 @@ function Leaf({
     <div className="menu-list" role="menu">
       {onRename && (
         <MenuRow
+          icon={<Pencil size={14} strokeWidth={1.8} />}
           label={t("tree.rename")}
           onClick={() => {
             close();
@@ -481,6 +493,7 @@ function Leaf({
       )}
       {link && (
         <MenuRow
+          icon={<Link size={14} strokeWidth={1.8} />}
           label={t("db.copyLink")}
           onClick={() => {
             close();
@@ -494,6 +507,7 @@ function Leaf({
       {(onRename || link) && <MenuSep />}
       {onDelete && (
         <MenuRow
+          icon={<Trash2 size={14} strokeWidth={1.8} />}
           label={t("tree.deleteNote")}
           danger
           onClick={() => {

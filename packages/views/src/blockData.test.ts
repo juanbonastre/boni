@@ -69,6 +69,57 @@ it("problem 112 · the amount of a collection of money is euros, kept as a numbe
   expect(sum(def)).toBe("");
 });
 
+it("problem 343 · a box ticked or not groups as «Sí» and «No» in the app's language; one never ticked is «No»", () => {
+  const done = {
+    id: "f_hecha",
+    key: "hecha",
+    name: "Hecha",
+    type: "checkbox",
+    label: own,
+  } as const;
+  const def: TypeDef = { ...TAREA, fields: [...TAREA.fields, done] };
+  const rows = rowsOn(null, null, null).map((e, i) => ({
+    ...e,
+    values: { ...e.values, ...(i ? { f_hecha: i === 1 } : {}) },
+  }));
+  const b = block({ type: "bars", groupBy: "f_hecha" });
+  const said = (lang?: "en") => {
+    const r = computeBlock(b, { [def.id]: def }, () => rows, { ...o, ...(lang ? { lang } : {}) });
+    return "data" in r ? r.data.series[0]?.points.map((p) => [p.key, p.label, p.value]) : r;
+  };
+  expect(said()).toEqual([
+    ["false", "No", 2],
+    ["true", "Sí", 1],
+  ]);
+  expect(said("en")).toEqual([
+    ["false", "No", 2],
+    ["true", "Yes", 1],
+  ]);
+  const listed = blockRows(b, { [def.id]: def }, () => rows, { ...o, drill: "false" });
+  expect("rows" in listed && listed.rows.map((e) => e.id)).toEqual(["e_0", "e_2"]);
+});
+
+it("problem 406 · a time added up or averaged says it is in minutes", () => {
+  const time = { id: "f_t", key: "t", name: "Estimación", type: "duration", label: own } as const;
+  const def: TypeDef = { ...TAREA, fields: [...TAREA.fields, time] };
+  const rows = rowsOn(null, null).map((e) => ({ ...e, values: { ...e.values, f_t: 1080 } }));
+  const sum = (measure: string) => {
+    const b = block({ type: "bars", groupBy: "f_estado", measure, field: "f_t" });
+    const r = computeBlock(b, { [def.id]: def }, () => rows, o);
+    return "data" in r ? [r.data.total, r.data.unit] : r;
+  };
+  expect(sum("sum")).toEqual([2160, "min"]);
+  expect(sum("avg")).toEqual([1080, "min"]);
+});
+
+it("problem 407 · «Este mes» counts the days to come, and does not say «hasta hoy»", () => {
+  const b = block({ type: "graph", shape: "bar", groupBy: "@day", period: "month" });
+  const d = counted(b, rowsOn("2026-12-01", "2026-12-22", "2026-12-31"));
+  expect(d).toMatchObject({ total: 3, subtitle: "diciembre 2026" });
+  expect(d.series[0]?.points).toHaveLength(31);
+  expect(drawn(d).map(([k]) => k)).toEqual(["2026-12-01", "2026-12-22", "2026-12-31"]);
+});
+
 describe("«Desde siempre» (task 213)", () => {
   it("counts every row in a number and in a bar list; another period, only its own", () => {
     expect(counted(block({ type: "number" }), ROWS).total).toBe(6);

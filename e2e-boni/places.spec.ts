@@ -138,9 +138,9 @@ test("problem 147 · deleting the open collection goes to the one above it and s
     .pressSequentially("Temporal", { delay: 20 });
   await page.keyboard.press("Enter");
   await expect(page.locator(".cols-title")).toHaveText("Temporal");
-  await fromMenu(page, "Temporal", "Eliminar colección");
+  await fromMenu(page, "Temporal", "Borrar colección");
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
-  await expect(toast(page)).toContainText("«Temporal» eliminada");
+  await expect(toast(page)).toContainText("«Temporal» borrada");
   await undo(page).click();
   await expect(inSide(page, "Temporal")).toBeVisible();
 });

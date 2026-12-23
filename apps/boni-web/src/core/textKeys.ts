@@ -34,8 +34,23 @@ export const kindOf = (b: TextBlock): TextKind =>
 export const indentOf = (b: Block | undefined): number => (b && "indent" in b && b.indent) || 0;
 export const withIndent = (n: number) => (n > 0 ? { indent: Math.min(n, 4) as 1 | 2 | 3 | 4 } : {});
 
+/**
+ * That a block was a done to-do before it became another kind, so it comes back done (problem 333). A symbol: it goes
+ * with every copy the editor makes of the block, and never into what is saved, whose shape is closed.
+ */
+const WAS_DONE = Symbol("was done");
+type Traced = TextBlock & { [WAS_DONE]?: true };
+const traced = (b: TextBlock, done?: true): TextBlock =>
+  Object.assign({ ...b }, { [WAS_DONE]: done });
+
 /** The same block (id, text and indent kept) as another kind of text. */
 export function asKind(b: TextBlock, kind: TextKind, text = b.text): TextBlock {
+  const made = ofKind(b, kind, text);
+  const done = b.type === "todo" ? b.done : (b as Traced)[WAS_DONE];
+  if (!done) return made;
+  return made.type === "todo" ? { ...made, done } : traced(made, true);
+}
+function ofKind(b: TextBlock, kind: TextKind, text: string): TextBlock {
   // Its indent and its place on the grid stay.
   const ind = { ...withIndent(indentOf(b)), ...(b.at ? { at: b.at } : {}) };
   if (kind === "h1" || kind === "h2" || kind === "h3")
@@ -65,11 +80,19 @@ function nested(b: TextBlock, to: number): TextBlock {
   return { ...rest, ...withIndent(to) } as TextBlock;
 }
 
-/** A block with the ones nested under it (moved, duplicated and deleted together, as in Notion). */
+/** A block with the ones nested under it, in its own place (the page's flow, or its column of a row): moved,
+ * duplicated and deleted together, as in Notion. */
 export function withChildren(blocks: readonly Block[], i: number): Block[] {
   const base = indentOf(blocks[i]);
+  const here = blocks[i]?.at;
   let j = i + 1;
-  while (j < blocks.length && indentOf(blocks[j]) > base) j++;
+  while (
+    j < blocks.length &&
+    indentOf(blocks[j]) > base &&
+    blocks[j]?.at?.row === here?.row &&
+    blocks[j]?.at?.col === here?.col
+  )
+    j++;
   return blocks.slice(i, j);
 }
 
@@ -88,6 +111,8 @@ export const SHORTCUTS: [string, TextKind | "divider"][] = [
   ["```", "code"],
   ["---", "divider"],
 ];
+/** A to-do's own Markdown: typed at the start of one, it goes, as it does from a line of text (problem 481). */
+const TODO_MARKS = SHORTCUTS.flatMap(([prefix, to]) => (to === "todo" ? [prefix] : []));
 /** Kinds whose Enter makes another of the same kind (a list goes on). */
 const CONTINUES = new Set(["bullet", "numbered", "todo"]);
 /** Kinds whose empty line ends with Enter (it becomes text), as Notion's lists. */
@@ -95,8 +120,8 @@ const ENDS = new Set(["bullet", "numbered", "todo", "toggle", "quote", "callout"
 
 /**
  * A text block whose text was `was` and now starts with one of the shortcuts it did not start with before: what it
- * turns into (the shortcut taken from its text). Only a text block, only a shortcut just typed: a paragraph kept as
- * it was written that starts with «> » does not change kind because a word was typed at its end.
+ * turns into (the shortcut taken from its text). Only a text block (and a to-do its own), only a shortcut just typed: a
+ * paragraph kept as it was written that starts with «> » does not change kind because a word was typed at its end.
  */
 export function shortcutTyped(
   blocks: readonly Block[],
@@ -105,6 +130,13 @@ export function shortcutTyped(
   newId: () => string,
 ): KeyEdit | null {
   const block = blocks[index];
+  if (block?.type === "todo") {
+    const mark = TODO_MARKS.find((m) => block.text.startsWith(m) && !was.startsWith(m));
+    if (!mark) return null;
+    const out = [...blocks];
+    out[index] = { ...block, text: block.text.slice(mark.length) };
+    return { blocks: out, focus: { block: block.id, at: 0 } };
+  }
   if (!block || block.type !== "text") return null;
   for (const [prefix, to] of SHORTCUTS) {
     if (!block.text.startsWith(prefix) || was.startsWith(prefix)) continue;
@@ -114,7 +146,8 @@ export function shortcutTyped(
       out.splice(index, 1, { id: block.id, type: "divider" }, after);
       return { blocks: out, focus: { block: after.id, at: "start" } };
     }
-    out[index] = asKind(block, to, block.text.slice(prefix.length));
+    // «[ ] » says it is not done, whatever the line was before.
+    out[index] = asKind(traced(block), to, block.text.slice(prefix.length));
     return { blocks: out, focus: { block: block.id, at: 0 } };
   }
   return null;
@@ -144,7 +177,7 @@ export function enterIn(
       ? emptyText(newId(), Math.min(4, indent + 1))
       : CONTINUES.has(block.type)
         ? {
-            ...asKind({ ...block, id: newId() }, kindOf(block), tail),
+            ...asKind({ ...traced(block), id: newId() }, kindOf(block), tail),
             ...(block.type === "todo" ? { done: false } : {}),
           }
         : { ...emptyText(newId(), indent), text: tail };
@@ -160,7 +193,8 @@ export function enterIn(
 
 /**
  * Backspace with the caret at a text block's start: it turns to text, then comes out of its nesting, then joins the
- * text block above (the caret where the two meet); an empty one after a block that is not text goes away.
+ * text block above (the caret where the two meet); an empty one after a block that is not text goes away. Null with text
+ * after such a block: that one is chosen (TextRun.tsx), so the next Backspace takes it (problem 380).
  */
 export function backspaceAtStart(
   blocks: readonly Block[],

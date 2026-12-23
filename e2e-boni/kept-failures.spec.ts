@@ -282,7 +282,7 @@ test("task 217 · a message over the limit is still there after loading the page
   await expect(box).toHaveValue(text);
 });
 
-test("task 217 · in English: a cut paste, a file, a deleted column and the budget say it in English", async ({
+test("task 217 · in English: a name too long, a file, a deleted column and the budget say it in English", async ({
   page,
 }) => {
   await books(page, {
@@ -308,7 +308,9 @@ test("task 217 · in English: a cut paste, a file, a deleted column and the budg
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate((t) => navigator.clipboard.writeText(t), "n".repeat(300));
   await page.keyboard.press("Control+v");
-  await expect(toast(page)).toContainText("Text cut: 120 characters fit here");
+  await expect(page.locator(".doc-unsaved")).toHaveText(
+    "Not saved: the name is over 120 characters",
+  );
   await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
   await page.locator(".modal").getByRole("tab", { name: "Models" }).click();
   await page.getByRole("button", { name: "Change the budget" }).click();

@@ -66,7 +66,7 @@ test("whole blocks selected as Notion's: Esc and Shift+arrows; duplicated, moved
   await lines(page).nth(4).click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Tab");
-  await expect(page.locator(".blk.selected")).toHaveAttribute("style", /margin-left/);
+  await expect(page.locator(".blk.selected")).toHaveAttribute("style", /margin-inline-start/);
   await page.keyboard.type("Z");
   await expect.poll(() => values(page)).toEqual(["Uno", "Dos", "Dos", "Tres", "Z"]);
 });
@@ -623,7 +623,9 @@ const focused = (page: Page) =>
     return el?.getAttribute("aria-label") ?? el?.className ?? "";
   });
 const nested = (page: Page) =>
-  page.locator(".blk").evaluateAll((els) => els.map((e) => (e as HTMLElement).style.marginLeft));
+  page
+    .locator(".blk")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).style.marginInlineStart));
 
 test("the keyboard leaves the text (213, 53): Tab nests while writing and with blocks selected; after a second Esc, Tab goes on past the text and Shift+Tab before it", async ({
   page,

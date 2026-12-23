@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { type DataType, type DataValue, fieldEditable } from "../core/agent.ts";
 import type { RowHistory } from "../core/audit.ts";
 import { alignBlame, fieldMarks, type HistoryMark } from "../core/blame.ts";
+import { dayAndTime, moment } from "../core/format.ts";
 import type { T } from "../i18n.ts";
 import {
   agentApi,
@@ -77,8 +78,7 @@ export function HistoryPanel({
     setHistoryMarks({ blocks: alignBlame(doc?.spec.blocks ?? [], d.blame), fields: fieldMarks(d) });
     return () => setHistoryMarks(null);
   }, [d, doc?.id, mobile]);
-  const when = (at: number) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(at);
+  const when = (at: number) => moment(at, locale);
   return (
     <HistoryFrame t={t} mobile={mobile} onClose={onClose}>
       <div className="panel-body audit-detail" ref={body} tabIndex={-1}>
@@ -385,9 +385,7 @@ export function historyColor(by: string): string {
 
 /** «Who · when», for the label a coloured block shows under the pointer. */
 export function whoLabel(t: T, m: HistoryMark, locale: string): string {
-  const at = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    m.at,
-  );
+  const at = dayAndTime(m.at, locale);
   const also = m.others.length ? ` (+ ${m.others.map((o) => whoName(t, o)).join(", ")})` : "";
   return `${whoName(t, m.by)}${also} · ${at}`;
 }

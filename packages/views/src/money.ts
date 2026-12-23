@@ -42,6 +42,8 @@ export interface Debt {
 }
 
 export interface MoneyRec {
+  /** The movement it is of (a forgiven debt's, its expense). */
+  name: string;
   date: Day;
   /** The owner's spending (negative = refund); 0 if not spending. */
   spending: number;
@@ -96,6 +98,7 @@ export function movementSpending(
 }
 
 const rec = (m: Movement, spending: number, income: number, counted: boolean): MoneyRec => ({
+  name: m.name,
   date: m.date,
   spending,
   income,

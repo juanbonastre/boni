@@ -32,7 +32,7 @@ import {
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
-import { BlocksError, blockRowsOf, computeBlocks } from "./blocks.ts";
+import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
 import {
   type CalendarSource,
@@ -46,6 +46,7 @@ import {
   addFile,
   changeColumn,
   changedRows,
+  copyRow,
   createCollection,
   createRow,
   DataError,
@@ -109,7 +110,18 @@ import {
 import { noteRequest } from "./perf.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
-import { bodyOf, CORS, header, KEPT, SAFE, send, sendFileChunks, tokenOf } from "./reply.ts";
+import {
+  bodyOf,
+  CORS,
+  header,
+  KEPT,
+  MAX_BODY,
+  SAFE,
+  send,
+  sendFileChunks,
+  TooLarge,
+  tokenOf,
+} from "./reply.ts";
 import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
@@ -387,6 +399,15 @@ export function makeApp(opts: ServerOptions): App {
     moneyOf: (account) => {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
+    },
+    rowsOf: (account, ids, device) => {
+      const store = moneyStore(account);
+      const def = store?.schema().types.t_movimiento;
+      if (!store || !def) return null;
+      const rows = ids.flatMap((id) => store.get(id)?.entity ?? []);
+      const { date, amount, category } = rolesOf(store.schema(), def.id);
+      const read = [def.titleField, date, amount, category].filter((f): f is string => !!f);
+      return listedRows(store, def, rows, read, { device, now: (opts.now ?? Date.now)() });
     },
     ...(opts.now ? { now: opts.now } : {}),
   });
@@ -992,9 +1013,13 @@ export function makeApp(opts: ServerOptions): App {
           });
         }
         if (route === "POST /api/data/types/:type/rows") {
-          const b = (await bodyOf(req)) as { values?: unknown };
+          const b = (await bodyOf(req)) as { values?: unknown; copy?: unknown; title?: unknown };
           return send(res, 200, {
-            row: createRow(store, params.type ?? "", b.values ?? {}, s.device),
+            // `copy`: a row's duplicate, named `title`.
+            row:
+              b.copy === undefined
+                ? createRow(store, params.type ?? "", b.values ?? {}, s.device)
+                : copyRow(store, params.type ?? "", b.copy, b.title, s.device),
           });
         }
         if (route === "POST /api/data/blocks" || route === "POST /api/data/blocks/rows") {
@@ -1772,6 +1797,8 @@ export function makeApp(opts: ServerOptions): App {
           ? api(req, res, url, listener)
           : staticFile(res, url.pathname, listener);
       handle.catch((e) => {
+        if (e instanceof TooLarge && !res.headersSent)
+          return send(res, 413, { error: "too-large", max: MAX_BODY });
         console.error(e);
         if (!res.headersSent) send(res, 500, { error: "server" });
         else res.end();

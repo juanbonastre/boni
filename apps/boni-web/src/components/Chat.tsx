@@ -45,7 +45,8 @@ import {
 import { parseNumber } from "../core/answers.ts";
 import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
-import { deviceZone, today } from "../core/clock.ts";
+import { today } from "../core/clock.ts";
+import { dayAndTime, localeOf, moment } from "../core/format.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
 import { moneyText, runCopy, runWords } from "../core/runText.ts";
@@ -1390,13 +1391,7 @@ function readable(v: unknown, lang: string): string | null {
   const locale = lang === "en" ? "en-GB" : "es-ES";
   if (INSTANT.test(v)) {
     const ms = Date.parse(v);
-    return Number.isNaN(ms)
-      ? null
-      : new Intl.DateTimeFormat(locale, {
-          dateStyle: "medium",
-          timeStyle: "short",
-          timeZone: deviceZone(),
-        }).format(ms);
+    return Number.isNaN(ms) ? null : dayAndTime(ms, locale);
   }
   if (CIVIL_DAY.test(v)) {
     const [y, m, d] = v.split("-").map(Number);
@@ -2807,10 +2802,7 @@ export function LogView() {
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null | "loading">(null);
   const [groups, setGroups] = useState<Set<string>>(new Set());
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
+  const when = { format: (ms: number) => moment(ms, localeOf(lang)) };
   const toggle = (id: string) => {
     if (open === id) return setOpen(null);
     setOpen(id);
@@ -2926,11 +2918,7 @@ function RunSteps({ t, detail }: { t: T; detail: RunDetail | null | "loading" })
   const money = (usd: number) => moneyText(lang, usd);
   const w = runWords(t, detail, money);
   const copy = () => {
-    const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      dateStyle: "short",
-      timeStyle: "short",
-      timeZone: deviceZone(),
-    }).format(detail.started);
+    const when = dayAndTime(detail.started, localeOf(lang));
     void navigator.clipboard
       .writeText(runCopy(t, detail, w, when))
       .then(() => toast(t("log.copied")));

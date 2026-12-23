@@ -469,7 +469,7 @@ describe("the store", () => {
     const s1 = store.stamp("t_libro");
     expect(s1).toEqual({
       count: 2,
-      updated: Math.max(...store.list("t_libro").map((e) => e.entity.updated)),
+      updated: store.get(gone.entity.id)?.entity.deleted,
     });
     store.update(a.entity.id, { f_titulo: { value: "Uno bis", label: OWNER } }, me);
     const s2 = store.stamp("t_libro");
@@ -478,6 +478,24 @@ describe("the store", () => {
     store.remove(a.entity.id, me);
     expect(store.stamp("t_libro").count).toBe(1);
     expect(store.stamp("t_nada")).toEqual({ count: 0, updated: 0 });
+  });
+
+  it("problem 387 · one brought back as another goes, as many as before: the type's stamp is another", () => {
+    let at = 1_000;
+    const store = openUserStore(join(fresh().dir, "otra.db"), { now: () => ++at });
+    stores.push(store);
+    store.applySchema({ op: "create_type", type: persona() }, me);
+    store.applySchema({ op: "create_type", type: libro() }, me);
+    const made = (v: string) =>
+      store.create("t_libro", { f_titulo: { value: v, label: OWNER } }, me).entity;
+    const [one, two] = [made("Uno"), made("Dos")];
+    store.remove(one.id, me);
+    const before = store.stamp("t_libro");
+    store.remove(two.id, me);
+    store.restore(one.id, me);
+    expect(store.list("t_libro").map((e) => e.entity.updated)).toEqual([one.updated]);
+    expect(store.stamp("t_libro").count).toBe(before.count);
+    expect(store.stamp("t_libro").updated).toBeGreaterThan(before.updated);
   });
 
   it("sees a schema another connection changed (the import while the server runs)", () => {

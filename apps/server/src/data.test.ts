@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
-import { openUserStore } from "@boni/store";
+import { BODY, openUserStore } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -182,6 +182,78 @@ describe("collections as databases (plan PR 19)", () => {
     const tv = await token("tele-ejemplo");
     db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-ejemplo'").run();
     expect((await call(tv, "GET", "/api/data/types")).status).toBe(403);
+  });
+
+  it("problem 387 · a row brought back from the trash is where it was among the rest, and so are two", async () => {
+    const t = await token();
+    const at = "/api/data/types/t_libro/rows";
+    const ids = async () =>
+      ((await call(t, "GET", at)).body.rows as { id: string }[]).map((r) => r.id);
+    const mine: string[] = [];
+    const start = Date.now();
+    for (const [i, f_titulo] of ["Orden A", "Orden B", "Orden C", "Orden D"].entries()) {
+      vi.spyOn(Date, "now").mockReturnValue(start + i);
+      const made = await call(t, "POST", at, { values: { f_titulo } });
+      vi.restoreAllMocks();
+      mine.push((made.body.row as { id: string }).id);
+    }
+    const was = await ids();
+    expect(was.slice(0, 4)).toEqual([...mine].reverse());
+    const two = mine.slice(1, 3);
+    for (const id of two) await call(t, "DELETE", `/api/data/rows/${id}`);
+    expect((await ids()).slice(0, 2)).toEqual([mine[3], mine[0]]);
+    for (const id of two) await call(t, "POST", `/api/data/rows/${id}/restore`);
+    expect(await ids()).toEqual(was);
+    for (const id of mine) await call(t, "DELETE", `/api/data/rows/${id}`);
+  });
+
+  it("problem 390 · a row is duplicated with its values and its text, each still saying where it came from", async () => {
+    const t = await token();
+    const at = "/api/data/types/t_libro/rows";
+    const store = host.store(1);
+    const mail = label("external", "personal", [{ kind: "mail", id: "m1" }], true);
+    const from = store.create(
+      "t_libro",
+      {
+        f_titulo: { value: "Rayuela", label: L },
+        f_paginas: { value: 600, label: mail },
+        [BODY]: { value: "Notas", label: mail },
+      },
+      { actor: "import" },
+    ).entity.id;
+    const made = await call(t, "POST", at, { copy: from, title: "Rayuela (copia)" });
+    const { id, values } = made.body.row as { id: string; values: unknown };
+    expect(values).toEqual({ f_titulo: "Rayuela (copia)", f_paginas: 600 });
+    const copy = store.get(id);
+    expect(copy?.entity.body).toBe("Notas");
+    expect(copy?.labels.f_paginas?.thirdParty).toBe(true);
+    expect(copy?.labels[BODY]?.thirdParty).toBe(true);
+    // What it points to that is in the trash is left out: the duplicate is made all the same.
+    const saga = (
+      await call(t, "POST", "/api/data/types/t_libro/fields", {
+        name: "Saga",
+        type: "relation",
+        target: "t_libro",
+        many: true,
+      })
+    ).body.id as string;
+    const other = (await call(t, "POST", at, { values: { f_titulo: "Libro ejemplo" } })).body
+      .row as { id: string };
+    const set = await call(t, "PUT", `/api/data/rows/${from}`, {
+      values: { [saga]: [id, other.id] },
+    });
+    expect(set.status).toBe(200);
+    await call(t, "DELETE", `/api/data/rows/${other.id}`);
+    const again = await call(t, "POST", at, { copy: from });
+    expect(again.status).toBe(200);
+    const twin = again.body.row as { id: string; values: Record<string, unknown> };
+    expect(twin.values[saga]).toEqual([id]);
+    await call(t, "DELETE", `/api/data/rows/${twin.id}`);
+    await call(t, "DELETE", `/api/data/types/t_libro/fields/${saga}`);
+    // One in the trash, or of another collection, is not there to copy.
+    await call(t, "DELETE", `/api/data/rows/${from}`);
+    expect((await call(t, "POST", at, { copy: from })).status).toBe(404);
+    await call(t, "DELETE", `/api/data/rows/${id}`);
   });
 
   it("how a collection's rows open: properties folded or not, some hidden one by one, for the account", async () => {
@@ -1830,9 +1902,10 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
     }[];
     expect(after.some((r) => r.id === id)).toBe(true);
     // A collection with records is not deleted from here either.
-    expect((await call(t, "DELETE", "/api/data/rows/sys_data_t_libro")).body).toEqual({
-      error: "not-empty",
-    });
+    const refused = await call(t, "DELETE", "/api/data/rows/sys_data_t_libro");
+    // It says the collection it has inside (problem 396).
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({ error: "not-empty", inside: ["Lecturas"] });
   });
 });
 

@@ -10,6 +10,7 @@ import {
   type Visibility,
 } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
+import { dayAndTime, localeOf, moment } from "../core/format.ts";
 import { useMailDraft } from "../core/mailDraft.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { toneOf } from "../core/palette.ts";
@@ -599,11 +600,7 @@ function BackupSettings() {
   const [dir, setDir] = useState(b?.dir ?? "");
   useEffect(() => setDir(b?.dir ?? ""), [b?.dir]);
   if (!b) return null;
-  const when = (ms: number) =>
-    new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(ms);
+  const when = (ms: number) => dayAndTime(ms, localeOf(lang));
   const size = (n: number) =>
     n >= 1024 ** 3
       ? `${(n / 1024 ** 3).toFixed(1)} GB`
@@ -901,11 +898,7 @@ function MailSettings() {
       toast(t(`mail.error.${r.error}`));
     } else setMail(r);
   };
-  const when = (ms: number) =>
-    new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      dateStyle: "short",
-      timeStyle: "short",
-    }).format(ms);
+  const when = (ms: number) => moment(ms, localeOf(lang));
   return (
     <>
       <p className="muted small setting-note">{t("mail.help")}</p>
@@ -1441,10 +1434,7 @@ function ProposalCard({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(p.at);
+  const when = dayAndTime(p.at, localeOf(lang));
   const list = (xs: string[]) => xs.join(", ");
   const quoted = (xs: string[]) => xs.map((x) => `«${x}»`).join(", ");
   const other = (code: string) => {

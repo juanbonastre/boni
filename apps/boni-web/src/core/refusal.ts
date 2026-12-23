@@ -53,7 +53,7 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
   if (e.status === 401) return t("error.session");
   if (e.code === "personal-device-only") return t("ai.personal");
   if (!refused(e.status)) return t(again);
-  const body = (e.body ?? {}) as { max?: unknown; kind?: unknown };
+  const body = (e.body ?? {}) as { max?: unknown; kind?: unknown; inside?: unknown };
   // A server of before says that a value is too long and not how long it may be: only a name's limit is known here.
   const named = what !== "row" && what !== "page";
   const most = (key: string, usual: number) =>
@@ -62,6 +62,9 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
         lang === "en" ? "en-GB" : "es-ES",
       ),
     });
+  // Whoever answers it (the server, something before it): the page weighs too much.
+  if (e.status === 413 && what === "page")
+    return t("page.over.size", { max: PAGE_LIMITS.size / 1e6 });
   // «Flujos» (flowsCollection.ts): what a change to a flow's row was refused for.
   if (e.code.startsWith("flow-")) return t(`flows.err.${e.code.slice(5)}`);
   switch (e.code) {
@@ -81,8 +84,14 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
       return t("db.col.playsRole");
     case "in-use":
       return t("db.col.inUse");
-    case "not-empty":
-      return t("tree.notEmpty");
+    case "not-empty": {
+      const inside = Array.isArray(body.inside) ? body.inside.filter((x) => x) : [];
+      return inside.length
+        ? t("tree.holds", {
+            names: inside.map((x) => (lang === "en" ? `“${x}”` : `«${x}»`)).join(", "),
+          })
+        : t("tree.notEmpty");
+    }
     case "locked":
       return t("data.locked");
     case "changed":

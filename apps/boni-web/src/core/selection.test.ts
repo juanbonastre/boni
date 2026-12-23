@@ -9,6 +9,7 @@ import {
   pastedInto,
   rangeIds,
   replacedBy,
+  withFolded,
   withoutBlocks,
 } from "./selection.ts";
 
@@ -23,6 +24,50 @@ const page: Block[] = [
 ];
 let n = 0;
 const newId = () => `n${++n}`;
+
+describe("a closed toggle and what it folds (problem 385)", () => {
+  const list: Block[] = [
+    text("a", "Uno"),
+    { id: "t", type: "toggle", text: "Lista", open: false } as Block,
+    text("t1", "Dentro", { indent: 1 }),
+    text("t2", "Más dentro", { indent: 2 }),
+    text("z", "Fuera"),
+  ];
+  const folded = new Set(["t1", "t2"]);
+  it("go together; an open one's blocks are chosen by themselves", () => {
+    expect(withFolded(list, ["t"])).toEqual(["t", "t1", "t2"]);
+    expect(withFolded(list, ["a", "z"])).toEqual(["a", "z"]);
+    const open = list.map((b) => (b.id === "t" ? ({ ...b, open: true } as Block) : b));
+    expect(withFolded(open, ["t"])).toEqual(["t"]);
+    expect(withoutBlocks(list, withFolded(list, ["t"]), newId).map((b) => b.id)).toEqual([
+      "a",
+      "z",
+    ]);
+  });
+  it("Tab takes them as far as it goes, and no further: at the margin nothing falls out of it", () => {
+    const depths = (b: Block[]) => b.map((x) => ("indent" in x && x.indent) || 0);
+    expect(depths(indented(list, withFolded(list, ["t"]), -1))).toEqual([0, 0, 1, 2, 0]);
+    const inner = indented(list, withFolded(list, ["t"]), 1);
+    expect(depths(inner)).toEqual([0, 1, 2, 3, 0]);
+    expect(indented(inner, withFolded(inner, ["t"]), -1)).toEqual(list);
+  });
+  it("in a column, what is nested is what is under it there", () => {
+    const at = (col: number) => ({ row: "r", col, w: 6 });
+    const placed = list.map((b, i) => ({ ...b, at: at(i < 3 ? 0 : 1) }) as Block);
+    expect(withFolded(placed, ["t"])).toEqual(["t", "t1"]);
+  });
+  it("a block moved past one goes past all of it, never into what is not seen", () => {
+    expect(moved(list, ["z"], -1, folded)?.map((b) => b.id)).toEqual(["a", "z", "t", "t1", "t2"]);
+    expect(moved(list, ["a"], 1, folded)?.map((b) => b.id)).toEqual(["t", "t1", "t2", "a", "z"]);
+    expect(moved(list, ["t", "t1", "t2"], 1, folded)?.map((b) => b.id)).toEqual([
+      "a",
+      "z",
+      "t",
+      "t1",
+      "t2",
+    ]);
+  });
+});
 
 describe("blocks selected as a whole (Notion's)", () => {
   it("a range is every block between two, in the page's order, whichever comes first", () => {

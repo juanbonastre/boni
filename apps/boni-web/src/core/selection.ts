@@ -24,6 +24,19 @@ export function rangeIds(blocks: readonly Block[], anchor: string, focus: string
   return blocks.slice(from, to + 1).map((b) => b.id);
 }
 
+/**
+ * These blocks and what is folded away under the closed toggles among them: nobody sees it apart from its toggle, so
+ * what is done to one is done to all of it (problem 385). In the page's order.
+ */
+export function withFolded(blocks: readonly Block[], ids: readonly string[]): string[] {
+  const all = new Set(ids);
+  blocks.forEach((b, i) => {
+    if (all.has(b.id) && b.type === "toggle" && !b.open)
+      for (const c of withChildren(blocks, i)) all.add(c.id);
+  });
+  return blocks.filter((b) => all.has(b.id)).map((b) => b.id);
+}
+
 /** The page without these blocks; a page is never left with none (one empty text). */
 export function withoutBlocks(
   blocks: readonly Block[],
@@ -72,11 +85,15 @@ export function duplicated(
   return { blocks: out, ids: copies.map((b) => b.id) };
 }
 
-/** These blocks (one run of them) one place up or down, past the block next to them; null when they cannot go. */
+/**
+ * These blocks (one run of them) one place up or down, past the block next to them, a closed toggle with all it folds
+ * (`hidden`); null when they cannot go.
+ */
 export function moved(
   blocks: readonly Block[],
   ids: readonly string[],
   dir: -1 | 1,
+  hidden: ReadonlySet<string> = new Set(),
 ): Block[] | null {
   const chosen = new Set(ids);
   const at = blocks.map((b, i) => (chosen.has(b.id) ? i : -1)).filter((i) => i >= 0);
@@ -90,7 +107,9 @@ export function moved(
   if (!passed || passed.at) return null;
   const run = blocks.slice(first, last + 1);
   const out = blocks.filter((_, i) => i < first || i > last);
-  out.splice(dir < 0 ? first - 1 : first + 1, 0, ...run);
+  let to = dir < 0 ? first - 1 : first + 1;
+  while (hidden.has(out[to]?.id ?? "")) to += dir;
+  out.splice(to, 0, ...run);
   return out;
 }
 
@@ -141,11 +160,25 @@ function deeper(b: Block, by: number): Block {
   return (to ? { ...rest, indent: to } : rest) as Block;
 }
 
-/** Each of these text blocks one level deeper (at most one under the block above it) or shallower. */
+/**
+ * Each of these text blocks one level deeper (at most one under the block above it) or shallower; what a closed toggle
+ * among them folds goes as far as it, so it stays inside.
+ */
 export function indented(blocks: readonly Block[], ids: readonly string[], by: 1 | -1): Block[] {
   const chosen = new Set(ids);
+  const inside = new Map<string, string>();
+  blocks.forEach((b, i) => {
+    if (chosen.has(b.id) && !inside.has(b.id) && b.type === "toggle" && !b.open)
+      for (const c of withChildren(blocks, i).slice(1)) inside.set(c.id, b.id);
+  });
+  const went = new Map<string, number>();
   const out: Block[] = [];
   for (const b of blocks) {
+    const toggle = inside.get(b.id);
+    if (toggle !== undefined) {
+      out.push(deeper(b, went.get(toggle) ?? 0));
+      continue;
+    }
     if (!chosen.has(b.id) || !isTextBlock(b)) {
       out.push(b);
       continue;
@@ -153,6 +186,7 @@ export function indented(blocks: readonly Block[], ids: readonly string[], by: 1
     const above = out[out.length - 1];
     const deepest = above ? Math.min(4, indentOf(above) + 1) : 0;
     const to = by > 0 ? Math.min(indentOf(b) + 1, deepest) : Math.max(0, indentOf(b) - 1);
+    went.set(b.id, to - indentOf(b));
     out.push(deeper(b, to - indentOf(b)));
   }
   return out;

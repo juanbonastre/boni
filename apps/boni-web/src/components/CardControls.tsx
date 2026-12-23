@@ -2,9 +2,14 @@ import {
   ArrowUpDown,
   BarChart3,
   CalendarRange,
+  Copy,
   Filter,
   Maximize2,
+  Monitor,
   MoreHorizontal,
+  Pencil,
+  RotateCw,
+  Trash2,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import * as B from "../core/chartBuilder.ts";
@@ -258,6 +263,7 @@ export function CardControls({
           ) : (
             <div className="menu-list" role="menu">
               <MenuRow
+                icon={<Pencil size={14} strokeWidth={1.8} />}
                 label={t("controls.edit")}
                 onClick={() => {
                   close();
@@ -265,6 +271,7 @@ export function CardControls({
                 }}
               />
               <MenuRow
+                icon={<Copy size={14} strokeWidth={1.8} />}
                 label={t("controls.duplicate")}
                 onClick={() => {
                   close();
@@ -273,6 +280,7 @@ export function CardControls({
               />
               {host.desktop && (
                 <MenuRow
+                  icon={<Monitor size={14} strokeWidth={1.8} />}
                   label={onDesktop ? t("controls.removeDesktop") : t("controls.addDesktop")}
                   onClick={() => {
                     close();
@@ -282,6 +290,7 @@ export function CardControls({
                 />
               )}
               <MenuRow
+                icon={<RotateCw size={14} strokeWidth={1.8} />}
                 label={t("controls.refresh")}
                 onClick={() => {
                   close();
@@ -290,6 +299,7 @@ export function CardControls({
               />
               <MenuSep />
               <MenuRow
+                icon={<Trash2 size={14} strokeWidth={1.8} />}
                 label={t("controls.delete")}
                 danger
                 onClick={() => {

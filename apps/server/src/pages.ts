@@ -225,13 +225,25 @@ export function updatePage(
 /** «(2)» after a name, as a copy's is made. */
 const COUNTED = / \((\d{1,3})\)$/;
 
+const GLYPHS = new Intl.Segmenter();
+/** The start of a name that fits, never half an emoji (problem 335). */
+function whole(name: string, max: number): string {
+  if (name.length <= max) return name;
+  let out = "";
+  for (const { segment } of GLYPHS.segment(name)) {
+    if (out.length + segment.length > max) break;
+    out += segment;
+  }
+  return out;
+}
+
 /** What the copy of a page named `name` is called beside `taken`: the first number free, the copy of a copy's too. */
 function copyName(name: string, taken: ReadonlySet<string>): string {
   if (!name) return "";
   const stem = name.replace(COUNTED, "") || name;
   for (let n = 1; ; n++) {
     const end = ` (${n})`;
-    const made = stem.slice(0, PAGE_LIMITS.title - end.length).trimEnd() + end;
+    const made = whole(stem, PAGE_LIMITS.title - end.length).trimEnd() + end;
     if (!taken.has(made)) return made;
   }
 }

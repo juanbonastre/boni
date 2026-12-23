@@ -73,6 +73,7 @@ import {
   typeKeysOf,
 } from "../core/flowEdit.ts";
 import { choiceOf, segmentsOf, stepLayout } from "../core/flowLayout.ts";
+import { localeOf, moment } from "../core/format.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { moneyText, stepDesc, whyText } from "../core/runText.ts";
 import { useKeptNodes } from "../core/useKeptNodes.ts";
@@ -1599,13 +1600,7 @@ export function FlowEditor({
   };
   // By hand: a flow with a form, or a scheduled one now; not one a record starts.
   const runnable = manual || !!draft.trigger.schedule;
-  const when = (ms: number) =>
-    new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      day: "numeric",
-      month: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(ms);
+  const when = (ms: number) => moment(ms, localeOf(lang));
   return (
     <section className="flow-detail flow-editor">
       <div className="flow-toolbar">

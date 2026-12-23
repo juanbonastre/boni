@@ -226,6 +226,26 @@ describe("the Boni API v1", () => {
     expect([wrong.status, wrong.body.error.code]).toEqual([422, "bad_request"]);
   });
 
+  it("problem 459 · lists the movements one point of a chart's detail counts, as their collection shows them", async () => {
+    const path = "/api/v1/charts/spending-by-category/rows?drill=comida&point=comida%2Frestaurante";
+    const { status, body } = await json("GET", path);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ type: "t_movimiento", total: 1 });
+    const cena = ids.get("registros/finanzas/movimientos/2026/10/2026-10-05-cena.md");
+    expect(body.rows.map((r: { id: string }) => r.id)).toEqual([cena]);
+    expect(Object.values(body.titles)).toContain("comida/restaurante");
+    // From a month to its categories; one that counts nothing, a chart that is not there.
+    const month = "/api/v1/charts/monthly-spending/rows?drill=2026-10&point=";
+    expect((await json("GET", `${month}comida`)).body.total).toBe(1);
+    expect((await json("GET", `${month}transporte`)).body.total).toBe(0);
+    expect((await json("GET", "/api/v1/charts/nada/rows?point=comida")).status).toBe(404);
+    // Whole rows are for a personal device, as in the collections' own routes.
+    const trust = (t: string) => db.prepare("UPDATE devices SET trust = ?").run(t);
+    trust("shared");
+    expect((await json("GET", path)).status).toBe(403);
+    trust("personal");
+  });
+
   it("creates, orders and deletes charts; widgets follow their chart", async () => {
     const made = await json("POST", "/api/v1/charts", {
       title: "  Gasto del mes ",

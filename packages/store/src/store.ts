@@ -243,8 +243,8 @@ export interface UserStore {
   /** How many entities a type has (not in the trash), without reading them. */
   count(type: TypeId): number;
   /**
-   * How many entities a type has (not in the trash) and when the last of them changed, without reading them: a
-   * fingerprint that changes when one is added, changed or removed.
+   * How many entities a type has (not in the trash) and when the last one changed or went, without reading them: a
+   * fingerprint that changes when one is added, changed, removed or brought back.
    */
   stamp(type: TypeId): { count: number; updated: number };
   /** The entities (not in the trash) whose `field` holds exactly `value` (a text), by one query, in `list`'s order. */
@@ -895,7 +895,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         "conflict",
         `"${id}" is already ${deleted ? "in the trash" : "restored"}`,
       );
-    const entity: Entity = { ...cur.entity, updated: now(), version: cur.entity.version + 1 };
+    // Its date of last change stays: brought back, it is where it was among the rest (task 223).
+    const entity: Entity = { ...cur.entity, version: cur.entity.version + 1 };
     if (deleted) entity.deleted = now();
     else delete entity.deleted;
     writeRow(entity);
@@ -1203,7 +1204,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     stamp: (type) => {
       const r = db
         .prepare(
-          "SELECT COUNT(*) AS n, COALESCE(MAX(updated), 0) AS u FROM entities WHERE type = ? AND deleted IS NULL",
+          "SELECT COUNT(*) FILTER (WHERE deleted IS NULL) AS n, COALESCE(MAX(MAX(updated, COALESCE(deleted, 0))), 0) AS u FROM entities WHERE type = ?",
         )
         .get(type) as { n: number; u: number };
       return { count: Number(r.n), updated: Number(r.u) };

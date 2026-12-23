@@ -9,6 +9,7 @@ import {
   type HandChange,
 } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
+import { dateFormat, localeOf, moment } from "../core/format.ts";
 import { whyText } from "../core/runText.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -94,12 +95,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
       setVerified(null);
     }
   };
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const when = { format: (ms: number) => moment(ms, localeOf(lang)) };
   const whoKey =
     WHO.find((w) =>
       "who" in w.by
@@ -399,9 +395,14 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    dateStyle: "medium",
-    timeStyle: "medium",
+  // The one place that needs the second, to tell two actions apart.
+  const when = dateFormat(localeOf(lang), {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   });
   const a = d && typeof d === "object" ? d.action : null;
   return (

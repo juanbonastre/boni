@@ -303,6 +303,39 @@ describe("a page's saves in the app's windows (task 209)", () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith("boni:tab:"))).toHaveLength(1);
   });
 
+  it("a name past its limit stays whole, an emoji of several parts too, said not saved and sent once it fits (problem 335)", async () => {
+    const server = serverOf(pageOf(A, "Acta", "Orden del día"));
+    const tab = await openTab();
+    const long = `${"a".repeat(PAGE_LIMITS.title - 5)}👩‍👩‍👧‍👦`;
+    tab.store.setPageTitle(long);
+    await settle(PAUSE);
+    expect(tab.page()?.title).toBe(long);
+    expect(tab.held()[A]).toMatchObject([{ limit: "title", max: PAGE_LIMITS.title }]);
+    expect(server.puts).toEqual([]);
+    // Closed and opened again, it is there as it was written.
+    tab.close();
+    const next = await openTab();
+    expect(next.page()?.title).toBe(long);
+    const short = long.slice(10);
+    next.store.setPageTitle(short);
+    await settle(PAUSE);
+    expect(next.held()).toEqual({});
+    expect(server.pages.get(A)?.title).toBe(short);
+  });
+
+  it("a page renamed from the list past the limit is kept whole and the notice says it (problem 335)", async () => {
+    const server = serverOf(pageOf(A, "Acta", "Orden del día"), pageOf(B, "Viaje", "Lisboa"));
+    const tab = await openTab();
+    const long = "b".repeat(PAGE_LIMITS.title + 1);
+    tab.store.renamePage(B, long);
+    await settle(PAUSE);
+    expect(tab.toasts).toEqual(["Sin guardar: el nombre pasa de 120 caracteres"]);
+    expect(server.pages.get(B)?.title).toBe("Viaje");
+    await tab.store.openPage(B);
+    expect(tab.page()?.title).toBe(long);
+    expect(tab.held()[B]).toMatchObject([{ limit: "title" }]);
+  });
+
   it("a page not saved is not duplicated without what was typed: it says so", async () => {
     const server = serverOf(pageOf(A, "Acta", "Orden del día"));
     const tab = await openTab();
@@ -326,7 +359,7 @@ describe("a page's saves in the app's windows (task 209)", () => {
     server.refuse = 413;
     app.type(0, "Orden del día: actas");
     await settle(PAUSE);
-    expect(app.held()).toEqual({ [A]: [] });
+    expect(app.held()).toMatchObject({ [A]: [{ limit: "size" }] });
     server.refuse = 0;
     // The worker: each kept write sent with its base, taken out once written.
     for (const w of onDevice()) server.write(w.id, w.patch as Partial<Page>);
@@ -368,6 +401,27 @@ describe("a page's saves in the app's windows (task 209)", () => {
     expect(tab.held()).toEqual({});
     expect(onDevice()).toEqual([]);
     expect(texts(server.pages.get(A))).toEqual(["Corto y bien", "Horarios: martes"]);
+  });
+
+  it("problem 545 · a page the server finds too large is said, kept on the device and not sent again each minute", async () => {
+    const server = serverOf(pageOf(A, "Acta", "Orden del día", "Horarios"));
+    const tab = await openTab();
+    server.refuse = 413;
+    tab.type(0, "Texto enorme");
+    await settle(PAUSE);
+    expect(tab.toasts).toEqual(["Sin guardar: la página pasa de 8 MB"]);
+    expect(tab.store.useStore.getState().toast?.action).toBeUndefined();
+    await settle(5 * MINUTE);
+    expect(server.puts).toHaveLength(1);
+    expect(tab.toasts).toHaveLength(1);
+    expect(texts(onDevice()[0]?.patch as never)).toEqual(["Texto enorme", "Horarios"]);
+    expect(tab.held()).toMatchObject({ [A]: [{ limit: "size" }] });
+    server.refuse = 0;
+    tab.type(0, "Corto");
+    await settle(PAUSE);
+    expect(tab.held()).toEqual({});
+    expect(onDevice()).toEqual([]);
+    expect(texts(server.pages.get(A))).toEqual(["Corto", "Horarios"]);
   });
 
   it("a page in the trash keeps what is typed in it; restored and changed elsewhere, opening it again joins both and saves them", async () => {

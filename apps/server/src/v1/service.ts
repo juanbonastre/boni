@@ -1,6 +1,7 @@
 import { toLocal } from "@boni/calendar";
 import {
   type ChartLang,
+  chartRecords,
   computeChart,
   fold,
   isSpending,
@@ -14,6 +15,7 @@ import {
   shiftMonths,
   validate,
 } from "@boni/views";
+import type { ListedRows } from "../blocks.ts";
 import type { ByName } from "../byName.ts";
 import { timed } from "../perf.ts";
 import {
@@ -107,6 +109,8 @@ export interface V1Options {
   outOfBoni?: (account: number, record: string, device: string) => boolean;
   /** The account's money in Boni (charts, lists, captures); null when it has no movements there. */
   moneyOf?: (account: number) => MoneySource | null;
+  /** Movements by their ids, as the collection's table shows them (a chart's rows). */
+  rowsOf?: (account: number, ids: readonly string[], device: string) => ListedRows | null;
 }
 
 export class V1Service {
@@ -119,6 +123,7 @@ export class V1Service {
   private intoBoni: V1Options["intoBoni"];
   private outOfBoni: V1Options["outOfBoni"];
   private moneyOf: V1Options["moneyOf"];
+  private rowsOf: V1Options["rowsOf"];
 
   constructor(o: V1Options) {
     this.store = o.store;
@@ -127,6 +132,7 @@ export class V1Service {
     this.intoBoni = o.intoBoni;
     this.outOfBoni = o.outOfBoni;
     this.moneyOf = o.moneyOf;
+    this.rowsOf = o.rowsOf;
     this.nowMs = o.now ?? Date.now;
   }
 
@@ -343,6 +349,26 @@ export class V1Service {
     return this.compute(c, spec, drill, lang);
   }
 
+  /** The movements one point of a chart's detail counts, the latest first: they add up to it (problem 459). */
+  chartRows(c: Caller, id: string, drill: string | null, point: string | null): ListedRows {
+    const spec = this.store.chart(c.account, id);
+    if (!spec) throw new NotFound(id);
+    const [movements, debts, kindOf] = this.read(
+      c,
+      (fin) => [fin.movements(), fin.debts(), kindsOf(fin)] as const,
+    );
+    const counted = chartRecords(moneyProfile, spec, moneyRecords(movements, debts, kindOf), {
+      today: this.today(),
+      monthsWithData: new Set(),
+      drill,
+      point,
+    });
+    const ids = [...new Set(counted.reverse().map((r) => r.name))];
+    const rows = this.rowsOf?.(c.account, ids, c.device);
+    if (!rows) throw new NotFound(id);
+    return rows;
+  }
+
   private checked(spec: V1ChartSpec): V1ChartSpec {
     try {
       validate(moneyProfile, spec);
@@ -477,10 +503,12 @@ export class V1Service {
   undoAction(c: Caller, clientId: string): ActionResult {
     const cap = this.store.capture(c.account, clientId);
     if (!cap || cap.device !== c.device) throw new NotFound(clientId);
-    if (cap.status !== "written" || !cap.record)
+    // One still waiting to be written has no movement to take out: it is never written.
+    const waits = cap.status === "queued";
+    if (!waits && (cap.status !== "written" || !cap.record))
       throw new Invalid("Esta captura no se puede deshacer");
     if (this.nowMs() - cap.created > UNDO_MS) throw new Invalid("Ya no se puede deshacer");
-    if (!this.outOfBoni?.(c.account, cap.record, c.device))
+    if (!waits && !this.outOfBoni?.(c.account, cap.record ?? "", c.device))
       throw new Invalid("Esta captura no se puede deshacer");
     const done = result("ok", "Deshecho");
     this.store.finishCapture(

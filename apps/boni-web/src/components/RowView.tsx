@@ -6,8 +6,10 @@ import { durationWords } from "../core/answers.ts";
 import type { HistoryMark } from "../core/blame.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
+import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { dayText } from "../core/recordLine.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
 import { contactLink, openContact, openUrl } from "../host.ts";
 import {
@@ -27,7 +29,7 @@ import { RowFile } from "./Images.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { MailView } from "./MailView.tsx";
 import { BottomSheet, titleOf } from "./MobileParts.tsx";
-import { DocEditor, intoPage } from "./PageView.tsx";
+import { DocEditor, framedByTab, intoPage, PageLoading } from "./PageView.tsx";
 import { RelatedSection } from "./Related.tsx";
 import { RowChip } from "./RowChip.tsx";
 
@@ -58,7 +60,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
   const fresh = useStore((s) => s.rowNew !== null && s.rowNew === s.row?.id);
   // With History open, each property in the colour of who changed it last (decided 2026-10-30).
   const marks = useStore((s) => s.historyMarks);
-  const locale = useStore((s) => (s.settings.language === "en" ? "en-GB" : "es-ES"));
+  const lang = useStore((s) => s.settings.language);
+  const locale = localeOf(lang);
   const markOf = (field: string) => {
     const m = marks?.fields[field];
     return m && (!marks?.focus || marks.focus === m.by) ? m : null;
@@ -91,13 +94,8 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
     );
   if (view.kind !== "row" || !row || !type)
     return (
-      <div className="content">
-        <div
-          className="page-loading"
-          role="status"
-          aria-busy="true"
-          aria-label={t("chart.loading")}
-        />
+      <div className="content page-doc">
+        <PageLoading />
       </div>
     );
   const titleField = type.fields.find((f) => f.id === type.titleField);
@@ -246,7 +244,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                     <ContactButton key={f.id} field={f} value={row.values[f.id]} chip />
                   ))}
                   {visible.flatMap((f) => {
-                    const said = chipText(f, row.values[f.id], related?.titles ?? {}, locale);
+                    const said = chipText(f, row.values[f.id], related?.titles ?? {}, locale, lang);
                     // A new one says which days it has to fill (327).
                     const text =
                       said ||
@@ -501,10 +499,12 @@ function RowTitle({
       <textarea
         ref={ref}
         className="doc-title"
+        dir="auto"
+        {...framedByTab}
         rows={1}
         value={text}
         placeholder={placeholder}
-        aria-label={placeholder}
+        aria-label={t("page.name")}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? errorId : undefined}
         onFocus={() => {
@@ -570,28 +570,18 @@ function chipText(
   v: unknown,
   titles: Record<string, string>,
   locale: string,
+  lang: string,
 ): string {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "";
   // Free text (a time zone, an address, a long line) reads badly as a chip: it stays in «Propiedades».
   if (OWN_PLACE.has(f.type)) return "";
   if (f.type === "checkbox") return v === true ? f.name : "";
-  if (f.type === "date" && typeof v === "string")
-    return new Intl.DateTimeFormat(locale, {
-      day: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    }).format(new Date(`${v.slice(0, 10)}T12:00:00Z`));
+  if (f.type === "date" && typeof v === "string") return dayText(v.slice(0, 10), lang);
   if (f.type === "datetime" && typeof v === "string") {
-    const d = new Date(v);
-    return Number.isNaN(d.getTime())
-      ? ""
-      : new Intl.DateTimeFormat(locale, {
-          day: "numeric",
-          month: "short",
-          hour: "numeric",
-          minute: "2-digit",
-        }).format(d);
+    const ms = Date.parse(v);
+    return Number.isNaN(ms) ? "" : moment(ms, locale);
   }
+  if (f.type === "dates" && Array.isArray(v)) return v.map((d) => dayText(d, lang)).join(", ");
   if (f.type === "duration" && typeof v === "number") return durationWords(v);
   if (typeof v === "number" || (typeof v === "object" && !Array.isArray(v)))
     return showValue(f as DataField, v as DataValue, locale);

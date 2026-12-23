@@ -804,9 +804,11 @@ test("charts on Inicio with their totals; one on its own with periods; taps show
   await page.waitForTimeout(300);
   const ranking = (await page.locator(".m-chart-body .chart").boundingBox())!;
   await page.touchscreen.tap(ranking.x + ranking.width / 2, ranking.y + 20);
-  await expect(page.locator(".m-chart-body").getByRole("button", { name: "Volver" })).toBeVisible();
+  const detail = page.locator(".m-chart-body .card-sub", { hasText: "Comida" });
+  await expect(detail).toBeVisible();
   expect((await recorded(page)).requests.some((q) => q.includes("drill="))).toBe(true);
-  await page.locator(".m-chart-body").getByRole("button", { name: "Volver" }).tap();
+  await page.getByRole("button", { name: "Volver" }).tap();
+  await expect(detail).toHaveCount(0);
 
   // Back closes one thing at a time: the chart, and Inicio is there
   await page.keyboard.press("Escape");

@@ -191,7 +191,7 @@ export function BlockPanel({ id }: { id: string }) {
               aria-expanded={filterOpen}
               onClick={() => setFilterOpen(!filterOpen)}
             >
-              <ChevronDown size={18} strokeWidth={1.8} />
+              <ChevronDown size={14} strokeWidth={1.8} />
               {t("block.panel.filter")}
             </button>
             {filterOpen && filter.map(control)}
@@ -361,7 +361,7 @@ function SettingControl({
           <button
             type="button"
             role="radio"
-            className={`swatch big hollow${value == null ? " on" : ""}`}
+            className={`swatch big hollow none${value == null ? " on" : ""}`}
             aria-label={t("block.noColor")}
             title={t("block.noColor")}
             aria-checked={value == null}
@@ -676,6 +676,13 @@ function Choice({
   const t = useStore((s) => s.t);
   const known = options.some((o) => o.value === value);
   const missing = value !== undefined && value !== "" && !known;
+  // What a control of the page holds is not one of the values: apart, in a group of its own (problem 408).
+  const fromPage = options.filter((o) => refOf(o.value) !== null);
+  const row = (o: Option) => (
+    <option key={String(o.value)} value={String(o.value)}>
+      {o.label}
+    </option>
+  );
   return (
     <label className="field">
       <span className="field-label">{label}</span>
@@ -693,11 +700,10 @@ function Choice({
             {t("block.problem.not-in-data", { label: String(value) })}
           </option>
         )}
-        {options.map((o) => (
-          <option key={String(o.value)} value={String(o.value)}>
-            {o.label}
-          </option>
-        ))}
+        {options.filter((o) => refOf(o.value) === null).map(row)}
+        {fromPage.length > 0 && (
+          <optgroup label={t("block.controls")}>{fromPage.map(row)}</optgroup>
+        )}
       </select>
     </label>
   );

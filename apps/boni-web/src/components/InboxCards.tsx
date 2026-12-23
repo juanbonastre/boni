@@ -49,6 +49,7 @@ import {
   useCorrectionOf,
 } from "../core/corrections.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { coincide, saidWhen } from "../core/when.ts";
@@ -1579,12 +1580,7 @@ function MailSource({
   const [showEarlier, setShowEarlier] = useState(false);
   const day = (at: string | null) => {
     const ms = at ? Date.parse(at) : Number.NaN;
-    return Number.isFinite(ms)
-      ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-          day: "numeric",
-          month: "short",
-        }).format(ms)
-      : "";
+    return Number.isFinite(ms) ? dayText(at, lang) : "";
   };
   return (
     <>

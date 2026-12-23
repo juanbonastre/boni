@@ -93,6 +93,8 @@ export interface FakeRun {
 export interface Options {
   /** Answer of POST actions: "ok", "invalid" or "offline". */
   action?: "ok" | "invalid" | "offline";
+  /** The documented answers (`api/examples`) a test changes, or adds, by the name of their file. */
+  examples?: Record<string, string>;
   /** Every request fails as if there were no network. */
   offline?: boolean;
   configured?: boolean;
@@ -115,12 +117,16 @@ export interface Options {
     updated: number;
     /** What «Buscar» says of it besides (apps/server/src/related.ts `foundRows`). */
     says?: Record<string, unknown>;
+    /** How its text starts, as a mention of several of its title says it (`titledRows`). */
+    start?: string;
   }[];
-  /** More collections, only read: each as `GET api/data/types` gives it, with its rows (their relations' titles). */
+  /** More collections, read and their rows' values changed: each as `GET api/data/types` gives it, with its rows (their relations' titles). */
   collections?: {
     type: { id: string; name: string } & Record<string, unknown>;
     rows: { id: string; values: Record<string, unknown> }[];
     titles?: Record<string, string>;
+    /** In «Páginas» too, to be opened from there. */
+    inTree?: boolean;
   }[];
   /** Files on the device (store), by name. */
   files?: Record<string, string>;
@@ -810,6 +816,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         for (const r of rows) if (opts.alerts[r.id]) r.values.f_aviso = opts.alerts[r.id];
       }
       const gone: typeof rows = [];
+      /** The rows after each deleted one. */
+      const after: Record<string, string[]> = {};
       // Each change of the books' rows, in order: how many there are is the version (`changesSince`). «$page» and
       // «$types» are a page's and a collection's, which are no row.
       const rowLog: string[] = [];
@@ -875,6 +883,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         userCols()
           .filter((c) => parents[c.id] === id)
           .reduce((n, c) => n + deep(c.id), 0);
+      /** The refusal of deleting a collection that is not empty: one with others inside says them by name (`data.ts`). */
+      const notEmpty = (id: string): [number, string] => {
+        const inside = userCols().filter((c) => parents[c.id] === id);
+        return [
+          409,
+          JSON.stringify({
+            error: "not-empty",
+            ...(inside.length ? { inside: inside.slice(0, 3).map((c) => c.name) } : {}),
+          }),
+        ];
+      };
       const treeAnswer = (type: string | null): [number, string] => {
         const notes = treeNotes.concat(
           madeRows
@@ -891,15 +910,27 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         return [
           200,
           JSON.stringify({
-            collections: userCols().map((c) => ({
-              id: c.id,
-              ...(parents[c.id] ? { parent: parents[c.id] } : {}),
-              name: c.name,
-              icon: c.icon,
-              count: deep(c.id),
-              level: c.level,
-              notes: eye[c.id] ?? true,
-            })),
+            collections: [
+              ...userCols().map((c) => ({
+                id: c.id,
+                ...(parents[c.id] ? { parent: parents[c.id] } : {}),
+                name: c.name,
+                icon: c.icon,
+                count: deep(c.id),
+                level: c.level,
+                notes: eye[c.id] ?? true,
+              })),
+              ...(opts.collections ?? [])
+                .filter((c) => c.inTree)
+                .map((c) => ({
+                  id: c.type.id,
+                  name: c.type.name,
+                  icon: "",
+                  count: c.rows.length,
+                  level: "visible",
+                  notes: false,
+                })),
+            ],
             notes: notes.filter((n) => eye[n.type] ?? true),
           }),
         ];
@@ -1154,8 +1185,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [200, "{}"];
           }
           const i = madeCols.findIndex((c) => c.id === target);
-          if (i < 0 || deep(target) > 0 || treeNotes.some((n) => n.type === target))
-            return [409, '{"error":"not-empty"}'];
+          if (
+            i < 0 ||
+            deep(target) > 0 ||
+            treeNotes.some((n) => n.type === target) ||
+            userCols().some((c) => parents[c.id] === target)
+          )
+            return notEmpty(target);
           goneMine.push(...madeCols.splice(i, 1));
           return [200, "{}"];
         }
@@ -2796,8 +2832,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             return [200, "{}"];
           }
           if (method === "DELETE" && !typeOp[2]) {
-            if (deep(id) > 0 || treeNotes.some((n) => n.type === id))
-              return [409, '{"error":"not-empty"}'];
+            if (
+              deep(id) > 0 ||
+              treeNotes.some((n) => n.type === id) ||
+              userCols().some((c) => parents[c.id] === id)
+            )
+              return notEmpty(id);
             goneMine.push(
               ...madeCols.splice(
                 madeCols.findIndex((c) => c.id === id),
@@ -2844,6 +2884,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           .find((r) => p === `api/data/rows/${r.id}`);
         if (extraRow && method === "GET")
           return [200, JSON.stringify({ row: { updated: 0, body: "", ...extraRow } })];
+        if (extraRow && method === "PUT") {
+          extraRow.values = { ...extraRow.values, ...(b.values ?? {}) };
+          return [200, JSON.stringify({ row: { updated: 1, body: "", ...extraRow } })];
+        }
         const madeList =
           /^api\/data\/types\/(t_hecha_\d+|t_private_documentos|t_agenda|t_tareas|t_eventos)\/rows$/.exec(
             p,
@@ -2928,7 +2972,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               const data = {
                 chart_id: "",
                 title: x.title,
-                subtitle: "octubre 2026 · hasta hoy",
+                subtitle: "octubre 2026",
                 kind,
                 measure: "count",
                 unit: "",
@@ -3092,7 +3136,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         }
         if (p === "api/data/types/t_libro/rows") {
-          const row = { id: `n${++rowSeq}`, values: { ...(b.values ?? {}) }, updated: Date.now() };
+          // «Duplicar» (data.ts `copyRow`): that row's values and text, named as asked.
+          const { copy, title } = (body ?? {}) as { copy?: string; title?: string };
+          const was = copy === undefined ? undefined : rows.find((x) => x.id === copy);
+          if (copy !== undefined && !was) return [404, '{"error":"not-found"}'];
+          const row = {
+            ...was,
+            id: `n${++rowSeq}`,
+            values: was
+              ? { ...was.values, ...(title && { f_titulo: title }) }
+              : { ...(b.values ?? {}) },
+            updated: Date.now(),
+          };
           rows = [row, ...rows];
           rowLog.push(row.id);
           return [200, JSON.stringify({ row })];
@@ -3102,7 +3157,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (m[2]) {
           const at = gone.findIndex((x) => x.id === m[1]);
           const [back] = at >= 0 ? gone.splice(at, 1) : [];
-          if (back) rows = [back, ...rows];
+          // Where it was among the rest: a delete is no change of the row (packages/store/src/store.ts `doDelete`).
+          const next = back ? rows.findIndex((x) => after[back.id]!.includes(x.id)) : -1;
+          if (back) rows = next < 0 ? [...rows, back] : rows.toSpliced(next, 0, back);
           // Already back (another tab's «Restaurar»), as the server says it.
           if (!back) return [404, '{"error":"not-found"}'];
           rowLog.push(back.id);
@@ -3116,6 +3173,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ row: { body: "", ...rows[i], type: "t_libro" } })];
         if (method === "DELETE") {
           gone.push(rows[i]!);
+          after[m[1]!] = rows.slice(i + 1).map((x) => x.id);
           rows = rows.filter((x) => x.id !== m[1]);
           rowLog.push(m[1]!);
           return [200, "{}"];
@@ -3199,6 +3257,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // A file pasted or dropped into a page (`addFile`, apps/server/src/data.ts): the account has one place for them.
         if (method === "POST" && p === "api/data/files") {
           const f = body as { name: string; data: string };
+          if (!f.name || f.name.length > 200 || /[/\\]/.test(f.name) || f.name.startsWith("."))
+            return [400, '{"error":"bad-name"}'];
           if (!f.data) return [400, '{"error":"bad-data"}'];
           return [200, JSON.stringify({ id: `i_nuevo_${++rowSeq}`, name: f.name })];
         }
@@ -3492,6 +3552,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p.endsWith("/charts/preview")) return ok("chart-preview-split.json");
         if (p.endsWith("/charts") && method === "GET") return ok("charts.json");
         if (p.endsWith("/charts/order")) return ok("charts.json");
+        // What one point of a chart's detail counts: none, unless a test gives them.
+        if (/\/charts\/[^/]+\/rows$/.test(p))
+          return [
+            200,
+            examples["chart-rows.json"] ?? '{"type":"","rows":[],"total":0,"titles":{}}',
+          ];
         if (p.includes("/data")) {
           if (p.includes("spending-by-category")) {
             return ok(
@@ -3819,7 +3885,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
     },
     {
-      examples: EXAMPLES,
+      examples: { ...EXAMPLES, ...opts.examples },
       opts,
       pages,
       boni: boniTypes(new Date().toISOString().slice(0, 10)),

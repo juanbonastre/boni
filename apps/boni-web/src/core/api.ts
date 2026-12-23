@@ -1,3 +1,4 @@
+import type { DataRow } from "./agent.ts";
 import {
   type ActionRequest,
   type ActionResult,
@@ -13,6 +14,13 @@ import {
   type Widget,
 } from "./contract.ts";
 
+/** A chart's rows: their collection, those listed (the latest), how many they are and the titles they name. */
+export interface ChartRows {
+  type: string;
+  rows: DataRow[];
+  total: number;
+  titles: Record<string, string>;
+}
 /** What the server says of a chart it deleted; sent back as it came to have it again. */
 export type DeletedChart = Record<string, unknown>;
 
@@ -117,6 +125,12 @@ export class BoniApi {
     this.call<ChartData>(
       "GET",
       `charts/${encodeURIComponent(id)}/data${q({ drill: drill ?? undefined, lang: lang === "en" ? lang : undefined })}`,
+    );
+  /** The movements one point of a chart's detail counts, as the collection's table shows them. */
+  chartRows = (id: string, drill: string | null, point: string) =>
+    this.call<ChartRows>(
+      "GET",
+      `charts/${encodeURIComponent(id)}/rows${q({ drill: drill ?? undefined, point })}`,
     );
   catalog = () => this.call<ChartCatalog>("GET", "charts/catalog");
   createChart = async (spec: ChartSpec) => parseSpec(await this.call("POST", "charts", spec));

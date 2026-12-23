@@ -1,3 +1,4 @@
+import type { Entity, TypeDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import {
   type BlockResult,
@@ -178,8 +179,20 @@ export function blockRowsOf(
   if ("problems" in out) return { problems: out.problems };
   const def = types[block.collection ?? ""];
   if (!def) throw new BlocksError("bad-block");
-  const latest = [...out.rows].sort((x, y) => y.updated - x.updated).slice(0, ROWS_LIMIT);
-  const { rows, titles } = asShown(store, def, latest);
+  const latest = [...out.rows].sort((x, y) => y.updated - x.updated);
+  return listedRows(store, def, latest, fieldsUsed(block, def, types), o);
+}
+
+export type ListedRows = ReturnType<typeof listedRows>;
+/** What a number or a chart counts, listed: the first `ROWS_LIMIT` of `entities`, recorded as read by the user. */
+export function listedRows(
+  store: UserStore,
+  def: TypeDef,
+  entities: readonly Entity[],
+  fields: readonly string[],
+  o: { device: string; now: number },
+) {
+  const { rows, titles } = asShown(store, def, entities.slice(0, ROWS_LIMIT));
   if (!isSystemCollection(def.id))
     recordUserRead(
       store,
@@ -189,12 +202,12 @@ export function blockRowsOf(
       rows.map((r) => r.id),
       false,
       o.now,
-      fieldsUsed(block, def, types),
+      [...fields],
     );
   return {
     type: def.id,
     rows,
-    total: out.rows.length,
+    total: entities.length,
     titles,
     columns: isSystemCollection(def.id)
       ? {}

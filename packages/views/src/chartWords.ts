@@ -6,6 +6,7 @@ export type ChartLang = "es" | "en";
 
 export interface ChartWords {
   months: readonly string[];
+  /** As the tables write them (the browser's own: «sept», «Sept»; problem 349). */
   monthsShort: readonly string[];
   /** From Monday. */
   weekdays: readonly string[];
@@ -19,6 +20,8 @@ export interface ChartWords {
   others: string;
   /** The axis' name by its step. */
   axis: Readonly<Record<"day" | "week" | "month" | "quarter" | "year" | "weekday", string>>;
+  yes: string;
+  no: string;
   /** What a profile calls a record without a value, by its Spanish text. */
   empty: Readonly<Record<string, string>>;
 }
@@ -29,7 +32,7 @@ const ES: ChartWords = {
   months: list(
     "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
   ),
-  monthsShort: list("ene feb mar abr may jun jul ago sep oct nov dic"),
+  monthsShort: list("ene feb mar abr may jun jul ago sept oct nov dic"),
   weekdays: list("lun mar mie jue vie sab dom"),
   quarter: "T",
   always: "Desde siempre",
@@ -46,6 +49,8 @@ const ES: ChartWords = {
     year: "Ano",
     weekday: "Dia de la semana",
   },
+  yes: "Sí",
+  no: "No",
   empty: {},
 };
 
@@ -53,7 +58,7 @@ const EN: ChartWords = {
   months: list(
     "January February March April May June July August September October November December",
   ),
-  monthsShort: list("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"),
+  monthsShort: list("Jan Feb Mar Apr May Jun Jul Aug Sept Oct Nov Dec"),
   weekdays: list("Mon Tue Wed Thu Fri Sat Sun"),
   quarter: "Q",
   always: "All time",
@@ -70,6 +75,8 @@ const EN: ChartWords = {
     year: "Year",
     weekday: "Day of the week",
   },
+  yes: "Yes",
+  no: "No",
   empty: {
     "(vacío)": "(empty)",
     "(vacio)": "(empty)",

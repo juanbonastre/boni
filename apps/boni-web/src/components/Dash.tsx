@@ -29,7 +29,13 @@ export function Kpi({
   const body = (
     <>
       <span className="kpi-label">{label}</span>
-      <span className="kpi-value">{value}</span>
+      <span
+        className="kpi-value"
+        title={value}
+        style={{ ["--chars" as string]: Math.max(1, value.length) }}
+      >
+        {value}
+      </span>
       {meter && (
         <span className="kpi-meter" aria-hidden="true">
           <span

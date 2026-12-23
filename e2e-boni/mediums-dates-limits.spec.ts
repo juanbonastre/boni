@@ -152,10 +152,10 @@ test("problem 314 · between two dates, typed with the keyboard; it is kept with
   await expect(to).toHaveValue("2026-12-23");
   await expect(titles(page)).toHaveText(["Ficciones"]);
   await page.keyboard.press("Escape");
-  await expect(chip(page)).toHaveText("Terminado es 2026-12-20 – 2026-12-23");
+  await expect(chip(page)).toHaveText("Terminado es 20 dic 2026 – 23 dic 2026");
   await expect.poll(() => kept(page)).toContain('"value":"2026-12-20/2026-12-23"');
   await page.reload();
-  await expect(chip(page)).toHaveText("Terminado es 2026-12-20 – 2026-12-23");
+  await expect(chip(page)).toHaveText("Terminado es 20 dic 2026 – 23 dic 2026");
   await expect(titles(page)).toHaveText(["Ficciones"]);
 });
 

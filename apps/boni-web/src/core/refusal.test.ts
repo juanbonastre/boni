@@ -26,6 +26,16 @@ describe("why a save was not taken", () => {
       "Ese valor ya no está en la lista",
     );
     expect(says("column", 409, "taken")).toBe("Ya hay una columna con ese nombre");
+    // Problem 396: a collection with others inside says which; its own table may count none.
+    const inside = { inside: ["Clásicos", "Poesía"] };
+    expect(says("collection", 409, "not-empty", inside)).toBe(
+      "Tiene dentro «Clásicos», «Poesía»: mueve o borra antes lo que tiene dentro.",
+    );
+    expect(says("collection", 409, "not-empty", inside, "en")).toContain("“Clásicos”, “Poesía”");
+    expect(says("collection", 409, "not-empty")).toContain("Solo se borra una colección vacía");
+    // Problem 545.
+    expect(says("page", 413, "too-large")).toBe("Sin guardar: la página pasa de 8 MB");
+    expect(says("page", 413, "too-large", {}, "en")).toBe("Not saved: the page is over 8 MB");
     expect(says("column", 409, "option-taken")).toBe("Ya hay un valor con ese nombre");
     expect(says("collection", 409, "taken")).toBe("Ya hay una colección con ese nombre.");
     expect(says("row", 404, "not-found")).toBe("Fila borrada");

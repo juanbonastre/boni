@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type Box, type Line, placeLabels, type Wanted } from "../core/chartLabels.ts";
 import * as M from "../core/chartMath.ts";
 import type { ChartData, ChartPoint, ChartSeries } from "../core/contract.ts";
 import { toneOf } from "../core/palette.ts";
@@ -65,6 +66,10 @@ interface Look {
   reference: boolean;
   xName: string | null;
   yName: string | null;
+  /** The room its value axis' labels need, over the usual (`axisRoom`). */
+  axis?: number;
+  /** What the rows folded into the last one are called («Resto (5)»). */
+  rest?: (n: number) => string;
 }
 const plainLook: Look = {
   grid: "h",
@@ -111,7 +116,8 @@ function textWidth(text: string, size: number, weight = 400): number {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (!measureCtx) return text.length * size * 0.55;
   measureCtx.font = `${weight} ${size}px ${FONT}`;
-  return measureCtx.measureText(text).width;
+  // Every digit takes the same room on screen (tabular figures, which a canvas does not write): a «0»'s.
+  return measureCtx.measureText(text.replace(/\d/g, "0")).width;
 }
 function fitText(text: string, max: number, size: number, weight = 400): string {
   if (max <= 0) return "";
@@ -157,6 +163,31 @@ interface Rect {
 const width = (r: Rect) => r.right - r.left;
 const height = (r: Rect) => r.bottom - r.top;
 
+/** The highest a chart's value axis has to reach: its tallest column (or stack), its highest point, its average. */
+const highest = (series: ChartSeries[], average: number | null, stacked: boolean): number =>
+  Math.max(
+    average ?? 0,
+    ...(stacked
+      ? (series[0]?.points ?? []).map((_, i) => stackOf(series, i))
+      : series.flatMap((s) => s.points.map((p) => p.value))),
+  );
+/** What a stack adds up to: what is below zero is not in it. */
+const stackOf = (series: ChartSeries[], i: number) =>
+  series.reduce((sum, s) => sum + Math.max(s.points[i]?.value ?? 0, 0), 0);
+
+/** The width the value axis' labels take: «2,5 mil» needs more than «50». */
+function axisRoom(data: ChartData, look: Look, compact: boolean): number {
+  if (!TIME_KINDS.has(data.kind)) return 0;
+  const max = highest(
+    data.series,
+    look.reference ? (data.average ?? null) : null,
+    data.kind === "stacked_bar",
+  );
+  const unit = data.unit ?? "EUR";
+  const labels = M.axisTicks(max, compact ? 3 : 4, unit).map((v) => M.compact(v, unit));
+  return Math.ceil(Math.max(...labels.map((l) => textWidth(l, compact ? 10 : 11)))) + 10;
+}
+
 /** Plot area and hit-testing shared by drawing and clicking. */
 function geometry(
   kind: string,
@@ -178,7 +209,7 @@ function geometry(
         bottom: h - 4 - padB,
       }
     : {
-        left: (compact ? 30 : 38) + padL,
+        left: Math.max(compact ? 30 : 38, look.axis ?? 0) + padL,
         top: 20,
         right: w - (compact ? 8 : 12),
         bottom: h - 22 - padB,
@@ -285,10 +316,15 @@ function SvgChart({
   data,
   color,
   compact = false,
-  look,
+  look: plain,
   onSelect,
 }: Omit<ChartProps, "style"> & { look: Look }) {
   const t = useStore((s) => s.t);
+  const look: Look = {
+    ...plain,
+    axis: axisRoom(data, plain, compact),
+    rest: (n) => t("chart.rest", { n }),
+  };
   const uid = useId();
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
@@ -621,45 +657,6 @@ function HoverBand({
   );
 }
 
-/** Values over the marks, as many as fit side by side (every k-th, always the last). */
-function DataLabels({
-  c,
-  xs,
-  ys,
-  values,
-  band,
-}: {
-  c: DrawCtx;
-  xs: number[];
-  ys: (number | null)[];
-  values: number[];
-  band: number;
-}) {
-  if (!c.look.labels || c.entry < 0.95) return null;
-  const size = valueSize(c) - 1;
-  const texts = values.map((v) => M.formatAuto(v, c.unit));
-  const widest = Math.max(...texts.map((tx) => textWidth(tx, size)));
-  const step = Math.max(1, Math.ceil((widest + 6) / Math.max(band, 1)));
-  return (
-    <g>
-      {texts.map((tx, i) =>
-        ys[i] == null || (texts.length - 1 - i) % step !== 0 ? null : (
-          <text
-            key={i}
-            x={xs[i]}
-            y={(ys[i] as number) - 6}
-            textAnchor="middle"
-            className="t-label data-label"
-            fontSize={size}
-          >
-            {tx}
-          </text>
-        ),
-      )}
-    </g>
-  );
-}
-
 const axisSize = (c: DrawCtx) => (c.compact ? 10 : 11);
 const valueSize = (c: DrawCtx) => (c.compact ? 11 : 12);
 
@@ -703,7 +700,7 @@ function YAxis({
             className="t-axis"
             fontSize={axisSize(c)}
           >
-            {M.compact(tk)}
+            {M.compact(tk, c.unit)}
           </text>
         </g>
       ))}
@@ -748,68 +745,152 @@ function XLabels({
   );
 }
 
-/** A small label on a surface-coloured pill (readable when it crosses bars or the line). */
-function Pill({
-  c,
-  text,
-  x,
-  y,
-  alignRight,
-}: {
-  c: DrawCtx;
-  text: string;
+/** The room of a text `w` wide with its middle at `x`, written on the line `base`. */
+const textBox = (x: number, base: number, w: number, size: number): Box => ({
+  left: x - w / 2,
+  right: x + w / 2,
+  top: base - size * 0.8,
+  bottom: base + 2,
+});
+
+/** A value and its mark: the top of its column, or its point. */
+interface Marked {
   x: number;
   y: number;
-  alignRight: boolean;
-}) {
-  const size = axisSize(c);
-  const tw = textWidth(text, size);
-  const left = alignRight ? x - tw : x;
-  return (
-    <g>
-      <rect
-        x={left - 4}
-        y={y - size - 2}
-        width={tw + 8}
-        height={size + 4}
-        rx={4}
-        className="pill-bg"
-      />
-      <text x={left} y={y - 2} className="t-axis" fontSize={size}>
-        {text}
-      </text>
-    </g>
-  );
+  value: number;
 }
 
-function AverageLine({
+/**
+ * The texts of a chart over an axis, each where it fits (`placeLabels`): the last value first (it is what is new),
+ * then the average's name, then the others from the highest. The average's line goes across the plot.
+ */
+function PlotTexts({
   c,
   plot,
+  values,
   average,
   y,
-  labelRight,
+  marks,
+  points,
+  hidden,
 }: {
   c: DrawCtx;
   plot: Rect;
+  /** Null where there is no data. */
+  values: (Marked | null)[];
   average: number | null;
   y: (v: number) => number;
-  labelRight: boolean;
+  marks: { boxes?: Box[]; lines?: Line[] };
+  /** The marks are points of a line: a value may go at its side or under it. */
+  points: boolean;
+  /** The values give way to what the pointer says; the average's name stays where it was. */
+  hidden: boolean;
 }) {
-  if (average == null || average <= 0) return null;
-  const ay = y(average);
-  const text = c.t("chart.average", { value: M.formatAuto(average, c.unit) });
+  const shown = average != null && average > 0;
+  const ay = shown ? Math.round(y(average)) + 0.5 : 0;
+  const size = valueSize(c) - 1;
+  const nameSize = axisSize(c);
+  const known = values.filter((v): v is Marked => v !== null);
+  const written = M.alike(
+    known.map((v) => v.value),
+    c.unit,
+    { short: true },
+  );
+  const last = values.findLastIndex((v) => v !== null);
+  // The first and the last may lean on their edge, instead of leaving the chart.
+  const spot = (x: number, base: number, w: number) =>
+    textBox(Math.max(plot.left + w / 2 - 2, Math.min(c.w - w / 2, x)), base, w, size);
+  const wanted: Wanted[] = [];
+  if (c.look.labels)
+    values.forEach((v, i) => {
+      if (!v) return;
+      const w = textWidth(written(v.value), size);
+      const over = v.y - (points && i === last ? 9 : 6);
+      const under = v.y + 8 + size * 0.8;
+      const aside = w / 2 + 5;
+      wanted.push({
+        id: String(i),
+        spots: points
+          ? [
+              spot(v.x, over, w),
+              spot(v.x - aside, over + 3, w),
+              spot(v.x + aside, over + 3, w),
+              spot(v.x, under, w),
+              spot(v.x + aside, under - 3, w),
+              spot(v.x - aside, under - 3, w),
+            ]
+          : [
+              spot(v.x, over, w),
+              // The average's line would go through it: just over the line.
+              ...(shown && ay < v.y && v.y - ay < size + 10 ? [spot(v.x, ay - 4, w)] : []),
+            ],
+      });
+    });
+  const newest = String(last);
+  const height = (w: Wanted) => values[Number(w.id)]?.value ?? 0;
+  wanted.sort((a, b) =>
+    a.id === newest ? -1 : b.id === newest ? 1 : height(b) - height(a) || +b.id - +a.id,
+  );
+  const name = shown ? c.t("chart.average", { value: M.formatAuto(average, c.unit) }) : "";
+  if (shown && !c.compact) {
+    const w = textWidth(name, nameSize) + 8;
+    const from = plot.left + 4 + w / 2;
+    const to = plot.right - w / 2;
+    const at = (base: number) =>
+      [1, 0, 0.75, 0.5, 0.25].map((k) => textBox(from + (to - from) * k, base, w, nameSize));
+    wanted.splice(wanted[0]?.id === newest ? 1 : 0, 0, {
+      id: "average",
+      spots: [...at(ay - 5), ...at(ay + 6 + nameSize * 0.8)],
+      over: true,
+    });
+  }
+  const places = placeLabels(
+    wanted,
+    {
+      boxes: marks.boxes ?? [],
+      lines: [
+        ...(marks.lines ?? []),
+        ...(shown ? [{ x1: plot.left, x2: plot.right, y1: ay, y2: ay }] : []),
+      ],
+    },
+    { left: plot.left - 2.5, right: c.w + 0.5, top: 0, bottom: plot.bottom },
+  );
+  const pill = places.get("average");
   return (
     <g>
-      <line x1={plot.left} x2={plot.right} y1={ay} y2={ay} className="average" />
-      {!c.compact && (
-        <Pill
-          c={c}
-          text={text}
-          x={labelRight ? plot.right - 4 : plot.left + 8}
-          y={ay - 3}
-          alignRight={labelRight}
-        />
+      {shown && <line x1={plot.left} x2={plot.right} y1={ay} y2={ay} className="average" />}
+      {pill && (
+        <g>
+          <rect
+            x={pill.left}
+            y={pill.top - 1}
+            width={pill.right - pill.left}
+            height={pill.bottom - pill.top + 2}
+            rx={4}
+            className="pill-bg"
+          />
+          <text x={pill.left + 4} y={pill.bottom - 2} className="t-axis" fontSize={nameSize}>
+            {name}
+          </text>
+        </g>
       )}
+      {!hidden &&
+        c.entry >= 0.95 &&
+        values.map((v, i) => {
+          const place = places.get(String(i));
+          return v && place ? (
+            <text
+              key={i}
+              x={(place.left + place.right) / 2}
+              y={place.bottom - 2}
+              textAnchor="middle"
+              className="t-label data-label"
+              fontSize={size}
+            >
+              {written(v.value)}
+            </text>
+          ) : null;
+        })}
     </g>
   );
 }
@@ -820,14 +901,7 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
   const n = main.length;
   if (n === 0) return { svg: <Empty c={c} />, tip: null };
   const g = geometry("bar", c.w, c.h, n, c.compact, c.look);
-  const maxV = stacked
-    ? Math.max(
-        ...main.map((_, i) =>
-          series.reduce((s, ser) => s + Math.max(ser.points[i]?.value ?? 0, 0), 0),
-        ),
-      )
-    : Math.max(...series.flatMap((s) => s.points.map((p) => p.value)));
-  const ticks = M.ticks(Math.max(maxV, average ?? 0), c.compact ? 3 : 4);
+  const ticks = M.axisTicks(highest(series, average, stacked), c.compact ? 3 : 4, c.unit);
   const top = ticks[ticks.length - 1]!;
   const y = (v: number) => g.plot.bottom - (v / top) * height(g.plot);
   const hi = c.hover ? g.indexAt(c.hover.x, c.hover.y) : null;
@@ -923,40 +997,20 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
       });
     }
   }
-  // The average's label sits at the right unless the latest value's label is there at the same height.
-  const lastIdx = main
-    .map((p, k) => (p.no_data ? -1 : k))
-    .filter((k) => k >= 0)
-    .pop();
-  const averageRight = !(
-    average != null &&
-    lastIdx != null &&
-    lastIdx >= n - 3 &&
-    Math.abs(y(average) - y(Math.max(main[lastIdx]!.value, 0))) < 22
-  );
   // The value over each column (over the stack, or over the tallest of a group).
   const tops = main.map((p, i) =>
     p.no_data
       ? null
       : stacked
-        ? series.reduce((s, ser) => s + Math.max(ser.points[i]?.value ?? 0, 0), 0)
+        ? stackOf(series, i)
         : Math.max(...series.map((ser) => Math.max(ser.points[i]?.value ?? 0, 0))),
   );
-  const label =
-    series.length === 1 || stacked ? (
-      <DataLabels
-        c={c}
-        xs={main.map((_, i) => g.plot.left + g.band * (i + 0.5))}
-        ys={tops.map((v) => (v == null ? null : y(v)))}
-        values={tops.map((v) => v ?? 0)}
-        band={g.band}
-      />
-    ) : null;
+  const middle = (i: number) => g.plot.left + g.band * (i + 0.5);
   let tip: Tip | null = null;
   if (hi != null) {
     const cx = g.plot.left + g.band * (hi + 0.5);
     const stackTop = stacked
-      ? series.reduce((s, ser) => s + Math.max(ser.points[hi]?.value ?? 0, 0), 0)
+      ? stackOf(series, hi)
       : Math.max(...series.map((ser) => Math.max(ser.points[hi]?.value ?? 0, 0)));
     tip = {
       x: cx,
@@ -973,10 +1027,31 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
         <VGrid c={c} plot={g.plot} band={g.band} n={n} />
         <XLabels c={c} plot={g.plot} band={g.band} points={main} />
         {marks}
-        {series.length === 1 && (
-          <AverageLine c={c} plot={g.plot} average={average} y={y} labelRight={averageRight} />
+        {(series.length === 1 || stacked) && (
+          <PlotTexts
+            c={c}
+            plot={g.plot}
+            values={tops.map((v, i) => (v == null ? null : { x: middle(i), y: y(v), value: v }))}
+            average={series.length === 1 ? average : null}
+            y={y}
+            marks={{
+              boxes: tops.flatMap((v, i) =>
+                v
+                  ? [
+                      {
+                        left: middle(i) - groupW / 2,
+                        right: middle(i) + groupW / 2,
+                        top: y(v),
+                        bottom: g.plot.bottom,
+                      },
+                    ]
+                  : [],
+              ),
+            }}
+            points={false}
+            hidden={false}
+          />
         )}
-        {label}
       </g>
     ),
     tip,
@@ -998,7 +1073,7 @@ function hbarRows(
   const pairs = main.map((p, i) => [p, compare?.[i]] as [ChartPoint, ChartPoint | undefined]);
   if (pairs.length <= maxRows) return pairs;
   const rest = pairs.slice(maxRows - 1);
-  const label = `Resto (${rest.length})`;
+  const label = look.rest?.(rest.length) ?? "";
   const restCmp = compare
     ? { key: REST, label, value: rest.reduce((s, r) => s + (r[1]?.value ?? 0), 0) }
     : undefined;
@@ -1019,7 +1094,11 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
   const rows = hbarRows(main, cmp?.points, c.w, c.h, c.compact, c.look);
   const g = geometry("hbar", c.w, c.h, rows.length, c.compact, c.look);
   const top = Math.max(1, ...rows.map(([p, q]) => Math.max(p.value, q?.value ?? 0)));
-  const decimals = top < 100;
+  const written = M.alike(
+    rows.map(([p]) => p.value),
+    c.unit,
+    { short: true },
+  );
   const barH = Math.min(c.compact ? 14 : 18, g.band * 0.7);
   const hi = c.hover ? g.indexAt(c.hover.x, c.hover.y) : null;
   const accent = c.colors[mainIdx] ?? "var(--accent)";
@@ -1085,7 +1164,7 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
                   className="t-value"
                   fontSize={vSize}
                 >
-                  {M.format(p.value, c.unit, decimals)}
+                  {written(p.value)}
                 </text>
               )}
             </g>
@@ -1117,8 +1196,7 @@ function drawLines(c: DrawCtx, series: ChartSeries[], average: number | null, fi
   const n = main.length;
   if (n === 0) return { svg: <Empty c={c} />, tip: null };
   const g = geometry("line", c.w, c.h, n, c.compact, c.look);
-  const maxV = Math.max(...series.flatMap((s) => s.points.map((p) => p.value)));
-  const ticks = M.ticks(Math.max(maxV, average ?? 0), c.compact ? 3 : 4);
+  const ticks = M.axisTicks(highest(series, average, false), c.compact ? 3 : 4, c.unit);
   const top = ticks[ticks.length - 1]!;
   const y = (v: number) => g.plot.bottom - (Math.max(v, 0) / top) * height(g.plot);
   const x = (i: number) => g.plot.left + g.band * (i + 0.5);
@@ -1287,17 +1365,28 @@ function drawLines(c: DrawCtx, series: ChartSeries[], average: number | null, fi
         <VGrid c={c} plot={g.plot} band={g.band} n={n} />
         <XLabels c={c} plot={g.plot} band={g.band} points={main} />
         <g clipPath={`url(#${clipId})`}>{paths}</g>
-        {drawn === 1 && hi == null && (
-          <DataLabels
-            c={c}
-            xs={main.map((_, i) => x(i))}
-            ys={main.map((p) => (p.no_data ? null : y(p.value)))}
-            values={main.map((p) => p.value)}
-            band={g.band}
-          />
-        )}
         {drawn === 1 && (
-          <AverageLine c={c} plot={g.plot} average={average} y={y} labelRight={false} />
+          <PlotTexts
+            c={c}
+            plot={g.plot}
+            values={main.map((p, i) =>
+              p.no_data ? null : { x: x(i), y: y(p.value), value: p.value },
+            )}
+            average={average}
+            y={y}
+            marks={{
+              lines: series.flatMap((s) =>
+                s.points.slice(1).flatMap((p, i) => {
+                  const from = s.points[i]!;
+                  return p.no_data || from.no_data
+                    ? []
+                    : [{ x1: x(i), y1: y(from.value), x2: x(i + 1), y2: y(p.value) }];
+                }),
+              ),
+            }}
+            points
+            hidden={hi != null}
+          />
         )}
         {end}
         {hoverMarks}
@@ -1383,10 +1472,16 @@ function drawDonut(c: DrawCtx, points: ChartPoint[]) {
     const sizeA = axisSize(c);
     const sizeL = c.compact ? 11 : 12;
     const sizeV = valueSize(c);
+    const share = M.shares(points.map((p) => (p.value / total) * 100));
+    const written = M.alike(
+      points.map((p) => p.value),
+      c.unit,
+      { short: true },
+    );
     for (let i = 0; i < rows; i++) {
       const p = points[i]!;
-      const pct = M.share((p.value / total) * 100);
-      const v = M.formatAuto(p.value, c.unit);
+      const pct = share((p.value / total) * 100);
+      const v = written(p.value);
       const pw = textWidth(pct, sizeA);
       const vw = textWidth(v, sizeV, 600);
       const labelW = c.w - d.legendLeft - 14 - vw - pw - 16;
@@ -1513,9 +1608,13 @@ function ChartTable({ data, color, compact = false, onSelect }: ChartProps) {
                   <span className="dot" style={{ background: colors[si] }} />
                 )}
                 {data.series.length === 1
-                  ? unit === "EUR"
-                    ? t("chart.amount")
-                    : t("chart.count")
+                  ? t(
+                      unit === "EUR"
+                        ? "chart.amount"
+                        : unit === "min"
+                          ? "chart.time"
+                          : "chart.count",
+                    )
                   : s.name}
               </th>
             ))}

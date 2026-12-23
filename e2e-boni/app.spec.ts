@@ -361,7 +361,7 @@ test("Notion's blocks: lists, toggles, code; Tab nests, a closed toggle folds, C
   await expect(page.locator(".blk-fold")).toHaveCount(1);
   await page.keyboard.press("Enter"); // the next line goes inside the toggle
   await page.keyboard.type("Dentro", { delay: 15 });
-  await expect(page.locator('.blk[style*="margin-left"] .blk-input')).toHaveText("Dentro");
+  await expect(page.locator('.blk[style*="margin-inline-start"] .blk-input')).toHaveText("Dentro");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.type("```", { delay: 15 });

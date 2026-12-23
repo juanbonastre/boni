@@ -1,4 +1,4 @@
-import { ApiError, OfflineError } from "./api.ts";
+import { ApiError, OfflineError, TimeoutError } from "./api.ts";
 import type { ActionRequest, ActionResult } from "./contract.ts";
 import { readJson, Serial, type TextStore } from "./storage.ts";
 
@@ -8,6 +8,8 @@ export interface QueuedAction {
   error?: string | null;
   /** Not sent before this time (epoch ms): a capture whose toast still offers Undo. */
   hold_until?: number | null;
+  /** It left once and nothing was heard of it: the server may have it, so taking it back asks there too. */
+  tried?: boolean;
 }
 
 /** Waiting to be sent (not rejected, not held back for its Undo). */
@@ -44,8 +46,12 @@ export class OfflineQueue {
   }
 
   /** `holdUntil`: kept back until then (epoch ms), so Undo can take it out before it is sent. */
-  add(request: ActionRequest, holdUntil?: number) {
-    const item: QueuedAction = holdUntil ? { request, hold_until: holdUntil } : { request };
+  add(request: ActionRequest, { holdUntil, tried }: { holdUntil?: number; tried?: boolean } = {}) {
+    const item: QueuedAction = {
+      request,
+      ...(holdUntil ? { hold_until: holdUntil } : {}),
+      ...(tried ? { tried } : {}),
+    };
     return this.serial.run(async () => this.save([...(await this.items()), item]));
   }
 
@@ -68,10 +74,18 @@ export class OfflineQueue {
     });
   }
 
-  dismiss(clientId: string) {
-    return this.serial.run(async () =>
-      this.save((await this.items()).filter((i) => i.request.client_id !== clientId)),
-    );
+  /**
+   * Takes one out, once a delivery under way is over, and answers it; null when it was not here (that delivery took
+   * it): what undoes it asks the server then.
+   */
+  dismiss(clientId: string): Promise<QueuedAction | null> {
+    return this.serial.run(async () => {
+      const items = await this.items();
+      const out = items.find((i) => i.request.client_id === clientId);
+      if (!out) return null;
+      await this.save(items.filter((i) => i !== out));
+      return out;
+    });
   }
 
   /**
@@ -107,7 +121,8 @@ export class OfflineQueue {
             // offline, a bad token or the server failing: try again later
             if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
             offline = true;
-            remaining.push(item);
+            const unsent = e instanceof OfflineError && !(e instanceof TimeoutError);
+            remaining.push(unsent ? item : { ...item, tried: true });
           }
         }
       }
