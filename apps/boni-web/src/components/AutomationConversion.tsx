@@ -1,6 +1,6 @@
 /**
- * The screens of the conversion, F16 P1 (docs/automatizaciones.md AU-225, decision 21): the band «Tus flujos son
- * ahora automatizaciones» over the list of automations, which stays until «Cerrar» (kept for the account by the
+ * The screens of the conversion, F16 P1 (docs/automatizaciones.md AU-225, decision 21): the band «Convertidas en
+ * automatizaciones» over the list of automations, which stays until «Cerrar» (kept for the account by the
  * server) and then lives in the list's «⋯ → Conversión»; and the app's one notice that leads to it. Each flow the
  * conversion reached says «Hace lo mismo» or «Lo que cambia» (its lines by their keys, `auto.conv.change.<key>`),
  * how many runs it had since and how many failed; and the band says how many versions of before could not be
@@ -18,8 +18,8 @@ import {
 } from "../automations/client.ts";
 import type { OffReason } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
-import { agentApi, loadRows, showAutomation, showFlows, toast, useStore } from "../store.ts";
-import { Modal } from "./AutomationPublish.tsx";
+import { agentApi, loadRows, showAutomation, toast, useStore } from "../store.ts";
+import { Modal } from "./AutomationModal.tsx";
 import { touchError } from "./AutomationRuns.tsx";
 
 const client = automationsClient(agentApi);
@@ -63,10 +63,6 @@ export function runsWords(t: T, item: Pick<ConvertedItem, "runs" | "failed">): s
     : t("auto.conv.failedNone");
   return `${t("auto.conv.runs", { n: item.runs })} · ${failed}`;
 }
-
-/** Whether the band has something to say: a flow the conversion made an automation, and «Cerrar» not yet given. */
-export const bandShows = (list: ConversionList | null) =>
-  !!list && list.closed === null && list.items.some((x) => x.state !== "kept");
 
 /** The list of the conversion, asked once (`n` asks again); null until it arrives or when the server has none. */
 export function useConversion(n = 0): [ConversionList | null, (l: ConversionList) => void] {
@@ -199,49 +195,6 @@ export function ConversionScreen({ list, onClose }: { list: ConversionList; onCl
       </div>
     </Modal>
   );
-}
-
-/** Where the app keeps that its notice was given, on this device: it is given once. */
-const NOTICED = "boni.conversion.noticed";
-const readNoticed = () => {
-  try {
-    return localStorage.getItem(NOTICED) !== null;
-  } catch {
-    return true;
-  }
-};
-
-/**
- * The app's one notice (AU-225): when the band has something to say and the list is not open, «Tus flujos son
- * ahora automatizaciones» with «Ver», which opens it. Once per device; a server before F16 says nothing.
- */
-export function useConversionNotice() {
-  const t = useStore((s) => s.t);
-  useEffect(() => {
-    if (readNoticed()) return;
-    let gone = false;
-    client.conversion().then(
-      (l) => {
-        if (gone || !bandShows(l)) return;
-        try {
-          localStorage.setItem(NOTICED, String(Date.now()));
-        } catch {
-          // Without storage it may be given again: the band is still the server's.
-        }
-        if (useStore.getState().view.kind === "flows") return;
-        // On the phone the list is under «Páginas»; the desktop has no tabs.
-        const open = () => {
-          useStore.setState({ tab: "pages" });
-          showFlows();
-        };
-        toast(t("auto.conv.title"), { label: t("auto.conv.open"), run: open });
-      },
-      () => undefined,
-    );
-    return () => {
-      gone = true;
-    };
-  }, [t]);
 }
 
 /**

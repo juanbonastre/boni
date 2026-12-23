@@ -1,6 +1,6 @@
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { join, normalize, resolve, sep } from "node:path";
 import type { ToolRegistry } from "@boni/agent";
 import {
   dayToIso,
@@ -124,6 +124,7 @@ import {
 } from "./reply.ts";
 import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
+import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { fileUses, trashOf } from "./trash.ts";
@@ -220,17 +221,6 @@ export interface App {
   close(): void;
 }
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-  ".map": "application/json",
-};
-
 /**
  * The web app's own files: only its scripts and styles run (inline style attributes are React's), it
  * talks to this server or to https (external calendars without a server), and no other site may frame it.
@@ -296,6 +286,7 @@ const CONFLICTS = new Set([
   "plays-role",
   "would-empty",
   "changed",
+  "body-changed",
   "stale",
 ]);
 
@@ -1135,10 +1126,11 @@ export function makeApp(opts: ServerOptions): App {
           }
         }
         if (route === "PUT /api/data/rows/:id") {
-          const b = (await bodyOf(req)) as { values?: unknown; body?: unknown; was?: unknown };
+          const b = await bodyOf(req);
           const id = params.id ?? "";
           if (inTrash(store, id)) return send(res, 410, { error: "deleted" });
-          return send(res, 200, { row: updateRow(store, id, b.values, s.device, b.body, b.was) });
+          const row = updateRow(store, id, b.values, s.device, b.body, b.was, b.bodyPart);
+          return send(res, 200, { row });
         }
         if (route === "DELETE /api/data/rows/:id") {
           removeRow(store, params.id ?? "", s.device);
@@ -1728,7 +1720,9 @@ export function makeApp(opts: ServerOptions): App {
     }
   };
 
+  const files = staticFiles();
   const staticFile = async (
+    req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
     listener: Listener,
@@ -1763,15 +1757,15 @@ export function makeApp(opts: ServerOptions): App {
       return send(res, 404, { error: "not-found" });
     try {
       if ((await stat(file)).isDirectory()) file = join(file, "index.html");
-      const data = await readFile(file);
-      res.writeHead(200, {
+      const answer = await files(file, req.headers);
+      res.writeHead(answer.status, {
         ...PAGE,
-        "content-type": MIME[extname(file)] ?? "application/octet-stream",
+        ...answer.headers,
         "cache-control": rel.startsWith("assets/")
           ? "public, max-age=31536000, immutable"
           : "no-cache",
       });
-      res.end(data);
+      res.end(answer.body);
     } catch {
       send(res, 404, { error: "not-found" });
     }
@@ -1795,7 +1789,7 @@ export function makeApp(opts: ServerOptions): App {
       const handle =
         url.pathname.startsWith("/api/") || url.pathname === "/healthz"
           ? api(req, res, url, listener)
-          : staticFile(res, url.pathname, listener);
+          : staticFile(req, res, url.pathname, listener);
       handle.catch((e) => {
         if (e instanceof TooLarge && !res.headersSent)
           return send(res, 413, { error: "too-large", max: MAX_BODY });

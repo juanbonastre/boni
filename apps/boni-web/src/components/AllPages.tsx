@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { loadDataTypes, useStore, useViews } from "../store.ts";
 import { CollectionsUsage } from "./Collections.tsx";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
+import { LargeHeading } from "./titleInView.tsx";
 
 const MY_DATA = SYS.data.id;
 /** Before its views were kept in the account (task 69), the device kept one: what its first view starts as. */
@@ -40,7 +41,7 @@ export function AllPagesView() {
   return (
     <div className="content page-doc full is-collection my-data">
       <div className="doc">
-        <h1 className="cols-title">{t("nav.notes")}</h1>
+        <LargeHeading>{t("nav.notes")}</LargeHeading>
         <DatabaseBlock
           source={MY_DATA}
           view={views.view}

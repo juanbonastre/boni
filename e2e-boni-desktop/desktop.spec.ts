@@ -526,8 +526,8 @@ test("«Registro» and «Auditoría» over the real server: the owner's read of 
   await expect(rows.first()).toBeVisible();
   // Opening the private collection's attachment was recorded (the owner's reads of private collections are).
   await expect(rows.filter({ hasText: "Abrió un adjunto" }).first()).toContainText("Tú ·");
-  await w.getByRole("button", { name: "Verificar la cadena" }).click();
-  await expect(w.locator(".audit-chain.ok")).toHaveText("Cadena verificada");
+  await w.getByRole("button", { name: "Comprobar registro" }).click();
+  await expect(w.locator(".audit-chain.ok")).toHaveText("Registro intacto");
   await rows.filter({ hasText: "Abrió un adjunto" }).first().click();
   await expect(w.locator(".audit-panel .audit-seen li").first()).toBeVisible();
   await shot(w, "audit");
@@ -1092,7 +1092,7 @@ test("a pinned conversation stays on top after a restart, from the server (task 
   await expect(pinned(w)).toHaveCount(0);
   const named = list(w).locator(".chat-item").filter({ hasText: "Viaje a Lisboa" });
   await named.hover();
-  await named.getByRole("button", { name: "Fijar", exact: true }).click();
+  await named.getByRole("button", { name: /^Fijar:/ }).click();
   await expect(pinned(w).locator(".chat-item")).toHaveText(["Viaje a Lisboa"]);
   await expect(list(w).locator(".chat-group").first()).toContainText("Fijadas");
   // The app quit and started again: the pin is the conversation's, on the server, not this window's.

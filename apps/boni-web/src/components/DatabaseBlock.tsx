@@ -20,6 +20,7 @@ import {
   matchesFilters,
   PAGE_LIMITS,
   rulesWithValues,
+  runRowTarget,
   SPAN_KINDS,
   SYS,
   SYSTEM_COLUMNS,
@@ -87,6 +88,7 @@ import {
   withCentury,
 } from "../core/cellInput.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
+import { titleShown } from "../core/fileName.ts";
 import {
   dateFormat,
   day,
@@ -101,6 +103,7 @@ import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
+import { isOwnType } from "../core/ownNames.ts";
 import { firstRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { sortRows } from "../core/rowOrder.ts";
@@ -160,9 +163,8 @@ import {
   type ViewsControl,
   ViewTabs,
 } from "./DatabaseHead.tsx";
-import { DataDiagram } from "./DataDiagram.tsx";
-import { FlowMap } from "./FlowMap.tsx";
 import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
+import { DataDiagram, FlowMap } from "./Later.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
@@ -172,6 +174,7 @@ import { SortEditor, sortWords } from "./SortEditor.tsx";
 import { SideScroll, StickyHead } from "./StickyHead.tsx";
 import { TableFiles, useFileDrop } from "./TableFiles.tsx";
 import { type TableLine, TableLines } from "./TableLines.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 import { ViewProps, withColumnAt } from "./ViewProps.tsx";
 
 /**
@@ -423,7 +426,7 @@ export function DatabaseBlock({
         >
           {named ? (
             <h3 className="db-name">
-              {type?.icon && <span className="db-icon">{type.icon}</span>}
+              <ThingIcon of={type} size={16} none={null} className="db-icon" />
               {type && naming ? (
                 <RenameInput
                   name={type.name}
@@ -664,6 +667,18 @@ export function DatabaseBlock({
             gallery={view.layout === "gallery"}
             fresh={fresh}
           />
+        )}
+        {/* Boni's own records have no «Nuevo»: empty, they say why. */}
+        {data && type?.system && !type.editable && !data.left && sorted.length === 0 && (
+          <p className="db-hint">
+            {t(
+              data.rows.length
+                ? "db.noMatches"
+                : type.id === SYS.calls.id
+                  ? "db.noCalls"
+                  : "db.noRecords",
+            )}
+          </p>
         )}
         {more > 0 && (
           <button type="button" className="db-add-row" onClick={() => setLimit((l) => l + 100)}>
@@ -1679,7 +1694,7 @@ export function systemText(
   lang: string,
 ): string {
   if (!c) return "";
-  const date = (at: number | null) => (at ? dayAndTime(at, locale) : "");
+  const date = (at: number | null) => (at ? moment(at, locale) : "");
   switch (col) {
     case "created":
       return date(c.created);
@@ -1735,10 +1750,13 @@ function readOnlyOf(type: DataType): DataType {
 }
 
 /** A calculation's result as the table's foot shows it, in the user's language. */
-function calcText(res: CalcResult, field: DataField, locale: string, t: T): string | null {
+export function calcText(res: CalcResult, field: DataField, locale: string, t: T): string | null {
   if (!res) return null;
   const n = (x: number, digits = 2) =>
-    new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(x);
+    // Spanish leaves four figures together unless told, and the cells above have their point.
+    new Intl.NumberFormat(locale, { maximumFractionDigits: digits, useGrouping: "always" }).format(
+      x,
+    );
   switch (res.kind) {
     case "count":
       return n(res.n, 0);
@@ -2246,13 +2264,9 @@ function TableView({
           >
             {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
             {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
-              <span className="db-ro">
-                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
-              </span>
-            ) : type.system && !type.editable ? (
-              <span className="db-ro">
-                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
-              </span>
+              <span className="db-ro">{readText(f, r.values[f.id], locale, decimals[f.id])}</span>
+            ) : type.system && !type.editable && !runRowTarget(r.id) ? (
+              <span className="db-ro">{readText(f, r.values[f.id], locale, decimals[f.id])}</span>
             ) : f.id === type.titleField ? (
               <TitleCell
                 type={lookOnly ? readOnlyOf(type) : type}
@@ -2834,12 +2848,12 @@ function TitleCell({
         onSave={(v, from) => void editCell(type.id, row.id, field.id, v, from)}
       />
     );
-  const title = showValue(field, row.values[field.id] ?? null, localeOf(lang));
+  const title = titleShown(type, showValue(field, row.values[field.id] ?? null, localeOf(lang)));
   return (
     <button
       type="button"
       className="db-cell db-title-open"
-      title={t("db.titleHint")}
+      title={fieldEditable(type, field.id, row) ? t("db.titleHint") : undefined}
       aria-label={`${field.name}: ${title || t("page.untitled")}`}
       onKeyDown={(e) => {
         if (!isTyping(e) || !fieldEditable(type, field.id, row)) return;
@@ -2928,17 +2942,27 @@ export function ghostText(
 
 const titleOf = (type: DataType, r: DataRow) => {
   const v = r.values[type.titleField];
-  return typeof v === "string" ? v : "";
+  return typeof v === "string" ? titleShown(type, v) : "";
 };
 
 /**
  * A row can be pointed at for Boni (F9, `Ctrl+Shift+E`) wherever a view shows it (a table's line, a card, a day's
  * entry): its reference, and a chip saying its collection and its name. A proposal drawn among the rows is the
  * Bandeja's card, pointed at as that. Not a row of Boni's own records (its calls, its activity): they are not
- * the owner's data, and nothing of them goes to a model.
+ * the owner's data, and nothing of them goes to a model. A row of «Mis datos» is the collection or the page it names,
+ * as in the sidebar (task 225, problem 354).
  */
-const pointRow = (t: T, type: DataType, r: DataRow) =>
-  r.ghost
+const pointRow = (t: T, type: DataType, r: DataRow) => {
+  const names = type.id === SYS.data.id ? dataRowTarget(r.id) : null;
+  if (names) {
+    const page = r.values[SYS.data.kind] === SYS.data.page;
+    const own = r.values[SYS.data.kind] === SYS.data.boni && !isOwnType(names);
+    return pointAttrs(
+      { kind: page || own ? "row" : "collection", id: names },
+      chipTitle(t(page || own ? "point.kind.page" : "point.kind.collection"), titleOf(type, r)),
+    );
+  }
+  return r.ghost
     ? pointAttrs(
         { kind: "proposal", id: r.ghost },
         chipTitle(t("inbox.kind.proposal"), titleOf(type, r)),
@@ -2946,6 +2970,7 @@ const pointRow = (t: T, type: DataType, r: DataRow) =>
     : type.system
       ? {}
       : pointAttrs({ kind: "row", id: r.id }, chipTitle(type.name, titleOf(type, r)));
+};
 
 // ---------------------------------------------------------------- a cell, edited in place
 
@@ -3050,7 +3075,7 @@ export function Cell({
           aria-label={`${field.name}: ${t("db.openFile")}, ${name}`}
           onClick={(e) => {
             e.stopPropagation();
-            void openFile(value, name);
+            void openFile(value, String(row.values[type.titleField] || t("db.file")));
           }}
         >
           <Paperclip size={12} strokeWidth={2} />
@@ -3361,6 +3386,15 @@ function Blank() {
   return <span className="db-empty">{says ? t("db.emptyWord") : "\u00a0"}</span>;
 }
 
+/**
+ * A value of a table that is only read: as `ghostText`, and an instant (an automation's last run) as every list of
+ * Boni says a moment, «Hoy, 21:40» (problem 452).
+ */
+const readText = (f: DataField, v: DataValue | undefined, locale: string, decimals = 0) => {
+  const at = f.type === "datetime" && typeof v === "string" ? Date.parse(v) : Number.NaN;
+  return Number.isNaN(at) ? ghostText(f, v, locale, decimals, true) : moment(at, locale);
+};
+
 /** What a screen reader hears of a cell: its column and its value, or that it has none (268). */
 const cellName = (t: T, field: DataField, value: string) =>
   `${field.name}: ${value || t("db.emptyValue")}`;
@@ -3550,11 +3584,13 @@ function RelationPicker({
   const lang = useStore((s) => s.settings.language);
   const target = field.relation?.target ?? "";
   const many = !!field.relation?.many;
-  const titleField = useStore((s) => s.dataTypes?.find((x) => x.id === target)?.titleField ?? "");
+  const targetType = useStore((s) => s.dataTypes?.find((x) => x.id === target));
+  const titleField = targetType?.titleField ?? "";
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<{ id: string; title: string }[] | null>(null);
   const [known, setKnown] = useState<Record<string, string>>({});
-  const titleOf = (id: string) => titles[id] || known[id] || t("page.untitled");
+  const titleOf = (id: string) =>
+    titleShown(targetType, titles[id] || known[id] || "") || t("page.untitled");
   const load = async () => {
     if (!target) return setRows([]);
     try {
@@ -3649,7 +3685,7 @@ function RelationPicker({
             shown.map((r) => (
               <MenuRow
                 key={r.id}
-                label={r.title || t("page.untitled")}
+                label={titleShown(targetType, r.title) || t("page.untitled")}
                 on={picked.includes(r.id)}
                 apart={many}
                 onClick={() => pick(r, close)}
@@ -4020,7 +4056,9 @@ function CardsView({
     ro.observe(el);
     return () => ro.disconnect();
   }, [gallery, some]);
-  if (!some) return <p className="db-hint">{t("db.empty")}</p>;
+  // Where nothing is added there is no «Nuevo» to press (the table's own line says why it is empty).
+  if (!some)
+    return type.system && !type.editable ? null : <p className="db-hint">{t("db.empty")}</p>;
   // A list's values in columns (175, 176): the ones a row has, each as wide as its kind needs, as many as fit beside
   // the title in the view's order; the rest wait for a wider window instead of being cut.
   const inList: DataField[] = [];

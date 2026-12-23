@@ -5,10 +5,12 @@ import {
   emptyPage,
   PAGE_LIMITS,
   PAGE_TEMPLATES,
+  type PageBlock,
   type PageSpec,
   type PageTemplate,
   pageErrors,
   resolveTemplateLinks,
+  SYS,
   templatePage,
   withoutRetired,
 } from "@boni/views";
@@ -443,6 +445,15 @@ export function seedTemplates(store: UserStore): void {
   migrateTemplateLinks(store);
 }
 
+/** «Cambios de las IAs» as Boni wrote it summed everybody's changes, the person's and the import's too (task 225). */
+function aiChangesOnly(b: PageBlock): PageBlock {
+  const A = SYS.activity;
+  if (b.id !== "u4" || b.type !== "number" || b.collection !== A.id) return b;
+  if (b.field !== A.rows || b.filterField !== A.what || b.filterValue !== A.wrote) return b;
+  const { filterField: _f, filterValue: _v, ...rest } = b;
+  return { ...rest, field: A.byAi };
+}
+
 /** The fixed destinations retired with ActivityView become real page links (or go away) once, without touching others. */
 function migrateTemplateLinks(store: UserStore): void {
   const pages = listPages(store);
@@ -459,7 +470,8 @@ function migrateTemplateLinks(store: UserStore): void {
       )
       .map((b) =>
         b.type === "link" && b.id === "a7" && b.to === "activity" ? { ...b, to: "registro" } : b,
-      );
+      )
+      .map(aiChangesOnly);
     const spec = resolveTemplateLinks({ ...page.spec, blocks }, pages);
     if (JSON.stringify(spec) !== JSON.stringify(page.spec)) updatePage(store, page.id, { spec });
   }

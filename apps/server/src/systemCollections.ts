@@ -4,6 +4,8 @@ import type { Entity, FieldDef, FieldType, SelectOption, TypeDef } from "@boni/e
 import { label } from "@boni/entities";
 import type { ModelCallUse, RunMark, RunRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
+import { aloneRuns } from "./autoAccept.ts";
+import { proposalNamed } from "./inboxCard.ts";
 import { timed } from "./perf.ts";
 import { leanRun, type MailSeen, type RunWhat, whatOf } from "./runInfo.ts";
 
@@ -39,6 +41,9 @@ export const isSystemCollection = (id: string) =>
 /** «Qué» of an activity row: stable ids a page's filter names. */
 export const READ = SYS.activity.read;
 export const WROTE = SYS.activity.wrote;
+export const ERASED = SYS.activity.erased;
+/** What a person accepted in the Bandeja: theirs, though the agent wrote it and no device was kept. */
+const PERSON = "user:?";
 /** «Uso» of a call, by the journal's role (an evaluation's role is `eval-<role>`). */
 const USES: Record<string, string> = {
   planner: "Agente",
@@ -90,7 +95,8 @@ const shortModel = (id: string) => id.split("/").pop() || id;
 
 /** Who did something, in words, as the app's audit says it (apps/boni-web Dash.tsx `whoName`). */
 export function whoName(by: string): string {
-  if (by.startsWith("user:")) return `Tú · ${by.slice(5)}`;
+  // A device nobody kept is «Tú» and no more.
+  if (by.startsWith("user:")) return by === PERSON ? "Tú" : `Tú · ${by.slice(5)}`;
   if (by.startsWith("mcp:")) return `MCP · ${by.slice(4)}`;
   if (by.startsWith("model:")) {
     const [, role = "", ...rest] = by.split(":");
@@ -103,7 +109,38 @@ export function whoName(by: string): string {
   return "Boni";
 }
 
-/** What a run was, in the owner's words (as the app's Registro says it, Chat.tsx `runTitle`). */
+/** Whether a change was an AI's (a model, an assistant or Boni by itself), not a person's nor what was brought in. */
+const byAi = (by: string) =>
+  !(by.startsWith("user:") || by.startsWith("connector") || by === "import" || by === "system");
+
+/**
+ * What a run was, in the owner's words (as the app's Registro says it, Chat.tsx `runTitle`), and what it opens when
+ * that is not the run itself: a run that only asked for an automation's rows is that automation's run.
+ */
+function runNamed(store: UserStore, r: RunRow, w: RunWhat): { title: string; opens?: string } {
+  if (w.kind !== "accepted" && w.kind !== "other") return { title: runTitle(w) };
+  const p =
+    w.kind === "accepted"
+      ? r.proposal
+        ? store.journal.proposal(r.proposal)
+        : null
+      : (store.journal.proposalsOf(r.id)[0] ?? null);
+  const asked = (p?.view as { run?: { automation?: string; run?: string; name?: string } } | null)
+    ?.run;
+  const about = p ? asked?.name || proposalNamed(store, p).title : "";
+  if (w.kind === "accepted")
+    return { title: about ? `Propuesta aceptada: ${about}` : "Propuesta aceptada" };
+  return {
+    title: asked?.name
+      ? asked.name
+      : about
+        ? `Propuesta: ${about}`
+        : r.origin === "background"
+          ? "Segundo plano"
+          : "Ejecución",
+    ...(asked?.automation && asked.run ? { opens: `${asked.automation}.${asked.run}` } : {}),
+  };
+}
 function runTitle(w: RunWhat): string {
   switch (w.kind) {
     case "request":
@@ -114,10 +151,10 @@ function runTitle(w: RunWhat): string {
       return w.subject ? `Guía medida: ${w.subject}` : "Guía medida";
     case "review":
       return "Revisión de la guía";
-    case "accepted":
-      return "Propuesta aceptada";
     case "flow":
       return w.flow;
+    case "test":
+      return w.flow ? `Prueba: ${w.flow}` : "Prueba";
     default:
       return "Ejecución";
   }
@@ -151,7 +188,15 @@ const recent = new WeakMap<UserStore, { at: number; key: string; sys: SystemColl
 
 /** A quarter of an hour, as the store counts the activity (every zone's offset is a whole number of them). */
 const QUARTER = 15 * 60_000;
-type DayCount = { day: string; by: string; type: string; reads: number; writes: number };
+type DayCount = {
+  day: string;
+  by: string;
+  type: string;
+  reads: number;
+  /** Every change, deletions too; `erased` says how many were. */
+  writes: number;
+  erased: number;
+};
 
 /**
  * Boni's activity over the window as a running sum per account (task 43): counted once, then only the actions and
@@ -182,18 +227,34 @@ function activityOf(
     running.set(store, r);
   }
   const got = store.audit.activitySince(r.action, r.op, r.from);
-  for (const x of got.rows) {
-    if (x.q * QUARTER > now) continue;
-    let d = r.dayOfQ.get(x.q);
+  const { days, dayOfQ } = r;
+  const add = (
+    x: { q: number; type: string },
+    by: string,
+    n: { reads?: number; writes?: number; erased?: number },
+  ) => {
+    if (x.q * QUARTER > now) return;
+    let d = dayOfQ.get(x.q);
     if (d === undefined) {
       d = day(x.q * QUARTER);
-      r.dayOfQ.set(x.q, d);
+      dayOfQ.set(x.q, d);
     }
-    const key = `${d}|${x.by}|${x.type}`;
-    const c = r.days.get(key) ?? { day: d, by: x.by, type: x.type, reads: 0, writes: 0 };
-    c.reads += x.reads;
-    c.writes += x.writes;
-    r.days.set(key, c);
+    const key = `${d}|${by}|${x.type}`;
+    const c = days.get(key) ?? { day: d, by, type: x.type, reads: 0, writes: 0, erased: 0 };
+    c.reads += n.reads ?? 0;
+    c.writes += n.writes ?? 0;
+    c.erased += n.erased ?? 0;
+    days.set(key, c);
+  };
+  for (const x of got.rows) add(x, x.by, x);
+  for (const x of got.erased) add(x, x.by, { erased: x.n });
+  // What a person accepted goes from the agent, who wrote it, to the person, as «Auditoría» says it; what Boni
+  // accepted alone stays Boni's.
+  const alone = got.accepted.length ? aloneRuns(store) : new Set<string>();
+  for (const x of got.accepted) {
+    if (alone.has(x.run) || !byAi(x.by)) continue;
+    add(x, x.by, { writes: -x.writes, erased: -x.erased });
+    add(x, PERSON, x);
   }
   r.action = got.action;
   r.op = got.op;
@@ -270,8 +331,10 @@ export function callsOf(store: UserStore, from: number, to: number): ModelCallUs
   return k.calls.filter((c) => c.at < to);
 }
 
+/** A run whose changes were all undone afterwards. */
+const UNDONE = "Deshecha";
 /** What a finished run of «Ejecuciones» was and how many changes it made (its title and «Cambios»). */
-type RunFacts = { title: string; changed: number };
+type RunFacts = { title: string; opens?: string; changed: number };
 /**
  * Each finished run's facts as last made, per account (task 168): made again for thousands of runs whenever one was
  * recorded, each with its operations and, for a request, its planner's call read. A finished run's title is what it was
@@ -348,12 +411,20 @@ function makeSystemCollections(
   // Each record dated by the account's day, as the blocks take «today» (http.ts): «this month» counts them right.
   const day = dayIn(o.tz);
   const calls = callsOf(store, from, o.now + 1);
+  // The calls that gave no answer: beside those the journal has (one charged all the same is in both).
+  const failed = store.audit.failedCalls(from, o.now + 1);
+  const failedPaid = new Set(failed.flatMap((f) => (f.call === null ? [] : [f.call])));
+  const unanswered = failed.flatMap((f) => {
+    if (f.call !== null) return [];
+    const [, role = "", ...rest] = f.by.split(":");
+    return [{ seq: f.seq, at: f.at, role, provider: rest.join(":") }];
+  });
   const activity = activityOf(store, from, o.now, o.tz, day);
   const runs = runsOf(store, from, o.now + 1);
   const schema = store.schema().types;
 
   const uses = optionsFrom(
-    calls.map((c) => useOf(c.role)),
+    [...calls, ...unanswered].map((c) => useOf(c.role)),
     (u) => `o_uso_${u}`,
     (u) => USES[u] ?? u,
   );
@@ -363,7 +434,7 @@ function makeSystemCollections(
     shortModel,
   );
   const providers = optionsFrom(
-    calls.map((c) => c.provider),
+    [...calls, ...unanswered].map((c) => c.provider),
     (p) => hashId("p", p),
     (p) => p,
   );
@@ -381,12 +452,16 @@ function makeSystemCollections(
   const what: SelectOption[] = [
     { id: READ, name: "Leyó", label: L },
     { id: WROTE, name: "Cambió", label: L },
+    { id: ERASED, name: "Borró", label: L },
   ];
   const statusName = (s: string) =>
     s === "done"
       ? "Hecha"
       : s.startsWith("stopped")
-        ? "Parada"
+        ? // Stopped by its owner, by a rule or by a limit; for any other reason, it failed.
+          /^stopped(:(stopped-by-|[A-Z]\d|$)|$)/.test(s)
+          ? "Parada"
+          : "Falló"
         : s === "proposed"
           ? "Propuesta"
           : s === "waiting"
@@ -396,9 +471,11 @@ function makeSystemCollections(
               : "Otra";
   // Every state there is, met or not: a run that comes after the app read them has its name there (problem 299).
   const states = optionsFrom(
-    ["done", "stopped", "proposed", "waiting", "running", ...runs.map((r) => r.status)].map(
-      statusName,
-    ),
+    [
+      ...["done", "stopped", "stopped:failed", "proposed", "waiting", "running"].map(statusName),
+      UNDONE,
+      ...runs.map((r) => statusName(r.status)),
+    ],
     (s) => hashId("e", s),
     (s) => s,
   );
@@ -415,6 +492,10 @@ function makeSystemCollections(
       field("f_prov", "Proveedor", "select", providers),
       field("f_coste", "Coste", "money"),
       field("f_tokens", "Tokens", "number"),
+      field("f_estado", "Estado", "select", [
+        { id: hashId("e", "Hecha"), name: "Hecha", label: L },
+        { id: hashId("e", "Falló"), name: "Falló", label: L },
+      ]),
     ]),
     [SYS_ACTIVITY]: typeDef(SYS_ACTIVITY, "actividad", "Actividad de Boni", "🧾", [
       field("f_titulo", "Acción", "text"),
@@ -423,10 +504,11 @@ function makeSystemCollections(
       field("f_que", "Qué", "select", what),
       field("f_col", "Colección", "select", cols),
       field("f_filas", "Filas", "number"),
+      field("f_ia", "Cambios de las IAs", "number"),
     ]),
     [SYS_RUNS]: typeDef(SYS_RUNS, "runs", "Ejecuciones", "📜", [
       field("f_titulo", "Ejecución", "text"),
-      field("f_fecha", "Fecha", "date"),
+      field("f_fecha", "Fecha", "datetime"),
       field("f_estado", "Estado", "select", states),
       field("f_segundos", "Segundos", "number"),
       field("f_cambios", "Cambios", "number"),
@@ -439,9 +521,12 @@ function makeSystemCollections(
   let runRows: Entity[] | null = null;
   const count = (type: string): number =>
     type === SYS_CALLS
-      ? calls.length
+      ? calls.length + unanswered.length
       : type === SYS_ACTIVITY
-        ? activity.reduce((n, a) => n + (a.reads ? 1 : 0) + (a.writes ? 1 : 0), 0)
+        ? activity.reduce(
+            (n, a) => n + (a.reads ? 1 : 0) + (a.writes > a.erased ? 1 : 0) + (a.erased ? 1 : 0),
+            0,
+          )
         : type === SYS_RUNS
           ? runs.length
           : 0;
@@ -450,8 +535,8 @@ function makeSystemCollections(
     timed(`Boni's own rows (${types[type]?.key ?? type})`, 300, f);
   const rows = (type: string): Entity[] => {
     if (type === SYS_CALLS) {
-      callRows ??= made(type, () =>
-        calls.map((c) => {
+      callRows ??= made(type, () => [
+        ...calls.map((c): Entity => {
           const use = useOf(c.role);
           const values: Entity["values"] = {
             f_titulo: `${USES[use] ?? use} · ${shortModel(c.model)}`,
@@ -460,6 +545,7 @@ function makeSystemCollections(
             f_modelo: hashId("m", c.model),
             f_prov: hashId("p", c.provider),
             f_tokens: c.input + c.output,
+            f_estado: hashId("e", failedPaid.has(c.n) ? "Falló" : "Hecha"),
           };
           if (c.cost !== null)
             values.f_coste = {
@@ -468,7 +554,24 @@ function makeSystemCollections(
             };
           return { id: `sys_call_${c.n}`, type, values, created: c.at, updated: c.at, version: 1 };
         }),
-      );
+        ...unanswered.map((c): Entity => {
+          const use = useOf(c.role);
+          return {
+            id: `sys_try_${c.seq}`,
+            type,
+            values: {
+              f_titulo: `${USES[use] ?? use} · ${shortModel(c.provider)}`,
+              f_fecha: day(c.at),
+              f_uso: `o_uso_${use}`,
+              f_prov: hashId("p", c.provider),
+              f_estado: hashId("e", "Falló"),
+            },
+            created: c.at,
+            updated: c.at,
+            version: 1,
+          };
+        }),
+      ]);
       return callRows;
     }
     if (type === SYS_ACTIVITY) {
@@ -485,6 +588,7 @@ function makeSystemCollections(
               f_que: kind,
               f_col: hashId("c", a.type),
               f_filas: n,
+              ...(kind !== READ && byAi(a.by) ? { f_ia: n } : {}),
             },
             created: at,
             updated: at,
@@ -492,7 +596,8 @@ function makeSystemCollections(
           });
           return [
             ...(a.reads ? [one(READ, "leyó", a.reads)] : []),
-            ...(a.writes ? [one(WROTE, "cambió", a.writes)] : []),
+            ...(a.writes > a.erased ? [one(WROTE, "cambió", a.writes - a.erased)] : []),
+            ...(a.erased ? [one(ERASED, "borró", a.erased)] : []),
           ];
         }),
       );
@@ -504,11 +609,14 @@ function makeSystemCollections(
         const was = runFacts.get(store) ?? new Map<string, RunFacts>();
         const kept = new Map<string, RunFacts>();
         runFacts.set(store, kept);
+        // Only a run somebody undid something of is looked at again: undone whole, «Deshecha».
+        const touched = new Set(store.runsTouched());
+        const undone = (id: string) => touched.has(id) && store.runOps(id).every((op) => op.undone);
         return runs.map((r) => {
           let f = was.get(r.id);
           if (!f) {
             f = {
-              title: runTitle(whatOf(store, r, null, mails)),
+              ...runNamed(store, r, whatOf(store, r, null, mails)),
               changed: store.runOps(r.id).length,
             };
           }
@@ -516,8 +624,8 @@ function makeSystemCollections(
           if (r.finished !== null) kept.set(r.id, f);
           const values: Entity["values"] = {
             f_titulo: f.title,
-            f_fecha: day(r.started),
-            f_estado: hashId("e", statusName(r.status)),
+            f_fecha: new Date(r.started).toISOString(),
+            f_estado: hashId("e", undone(r.id) ? UNDONE : statusName(r.status)),
             f_cambios: f.changed,
           };
           if (r.finished !== null) values.f_segundos = Math.round((r.finished - r.started) / 1000);
@@ -528,7 +636,7 @@ function makeSystemCollections(
               currency: "EUR",
             };
           return {
-            id: `sys_run_${createHash("sha256").update(r.id).digest("hex").slice(0, 16)}`,
+            id: f.opens ? `${SYS.runs.automation}${f.opens}` : `${SYS.runs.row}${r.id}`,
             type,
             values,
             created: r.started,

@@ -1,10 +1,11 @@
-import { FileText, Library, Search } from "lucide-react";
+import { Library, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackLayer } from "../core/back.ts";
 import { targetsOf } from "../core/pageTree.ts";
 import { askMovePage, movePage, useStore } from "../store.ts";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { pathOf, wordsOf } from "./findWords.ts";
+import { ThingIcon } from "./ThingIcon.tsx";
 
 /**
  * «Mover a…» of a page's menu (task 221, problem 144): the pages it may go under, as «Buscar» lists them, and the first
@@ -95,11 +96,7 @@ function Dialog({ id }: { id: string }) {
                 onClick={() => go(p)}
               >
                 <span className="find-icon">
-                  {p ? (
-                    p.icon || <FileText size={15} strokeWidth={1.8} />
-                  ) : (
-                    <Library size={15} strokeWidth={1.8} />
-                  )}
+                  {p ? <ThingIcon of={p} size={15} /> : <Library size={15} strokeWidth={1.8} />}
                 </span>
                 <span className={`find-name${!p || p.title ? "" : " untitled"}`}>
                   {p ? p.title || untitled : t("tree.toRoot")}

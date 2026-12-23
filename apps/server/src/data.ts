@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   branch,
@@ -830,8 +831,35 @@ export function freeFileName(
   return free;
 }
 
+/** From here a note's text has a mark, and the app sends what changes in it (task 225, problem 411). */
+const LONG_BODY = 16_000;
+/** What names a long text: a part of it (`bodyPart`) goes only into the very text it was made on. */
+const markOf = (body: string | undefined): { bodyMark?: string } =>
+  body && body.length >= LONG_BODY
+    ? { bodyMark: createHash("sha256").update(body, "utf16le").digest("base64url") }
+    : {};
+
+/** `now` with a part of the app's put in it: `cut` characters from `at` go and `put` comes in their place. */
+function withPart(now: string | undefined, part: unknown): string {
+  const p = (part && typeof part === "object" ? part : {}) as Record<string, unknown>;
+  const { of, at, cut, put } = p;
+  if (typeof of !== "string" || typeof put !== "string") throw new DataError("bad-body");
+  if (!Number.isInteger(at) || !Number.isInteger(cut)) throw new DataError("bad-body");
+  const mark = markOf(now).bodyMark;
+  // Another text than the app had: nothing is written, and it sends the whole of its own.
+  if (!mark || mark !== of) throw new DataError("body-changed");
+  const from = at as number;
+  const to = from + (cut as number);
+  const text = now as string;
+  if (from < 0 || to < from || to > text.length) throw new DataError("bad-body");
+  return text.slice(0, from) + put + text.slice(to);
+}
+
 /** One row with its body (a row opened as a page). */
-export function getRow(store: UserStore, id: string): DataRow & { type: string } {
+export function getRow(
+  store: UserStore,
+  id: string,
+): DataRow & { type: string; bodyMark?: string } {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
     throw new DataError("not-found");
@@ -841,6 +869,7 @@ export function getRow(store: UserStore, id: string): DataRow & { type: string }
     values: e.entity.values,
     updated: e.entity.updated,
     body: e.entity.body ?? "",
+    ...markOf(e.entity.body),
   };
 }
 
@@ -883,6 +912,7 @@ export function updateRow(
   device?: string,
   body?: unknown,
   was?: unknown,
+  bodyPart?: unknown,
 ) {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
@@ -896,12 +926,13 @@ export function updateRow(
         values: e.entity.values,
         updated: e.entity.updated,
       });
-    if (body !== undefined) {
-      if (typeof body !== "string") throw new DataError("bad-body");
-      if (body.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
+    const text = bodyPart !== undefined ? withPart(e.entity.body, bodyPart) : body;
+    if (text !== undefined) {
+      if (typeof text !== "string") throw new DataError("bad-body");
+      if (text.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
-        value: body || null,
+        value: text || null,
         label: label(
           "user",
           def?.sensitivity ?? "personal",
@@ -911,7 +942,13 @@ export function updateRow(
       };
     }
     const u = store.update(id, writes, meta(device));
-    return { id: u.entity.id, values: u.entity.values, updated: u.entity.updated };
+    return {
+      id: u.entity.id,
+      values: u.entity.values,
+      updated: u.entity.updated,
+      // Only of the text as it was sent: a store that kept it another way gives none, and the next goes whole.
+      ...(text !== undefined && u.entity.body === text ? markOf(text as string) : {}),
+    };
   } catch (err) {
     if (err instanceof DataError) throw err;
     throw refusedValues(store.schema().types[e.entity.type], values);

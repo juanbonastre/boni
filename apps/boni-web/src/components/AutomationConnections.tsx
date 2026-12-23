@@ -122,9 +122,7 @@ export function ConnectionsTable({
       <span className="auto-param-name">{title}</span>
       <div className="auto-param-control">
         {rows.length === 0 ? (
-          <p className="muted small auto-conn-none">
-            {t(isAgent ? "auto.conn.agent.none" : "auto.conn.none")}
-          </p>
+          <p className="muted small auto-conn-none">{t("auto.conn.none")}</p>
         ) : (
           <div className="auto-table-wrap">
             <table className="auto-table auto-conn-table" aria-label={title}>
@@ -265,19 +263,21 @@ export function ConnectionsTable({
                 className="btn ghost small"
                 align="start"
               >
-                {(done) =>
-                  agent.connectable.map((c) => (
-                    <MenuRow
-                      key={c.key}
-                      label={c.name}
-                      boniAction="automations.edit"
-                      onClick={() => {
-                        done();
-                        agent.connect(c.key);
-                      }}
-                    />
-                  ))
-                }
+                {(done) => (
+                  <div className="menu-list" role="menu">
+                    {agent.connectable.map((c) => (
+                      <MenuRow
+                        key={c.key}
+                        label={c.name}
+                        boniAction="automations.edit"
+                        onClick={() => {
+                          done();
+                          agent.connect(c.key);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
               </PopButton>
             </div>
           )}

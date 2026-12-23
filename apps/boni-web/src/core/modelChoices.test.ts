@@ -3,7 +3,15 @@
 import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { parseModelChoices, parseModelsList } from "./agent.ts";
-import { markParts, modelName, modelOptions, moved, nameOfId, used } from "./modelChoices.ts";
+import {
+  calledModel,
+  markParts,
+  modelName,
+  modelOptions,
+  moved,
+  nameOfId,
+  used,
+} from "./modelChoices.ts";
 
 const A = "openrouter:ejemplo/modelo-a";
 const B = "openrouter:ejemplo/modelo-b:zdr";
@@ -84,6 +92,17 @@ describe("«Modelo» and «Modelos» as data", () => {
     expect(moved(ids, "x", "a")).toEqual(ids);
     expect(new Set(moved(ids, "c", "b")).size).toBe(4);
     expect(modelName("z-ai/glm-5.2")).toBe("glm-5.2");
+    // Problems 353 and 504: a Claude by its name, from any connection's id; an id of another shape as it is.
+    expect(modelName("claude-opus-5-5")).toBe("Claude Opus 5.5");
+    expect(modelName("anthropic/claude-opus-5.5")).toBe("Claude Opus 5.5");
+    expect(modelName("claude-sonnet-5")).toBe("Claude Sonnet 5");
+    expect(modelName("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
+    expect(modelName("claude-ejemplo")).toBe("claude-ejemplo");
+    expect(modelName("openrouter/deepseek/deepseek-v4.1-flash")).toBe("deepseek-v4.1-flash");
+    expect(nameOfId("openrouter:anthropic/claude-opus-5.5:zdr")).toBe("Claude Opus 5.5");
+    expect(calledModel("Conversación con claude-opus-5-5")).toBe(
+      "Conversación con claude-opus-5-5",
+    );
     expect(nameOfId("openrouter:z-ai/glm-5.2:zdr")).toBe("glm-5.2");
     expect(nameOfId("jev:jev-decider")).toBe("jev-decider");
     expect(markParts(null)).toBeNull();

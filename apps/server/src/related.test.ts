@@ -426,6 +426,30 @@ describe("what «Buscar» (Ctrl+K) finds among the records and pages (task 169)"
     });
   });
 
+  it("a title of signs alone, written whole (task 225, 540); a sign that is no title finds nothing", () => {
+    const store = openUserStore(":memory:");
+    stores.push(store);
+    const ids = seed(store, TYPES, { "personas/s.md": "# '; --\n", "personas/ana.md": "# Ana\n" });
+    const found = (q: string) => foundRows(store, q).rows.map((r) => r.id);
+    expect(found("'; --")).toEqual([ids.get("personas/s.md")]);
+    expect(found("%%")).toEqual([]);
+  });
+
+  it("two notes of one title say how each begins (task 225, 379); one alone does not", () => {
+    const store = openUserStore(":memory:");
+    stores.push(store);
+    seed(store, TYPES, {
+      "personas/uno.md": "# Mismo título\n\n**Lista** de la compra\n",
+      "personas/dos.md": `# Mismo título\n\n---\n\n- ${"Ideas ".repeat(40)}\n`,
+      "personas/tres.md": "# Otro título\n\nTexto\n",
+    });
+    const words = (q: string) => foundRows(store, q).rows.map((r) => r.says?.words);
+    const two = words("mismo titulo");
+    expect(two).toContain("Lista de la compra");
+    expect(two.find((w) => w?.startsWith("Ideas"))).toMatch(/^Ideas .{73}…$/);
+    expect(words("otro titulo")).toEqual([undefined]);
+  });
+
   it("is quick with the owner's volume, asked as a person types (A-15, T-11)", {
     ...TIMED,
     timeout: 120_000,

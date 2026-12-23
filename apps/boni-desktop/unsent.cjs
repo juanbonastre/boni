@@ -60,7 +60,8 @@ const fieldsOf = (w) => [
 const carriedBy = (apiPath, body) => {
   if (!body || typeof body !== "object") return [];
   if (apiPath.startsWith("api/pages/")) return Object.keys(body).map((k) => `patch.${k}`);
-  return fieldsOf({ values: body.values, body: body.body });
+  // A long note's text goes as what changed in it (`bodyPart`, core/bodyPart.ts): its answer takes the text out too.
+  return fieldsOf({ values: body.values, body: body.body ?? body.bodyPart });
 };
 
 /** `w` without the fields `gone`; null when nothing of it is left. */

@@ -33,6 +33,7 @@ import {
   spliceRun,
   type TextBlock,
 } from "../core/docModel.ts";
+import { fileName } from "../core/fileName.ts";
 import type { Where } from "../core/grid.ts";
 import { plainText } from "../core/inline.ts";
 import { tableOf } from "../core/mdTable.ts";
@@ -1390,7 +1391,10 @@ class BlockView implements NodeView {
         const now = this.block;
         if (now.type === "todo") put({ ...now, done: m.checked });
       });
-      return m;
+      // Its label is where a finger ticks it on the phone, wider than the box (styles.css).
+      const hit = el("label", "blk-hit");
+      hit.append(m);
+      return hit;
     }
     if (b.type === "toggle") {
       const m = el("button", `blk-fold${b.open ? " open" : ""}`);
@@ -1598,7 +1602,10 @@ class BlockView implements NodeView {
           )
         : note && b.type === "file"
           ? // An image alone in a note points at its file, as each image of a row does (Images.tsx; task 85).
-            pointAttrs({ kind: "row", id: b.file }, chipTitle(t("block.kind.file"), b.name))
+            pointAttrs(
+              { kind: "row", id: b.file },
+              chipTitle(t("block.kind.file"), fileName(b.name)),
+            )
           : live.onPage && b.type !== "divider"
             ? pointAttrs(
                 { kind: "block", page: ctx.page.id, block: b.id },
@@ -1607,9 +1614,9 @@ class BlockView implements NodeView {
                   isText(b)
                     ? plainText(b.text)
                     : b.type === "file"
-                      ? b.name
+                      ? fileName(b.name)
                       : b.type === "files"
-                        ? b.files.map((f) => f.name).join(", ")
+                        ? b.files.map((f) => fileName(f.name)).join(", ")
                         : b.type === "page"
                           ? (live.pageTitles.get(b.page) ?? "")
                           : "",

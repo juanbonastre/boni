@@ -46,13 +46,21 @@ export function copy(row: Row, from?: number): RowOut & { from?: number } {
   };
 }
 
+/** A key that is data: defined, never assigned, so `__proto__` is a field like any other (AU-25). */
+const define = <V>(o: Record<string, V>, key: string, value: V) =>
+  Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
+
 /** Sets a field of a row out with its label: an entry in `fields` only when it differs from the row's. */
 export function setField(out: RowOut, key: string, v: Labeled<Cell>, rows?: Cell): void {
-  out.json[key] = v.value;
+  define(out.json, key, v.value);
   const fields: Record<string, FieldLabel> = { ...(out.fields ?? {}) };
   if (v.label === out.label && !v.derived && rows === undefined) delete fields[key];
   else
-    fields[key] = { label: v.label, derived: v.derived, ...(rows !== undefined ? { rows } : {}) };
+    define(fields, key, {
+      label: v.label,
+      derived: v.derived,
+      ...(rows !== undefined ? { rows } : {}),
+    });
   if (Object.keys(fields).length) out.fields = fields;
   else delete out.fields;
 }

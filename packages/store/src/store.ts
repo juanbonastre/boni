@@ -274,6 +274,8 @@ export interface UserStore {
   runUndoable(run: string): boolean;
   /** What a run changed, oldest first (schema changes left out), and whether each was undone since (the Registro). */
   runOps(run: string): { kind: Exclude<OpKind, "schema">; target: EntityId; undone: boolean }[];
+  /** The runs with an operation somebody undid, once or more (`runOps` says which are undone now). */
+  runsTouched(): string[];
   /** Every version of an entity's text with who wrote it, oldest first (for `blame`). */
   bodyVersions(id: EntityId): BlameVersion[];
   /** A SELECT over the readable tables only (an authorizer refuses anything else). */
@@ -1335,6 +1337,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         undone: r.undone === 1 && !(r.redone === 1 && active(Number(r.seq))),
       }));
     },
+    runsTouched: () =>
+      db
+        .prepare(
+          "SELECT DISTINCT o.run AS run FROM ops u JOIN ops o ON o.seq = u.undoes WHERE u.undoes IS NOT NULL AND o.run IS NOT NULL",
+        )
+        .all()
+        .map((r) => r.run as string),
     aiAccess() {
       const own: Record<TypeId, AiLevel> = {};
       for (const r of db.prepare("SELECT type, level FROM ai_access").all())

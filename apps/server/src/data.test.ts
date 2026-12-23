@@ -702,8 +702,10 @@ describe("what a block counts, and Boni's own records as collections (design aud
     });
     // Every state is there from the start, so a run's is never said by its id (problem 299).
     expect(runs?.fields.find((f) => f.id === "f_estado")?.options?.map((o) => o.name)).toEqual([
+      "Deshecha",
       "En marcha",
       "Esperando",
+      "Falló",
       "Hecha",
       "Parada",
       "Propuesta",
@@ -1906,6 +1908,59 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
     // It says the collection it has inside (problem 396).
     expect(refused.status).toBe(409);
     expect(refused.body).toEqual({ error: "not-empty", inside: ["Lecturas"] });
+  });
+});
+
+describe("a long note is saved by what changed in it (problem 411)", () => {
+  const LONG = "Una línea inventada de la nota 😀.\n".repeat(1000);
+  const note = async (t: string, body: string) => {
+    const made = (await call(t, "POST", "/api/data/types/t_libro/rows", {
+      values: { f_titulo: "Libro inventado" },
+    })) as unknown as { body: { row: { id: string } } };
+    const path = `/api/data/rows/${made.body.row.id}`;
+    const saved = await call(t, "PUT", path, { values: {}, body });
+    const read = async () =>
+      (await call(t, "GET", path)).body.row as { body: string; bodyMark?: string; values: object };
+    return { path, saved: saved.body.row as { bodyMark?: string }, read };
+  };
+
+  it("puts a part in only while it holds the very text it was made on", async () => {
+    const t = await token();
+    const { path, saved, read } = await note(t, LONG);
+    const first = await read();
+    expect(first.bodyMark).toMatch(/^[\w-]{43}$/);
+    expect(saved.bodyMark).toBe(first.bodyMark);
+    const part = (of: unknown, rest: object = {}) =>
+      call(t, "PUT", path, { values: {}, bodyPart: { of, at: 4, cut: 5, put: "frase", ...rest } });
+    const done = await part(first.bodyMark);
+    expect(done.status).toBe(200);
+    const next = await read();
+    expect(next.body).toBe(LONG.replace("línea", "frase"));
+    expect((done.body.row as { bodyMark?: string }).bodyMark).toBe(next.bodyMark);
+    expect(next.bodyMark).not.toBe(first.bodyMark);
+    // The same again (an answer that was lost), or made on another text: refused whole, its values too.
+    const late = await call(t, "PUT", path, {
+      values: { f_titulo: "Otro nombre" },
+      bodyPart: { of: first.bodyMark, at: 0, cut: 0, put: "x" },
+    });
+    expect([late.status, late.body]).toEqual([409, { error: "body-changed" }]);
+    expect(await read()).toEqual(next);
+    // Nor what is not a part, or falls out of the text.
+    for (const bad of [{ at: -1 }, { at: 1.5 }, { cut: -1 }, { cut: LONG.length }, { put: 3 }])
+      expect((await part(next.bodyMark, bad)).status, JSON.stringify(bad)).toBe(400);
+    expect((await part(3)).status).toBe(400);
+    const past = { at: 0, cut: 0, put: "x".repeat(1_000_000) };
+    expect((await part(next.bodyMark, past)).body).toEqual({ error: "too-long", max: 1_000_000 });
+    expect(await read()).toEqual(next);
+  });
+
+  it("gives no mark to a short note, which goes whole", async () => {
+    const t = await token();
+    const { path, saved, read } = await note(t, "Corta");
+    expect(saved.bodyMark).toBeUndefined();
+    expect((await read()).bodyMark).toBeUndefined();
+    const r = await call(t, "PUT", path, { bodyPart: { of: "", at: 0, cut: 0, put: "x" } });
+    expect(r.status).toBe(409);
   });
 });
 

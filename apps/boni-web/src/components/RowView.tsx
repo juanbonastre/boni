@@ -1,11 +1,12 @@
 import { MAX_LONGTEXT } from "@boni/entities";
 import { ChevronRight, ExternalLink, Eye, EyeOff, History, Mail, Phone } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { DataField, DataValue } from "../core/agent.ts";
+import type { DataField, DataType, DataValue } from "../core/agent.ts";
 import { durationWords } from "../core/answers.ts";
 import type { HistoryMark } from "../core/blame.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { problemText, readCell } from "../core/cellInput.ts";
+import { titleShown } from "../core/fileName.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
@@ -32,6 +33,8 @@ import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor, framedByTab, intoPage, PageLoading } from "./PageView.tsx";
 import { RelatedSection } from "./Related.tsx";
 import { RowChip } from "./RowChip.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
+import { useLargeTitle } from "./titleInView.tsx";
 
 /**
  * A row of a collection opened as a page, as Notion's: its title big, its properties one per line (the
@@ -190,7 +193,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
             className="row-kind"
             {...pointAttrs({ kind: "row", id: row.id }, chipTitle(type.name, titleOf(type, row)))}
           >
-            {type.icon && <span>{type.icon}</span>}
+            <ThingIcon of={type} size={14} none={null} />
             {type.name}
             <button
               type="button"
@@ -219,6 +222,7 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
                   <RowTitle
                     key={row.id}
                     row={row.id}
+                    type={type}
                     field={titleField}
                     value={title}
                     placeholder={t("page.untitled")}
@@ -415,12 +419,14 @@ function ContactButton({
  */
 function RowTitle({
   row,
+  type,
   field,
   value,
   placeholder,
   onSave,
 }: {
   row: string;
+  type: DataType;
   field: DataField;
   value: string;
   placeholder: string;
@@ -435,6 +441,7 @@ function RowTitle({
   };
   const [text, setText] = useState(() => unreadOf(row, field.id) ?? value);
   const [problem, setProblem] = useState(() => whyOf(text));
+  const [writing, setWriting] = useState(false);
   const draft = useDraft(row, field);
   const undone = useRef(false);
   /** Something was typed and not saved yet; what it shows is the notice's, untouched; Enter was pressed on it. */
@@ -452,6 +459,7 @@ function RowTitle({
     from.current = value;
     setText(value);
   }, [value]);
+  useLargeTitle(ref);
   useGrow(ref, text);
   // Asked for as the row is made (`openNewRow`).
   const focus = useStore((s) => s.pageFocus);
@@ -502,12 +510,14 @@ function RowTitle({
         dir="auto"
         {...framedByTab}
         rows={1}
-        value={text}
+        // Read, not being written, a file's name says what it hides (541).
+        value={writing ? text : titleShown(type, text)}
         placeholder={placeholder}
         aria-label={t("page.name")}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? errorId : undefined}
         onFocus={() => {
+          setWriting(true);
           if (text !== value || draft === undefined) return;
           drafted.current = true;
           setText(draft);
@@ -517,7 +527,10 @@ function RowTitle({
           setProblem(null);
           setText(e.target.value.replace(/\n/g, " "));
         }}
-        onBlur={commit}
+        onBlur={() => {
+          setWriting(false);
+          commit();
+        }}
         onKeyDown={(e) => {
           const doc = useStore.getState().rowDoc;
           if (doc && leavesDown(e.nativeEvent, e.currentTarget)) {

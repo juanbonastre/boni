@@ -249,7 +249,7 @@ async function publish(w: Page) {
       throw new Error(`«Publicar» is stopped: ${await modal.innerText()}`);
     });
   await button.click();
-  await expect(head(w).locator(".auto-published")).toContainText("versión 1");
+  await expect(head(w).locator(".auto-published")).toHaveText("Versión 1");
 }
 
 /**

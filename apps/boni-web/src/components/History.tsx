@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { type DataType, type DataValue, fieldEditable } from "../core/agent.ts";
 import type { RowHistory } from "../core/audit.ts";
 import { alignBlame, fieldMarks, type HistoryMark } from "../core/blame.ts";
-import { dayAndTime, moment } from "../core/format.ts";
+import { moment } from "../core/format.ts";
 import type { T } from "../i18n.ts";
 import {
   agentApi,
@@ -256,6 +256,8 @@ function HistoryFrame({
   children: ReactNode;
 }) {
   const focus = useDialogFocus<HTMLDivElement>();
+  // A panel opened over it (a record, a chart) takes its place until it closes.
+  const under = useStore((s) => s.panel != null && !s.panelAway);
   if (mobile)
     return createPortal(
       <div
@@ -282,8 +284,12 @@ function HistoryFrame({
       </div>,
       document.querySelector(".m-app") ?? document.body,
     );
-  return (
-    <aside className="side-panel history-panel" aria-label={t("history.title")}>
+  const panel = (
+    <aside
+      className="side-panel history-panel"
+      aria-label={t("history.title")}
+      style={under ? { display: "none" } : undefined}
+    >
       <header className="panel-head">
         <h2>{t("history.title")}</h2>
         <button
@@ -299,6 +305,9 @@ function HistoryFrame({
       {children}
     </aside>
   );
+  // A side panel like the others (task 225, problem 506): beside the main area, from its top; in the peek, in place.
+  const app = document.querySelector(".app");
+  return app ? createPortal(panel, app) : panel;
 }
 
 /** Each one who wrote here, in their colour, with how much is theirs; a click lights only theirs (`still`: none does). */
@@ -385,7 +394,7 @@ export function historyColor(by: string): string {
 
 /** «Who · when», for the label a coloured block shows under the pointer. */
 export function whoLabel(t: T, m: HistoryMark, locale: string): string {
-  const at = dayAndTime(m.at, locale);
+  const at = moment(m.at, locale);
   const also = m.others.length ? ` (+ ${m.others.map((o) => whoName(t, o)).join(", ")})` : "";
   return `${whoName(t, m.by)}${also} · ${at}`;
 }

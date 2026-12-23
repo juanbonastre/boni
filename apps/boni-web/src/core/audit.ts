@@ -334,5 +334,3 @@ export function actorKind(by: string): "model" | "mcp" | "user" | "boni" {
   if (by.startsWith("user:")) return "user";
   return "boni";
 }
-/** A model id as a person reads it: its last part ("deepseek/deepseek-v4.1-flash" -> "deepseek-v4.1-flash"). */
-export const shortModel = (id: string) => id.split("/").pop() || id;

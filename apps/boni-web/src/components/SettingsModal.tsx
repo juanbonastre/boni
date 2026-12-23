@@ -10,7 +10,7 @@ import {
   type Visibility,
 } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
-import { dayAndTime, localeOf, moment } from "../core/format.ts";
+import { localeOf, moment } from "../core/format.ts";
 import { useMailDraft } from "../core/mailDraft.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { toneOf } from "../core/palette.ts";
@@ -83,6 +83,18 @@ export function SettingsModal() {
   const [chosen, setSection] = useState<Section>(asked ?? "account");
   const section: Section = sections.includes(chosen) ? chosen : "account";
 
+  // The arrows go through the tabs, round at the ends, and open each (problem 443): Tab stops only at the one open.
+  const tabKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    const at = sections.indexOf(section);
+    const to = e.key === "Home" ? 0 : e.key === "End" ? -1 : step && (at + step) % sections.length;
+    const next = to === undefined ? undefined : sections.at(to);
+    if (!next || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    setSection(next);
+    document.getElementById(`settings-tab-${next}`)?.focus();
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -116,7 +128,12 @@ export function SettingsModal() {
           </button>
         </div>
         <div className="settings-layout">
-          <div className="settings-nav" role="tablist" aria-label={t("settings.title")}>
+          <div
+            className="settings-nav"
+            role="tablist"
+            aria-label={t("settings.title")}
+            onKeyDown={tabKeys}
+          >
             {sections.map((id) => (
               <button
                 key={id}
@@ -125,6 +142,7 @@ export function SettingsModal() {
                 id={`settings-tab-${id}`}
                 aria-selected={section === id}
                 aria-controls="settings-pane"
+                tabIndex={section === id ? 0 : -1}
                 className={section === id ? "on" : ""}
                 onClick={() => setSection(id)}
               >
@@ -173,24 +191,25 @@ function Appearance() {
       <div className="setting">
         <div className="setting-label">{t("settings.theme")}</div>
         <div className="setting-control">
-          <div className="segmented">
+          <fieldset className="segmented" aria-label={t("settings.theme")}>
             {(["dark", "light", "system"] as Theme[]).map((th) => (
               <button
                 key={th}
                 type="button"
+                aria-pressed={settings.theme === th}
                 className={settings.theme === th ? "on" : ""}
                 onClick={() => void saveSettings({ theme: th })}
               >
                 {t(`settings.theme.${th}`)}
               </button>
             ))}
-          </div>
+          </fieldset>
         </div>
       </div>
       <div className="setting">
         <div className="setting-label">{t("settings.language")}</div>
         <div className="setting-control">
-          <div className="segmented">
+          <fieldset className="segmented" aria-label={t("settings.language")}>
             {(
               [
                 ["es", "Español"],
@@ -200,20 +219,21 @@ function Appearance() {
               <button
                 key={l}
                 type="button"
+                aria-pressed={settings.language === l}
                 className={settings.language === l ? "on" : ""}
                 onClick={() => void saveSettings({ language: l })}
               >
                 {label}
               </button>
             ))}
-          </div>
+          </fieldset>
         </div>
       </div>
       {typeof zoom === "number" && (
         <div className="setting">
           <div className="setting-label">{t("settings.zoom")}</div>
           <div className="setting-control">
-            <div className="segmented">
+            <fieldset className="segmented" aria-label={t("settings.zoom")}>
               <button
                 type="button"
                 onClick={() => void saveSettings({ zoom: zoom - 0.1 })}
@@ -237,7 +257,7 @@ function Appearance() {
               >
                 +
               </button>
-            </div>
+            </fieldset>
           </div>
         </div>
       )}
@@ -441,6 +461,7 @@ export function Account() {
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const password = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (loggedIn || form.device) return;
@@ -468,7 +489,10 @@ export function Account() {
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
-  const submit = async () => {
+  const submit = async (at: HTMLFormElement) => {
+    // What is missing takes the caret: the button is never dimmed for it.
+    const empty = [...at.querySelectorAll("input")].find((x) => !x.value.trim());
+    if (empty) return empty.focus();
     setBusy(true);
     setError(null);
     const r = await login(form);
@@ -477,14 +501,20 @@ export function Account() {
       setForm((f) => ({ ...f, password: "" }));
       // On the phone Inicio greets with the day and the account's initial (decided 2026-10-31: no greeting).
       if (!phoneLayout()) toast(t("account.welcome", { user: r.settings.user }));
-    } else setError(t(`account.error.${r.code}`));
+    } else {
+      // Each failure is new: said again, and the password is there to write again (what the network lost is kept).
+      setError(t(`account.error.${r.code}`));
+      if (r.code === "bad-login") setForm((f) => ({ ...f, password: "" }));
+      password.current?.focus();
+      password.current?.select();
+    }
   };
   return (
     <form
       className="server-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        void submit(e.currentTarget);
       }}
     >
       {(settings.legacyToken || settings.sessionEnded) && (
@@ -530,6 +560,7 @@ export function Account() {
           <input
             className="input"
             type="password"
+            ref={password}
             value={form.password}
             autoComplete="current-password"
             onChange={set("password")}
@@ -541,19 +572,13 @@ export function Account() {
         <input className="input" value={form.device} onChange={set("device")} />
         <span className="field-help">{t("account.deviceHelp")}</span>
       </label>
-      {error && <p className="form-error">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="modal-actions">
-        <button
-          type="submit"
-          className="btn primary"
-          disabled={
-            busy ||
-            !form.serverUrl.trim() ||
-            !form.user.trim() ||
-            !form.password ||
-            !form.device.trim()
-          }
-        >
+        <button type="submit" className="btn primary" disabled={busy}>
           {busy ? t("account.loggingIn") : t("account.login")}
         </button>
       </div>
@@ -600,7 +625,7 @@ function BackupSettings() {
   const [dir, setDir] = useState(b?.dir ?? "");
   useEffect(() => setDir(b?.dir ?? ""), [b?.dir]);
   if (!b) return null;
-  const when = (ms: number) => dayAndTime(ms, localeOf(lang));
+  const when = (ms: number) => moment(ms, localeOf(lang));
   const size = (n: number) =>
     n >= 1024 ** 3
       ? `${(n / 1024 ** 3).toFixed(1)} GB`
@@ -731,45 +756,36 @@ function AiVisibility() {
   };
   return (
     <>
-      <p className="muted small setting-note">{t("ai.help")}</p>
       {failed ? (
         <LoadFailed failed={failed} again={again} />
       ) : types === undefined ? null : types === null ? (
         <p className="muted small setting-note">{t("ai.off")}</p>
       ) : (
-        <>
-          <ul className="notes-list small muted">
-            {AI_LEVELS.map((l) => (
-              <li key={l}>
-                <strong>{t(`ai.level.${l}`)}</strong>: {t(`ai.level.${l}.help`)}
-              </li>
-            ))}
-          </ul>
-          {types.map((v) => (
-            <div className="setting" key={v.id}>
-              <div className="setting-label">
-                <span>{v.name}</span>
-                <span className="muted small">{t("ai.count", { n: v.count })}</span>
-              </div>
-              <div className="setting-control">
-                <select
-                  className="input auto-width"
-                  aria-label={v.name}
-                  disabled={v.level === "private"}
-                  title={v.level === "private" ? t("protect.lockedHere") : undefined}
-                  value={v.level}
-                  onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
-                >
-                  {AI_LEVELS.map((l) => (
-                    <option key={l} value={l}>
-                      {t(`ai.level.${l}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        types.map((v) => (
+          <div className="setting" key={v.id}>
+            <div className="setting-label">
+              <span>{v.name}</span>
+              <span className="muted small">{t("ai.count", { n: v.count })}</span>
             </div>
-          ))}
-        </>
+            <div className="setting-control">
+              <select
+                className="input auto-width"
+                aria-label={v.name}
+                disabled={v.level === "private"}
+                // What the level chosen means, said nowhere else here (problem 445).
+                title={t(v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`)}
+                value={v.level}
+                onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
+              >
+                {AI_LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {t(`ai.level.${l}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        ))
       )}
     </>
   );
@@ -901,7 +917,6 @@ function MailSettings() {
   const when = (ms: number) => moment(ms, localeOf(lang));
   return (
     <>
-      <p className="muted small setting-note">{t("mail.help")}</p>
       {mail && !editing ? (
         <>
           <div className="setting" data-boni-action="connectors.mail_view">
@@ -967,7 +982,6 @@ function MailSettings() {
                   }
                   defaultOpen={types !== null && !marked.length}
                 >
-                  <p className="muted small setting-note">{t("mail.collections")}</p>
                   {offered.map((v) => (
                     <div className="setting" key={v.id}>
                       <div className="setting-label">{v.name}</div>
@@ -1080,6 +1094,10 @@ function MailSettings() {
                 className="input"
                 value={form.host}
                 placeholder="imap.example.com"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 onChange={set("host")}
               />
             </label>
@@ -1096,6 +1114,11 @@ function MailSettings() {
                 value={form.user}
                 autoComplete="off"
                 placeholder="nombre@example.com"
+                // The phone's keyboard for an address: with «@», and no capital first (problem 549).
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 onChange={set("user")}
               />
             </label>
@@ -1194,7 +1217,6 @@ function MailGuideSettings({
       summary={suggestion ? t("mail.suggestion.waiting") : summary || t("mail.guide.empty")}
       defaultOpen={!!suggestion}
     >
-      <p className="muted small setting-note">{t("mail.guide.help")}</p>
       {suggestion && (
         <div
           className="suggestion"
@@ -1434,7 +1456,7 @@ function ProposalCard({
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
-  const when = dayAndTime(p.at, localeOf(lang));
+  const when = moment(p.at, localeOf(lang));
   const list = (xs: string[]) => xs.join(", ");
   const quoted = (xs: string[]) => xs.map((x) => `«${x}»`).join(", ");
   const other = (code: string) => {
@@ -1594,7 +1616,6 @@ function Extensions() {
   };
   return (
     <>
-      <p className="muted small setting-note">{t("ext.help")}</p>
       {waiting.map((p) => (
         <ProposalCard key={p.id} p={p} onDecide={(action) => void decide(p.id, action)} />
       ))}
@@ -1690,14 +1711,17 @@ function Decisions() {
   };
   const day = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { dateStyle: "medium" });
   // Its state in a word or a number (decided 2026-11-02: no explanations in the app): what Boni turned off and when,
-  // or how far from earning «Solo»; on, or earned, the switch says it.
+  // or what «Solo» asks for (problem 444); on, or earned, the switch says it.
   const state = (a: AreaAccuracy) => {
     if (!a.switchable || a.auto || a.earned) return "";
     if (a.autoBy === "boni" && a.autoAt)
       return t("decisions.backedOff", { when: day.format(new Date(a.autoAt)) });
     return a.earnsWith
-      ? t("decisions.notEarned", { n: a.earnsWith.decisions, judged: a.judged })
-      : "";
+      ? t("decisions.earnsWith", {
+          n: a.earnsWith.decisions,
+          pct: Math.round(a.earnsWith.accuracy * 100),
+        })
+      : t("decisions.notYet");
   };
   // What is not known is not shown as if it were (the switch too).
   if (failed && !loaded) return <LoadFailed failed={failed} again={again} />;
@@ -1718,12 +1742,16 @@ function Decisions() {
         </div>
       </div>
       {!loaded && <Loading />}
-      {loaded && areas.length === 0 && <p className="muted small">{t("decisions.none")}</p>}
+      {loaded && areas.length === 0 && (
+        <p className="muted small setting-none">{t("decisions.none")}</p>
+      )}
       {areas.map((a) => (
         <div className="setting" key={a.area}>
           <div className="setting-label">
             <span>{name(a.area)}</span>
             <span className="muted small">
+              {/* As the Registro counts them: the same decisions, judged or not. */}
+              {t("decisions.count", { n: a.total })} ·{" "}
               {a.judged
                 ? t("accuracy.judged", {
                     right: a.right,
@@ -1732,7 +1760,11 @@ function Decisions() {
                   })
                 : t("accuracy.judged.none")}
             </span>
-            {state(a) && <span className="muted small">{state(a)}</span>}
+            {state(a) && (
+              <span className="muted small" id={`decisions-why-${a.area}`}>
+                {state(a)}
+              </span>
+            )}
           </div>
           {a.switchable && (
             <div className="setting-control with-gap">
@@ -1741,6 +1773,7 @@ function Decisions() {
                 type="checkbox"
                 className="switch"
                 aria-label={`${t("decisions.solo")} · ${name(a.area)}`}
+                aria-describedby={state(a) ? `decisions-why-${a.area}` : undefined}
                 checked={a.auto}
                 disabled={!a.auto && !a.earned}
                 onChange={(e) => void setDecisionAuto(a.area, e.target.checked)}

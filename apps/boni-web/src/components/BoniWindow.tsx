@@ -19,10 +19,12 @@ import {
   useEffect,
   useRef,
 } from "react";
+import { inAccount } from "../core/account.ts";
 import { clampPlace, type Place } from "../core/boniWindow.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import {
   closeBoniWindow,
+  historyOpen,
   openBoniWindow,
   placeBoniWindow,
   setPointing,
@@ -41,7 +43,8 @@ export function BoniCircle() {
   const mode = useStore((s) => s.boniWindow);
   const onChat = useStore((s) => s.view.kind === "chat");
   const pointing = useStore((s) => s.pointing);
-  if (onChat || mode !== "closed") return null;
+  const someone = useStore((s) => inAccount(s.settings));
+  if (onChat || mode !== "closed" || !someone) return null;
   if (pointing)
     return (
       <button
@@ -77,10 +80,11 @@ export function BoniWindow() {
   const t = useStore((s) => s.t);
   const mode = useStore((s) => s.boniWindow);
   const onChat = useStore((s) => s.view.kind === "chat");
-  const otherRight = useStore((s) => s.panel != null || s.inboxOpen);
+  const otherRight = useStore((s) => s.panel != null || s.inboxOpen || historyOpen(s));
   const place = useStore((s) => s.boniPlace);
   const box = useRef<HTMLElement | null>(null);
-  const open = mode !== "closed" && !onChat;
+  const someone = useStore((s) => inAccount(s.settings));
+  const open = mode !== "closed" && !onChat && someone;
   const docked = mode === "right" && !otherRight;
   // Dragged by its bar (not by its buttons): it follows the pointer inside the app's window, and where it is let go
   // is kept. The node moves while dragging; the store hears once, at the end.

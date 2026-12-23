@@ -129,6 +129,14 @@ export interface Audit {
   /** The last action's number (0 with none): it changes whenever one is recorded. */
   lastAction(): number;
   /**
+   * The calls to a model of a period that gave no answer, oldest first: who made each (`model:<role>:<provider>`),
+   * and the journal's call when it was charged all the same.
+   */
+  failedCalls(
+    from: number,
+    to: number,
+  ): { seq: number; at: number; by: By; run: string | null; call: number | null }[];
+  /**
    * Per day, actor and type: how many entities were read and how many changed (Boni's «Actividad de Boni»). `dayOf`
    * says which day an instant is in (the account's zone); a UTC day without it.
    */
@@ -151,6 +159,10 @@ export interface Audit {
     action: number;
     op: number;
     rows: { q: number; by: By; type: string; reads: number; writes: number }[];
+    /** Of those writes, the ones that deleted. */
+    erased: { q: number; by: By; type: string; n: number }[];
+    /** Of those writes, the ones of a run that applied an accepted proposal: a person's, though the agent made them. */
+    accepted: { q: number; by: By; type: string; run: string; writes: number; erased: number }[];
   };
   /**
    * The same counts per quarter, actor and type, of the instants in [from, to) only: whole quarters from the kept sums
@@ -514,6 +526,51 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
     return rows;
   };
 
+  /** Who made an operation, as its row says it. */
+  const WHO =
+    "coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END)";
+  /** Longer than any accepted proposal takes to be written: the runs begun before the window that wrote in it. */
+  const LONG_RUN = 96 * QUARTER;
+  /** Of the writes after an operation, those that deleted (by the index of only them) and those of accepted proposals. */
+  const writesApart = (from: number, afterOp: number, upToOp: number) => {
+    // `+`: from the start, never by the numbers, which would read the whole log to find the few deletions.
+    const seq = afterOp === 0 ? "+o.seq" : "o.seq";
+    return {
+      erased: db
+        .prepare(
+          `SELECT (o.at / ${QUARTER}) AS q, ${WHO} AS who, e.type AS type, count(*) AS n
+         FROM ops o JOIN entities e ON e.id = o.target
+         WHERE o.kind = 'delete' AND o.at >= ? AND ${seq} > ? AND ${seq} <= ? GROUP BY q, who, e.type`,
+        )
+        .all(from, afterOp, upToOp)
+        .map((r) => ({
+          q: Number(r.q),
+          by: r.who as string,
+          type: r.type as string,
+          n: Number(r.n),
+        })),
+      // From the start, by the accepted runs (their index says the origin); else by the few operations that came since.
+      accepted: db
+        .prepare(
+          `SELECT (o.at / ${QUARTER}) AS q, ${WHO} AS who, e.type AS type, o.run AS run, count(*) AS n,
+           sum(o.kind = 'delete') AS erased
+         FROM ${afterOp === 0 ? "runs r CROSS JOIN ops o ON o.run = r.id" : "ops o CROSS JOIN runs r ON r.id = o.run"}
+           JOIN entities e ON e.id = o.target
+         WHERE r.origin = 'accepted' ${afterOp === 0 ? `AND r.started >= ${from - LONG_RUN}` : ""}
+           AND o.kind != 'schema' AND o.at >= ? AND o.seq > ? AND o.seq <= ? GROUP BY q, who, e.type, o.run`,
+        )
+        .all(from, afterOp, upToOp)
+        .map((r) => ({
+          q: Number(r.q),
+          by: r.who as string,
+          type: r.type as string,
+          run: r.run as string,
+          writes: Number(r.n),
+          erased: Number(r.erased),
+        })),
+    };
+  };
+
   /**
    * The kept activity (migration 14) brought up to the last action and operation: what came after its cursor goes in
    * (everything, once, when it is new: the old first pass for the last time), so nothing counts the whole audit again.
@@ -723,6 +780,21 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
     },
     lastAction: () =>
       (db.prepare("SELECT coalesce(max(seq), 0) AS n FROM actions").get() as { n: number }).n,
+    failedCalls: (from, to) =>
+      db
+        .prepare(
+          `SELECT seq, at, by, run, call FROM actions
+           WHERE tool >= 'model.' AND tool < 'model/' AND json_extract(result, '$.error') IS NOT NULL
+             AND at >= ? AND at < ? ORDER BY at, seq`,
+        )
+        .all(from, to)
+        .map((r) => ({
+          seq: Number(r.seq),
+          at: Number(r.at),
+          by: r.by as string,
+          run: (r.run as string | null) ?? null,
+          call: r.call === null ? null : Number(r.call),
+        })),
     activityByType: (from, to, dayOf = utcDay) => {
       // Counted per quarter of an hour (every zone's offset is a whole number of them), then each quarter to its day
       // in the account's zone: an action at 00:30 in Madrid on the 1st is the 1st's, not the 31st's (UTC).
@@ -753,7 +825,9 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
             : action === kept.action && op === kept.op
               ? fresh.filter((r) => r.q >= first)
               : activityRows(from, Number.MAX_SAFE_INTEGER, action, op, lastAction, lastOp);
-        return { action: lastAction, op: lastOp, rows };
+        const apart =
+          op < lastOp ? writesApart(first * QUARTER, op, lastOp) : { erased: [], accepted: [] };
+        return { action: lastAction, op: lastOp, rows, ...apart };
       }),
     countActions: (q) =>
       Number(

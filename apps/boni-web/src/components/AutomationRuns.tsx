@@ -40,8 +40,8 @@ import { host, phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, errorText, openProposal, showAutomation, toast, useStore } from "../store.ts";
 import { AutomationCanvas, useCollectionNames } from "./AutomationCanvas.tsx";
+import { Modal } from "./AutomationModal.tsx";
 import { RunQuestions } from "./AutomationPeople.tsx";
-import { Modal } from "./AutomationPublish.tsx";
 import {
   LookContext,
   PhoneContext,
@@ -279,11 +279,7 @@ export function RunsPane({
           onChanged={again}
           onEditor={onEditor}
         />
-      ) : (
-        <p className="muted auto-runs-choose">
-          {t(list?.length ? "auto.runs.choose" : NONE[filter])}
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }

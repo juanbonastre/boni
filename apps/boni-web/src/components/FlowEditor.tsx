@@ -30,7 +30,6 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import {
   Bot,
   Braces,
@@ -73,6 +72,7 @@ import {
   typeKeysOf,
 } from "../core/flowEdit.ts";
 import { choiceOf, segmentsOf, stepLayout } from "../core/flowLayout.ts";
+import { triggerText } from "../core/flowText.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { moneyText, stepDesc, whyText } from "../core/runText.ts";
@@ -118,38 +118,6 @@ const savedOf = (d: FlowDetailView): Draft => ({ trigger: d.trigger, plan: d.pla
 const startOf = (d: FlowDetailView): Draft =>
   d.draft ? { trigger: d.draft.trigger, plan: d.draft.plan } : savedOf(d);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * What starts a flow, in a few words: «Llega a Correo», a schedule, «A mano» (as «Flujos»' «Disparador» says it).
- * `nameOf`: a collection's name by its key, where it is known.
- */
-export function triggerText(
-  t: T,
-  on: Record<string, unknown>,
-  nameOf?: (key: string) => string | null | undefined,
-): string {
-  if (typeof on.created === "string")
-    return t("flows.on.created", { what: nameOf?.(on.created) ?? on.created });
-  // Boni's «Traer correo» (docs/sistema.md §4.2): the mail connector found new mail.
-  if (on.connector === "mail") return t("flows.on.connector.mail");
-  // Boni's «Revisar la guía»: the owner's decisions ask for a review.
-  if (on.learning === "mail") return t("flows.on.learning.mail");
-  // Boni's «Aviso del presupuesto» (D-53): the month's spending on models passes the budget's warning.
-  if (on.spending === "warn") return t("flows.on.spending.warn");
-  // A page's chat (D-61): what the owner writes in it starts each of its turns.
-  if (on.chat && typeof on.chat === "object") return t("flows.on.chat");
-  if (on.schedule && typeof on.schedule === "object") {
-    const s = on.schedule as { every?: unknown; at?: unknown; day?: unknown };
-    const at = typeof s.at === "string" ? s.at : "08:00";
-    if (s.every === "hour")
-      return at.slice(3) === "00" ? t("flows.on.hour") : t("flows.on.hourAt", { m: at.slice(3) });
-    if (s.every === "week")
-      return t("flows.on.week", { day: t(`flows.day.${Number(s.day ?? 1)}`), at });
-    return t("flows.on.day", { at });
-  }
-  if (on.manual) return t("flows.on.manual");
-  return t("flows.on.other");
-}
 
 /**
  * What a trigger gives its plan when it is not a record's: the form's names, `today` on a schedule, or the month's

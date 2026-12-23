@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { AUDIT_SUMMARY, ROW_HISTORY, STORAGE } from "./agent-scenarios.ts";
 import {
   addFilter,
+  emit,
   grown,
   openApp,
   PAGE_FROM_HOME,
@@ -32,7 +33,7 @@ test("the sidebar: «Mis datos» by Buscar and Conversación, then «Recientes»
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { pages: [PAGE_FROM_HOME, TEMPLATE("uso-ia")] });
   const side = page.locator(".sidebar");
-  await expect(side.locator(".sidebar-scroll > .nav-row")).toHaveText([
+  await expect(side.locator(".sidebar-places > .nav-row")).toHaveText([
     /^Buscar/,
     "Conversación",
     "Mis datos",
@@ -613,6 +614,43 @@ test("a collection's «Diagrama» (F6): Agenda with her daughters and who writes
   await expect(panel).toContainText("automatización encendida");
   await expect(panel).toContainText("Resumen diario");
   await expect(panel).toContainText("automatización apagada");
+});
+
+test("a collection's «Diagrama»: when everything is read again, its cards stay drawn where they are", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { agent: AGENT, agenda: "mother" });
+  await page.locator(".sidebar").getByRole("button", { name: "Mis datos" }).click();
+  await page
+    .locator(".my-data")
+    .getByRole("button", { name: "Nombre: Agenda", exact: true })
+    .click();
+  await expect(page.locator(".topbar h1")).toHaveText("Agenda");
+  await setLayout(page, page.locator(".db"), "Diagrama");
+  const cards = page.locator(".data-diagram .dg-card-node");
+  await expect(cards).toHaveCount(3);
+  for (const c of await cards.all()) await expect(c).toBeVisible();
+  // Each way a card is drawn from now on: its place, and whether it is seen.
+  await cards.evaluateAll((all) => {
+    const styles = all.map((e) => new Set([(e as HTMLElement).style.cssText]));
+    (window as unknown as { __styles: Set<string>[] }).__styles = styles;
+    all.forEach((e, i) => {
+      new MutationObserver(() => styles[i]?.add((e as HTMLElement).style.cssText)).observe(e, {
+        attributeFilter: ["style"],
+      });
+    });
+  });
+  const asked = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("GET api/data/types")).length;
+  const before = await asked();
+  for (let n = 0; n < 3; n++) await emit(page, { type: "changed", what: "all" });
+  await expect.poll(asked).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  const ways = await page.evaluate(() =>
+    (window as unknown as { __styles: Set<string>[] }).__styles.map((s) => s.size),
+  );
+  expect(ways).toEqual([1, 1, 1]);
+  await expect(cards).toHaveCount(3);
 });
 
 test("the diagram gives control (task 77): an arrow left anywhere on a collection relates it, left on the canvas makes a related one; the right button's actions; what changes shows in the table at once", async ({

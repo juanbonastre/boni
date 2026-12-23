@@ -36,7 +36,7 @@ test("problem 140 · «Buscar» keeps Tab inside, Esc closes it from a result an
   await page.locator(".foot-btn").focus();
   await page.keyboard.press("Control+k");
   const find = page.getByRole("dialog", { name: "Buscar" });
-  await expect(find.getByRole("textbox")).toBeFocused();
+  await expect(find.getByRole("combobox")).toBeFocused();
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
     expect(await inside(page, ".find-box")).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * «Eliminadas», P3b of F14d (docs/automatizaciones.md AU-191): the automations list's «⋯» opens the deleted ones,
  * read from the same collection as the list (`?deleted=1`, apps/server/src/http.ts) with their names and never a
- * draft, each with «Recuperar»: the route `restore` that the notice of «Eliminar» already uses, which brings it back
+ * draft, each with «Restaurar»: the route `restore` that the notice of «Eliminar» already uses, which brings it back
  * off, with its draft, versions and runs. Not on the phone, where the list is looked at (decision 15). Every name is
  * painted as plain text (A-01).
  */
@@ -12,7 +12,7 @@ import { automationsClient } from "../automations/client.ts";
 import { DO } from "../automations/words.ts";
 import type { DataRow } from "../core/agent.ts";
 import { agentApi, loadRows, toast, useStore } from "../store.ts";
-import { Modal } from "./AutomationPublish.tsx";
+import { Modal } from "./AutomationModal.tsx";
 import { touchError } from "./AutomationRuns.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
@@ -30,7 +30,7 @@ export function DeletedMenu({ onConversion }: { onConversion?: (() => void) | un
         className="icon-btn flows-more"
       >
         {(close) => (
-          <>
+          <div className="menu-list" role="menu">
             <MenuRow
               label={t(DO.deletedList)}
               boniAction="automations.read"
@@ -49,7 +49,7 @@ export function DeletedMenu({ onConversion }: { onConversion?: (() => void) | un
                 }}
               />
             )}
-          </>
+          </div>
         )}
       </PopButton>
       {open && <DeletedScreen onClose={() => setOpen(false)} />}
@@ -74,7 +74,7 @@ function DeletedScreen({ onClose }: { onClose: () => void }) {
   }, [t]);
   // Esc closes it and stays on the list: the modal's own (`Modal`, before the app's Esc).
   const nameOf = (row: DataRow) => String(row.values[SYS.flows.title] ?? "");
-  /** «Recuperar»: back to the list, off; it leaves this one. */
+  /** «Restaurar»: back to the list, off; it leaves this one. */
   const recover = async (row: DataRow) => {
     const id = automationRowTarget(row.id);
     if (!id) return;

@@ -20,7 +20,7 @@ import {
   VISIBILITY,
 } from "./agent-scenarios.ts";
 import { activityAudit, audit, MODELS_TEXT, modelsAudit, settingsAudit } from "./audit.ts";
-import { openApp } from "./fixtures.ts";
+import { openApp, openInboxPage } from "./fixtures.ts";
 
 /**
  * The worst realistic data (docs/design-guide.md, "Calidad"): long hyphenated names with accents, addresses
@@ -248,10 +248,7 @@ for (const width of [1440, 900]) {
     await page.screenshot({ path: `e2e-boni/screenshots/worst-settings-${width}.png` });
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^Conversación/ }).click();
-    await page
-      .locator(".chat-tools")
-      .getByRole("button", { name: /^Bandeja/ })
-      .click();
+    await openInboxPage(page);
     await page.locator(".proposal").first().waitFor();
     issues.push(...(await audit(page, `${width} inbox`)));
     await page.screenshot({ path: `e2e-boni/screenshots/worst-inbox-${width}.png` });

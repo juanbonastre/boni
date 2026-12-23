@@ -119,7 +119,7 @@ test.describe("on the computer", () => {
     await expect(toast(page)).toHaveCount(0);
   });
 
-  test("problem 122 · deleting one says its name, with Undo; among the deleted ones a long name is cut and «Recuperar» stays in the window", async ({
+  test("problem 122 · deleting one says its name, with Undo; among the deleted ones a long name is cut and «Restaurar» stays in the window", async ({
     page,
   }) => {
     const long = {
@@ -141,7 +141,7 @@ test.describe("on the computer", () => {
     await page.getByRole("menuitem", { name: "Eliminadas", exact: true }).click();
     const item = page.locator(".auto-deleted-item").first();
     await expect(item).toBeVisible();
-    const recover = await item.getByRole("button", { name: "Recuperar" }).boundingBox();
+    const recover = await item.getByRole("button", { name: "Restaurar" }).boundingBox();
     expect((recover?.x ?? 999) + (recover?.width ?? 999)).toBeLessThanOrEqual(660);
   });
 

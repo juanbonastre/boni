@@ -1,15 +1,27 @@
-import { MoreHorizontal, PanelLeft, WifiOff } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import {
+  Copy,
+  FilePlus,
+  FolderInput,
+  History,
+  Link,
+  Map as MapIcon,
+  MoreHorizontal,
+  MoveHorizontal,
+  PanelLeft,
+  Trash2,
+  WifiOff,
+} from "lucide-react";
+import { type CSSProperties, useEffect, useLayoutEffect, useState } from "react";
 import { AllPagesView } from "./components/AllPages.tsx";
 import { AuditView } from "./components/Audit.tsx";
-import { useConversionNotice } from "./components/AutomationConversion.tsx";
 import { BoniCircle, BoniWindow } from "./components/BoniWindow.tsx";
 import { ChartCard } from "./components/ChartCard.tsx";
 import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
 import { CollectionView } from "./components/Collections.tsx";
+import { useConversionNotice } from "./components/conversionNotice.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
-import { FlowsView } from "./components/FlowsView.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
+import { FlowsView } from "./components/Later.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { useEnterFlip } from "./components/motion.ts";
 import { PageView, Welcome } from "./components/PageView.tsx";
@@ -26,14 +38,18 @@ import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import {
   pressSidebar,
+  useShares,
   useSidebarFocus,
   useSidebarOver,
   useSidebarShown,
 } from "./components/sidebarOver.ts";
+import { useTitleInView } from "./components/titleInView.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
-import { signedOut } from "./core/account.ts";
+import { useWindowTitle } from "./components/windowTitle.ts";
+import { inAccount, signedOut } from "./core/account.ts";
 import { focusAtEnd } from "./core/caret.ts";
 import { useAskAboutCorrections } from "./core/corrections.ts";
+import { titleShown } from "./core/fileName.ts";
 import { useAskBeforeLeaving } from "./core/leaving.ts";
 import { chipTitle, pointAttrs, pointKey, readRef } from "./core/pointing.ts";
 import { usePhoneLayout } from "./layoutSwitch.ts";
@@ -48,6 +64,7 @@ import {
   duplicatePage,
   foldSidebar,
   goBack,
+  historyOpen,
   isOffline,
   leaveRun,
   newPage,
@@ -81,6 +98,7 @@ export function App() {
   // Narrower than 640 px (a phone, the Android app): its own layout, made for the phone (MobileApp).
   const mobile = usePhoneLayout();
   useShortcuts(mobile);
+  useWindowTitle(mobile);
   useStepUndo();
   // The conversion's one notice (AU-225), on the phone too.
   useConversionNotice();
@@ -96,21 +114,27 @@ export function App() {
   const panelOpen = useStore((s) => s.panel != null);
   const panelAway = useStore((s) => s.panelAway);
   const inboxOpen = useStore((s) => s.inboxOpen);
+  const past = useStore(historyOpen);
   const toast = useStore((s) => s.toast);
   const findOpen = useStore((s) => s.findOpen);
   const trashOpen = useStore((s) => s.trash != null);
-  // In a narrow window the side panel takes the sidebar's room while it is open (the charts keep theirs).
-  const narrow = useMedia("(max-width: 1100px)");
   // Boni's window docked to the right is a side panel too (F9).
   const docked = useStore(
-    (s) => s.boniWindow === "right" && s.panel == null && !s.inboxOpen && s.view.kind !== "chat",
+    (s) =>
+      s.boniWindow === "right" &&
+      s.panel == null &&
+      !s.inboxOpen &&
+      !historyOpen(s) &&
+      s.view.kind !== "chat",
   );
   // Narrower still, it folds by itself (its button opens it) and comes back with the room (176).
   const tight = useMedia("(max-width: 860px)");
   useLayoutEffect(() => foldSidebar(tight && !mobile), [tight, mobile]);
-  const showSidebar = sidebarOpen && !(narrow && (panelOpen || inboxOpen || docked));
+  // The side panel takes the sidebar's room while it is open, where both would leave too little of the page.
+  const { width, crowded, snug } = useShares(panelOpen || inboxOpen || docked || past);
+  const showSidebar = sidebarOpen && !crowded;
   // Asked for while a panel has its room, it comes over the content, the panel and what is typed in it kept (282).
-  const over = useSidebarOver(narrow && (panelOpen || inboxOpen || docked));
+  const over = useSidebarOver(crowded);
   useSidebarFocus(showSidebar || over);
   // What the main area shows rises into place, again when another page takes its place (4b «Motion», I-14).
   // A new page is shown at once with the id it is made with; a server before task 109 answers another: the same
@@ -124,11 +148,14 @@ export function App() {
   );
   if (mobile) return <MobileApp />;
   return (
-    <div className={`app${showSidebar ? "" : " no-sidebar"}`}>
+    <div
+      className={`app${showSidebar ? "" : " no-sidebar"}${snug ? " snug" : ""}`}
+      style={{ "--sidebar-w": `${width}px` } as CSSProperties}
+    >
       <SkipLink />
       {/* Pointing (F9): the first of all, so its `Esc` is heard before any other's. */}
       <ScreenPointer />
-      {(showSidebar || over) && <Sidebar over={over} />}
+      {(showSidebar || over) && <Sidebar over={over} width={width} />}
       <main className="main" data-enter={enter}>
         <TopBar />
         <StaleNotice />
@@ -142,7 +169,7 @@ export function App() {
         </div>
       )}
       {/* Under a mail seen from a card it stays as it was (its cards, what was unfolded), back when that closes. */}
-      <InboxPanel under={panelOpen} />
+      <InboxPanel under={panelOpen || past} />
       {/* Boni over the screen (F9): the circle, and the conversation over what is open or docked to the right. */}
       <BoniWindow />
       <BoniCircle />
@@ -279,7 +306,7 @@ function useShortcuts(mobile: boolean) {
       if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         if (e.defaultPrevented) return;
         e.preventDefault();
-        openFind(!s.findOpen);
+        if (inAccount(s.settings)) openFind(!s.findOpen);
         return;
       }
       if (e.key === "," && (e.ctrlKey || e.metaKey)) {
@@ -290,7 +317,7 @@ function useShortcuts(mobile: boolean) {
       // Pointing (§4.7, F9): `Ctrl+Shift+E` turns the pointer into one that marks what the next message is about.
       if (e.key.toLowerCase() === "e" && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
         e.preventDefault();
-        togglePointing();
+        if (inAccount(s.settings)) togglePointing();
         return;
       }
       // Boni over the screen (docs/sistema.md §4.7, F9): `Ctrl+E` in Boni's windows, typing or not; on the
@@ -299,6 +326,7 @@ function useShortcuts(mobile: boolean) {
         e.preventDefault();
         // Not under Ajustes, the search or the trash: what is open over everything keeps the keyboard.
         if (s.settingsOpen || s.findOpen || s.movingPage || s.trash != null) return;
+        if (!inAccount(s.settings)) return;
         if (s.view.kind === "chat")
           focusAtEnd(document.querySelector<HTMLTextAreaElement>(".chat-layout textarea"));
         else toggleBoniWindow();
@@ -344,6 +372,9 @@ function useShortcuts(mobile: boolean) {
   }, [mobile]);
 }
 
+/** A menu row's icon. */
+const I = { size: 14, strokeWidth: 1.8 } as const;
+
 function TopBar() {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
@@ -357,6 +388,7 @@ function TopBar() {
   const pending = useStore((s) => s.pending);
   const settings = useStore((s) => s.settings);
   const sidebarShown = useSidebarShown();
+  const below = useTitleInView();
   const ready = configured(settings) && !settings.sessionEnded;
   const offline = useStore(isOffline) && ready;
   const onPage = view.kind === "page" && page?.id === view.id;
@@ -376,7 +408,7 @@ function TopBar() {
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>
       )}
-      <h1 className="title">
+      <h1 className={`title${below ? " below" : ""}`}>
         {view.kind === "chat" ? (
           t("nav.chat")
         ) : view.kind === "log" ? (
@@ -465,6 +497,7 @@ function TopBar() {
           {(close) => (
             <div className="menu-list" role="menu">
               <MenuRow
+                icon={<MoveHorizontal {...I} />}
                 label={t("page.full")}
                 on={Boolean(page.spec.full)}
                 onClick={() => {
@@ -473,6 +506,7 @@ function TopBar() {
                 }}
               />
               <MenuRow
+                icon={<FilePlus {...I} />}
                 label={t("page.newSub")}
                 onClick={() => {
                   close();
@@ -480,6 +514,7 @@ function TopBar() {
                 }}
               />
               <MenuRow
+                icon={<Copy {...I} />}
                 label={t("page.duplicate")}
                 onClick={() => {
                   close();
@@ -487,6 +522,7 @@ function TopBar() {
                 }}
               />
               <MenuRow
+                icon={<FolderInput {...I} />}
                 label={t("tree.moveTo")}
                 onClick={() => {
                   close();
@@ -495,6 +531,7 @@ function TopBar() {
               />
               <MenuSep />
               <MenuRow
+                icon={<Trash2 {...I} />}
                 label={t("page.delete")}
                 danger
                 onClick={() => {
@@ -525,6 +562,7 @@ function RowMore({ type, id }: { type: string; id: string }) {
       {(close) => (
         <div className="menu-list" role="menu">
           <MenuRow
+            icon={<History {...I} />}
             label={t("history.title")}
             onClick={() => {
               close();
@@ -532,6 +570,7 @@ function RowMore({ type, id }: { type: string; id: string }) {
             }}
           />
           <MenuRow
+            icon={<MapIcon {...I} />}
             label={t("map.show")}
             onClick={() => {
               close();
@@ -539,6 +578,7 @@ function RowMore({ type, id }: { type: string; id: string }) {
             }}
           />
           <MenuRow
+            icon={<Link {...I} />}
             label={t("db.copyLink")}
             onClick={() => {
               close();
@@ -552,6 +592,7 @@ function RowMore({ type, id }: { type: string; id: string }) {
             <>
               <MenuSep />
               <MenuRow
+                icon={<Trash2 {...I} />}
                 label={t("db.delete")}
                 danger
                 boniAction="entities.delete"
@@ -633,7 +674,7 @@ function RowCrumbs() {
         </span>
       ))}
       <span className="crumb current">
-        {typeof title === "string" && title ? title : t("page.untitled")}
+        {typeof title === "string" && title ? titleShown(type, title) : t("page.untitled")}
       </span>
     </span>
   );

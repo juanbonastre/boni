@@ -192,10 +192,18 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
   if (schema.types.page) shown.add("page");
   // Asked for more than are shown: what is left out (Boni's own records) does not leave the list short.
   const limit = MAX_FOUND * 2;
-  const inTitle = new Set(store.search(q, { in: "title", limit }));
+  // Signs alone are no word of the index: the record titled so, whole (task 225, 540).
+  const signs = !/[\p{L}\p{N}]/u.test(q);
+  const ids = signs
+    ? store
+        .findByTitle(q)
+        .slice(0, limit)
+        .map((h) => h.id)
+    : store.search(q, { limit });
+  const inTitle = new Set(signs ? ids : store.search(q, { in: "title", limit }));
   const rows: FoundRow[] = [];
   const says = sayer(store);
-  for (const id of store.search(q, { limit })) {
+  for (const id of ids) {
     if (rows.length >= MAX_FOUND) break;
     // Its values alone: a title and an instant need no text (task 173, A-49).
     const e = store.get(id, { body: false });
@@ -213,5 +221,25 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
       ...says(t.id, e.entity.values),
     });
   }
+  // Several of one name that say nothing else (notes): the start of the text of each (379).
+  const alike = (r: FoundRow) => `${r.type}\n${r.title}\n${JSON.stringify(r.says ?? {})}`;
+  const times = new Map<string, number>();
+  for (const r of rows) times.set(alike(r), (times.get(alike(r)) ?? 0) + 1);
+  for (const r of rows) {
+    if (r.type === "page" || (times.get(alike(r)) ?? 0) < 2) continue;
+    const words = r.says?.words ? "" : firstLine(store.get(r.id)?.entity.body ?? "");
+    if (words) r.says = { ...r.says, words };
+  }
   return { rows };
+}
+
+const MAX_LINE = 80;
+/** The first line of a note's text that says something, without its marks. */
+function firstLine(body: string): string {
+  for (const line of body.slice(0, 2000).split("\n")) {
+    const said = line.replace(/^[\s#>*+-]+|[*_`]+/g, "").trim();
+    if (/[\p{L}\p{N}]/u.test(said))
+      return said.length > MAX_LINE ? `${said.slice(0, MAX_LINE - 1)}…` : said;
+  }
+  return "";
 }

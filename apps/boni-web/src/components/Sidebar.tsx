@@ -1,11 +1,16 @@
 import {
   ChevronRight,
+  Copy,
   Database,
-  FileText,
+  FilePlus,
+  FolderInput,
   Library,
+  type LucideIcon,
+  Map as MapIcon,
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -13,8 +18,10 @@ import {
   Workflow,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { inAccount } from "../core/account.ts";
 import type { PageInfo } from "../core/agent.ts";
-import { MAX_DEPTH } from "../core/pageTree.ts";
+import { titleShown } from "../core/fileName.ts";
+import { MAX_DEPTH, within } from "../core/pageTree.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import {
   askMovePage,
@@ -39,7 +46,9 @@ import {
 } from "../store.ts";
 import { CollectionTree, RenameInput } from "./CollectionTree.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { SidebarEdge } from "./SidebarEdge.tsx";
 import { pressSidebar } from "./sidebarOver.ts";
+import { type Thing, ThingIcon } from "./ThingIcon.tsx";
 import { rowKeys, useTreeKeys } from "./treeKeys.ts";
 
 /**
@@ -47,7 +56,7 @@ import { rowKeys, useTreeKeys } from "./treeKeys.ts";
  * manage it); then «Recientes» and «Páginas» (the user's pages and the tree of collections, to open, add and
  * delete), each folded by its heading; at the bottom, the trash, settings and who is logged in.
  */
-export function Sidebar({ over = false }: { over?: boolean }) {
+export function Sidebar({ over = false, width }: { over?: boolean; width: number }) {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
   const settings = useStore((s) => s.settings);
@@ -90,7 +99,8 @@ export function Sidebar({ over = false }: { over?: boolean }) {
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>
       </div>
-      <div className="sidebar-scroll">
+      {/* With nobody in it has no places to go to: the one step is on the screen (task 225, problem 505). */}
+      <div className="sidebar-places" hidden={!inAccount(settings)}>
         <button type="button" className="nav-row" onClick={() => openFind()}>
           <Search size={15} strokeWidth={1.8} />
           <span className="nav-name">{t("nav.search")}</span>
@@ -121,6 +131,8 @@ export function Sidebar({ over = false }: { over?: boolean }) {
           <Workflow size={15} strokeWidth={1.8} />
           <span className="nav-name">{t("nav.flows")}</span>
         </button>
+      </div>
+      <div className="sidebar-scroll" hidden={!inAccount(settings)}>
         <RecentSection open={!folded.includes("recent")} toggle={() => fold("recent")} />
         {(pages !== null || tree !== null) && (
           <>
@@ -170,7 +182,7 @@ export function Sidebar({ over = false }: { over?: boolean }) {
         </button>
       )}
       <div className="sidebar-foot">
-        <button type="button" className="foot-btn" onClick={() => openSettings()}>
+        <button type="button" className="nav-row foot-btn" onClick={() => openSettings()}>
           <Settings size={15} strokeWidth={1.8} />
           <span className="nav-name">{t("top.settings")}</span>
         </button>
@@ -180,6 +192,7 @@ export function Sidebar({ over = false }: { over?: boolean }) {
           </span>
         )}
       </div>
+      <SidebarEdge width={width} />
     </nav>
   );
 }
@@ -215,31 +228,24 @@ export function RecentSection({ open, toggle }: { open: boolean; toggle: () => v
   const pages = useStore((s) => s.pages);
   const types = useStore((s) => s.dataTypes);
   const row = useStore((s) => s.row);
+  const icon = (of?: Thing, none?: LucideIcon) => (
+    <ThingIcon of={of} size={14} none={none} className="page-icon" />
+  );
   const items = recent.flatMap((r): { r: Recent; name: string; icon: ReactNode }[] => {
     if (r.kind === "page") {
       const p = pages?.find((x) => x.id === r.id);
       if (pages && !p) return [];
       const name = (p ? p.title : r.title) || t("page.untitled");
-      return [{ r, name, icon: p?.icon ? <span className="page-icon">{p.icon}</span> : null }];
+      return [{ r, name, icon: icon(p) }];
     }
     const type = types?.find((x) => x.id === (r.kind === "row" ? r.type : r.id));
     if (types && !type) return [];
     if (r.kind === "collection")
-      return [
-        {
-          r,
-          name: type?.name ?? r.title,
-          icon: type?.icon ? (
-            <span className="page-icon">{type.icon}</span>
-          ) : (
-            <Database size={14} strokeWidth={1.8} className="page-icon" />
-          ),
-        },
-      ];
+      return [{ r, name: type?.name ?? r.title, icon: icon(type, Database) }];
     // The note open now says its title as it is being written.
     const live = row?.id === r.id && type ? row.values[type.titleField] : undefined;
     const title = typeof live === "string" ? live : r.title;
-    return [{ r, name: title || t("page.untitled"), icon: null }];
+    return [{ r, name: titleShown(type, title) || t("page.untitled"), icon: icon() }];
   });
   if (!items.length) return null;
   const isOpen = (r: Recent) =>
@@ -267,9 +273,7 @@ export function RecentSection({ open, toggle }: { open: boolean; toggle: () => v
                   ),
                 )}
               >
-                <span className="page-toggle static">
-                  {icon ?? <FileText size={14} strokeWidth={1.8} className="page-icon" />}
-                </span>
+                <span className="page-toggle static">{icon}</span>
                 <button
                   type="button"
                   className="chart-main"
@@ -293,6 +297,9 @@ export function RecentSection({ open, toggle }: { open: boolean; toggle: () => v
   );
 }
 
+/** A menu row's icon. */
+const I = { size: 14, strokeWidth: 1.8 } as const;
+
 /** A page being dragged in the sidebar, and where it would land (before, after or inside a row). */
 export type Drag = { id: string; over: string | null; where: "before" | "after" | "inside" } | null;
 
@@ -311,23 +318,10 @@ export function PageTree({
 }) {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
-  const [closed, setClosed] = useState<string[]>([]);
+  const closed = useStore((s) => s.fold.pages);
   // The right button opens a page's «Más opciones» where the pointer is (task 42, as Notion's).
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  // The page opened unfolds the pages above it here (decided 2026-10-30); folding one by hand afterwards stays.
-  const opened = view.kind === "page" ? view.id : null;
-  useEffect(() => {
-    if (!opened) return;
-    const above = new Set<string>();
-    let p = pages.find((x) => x.id === opened);
-    while (p?.parent && !above.has(p.parent)) {
-      const parent = p.parent;
-      above.add(parent);
-      p = pages.find((x) => x.id === parent);
-    }
-    setClosed((c) => (c.some((x) => above.has(x)) ? c.filter((x) => !above.has(x)) : c));
-  }, [opened]);
   // A page whose parent is gone shows at the top (never lost).
   const here = pages.filter((p) =>
     parent === null ? !p.parent || !pages.some((q) => q.id === p.parent) : p.parent === parent,
@@ -338,11 +332,11 @@ export function PageTree({
         const kids = depth < MAX_DEPTH && pages.some((c) => c.parent === p.id);
         const open = kids && !closed.includes(p.id);
         const name = p.title || t("page.untitled");
-        const fold = () =>
-          setClosed((c) => (c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id]));
+        const fold = () => toggleFold("pages", p.id);
         const items = (close: () => void) => (
           <div className="menu-list" role="menu">
             <MenuRow
+              icon={<Pencil {...I} />}
               label={t("tree.rename")}
               onClick={() => {
                 close();
@@ -350,6 +344,7 @@ export function PageTree({
               }}
             />
             <MenuRow
+              icon={<FilePlus {...I} />}
               label={t("page.newSub")}
               onClick={() => {
                 close();
@@ -357,6 +352,7 @@ export function PageTree({
               }}
             />
             <MenuRow
+              icon={<Copy {...I} />}
               label={t("page.duplicate")}
               onClick={() => {
                 close();
@@ -364,6 +360,7 @@ export function PageTree({
               }}
             />
             <MenuRow
+              icon={<MapIcon {...I} />}
               label={t("map.show")}
               onClick={() => {
                 close();
@@ -371,6 +368,7 @@ export function PageTree({
               }}
             />
             <MenuRow
+              icon={<FolderInput {...I} />}
               label={t("tree.moveTo")}
               onClick={() => {
                 close();
@@ -379,6 +377,7 @@ export function PageTree({
             />
             <MenuSep />
             <MenuRow
+              icon={<Trash2 {...I} />}
               label={t("page.delete")}
               danger
               boniAction="pages.delete"
@@ -415,6 +414,11 @@ export function PageTree({
               }}
               onDragOver={(e) => {
                 if (!drag) return;
+                // Nowhere to put it: itself, and what is inside it (370). The browser's own sign says so.
+                if (within(pages, p.id, drag.id)) {
+                  if (drag.over) setDrag({ ...drag, over: null });
+                  return;
+                }
                 e.preventDefault();
                 const r = e.currentTarget.getBoundingClientRect();
                 const y = (e.clientY - r.top) / r.height;
@@ -441,21 +445,13 @@ export function PageTree({
                   onClick={fold}
                 >
                   <span className="page-icon-slot">
-                    {p.icon ? (
-                      <span className="page-icon">{p.icon}</span>
-                    ) : (
-                      <FileText size={14} strokeWidth={1.8} className="page-icon" />
-                    )}
+                    <ThingIcon of={p} size={14} className="page-icon" />
                   </span>
                   <ChevronRight size={14} strokeWidth={2} className="page-chev" />
                 </button>
               ) : (
                 <span className="page-toggle static">
-                  {p.icon ? (
-                    <span className="page-icon">{p.icon}</span>
-                  ) : (
-                    <FileText size={14} strokeWidth={1.8} className="page-icon" />
-                  )}
+                  <ThingIcon of={p} size={14} className="page-icon" />
                 </span>
               )}
               {renaming === p.id ? (
@@ -486,7 +482,7 @@ export function PageTree({
                 title={t("page.newSub")}
                 aria-label={`${t("page.newSub")}: ${name}`}
                 onClick={() => {
-                  setClosed((c) => c.filter((x) => x !== p.id));
+                  toggleFold("pages", p.id, false);
                   void newPage(p.id);
                 }}
               >

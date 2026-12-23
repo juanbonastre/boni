@@ -14,6 +14,7 @@ import { ProposalPage } from "./InboxCards.tsx";
 import { RowView } from "./RowView.tsx";
 import { Account } from "./SettingsModal.tsx";
 import { StaleNotice } from "./StaleNotice.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 
 /**
  * A note opened from another app (Boni Calendar's "Abrir en Boni"), as a peek: a small window with the row as a
@@ -61,7 +62,7 @@ export function PeekPage() {
             t("ghost.proposed")
           ) : (
             <>
-              {type?.icon && <span>{type.icon}</span>}
+              <ThingIcon of={type} size={14} none={null} />
               {type?.name ?? ""}
             </>
           )}

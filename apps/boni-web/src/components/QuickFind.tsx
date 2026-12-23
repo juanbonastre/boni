@@ -4,6 +4,7 @@ import { whenWords } from "../automations/runWords.ts";
 import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
+import { fileName, titleShown } from "../core/fileName.ts";
 import { fits, recordFits, sameTogether } from "../core/findOrder.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { dayText, lineOf, moneyText } from "../core/recordLine.ts";
@@ -30,10 +31,13 @@ import { useDialogFocus } from "./dialogFocus.ts";
 import { FIND_PLACES } from "./findPlaces.ts";
 import { fold, pathOf, wordsOf } from "./findWords.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 import { TrashColumns } from "./TrashColumns.tsx";
 
 /** So many are listed at most. */
 const MAX_SHOWN = 80;
+/** The longest search the server takes (apps/server related.ts); a longer paste is cut, and that is said (378). */
+const MAX_QUERY = 200;
 const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ");
 /** How long typing pauses before the records are asked for (a person types a word in ~200–300 ms). */
 export const FIND_PAUSE_MS = 150;
@@ -119,7 +123,7 @@ export function QuickFind() {
     const all = [...pages].sort((a, b) => a.position - b.position);
     const pageOf = (p: (typeof all)[number], fit: number): Found => ({
       key: p.id,
-      icon: p.icon || <FileText size={15} strokeWidth={1.8} />,
+      icon: <ThingIcon of={p} size={15} />,
       name: p.title,
       beside: pathOf(p, pages, t("page.untitled")),
       run: () => void openPage(p.id),
@@ -147,10 +151,10 @@ export function QuickFind() {
     const collections = (types ?? []).flatMap((d): Found[] => {
       const fit = d.editable || (d.system && phone) ? null : fits(fold(d.name), words);
       if (fit === null) return [];
-      const icon = d.icon || <Database size={15} strokeWidth={1.8} />;
       const mother = types?.find((x) => x.id === d.parent)?.name;
       const beside = join([t("find.collection"), mother]);
-      return [{ key: d.id, icon, name: d.name, beside, run: () => openCollection(d.id), fit }];
+      const base = { key: d.id, name: d.name, beside, run: () => openCollection(d.id), fit };
+      return [{ ...base, icon: <ThingIcon of={d} size={15} none={Database} /> }];
     });
     const shown = all.flatMap((p): Found[] => {
       const fit = fits(fold(p.title || t("page.untitled")), words);
@@ -170,15 +174,28 @@ export function QuickFind() {
       return {
         key: r.id,
         icon: r.icon || <FileText size={15} strokeWidth={1.8} />,
-        name: line.title,
+        name: titleShown(
+          types?.find((d) => d.id === r.type),
+          line.title,
+        ),
         beside: join([r.collection, date && dayText(date, lang), ...more]),
         run: () => void openTitled(r),
         fit,
       };
     });
-    return [...actions, ...places, ...shown, ...collections, ...rows]
+    const list = [...actions, ...places, ...shown, ...collections, ...rows]
       .sort((a, b) => a.fit - b.fit)
       .slice(0, MAX_SHOWN);
+    // Two that say the same are told apart by when each last changed (379).
+    const says = (f: Found) => JSON.stringify([f.name, f.beside ?? ""]);
+    const times = new Map<string, number>();
+    for (const f of list) times.set(says(f), (times.get(says(f)) ?? 0) + 1);
+    return list.map((f) => {
+      const at = records.rows.find((r) => r.id === f.key)?.updated;
+      if (!at || (times.get(says(f)) ?? 0) < 2) return f;
+      const when = whenWords(t, lang === "en" ? "en" : "es", deviceZone(), at, Date.now());
+      return { ...f, beside: join([f.beside, when]) };
+    });
   }, [typed, pages, types, records, t, lang, icons, phone]);
   const active = Math.max(
     0,
@@ -209,11 +226,20 @@ export function QuickFind() {
         ref={focus}
       >
         <div className="find-input">
-          <Search size={16} strokeWidth={1.8} />
+          <span className="find-icon">
+            <Search size={16} strokeWidth={1.8} />
+          </span>
           <input
             // biome-ignore lint/a11y/noAutofocus: the search opens to be typed in
             autoFocus
             data-boni-action="entities.search"
+            // The arrows move through the list with the focus here: the one marked is said (464).
+            role="combobox"
+            aria-expanded={found.length > 0}
+            aria-controls="find-list"
+            aria-autocomplete="list"
+            aria-activedescendant={found[active] ? `find-${active}` : undefined}
+            maxLength={MAX_QUERY}
             value={query}
             placeholder={t("find.placeholder")}
             aria-label={t("find.placeholder")}
@@ -241,15 +267,23 @@ export function QuickFind() {
             </button>
           )}
         </div>
-        <div className="find-list" ref={list} role="listbox" aria-label={t("nav.pages")}>
+        <div
+          id="find-list"
+          className="find-list"
+          ref={list}
+          role="listbox"
+          aria-label={t("find.title")}
+        >
           {found.length === 0 && !searching && !failed && (
             <p className="find-none">{t("find.none")}</p>
           )}
           {found.map((f, i) => (
             <button
               key={f.key}
+              id={`find-${i}`}
               type="button"
               role="option"
+              tabIndex={-1}
               aria-selected={i === active}
               data-i={i}
               data-boni-action={f.action}
@@ -354,7 +388,8 @@ export function TrashDialog() {
                   ))}
               </span>
               <span className={`find-name${p.title ? "" : " untitled"}`}>
-                {p.title || t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
+                {(p.kind === "row" ? fileName(p.title) : p.title) ||
+                  t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
               </span>
               <TrashWhere item={p} />
               <button

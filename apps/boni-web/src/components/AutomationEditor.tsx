@@ -21,8 +21,9 @@ import {
   type PublishView,
 } from "../automations/client.ts";
 import { lostNames } from "../automations/lost.ts";
-import { triggerFor } from "../automations/panel.ts";
+import { reached, triggerFor } from "../automations/panel.ts";
 import {
+  PUBLISH_STATES,
   PUBLISH_WORDS,
   type Published,
   publishWord,
@@ -37,6 +38,7 @@ import {
   draftOver,
   type EditorState,
   emptyEditor,
+  goneElsewhere,
   openedEditor,
   overwriting,
   owedPlaces,
@@ -203,7 +205,7 @@ export function AutomationPage({
   /** The editor is off the screen: a save it still had on its way may be refused then. */
   const away = useRef(false);
   // Changed elsewhere too, and not decided: what is here is on no server. A browser asks before a reload takes it.
-  useAskBeforeLeaving(state?.save === "clash");
+  useAskBeforeLeaving(state?.save === "clash" || state?.save === "gone");
   const keep = useCallback((): Promise<void> => {
     if (pause.current) clearTimeout(pause.current);
     pause.current = null;
@@ -222,6 +224,10 @@ export function AutomationPage({
             apply((cur) => placesKept(cur, boxes));
             failures.current = 0;
           } catch (e) {
+            if (e instanceof ApiError && e.status === 404) {
+              apply(goneElsewhere);
+              return;
+            }
             if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
               // Refused: these boxes stay where they are on the screen and are owed no more.
               apply((cur) => ({ ...cur, owed: { ...cur.owed, places: [] } }));
@@ -271,8 +277,8 @@ export function AutomationPage({
           )
             unanswered.current.push(sent);
           // What he changed stays on the screen; it is sent again in a moment, longer each time. Refused (a
-          // shared device, an automation gone, a draft the server will not take), only with his next change.
-          apply(saveFailed);
+          // shared device, an automation deleted elsewhere, a draft the server will not take), only with his next change.
+          apply(s.id && e instanceof ApiError && e.status === 404 ? goneElsewhere : saveFailed);
           if (e instanceof ApiError && e.status >= 400 && e.status < 500) return;
           pause.current = setTimeout(() => void keep(), draftRetryMs(failures.current++));
           return;
@@ -423,7 +429,9 @@ export function AutomationPage({
     const s = latest.current;
     const over = s?.save === "failed" ? draftOver(s.draft) : 0;
     toast(
-      over ? tooLarge(t, over) : t(s?.save === "clash" ? "auto.save.clash" : "auto.save.failed"),
+      over
+        ? tooLarge(t, over)
+        : t(s?.save === "clash" || s?.save === "gone" ? SAVE_WORDS[s.save] : "auto.save.failed"),
     );
   }, [t]);
 
@@ -436,6 +444,9 @@ export function AutomationPage({
       run: (step, trigger, fields) => {
         const s = latest.current;
         if (!s || s.testing) return;
+        // No trigger reaches it: said, wherever «Probar paso» was pressed, since the server has nothing to run.
+        if (step && !trigger && !reached(s.draft, step))
+          return toast(t("auto.problem.step.unreachable"));
         const from = trigger ?? triggerFor(s.draft, step);
         if (!from) return;
         apply((cur) => askTest(cur, step));
@@ -552,6 +563,26 @@ export function AutomationPage({
           .catch((e) => toast(errorText(t, e))),
     });
   };
+  /** «Restaurar», when it was deleted in another tab or device: back as it was, off, and what is owed goes to it. */
+  const restore = async () => {
+    const s = latest.current;
+    if (!s?.id) return;
+    try {
+      await client.restore(s.id);
+    } catch (e) {
+      toast(touchError(t, e));
+      return;
+    }
+    toast(t("auto.del.recovered", { name: s.draft.name }));
+    void loadRows(SYS.flows.id);
+    void readPublished(s.id, publishedRef.current).then(
+      (p) => p && latest.current?.id === s.id && setPublished(p),
+    );
+    // With nothing owed (only a box had moved) there is no save to say it is well again.
+    apply((cur) => ({ ...cur, save: "saving" }));
+    await keep();
+    apply((cur) => (cur.save === "saving" && !cur.owed.draft ? { ...cur, save: "saved" } : cur));
+  };
   /**
    * «Publicar» (AU-96): what is owed goes first, since the server publishes the draft it has; then the screen with
    * what the server says of it, and every required parameter left empty is marked (AU-83).
@@ -591,7 +622,7 @@ export function AutomationPage({
   };
   /**
    * «Publicar versión N»: the draft the screen showed, by its `rev`, or the old version «Volver a esta» showed (a new
-   * version with its document; the draft is not touched and says «cambios sin publicar»); then its notice with
+   * version with its document; the draft is not touched and says «Con cambios»); then its notice with
    * «Ejecutar» (AU-97).
    */
   const publish = async () => {
@@ -774,6 +805,7 @@ export function AutomationPage({
           published={published}
           onName={(name) => apply((s) => change(s, { draft: { ...s.draft, name } }))}
           onRetry={() => void keep()}
+          onRestore={() => void restore()}
           onReload={() => void reload(true)}
           onOverwrite={() => {
             apply(overwriting);
@@ -875,10 +907,11 @@ const SAVE_WORDS = {
   saved: "auto.save.saved",
   failed: "auto.save.failed",
   clash: "auto.save.clash",
+  gone: "auto.save.gone",
 } as const;
 
 /**
- * Back, the name, «Guardado» with what runs (AU-62, AU-95), the switch once published (AU-194), «Publicar» and «⋯»
+ * Back, the name, one state (AU-62, AU-95: what is not saved or, saved, the version that runs), the switch once published (AU-194), «Publicar» and «⋯»
  * with «Ejecutar» (published), «Ajustes», Duplicar and Eliminar. On the phone, the name, the switch and «Ejecutar»:
  * there it is looked at, tested, run and turned off or on, never edited nor published (AU-74, decision 15).
  */
@@ -888,6 +921,7 @@ function Header({
   published,
   onName,
   onRetry,
+  onRestore,
   onReload,
   onOverwrite,
   onDuplicate,
@@ -908,6 +942,8 @@ function Header({
   published: Published | null;
   onName: (name: string) => void;
   onRetry: () => void;
+  /** «Eliminada»: brought back, as from «Eliminadas». */
+  onRestore: () => void;
   /** «Cambiada en otro sitio»: the other version, or this one over it. */
   onReload: () => void;
   onOverwrite: () => void;
@@ -943,6 +979,8 @@ function Header({
   const over = save === "failed" && state ? draftOver(state.draft) : 0;
   const words = over ? tooLarge(t, over) : t(SAVE_WORDS[save]);
   const pub = state && exists ? publishWord(state.draft, published) : null;
+  /** Saved, the one state said is the version's; «Guardado» is heard and is in its tooltip. */
+  const plain = pub !== null && save === "saved";
   const isPublished = published !== null && published.running !== null;
   // One only Boni's code starts has no «Ejecutar»; until its document arrives it is offered, and says why not.
   const byHand = isPublished && (!published.doc || handTriggers(published.doc).length > 0);
@@ -996,7 +1034,7 @@ function Header({
         </span>
       )}
       {state && !phone && (exists || state.owed.draft) && (
-        <span className={`auto-saved ${save}`} role="status">
+        <span className={`auto-saved ${save}${plain ? " sr-only" : ""}`} role="status">
           {words}
           {/* Too large, sending it again would not do: only taking something out of it. */}
           {save === "failed" && !over && (
@@ -1012,12 +1050,13 @@ function Header({
               </button>
             </>
           )}
-          {save === "clash" &&
-            (
-              [
-                [DO.reload, "automations.read", onReload],
-                [DO.overwrite, "automations.edit", onOverwrite],
-              ] as const
+          {(save === "clash" || save === "gone") &&
+            (save === "clash"
+              ? ([
+                  [DO.reload, "automations.read", onReload],
+                  [DO.overwrite, "automations.edit", onOverwrite],
+                ] as const)
+              : ([[DO.recover, "automations.restore", onRestore]] as const)
             ).map(([label, action, act]) => (
               <Fragment key={label}>
                 {" · "}
@@ -1028,9 +1067,12 @@ function Header({
             ))}
         </span>
       )}
-      {pub && !phone && (
-        <span className={`auto-published ${pub}`}>
-          {`· ${t(PUBLISH_WORDS[pub], { n: published?.running ?? 0 })}`}
+      {pub && plain && !phone && (
+        <span
+          className={`auto-published ${pub}`}
+          title={`${words} · ${t(PUBLISH_WORDS[pub], { n: published?.running ?? 0 })}`}
+        >
+          {t(PUBLISH_STATES[pub], { n: published?.running ?? 0 })}
         </span>
       )}
       <div className="auto-head-actions">
@@ -1097,7 +1139,7 @@ function Header({
         {exists && !phone && (
           <PopButton label={<MoreHorizontal size={16} strokeWidth={1.8} />} title={t("auto.more")}>
             {(close) => (
-              <>
+              <div className="menu-list" role="menu">
                 {byHand && (
                   <MenuRow
                     label={t(DO.run)}
@@ -1168,7 +1210,7 @@ function Header({
                     }}
                   />
                 )}
-              </>
+              </div>
             )}
           </PopButton>
         )}

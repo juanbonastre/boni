@@ -25,7 +25,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
-import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
+import { ChatView, focusComposer, InboxView, LogView } from "./components/Chat.tsx";
 import { useDialogFocus } from "./components/dialogFocus.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
@@ -34,7 +34,7 @@ import { KeyboardBar } from "./components/KeyboardBar.tsx";
 import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
-import { BottomSheet, LargeTitle, type Menu } from "./components/MobileParts.tsx";
+import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
@@ -45,7 +45,7 @@ import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
-import { signedOut } from "./core/account.ts";
+import { inAccount, signedOut } from "./core/account.ts";
 import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
 import { emptyState } from "./core/charts.ts";
@@ -105,6 +105,7 @@ export function MobileApp() {
   const panelAway = useStore((s) => s.panelAway);
   // Nobody is in: every place says so, as Inicio does.
   const nobody = useStore((s) => signedOut(s.settings));
+  const someone = useStore((s) => inAccount(s.settings));
   const toastState = useStore((s) => s.toast);
   const fileChoice = useStore((s) => s.fileChoice);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -155,7 +156,7 @@ export function MobileApp() {
           )}
           <Fab openMenu={setMenu} />
           <KeyboardBar />
-          <TabBar />
+          {someone && <TabBar />}
         </>
       )}
       {panel && (
@@ -230,12 +231,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   const status = (
     <>
       {pending > 0 && <span className="m-status">{t("top.pending", { n: pending })}</span>}
-      {offline && (
-        <span className="m-status" title={t("top.offlineHelp")}>
-          <WifiOff size={16} strokeWidth={1.8} />
-          {t("top.offline")}
-        </span>
-      )}
+      <OfflineStatus />
     </>
   );
   if (tab === "boni" && !deep)
@@ -255,7 +251,10 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
         <button
           type="button"
           className="m-icon"
-          onClick={newConversation}
+          onClick={() => {
+            newConversation();
+            focusComposer();
+          }}
           title={t("chats.new")}
           aria-label={t("chats.new")}
         >
@@ -283,6 +282,18 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   );
 }
 
+/** The one word for it, wherever the phone is, for as long as it lasts. */
+function OfflineStatus() {
+  const t = useStore((s) => s.t);
+  if (!useStore(isOffline)) return null;
+  return (
+    <span className="m-status" title={t("top.offlineHelp")}>
+      <WifiOff size={16} strokeWidth={1.8} />
+      {t("top.offline")}
+    </span>
+  );
+}
+
 /** A record's or a page's «…»: what the desktop has around it (a record's History, a page's copy) and the trash. */
 function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
   const t = useStore((s) => s.t);
@@ -297,7 +308,7 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
     view.kind === "row"
-      ? String((def && row?.values[def.titleField]) || "") || t("page.untitled")
+      ? (def && row && titleOf(def, row)) || t("page.untitled")
       : page?.title || t("page.untitled");
   const menu: Menu =
     view.kind === "row"
@@ -516,6 +527,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
         </button>
         <h1 className="m-title">{spec.title}</h1>
         <span className="spacer" />
+        <OfflineStatus />
         <button
           type="button"
           className="m-icon"
@@ -698,6 +710,8 @@ function ScreenSheet({ screen }: { screen: Screen }) {
 }
 
 /** Name, what a tap does, colour, and the values it puts in the form (the form itself, nothing required). */
+/** A new one starts by its name. */
+const caretIn = (el: HTMLInputElement | null) => el?.focus();
 function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean }) {
   const t = useStore((s) => s.t);
   const screen = useStore((s) => s.screens[initial.screen]);
@@ -720,6 +734,7 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           {t("shortcut.name")}
         </label>
         <input
+          ref={isNew ? caretIn : undefined}
           id="sc-name"
           className="input"
           autoComplete="off"

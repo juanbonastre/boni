@@ -32,7 +32,6 @@ import {
   useNodesInitialized,
   useReactFlow,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import {
   Bot,
   Braces,
@@ -83,7 +82,9 @@ import {
   stepLayout,
   withTold,
 } from "../core/flowLayout.ts";
+import { triggerText } from "../core/flowText.ts";
 import { localeOf, moment } from "../core/format.ts";
+import { modelName } from "../core/modelChoices.ts";
 import { chipTitle, mapRef, pointAttrs, pointKey } from "../core/pointing.ts";
 import {
   mapNodeName,
@@ -115,7 +116,6 @@ import {
   useStore,
 } from "../store.ts";
 import { DeciderFacts } from "./DeciderFacts.tsx";
-import { triggerText } from "./FlowEditor.tsx";
 import { inputName, stepDetail } from "./FlowStepPanel.tsx";
 import { PieceFacts } from "./PieceFacts.tsx";
 import { MenuRow, PointMenu, PopButton } from "./Popover.tsx";
@@ -376,7 +376,7 @@ const MapCard = memo(function MapCard({ id, data }: NodeProps<Node<CardData, "ca
           )}
           {data.models.slice(0, 2).map((m) => (
             <span key={m} className="mp-tag model">
-              {m}
+              {modelName(m)}
             </span>
           ))}
         </div>
@@ -427,7 +427,7 @@ const StepCard = memo(function StepCard({ id, data }: NodeProps<Node<StepData, "
       {(data.model || data.numbers || data.step.detail) && (
         <div className="mp-line">
           {data.model || data.numbers
-            ? [data.model, data.numbers].filter(Boolean).join(" · ")
+            ? [data.model && modelName(data.model), data.numbers].filter(Boolean).join(" · ")
             : data.step.detail}
         </div>
       )}
@@ -2119,7 +2119,7 @@ function Canvas({
             {pickedStep ? (
               <dl className="mp-facts">
                 {pickedStep.desc && <dd>{pickedStep.desc}</dd>}
-                {pickedStep.model && <dd>{pickedStep.model}</dd>}
+                {pickedStep.model && <dd>{modelName(pickedStep.model)}</dd>}
                 {pickedStep.numbers && (
                   <dd>{t("map.inPeriod", { what: pickedStep.numbers, n: kept.days })}</dd>
                 )}
@@ -2138,7 +2138,7 @@ function Canvas({
                 {chosen.rejected > 0 && <dd>{t("map.rejected", { n: chosen.rejected })}</dd>}
                 {chosen.calls > 0 && <dd>{t("map.calls", { n: chosen.calls })}</dd>}
                 {modelsOf(chosen, byRole).length > 0 && (
-                  <dd>{modelsOf(chosen, byRole).join(" · ")}</dd>
+                  <dd>{modelsOf(chosen, byRole).map(modelName).join(" · ")}</dd>
                 )}
               </dl>
             )}

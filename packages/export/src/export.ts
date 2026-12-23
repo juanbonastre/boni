@@ -1,7 +1,7 @@
 import { formatNote } from "@boni/calendar";
 import type { FieldDef, Label, TypeDef, Value } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
-import { type Links, render, safeName } from "./markdown.ts";
+import { type Links, notDevice, render, safeName } from "./markdown.ts";
 import { PAGES_FOLDER, pageNote, pagePaths } from "./pages.ts";
 import { writeZip, type ZipEntry, type ZipLimits, zipChunks } from "./zip.ts";
 
@@ -209,7 +209,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
   const titleOf = new Map<string, string>();
   for (const t of types) {
     if (t.system) continue;
-    const folder = RESERVED.has(t.key) ? `${t.key}-notas` : t.key;
+    const folder = RESERVED.has(t.key) ? `${t.key}-notas` : notDevice(t.key);
     const used = new Set<string>();
     for (const s of lists.get(t.id) ?? []) {
       const title = s.entity.values[t.titleField];
@@ -229,7 +229,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
   for (const t of types) {
     const list = lists.get(t.id) ?? [];
     out.push({
-      path: `json/${t.key}.ndjson`,
+      path: `json/${notDevice(t.key)}.ndjson`,
       data: enc(list.map((s) => `${JSON.stringify(toRecord(s, t))}\n`).join("")),
     });
     if (t.system) continue;
@@ -250,7 +250,10 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
       ].join(","),
     );
     // A BOM so spreadsheets read the accents right.
-    out.push({ path: `csv/${t.key}.csv`, data: enc(`﻿${[header, ...rows].join("\r\n")}\r\n`) });
+    out.push({
+      path: `csv/${notDevice(t.key)}.csv`,
+      data: enc(`﻿${[header, ...rows].join("\r\n")}\r\n`),
+    });
   }
   const pages = lists.get("page") ?? [];
   const paths = pagePaths(pages);

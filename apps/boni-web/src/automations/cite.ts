@@ -391,3 +391,14 @@ export function namesOnDemand(
     return names;
   };
 }
+
+/** Where what changed between two texts ends in the new one: where the caret goes when nobody knows where it was. */
+export function changedUpTo(was: string, now: string): number {
+  const least = Math.min(was.length, now.length);
+  let start = 0;
+  while (start < least && was[start] === now[start]) start++;
+  // A repeated letter may match from both ends: what the beginning took is not taken again.
+  let end = 0;
+  while (end < least - start && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return now.length - end;
+}

@@ -10,7 +10,7 @@
  */
 import { type DatabaseView, SYS } from "@boni/views";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FlowCatalog, FlowDetailView } from "../core/agent.ts";
 import { phoneLayout } from "../host.ts";
 import {
@@ -22,16 +22,13 @@ import {
   useStore,
   useViews,
 } from "../store.ts";
-import {
-  bandShows,
-  ConversionBand,
-  ConversionScreen,
-  useConversion,
-} from "./AutomationConversion.tsx";
+import { ConversionBand, ConversionScreen, useConversion } from "./AutomationConversion.tsx";
 import { DeletedMenu } from "./AutomationDeleted.tsx";
 import { AutomationPage } from "./AutomationEditor.tsx";
+import { bandShows } from "./conversionNotice.ts";
 import { DatabaseBlock } from "./DatabaseBlock.tsx";
 import { draftKept, FlowEditor } from "./FlowEditor.tsx";
+import { LargeHeading, useLargeTitle } from "./titleInView.tsx";
 
 const FLOWS = SYS.flows.id;
 const TABLE: DatabaseView = { layout: "table", hide: [SYS.flows.version] };
@@ -72,7 +69,7 @@ function FlowsCollection() {
     <div className="content page-doc full is-collection flows-page">
       <div className="doc">
         <div className="flows-head">
-          <h1 className="cols-title">{t("nav.flows")}</h1>
+          <LargeHeading>{t("nav.flows")}</LargeHeading>
           {/* «⋯ → Eliminadas» (AU-191) and «⋯ → Conversión»: not on the phone, where the list is looked at. */}
           {!phone && (
             <DeletedMenu
@@ -105,6 +102,9 @@ function FlowsCollection() {
 /** One flow of before on a page of its own: the way back, «Formato anterior», its period, its editor. */
 function FlowPage({ id }: { id: string }) {
   const t = useStore((s) => s.t);
+  // They say the section, as the top bar does.
+  const crumbs = useRef<HTMLElement>(null);
+  useLargeTitle(crumbs);
   const [detail, setDetail] = useState<FlowDetailView | null>(null);
   const [catalog, setCatalog] = useState<FlowCatalog | null>(null);
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7);
@@ -136,7 +136,7 @@ function FlowPage({ id }: { id: string }) {
   return (
     <div className="content page-doc full flow-page">
       <div className="doc">
-        <nav className="flow-crumbs" aria-label={t("flows.crumbs")}>
+        <nav ref={crumbs} className="flow-crumbs" aria-label={t("flows.crumbs")}>
           <button type="button" className="link-btn" onClick={showFlows}>
             {t("nav.flows")}
           </button>

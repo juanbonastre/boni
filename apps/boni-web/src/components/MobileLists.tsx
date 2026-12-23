@@ -1,15 +1,6 @@
 // The phone's «Páginas» as lists for a finger (docs/design-guide.md, «El móvil»): the library, and a collection's records.
 import { type DatabaseView, filterRulesOf } from "@boni/views";
-import {
-  ChevronRight,
-  Database,
-  FileText,
-  ListFilter,
-  Search,
-  Trash2,
-  Workflow,
-  X,
-} from "lucide-react";
+import { ChevronRight, Database, ListFilter, Search, Trash2, Workflow, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
 import { foundRows, phoneSections } from "../core/phoneList.ts";
@@ -35,6 +26,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { doneOf, LargeTitle } from "./MobileParts.tsx";
 import { PhoneRows } from "./PhoneRows.tsx";
 import { TableFiles } from "./TableFiles.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 
 /** «Páginas»: the search, the owner's pages and his collections, as grouped lists with what each holds. */
 export function MobileLibrary() {
@@ -70,7 +62,7 @@ export function MobileLibrary() {
                   onClick={() => void openPage(p.id)}
                 >
                   <span className="m-item-icon">
-                    {p.icon ? <span>{p.icon}</span> : <FileText size={20} strokeWidth={1.8} />}
+                    <ThingIcon of={p} size={20} />
                   </span>
                   <span className="m-item-title">{p.title || t("page.untitled")}</span>
                   <ChevronRight size={18} strokeWidth={1.8} className="m-chev" />
@@ -92,7 +84,7 @@ export function MobileLibrary() {
                   onClick={() => openCollection(d.id)}
                 >
                   <span className="m-item-icon">
-                    {d.icon ? <span>{d.icon}</span> : <Database size={20} strokeWidth={1.8} />}
+                    <ThingIcon of={d} size={20} none={Database} />
                   </span>
                   <span className="m-item-text">
                     <span className="m-item-title">{d.name}</span>
@@ -124,7 +116,7 @@ export function MobileLibrary() {
             .map((p) => (
               <Place
                 key={p.id}
-                icon={p.icon || <FileText size={20} strokeWidth={1.8} />}
+                icon={<ThingIcon of={p} size={20} />}
                 open={() => void openPage(p.id)}
               >
                 {p.title || t("page.untitled")}
@@ -320,7 +312,6 @@ export function MobileList({ type }: { type: string }) {
           onRest={() => void loadRest(type)}
         />
       )}
-      {!none && <p className="m-hint small">{t("list.gestures")}</p>}
     </main>
   );
 }

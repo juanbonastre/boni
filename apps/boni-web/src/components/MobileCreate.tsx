@@ -22,9 +22,9 @@ import {
   configured,
   deleteShortcut,
   newFiles,
-  newPage,
+  newPageByPlus,
   openCollection,
-  openNewRow,
+  openRowByPlus,
   openScreen,
   openShortcutEditor,
   pinToHome,
@@ -66,7 +66,7 @@ export function Fab({ openMenu }: { openMenu: (m: Menu) => void }) {
           if (!inCollection) return setOpen(true);
           if (await newFiles(inCollection)) return;
           const row = await addRow(inCollection);
-          if (row) void openNewRow(inCollection, row.id, row);
+          if (row) void openRowByPlus(inCollection, row);
         }}
       >
         <Plus size={26} strokeWidth={2} />
@@ -110,7 +110,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
                     openCollection(d.id);
                     if (await newFiles(d.id)) return;
                     const row = await addRow(d.id);
-                    if (row) void openNewRow(d.id, row.id, row);
+                    if (row) void openRowByPlus(d.id, row);
                   }}
                 >
                   <span className="m-item-icon">
@@ -188,7 +188,7 @@ function CreateSheet({ close, openMenu }: { close: () => void; openMenu: (m: Men
             onClick={() => {
               close();
               showTab("pages");
-              void newPage();
+              newPageByPlus();
             }}
           >
             <FileText size={20} strokeWidth={1.8} />

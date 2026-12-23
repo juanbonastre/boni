@@ -87,6 +87,7 @@ export {
   dataRowTarget,
   flowRowTarget,
   resolveTemplateLinks,
+  runRowTarget,
   SYS,
   type TemplateChange,
   templateChanges,

@@ -2,6 +2,7 @@ import { type Entity, label, type TypeDef } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { blockDateField, blockRows, computeBlock } from "./blockData.ts";
 import type { DataBlock } from "./page.ts";
+import { SYS } from "./templates.ts";
 
 /**
  * What «Desde siempre» counts (task 213): every row of the collection, those later than this month, those of long ago
@@ -181,4 +182,46 @@ describe("«Desde siempre» (task 213)", () => {
       "f_fecha",
     );
   });
+});
+
+it("problem 450 · a figure of what was changed counts what was deleted too, which has its own word in «Actividad»", () => {
+  const A = SYS.activity;
+  const def: TypeDef = {
+    ...TAREA,
+    id: A.id,
+    fields: [
+      { id: "f_titulo", key: "titulo", name: "Acción", type: "text", label: own },
+      { id: "f_fecha", key: "fecha", name: "Fecha", type: "date", label: own },
+      { id: A.rows, key: "filas", name: "Filas", type: "number", label: own },
+      {
+        id: A.what,
+        key: "que",
+        name: "Qué",
+        type: "select",
+        label: own,
+        options: [A.read, A.wrote, A.erased].map((id) => ({ id, name: id, label: own })),
+      },
+    ],
+  };
+  const rows: Entity[] = [A.read, A.wrote, A.erased].map((what, i) => ({
+    id: `e_${i}`,
+    type: A.id,
+    values: { f_titulo: "x", f_fecha: "2026-12-20", [A.rows]: 10 ** i, [A.what]: what },
+    created: 0,
+    updated: 0,
+    version: 1,
+  }));
+  const sum = (filterValue: string) => {
+    const b = block({
+      type: "number",
+      collection: A.id,
+      measure: "sum",
+      field: A.rows,
+      filterField: A.what,
+      filterValue,
+    });
+    const r = computeBlock(b, { [A.id]: def }, () => rows, o);
+    return "data" in r ? r.data.series[0]?.points[0]?.value : r;
+  };
+  expect([sum(A.wrote), sum(A.erased), sum(A.read)]).toEqual([110, 100, 1]);
 });

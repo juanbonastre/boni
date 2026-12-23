@@ -25,6 +25,7 @@ import {
   type SystemColumns,
 } from "./audit.ts";
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
+import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
@@ -4657,6 +4658,8 @@ export class AgentApi {
         }
       )?.row,
     );
+  /** The long notes' texts, sent as what changed in them (problem 411). */
+  private bodies = bodySender();
   createRow = (type: string, values: Record<string, DataValue>) => this.newRow(type, { values });
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
@@ -4666,25 +4669,31 @@ export class AgentApi {
     values: Record<string, DataValue>,
     body?: string,
     was?: Record<string, DataValue[]>,
-  ) =>
-    parseRow(
-      (
+  ) => {
+    const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
+      const row = (
         (await this.call(
           "PUT",
           `/${encodeURIComponent(id)}`,
-          { values, ...(body !== undefined ? { body } : {}), ...(was ? { was } : {}) },
+          { values, ...text, ...(was ? { was } : {}) },
           "api/data/rows",
         )) as { row?: unknown }
-      )?.row,
-    );
-  dataRow = async (id: string) =>
-    parseRow(
-      (
-        (await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/data/rows")) as {
-          row?: unknown;
-        }
-      )?.row,
-    );
+      )?.row;
+      return { row: parseRow(row), mark: isObj(row) ? row.bodyMark : undefined };
+    };
+    const stale = (e: unknown) => e instanceof ApiError && e.code === "body-changed";
+    return (await (body === undefined ? put({}) : this.bodies.send(id, body, put, stale))).row;
+  };
+  dataRow = async (id: string) => {
+    const got = (
+      (await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/data/rows")) as {
+        row?: unknown;
+      }
+    )?.row;
+    const row = parseRow(got);
+    this.bodies.know(id, row?.body, isObj(got) ? got.bodyMark : undefined);
+    return row;
+  };
   /** An image of the user's as a data: address a page can paint (its policy takes data:, never blob:); null if not. */
   fileInline = async (sha: string): Promise<string | null> => {
     const b = await this.call(

@@ -159,7 +159,7 @@ test.describe("on a computer", () => {
     // Three that cannot be kept, each with why; what the connection stopped is tried again from the notice.
     await open.setFiles([file("vacío.txt", 0), file("nota.txt"), file("enorme.pdf", 5_300_000)]);
     await expect(toast(page)).toContainText("«vacío.txt» (está vacío)");
-    await expect(toast(page)).toContainText("«nota.txt» (no hay conexión)");
+    await expect(toast(page)).toContainText("«nota.txt» (sin conexión)");
     await expect(toast(page)).toContainText("«enorme.pdf» (pasa de 5 MB");
     await expect(blocks(page)).toHaveCount(2);
     await fault(page, null);
@@ -431,7 +431,7 @@ test.describe("on a phone, with a finger", () => {
     await expect(options(page).first()).toBeInViewport({ ratio: 1 });
     // What is typed filters it, and a tap on one puts it in the line.
     await page.keyboard.type("tarea");
-    await expect(options(page)).toHaveText(["Tarea[]"]);
+    await expect(options(page)).toHaveText(["Tarea"]);
     await options(page).first().tap();
     await expect(menu(page)).toHaveCount(0);
     await expect(blocks(page).last()).toHaveClass(/blk-todo/);

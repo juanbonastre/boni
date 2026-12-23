@@ -92,19 +92,22 @@ async function answer<T>(url: string, init: RequestInit = {}): Promise<T> {
   return (await r.json()) as T;
 }
 
-/** A new session on this device. */
+/** A new session on this device, and the account's name as the server has it (typed with other capitals, it is that one). */
 export async function login(
   server: string,
   user: string,
   password: string,
   device: string,
-): Promise<string> {
-  const r = await request<{ token: string }>(`${clean(server)}/api/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ user, password, device }),
-  });
-  return r.token;
+): Promise<{ token: string; user: string }> {
+  const r = await request<{ token: string; user?: { name?: string } }>(
+    `${clean(server)}/api/login`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ user, password, device }),
+    },
+  );
+  return { token: r.token, user: r.user?.name || user };
 }
 
 /** A collection of the server that could be a calendar (docs/clases.md §6, step 4). */

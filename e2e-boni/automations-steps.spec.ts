@@ -151,10 +151,13 @@ test.describe("adding a step", () => {
     await expect(panel(page)).toContainText("Nada con «zzz»");
     // Under 1100 px: over the canvas, which keeps its width.
     await page.setViewportSize({ width: 1000, height: 800 });
+    // Both read at once: the page's margin for Boni's circle follows the new width a moment later.
+    const lost = await page
+      .locator(".auto-canvas")
+      .evaluate((el) => el.clientWidth - (el.querySelector(".auto-flow")?.clientWidth ?? 0));
+    expect(Math.abs(lost)).toBeLessThan(3);
     const flow = await page.locator(".auto-flow").boundingBox();
-    const canvas = await page.locator(".auto-canvas").boundingBox();
     const over = await panel(page).boundingBox();
-    expect(Math.abs((flow?.width ?? 0) - (canvas?.width ?? 0))).toBeLessThan(3);
     expect(over?.x ?? 0).toBeLessThan((flow?.x ?? 0) + (flow?.width ?? 0));
     // Nothing goes sideways, down to a phone's width.
     for (const width of [1000, 390]) {
@@ -787,9 +790,9 @@ test.describe("the step's view", () => {
     const why = view(page).locator(".auto-view-why");
     await expect(why).toHaveText("Falta: Colección");
     expect((await why.boundingBox())?.x ?? 0).toBeLessThan(at?.x ?? 0);
-    // With its collection, nothing is missing.
+    // With its collection nothing is missing, and it says the next thing: no start reaches it (problem 526).
     await param(page, "collection").getByRole("combobox").selectOption({ label: "Libros" });
-    await expect(why).toHaveCount(0);
+    await expect(why).toHaveText("Ningún disparador llega a este paso");
   });
   test("AU-73 · while the step is tested, «Probando…» is said beside «Probar paso», in the step's bar, its menu and its view, and none can be pressed (AU-66, AU-91)", async ({
     page,
@@ -1029,7 +1032,9 @@ test.describe("the step's view", () => {
       const box = testBar(page).getByRole("dialog");
       await expect(box.getByRole("spinbutton", { name: "Mínimo" })).toHaveValue("300");
       await box.getByRole("button", { name: "Probar" }).tap();
-      await expect(logLine(page)).toHaveText(
+      await expect(logLine(page)).toHaveText("Completada");
+      await expect(logLine(page)).toHaveAttribute(
+        "title",
         "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",
       );
       // Tested: a step shows what it got and what it gave.
@@ -1890,10 +1895,11 @@ test.describe("testing", () => {
     await testGo(page).click();
     const box = testBar(page).getByRole("dialog");
     await box.getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toContainText("completada");
-    await expect(logLine(page)).toContainText("7 pasos");
-    await expect(logLine(page)).toContainText("no escribió nada");
-    await expect(logLine(page)).toContainText("habría escrito 129 filas");
+    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveAttribute(
+      "title",
+      /7 pasos · .* · no escribió nada · habría escrito 129 filas$/,
+    );
     // The whole draft: no step named, the trigger and its fields.
     const asks = await testsAsked(page);
     expect(asks).toHaveLength(1);
@@ -1996,7 +2002,7 @@ test.describe("testing", () => {
     const minimo = box.getByRole("spinbutton", { name: "Mínimo" });
     await expect(minimo).toHaveValue("280");
     await box.getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toContainText("completada");
+    await expect(logLine(page)).toHaveText("Completada");
     expect((await testsAsked(page)).at(-1)).toMatchObject({ fields: { minimo: 280 } });
     // Opened again, both say the last test's.
     await openStep(page, "s_inicio");
@@ -2037,7 +2043,7 @@ test.describe("testing", () => {
     await time("Probar", async () => {
       await testGo(page).click();
       await testBar(page).getByRole("dialog").getByRole("button", { name: "Probar" }).click();
-      await expect(logLine(page)).toContainText("habría escrito 6000 filas");
+      await expect(logLine(page)).toHaveAttribute("title", /habría escrito 6000 filas/);
     });
     await time("open the step's rows", async () => {
       await openStep(page, "s_01jsi");

@@ -70,7 +70,7 @@ import {
   WROTE,
   YESNO_ASK,
 } from "./agent-scenarios.ts";
-import { emit, iconsWhole, openApp, recorded } from "./fixtures.ts";
+import { emit, iconsWhole, openApp, openInboxPage, recorded } from "./fixtures.ts";
 
 /** A request as sent, without the live id the device made for it (a new one every time). */
 const withoutLive = (r: string) => r.replace(/,"live":"[0-9a-f-]+"/, "");
@@ -173,10 +173,7 @@ test("Boni over the screen (F9, task 85): Ctrl+E and the circle open the convers
   await expect(page.locator(".content .chat-layout")).toBeVisible();
   await expect(circle).toHaveCount(0);
   // The Bandeja's own screen puts its cards on the screen too.
-  await page
-    .locator(".chat-tools")
-    .getByRole("button", { name: /^Bandeja/ })
-    .click();
+  await openInboxPage(page);
   await page.keyboard.press("Control+e");
   await box.fill("¿y la segunda?");
   await box.press("Enter");
@@ -267,7 +264,7 @@ test("Boni's window moved by its bar (F9, task 85, I-35): it stays where it is l
   const bandeja = page.locator(".topbar").getByRole("button", { name: /^Bandeja/ });
   await bandeja.click();
   await expect(page.locator(".inbox-panel")).toBeVisible();
-  await expect.poll(async () => (await placeOf(page)).x + 400).toBeLessThanOrEqual(1440 - 380 - 20);
+  await expect.poll(async () => (await placeOf(page)).x + 400).toBeLessThanOrEqual(1440 - 352 - 20);
   await bandeja.click();
   await expect(page.locator(".inbox-panel")).toHaveCount(0);
   await expect.poll(() => placeOf(page)).toEqual(last);
@@ -1511,7 +1508,7 @@ test("a pinned conversation (task 27, task 63 point 7): «Fijar» puts it on top
   await expect(list.locator(".chat-item")).toHaveText(["Recetas de otoño", "Viaje a Lisboa"]);
   const item = list.locator(".chat-item").filter({ hasText: "Viaje a Lisboa" });
   await item.hover();
-  await item.getByRole("button", { name: "Fijar", exact: true }).click();
+  await item.getByRole("button", { name: /^Fijar:/ }).click();
   await expect(list.locator(".chat-group").first().locator("h3")).toHaveText("Fijadas");
   await expect(list.locator(".chat-item")).toHaveText(["Viaje a Lisboa", "Recetas de otoño"]);
   await expect(list.getByRole("button", { name: "Dejar de fijar" })).toBeVisible();
@@ -1560,7 +1557,7 @@ test("with the Bandeja beside it in a narrow window, the conversations' list fol
     .click();
   // With less room the list is first narrower, then folded.
   await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(grip).toHaveAttribute("aria-valuenow", "270");
+  await expect(grip).toHaveAttribute("aria-valuenow", "298");
   // A press on its edge that does not move it is not a new choice.
   await grip.click();
   await page.setViewportSize({ width: 800, height: 800 });
@@ -1624,10 +1621,7 @@ test("the inbox: each proposal on its own, accepted or rejected; no accept-all",
     },
   });
   await page.getByRole("button", { name: /^Conversación/ }).click();
-  await page
-    .locator(".chat-tools")
-    .getByRole("button", { name: /^Bandeja/ })
-    .click();
+  await openInboxPage(page);
   await expect(page.locator(".title")).toContainText("Bandeja");
   await expect(page.locator(".proposal")).toHaveCount(2);
   // No accept-all anywhere (the sidebar's «Mis datos» is not an accept button).
@@ -1766,9 +1760,11 @@ test("the inbox with the keyboard (213, 54): opened from its button it takes the
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(panel).toBeFocused();
-  // Tab goes through what is in it: the cross, then the card's own.
+  // Tab goes through what is in it: «Ampliar», the cross, then the card's own.
   await page.keyboard.press("Tab");
-  await expect(panel.locator(".panel-head").getByRole("button")).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Ampliar" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Cerrar" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(panel.getByRole("button", { name: "Corregir" })).toBeFocused();
   // A field being edited: Esc leaves the field, what is written kept, and the panel stays.
@@ -1798,16 +1794,17 @@ test("the inbox with the keyboard (213, 54): opened from its button it takes the
   await page.keyboard.press("Enter");
   await expect(panel).toBeFocused();
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(panel).toHaveCount(0);
   await expect(button).toBeFocused();
-  // A card answered goes with the focus it had: Esc is still the panel's.
+  // The last card answered leaves the focus on the words of the empty list: Esc is still the panel's.
   await page.keyboard.press("Enter");
   await expect(panel).toBeFocused();
   await panel.getByRole("button", { name: "Rechazar", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(panel.locator(".inbox-card")).toHaveCount(0);
-  await expect(panel).toBeFocused();
+  await expect(panel.locator(".inbox-empty")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -1875,7 +1872,7 @@ test("the inbox panel: cards say what, from where and the day around it; it open
   await expect(items.nth(1)).toContainText("12:00");
   await page.screenshot({ path: `${SHOTS}/inbox-panel.png` });
   // A new one arrives (compact: it happened before): the panel shows it with three days.
-  await page.locator(".inbox-panel .panel-head").getByRole("button").click();
+  await page.locator(".inbox-panel .panel-head").getByRole("button", { name: "Cerrar" }).click();
   await expect(panel).toHaveCount(0);
   await page.evaluate(
     (p) => (window as unknown as { __pushProposal: (p: unknown) => void }).__pushProposal(p),
@@ -1894,12 +1891,9 @@ test("the inbox panel: cards say what, from where and the day around it; it open
   await compact.getByRole("button", { name: "Aceptar" }).click();
   await expect(panel.locator(".inbox-card")).toHaveCount(1);
   // The inbox's own page has more room: a detailed card from mail in two columns, the mail and the three days.
-  await page.locator(".inbox-panel .panel-head").getByRole("button").click();
+  await page.locator(".inbox-panel .panel-head").getByRole("button", { name: "Cerrar" }).click();
   await page.getByRole("button", { name: /^Conversación/ }).click();
-  await page
-    .locator(".chat-tools")
-    .getByRole("button", { name: /^Bandeja/ })
-    .click();
+  await openInboxPage(page);
   const wide = page.locator(".agent-page .inbox-card.two");
   await expect(wide).toHaveCount(1);
   await expect(wide.locator(".inbox-col").nth(0).locator(".inbox-quote")).toContainText(
@@ -1970,7 +1964,7 @@ test("a proposal opens on a page of its own: its values, why, where from, and th
   await expect(pp.locator(".pp-why")).toHaveText("«antes del jueves revisad las actas»");
   await expect(pp.locator(".inbox-subject")).toHaveText("Actas pendientes");
   await expect(pp.locator(".mini-day")).toHaveCount(3);
-  await page.locator(".inbox-panel .panel-head").getByRole("button").click();
+  await page.locator(".inbox-panel .panel-head").getByRole("button", { name: "Cerrar" }).click();
   await page.screenshot({ path: `${SHOTS}/proposal-page.png` });
   // "Ver correo" shows it in the side panel without leaving the proposal (task 68); «Agrandar» opens it whole.
   await pp.getByRole("button", { name: "Ver correo" }).click();
@@ -2076,8 +2070,8 @@ test("«Marcar como hecha» saves a task already done; a card Boni would have ac
   await expect(card.locator(".would-accept")).toHaveText("Aceptación prevista");
   await page.screenshot({ path: `${SHOTS}/inbox-done.png` });
   await card.getByRole("button", { name: "Marcar como hecha" }).click();
-  await expect(card.getByRole("button", { name: "Apuntando como hecha…" })).toBeVisible();
-  await expect(page.locator(".toast")).toContainText("Apuntada como hecha");
+  await expect(card.getByRole("button", { name: "Marcando como hecha…" })).toBeVisible();
+  await expect(page.locator(".toast")).toContainText("Marcada como hecha");
   await expect(page.locator(".inbox-panel .inbox-card")).toHaveCount(0);
   const sent = (await recorded(page)).requests.find((r) =>
     r.startsWith("POST api/agent/proposals/c1/accept"),
@@ -2086,7 +2080,7 @@ test("«Marcar como hecha» saves a task already done; a card Boni would have ac
   await page.getByRole("button", { name: /^Conversación/ }).click();
   await page.getByRole("button", { name: "Registro", exact: true }).last().click();
   await expect(page.locator(".log-measure")).toHaveText(
-    "De tus últimas 60 decisiones sobre propuestas sacadas de un correo, Boni habría aceptado sola 14 y habría acertado en 13.",
+    "Aceptación prevista: 14 de 60 · acierto 13 de 14",
   );
 });
 
@@ -3169,7 +3163,7 @@ test("a card that says «Pasado» is accepted only with that word, and on the ph
   const card = page.locator(".inbox-card").first();
   await expect(card.locator(".inbox-state")).toHaveText("· Pasado");
   await expect(card.locator(".inbox-what")).toContainText("Hoy, ");
-  await iconsWhole(card, 44);
+  await iconsWhole(card, 48);
   await card.screenshot({ path: `${SHOTS}/phone-inbox-past.png` });
   await card.getByRole("button", { name: "Aceptar" }).click();
   await expect(page.locator(".inbox-card")).toHaveCount(0);

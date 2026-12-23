@@ -78,7 +78,7 @@ test.afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function connect(page: Page) {
+async function connect(page: Page, user = "elena") {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.keyboard.press("Control+,");
@@ -87,7 +87,7 @@ async function connect(page: Page) {
   if (await data.isVisible()) await data.tap();
   const form = page.locator(".modal .server-form");
   await form.locator("input").nth(0).fill(url);
-  await form.locator("input").nth(1).fill("elena");
+  await form.locator("input").nth(1).fill(user);
   await form.locator("input").nth(2).fill(PASSWORD);
   await form.getByRole("button", { name: "Conectar" }).click();
   await expect(page.locator(".modal")).toContainText("En directo");
@@ -139,6 +139,17 @@ test("the first reminder of an event's own is saved at once, with what was chang
   await ev(page, "Clase con aviso").click();
   await expect(row(page, "Avisos")).toContainText("15 min antes");
   expect(notices).toEqual([]);
+});
+
+test("the name typed with other capitals is the same account, called as the server calls it", async ({
+  page,
+}) => {
+  await connect(page, "ELENA");
+  // What waits to be sent is kept under the account's name: another spelling would be another account's.
+  const user = () =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hooks
+    page.evaluate(() => (window as any).__app.getState().settings.server?.user);
+  await expect.poll(user).toBe("elena");
 });
 
 test("deleted on another device while its title is typed: it says so, and «Conservar» brings it back with it", async ({

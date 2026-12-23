@@ -2203,8 +2203,8 @@ export const useApp = create<AppState>((set, get) => {
           ? "Escritorio"
           : // As Boni calls it: the same browser is one device in «Actividad».
             "navegador";
-      const token = await login(url, user, password, device);
-      const next = { url: url.trim().replace(/\/+$/, ""), user };
+      const { token, user: name } = await login(url, user, password, device);
+      const next = { url: url.trim().replace(/\/+$/, ""), user: name };
       // Another account takes this one's place: its calendars that could not be sent yet (the device's own, joined to
       // it in a first sync that failed) go to it now, while its session is still here, because they leave the device.
       const leaving = heldAccount !== "" && heldAccount !== serverKey(next);

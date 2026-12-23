@@ -77,13 +77,14 @@ import {
   markedOf,
   optionsLeft,
   peopleAction,
+  reached,
   rowsOf,
   SETTINGS_ROWS,
   settingsChanged,
   stepsBefore,
   summaryOf,
 } from "../automations/panel.ts";
-import { change, type EditorState, undo } from "../automations/state.ts";
+import { allMarked, change, type EditorState, undo } from "../automations/state.ts";
 import {
   DO,
   entryWords,
@@ -1166,12 +1167,20 @@ export function AutomationStepView({
   const left = state.left
     .filter((x) => x.startsWith(`${step.id}.`))
     .map((x) => x.slice(step.id.length + 1));
-  const marked = new Set(markedOf(step, left, state.asked).map((p) => p.key));
+  const marked = new Set(markedOf(step, left, allMarked(state, step.id)).map((p) => p.key));
   const paramName = (key: string) => t(KEY.param(step.type, key));
   const why = cannotTest(step, state.testing !== null);
+  /** No trigger's arrows reach it: there is nothing to test it with (AU-73). */
+  const loose = !why && !reached(state.draft, step.id);
   const summary = summaryOf(
     step,
-    summaryWords(t, collectionNames, step, citedName(state.draft, step.id, cite.names)),
+    summaryWords(
+      t,
+      collectionNames,
+      step,
+      citedName(state.draft, step.id, cite.names),
+      lang === "en" ? "en" : "es",
+    ),
   ).join(" · ");
   const Icon = iconOf(step.type);
   const trigger = isTrigger(step);
@@ -1580,21 +1589,23 @@ export function AutomationStepView({
             className="btn ghost small"
             align="start"
           >
-            {(done) =>
-              options.map((o) => (
-                <MenuRow
-                  key={o.key}
-                  label={paramName(o.key)}
-                  boniAction="automations.edit"
-                  onClick={() => {
-                    done();
-                    const start: ParamValue =
-                      o.default !== undefined ? (o.control === "toggle" ? true : o.default) : "";
-                    edit((d) => setParam(d, step.id, o.key, start, names));
-                  }}
-                />
-              ))
-            }
+            {(done) => (
+              <div className="menu-list" role="menu">
+                {options.map((o) => (
+                  <MenuRow
+                    key={o.key}
+                    label={paramName(o.key)}
+                    boniAction="automations.edit"
+                    onClick={() => {
+                      done();
+                      const start: ParamValue =
+                        o.default !== undefined ? (o.control === "toggle" ? true : o.default) : "";
+                      edit((d) => setParam(d, step.id, o.key, start, names));
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </PopButton>
         )}
       </fieldset>
@@ -1755,7 +1766,7 @@ export function AutomationStepView({
               {phone && <p className="auto-look-only">{t("auto.lookOnly")}</p>}
             </div>
             <div className="auto-view-test">
-              {(why || blocked) && !still && (
+              {(why || loose || blocked) && !still && (
                 <span className="auto-view-why">
                   {why?.why === "testing"
                     ? t("auto.view.testing")
@@ -1763,7 +1774,9 @@ export function AutomationStepView({
                       ? t("auto.view.missing", {
                           names: why.params.map((p) => paramName(p.key)).join(", "),
                         })
-                      : t(`auto.view.code.${blocked}`)}
+                      : blocked
+                        ? t(`auto.view.code.${blocked}`)
+                        : t("auto.problem.step.unreachable")}
                 </span>
               )}
               <TestStepButton
@@ -1772,7 +1785,7 @@ export function AutomationStepView({
                 step={step}
                 className="btn"
                 besideSays
-                blocked={blocked !== null}
+                blocked={blocked !== null || loose}
               />
             </div>
             <button

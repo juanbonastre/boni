@@ -509,13 +509,19 @@ export function toggleWrap(
   return { edits, from: na, to: nb, on: true };
 }
 
-/** An address as typed (`example.com`) made one a link can hold (`https://example.com`); null when it is none. */
+/** An outside address the app opens: http(s) only, at most 2,000 characters (task 55; `openUrl` in host.ts). */
+export const opensOutside = (url: string): boolean => /^https?:\/\/\S{1,2000}$/i.test(url);
+
+/**
+ * An address as typed (`example.com`) made one a link can hold (`https://example.com`); null when it is none, or one
+ * that would open nothing (`javascript:`, `file:`…; problem 539).
+ */
 export function linkHref(typed: string): string | null {
   const s = typed.trim();
-  if (!s || /\s/.test(s)) return null;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return s;
-  if (/^[^\s/]+\.[^\s/]+/.test(s)) return `https://${s}`;
-  return null;
+  // `example.com:8080` has a port, not a scheme.
+  const scheme = /^[a-z][a-z0-9+.-]*:(?!\d+(\/|$))/i.test(s);
+  const to = scheme ? s : /^[^\s/]+\.[^\s/]+/.test(s) ? `https://${s}` : "";
+  return opensOutside(to) ? to : null;
 }
 
 /** A link's address as Markdown writes it: in `<…>` when it has spaces or parentheses that do not match. */

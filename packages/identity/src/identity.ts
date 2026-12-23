@@ -192,6 +192,17 @@ const accountByName = (db: SystemDb, name: string) =>
     | (Account & { pass: string; disabled: number | null })
     | undefined;
 
+/**
+ * The account a person typed the name of: exactly that name, or, when none is, the only one that differs in its
+ * capitals (a phone's keyboard writes «Elena»). Two that differ only there are told apart by them, as always.
+ */
+function accountTyped(db: SystemDb, name: string) {
+  const same = db
+    .prepare("SELECT id, name, vault, pass, disabled FROM accounts WHERE name = ? COLLATE NOCASE")
+    .all(name) as unknown as (Account & { pass: string; disabled: number | null })[];
+  return same.find((a) => a.name === name) ?? (same.length === 1 ? same[0] : undefined);
+}
+
 /** A new password ends every session of the account. */
 export function setPassword(db: SystemDb, name: string, password: string): number {
   if (password.length < MIN_PASSWORD)
@@ -273,7 +284,7 @@ export function login(
   deviceName: string,
   opts: { kind?: DeviceKind; listener: Listener },
 ): { token: string; account: Account; device: Device } | null {
-  const a = accountByName(db, name);
+  const a = accountTyped(db, name);
   const ok = verifyPassword(password, a?.pass ?? DUMMY);
   if (!a || !ok || a.disabled) return null;
   const now = Date.now();

@@ -1,8 +1,9 @@
-import { controlsOf, withPassed } from "@boni/views";
+import { controlsOf, runRowTarget, withPassed } from "@boni/views";
 import { type ReactNode, useEffect, useState } from "react";
 import type { DataRow, DataType, DataValue } from "../core/agent.ts";
 import type { ChartRows } from "../core/api.ts";
 import { isDataBlock } from "../core/blocks.ts";
+import { titleShown } from "../core/fileName.ts";
 import { localeOf } from "../core/format.ts";
 import {
   agentApi,
@@ -20,7 +21,7 @@ import { showValue } from "./DatabaseBlock.tsx";
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
  * its period, as Notion opens a chart's rows; a bar or a point shows only its own (`drill`). The server picks them
  * with the same engine as the number (packages/views `blockRows`), so the list always adds up to it. A row of the
- * user's opens as its page; Boni's own records are read only. The block's menu stays on its handle.
+ * user's opens as its page and a run as what it did; Boni's other records are read only. The block's menu stays on its handle.
  */
 export function RowsPanel({
   id,
@@ -247,7 +248,7 @@ function RowList({
         const inner = (
           <>
             <span className="rows-panel-title">
-              {String(r.values[type.titleField] ?? "") || t("page.untitled")}
+              {titleShown(type, String(r.values[type.titleField] ?? "")) || t("page.untitled")}
             </span>
             <span className="muted small rows-panel-sub">
               {[words(dateField, r.values[dateField ?? ""]), words(group, r.values[group ?? ""])]
@@ -259,7 +260,7 @@ function RowList({
         );
         return (
           <li key={r.id}>
-            {type.system ? (
+            {type.system && !runRowTarget(r.id) ? (
               <div className="rows-panel-row">{inner}</div>
             ) : (
               <button

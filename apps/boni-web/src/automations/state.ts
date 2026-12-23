@@ -17,6 +17,7 @@ import {
   isSame,
   type Problem,
   type RunLimit,
+  type Step,
 } from "@boni/automations";
 import type { Opened, Pin, Place, StepTest, TestAnswer, TestRequest } from "./client.ts";
 import { type Places, placeFor, withPlaces } from "./places.ts";
@@ -44,8 +45,9 @@ export interface Snapshot {
 /**
  * «Guardado» in the header (AU-62), each a key of i18n.ts. `clash`: the server has a draft this editor has not seen
  * (another tab or device saved it), so nothing of here is sent until the owner chooses («Recargar», «Sobrescribir»).
+ * `gone`: it was deleted meanwhile, so the server keeps no draft of it until it is restored («Restaurar»).
  */
-export type SaveState = "saving" | "saved" | "failed" | "clash";
+export type SaveState = "saving" | "saved" | "failed" | "clash" | "gone";
 
 /** The one line of «Registro» (AU-64), as data: words.ts says it. */
 export type LogLine =
@@ -83,6 +85,8 @@ export interface EditorState extends Snapshot {
   last: (TestAnswer & { at: number }) | null;
   /** A test was asked since the editor opened: every required parameter left empty is marked (AU-83). */
   asked: boolean;
+  /** The steps added since that test: theirs are marked as before it, once he leaves each (AU-83). */
+  addedSince: string[];
   /**
    * The fields typed for the next test, by trigger id (AU-94): what the box of «Probar» and the trigger's «Datos de
    * prueba» hold, starting from `tested`. Not the draft's: never undone, never saved.
@@ -124,6 +128,7 @@ const fresh = {
   testing: null,
   last: null,
   asked: false,
+  addedSince: [],
   trial: {},
   problems: [],
   left: [],
@@ -271,7 +276,24 @@ export function added(
     arrow: null,
     open: made.step,
     adding: null,
+    addedSince: [...state.addedSince, made.step],
   };
+}
+
+/** Whether every required parameter left empty of `step` is marked (AU-83): a test was asked since it was there. */
+export const allMarked = (state: EditorState, step: string): boolean =>
+  state.asked && !state.addedSince.includes(step);
+
+/** A step by its id, as it is or, deleted since the editor opened, as it last was; undefined when nobody knows it. */
+export function stepWas(state: EditorState, id: string): Step | undefined {
+  const inDraft = (d: Automation) => d.steps.find((s) => s.id === id);
+  const now = inDraft(state.draft);
+  if (now) return now;
+  for (let i = state.past.length - 1; i >= 0; i--) {
+    const was = inDraft((state.past[i] as Snapshot).draft);
+    if (was) return was;
+  }
+  return undefined;
 }
 
 /**
@@ -354,6 +376,11 @@ export function saveFailed(state: EditorState): EditorState {
   return { ...state, save: "failed" };
 }
 
+/** Deleted in another tab or device: what is here stays, owed, until it is restored. */
+export function goneElsewhere(state: EditorState): EditorState {
+  return { ...state, save: "gone" };
+}
+
 /** By how many characters a draft passes the largest the server keeps (0: it fits). */
 export const draftOver = (a: Automation): number =>
   Math.max(0, JSON.stringify(a).length - DRAFT_MAX);
@@ -413,7 +440,7 @@ export function refreshed(state: EditorState, now: Opened): EditorState {
  * `invalid` and nothing is tested.
  */
 export function askTest(state: EditorState, step: string | null): EditorState {
-  return { ...state, testing: { step }, asked: true };
+  return { ...state, testing: { step }, asked: true, addedSince: [] };
 }
 
 /**
@@ -445,7 +472,7 @@ export function tested(
  * parameter left empty is marked from now on. `blocks`: the server's, from the same `publishChecks`.
  */
 export function publishAsked(state: EditorState, blocks: readonly Problem[]): EditorState {
-  return { ...state, asked: true, problems: [...blocks] };
+  return { ...state, asked: true, addedSince: [], problems: [...blocks] };
 }
 
 /** A test that did not arrive (offline, the server down): nothing changes but that it is no longer running. */

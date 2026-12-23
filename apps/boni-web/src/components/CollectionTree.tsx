@@ -5,18 +5,18 @@ import {
   Eye,
   EyeOff,
   FilePlus,
-  FileText,
   FolderPlus,
   Link,
   Lock,
+  Map as MapIcon,
   MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
-  Workflow,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TreeCollection } from "../core/agent.ts";
+import { titleShown } from "../core/fileName.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import {
   deleteCollection,
@@ -35,6 +35,7 @@ import {
   useStore,
 } from "../store.ts";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { type Thing, ThingIcon } from "./ThingIcon.tsx";
 import { rowKeys } from "./treeKeys.ts";
 
 /**
@@ -103,6 +104,7 @@ export function CollectionTree() {
                 <Leaf
                   key={p.id}
                   name={p.title || t("page.untitled")}
+                  of={p}
                   depth={1}
                   active={p.id}
                   onOpen={() => void openPage(p.id)}
@@ -112,6 +114,7 @@ export function CollectionTree() {
                 <Leaf
                   key={x.id}
                   name={x.name}
+                  of={x}
                   depth={1}
                   table
                   active={x.id}
@@ -125,6 +128,9 @@ export function CollectionTree() {
     </>
   );
 }
+
+/** A menu row's icon. */
+const I = { size: 14, strokeWidth: 1.8 } as const;
 
 interface NodeTools {
   opened: string[];
@@ -140,7 +146,12 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
   const tree = useStore((s) => s.tree);
   const view = useStore((s) => s.view);
   const daughters = byName((tree?.collections ?? []).filter((x) => x.parent === c.id));
-  const notes = c.notes ? (tree?.notes ?? []).filter((n) => n.type === c.id) : [];
+  const type = useStore((s) => s.dataTypes?.find((x) => x.id === c.id));
+  const notes = c.notes
+    ? (tree?.notes ?? [])
+        .filter((n) => n.type === c.id)
+        .sort((a, b) => names.compare(a.title, b.title))
+    : [];
   const adding = tools.adding === c.id;
   // Lit when it is open, or one of its records whose note the tree does not show (its notes hidden).
   const lit =
@@ -154,7 +165,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
   const items = (close: () => void) => (
     <div className="menu-list" role="menu">
       <MenuRow
-        icon={<FilePlus size={14} strokeWidth={1.8} />}
+        icon={<FilePlus {...I} />}
         label={t("tree.newNote")}
         onClick={() => {
           close();
@@ -162,7 +173,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
-        icon={<FolderPlus size={14} strokeWidth={1.8} />}
+        icon={<FolderPlus {...I} />}
         label={t("tree.newInside")}
         onClick={() => {
           close();
@@ -170,7 +181,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
-        icon={<Pencil size={14} strokeWidth={1.8} />}
+        icon={<Pencil {...I} />}
         label={t("tree.rename")}
         onClick={() => {
           close();
@@ -178,7 +189,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
         }}
       />
       <MenuRow
-        icon={<Workflow size={14} strokeWidth={1.8} />}
+        icon={<MapIcon {...I} />}
         label={t("map.show")}
         onClick={() => {
           close();
@@ -187,7 +198,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
       />
       <MenuSep />
       <MenuRow
-        icon={<Trash2 size={14} strokeWidth={1.8} />}
+        icon={<Trash2 {...I} />}
         label={t("tree.delete")}
         danger
         boniAction="schema.delete_type"
@@ -198,11 +209,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
       />
     </div>
   );
-  const icon = c.icon ? (
-    <span className="page-icon">{c.icon}</span>
-  ) : (
-    <Database size={14} strokeWidth={1.8} className="page-icon" />
-  );
+  const icon = <ThingIcon of={c} size={14} none={Database} className="page-icon" />;
   return (
     <li>
       <div
@@ -303,6 +310,7 @@ function Node({ c, depth, tools }: { c: TreeCollection; depth: number; tools: No
             <Leaf
               key={n.id}
               name={n.title || t("page.untitled")}
+              shown={titleShown(type, n.title) || t("page.untitled")}
               depth={depth + 1}
               active={n.id}
               onOpen={() => void openRow(n.type, n.id)}
@@ -457,6 +465,8 @@ export function RenameInput({
 
 function Leaf({
   name,
+  shown = name,
+  of,
   depth,
   active,
   table,
@@ -466,6 +476,10 @@ function Leaf({
   link,
 }: {
   name: string;
+  /** Its name as it is read, when it is not as it is written (a file's: core/fileName.ts). */
+  shown?: string;
+  /** One of Boni's own, for its icon. */
+  of?: Thing;
   depth: number;
   /** The id that, open, makes it the current row. */
   active: string;
@@ -483,7 +497,7 @@ function Leaf({
     <div className="menu-list" role="menu">
       {onRename && (
         <MenuRow
-          icon={<Pencil size={14} strokeWidth={1.8} />}
+          icon={<Pencil {...I} />}
           label={t("tree.rename")}
           onClick={() => {
             close();
@@ -493,7 +507,7 @@ function Leaf({
       )}
       {link && (
         <MenuRow
-          icon={<Link size={14} strokeWidth={1.8} />}
+          icon={<Link {...I} />}
           label={t("db.copyLink")}
           onClick={() => {
             close();
@@ -507,7 +521,7 @@ function Leaf({
       {(onRename || link) && <MenuSep />}
       {onDelete && (
         <MenuRow
-          icon={<Trash2 size={14} strokeWidth={1.8} />}
+          icon={<Trash2 {...I} />}
           label={t("tree.deleteNote")}
           danger
           onClick={() => {
@@ -542,11 +556,7 @@ function Leaf({
         onKeyDown={rowKeys({ rename: onRename && (() => setRenaming(true)), remove: onDelete })}
       >
         <span className="page-toggle static">
-          {table ? (
-            <Database size={14} strokeWidth={1.8} className="page-icon" />
-          ) : (
-            <FileText size={14} strokeWidth={1.8} className="page-icon" />
-          )}
+          <ThingIcon of={of} size={14} none={table ? Database : undefined} className="page-icon" />
         </span>
         {renaming && onRename ? (
           <RenameInput
@@ -560,13 +570,13 @@ function Leaf({
           />
         ) : (
           <button type="button" className="chart-main" onClick={onOpen}>
-            <span className="nav-name">{name}</span>
+            <span className="nav-name">{shown}</span>
           </button>
         )}
         {onDelete && (
           <PopButton
             className="icon-btn tiny row-action"
-            title={`${t("page.more")}: ${name}`}
+            title={`${t("page.more")}: ${shown}`}
             align="start"
             label={<MoreHorizontal size={13} strokeWidth={1.8} />}
           >
@@ -579,7 +589,7 @@ function Leaf({
           x={menu.x}
           y={menu.y}
           focusBack
-          label={`${t("page.more")}: ${name}`}
+          label={`${t("page.more")}: ${shown}`}
           onClose={() => setMenu(null)}
         >
           {items}
@@ -589,8 +599,10 @@ function Leaf({
   );
 }
 
+/** By name as one reads it: «Nota 2» before «Nota 10» (problem 372). */
+const names = new Intl.Collator("es", { numeric: true });
 export const byName = <X extends { name: string }>(list: X[]) =>
-  [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
+  [...list].sort((a, b) => names.compare(a.name, b.name));
 
 /** A collection in the tree's order: how deep, and its mothers' names and ids (the farthest first). */
 export interface Placed {

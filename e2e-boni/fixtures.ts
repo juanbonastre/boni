@@ -91,6 +91,8 @@ export interface FakeRun {
 }
 
 export interface Options {
+  /** Boni's own records with no call to a model and no activity yet (boni-records.ts). */
+  boniNone?: boolean;
   /** Answer of POST actions: "ok", "invalid" or "offline". */
   action?: "ok" | "invalid" | "offline";
   /** The documented answers (`api/examples`) a test changes, or adds, by the name of their file. */
@@ -277,6 +279,10 @@ export interface Options {
   uploadMs?: number;
   /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
   archive?: boolean | "notes";
+  /** More notes in the sidebar's tree, of collections that show theirs (task 225). */
+  treeNotes?: { id: string; type: string; title: string }[];
+  /** The title of a file of «Archivos» in place of its own, by its id (`a1`…; task 225). */
+  fileTitles?: Record<string, string>;
   /** What the shell answers when a file of this name goes up, instead of keeping it (task 213). */
   uploadAnswers?: Record<string, { status: number; body: string } | { error: string }>;
   /** The desktop shell opens a note in its peek window, a window of its own (Boni desktop 0.4.65; task 30). */
@@ -753,7 +759,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           },
           updated: 7,
         })),
-      ];
+      ].map((r) => ({
+        ...r,
+        values: { ...r.values, f_title: opts.fileTitles?.[r.id] ?? r.values.f_title },
+      }));
       const mailRow = {
         id: "m1",
         values: {
@@ -855,6 +864,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           aiAt: null,
         },
         { id: "d2", type: "t_private_documentos", title: "Póliza de ejemplo", ai: [], aiAt: null },
+        ...(opts.treeNotes ?? []).map((n) => ({ ...n, ai: [], aiAt: null })),
       ];
       const madeRows: {
         id: string;
@@ -3079,7 +3089,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               columns: {},
             }),
           ];
-        const fileRow = (opts.mail || opts.images) && /^api\/data\/rows\/(a\d|i\d+)$/.exec(p);
+        const fileRow =
+          (opts.mail || opts.images || opts.fileTitles) && /^api\/data\/rows\/(a\d|i\d+)$/.exec(p);
         if (fileRow && method === "GET") {
           const row = fileRows.find((r) => r.id === fileRow[1]);
           return row ? [200, JSON.stringify({ row: { ...row, type: "t_archivo" } })] : [404, "{}"];
@@ -3344,12 +3355,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               .toLowerCase()
               .normalize("NFD")
               .replace(/[\u0300-\u036f]/g, "");
-          const words = fold(new URLSearchParams(path.split("?")[1] ?? "").get("q") ?? "")
+          const q = new URLSearchParams(path.split("?")[1] ?? "").get("q") ?? "";
+          const words = fold(q)
             .split(/[^\p{L}\p{N}]+/u)
             .filter(Boolean);
           const has = (x: string) => {
             const f = fold(x);
-            return words.length > 0 && words.every((w) => f.includes(w));
+            // Signs alone find the title that is them.
+            if (!words.length) return !!q.trim() && f.trim() === fold(q).trim();
+            return words.every((w) => f.includes(w));
           };
           const all = [
             ...rows.map((r) => ({
@@ -3604,7 +3618,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // of Libros' rows, picked here by its filter and the bar clicked.
       const day = () => new Date().toISOString().slice(0, 10);
       const call = (kind: string, b: unknown) =>
-        (w.__boniEngine as (k: string, b: unknown, t: string) => Promise<unknown>)(kind, b, day());
+        (w.__boniEngine as (k: string, b: unknown, t: string, none?: boolean) => Promise<unknown>)(
+          kind,
+          b,
+          day(),
+          opts.boniNone,
+        );
       const isSys = (x: unknown) =>
         String((x as { collection?: unknown })?.collection ?? "").startsWith("t_sys_");
       // The movements and their categories (money-records.ts), counted in Node with the page's controls.
@@ -3900,6 +3919,20 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.goto(url);
 }
 
+/** The Bandeja's cards over the main area: its panel, made wide («Ampliar»). */
+export async function openInboxPage(page: Page): Promise<void> {
+  const panel = page.locator(".inbox-panel");
+  if (!(await panel.isVisible()))
+    await page
+      .locator(".topbar")
+      .getByRole("button", { name: /^(Bandeja|Inbox)/ })
+      .click();
+  await panel
+    .locator(".panel-head")
+    .getByRole("button", { name: /^(Ampliar|Widen)$/ })
+    .click();
+}
+
 /**
  * Something of the sidebar's «Páginas» opened by its name: one of Boni's template pages or own collections unfolds
  * the «Boni» branch first (it starts folded).
@@ -3929,7 +3962,7 @@ export async function grown(l: Locator) {
 
 /**
  * A mail card's source line keeps its icons whole however long its sender (task 68, I-21): the sender ends before
- * them, cut with «…»; each icon `size` px (28; 44 on the phone, for the finger), inside the line.
+ * them, cut with «…»; each icon `size` px (28; 48 on the phone, for the finger), inside the line.
  */
 export async function iconsWhole(card: Locator, size = 28) {
   const see = card.getByRole("button", { name: "Ver correo" });

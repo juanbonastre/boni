@@ -15,6 +15,12 @@ const MODELS = [
   ["decider", "typesafe", "jev-1.14.0", 0.0002],
   ["reviewer", "anthropic", "claude-haiku-4-5", 0.004],
 ] as const;
+/** The automation one of the runs asked for (automation-data.ts, «Revisar pendientes»). */
+const ASKING = "a_01jx8x0t2v4x6z8b0d2f4h6k8n";
+const BOOK = [
+  { arg: "type", role: "type", value: "libro", detail: "Libros" },
+  { arg: "values.title", value: "Un libro de ejemplo" },
+];
 const WHO = [
   "user:portatil-ejemplo",
   "model:reader:openrouter/deepseek-v4.1-flash",
@@ -23,14 +29,14 @@ const WHO = [
 ];
 
 /** The same records for the same day, every run. */
-function fakeStore(today: string, types: Record<string, TypeDef>) {
+function fakeStore(today: string, types: Record<string, TypeDef>, none = false) {
   let seed = 7;
   const rnd = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 2 ** 32;
   };
   const end = Date.parse(`${today}T12:00:00Z`);
-  const calls = Array.from({ length: 160 }, (_, n) => {
+  const calls = Array.from({ length: none ? 0 : 160 }, (_, n) => {
     const [role, provider, model, cost] = MODELS[Math.floor(rnd() * MODELS.length)]!;
     return {
       n: n + 1,
@@ -44,7 +50,7 @@ function fakeStore(today: string, types: Record<string, TypeDef>) {
       at: end - Math.floor(rnd() * 60) * DAY,
     };
   }).sort((a, b) => a.at - b.at);
-  const activity = Array.from({ length: 40 }, (_, i) => ({
+  const activity = Array.from({ length: none ? 0 : 40 }, (_, i) => ({
     day: new Date(end - (i % 30) * DAY).toISOString().slice(0, 10),
     by: WHO[i % WHO.length]!,
     type: i % 3 ? "t_libro" : "t_private_documentos",
@@ -56,9 +62,10 @@ function fakeStore(today: string, types: Record<string, TypeDef>) {
     return {
       id: `r${n}`,
       turn: null,
-      origin: "other",
+      origin: n === 1 ? "accepted" : n === 2 ? "automation" : "other",
+      ...(n === 1 ? { proposal: "p_1" } : {}),
       device: "portatil-ejemplo",
-      status: n % 7 === 0 ? "stopped:limit" : "done",
+      status: n % 7 === 0 ? "stopped:plan-invalid" : "done",
       plan: null,
       started,
       finished: started + 4000,
@@ -72,6 +79,12 @@ function fakeStore(today: string, types: Record<string, TypeDef>) {
       modelCallsAfter: (n: number) => calls.filter((c) => c.n > n).sort((a, b) => a.n - b.n),
       modelCalls: () => [],
       proposals: () => [],
+      // One run accepted a proposal, another asked for an automation's rows and a third was undone whole.
+      proposal: (id: string) => ({ id, view: { rows: BOOK } }),
+      proposalsOf: (run: string) =>
+        run === "r2"
+          ? [{ id: "p_2", view: { rows: BOOK, run: { automation: ASKING, run: "x_ejemplo" } } }]
+          : [],
       proposalCounts: () => [],
       lastRun: () => runs.length + Math.max(...runs.map((r) => r.finished)),
       // What systemCollections asks since task 168: the runs after a mark, as gists (the rowid is the place + 1).
@@ -88,25 +101,46 @@ function fakeStore(today: string, types: Record<string, TypeDef>) {
         };
       },
     },
-    runOps: () => [],
+    runOps: (run: string) =>
+      run === "r3" ? [{ kind: "create", target: "e_ejemplo", undone: true }] : [],
+    runsTouched: () => ["r3"],
     audit: {
       lastAction: () => 0,
+      failedCalls: () =>
+        none ? [] : [{ seq: 1, at: end, by: "model:planner:anthropic", run: "r0", call: null }],
       activityByType: () => activity,
       // What systemCollections asks since task 43: the same activity per quarter of an hour, given once (the
       // caller keeps a running sum and asks again from the numbers it got back).
       activitySince: (action: number) => ({
         action: 1,
         op: 1,
+        erased:
+          action >= 1 || none
+            ? []
+            : [{ q: Math.floor(end / 900_000), by: "user:?", type: "t_libro", n: 2 }],
+        accepted: [],
         rows:
           action >= 1
             ? []
-            : activity.map((a) => ({
-                q: Math.floor(Date.parse(`${a.day}T12:00:00Z`) / 900_000),
-                by: a.by,
-                type: a.type,
-                reads: a.reads,
-                writes: a.writes,
-              })),
+            : activity
+                .map((a) => ({
+                  q: Math.floor(Date.parse(`${a.day}T12:00:00Z`) / 900_000),
+                  by: a.by,
+                  type: a.type,
+                  reads: a.reads,
+                  writes: a.writes,
+                }))
+                .concat(
+                  none
+                    ? []
+                    : {
+                        q: Math.floor(end / 900_000),
+                        by: "user:?",
+                        type: "t_libro",
+                        reads: 0,
+                        writes: 2,
+                      },
+                ),
       }),
     },
     schema: () => ({ types }),
@@ -119,8 +153,8 @@ const NAMES: Record<string, TypeDef> = {
   t_private_documentos: { id: "t_private_documentos", name: "Documentos" } as TypeDef,
 };
 
-export function boniRecords(today: string) {
-  const sys = systemCollections(fakeStore(today, NAMES) as never, {
+export function boniRecords(today: string, none = false) {
+  const sys = systemCollections(fakeStore(today, NAMES, none) as never, {
     now: Date.parse(`${today}T12:00:00Z`),
     usdToEur: 0.9,
   });
@@ -156,8 +190,10 @@ export function boniEngine(
   kind: "blocks" | "rows" | "list",
   body: unknown,
   today: string,
+  /** An account with no call to a model and no activity yet. */
+  none = false,
 ): unknown {
-  const sys = boniRecords(today);
+  const sys = boniRecords(today, none);
   if (kind === "list")
     return {
       rows: sys.rows(String(body)).map(rowOf),

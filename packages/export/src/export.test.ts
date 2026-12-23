@@ -384,6 +384,54 @@ describe("the export comes back", () => {
     expect(b.getFile(sha)?.mime).toBe("application/pdf");
   });
 
+  it("names no file as Windows refuses to, and none with characters nobody sees (problem 542)", () => {
+    const s = store();
+    const con = makeType(s, "con", "Con", []);
+    const libro = makeType(s, "libro", "Libros", []);
+    const titles = [
+      "con",
+      "Con",
+      "nul.txt",
+      "LPT1",
+      "com10",
+      "factura\u0000\u0007 de\u202e luz\u200b\t2026",
+      `${"x".repeat(98)}🚲🚲`,
+      "漢".repeat(100),
+      "..",
+      "\u0001",
+    ];
+    for (const t of titles) s.create(libro, { f_title: { value: t, label: SCHEMA } }, META);
+    s.create(con, { f_title: { value: "Uno", label: SCHEMA } }, META);
+    const paths = exportFiles(s).map((e) => e.path);
+    const mine = paths.filter((p) => p.startsWith("libro/")).map((p) => p.slice(6, -3));
+    expect(new Set(mine)).toEqual(
+      new Set([
+        "_con",
+        "_Con 2",
+        "_nul.txt",
+        "_LPT1",
+        "com10",
+        "factura de luz 2026",
+        `${"x".repeat(98)}🚲`,
+        "漢".repeat(66),
+        "..",
+        "Sin título",
+      ]),
+    );
+    expect(paths).toEqual(
+      expect.arrayContaining(["json/_con.ndjson", "csv/_con.csv", "_con/Uno.md"]),
+    );
+    for (const p of paths)
+      for (const part of p.split("/")) {
+        expect(part).not.toMatch(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i);
+        expect(Buffer.byteLength(part)).toBeLessThan(255);
+      }
+    // And it comes back whole.
+    const back = store();
+    const r = importExport(readZip(writeZip(exportFiles(s))), back, { apply: true });
+    expect([r.created, r.failed]).toEqual([titles.length + 1, []]);
+  });
+
   it("streams: an attachment is read only when its turn comes, a part at a time, and the chunks are the same zip", () => {
     const a = store();
     zoneFiles(a, { "uno.pdf": "%PDF-1.7 uno inventado", "dos.pdf": "%PDF-1.7 dos inventado" });

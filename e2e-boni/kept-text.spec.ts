@@ -342,7 +342,7 @@ test("problem 73 · a file dropped with no connection: the notice says that it i
   await openNotes(page, [TEXT("b1", "Acta")]);
   await fault(page, { on: "POST api/data/files", cutAfter: 0 });
   await drop(page, [{ name: "nota.txt", size: 20 }]);
-  await expect(toast(page)).toContainText("No se guardó «nota.txt» (no hay conexión)");
+  await expect(toast(page)).toContainText("No se guardó «nota.txt» (sin conexión)");
   await expect(blocks(page)).toHaveCount(1);
   await fault(page, null);
   await toast(page).getByRole("button", { name: "Reintentar" }).click();

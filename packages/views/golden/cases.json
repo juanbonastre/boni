@@ -1372,7 +1372,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Semanas",
-      "subtitle": "21/8/2026 - 19/10/2026",
+      "subtitle": "21 ago 2026 - 19 oct 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -1484,7 +1484,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Dias",
-      "subtitle": "30/9/2026 - 19/10/2026",
+      "subtitle": "30 sep 2026 - 19 oct 2026",
       "kind": "line",
       "measure": "spending",
       "unit": "EUR",
@@ -1897,7 +1897,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Rango",
-      "subtitle": "15/11/2025 - 10/2/2026",
+      "subtitle": "15 nov 2025 - 10 feb 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -1969,7 +1969,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Rango cmp",
-      "subtitle": "3/3/2026 - 20/4/2026 - frente a 13/1/2026 - 2/3/2026",
+      "subtitle": "3 mar 2026 - 20 abr 2026 - frente a 13 ene 2026 - 2 mar 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -2039,7 +2039,7 @@
         },
         {
           "key": "previous",
-          "name": "13/1/2026 - 2/3/2026",
+          "name": "13 ene 2026 - 2 mar 2026",
           "points": [
             {
               "key": "2026-W10",
@@ -4976,7 +4976,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Semanas",
-      "subtitle": "14/9/2026 - 20/9/2026",
+      "subtitle": "14 sep 2026 - 20 sep 2026",
       "kind": "hbar",
       "measure": "spending",
       "unit": "EUR",
@@ -6474,7 +6474,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Semanas",
-      "subtitle": "31/1/2026 - 31/3/2026",
+      "subtitle": "31 ene 2026 - 31 mar 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -6586,7 +6586,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Dias",
-      "subtitle": "12/3/2026 - 31/3/2026",
+      "subtitle": "12 mar 2026 - 31 mar 2026",
       "kind": "line",
       "measure": "spending",
       "unit": "EUR",
@@ -6978,7 +6978,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Rango",
-      "subtitle": "15/11/2025 - 10/2/2026",
+      "subtitle": "15 nov 2025 - 10 feb 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -7050,7 +7050,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Rango cmp",
-      "subtitle": "3/3/2026 - 20/4/2026 - hasta hoy - frente a 13/1/2026 - 10/2/2026",
+      "subtitle": "3 mar 2026 - 20 abr 2026 - hasta hoy - frente a 13 ene 2026 - 10 feb 2026",
       "kind": "bar",
       "measure": "spending",
       "unit": "EUR",
@@ -7120,7 +7120,7 @@
         },
         {
           "key": "previous",
-          "name": "13/1/2026 - 10/2/2026",
+          "name": "13 ene 2026 - 10 feb 2026",
           "points": [
             {
               "key": "2026-W10",
@@ -10064,7 +10064,7 @@
     "result": {
       "chart_id": "c1",
       "title": "Semanas",
-      "subtitle": "31/1/2026 - 31/3/2026",
+      "subtitle": "31 ene 2026 - 31 mar 2026",
       "kind": "hbar",
       "measure": "spending",
       "unit": "EUR",

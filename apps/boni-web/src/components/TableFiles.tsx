@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useState } from "react";
+import { fileName } from "../core/fileName.ts";
 import { percent, uploadsIn } from "../core/uploads.ts";
 import { addFilesTo, canDrop, forgetAdded, outgoing, takesFiles, useStore } from "../store.ts";
 
@@ -46,8 +47,8 @@ export function TableFiles({ type }: { type: string }) {
     <ul className="db-uploads" aria-label={t("drop.list")}>
       {list.map((u) => (
         <li key={u.key} className={`db-upload ${u.state}`} aria-busy={u.state === "uploading"}>
-          <span className="db-upload-name" title={u.name}>
-            {u.name}
+          <span className="db-upload-name" title={fileName(u.name)}>
+            {fileName(u.name)}
           </span>
           {u.state === "uploading" ? (
             <>
@@ -55,7 +56,7 @@ export function TableFiles({ type }: { type: string }) {
               <span
                 className="chat-chip-bar"
                 role="progressbar"
-                aria-label={u.name}
+                aria-label={fileName(u.name)}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={percent(u)}
@@ -72,7 +73,7 @@ export function TableFiles({ type }: { type: string }) {
                 className="icon-btn"
                 onClick={() => forgetAdded(type, u.key)}
                 title={t("point.remove")}
-                aria-label={`${t("point.remove")}: ${u.name}`}
+                aria-label={`${t("point.remove")}: ${fileName(u.name)}`}
               >
                 <X size={14} strokeWidth={1.8} />
               </button>

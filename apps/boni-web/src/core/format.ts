@@ -87,11 +87,27 @@ export function dayAndTime(at: string | number, locale = here()): string {
 export const dayOfInstant = (ms: number, locale = here()): string =>
   dateFormat(locale, { dateStyle: "medium" }).format(ms);
 
+const todays = new Map<string, string>();
+/** «Hoy», «Today», made once for each language: a table asks it for every cell. */
+function todayWord(locale: string): string {
+  let word = todays.get(locale);
+  if (word === undefined) {
+    const said = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "day");
+    word = said.charAt(0).toLocaleUpperCase(locale) + said.slice(1);
+    todays.set(locale, word);
+  }
+  return word;
+}
+
 /**
- * A moment where many are listed (an activity, a run, a chip): «1 ene, 09:00», with its year only when it is not this
- * one (`now`), as a list's days (core/recordLine.ts).
+ * A moment where many are listed (an activity, a run, a chip): «Hoy, 21:40» when it is of today, else «1 ene, 09:00»,
+ * with its year only when it is not this one (`now`), as a list's days (core/recordLine.ts).
  */
 export function moment(ms: number, locale = here(), now = Date.now()): string {
+  if (dayOfInstant(ms, locale) === dayOfInstant(now, locale)) {
+    const hour = dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
+    return `${todayWord(locale)}, ${hour}`;
+  }
   const year = dateFormat(locale, { year: "numeric" });
   if (year.format(ms) !== year.format(now)) return dayAndTime(ms, locale);
   const { year: _this, ...short } = DAY_AND_TIME;

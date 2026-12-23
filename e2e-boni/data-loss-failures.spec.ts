@@ -156,7 +156,7 @@ test("task 211 · «Papelera»: no connection to open it, and a restore and a co
   await expect(tableRows(page)).toHaveCount(2);
   await fault(page, { on: "GET api/pages-trash" });
   await openBin(page);
-  await expect(toast(page)).toContainText("Comprueba la conexión");
+  await expect(toast(page)).toContainText("No se pudo abrir la página");
   await expect(bin(page)).toHaveCount(0);
   await fault(page, null);
   await openBin(page);
@@ -177,7 +177,7 @@ test("task 211 · «Papelera»: no connection to open it, and a restore and a co
   await fault(page, { on: "DELETE api/agent/conversations/k_1", cutAfter: CUT });
   await chat(page).hover();
   await chat(page).getByRole("button", { name: "Eliminar" }).click();
-  await expect(toast(page)).toContainText("Sin conexión con el servidor");
+  await expect(toast(page)).toContainText("Sin conexión");
   await expect(chat(page)).toHaveCount(1);
 });
 
@@ -808,7 +808,7 @@ test("task 211 · an automation changed elsewhere, in English: «Reload» and «
   await focused(saved(page).getByRole("button", { name: "Overwrite" }));
   await fault(page, { on: `GET ${PATH}` });
   await reload.click();
-  await expect(toast(page)).toContainText("No connection to the server");
+  await expect(toast(page)).toContainText("Offline");
   await expect(name).toHaveValue("Libros por leer aquí");
   await expect(saved(page)).toContainText("Changed elsewhere");
   await fault(page, null);

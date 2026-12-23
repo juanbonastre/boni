@@ -183,8 +183,21 @@ describe("links", () => {
 
   it("an address as typed", () => {
     expect(linkHref("example.com/a")).toBe("https://example.com/a");
-    expect(linkHref("mailto:ejemplo@example.com")).toBe("mailto:ejemplo@example.com");
+    expect(linkHref("HTTPS://example.com")).toBe("HTTPS://example.com");
+    expect(linkHref("example.com:8080/a")).toBe("https://example.com:8080/a");
     expect(linkHref("no es una dirección")).toBeNull();
     expect(linkHref("palabra")).toBeNull();
+  });
+
+  it("an address the app would open nothing with is none (problem 539)", () => {
+    for (const s of [
+      "javascript:alert(1)",
+      "data:text/html,hola",
+      "file:///tmp/ejemplo.txt",
+      "mailto:ejemplo@example.com",
+      "https://",
+      `https://example.com/${"a".repeat(2000)}`,
+    ])
+      expect(linkHref(s), s.slice(0, 40)).toBeNull();
   });
 });

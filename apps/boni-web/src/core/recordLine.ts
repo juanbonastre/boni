@@ -5,6 +5,7 @@
 import { isCodeTitle, type RecordSays, recordSays } from "@boni/views";
 import type { DataRow, DataType } from "./agent.ts";
 import { deviceZone, localInput, today } from "./clock.ts";
+import { titleShown } from "./fileName.ts";
 import { dateFormat, localeOf, money } from "./format.ts";
 
 /** An amount as money, with its cents and a real minus sign: «−106,46 €», «−€106.46». */
@@ -59,7 +60,7 @@ export function rowLine(
   const title = row.values[def.titleField];
   const fields = hide.length ? def.fields.filter((f) => !hide.includes(f.id)) : def.fields;
   return lineOf(
-    typeof title === "string" ? title : "",
+    typeof title === "string" ? titleShown(def, title) : "",
     recordSays({ ...def, fields }, row.values, (id) => titles[id]),
     lang,
   );

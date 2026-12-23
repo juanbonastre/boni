@@ -6,7 +6,9 @@ import type { DataRow, DataType } from "../core/agent.ts";
 import { deviceZone, instantOf } from "../core/clock.ts";
 import { sortRows } from "../core/rowOrder.ts";
 import { groupRows } from "../core/tableCalc.ts";
-import { filterRows } from "./DatabaseBlock.tsx";
+import { translator } from "../i18n.ts";
+import { whoName } from "./Dash.tsx";
+import { calcText, filterRows } from "./DatabaseBlock.tsx";
 
 const tareas = {
   id: "t_01m6tareas",
@@ -125,4 +127,14 @@ describe("a table by the device's clock", () => {
     const sort = { field: "f_x", desc: true };
     expect(ids(sortRows(rows, box, { layout: "table", sort }))).toEqual(["sí", "sin", "no"]);
   });
+});
+
+it("problem 450 · a table's total has its thousands as its cells do, and a device nobody kept is «Tú»", () => {
+  const es = translator("es");
+  const pages = { id: "f_filas", name: "Filas", type: "number" } as const;
+  const said = (locale: string) => calcText({ kind: "number", n: 2920 }, pages, locale, es);
+  expect([said("es-ES"), said("en-GB")]).toEqual(["2.920", "2,920"]);
+  expect(calcText({ kind: "count", n: 2920 }, pages, "es-ES", es)).toBe("2.920");
+  expect([whoName(es, "user:?"), whoName(translator("en"), "user:?")]).toEqual(["Tú", "You"]);
+  expect(whoName(es, "user:portatil-ejemplo")).toBe("Tú · portatil-ejemplo");
 });

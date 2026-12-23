@@ -68,7 +68,7 @@ test.describe("on a computer", () => {
     // With no connection, they are offered again and go under the same names.
     await fault(page, { on: "POST api/data/files" });
     await paste(page, [{ name: ".tres.txt" }]);
-    await expect(toast(page)).toContainText("«.tres.txt» (no hay conexión)");
+    await expect(toast(page)).toContainText("«.tres.txt» (sin conexión)");
     await fault(page, null);
     await toast(page).getByRole("button", { name: "Reintentar" }).click();
     await expect.poll(async () => JSON.stringify(await saved(page))).toContain('"tres.txt"');

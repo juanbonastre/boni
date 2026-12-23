@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { actorKind, shortModel } from "../core/audit.ts";
+import { actorKind } from "../core/audit.ts";
 import type { ChartData } from "../core/contract.ts";
+import { modelName } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
 import { Chart } from "./Chart.tsx";
 
@@ -168,13 +169,15 @@ export const COLORS = [
 
 /** Who did something, in words: «Tú · portátil», «Lector · deepseek-v4.1-flash», «MCP · claude-code», «Boni». */
 export function whoName(t: T, by: string): string {
+  // A device nobody kept is said as «Tú» and no more.
+  if (by === "user:?" || by === "user:") return t("own.who.user");
   if (by.startsWith("user:")) return t("who.user", { device: by.slice(5) });
   if (by.startsWith("mcp:")) return t("who.mcp", { device: by.slice(4) });
   if (by.startsWith("model:")) {
     const [, role = "", ...rest] = by.split(":");
     const model = rest.join(":");
     const name = t(`models.role.${role}`);
-    return model ? `${name} · ${shortModel(model)}` : name;
+    return model ? `${name} · ${modelName(model)}` : name;
   }
   if (by === "import") return t("who.import");
   if (by.startsWith("connector")) return t("who.connector");

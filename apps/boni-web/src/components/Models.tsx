@@ -8,7 +8,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CatalogueModel,
   type EvalCase,
@@ -29,7 +29,7 @@ import { ApiError } from "../core/api.ts";
 import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
-import { markParts, modelName, moved, nameOfId, used } from "../core/modelChoices.ts";
+import { calledModel, markParts, modelName, moved, nameOfId, used } from "../core/modelChoices.ts";
 import { evalFailText } from "../core/runText.ts";
 import { agentApi, errorText, loadModelChoices, toast, useStore } from "../store.ts";
 import { MenuButton } from "./Menu.tsx";
@@ -43,6 +43,23 @@ const DECIDERS: ModelChoice[] = [
   { connection: "openrouter", model: "typesafe/jev-1.14", zdr: false },
   { connection: "typesafe", model: "jev-1.14.0", zdr: false },
 ];
+
+/** A field just opened takes the focus (problem 446). */
+const focusIn = (el: HTMLElement | null) => el?.focus();
+/** The button that opened a field, drawn again as the field goes, takes the focus back when `closed` said so. */
+function useOpener() {
+  const back = useRef<string | null>(null);
+  return {
+    closed: (id: string) => {
+      back.current = id;
+    },
+    opener: (id: string) => (el: HTMLElement | null) => {
+      if (!el || back.current !== id) return;
+      back.current = null;
+      el.focus();
+    },
+  };
+}
 
 /** A model's evaluation in the list's words (AU-234): «22 de 24», «· Caducada», «· Parcial», «Sin evaluar», or that the
  *  last try reached no model («Fallida», «· La última falló»). */
@@ -167,6 +184,7 @@ export function AccountRows({
             <span className="models-account-edit">
               <select
                 className="input"
+                ref={focusIn}
                 aria-label={t(`models.kind.${r.kind}`)}
                 value={editing.value}
                 onChange={(e) => setEditing({ kind: r.kind, value: e.target.value })}
@@ -315,20 +333,22 @@ export function ModelRows({
               onClick={() => onOpen(m.id)}
             >
               <span className="models-name">{modelName(m.model)}</span>
-              <span className="muted small">{t(`models.conn.${m.connection}`)}</span>
-              <span className={`models-badge ${m.privacy}`}>
-                {t(`models.privacy.${m.privacy}`)}
-              </span>
-              {m.server && <span className="models-badge">{t("models.fromServer")}</span>}
-              {m.tags.map((g) => (
-                <span key={g.id} className="models-tag">
-                  {g.name}
+              <span className="models-item-about">
+                <span className="muted small">{t(`models.conn.${m.connection}`)}</span>
+                <span className={`models-badge ${m.privacy}`}>
+                  {t(`models.privacy.${m.privacy}`)}
                 </span>
-              ))}
-              <span className="models-mark">{markText(t, m)}</span>
+                {m.server && <span className="models-badge">{t("models.fromServer")}</span>}
+                {m.tags.map((g) => (
+                  <span key={g.id} className="models-tag">
+                    {g.name}
+                  </span>
+                ))}
+                <span className="models-mark">{markText(t, m)}</span>
+              </span>
               <span className="models-amount">{m.eur > 0 ? eur(m.eur) : "—"}</span>
             </button>
-            {moves && (
+            {moves && own.length > 1 && (
               <MenuButton
                 className="icon-btn models-move"
                 label=""
@@ -374,6 +394,7 @@ export function Budget({
 }) {
   const [edit, setEdit] = useState<{ monthly: string; warn: string; rate: string } | null>(null);
   const lang = useStore((s) => s.settings.language);
+  const { closed, opener } = useOpener();
   const [errors, setErrors] = useState<{ monthly?: string; warn?: string; rate?: string }>({});
   const { budget } = view;
   const shown = () => ({
@@ -401,6 +422,7 @@ export function Budget({
     try {
       const v = await agentApi.setModelBudget({ monthlyEur, warnAt, usdToEur });
       if (v) onChanged(v);
+      closed("budget");
       setEdit(null);
       toast(t("models.saved"));
     } catch (e) {
@@ -414,9 +436,11 @@ export function Budget({
           <div className="models-form">
             {(["monthly", "warn", "rate"] as const).map((k) => (
               <div key={k} className="models-field">
-                <label>
-                  <span>{t(BUDGET_LABEL[k])}</span>
+                <label className="field">
+                  <span className="field-label">{t(BUDGET_LABEL[k])}</span>
                   <input
+                    className="input"
+                    ref={k === "monthly" ? focusIn : undefined}
                     inputMode={k === "warn" ? "numeric" : "decimal"}
                     value={edit[k]}
                     aria-invalid={errors[k] ? true : undefined}
@@ -435,7 +459,14 @@ export function Budget({
               </div>
             ))}
             <span className="models-actions">
-              <button type="button" className="btn" onClick={() => setEdit(null)}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  closed("budget");
+                  setEdit(null);
+                }}
+              >
                 {t("models.cancel")}
               </button>
               <button type="button" className="btn primary" onClick={() => void save()}>
@@ -461,6 +492,7 @@ export function Budget({
               <button
                 type="button"
                 className="btn ghost small"
+                ref={opener("budget")}
                 onClick={() => {
                   setErrors({});
                   setEdit(shown());
@@ -520,10 +552,12 @@ export function Connections({
   const [asking, setAsking] = useState<{ connection: ModelConnection; lines: string[] } | null>(
     null,
   );
+  const { closed, opener } = useOpener();
   const save = async (connection: ModelConnection, key: string | null) => {
     try {
       const v = await agentApi.setModelKey(connection, key);
       if (v) onChanged(v);
+      closed(connection);
       setTyping(null);
       setAsking(null);
       toast(t("models.saved"));
@@ -604,13 +638,22 @@ export function Connections({
                       }}
                     >
                       <input
+                        className="input"
+                        ref={focusIn}
                         type="password"
                         autoComplete="off"
                         aria-label={t("models.keyLabel", { conn: t(`models.conn.${connection}`) })}
                         value={typing.key}
                         onChange={(e) => setTyping({ connection, key: e.target.value })}
                       />
-                      <button type="button" className="btn" onClick={() => setTyping(null)}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          closed(connection);
+                          setTyping(null);
+                        }}
+                      >
                         {t("models.cancel")}
                       </button>
                       <button type="submit" className="btn primary" disabled={!typing.key.trim()}>
@@ -632,6 +675,7 @@ export function Connections({
                         <button
                           type="button"
                           className="btn ghost small"
+                          ref={opener(connection)}
                           onClick={() => setTyping({ connection, key: "" })}
                         >
                           {t("models.setKey")}
@@ -759,7 +803,7 @@ export function AddPanel({
         title={o.model}
         onClick={() => setPicked(o)}
       >
-        <span className="models-name">{item?.name ?? o.model}</span>
+        <span className="models-name">{item?.name ?? calledModel(o.model)}</span>
         {item ? (
           <>
             <span className="muted small">
@@ -824,6 +868,35 @@ export function AddPanel({
       )}
     </Panel>
   );
+}
+
+/**
+ * «Quitar» undone (problem 351): the model loaded again, with its tags, its place in the list and the rows «De la
+ * cuenta» that named it, as `before` had them. Its evaluation and its spending never went (AU-233).
+ */
+async function restoreModel(m: ListedModel, before: ModelsList): Promise<ModelsList> {
+  const put = await agentApi.addModel({ connection: m.connection, model: m.model, zdr: m.zdr });
+  let now = put ?? before;
+  if (m.tags.length) {
+    const ids: string[] = [];
+    for (const g of m.tags) {
+      // A tag only this model had went with it: made again by its name.
+      const has = now.tags.find((x) => x.id === g.id) ?? now.tags.find((x) => x.name === g.name);
+      const id = has?.id ?? (await agentApi.addTag(g.name));
+      if (id) ids.push(id);
+    }
+    const r = await agentApi.tagModel(m.id, ids, true);
+    if (r && !("where" in r)) now = r;
+  }
+  // Its place among those there now: one added meanwhile stays at the end.
+  const was = before.models.filter((x) => !x.server).map((x) => x.id);
+  const own = now.models.filter((x) => !x.server).map((x) => x.id);
+  const order = [...was.filter((id) => own.includes(id)), ...own.filter((id) => !was.includes(id))];
+  if (order.join("\n") !== own.join("\n")) now = (await agentApi.orderModels(order)) ?? now;
+  for (const r of before.account)
+    if (r.value === m.id && !now.account.find((x) => x.kind === r.kind)?.value)
+      now = (await agentApi.setAccountRow(r.kind, m.id)) ?? now;
+  return now;
 }
 
 /**
@@ -930,6 +1003,20 @@ export function ModelPanel({
       else if (r) {
         onClose();
         onList(r);
+        toast(t("models.removed"), {
+          label: t("toast.undo"),
+          run: () =>
+            void restoreModel(m, list)
+              .then(onList)
+              .catch((e) => {
+                toast(errorText(t, e));
+                // What did come back is shown as it is.
+                void agentApi
+                  .modelsList()
+                  .then((l) => l && onList(l))
+                  .catch(() => undefined);
+              }),
+        });
       }
     } catch (e) {
       fail(e);
@@ -993,6 +1080,7 @@ export function ModelPanel({
               }}
             >
               <input
+                className="input"
                 list="models-tag-names"
                 maxLength={24}
                 aria-label={t("models.tagName")}

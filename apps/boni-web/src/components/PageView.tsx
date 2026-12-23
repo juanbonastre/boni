@@ -49,6 +49,7 @@ import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
+import { fileName } from "../core/fileName.ts";
 import { fold as plain } from "../core/formLogic.ts";
 import {
   colsOf,
@@ -149,6 +150,8 @@ import {
   TextRun,
   toTitle,
 } from "./TextRun.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
+import { LargeHeading, useLargeTitle } from "./titleInView.tsx";
 
 type Block = Page["spec"]["blocks"][number];
 
@@ -224,7 +227,7 @@ export function PageView({ after }: { after?: ReactNode }) {
     return (
       <div className="content page-doc">
         <div className="doc">
-          <h1 className="doc-title">{name || t("page.untitled")}</h1>
+          <LargeHeading className="doc-title">{name || t("page.untitled")}</LargeHeading>
           <LoadFailed failed={failed} again={() => openPage(asked)} />
         </div>
       </div>
@@ -394,7 +397,7 @@ function PageIcon({ page }: { page: Page }) {
           title={t("page.iconChange")}
           align="start"
           width={330}
-          label={page.icon}
+          label={<ThingIcon of={page} size={56} />}
         >
           {picker}
         </PopButton>
@@ -470,6 +473,7 @@ function PageTitle({ page }: { page: Page }) {
   const focus = useStore((s) => s.pageFocus);
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutosize(ref, page.title);
+  useLargeTitle(ref);
   useEffect(() => {
     if (focus && "title" in focus) {
       focusAtEnd(ref.current);
@@ -1112,7 +1116,7 @@ function PageLink({ id }: { id: string }) {
   return (
     <button type="button" className="doc-page-link" onClick={() => void openPage(id)}>
       <span className="doc-page-icon">
-        {target.icon || <FileText size={18} strokeWidth={1.7} />}
+        <ThingIcon of={target} size={18} />
       </span>
       <span className={`doc-page-name${target.title ? "" : " untitled"}`}>
         {target.title || t("page.untitled")}
@@ -1210,9 +1214,9 @@ function BlockRow({
                   : block.type === "link"
                     ? (block.title ?? "")
                     : block.type === "file"
-                      ? block.name
+                      ? fileName(block.name)
                       : block.type === "files"
-                        ? block.files.map((f) => f.name).join(", ")
+                        ? block.files.map((f) => fileName(f.name)).join(", ")
                         : named,
           ),
         )
@@ -1812,6 +1816,9 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
         catalogueOf(state.dataTypes, state.pages, controlsOf(blocks)),
       );
       if (!b) return;
+      // The name it starts with is kept as the user's own: in the app's language from the start (problem 525).
+      for (const key of ["title", "name", "label"])
+        if (typeof b[key] === "string") b[key] = catText(t, b[key]);
       const w = catalogueKind(choice.type)?.w ?? 12;
       // A button goes in the page's flow, where buttons one after another share a row (only what they need).
       const at =
@@ -2001,6 +2008,7 @@ function BlockChoice({
   id,
   at,
   active,
+  phone,
   onEnter,
   onPick,
 }: {
@@ -2008,6 +2016,8 @@ function BlockChoice({
   id: string;
   at: number;
   active: boolean;
+  /** Under a thumb the key it is written with is of no use (522). */
+  phone: boolean;
   onEnter: () => void;
   onPick: () => void;
 }) {
@@ -2029,7 +2039,7 @@ function BlockChoice({
         )}
       </span>
       <span className="menu-text">{it.label}</span>
-      {it.hint && <span className="menu-hint">{it.hint}</span>}
+      {it.hint && !phone && <span className="menu-hint">{it.hint}</span>}
     </button>
   );
 }
@@ -2189,6 +2199,7 @@ function SlashMenu({
                 id={id}
                 at={i}
                 active={i === active}
+                phone={!!phone}
                 onEnter={() => setActive(i)}
                 onPick={() => onPick(it.choice)}
               />
@@ -2255,6 +2266,7 @@ function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
               id={id}
               at={i}
               active={i === active}
+              phone={phoneLayout()}
               onEnter={() => setActive(i)}
               onPick={() => onPick(it.choice)}
             />

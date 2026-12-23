@@ -12,7 +12,6 @@ a11y apps/boni-web/src/components/Audit.tsx 1 2964073a
 a11y apps/boni-web/src/components/AutomationExpr.tsx 3 61d01cbe
 a11y apps/boni-web/src/components/AutomationMail.tsx 3 43d8d040
 a11y apps/boni-web/src/components/AutomationPeople.tsx 2 245cdea3
-a11y apps/boni-web/src/components/AutomationPublish.tsx 1 ea8fec9d
 a11y apps/boni-web/src/components/AutomationRuns.tsx 1 95286793
 a11y apps/boni-web/src/components/AutomationStepView.tsx 5 8260fd28
 a11y apps/boni-web/src/components/AutomationTest.tsx 1 e2baab79

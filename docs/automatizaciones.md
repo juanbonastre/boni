@@ -1529,8 +1529,8 @@ que un paso espere al dueño.
 **El editor** (pantalla 2)
 
 - **AU-62** (F14b, hecho) · La cabecera tiene seis cosas propias: volver y el nombre (se edita ahí), las pestañas
-  «Editor | Ejecuciones», «Guardado» (el borrador se guarda solo; dice además «cambios sin publicar» o «publicada la
-  versión 3»), el interruptor de encendida, «Publicar» y «⋯» (Ejecutar, Versiones, Duplicar, Ajustes, Eliminar).
+  «Editor | Ejecuciones», un solo estado (el borrador se guarda solo: guardado, dice «Sin publicar», «Con cambios» o
+  «Versión 3»; si no, qué pasa con lo de aquí), el interruptor de encendida, «Publicar» y «⋯» (Ejecutar, Versiones, Duplicar, Ajustes, Eliminar).
   Debajo no hay más barras, y al lado solo lo que la barra de Boni lleva en todas las pantallas (plegar la barra
   lateral y la «Bandeja»). La F14b pone lo que no depende de publicar: volver y el nombre, «Guardado» y «⋯» con
   Duplicar y Eliminar. Las pestañas, el interruptor, «Publicar» y el resto de «⋯» llegan con la F14d (AU-17, AU-95 a
@@ -1542,7 +1542,8 @@ que un paso espere al dueño.
   Un guardado no pisa un borrador que esta pestaña no ha visto (tarea 211, problema 27): lleva el `rev` del que
   partió y, si el servidor tiene otro (la misma automatización en otra pestaña u otro dispositivo), lo rechaza (409
   `stale`). Lo escrito aquí se queda en la pantalla y no sale; la cabecera dice «Cambiada en otro sitio · Recargar ·
-  Sobrescribir»: la otra versión, o esta encima de ella. Al volver a mirar una pestaña sin nada sin guardar, se lee
+  Sobrescribir»: la otra versión, o esta encima de ella. Eliminada en otra pestaña, dice «Eliminada en otro sitio ·
+  Restaurar», que la devuelve (AU-191) y guarda lo de aquí. Al volver a mirar una pestaña sin nada sin guardar, se lee
   la de ahora. Lo sostienen `automations.test.ts`, `routes.test.ts` y `automations-two-tabs.spec.ts`.
   Hecho en C1: la cabecera, «Guardado» con sus tres estados, la pausa y la salida, «Duplicar» y «Eliminar» con su
   «Deshacer». Hecho en C2: en el lienzo, la copia tiene cada paso en el mismo sitio. Hecho en G: en la app de
@@ -1551,7 +1552,7 @@ que un paso espere al dueño.
 - **AU-63** (F14b, hecho) · El lienzo va de izquierda a derecha. Un paso es una tarjeta con su icono, su nombre y
   una línea que resume lo que hace («Gastos · este mes · hasta 500»). Las salidas están a la derecha con su nombre;
   las conexiones cuelgan debajo (desde la F14c: AU-40).
-  En la F14b: la tarjeta tiene un ancho fijo; el nombre y el resumen ocupan una línea cada uno y se cortan con puntos
+  En la F14b: la tarjeta tiene un ancho fijo; el nombre ocupa dos líneas como mucho y el resumen, una, y se cortan con puntos
   suspensivos (el texto entero, al pasar el ratón por él y en la vista del paso). El resumen se hace con los
   parámetros a la vista que tienen valor, en su orden, separados por « · »; una cita, sola o dentro de un texto, se
   lee por el nombre de su campo.
@@ -1571,8 +1572,8 @@ que un paso espere al dueño.
   (AU-94). Mientras ensaya dice «Probando…» y no se puede pulsar; el resultado llega entero al acabar (ver cada paso
   mientras corre llega con las ejecuciones, F14d). Si la automatización tiene problemas, no ensaya: marca cada paso
   con problema en su tarjeta y el «Registro» dice cuántos hay; un clic en él lleva al primero. El «Registro» dice «Sin
-  probar» antes de la primera prueba; después, «Última prueba hace 2 min · bien · 6 pasos · 4,1 s · no escribió nada»,
-  o «… · falló en «Filtrar»», y un clic selecciona ese paso.
+  probar» antes de la primera prueba; después, un estado, «Completada» o «Falló en «Filtrar»», y un clic selecciona ese paso (si se eliminó, su nombre sin
+  enlace); cuándo, cuántos pasos, cuánto tardó y que no escribió nada, al pasar el ratón y al desplegarlo.
   Hecho en E: todo lo de arriba; el «Registro» que se despliega es de la F14d (AU-101).
 - **AU-65** (F14b, hecho) · Un paso se añade de cuatro maneras, y las cuatro abren el mismo panel: el «+» de
   arriba, el «+» de una salida sin conectar (o arrastrar desde ella), el «+» de una flecha seleccionada y el clic
@@ -1604,7 +1605,7 @@ que un paso espere al dueño.
   Hecho en E: todo lo de arriba. Hecho en F: sin cuenta en las flechas de un paso que falló.
 - **AU-68** (F14b, hecho) · Deshacer y rehacer en el lienzo, y copiar y pegar pasos, con las teclas de siempre.
   En la F14b: `Ctrl`/`⌘`+`Z` deshace y `Ctrl`/`⌘`+`Mayús`+`Z` (o `Ctrl`+`Y`) rehace; `Ctrl`/`⌘`+`C`, `X` y `V` copian,
-  cortan y pegan los pasos seleccionados con las flechas que hay entre ellos; `Supr` elimina lo seleccionado, `Intro`
+  cortan y pegan los pasos seleccionados con las flechas que hay entre ellos; `Ctrl`/`⌘`+`A` los selecciona todos; `Supr` elimina lo seleccionado, `Intro`
   abre el paso y `Esc` cierra. Deshacer alcanza a todo lo que cambia el lienzo o un paso (añadir, eliminar, conectar,
   mover, cambiar el nombre, los parámetros y los ajustes) desde que se abrió el editor; no se guarda entre sesiones.
   Lo deshecho se guarda como cualquier otro cambio del borrador. Un paso pegado tiene un id nuevo y, si su nombre ya
@@ -1623,7 +1624,8 @@ que un paso espere al dueño.
   fila»). Al elegir, el paso queda conectado y se abre. Una categoría aparece cuando su fase la construye (§5.10).
   En la F14b hay un disparador («Disparado por el usuario») y tres categorías: «Leer o escribir en una colección»,
   «Transformar filas» y «Decidir el camino». El buscador busca en todas a la vez por el nombre del paso y de sus
-  acciones; sin resultados dice «Nada con «…»». Con menos de 1100 px de ancho (AU-74) el panel va encima del
+  acciones; sin resultados dice «Nada con «…»». `Intro` añade el primero, o el elegido con las flechas. Con menos de 1100 px de
+  ancho (AU-74) el panel va encima del
   lienzo, no al lado.
   Hecho en C2: el panel, «Disparador», las tres categorías, «Añadir otro disparador», las acciones de «Colección»,
   el buscador y «Nada con «…»», y el panel encima del lienzo bajo 1100 px. Hecho en D: el paso elegido se abre.
@@ -1663,7 +1665,7 @@ que un paso espere al dueño.
   Hecho en E: todo lo de la F14b; «Fijar», «Consola» y «Lo que hizo» llegan con sus fases.
 - **AU-73** (F14b, hecho) · Arriba a la derecha está «Probar paso». Si no se puede pulsar, dice por qué.
   En la F14b no se puede pulsar en dos casos, y lo dice al lado: «Falta: Colección» (los parámetros obligatorios
-  vacíos, por su nombre) y «Probando…».
+  vacíos, por su nombre) y «Probando…»; y en un paso al que no llega ningún disparador, que tampoco se prueba.
   Hecho en D: «Probar paso» arriba a la derecha y «Falta: Colección» a su lado. Hecho en E: se pulsa, y mientras
   prueba dice «Probando…» al lado y no se puede pulsar (AU-91).
 - **AU-74** (F14b, hecho) · En una ventana estrecha, Entrada y Salida pasan a ser pestañas. En el teléfono las
@@ -1740,7 +1742,7 @@ que un paso espere al dueño.
   En la F14b lo dice un aviso: «Se quitó: Ordenar por, Límite · Deshacer».
 - **AU-83** (F14b, en parte) · Un parámetro obligatorio vacío no se marca hasta salir de él, probar o publicar.
   Hecho en D: sin marca al abrir el paso; al salir de él, la marca en el parámetro y en la tarjeta, que se va cuando
-  tiene valor. Hecho en E: al «Probar» o «Probar paso» se marcan todos, también en su tarjeta; entrar en el editor de
+  tiene valor. Hecho en E: al «Probar» o «Probar paso» se marcan todos los de los pasos que había, también en su tarjeta; entrar en el editor de
   condiciones o en una lista de filas no es salir. Falta: marcarlos al publicar, que es de la F14d (llega con
   «Publicar», AU-17); la F14b no publica.
   Hecho en la tarea 213: un campo que las filas que llegan ya no traen, o una opción que su campo ya no tiene, se
@@ -1854,8 +1856,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   dice apagado. La función que ejecuta de verdad no tiene un parámetro por el que entre un documento: recibe la
   automatización y lee su versión publicada del almacén; «Probar» es otra función, que no tiene ejecución y no
   escribe (AU-90). Cada escritura lleva su ejecución en el registro de operaciones, y la ejecución guarda su
-  versión. «Guardado» dice «publicada la versión 4» cuando el borrador es el documento que corre y «cambios sin
-  publicar» cuando no (AU-62), comparando huellas. Las tablas están en el almacén del usuario (D-02) y ninguna pasa
+  versión. La cabecera dice «Versión 4» cuando el borrador es el documento que corre y «Con
+  cambios» cuando no (AU-62), comparando huellas. Las tablas están en el almacén del usuario (D-02) y ninguna pasa
   por el registro de operaciones: una versión no se deshace, se publica otra.
   Lo sostiene `publish.test.ts`: con un borrador que escribiría una cosa y una versión publicada que escribe otra,
   cada ruta de `automations/routes.ts` que ejecuta escribe solo lo de la publicada; sin publicar, ninguna ejecuta; el
@@ -1868,7 +1870,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   `version` a 0 para comparar un borrador con ella.
   Desde la tarea 211, «Publicar» tampoco enseña un borrador que la pantalla no ha mostrado: lo carga y lo dice.
   Hecho en P1: la ruta que publica (`POST …/:id/publish`, acción `automations.publish`, tailnet) con su botón en la
-  cabecera, y «Guardado» seguido de «· sin publicar», «· publicada la versión 4» o «· cambios sin publicar»
+  cabecera, y, guardado, «Sin publicar», «Versión 4» o «Con cambios»
   (`publishWord`, con `diffAutomations` contra el documento de la versión que corre, `GET …/versions/:n`). La ruta que
   ejecuta la registró P2 (AU-97).
 - **AU-96** (F14d, hecho) · «Publicar» (pantalla 10) enseña tres cosas: qué cambia respecto a la versión que
@@ -1949,7 +1951,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   esta» abre «Publicar» (AU-96) con el documento de esa versión en lugar del borrador: lo que cambia respecto a la
   que corre, lo que falta (las colecciones de hoy pueden no ser las de entonces) y lo que podrá hacer. Publicar ahí
   hace una versión nueva con ese documento; la historia no se reescribe. El borrador no se toca: se queda con lo
-  último que el dueño escribió y dice «cambios sin publicar», así que volver atrás por un fallo no le cuesta el trabajo
+  último que el dueño escribió y dice «Con cambios», así que volver atrás por un fallo no le cuesta el trabajo
   que tenía a medias. Decidido el 2026-11-16 (decisión 12 del §10).
   Lo sostienen `publish.test.ts` (volver a la 2 desde la 4 hace la 5 con el documento de la 2 y deja el borrador
   como estaba) y `automations-publish.spec.ts` (la lista, ver, comparar, volver).
@@ -1963,7 +1965,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   corre»; la elegida en su lienzo solo para ver; «Comparar con» pone las dos lado a lado, la vieja a la izquierda,
   con cada tarjeta marcada «Añadido», «Quitado» o «Cambiado» (`compared`, sobre `diffAutomations`) y las líneas de
   «Publicar» encima; «Volver a esta» abre «Publicar» (AU-96) con su documento, y publicar ahí deja el borrador como
-  estaba y la cabecera en «cambios sin publicar». Solo se pide el documento de las que se ven (200 versiones en la
+  estaba y la cabecera en «Con cambios». Solo se pide el documento de las que se ven (200 versiones en la
   prueba de volumen, A-15).
 - **AU-99** (F14d, hecho) · La pestaña «Ejecuciones» (pantalla 8): a la izquierda la lista, con «Todas | Fallos |
   Pruebas» (cuándo, cómo acabó, cuánto tardó, qué la inició, qué versión; las pruebas, marcadas); a la derecha el
@@ -2109,16 +2111,16 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   caja de verdad a medias.
 - **AU-191** (F14d, hecho) · Una automatización eliminada se recupera. «Eliminar» (AU-62) la apaga y la quita
   de la lista, y guarda su borrador, sus versiones y sus ejecuciones. Además del «Deshacer» de su aviso, que se va,
-  la lista tiene «Eliminadas» (en su «⋯»): cada una con «Recuperar», que la devuelve apagada, con todo lo suyo. Una
+  la lista tiene «Eliminadas» (en su «⋯»): cada una con «Restaurar», como en la «Papelera», que la devuelve apagada, con todo lo suyo. Una
   eliminada no corre nunca, la inicie quien la inicie, ni entra en el mapa. Borrarla del todo no está en la F14d.
   Extiende `setAutomationDeleted` y la ruta `restore`, que ya existen.
   Lo sostienen `publish.test.ts` (eliminada no corre a su hora ni a mano; recuperada vuelve apagada, con sus
-  versiones y sus ejecuciones) y `automations-publish.spec.ts` («Eliminadas» y «Recuperar»).
+  versiones y sus ejecuciones) y `automations-publish.spec.ts` («Eliminadas» y «Restaurar»).
   Hecho en S1: eliminarla la apaga (`enabled = 0`) y recuperarla no la enciende; `runPublished` no la encuentra;
-  `deletedAutomations` del almacén da la lista, y «Recuperar» es la ruta `restore` que ya había.
+  `deletedAutomations` del almacén da la lista, y «Restaurar» es la ruta `restore` que ya había.
   Hecho en P3b: «Eliminadas» en la app (`AutomationDeleted.tsx`): el «⋯» de la lista, junto a su título (no en el
   móvil), abre las eliminadas, leídas de la misma colección que la lista (`GET …/t_sys_flujos/rows?deleted=1`,
-  `deletedAutomationRows`, sin leer ningún borrador), cada una con «Recuperar» (la ruta `restore`), que la devuelve a
+  `deletedAutomationRows`, sin leer ningún borrador), cada una con «Restaurar» (la ruta `restore`), que la devuelve a
   la lista «Apagada»; desde un dispositivo compartido lo niega.
   Hecho en la tarea 149: una eliminada no corre a su hora aunque su interruptor siga encendido, y recuperada vuelve
   a correr solo cuando se enciende (`scheduler.test.ts`); el mapa no la pinta, ni su nodo ni sus flechas, y
@@ -2247,7 +2249,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   | Su mano añade un paso «Colección»: «Crear una fila» y «Modificar filas» nacen con «Sí» (AU-187, decisión 13) | Se queda. Es el único «Sí» que no es un toque suyo en la celda, y así se decidió | `consent.test.ts` («AU-187 · the value each action is born with…») |
   | «Duplicar» (`duplicateAutomation`) | Copia los suyos sin un toque nuevo; la copia nace sin publicar. Se quedan (decisión 13) | `publish.test.ts` («AU-188 · the ways a «Sí» stays…») |
   | «Volver a esta» (AU-98) | Vuelve un documento que él publicó: se quedan sin un toque nuevo, y «Publicar» los enseña antes. Se quedan (decisión 13) | la misma |
-  | Recuperar una eliminada (AU-191), con «Recuperar» o con el «Deshacer» de su aviso | Devuelve lo que ya tuvo, sin un «Sí» más, y apagada. Se quedan (decisión 13) | la misma |
+  | Recuperar una eliminada (AU-191), con «Restaurar» o con el «Deshacer» de su aviso | Devuelve lo que ya tuvo, sin un «Sí» más, y apagada. Se quedan (decisión 13) | la misma |
   | «Deshacer» (el del almacén, el de un turno, el de una ejecución) | No toca un borrador ni una versión, que no son operaciones del registro (AU-95): ni devuelve un «Sí» que él quitó ni quita uno que puso | `publish.test.ts` («AU-188 · no Undo gives a «Sí» back…») |
   | El asistente propone o cambia una (`automations.create`, `automations.edit`, A-35; F16) | Baja | `consent.test.ts` («AU-188 · `lowerYes` lowers every «Sí»…») y `publish.test.ts` («AU-188 · every function of the service that writes a draft…»); su caso propio entra con la F16 |
   | `automations_propose` del MCP (AU-144; F16) | Baja | las mismas; su caso, con la F16 |
@@ -3460,7 +3462,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   autor, marcada «Convertida» en «Versiones»; la publicada es la que corría. Un borrador a medias (`flow_drafts`) es
   su borrador. Los sitios de los pasos no se guardan: los pone «Ordenar».
   Lo que ve: la primera vez que abre «Automatizaciones» (donde estaba «Flujos»), la lista con las suyas y las cuatro
-  de Boni y, arriba, una franja: «Tus flujos son ahora automatizaciones». La franja lista las convertidas y dice de
+  de Boni y, arriba, una franja: «Convertidas en automatizaciones». La franja lista las convertidas y dice de
   cada una «Hace lo mismo» o «Lo que cambia» (AU-224) y, desde entonces, cómo le va: «3 ejecuciones desde la
   conversión · ninguna falló». Se queda hasta que él la cierra, y después está en «⋯ → Conversión». Un aviso en la
   app, una vez, lleva a ella. En la lista, «Formato anterior» no sale: todo está convertido. Un flujo con una
@@ -3497,7 +3499,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   estado si no es «Convertida», «N ejecuciones desde la conversión · ninguna falló» y «Hace lo mismo» o «Lo que
   cambia» plegado; «N versiones de antes no se pudieron convertir»; «Cerrar» la lleva a «⋯ → Conversión»; el aviso
   de la app, una vez por dispositivo, con «Ver»; «Convertida» en «Versiones»; y «⋯ → Volver al flujo de antes»,
-  que la deja apagada con «En el flujo de antes» en lugar del interruptor y cancela en el mismo paso lo que esperaba
+  que la deja apagada con «Formato anterior» en lugar del interruptor y cancela en el mismo paso lo que esperaba
   respuesta, y «⋯ → Convertir otra vez», con el interruptor como el dueño lo dejó antes de volver (apagada sigue
   apagada). Ninguna de las dos cambia una versión ni pone un «Sí», «Volver al de Boni» tampoco; ninguna es de un
   modelo ni del MCP; desde un dispositivo compartido se ven y se niegan
@@ -3608,8 +3610,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `apps/boni-web` sale con su versión de escritorio (I-05). Para el MCP, AU-144. La prueba:
   `e2e-boni/automations-before.spec.ts`.
   Hecho en P1 de la F16: en el teléfono, el aviso de la conversión lleva a la lista con la franja; una convertida se
-  mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «En el flujo de
-  antes» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
+  mira, se ejecuta y se enciende o apaga, sin «Publicar» ni «⋯»; una en el flujo de antes dice «Formato anterior» y no tiene interruptor; ir y volver entre el flujo y la automatización no se ofrece. Las rutas nuevas están
   bajo `api/agent`, así que `Net.kt` y `paths.cjs` no cambian («AU-229 · …»). Falta: `GET /api/agent/flows` con la
   lista vacía cuando se quite el motor de antes (AU-152), y el MCP (AU-144).
 
@@ -5737,7 +5738,7 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
       guardado. Prueba: `runs.test.ts` («AU-190 · a server that starts with a run still marked as running…»), en
       el PR del servidor que trae las ejecuciones.
     - **«Volver a esta» publica una versión nueva y no toca el borrador** (AU-98). Volver a la 2 desde la 4 hace la
-      5 con el documento de la 2; el borrador se queda con lo último que escribió y dice «cambios sin publicar».
+      5 con el documento de la 2; el borrador se queda con lo último que escribió y dice «Con cambios».
       La otra: que el borrador pasara a ser también el de la 2 y lo que tenía a medias se perdiera. Prueba:
       `publish.test.ts` (AU-98), en el PR del servidor que trae publicar y las versiones.
     - **Publicar por primera vez la enciende, y la pantalla lo dice antes** (AU-194). Publicada a las 07:50, corre
@@ -5770,7 +5771,7 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
     - **Poner un «Sí» y publicar, solo desde un dispositivo personal** (AU-188, como aceptar una propuesta, P21).
       Desde uno compartido el editor deja ver y probar. La otra: desde cualquier dispositivo con su sesión. Prueba:
       `publish.test.ts` («AU-188 · setting a «Sí» and publishing are refused…»), en S1.
-    - **«Duplicar», «Volver a esta» y «Recuperar» conservan un «Sí»** (AU-188): devuelven un documento cuyo «Sí»
+    - **«Duplicar», «Volver a esta» y «Restaurar» conservan un «Sí»** (AU-188): devuelven un documento cuyo «Sí»
       puso él, y los dos primeros pasan por «Publicar». La otra: bajar a «Preguntar» en la copia y en lo recuperado,
       y él los pondría otra vez. Prueba: `publish.test.ts` («AU-188 · the ways a «Sí» stays…»), en S1.
 14. **Una parada a medias se queda como está, y lo que escribe para «Probar» en un dispositivo compartido es suyo.**

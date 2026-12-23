@@ -182,6 +182,11 @@ describe("A-03 · the server's two entries", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("<title>Boni</title>");
     expect((await fetch(`${tailnet}/boni/assets/app.js`)).status).toBe(200);
+    // Asked again, the page answers that it is the same one (problem 410), with its own headers.
+    const etag = page.headers.get("etag") ?? "";
+    const again = await fetch(`${tailnet}/boni/`, { headers: { "if-none-match": etag } });
+    expect([again.status, again.headers.get("cache-control")]).toEqual([304, "no-cache"]);
+    expect(again.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect((await fetch(`${tailnet}/boni`, { redirect: "manual" })).headers.get("location")).toBe(
       "/boni/",
     );

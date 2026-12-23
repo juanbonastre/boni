@@ -2,6 +2,7 @@
 import { Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
+import { fileName } from "../core/fileName.ts";
 import { dayAndTime, localeOf } from "../core/format.ts";
 import { IMAGE_FILE, splitQuote, withoutImagePlaceholders } from "../core/mailText.ts";
 import { webmailOf } from "../core/webmail.ts";
@@ -132,7 +133,7 @@ export function MailView({
                   onClick={() => void open(id)}
                 >
                   <Paperclip size={12} strokeWidth={2} aria-hidden="true" />
-                  {titles[id] || t("db.file")}
+                  {fileName(titles[id] ?? "") || t("db.file")}
                 </button>
               ))}
             </dd>

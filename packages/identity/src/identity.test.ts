@@ -93,6 +93,22 @@ describe("accounts and sessions", () => {
     expect(sessionOf(db, s?.token)).toBeNull(); // and it is gone
   });
 
+  it("a name typed with other capitals logs in while only one account can be meant, by its own name (problem 442)", () => {
+    const db = system();
+    addAccount(db, "ejemplo01", PASS);
+    const enter = (name: string, password = PASS) =>
+      login(db, name, password, "movil", { kind: "phone", listener: "tailnet" })?.account.name;
+    expect(enter("EJEMPLO01")).toBe("ejemplo01");
+    expect(enter("Ejemplo01", "otra-contrasena-123")).toBeUndefined();
+    expect(enter("ejemplo0_")).toBeUndefined();
+    // Two that differ only in their capitals: each by its exact name, any other spelling is neither.
+    addAccount(db, "Ejemplo01", "otra-contrasena-123");
+    expect(enter("ejemplo01")).toBe("ejemplo01");
+    expect(enter("Ejemplo01", "otra-contrasena-123")).toBe("Ejemplo01");
+    expect(enter("EJEMPLO01")).toBeUndefined();
+    expect(enter("EJEMPLO01", "otra-contrasena-123")).toBeUndefined();
+  });
+
   it("one device per name, its own sessions revoked alone, a new password ends them all", () => {
     const db = system();
     addAccount(db, "ana", PASS);

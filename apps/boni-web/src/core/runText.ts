@@ -5,7 +5,9 @@
  * Registro, the map's run card and «Copiar» say it so. Text from a mail or a model stays text.
  */
 import type { MapNode, RunDetail, RunStep } from "./agent.ts";
+import { deviceZone } from "./clock.ts";
 import { dayAndTime } from "./format.ts";
+import { modelName } from "./modelChoices.ts";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 const or = (t: T, k: string, fallback: string) => {
@@ -162,7 +164,7 @@ export function runWords(t: T, d: RunDetail, money: (usd: number) => string): Ru
     ),
     models: d.models.map(
       (m) =>
-        `${or(t, `log.role.${m.role}`, m.role)} · ${m.model} · ${m.input} → ${m.output}${m.cost !== null ? ` · ${money(m.cost)}` : ""}`,
+        `${or(t, `log.role.${m.role}`, m.role)} · ${modelName(m.model)} · ${m.input} → ${m.output}${m.cost !== null ? ` · ${money(m.cost)}` : ""}`,
     ),
   };
 }

@@ -11,6 +11,7 @@
  * docs/design-guide.md «Mis datos».
  */
 import { MAX_NAME } from "@boni/entities";
+import { SYS } from "@boni/views";
 import {
   Background,
   BackgroundVariant,
@@ -36,8 +37,6 @@ import {
   useReactFlow,
   type Viewport,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
-import { SYS } from "@boni/views";
 import {
   CornerLeftUp,
   Database,
@@ -82,6 +81,7 @@ import {
 } from "../store.ts";
 import { MenuRow, MenuSep, PointMenu } from "./Popover.tsx";
 import { LEVEL_ICONS, ProtectionMenu } from "./Protection.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 
 const LEVELS: AiLevel[] = ["visible", "opaque", "restricted", "private"];
 /** How many names a card says of who writes it and who reads it. */
@@ -354,7 +354,11 @@ function Canvas({
         height: stage.current?.clientHeight ?? 0,
       };
       const l = layoutOf(diagram, size.width || undefined);
-      setNodes(nodesOf(diagram, l, usage));
+      // What was measured is kept: a card with no size is not drawn, and one in a frame goes to its corner meanwhile.
+      setNodes((before) => {
+        const sizes = new Map(before.map((n) => [n.id, n.measured]));
+        return nodesOf(diagram, l, usage).map((n) => ({ ...n, measured: sizes.get(n.id) }));
+      });
       setEdges(edgesOf(diagram, l, t("data.many")));
       const was = drawn.current;
       drawn.current = new Set(l.cards.map((c) => c.id));
@@ -745,7 +749,7 @@ function CollectionPanel({
     <aside className="flow-step-panel data-panel" aria-label={type.name}>
       <div className="flow-panel-head">
         <h3>
-          {type.icon && <span className="db-icon">{type.icon}</span>}
+          <ThingIcon of={type} size={15} none={null} className="db-icon" />
           {type.name}
         </h3>
         <button

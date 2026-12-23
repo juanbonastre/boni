@@ -3,6 +3,7 @@
  * and says of each why, so none of them goes without a word and a lost connection is called that.
  */
 import { ApiError, OfflineError, TimeoutError } from "./api.ts";
+import { fileName } from "./fileName.ts";
 
 export type FileWhy = "big" | "empty" | "name" | "offline" | "slow" | "refused" | "unplaced";
 export interface NotKept {
@@ -56,7 +57,8 @@ export function notKeptText(
   t: (key: string, params?: Record<string, string | number>) => string,
   files: readonly NotKept[],
 ): string {
-  const one = (f: NotKept) => t("file.lost.one", { name: f.name, why: t(`file.why.${f.why}`) });
+  const one = (f: NotKept) =>
+    t("file.lost.one", { name: fileName(f.name), why: t(`file.why.${f.why}`) });
   if (files.length === 1) return t("file.lost", { list: one(files[0] as NotKept) });
   const rest = files.length - NAMED;
   return t("file.lostN", {

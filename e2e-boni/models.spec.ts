@@ -62,7 +62,7 @@ import {
   RUNS_DAILY_TEST,
   RUNS_TURN_TOLD,
 } from "./agent-scenarios.ts";
-import { openApp, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
+import { openApp, openInboxPage, openInTree, recorded, TEMPLATE } from "./fixtures.ts";
 
 /**
  * Boni's models (design audit, decided 2026-10-25; without uses since task 154, §5.16): what configures them is Ajustes →
@@ -127,8 +127,8 @@ test("AU-232 · «Modelos» is one list and no use is named in it", async ({ pag
   await expect(rows(page).locator(".models-name")).toHaveText([
     "deepseek-v4.1-flash",
     "glm-5.2",
-    "claude-opus-5-5",
-    "claude-haiku-4-5",
+    "Claude Opus 5.5",
+    "Claude Haiku 4.5",
   ]);
   const flash = rows(page).nth(0);
   await expect(flash).toContainText("OpenRouter");
@@ -141,7 +141,7 @@ test("AU-232 · «Modelos» is one list and no use is named in it", async ({ pag
   await expect(rows(page).nth(2)).toContainText("Del servidor");
   // Above it «De la cuenta», a row per kind of call; under it the spending, the budget and «Claves».
   await expect(modal.locator(".models-account > li")).toHaveText([
-    /^Agente\s*claude-opus-5-5 · Del servidor/,
+    /^Agente\s*Claude Opus 5\.5 · Del servidor/,
     /^Lectura\s*Barato · deepseek-v4.1-flash/,
   ]);
   await expect(modal.locator(".kpi").first()).toContainText("3,42 €");
@@ -273,7 +273,7 @@ test("AU-233 · a model added is «Sin evaluar» and is offered nowhere", async 
   await expect(compare.locator(".decide-error")).toHaveText("Ya está en la lista.");
   await compare.getByRole("button", { name: "Añadir" }).click();
   // It opens where the list was: «Sin evaluar», used nowhere.
-  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("Claude Opus 5.5");
   await expect(panel.getByRole("region", { name: "Evaluación" })).toContainText("Sin evaluar");
   await expect(panel.getByRole("region", { name: "Se usa en" })).toContainText("Ningún sitio");
   await page.keyboard.press("Escape");
@@ -415,14 +415,14 @@ test("AU-236 · «Cambiar» a row «De la cuenta» offers what its kind may choo
     "Para revisar · Sin modelo",
     "De antes · Caducada",
     "deepseek-v4.1-flash",
-    "claude-haiku-4-5",
+    "Claude Haiku 4.5",
   ]);
   await expect(select).toHaveValue(BARATO_ID);
   await expect(select.locator("option", { hasText: "Para revisar" })).toBeDisabled();
   await expect(row).toContainText("La usan 6 automatizaciones");
   await select.selectOption(HAIKU_ID);
   await row.getByRole("button", { name: "Guardar" }).click();
-  await expect(row).toContainText("claude-haiku-4-5");
+  await expect(row).toContainText("Claude Haiku 4.5");
   await expect(row.getByRole("combobox")).toHaveCount(0);
   expect(await requests(page, "PUT api/agent/models/account")).toEqual([
     `PUT api/agent/models/account/reading {"value":"${HAIKU_ID}"}`,
@@ -514,8 +514,8 @@ test("AU-232 · the order is his: a row dragged, or «Subir» and «Bajar» in i
   await expect(rows(page).locator(".models-name")).toHaveText([
     "glm-5.2",
     "deepseek-v4.1-flash",
-    "claude-opus-5-5",
-    "claude-haiku-4-5",
+    "Claude Opus 5.5",
+    "Claude Haiku 4.5",
   ]);
   // Dragged back, as a person does.
   await rows(page).nth(1).dragTo(rows(page).nth(0));
@@ -533,14 +533,14 @@ test("AU-242 AU-243 · the chat's chip ends in «Añadir modelo» only on a pers
   await page.getByRole("button", { name: /^Conversación/ }).click();
   const chip = page.locator(".chat-model-btn");
   // Nothing chosen: the account's model.
-  await expect(chip).toHaveText("claude-opus-5-5");
+  await expect(chip).toHaveText("Claude Opus 5.5");
   await chip.click();
   const menu = page.locator(".chat-model-menu");
   // «El de la cuenta» and the models that answer as «Agente», no tags.
   await expect(menu.getByRole("menuitemradio")).toHaveText([
-    /^claude-opus-5-5\s*el de tu cuenta/,
+    /^Claude Opus 5\.5\s*el de tu cuenta/,
     "deepseek-v4.1-flash",
-    "claude-opus-5-5",
+    "Claude Opus 5.5",
   ]);
   await expect(menu).not.toContainText("Barato");
   await menu.getByRole("button", { name: "Añadir modelo" }).click();
@@ -610,7 +610,7 @@ test("AU-242 · what the chat's chip offers is read again when «Modelos» chang
   await panel.getByRole("textbox", { name: "Buscar un modelo" }).pressSequentially("opus");
   await panel.getByRole("button", { name: /^Anthropic: Claude Opus 5\.5/ }).click();
   await panel.locator(".models-compare").getByRole("button", { name: "Añadir" }).click();
-  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5.5");
+  await expect(panel.locator("h3").first()).toHaveText("Claude Opus 5.5");
   const asked = () => requests(page, "GET api/agent/models/choices");
   await expect.poll(asked).toHaveLength(2);
   await page.keyboard.press("Escape");
@@ -625,9 +625,9 @@ test("AU-242 · what the chat's chip offers is read again when «Modelos» chang
   // The chat never closed: its chip offers the evaluated model, read once more as «Modelos» closed.
   await chip.click();
   await expect(menu.getByRole("menuitemradio")).toHaveText([
-    /^claude-opus-5-5\s*el de tu cuenta/,
+    /^Claude Opus 5\.5\s*el de tu cuenta/,
     "deepseek-v4.1-flash",
-    "claude-opus-5-5",
+    "Claude Opus 5.5",
     "glm-5.2",
   ]);
   expect(await asked()).toEqual(Array(4).fill("GET api/agent/models/choices?kind=agent"));
@@ -812,7 +812,7 @@ test("«Flujos» is one of Boni's collections: «Tabla» and «Mapa»; the map c
   await expect(leer).toContainText("Llega a Correos");
   await expect(leer).toContainText("42 ejecuciones");
   await expect(leer).toContainText("De Boni");
-  await expect(leer).toContainText("claude-haiku-4-5");
+  await expect(leer).toContainText("Claude Haiku 4.5");
   await expect(card("Tarea")).toContainText("128 elementos");
   // An arrow's verb and its number; what carries a mail's words is marked.
   await expect(map.locator(".mp-edge-label", { hasText: "trae · 42" })).toHaveClass(/outside/);
@@ -2820,10 +2820,7 @@ test("a flow a model proposed waits in the inbox, drawn with what it changes; «
     },
   });
   await page.getByRole("button", { name: /^Conversación/ }).click();
-  await page
-    .locator(".chat-tools")
-    .getByRole("button", { name: /^Bandeja/ })
-    .click();
+  await openInboxPage(page);
   const cards = page.locator(".proposal.flow-proposal");
   await expect(cards).toHaveCount(2);
   const made = cards.first();

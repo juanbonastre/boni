@@ -218,11 +218,13 @@ describe("the store", () => {
     }
   });
 
+  /** The migration that remakes them: the last one that is code. */
+  const REMAKE = MIGRATIONS.findLastIndex((m) => typeof m !== "string");
   it("A-49 · remakes the records and their history with the long values last, keeping every row, its place and the log's counter (task 173)", () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-store-"));
     dirs.push(dir);
     const db = new DatabaseSync(join(dir, "old.db"));
-    const before = MIGRATIONS.length - 1;
+    const before = REMAKE;
     for (const m of MIGRATIONS.slice(0, before)) typeof m === "string" ? db.exec(m) : m(db);
     db.exec(`PRAGMA user_version = ${before}`);
     const put = db.prepare(
@@ -304,7 +306,7 @@ describe("the store", () => {
     const again = new DatabaseSync(join(dir, "old.db"));
     try {
       const once = rows(again);
-      (MIGRATIONS.at(-1) as (d: DatabaseSync) => void)(again);
+      (MIGRATIONS[REMAKE] as (d: DatabaseSync) => void)(again);
       expect(rows(again)).toEqual(once);
     } finally {
       again.close();
@@ -873,7 +875,9 @@ describe("the store", () => {
       { kind: "delete", target: keep.entity.id, undone: false },
     ]);
     expect(store.runUndoable("r9")).toBe(true);
+    expect(store.runsTouched()).toEqual([]);
     store.undoRun("r9", me);
+    expect(store.runsTouched()).toEqual(["r9"]);
     expect(store.runOps("r9").every((o) => o.undone)).toBe(true);
     expect(store.runUndoable("r9")).toBe(false);
     expect(store.runOps("nada")).toEqual([]);

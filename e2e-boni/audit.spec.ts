@@ -74,8 +74,8 @@ test("Auditoría: who did what on what; a row opens what reached it and what it 
   await expect(rows.nth(4)).toContainText("https://example.com/agenda");
   await expect(rows.nth(6)).toHaveClass(/denied/);
   await expect(rows.nth(6)).toContainText("Intentó: Editó");
-  await page.getByRole("button", { name: "Verificar la cadena" }).click();
-  await expect(page.locator(".audit-chain.ok")).toHaveText("Cadena verificada");
+  await page.getByRole("button", { name: "Comprobar registro" }).click();
+  await expect(page.locator(".audit-chain.ok")).toHaveText("Registro intacto");
 
   await rows.first().click();
   const panel = page.locator(".audit-panel");

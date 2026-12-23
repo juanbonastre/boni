@@ -12,6 +12,7 @@ import { cpu, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import {
+  changedUpTo,
   citationFor,
   citedName,
   codeCitation,
@@ -408,4 +409,13 @@ describe("the citation a dragged field writes", () => {
       }
     },
   );
+
+  it("problem 389 · where the caret goes in a text that comes back: at the end of what changed, never past it", () => {
+    expect(changedUpTo("hola mundo", "hola gran mundo")).toBe("hola gran ".length);
+    expect(changedUpTo("hola gran mundo", "hola mundo")).toBe("hola ".length);
+    expect(changedUpTo("aab", "ab")).toBe(1);
+    expect(changedUpTo("ab", "aab")).toBe(2);
+    expect(changedUpTo("", "abc")).toBe(3);
+    expect(changedUpTo("abc", "")).toBe(0);
+  });
 });
