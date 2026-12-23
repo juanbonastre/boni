@@ -163,6 +163,48 @@ describe("a flow's steps: their model calls (task 90)", () => {
   });
 });
 
+describe("a call another model answered (A-54, task 133)", () => {
+  it("keeps the one chosen and why beside the call, none in an ordinary one, and a store of before gains the column with its calls as they were", () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-journal-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "user.db");
+    const call = (store: ReturnType<typeof openUserStore>, instead?: { of: string; why: string }) =>
+      store.journal.modelCall({
+        run: "r1",
+        role: "reader",
+        provider: "fake",
+        model: "m-dos",
+        ...(instead ? { instead } : {}),
+        promptHash: "h",
+        request: {},
+        response: {},
+        usage: null,
+        at: Date.UTC(2026, 11, 1),
+      });
+    const before = openUserStore(path);
+    const old = call(before);
+    before.close();
+    // As it was before the column: without it, and one migration behind.
+    const db = new DatabaseSync(path);
+    const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    db.exec(
+      `DROP INDEX model_calls_instead; ALTER TABLE model_calls DROP COLUMN instead; PRAGMA user_version = ${user_version - 1}`,
+    );
+    db.close();
+    const store = openUserStore(path);
+    cleanups.push(() => store.close());
+    const other = { of: "m-uno", why: "no-credit" };
+    const now = call(store, other);
+    expect(store.journal.modelCallById(now)).toMatchObject({ model: "m-dos", instead: other });
+    expect(store.journal.modelCallById(old)).not.toHaveProperty("instead");
+    expect(store.journal.modelCalls("r1").map((c) => c.instead)).toEqual([undefined, other]);
+    // Which ones stood in, each once, for whoever shows the run.
+    call(store, other);
+    expect(store.journal.standIns("r1")).toEqual([{ model: "m-dos", ...other }]);
+    expect(store.journal.standIns("r2")).toEqual([]);
+  });
+});
+
 describe("flows (docs/flujos.md, F1)", () => {
   it("keeps a flow as versions, the latest being the flow; a run says which it executed", () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-journal-"));

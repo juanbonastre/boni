@@ -62,6 +62,8 @@ export interface TurnView {
   status: "done" | "waiting" | "stopped";
   replies: Reply[];
   pending: Pending | null;
+  /** The models that answered in place of the chosen ones (A-54), from the journal; absent when none did. */
+  instead?: { model: string; of: string; why: string }[];
   error: string | null;
   /** Whether its run changed something still not undone. */
   changed: boolean;
@@ -281,9 +283,11 @@ export function turnViews(
 ): TurnView[] {
   return turnsOf(store, id).map((s) => {
     const status = text(s, "status");
+    const instead = store.journal.standIns(text(s, "run"));
     return {
       id: s.entity.id,
       request: text(s, "request"),
+      ...(instead.length ? { instead } : {}),
       run: text(s, "run"),
       status: status === "waiting" || status === "stopped" ? status : "done",
       replies: json<HistoryTurn["replies"]>(s.entity.values.f_replies, []).map((r) => {

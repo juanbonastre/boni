@@ -2269,7 +2269,7 @@ AU-222). Who answers it or puts it away is what the server
   ejecución»; before a test, the cap alone), `--bad` when «Una vez por fila» needs more calls than the cap (AU-55,
   AU-206). In SALIDA, «Lo que hizo» above the answer: a small heading, its cost in `--muted` («2 rondas · 3 llamadas
   al modelo · claude-… · 3,6 s», and «recortó 2 textos» when it cut long texts; a reader's step says only this line,
-  AU-57),
+  AU-57; a model that answered for the step's own has «(en lugar de …: why)» after its name, A-54),
   then each unit (with «Una vez por fila», «Fila 3» as a 13 px heading) with its lines as a list; at most 20 units,
   then «y 4980 filas más». Every line is plain text. In «Publicar», «Lo que podrá hacer» adds «· decidido por un modelo · como
   mucho 20» to the line. On the phone everything is disabled and there is no «Conectar» (AU-74).
@@ -2551,7 +2551,10 @@ AU-222). Who answers it or puts it away is what the server
   it, with the words of the request it took («Buscar «informe»»), what came of it («Hecho», «Propuesto», «No se
   ejecutó», «No llegó», «Acaba aquí», «Parado: una regla de seguridad lo impide», «Parado: lo paraste tú») and what it
   does in one muted line; a model's answer folded under its step, as text; then «Leyó», «Hizo», «Propuso»,
-  «Decisiones» and «Modelos» («Planificador · m-ejemplo · 1200 → 80 · 0,004 US$»). No tool id, `$` reference or
+  «Decisiones» and «Modelos» («Planificador · m-ejemplo · 1200 → 80 · 0,004 US$», and «· en lugar de m-elegido: la
+  cuenta del proveedor no tiene saldo» when it answered for the chosen one, A-54; the chat says it too, as a line of
+  the turn's notices, also when the conversation is opened again; the same model through two connections says
+  «(OpenRouter)» on that one). No tool id, `$` reference or
   rule code on screen: «Copiar» alone adds the code after why it stopped («(P2-untrusted-destination)»), to fix it,
   with each step's line of what it does under it and the run's own status in words on its first line. A stop says
   why in words: «una regla de seguridad lo impide» (the policy's rules and what a model may read), «se llegó al límite
@@ -2583,7 +2586,10 @@ AU-222). Who answers it or puts it away is what the server
   («Barato · deepseek-v4.1-flash», «Del servidor · claude-…», or «Sin modelo» in `--bad`), and «Cambiar · Agente»;
   «Cambiar» opens under the row a select of what is valid for that kind (the same optgroups as a step's «Modelo»,
   with «Del servidor» first) and, muted, how many follow the row («La usan 6 automatizaciones»), with «Guardar» and
-  «Cancelar». **The list** («Modelos cargados»): one row per model in his order, each with a grip (drag a row onto
+  «Cancelar». While a provider refuses the account and another admitted model answers (task 133, A-54), one muted
+  sentence under the row says which, until when and why («Contesta deepseek-v4.1-flash hasta que Anthropic (directa)
+  vuelva a aceptar la cuenta: la cuenta del proveedor no tiene saldo.»); the row keeps the chosen one, and nothing is
+  pressed. **The list** («Modelos cargados»): one row per model in his order, each with a grip (drag a row onto
   another to move it) and a button that is the row: the model's name without its provider, its connection, the
   route's privacy pill (as before: `--good` «No guarda tus datos», muted «Borra lo que recibe en 30 días», `--bad`
   «Puede guardar tus datos»), its tags as small pills, the evaluation («22 de 24», with «Caducada» or «Parcial», or

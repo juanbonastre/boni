@@ -86,6 +86,7 @@ import {
   type UserIn,
   weekdayOf,
 } from "./reading.ts";
+import { type Instead, stoodIn } from "./standby.ts";
 import {
   type Caps,
   EndRun,
@@ -411,6 +412,10 @@ export interface Notice {
   rule?: string;
   n?: number;
 }
+/** A model that answered in place of the chosen one, whose provider refused the account (standby.ts). */
+export interface OtherModel extends Instead {
+  model: string;
+}
 export interface TurnResult {
   run: string;
   status: "done" | "waiting" | "stopped";
@@ -418,6 +423,8 @@ export interface TurnResult {
   pending: Pending | null;
   proposals: string[];
   notices: Notice[];
+  /** The models that answered in place of the chosen ones, each once; absent when none did. */
+  instead?: OtherModel[];
   /** A fixed code (never data): why it stopped. */
   error: string | null;
   /** Whether it changed something still not undone (its «Deshacer» has something to undo). */
@@ -454,6 +461,13 @@ export type LiveEvent =
   | { type: "end"; status: TurnResult["status"]; error: string | null };
 
 export type { RunDetail } from "./trace.ts";
+
+/** Keeps that a model answered in place of the chosen one: each pair once, and few. */
+function otherModel(st: { instead?: OtherModel[] }, x: OtherModel): void {
+  st.instead ??= [];
+  if (st.instead.length < 8 && !st.instead.some((y) => y.model === x.model && y.of === x.of))
+    st.instead.push(x);
+}
 
 export interface AgentOptions {
   store: UserStore;
@@ -658,6 +672,7 @@ interface RunState {
   onNew?: (answer?: GivenAnswer) => Promise<TurnResult>;
   proposals: string[];
   notices: Notice[];
+  instead?: OtherModel[];
   pending: PendingState | null;
   /** A confirmation the owner gave, by hash: used once, for those exact values. */
   granted: string | null;
@@ -2277,13 +2292,16 @@ export class Agent {
       const paid =
         usage && Number.isFinite(usage.input) && Number.isFinite(usage.output) ? usage : null;
       let call: number | undefined;
+      const other = stoodIn(e);
+      if (other) otherModel(st, { model: other.model, ...other.instead });
       if (paid) {
         st.counters.tokens += paid.input + paid.output;
         call = this.o.store.journal.modelCall({
           run: st.id,
           role: req.role,
-          provider: provider.id,
-          model: provider.id,
+          provider: other?.provider ?? provider.id,
+          model: other?.model ?? provider.id,
+          instead: other?.instead ?? null,
           promptHash,
           request: kept(req),
           response: { error: stop },
@@ -2293,7 +2311,7 @@ export class Agent {
         });
       }
       this.audit(st, {
-        by: `model:${req.role}:${provider.id}`,
+        by: `model:${req.role}:${other?.provider ?? provider.id}`,
         tool: `model.${req.role}`,
         decision: "allow",
         ...(call !== undefined ? { call } : {}),
@@ -2308,13 +2326,17 @@ export class Agent {
       throw new Stop(stop);
     }
     st.counters.tokens += res.usage.input + res.usage.output;
+    const by = res.by ?? provider.id;
+    const instead = res.instead ?? null;
+    if (instead) otherModel(st, { model: res.model, ...instead });
     if (st.stopRequested) {
       // It answered as the owner pressed «Parar»: it is paid for and kept in the journal below, and goes no further.
       this.o.store.journal.modelCall({
         run: st.id,
         role: req.role,
-        provider: provider.id,
+        provider: by,
         model: res.model,
+        instead,
         promptHash,
         request: kept(req),
         response: res.json,
@@ -2327,8 +2349,9 @@ export class Agent {
     const call = this.o.store.journal.modelCall({
       run: st.id,
       role: req.role,
-      provider: provider.id,
+      provider: by,
       model: res.model,
+      instead,
       promptHash,
       request: kept(req),
       response: res.json,
@@ -2337,7 +2360,7 @@ export class Agent {
       step: st.stepNow ?? null,
     });
     this.audit(st, {
-      by: `model:${req.role}:${provider.id}/${res.model}`,
+      by: `model:${req.role}:${by}/${res.model}`,
       tool: `model.${req.role}`,
       decision: "allow",
       call,
@@ -3195,6 +3218,7 @@ export class Agent {
         for (const n of end.notices)
           if (n.code !== "proposals" && !st.notices.some((x) => x.code === n.code))
             st.notices.push(n);
+        for (const x of end.instead ?? []) otherModel(st, x);
         const l = codeLabel("flow");
         return rec(
           { run: leaf(end.run, l), status: leaf(end.status, l), error: leaf(end.error, l) },
@@ -4055,6 +4079,7 @@ export class Agent {
       notices: st.proposals.length
         ? [...st.notices, { code: "proposals", n: st.proposals.length }]
         : st.notices,
+      ...(st.instead?.length ? { instead: st.instead } : {}),
       error,
       changed: this.o.store.runUndoable(st.id) || !!this.o.undoable?.(st.id),
       ...(st.corrects ? { corrects: st.corrects } : {}),

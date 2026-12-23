@@ -309,6 +309,9 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
   contesta, lo que falla se dice por separado.
 - **Si cambia la causa** a una que no se arregla sola (el servidor de correo vuelve y ya no acepta la contraseña), se dice
   otra vez, porque lo que hay que hacer es otra cosa.
+- **Si otro modelo contesta mientras tanto** (la cuenta de un proveedor rechazada y otro modelo evaluado por otra
+  conexión, A-54), el aviso termina diciendo cuál y para qué clase de llamada, porque otra puede no
+  tener ninguno. Lo que hay que arreglar es lo mismo.
 - **Lo que quita o apaga** (el correo, un calendario) no es un fallo ni una vuelta.
 - **En el registro**, una línea por fallo, aviso y vuelta, con la cuenta por su número: `health 1: mail is failing (auth)`,
   `health 1: told: mail stopped working (auth)`, `health 1: mail works again, after 95 min`.

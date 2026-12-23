@@ -766,6 +766,21 @@ describe("the words", () => {
         // Never the code itself.
         if (s.code.includes("-")) expect(down).not.toContain(s.code);
       }
+    // Who answers meanwhile (A-54), with the longest names there are: it still fits, and only for a model's account.
+    for (const [lang, said] of [
+      ["es", /Mientras tanto, para «Lectura» Boni usa .+, que ya evaluaste\.$/],
+      ["en", /Meanwhile, for “Reading” Boni uses .+, which you already evaluated\.$/],
+    ] as const)
+      for (const s of all.filter((x) => ["models", "mail"].includes(x.kind))) {
+        const down = downText(
+          [{ ...s, instead: { model: "y".repeat(300), kind: "reading" } }],
+          lang,
+          "Europe/Madrid",
+        );
+        expect(down.length, down).toBeLessThanOrEqual(500);
+        if (s.kind === "models") expect(down).toMatch(said);
+        else expect(down).not.toMatch(said);
+      }
     const many = all.slice(0, 12);
     for (const text of [
       downText(many, "es", "Europe/Madrid"),

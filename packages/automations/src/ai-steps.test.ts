@@ -187,6 +187,26 @@ describe("the reader steps (F15)", () => {
     }
   });
 
+  it("AU-54 · a call that another model answered, because the step's was refused by its provider (A-54), leaves in its record which one and why, once however many rows", async () => {
+    const other = { of: "lector-a", why: "no-credit" };
+    // The first row by the step's own model, the rest by the other: the account ran out halfway.
+    const ai = scripted((call, n) =>
+      n === 1 ? valid(call) : { ...valid(call), model: "lector-b", instead: other },
+    );
+    const r = reading("extract", {
+      text: cite(body),
+      fields: [{ key: "campo", type: "text", line: "" }],
+    });
+    const e = await go(r.automation, { collections: db(3), ai });
+    expect(e.state).toBe("done");
+    expect(e.steps[r.reader]?.ai).toMatchObject({
+      calls: ai.calls.length,
+      models: [MODEL, "lector-b"],
+      instead: [{ model: "lector-b", ...other }],
+    });
+    expect(ai.calls.length).toBeGreaterThan(2);
+  });
+
   it("AU-57 · a reader's output carries its input's label: what comes out of a text from outside is from outside", async () => {
     const { automation, reader } = reading("classify", { text: cite(body), options: OPTIONS });
     const outside = await go(automation, { collections: db(4, OUTSIDE), ai: scripted() });

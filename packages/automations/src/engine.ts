@@ -55,6 +55,7 @@ import {
   fieldsOf,
   isReaderType,
   modelLabelOf,
+  noteModel,
   pieceRead,
   type ReaderOutcome,
   readRows,
@@ -2463,9 +2464,9 @@ class Run {
         ai.calls++;
         ai.retried = (ai.retried ?? 0) + 1;
       },
-      called: (name, ms) => {
+      called: (name, ms, instead) => {
         ai.ms += ms;
-        if (name && !ai.models.includes(name)) ai.models.push(name);
+        noteModel(ai, name, instead);
       },
       now: () => clock.now(),
       tool: (name, args) => tools.call(name, args),

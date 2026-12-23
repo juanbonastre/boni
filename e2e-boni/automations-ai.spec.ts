@@ -394,6 +394,31 @@ test.describe("an «Agente»'s connections (F15)", () => {
   });
 });
 
+/** `a` tested, its «Agente» done by another model than its own, whose provider refused the account (A-54). */
+const stoodIn = (a: ReturnType<typeof ordering>) =>
+  testOf(
+    {
+      s_inicio: ALL_DONE.s_inicio,
+      [AGENT_ID]: {
+        rows: {
+          "in:main": ALL_DONE.s_inicio.rows["out:main"],
+          "out:main": [{ json: { texto: "Ordenadas" }, label: {} }],
+        },
+        ms: 2100,
+        agent: { units: [{ rounds: 1, more: 0, seen: [], lines: [] }] },
+        ai: {
+          calls: 1,
+          models: ["modelo-suplente"],
+          ms: 2100,
+          cut: 0,
+          instead: [{ model: "modelo-suplente", of: "claude-ejemplo-grande", why: "no-credit" }],
+        },
+      },
+    },
+    { kept: FIVE_MIN },
+    a,
+  );
+
 test.describe("«Probar» of an «Agente» (F15)", () => {
   test("AU-54 · AU-57 · its test shows «Lo que hizo» above its answer in «Salida»: its cost first, with the texts it cut, then the lines the engine recorded, as plain text, and «y 12 más»", async ({
     page,
@@ -462,6 +487,17 @@ test.describe("«Probar» of an «Agente» (F15)", () => {
       .boundingBox();
     expect(didBox && out && didBox.y + didBox.height <= out.y).toBe(true);
   });
+  test("AU-54 · «Lo que hizo» of a step that another model did says which one, the step's own and why (A-54)", async ({
+    page,
+  }) => {
+    const a = ordering("a_01jx8x0t2v4x6z8b0d2f4h6a07");
+    const tested = stoodIn(a);
+    await openAgent(page, tested);
+    const did = salida(page).getByRole("region", { name: "Lo que hizo" });
+    await expect(did.locator(".auto-did-head")).toHaveText(
+      "1 ronda · 1 llamada al modelo · modelo-suplente (en lugar de claude-ejemplo-grande: la cuenta del proveedor no tiene saldo) · 2,1 s",
+    );
+  });
   test("AU-55 · AU-206 · beside «Se ejecuta» it says the rows of its last test and the run's limit of calls, red when «Una vez por fila» cannot reach them, and only the limit before a test", async ({
     page,
   }) => {
@@ -522,6 +558,33 @@ test.describe("an «Agente» on the phone (F15)", () => {
     for (const c of await limitsOf(page, "tareas").locator("select, input").all())
       await expect(c).toBeDisabled();
     expect(await drafts(page, a.id)).toEqual([]);
+  });
+  test("AU-54 · «Lo que hizo» of a step that another model did (A-54) is read whole at a phone's width, in English", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openApp(page, "/?still", {
+      language: "en",
+      automations: [stoodIn(ordering("a_01jx8x0t2v4x6z8b0d2f4h6a09")) as never],
+      agent: AGENT(),
+      agenda: true,
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText("Ordenar tareas", { exact: true }).first().tap();
+    await card(page, AGENT_ID).tap();
+    await view(page).getByRole("tab", { name: "Output" }).tap();
+    const head = view(page).locator(".auto-did-head");
+    await expect(head).toContainText(
+      "modelo-suplente (in place of claude-ejemplo-grande: the provider's account has no credit)",
+    );
+    await head.scrollIntoViewIfNeeded();
+    const box = await head.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+    expect(await head.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 });
 

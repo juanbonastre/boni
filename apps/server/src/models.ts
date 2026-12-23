@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  ACCOUNT_REFUSED,
   AnthropicProvider,
   CONNECTIONS,
   type Connection,
@@ -41,6 +42,7 @@ import {
   TAGS_MAX,
   tagOfRef,
   type Val,
+  withStandby,
 } from "@boni/agent";
 import { type EvalResult, evalModel, evalRole } from "@boni/agent/evals";
 import { BONI_TRIGGERS, callKindOf } from "@boni/automations";
@@ -354,7 +356,7 @@ export class AccountModels {
     });
     const reviewer = this.roles(account).find((v) => v.role === "reviewer");
     const sig = JSON.stringify([
-      answers.map((a) => a?.id ?? null),
+      answers.map((a) => [a?.id ?? null, a?.tag?.id ?? null]),
       reviewer ?? null,
       Object.keys(own).sort(),
       Object.values(own).map((k) => k.length),
@@ -363,9 +365,9 @@ export class AccountModels {
     if (had?.sig === sig) return had.providers;
     const [agent, reading, decision] = KINDS.map((k, i) => {
       const a = answers[i];
-      return a ? this.make(account, k, a.route) : null;
+      return a ? this.make(account, k, a.route, { tag: a.tag?.id }) : null;
     });
-    const review = reviewer ? this.make(account, "reading", reviewer) : null;
+    const review = reviewer ? this.make(account, "reading", reviewer, {}) : null;
     const providers: Providers | null =
       agent && reading
         ? {
@@ -795,7 +797,8 @@ export class AccountModels {
   /**
    * The provider an AI step's call runs on (AU-199, AU-239): its «Modelo» resolved (`resolveModel`: a model's id,
    * a tag, or nothing for «El de la cuenta»), which keeps its model while its key is there, even once its evaluation
-   * is old (AU-235). Why not, as a key the step fails with: `no-model` (nothing answers, or the id is no longer
+   * is old (AU-235). When its provider refuses the account, the provider given here has another model he admitted make
+   * that call (A-54, `standing`). Why not, as a key the step fails with: `no-model` (nothing answers, or the id is no longer
    * loaded), `no-key` (its key is gone). `tag` is the name of the tag it came by, which «Lo que hizo» says beside it.
    * `key` is whose key the call goes with (task 189): the account's own («Modelos»), which wins, or the server's (its
    * environment); a provider that rejects it says whose in its code (`automations/ai.ts`). Never the key itself.
@@ -811,7 +814,7 @@ export class AccountModels {
     if ("refused" in r) return r;
     const key = this.keySource(account, r.route.connection);
     if (!key) return { refused: "no-key" };
-    const p = this.make(account, kind, r.route);
+    const p = this.make(account, kind, r.route, { tag: r.tag?.id });
     if (!p) return { refused: "no-model" };
     return {
       provider: p,
@@ -824,7 +827,7 @@ export class AccountModels {
   /** A planner for a conversation, by its choice's id; null when it is not one of `plannerChoices`. */
   plannerProvider(account: number, id: string): ModelProvider | null {
     const c = this.plannerChoices(account).find((x) => x.id === id && !x.current);
-    return c ? this.make(account, "agent", c) : null;
+    return c ? this.make(account, "agent", c, {}) : null;
   }
 
   // -------------------------------------------------------------- «Modelos» without uses (docs/automatizaciones.md §5.16)
@@ -1018,20 +1021,106 @@ export class AccountModels {
     };
   }
 
-  /** The provider a kind of call is made with, for a model; null when it cannot be made. */
-  private make(account: number, kind: Kind, r: ModelRoute): ModelProvider | null {
+  /**
+   * The provider a kind of call is made with, for a model; null when it cannot be made. `standby`: what stands in for
+   * it when its provider refuses the account (A-54); without it, that model and no other answers.
+   */
+  private make(
+    account: number,
+    kind: Kind,
+    r: ModelRoute,
+    standby?: { tag?: string | undefined },
+  ): ModelProvider | null {
     const key = this.keyFor(account, r.connection);
     if (!key) return null;
     try {
       const p = (this.o.makeProvider ?? provider)({ role: ROLE_OF_KIND[kind], ...r }, key);
-      return watched(this.o.host.health, account, p, {
-        connection: r.connection,
-        model: r.model,
-        server: this.keySource(account, r.connection) === "server",
-      });
+      const server = this.keySource(account, r.connection) === "server";
+      return standby
+        ? this.standing(account, kind, p, { ...r, server, tag: standby.tag })
+        : watched(this.o.host.health, account, p, { ...r, server });
     } catch {
       return null;
     }
+  }
+
+  /**
+   * `p`, a model chosen for a kind of call, watched (health.ts) and, when its provider refuses the account, its call
+   * made by another model he already admitted (A-54, standby.ts): one change per call, asked at that moment, so
+   * the chosen one answers again from the first call its provider accepts.
+   */
+  standing(
+    account: number,
+    kind: Kind,
+    p: ModelProvider,
+    of: Pick<ModelRoute, "connection" | "model"> & { server: boolean; tag?: string | undefined },
+  ): ModelProvider {
+    const mine = watched(this.o.host.health, account, p, {
+      ...of,
+      instead: () => {
+        const r = this.answersMeanwhile(account, kind, of);
+        return r ? { model: r.model, kind } : undefined;
+      },
+    });
+    return withStandby(mine, of.model, () => {
+      const r = this.standbyFor(account, kind, of);
+      const provider = r && this.make(account, kind, r);
+      return r && provider ? { provider, model: r.model } : null;
+    });
+  }
+
+  /**
+   * Which model stands in for one whose provider refuses the account (A-54), for a kind of call: a loaded one he
+   * evaluated, with a current evaluation of that kind and its key there (the gate of AU-235, without the
+   * server's exception: one never evaluated was not admitted by him), through another connection, since the account is
+   * the connection's. The first in his order, those of the tag it was chosen by before the rest. Null: none.
+   */
+  private standbyFor(
+    account: number,
+    kind: Kind,
+    of: Pick<ModelRoute, "connection"> & { tag?: string | undefined },
+  ): ModelRoute | null {
+    const able = this.loaded(account).flatMap((m) => {
+      const r = parseChoice(m.id);
+      return r &&
+        r.connection !== of.connection &&
+        kindsOf(r).includes(kind) &&
+        this.keyFor(account, r.connection) &&
+        gateOpen(this.partsOf(account, m.id), kind, this.now())
+        ? [{ r, tagged: !!of.tag && m.tags.includes(of.tag) }]
+        : [];
+    });
+    return (able.find((x) => x.tagged) ?? able[0])?.r ?? null;
+  }
+
+  /**
+   * The one that stands in (`standbyFor`), to say so: not when its own provider is known to be refusing or down, which
+   * would promise an answer that will not come.
+   */
+  private answersMeanwhile(
+    account: number,
+    kind: Kind,
+    of: Pick<ModelRoute, "connection"> & { tag?: string | undefined },
+  ): ModelRoute | null {
+    const r = this.standbyFor(account, kind, of);
+    const f = r && this.o.host.health.failing(account)[`models:${r.connection}`];
+    return !f || f.back ? r : null;
+  }
+
+  /**
+   * For a row «De la cuenta» whose provider refused the account in its last call: which model answers meanwhile, and
+   * why (a code). Null when it answers, or nothing may stand in.
+   */
+  private insteadOf(
+    account: number,
+    kind: Kind,
+    of: ModelRoute,
+    tag: string | undefined,
+  ): { id: string; connection: Connection; why: string } | null {
+    const f = this.o.host.health.failing(account)[`models:${of.connection}`];
+    if (!f || f.back || !ACCOUNT_REFUSED.has(f.code)) return null;
+    const r = this.answersMeanwhile(account, kind, { ...of, tag });
+    return r ? { id: choiceId(r), connection: of.connection, why: f.code } : null;
   }
 
   /**
@@ -1317,7 +1406,13 @@ export class AccountModels {
     const tagName = new Map(l.tags.map((t) => [t.id, t.name]));
     const rows = KINDS.filter((k) => k !== "decision" || this.hasDecision(account)).map((k) => {
       const r = this.resolveModel(account, k, null);
-      return { kind: k, value: l.account[k], answers: "refused" in r ? null : r.id };
+      const instead = "refused" in r ? null : this.insteadOf(account, k, r.route, r.tag?.id);
+      return {
+        kind: k,
+        value: l.account[k],
+        answers: "refused" in r ? null : r.id,
+        ...(instead ? { instead } : {}),
+      };
     });
     const usesOf = (v: string) => {
       const u = uses.byValue.get(v);

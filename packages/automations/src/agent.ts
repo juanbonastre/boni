@@ -8,7 +8,7 @@
 // what is allowed (A-01): every read goes through the step's connection and the policy, and every write is checked
 // against the connection as saved now and decided again, with the rest of the step's, when the step ends.
 import { join, type Label, type Labeled, plannerMaySee } from "@boni/entities";
-import { AiFault, RETRY_PARAM, type ReaderField } from "./ai.ts";
+import { AiFault, type Instead, RETRY_PARAM, type ReaderField } from "./ai.ts";
 import type { CodeRead, Reader } from "./box.ts";
 import { CodeFault } from "./code.ts";
 import type { Connection } from "./connections.ts";
@@ -225,7 +225,7 @@ export interface AgentCall {
   /** Before retry `n` of a round's call: waits, counts the call and checks the run's time; throws to stop the run. */
   retry(n: number): Promise<void>;
   /** After every answer of the model: which one answered and how long it took (AU-54). */
-  called(model: string | undefined, ms: number): void;
+  called(model: string | undefined, ms: number, instead?: Instead): void;
   now(): number;
   tool(
     name: AgentTool | string,

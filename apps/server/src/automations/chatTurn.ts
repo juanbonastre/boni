@@ -385,6 +385,12 @@ function turnOf(
   };
 }
 
+/** The models that answered in a chat's run in place of its steps' own (A-54), as a turn says them; nothing if none. */
+const others = (store: UserStore, run: string): Pick<TurnResult, "instead"> => {
+  const instead = store.journal.standIns(run);
+  return instead.length ? { instead } : {};
+};
+
 /**
  * A message of a page's chat that is an automation (`chatIsAutomation`): its run, and the turn kept in the
  * conversation. Refused before it ran (the chat is gone, off, or a run of it is under way), nothing is kept.
@@ -433,6 +439,7 @@ export async function chatTurn(
       pending: t.pending,
       proposals: t.pending?.kind === "confirm" ? [t.pending.id] : [],
       notices: t.notices,
+      ...others(store, r.run),
       error: t.error,
       changed: false,
     },
@@ -477,6 +484,7 @@ export function chatCardAnswered(
     pending: card,
     proposals: [],
     notices: [],
+    ...others(store, run),
     error: o.error,
     changed: !o.error && store.runUndoable(run),
   };
@@ -533,6 +541,7 @@ export async function chatAskAnswered(
       pending,
       proposals: pending?.kind === "confirm" ? [pending.id] : [],
       notices: [],
+      ...others(store, run),
       error,
       changed: false,
     };

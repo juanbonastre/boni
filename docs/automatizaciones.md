@@ -3877,7 +3877,8 @@ Dify tiene lista de modelos y un modelo por defecto por cada clase de trabajo, q
 enrutadores (LiteLLM) agrupan modelos bajo un nombre o una etiqueta y prueban el siguiente cuando uno falla. Los
 editores de código (Continue, Zed) tienen una lista plana y cada función cae al modelo por defecto. De ahí sale la
 forma: lista plana, un valor por defecto por clase de llamada y la elección en el paso. Y cuatro tropiezos que las
-reglas de abajo cierran: el salto callado a un modelo más caro cuando uno falla (decisión 23), la referencia a un
+reglas de abajo cierran: el salto callado a un modelo más caro cuando uno falla (decisión 23; el único cambio que hay,
+cuando un proveedor rechaza la cuenta, se dice siempre: A-54), la referencia a un
 modelo que ya no está (AU-233, AU-241), no saber cuál contesta cuando un grupo tiene dos (AU-239) y un «automático»
 que cambia de modelo sin que nadie lo toque (AU-239).
 
@@ -4040,7 +4041,8 @@ explica nada dentro de la app: son nombres y valores.
   (ordenar, etiquetar, cargar, quitar, una clave). Se resuelve una vez al empezar el paso y todas sus filas, sus
   rondas y sus reintentos van con ese modelo. Si la llamada falla, el paso falla y sigue su «Si falla»: no se
   prueba el
-  siguiente de la etiqueta (decisión 23). El diario y «Lo que hizo» dicen el modelo que contestó y, si llegó por
+  siguiente de la etiqueta (decisión 23), salvo cuando el proveedor rechaza la cuenta: esa llamada la hace entonces
+  otro modelo admitido, y se dice («Cuando el proveedor rechaza la cuenta», abajo). El diario y «Lo que hizo» dicen el modelo que contestó y, si llegó por
   una etiqueta, cuál («m-ejemplo-rápido · Barato»); el diario sigue guardando la clase de llamada donde hoy guarda
   el uso (`model_calls.role`, sin migrar). Las pruebas: `apps/server/src/models.test.ts` («AU-239 · a tag with two
   models answers with the first in the list's order, an expired evaluation changes nothing and a model never
@@ -4135,6 +4137,44 @@ explica nada dentro de la app: son nombres y valores.
   reader's»).
   Falta (S2 de la F16): que la conversión llame a `modelRefOf`; en S1 no se convierte ninguna «Revisora» (los flujos de
   Boni siguen siendo flujos), y el mapa ya nombra el modelo de cada uso (`answers`).
+
+**Cuando el proveedor rechaza la cuenta (tarea 133, 2026-12-23, A-54).** Sin saldo, con el límite de gasto alcanzado o
+con la clave rechazada, un proveedor no contesta a nada hasta que alguien lo arregla, y todo lo que usa sus modelos
+falla mientras tanto. En ese caso, y solo en ese, la llamada la hace otro modelo admitido. Amplía `resolveModel`, que
+sigue diciendo cuál es el elegido, y el aviso de A-53, que sigue diciendo qué hay que arreglar.
+
+- **Cuál.** Uno cargado, evaluado para esa clase de llamada y sin caducar (AU-235), con su clave y por otra conexión,
+  porque lo que se rechaza es la cuenta de la conexión. Uno del servidor sin evaluar no entra, aunque valga para
+  elegirlo. Con varios, primero los de la etiqueta por la que se eligió y después el orden de la lista. En
+  «Decisión» solo otro Jev, por otra conexión, puede entrar en lugar de Jev; sin él, donde ya hoy la lectura decide si
+  Jev falla (AU-236), sigue decidiendo ella con su propio modelo.
+- **Cuándo.** En la llamada que se rechaza, una vez y sin un tercero. La siguiente prueba otra vez el elegido, que
+  contesta en cuanto su proveedor lo acepte: no hay nada que volver a poner. Vale para el chat, los lectores, los
+  «Agente», las piezas y lo que lee el correo. «Evaluar» no cambia de modelo, porque mide uno.
+- **Qué se ve.** En el chat, una línea bajo la respuesta («Ha respondido … en lugar de …: la cuenta del proveedor no tiene
+  saldo.»), también en el chat de una página y al abrir otra vez la conversación; en «Lo que hizo» del paso y en «Modelos» de la ejecución, el modelo que contestó con «en lugar de …» y el
+  motivo; en Ajustes → Modelos, bajo la fila «De la cuenta», cuál contesta mientras tanto; y en el aviso de A-53, una
+  frase con su nombre y para qué clase de llamada («Mientras tanto, para «Lectura» Boni usa …»). Los dos últimos no
+  nombran uno cuyo proveedor también esté fallando. El mismo modelo por dos conexiones se distingue: «Claude Opus 5.5
+  (OpenRouter) en lugar de Claude Opus 5.5». No hay ningún ajuste nuevo. El diario lo guarda con la llamada (`model_calls.instead`), que se
+  cuenta y se cobra al modelo que contestó.
+- **Lo que no cambia.** El presupuesto del mes se mira antes, como siempre. Lo que recibe el modelo, sus permisos y lo que
+  ve la IA son los mismos sea cual sea (AU-240).
+
+**Cuando falla (A-54):**
+- **Límites**: un cambio por llamada; el chat nombra ocho modelos como mucho. Cada llamada empieza por el elegido, así
+  que mientras dura el rechazo lleva una petición rechazada de más, que no se cobra.
+- **Errores**: sin ninguno que pueda entrar, o si el otro tampoco se alcanza o también rechaza la cuenta, falla con el
+  motivo del elegido, que es lo que hay que arreglar. Si el otro contesta mal, falla con el motivo del otro y se dice
+  cuál era. Lo que se para no pasa a otro. En una conversación abierta otra vez se dicen los que contestaron en esa
+  ejecución, no los de un flujo que ella puso en marcha: esos los dice la suya. Un fallo que no es de la cuenta falla como antes (decisión 23).
+- **Conflicto**: qué modelo entra se mira en cada llamada; quitar uno, su clave o una etiqueta vale desde la siguiente,
+  y dos llamadas de una ejecución pueden llevar modelos distintos: se dicen los dos.
+- **Vacío**: con una sola conexión, o con nada evaluado por otra, no hay cambio y Boni falla y avisa como antes.
+- **Móvil**: las mismas líneas, enteras a 360 px; no hay nada que tocar.
+
+Las pruebas: `packages/agent/test/standby.test.ts`, `apps/server/src/models.test.ts` y
+`apps/server/src/automations/ai.test.ts` («A-54»), y `e2e-boni/another-model.spec.ts`.
 
 **Lo que cuesta una evaluación, comparado con hoy.** Una evaluación gasta su dinero, así que va dicho en casos y
 llamadas. En dólares y en minutos no hay cifra que dar: el repositorio no guarda lo que costó ninguna, y este diseño
@@ -5956,6 +5996,9 @@ los datos conservan sus nombres en español; «Publicar» sustituye a «Guardar�
     - Contesta siempre el de arriba en su lista. Se resuelve una vez al empezar el paso; si la llamada falla, el
       paso falla y sigue su «Si falla» (AU-239). Prueba: `apps/server/src/automations/ai.test.ts` («AU-239 · a step
       resolves its model once and a failed call does not try the tag's next model»).
+    - Una excepción, decidida el 2026-12-03 (tarea 133, A-54): cuando el proveedor rechaza la cuenta (la clave, el
+      saldo, el límite de gasto), contesta otro modelo admitido y la ejecución lo dice. El ejemplo de arriba, un
+      proveedor que no contesta, sigue igual: falla.
 24. **La evaluación se pide en todas partes, también en el chat.** El diseño de «Modelos» sin usos (tarea 154)
     preguntó si un modelo recién cargado, sin evaluar, vale en el chat, con la recomendación de que no. **Decidido el
     2026-11-18: la recomendada** (la misma respuesta de la decisión 22). La otra respuesta era que en el chat

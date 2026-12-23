@@ -455,7 +455,8 @@ function server() {
     providers: { planner: fake, reader: fake },
     now: () => NOW,
   });
-  const answers: { plan?: (n: number) => unknown; seen: string[] } = { seen: [] };
+  /** `refused`: the connection whose account is refused (A-54). */
+  const answers: { plan?: (n: number) => unknown; seen: string[]; refused?: string } = { seen: [] };
   let n = 0;
   const models = new AccountModels({
     db: sys,
@@ -471,6 +472,7 @@ function server() {
       id: v.connection,
       privacy: "external-api",
       async complete(req) {
+        if (v.connection === answers.refused) throw new ProviderError("no-credit");
         if (req.role !== "planner" || !answers.plan) throw new Error(`no answer for a ${req.role}`);
         n++;
         answers.seen.push(JSON.stringify(req));
@@ -492,7 +494,7 @@ function server() {
     host.close();
     sys.close();
   });
-  return { host, s, answers };
+  return { host, s, answers, models };
 }
 
 /** One call of the agent's routes on account 1, from the owner's device with this trust (ai.test.ts `serve`). */
@@ -759,6 +761,28 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     n % 2 === 1
       ? plan(call("s1", PAGE_TOOLS.value.name, { control: lit("Mes"), value: lit(value) }))
       : plan(call("s1", "answer", { texto: lit(texto) }));
+
+  it("AU-137 · a message that another model answered, because the «Agente»'s own was refused by its provider (A-54), says so in its turn, and again when the conversation is opened later", async () => {
+    const t = server();
+    const c = converted(t);
+    t.models.setKey(1, "openrouter", "clave-de-openrouter-inventada-0002");
+    t.models.addModel(1, { connection: "openrouter", model: "ejemplo/modelo-a", zdr: false });
+    const part = { right: 9, total: 10, wrong: 1, tokens: 900, cost: 0.01, cases: [], at: NOW };
+    t.s.setSetting(
+      "models/evaluation",
+      JSON.stringify({ "openrouter:ejemplo/modelo-a": { parts: { agent: part } } }),
+    );
+    t.answers.refused = "anthropic";
+    t.answers.plan = () => plan(call("s1", "answer", { texto: lit("Dos pedidos") }));
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "cuántos pedidos", conversation: c.conversation, page: null, screen: null },
+    });
+    const turn = sent.json as unknown as TurnResult;
+    const instead = [{ model: "ejemplo/modelo-a", of: "claude-opus-5-5", why: "no-credit" }];
+    expect(turn).toMatchObject({ status: "done", error: null, instead });
+    const later = await serve(t.host, "GET /api/agent/conversations/:id", { id: c.conversation });
+    expect(later.json.turns).toEqual([expect.objectContaining({ run: turn.run, instead })]);
+  });
 
   it("AU-137 · a message is one run of the published version: its answer is the reply, its change a card in the chat; a shared device cannot accept it, a personal one saves it, and the run's Undo takes it back; the next message carries the last ones in `$chat`", async () => {
     const t = server();

@@ -164,6 +164,12 @@ export interface Notice {
   rule?: string;
   n?: number;
 }
+/** A model that answered in place of the chosen one (`of`), whose provider refused the account: why, a fixed code. */
+export interface OtherModel {
+  model: string;
+  of: string;
+  why: string;
+}
 export interface TurnResult {
   run: string;
   status: "done" | "waiting" | "stopped";
@@ -171,6 +177,8 @@ export interface TurnResult {
   pending: Pending | null;
   proposals: string[];
   notices: Notice[];
+  /** The models that answered in place of the chosen ones (task 133); absent when none did. */
+  instead?: OtherModel[];
   error: string | null;
   /** Whether it changed something still not undone; absent from older servers (then «Deshacer» shows). */
   changed?: boolean;
@@ -776,6 +784,8 @@ export interface RunDetail {
     output: number;
     cost: number | null;
     at: number;
+    /** It answered in place of this one, whose provider refused the account: why, a fixed code (task 133). */
+    instead?: { of: string; why: string };
   }[];
 }
 
@@ -1338,6 +1348,11 @@ export interface ModelAccountRow {
   answers: string | null;
   /** How many automations have a step of this kind that chose nothing. */
   automations: number;
+  /**
+   * The provider of the one that answers refused the account in its last call: which model answers meanwhile (its id),
+   * whose provider it is and why, a fixed code (task 133). Absent when it answers, or on an older server.
+   */
+  instead?: { id: string; connection: ModelConnection; why: string };
 }
 export interface ModelsList {
   models: ListedModel[];
@@ -2277,6 +2292,10 @@ export function parseModelsList(b: unknown): ModelsList | null {
     }),
     account: (Array.isArray(b.account) ? b.account : []).filter(isObj).flatMap((r) => {
       const kind = oneOf(MODEL_KINDS, r.kind);
+      const other = isObj(r.instead) ? r.instead : {};
+      const id = nullStr(other.id);
+      const connection = oneOf(MODEL_CONNECTIONS, other.connection);
+      const why = str(other.why, 30);
       return kind
         ? [
             {
@@ -2284,6 +2303,7 @@ export function parseModelsList(b: unknown): ModelsList | null {
               value: nullStr(r.value),
               answers: nullStr(r.answers),
               automations: num(r.automations),
+              ...(id && connection && why ? { instead: { id, connection, why } } : {}),
             },
           ]
         : [];
@@ -2577,6 +2597,13 @@ const COMPONENTS = new Set([
   "asked",
 ]);
 
+/** In place of which model another answered, and why (task 133); undefined when it does not say both. */
+function parseInstead(v: unknown): { of: string; why: string } | undefined {
+  const of = isObj(v) ? str(v.of, 80) : null;
+  const why = isObj(v) ? str(v.why, 30) : null;
+  return of && why ? { of, why } : undefined;
+}
+
 export function parseTurn(v: unknown): TurnResult {
   if (!isObj(v)) throw new ApiError(0, "bad-answer", "bad answer");
   const replies: Reply[] = [];
@@ -2599,6 +2626,11 @@ export function parseTurn(v: unknown): TurnResult {
     } else pending = parseAsk(p);
   }
   const status = v.status === "done" || v.status === "waiting" ? v.status : "stopped";
+  const others = (Array.isArray(v.instead) ? v.instead : []).flatMap((x) => {
+    const model = isObj(x) ? str(x.model, 80) : null;
+    const instead = isObj(x) ? parseInstead(x) : undefined;
+    return model && instead ? [{ model, ...instead }] : [];
+  });
   return {
     run: str(v.run, 80) ?? "",
     status,
@@ -2610,6 +2642,7 @@ export function parseTurn(v: unknown): TurnResult {
       ...(typeof n.rule === "string" ? { rule: n.rule.slice(0, 10) } : {}),
       ...(typeof n.n === "number" ? { n: n.n } : {}),
     })),
+    ...(others.length ? { instead: others } : {}),
     error: typeof v.error === "string" ? v.error.slice(0, 80) : null,
     ...(typeof v.changed === "boolean" ? { changed: v.changed } : {}),
     ...(str(v.corrects, 80) ? { corrects: v.corrects as string } : {}),
@@ -4990,15 +5023,19 @@ export class AgentApi {
         outcome: str(x.outcome, 20) ?? "",
         result: str(x.result, 20),
       })),
-      models: list(b.models, (x) => ({
-        role: str(x.role, 40) ?? "",
-        provider: str(x.provider, 40) ?? "",
-        model: str(x.model, 80) ?? "",
-        input: num(x.input),
-        output: num(x.output),
-        cost: typeof x.cost === "number" && Number.isFinite(x.cost) ? x.cost : null,
-        at: num(x.at),
-      })),
+      models: list(b.models, (x) => {
+        const instead = parseInstead(x.instead);
+        return {
+          role: str(x.role, 40) ?? "",
+          provider: str(x.provider, 40) ?? "",
+          model: str(x.model, 80) ?? "",
+          input: num(x.input),
+          output: num(x.output),
+          cost: typeof x.cost === "number" && Number.isFinite(x.cost) ? x.cost : null,
+          at: num(x.at),
+          ...(instead ? { instead } : {}),
+        };
+      }),
     };
   }
   /** «¿De dónde viene?» of a record (docs/sistema.md §4.4): who made it, and the run that proposed it. */

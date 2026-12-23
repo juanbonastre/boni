@@ -8,6 +8,7 @@
  * outside is shown as it is, never followed.
  */
 import type { UserStore } from "@boni/store";
+import type { Instead } from "./standby.ts";
 
 export interface RunDetail {
   id: string;
@@ -87,6 +88,8 @@ export interface RunDetail {
     output: number;
     cost: number | null;
     at: number;
+    /** It answered in place of the chosen one, whose provider refused the account (task 133): which, and the code. */
+    instead?: Instead;
   }[];
 }
 
@@ -412,6 +415,7 @@ export function traceOf(store: UserStore, id: string): RunDetail | null {
       output: n(u.output),
       cost: typeof u.cost === "number" && Number.isFinite(u.cost) ? u.cost : null,
       at: c.at,
+      ...(c.instead ? { instead: c.instead } : {}),
     };
   });
   return {

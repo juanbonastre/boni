@@ -7,7 +7,7 @@
 import type { MapNode, RunDetail, RunStep } from "./agent.ts";
 import { deviceZone } from "./clock.ts";
 import { dayAndTime } from "./format.ts";
-import { modelName } from "./modelChoices.ts";
+import { standInNames } from "./modelChoices.ts";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 const or = (t: T, k: string, fallback: string) => {
@@ -137,6 +137,13 @@ export interface RunWords {
   models: string[];
 }
 
+/** «en lugar de Claude Opus 5.5: la cuenta del proveedor no tiene saldo» (task 133): `of` as it is called. */
+export const insteadText = (t: T, of: string, why: string): string =>
+  t("model.instead", { of, why: refusedWhy(t, why) });
+/** Why a provider refused the account, by its fixed code. */
+export const refusedWhy = (t: T, why: string): string =>
+  or(t, `run.why.model.${why}`, t("run.why.model.other"));
+
 /** The run's words: its steps, then what it read, did, proposed and decided, and its models. */
 export function runWords(t: T, d: RunDetail, money: (usd: number) => string): RunWords {
   const area = (a: string) => or(t, `log.area.${a}`, a);
@@ -162,10 +169,10 @@ export function runWords(t: T, d: RunDetail, money: (usd: number) => string): Ru
       (x) =>
         `${area(x.area)} · ${Math.round(x.p * 100)} % · ${t(`log.outcome.${x.outcome}`)}${x.result ? ` · ${t(`log.judged.${x.result}`)}` : ""}`,
     ),
-    models: d.models.map(
-      (m) =>
-        `${or(t, `log.role.${m.role}`, m.role)} · ${modelName(m.model)} · ${m.input} → ${m.output}${m.cost !== null ? ` · ${money(m.cost)}` : ""}`,
-    ),
+    models: d.models.map((m) => {
+      const [name, of] = standInNames(m.model, m.instead?.of ?? "");
+      return `${or(t, `log.role.${m.role}`, m.role)} · ${name} · ${m.input} → ${m.output}${m.cost !== null ? ` · ${money(m.cost)}` : ""}${m.instead ? ` · ${insteadText(t, of, m.instead.why)}` : ""}`;
+    }),
   };
 }
 
