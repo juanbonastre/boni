@@ -2966,7 +2966,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - «Número» con filas: las da la primera cifra cuyo valor es el de «Respuesta». No elegida: solo la primera cifra
     citada, sea cual sea su valor.
   - «Gráfica»: el primer campo de texto es la etiqueta y el primer número el valor. No elegida: una opción para
-    elegir el campo, otra cosa más en el panel.
+    elegir el campo, otra cosa más en el panel. Cambiado en la tarea 185 (abajo): un año salía como cantidad.
   - En un chat, «Campos» rechaza las cifras del modelo también en un campo de texto, no en una fecha. No elegida:
     guardar solo los campos de número, con lo que «Van 42» llegaría al chat como texto.
   - Un turno acabado desde «Ejecuciones» no enseña el texto de la respuesta dada allí, solo lo que la ejecución dijo
@@ -2994,6 +2994,22 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   de esas respuestas sigue en el motor de antes (`reader`): las filas del motor nuevo no llevan los nombres de las
   opciones ni el id que la de antes enseña. La prueba:
   `packages/agent/test/plan-to-automation.test.ts` («AU-222 · …») y `apps/server/src/automations/turn.test.ts`.
+  Hecho en la tarea 185: con «Gráfica», «Responder» enseña debajo de «Se ve como» dos campos de las filas que llegan,
+  «Etiqueta» y «Valor». La etiqueta puede ser un número: una tabla de años e importes pinta los importes por año. Sin
+  elegir dicen lo que hace el código, «Primer texto» y «Primer número», así que una gráfica de antes se ve igual y
+  sigue valiendo; si solo se elige uno, el otro sale de los demás campos. Son fijos, nunca una expresión, y se van si
+  «Se ve como» deja de ser «Gráfica». El traductor escribe los dos al convertir una gráfica (en un turno no: la pinta
+  su plan). Cuando falla:
+  - **Límites**: las de toda gráfica, 200 filas y 40 barras; un campo elegido se guarda aunque pase de los 12 de una fila.
+  - **Errores**: un campo que ninguna fila trae es un problema al publicar (`field.unknown`) si el borrador sabe qué
+    filas llegan, y si no, el chat enseña «Respuesta» sola. Una fila sin etiqueta o sin número en el valor no se pinta.
+  - **Conflicto**: el del borrador, «Cambiada en otro sitio»; una respuesta ya dada se queda como se pintó.
+  - **Vacío**: sin filas, «Respuesta» sola. Si el borrador no sabe qué campos llegan, se escribe su clave en una línea
+    que dice «Primer texto» o «Primer número» mientras está vacía.
+  - **Móvil**: los dos se ven y no se cambian, como todo paso (AU-74).
+
+  La prueba: `packages/automations/src/chat.test.ts`, `apps/server/src/automations/page.test.ts`,
+  `e2e-boni/automations-ai.spec.ts` y `e2e-boni/agent.spec.ts` («AU-222 · …»).
   Falta: la tarjeta en la conversación del asistente cuando él ejecuta una automatización (va con AU-142: hoy su
   «Preguntar» sale en la Bandeja).
 - **AU-138** (F17, pendiente) · En una tabla, el menú de una fila ofrece «Ejecutar automatización con esta fila»

@@ -1311,7 +1311,7 @@ describe("a plan translated to an automation (F16)", () => {
     expect(params(table.automation, "p-r")).toEqual({ text: "Todas", as: "table" });
     expect(validate(table.automation, context())).toEqual([]);
 
-    // A chart: its label field first, its value second, both of the same query.
+    // A chart: its label field first, its value second, both of the same query, and «Responder» told which is which.
     const chart = with_("chart", {
       labels: ref(`$q.${TASK_TITLE}`),
       values: ref(`$q.${TASK_HOURS}`),
@@ -1324,7 +1324,11 @@ describe("a plan translated to an automation (F16)", () => {
         (f) => f.field,
       ),
     ).toEqual([TASK_TITLE, TASK_HOURS]);
-    expect(params(chart.automation, "p-r")).toMatchObject({ as: "chart" });
+    expect(params(chart.automation, "p-r")).toMatchObject({
+      as: "chart",
+      label: TASK_TITLE,
+      value: TASK_HOURS,
+    });
     expect(validate(chart.automation, context())).toEqual([]);
     const painted = await runOn(
       chart.automation,
@@ -1332,7 +1336,11 @@ describe("a plan translated to an automation (F16)", () => {
       () => null,
     );
     expect(painted.state, JSON.stringify(painted.error ?? null)).toBe("done");
-    expect(painted.reply).toMatchObject({ as: "chart", text: "Horas" });
+    expect(painted.reply).toMatchObject({
+      as: "chart",
+      text: "Horas",
+      chart: { label: TASK_TITLE, value: TASK_HOURS },
+    });
     expect(painted.reply?.rows).toHaveLength(3);
   });
 

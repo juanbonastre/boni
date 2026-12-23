@@ -288,6 +288,7 @@ function FixedValue({
       aria-label={label}
       aria-invalid={marked || undefined}
       type={expr ? "text" : (INPUT_OF[of] ?? "text")}
+      placeholder={param.unset ? v.t(KEY.unset(v.step.type, param.key)) : undefined}
       value={text}
       onFocus={() => {
         run.current = ++entered;
@@ -351,7 +352,11 @@ function ChoiceControl(p: ControlProps) {
       value={now}
       onChange={(e) => set(e.target.value)}
     >
-      {!now && <option value="">{v.t("auto.view.choose")}</option>}
+      {(!now || param.unset) && (
+        <option value="">
+          {v.t(param.unset ? KEY.unset(v.step.type, param.key) : "auto.view.choose")}
+        </option>
+      )}
       {now && !fields.some((f) => f.key === now) && (
         <option value={now}>{lostField(v.collections, now).name}</option>
       )}

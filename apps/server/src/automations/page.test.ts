@@ -1375,6 +1375,50 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     expect(replyOf(null)).toEqual([]);
   });
 
+  it("AU-222 · a chart of years and amounts draws the amounts by year when its step names «Etiqueta» and «Valor»; one named alone leaves the other to the rest of the fields, and with neither it is drawn as before", () => {
+    const own = label("own", "personal", []);
+    const cell = (value: unknown) => ({ value, label: own });
+    const rows = [
+      { anio: cell(2024), importe: cell(1200), nota: cell("Uno") },
+      { anio: cell(2025), importe: cell(900), nota: cell("Dos") },
+      { anio: cell(null), importe: cell(50), nota: cell("Tres") },
+    ];
+    const drawn = (chart?: { label?: string; value?: string }, r: unknown[] = rows) => {
+      const [x] = replyOf({
+        reply: { step: "s_r", text: "Por año", label: own, as: "chart", rows: r, chart },
+      } as unknown as Execution);
+      const values = (v: unknown) =>
+        (v as { items: { value: unknown }[] } | undefined)?.items.map((i) => i.value);
+      return [x?.component, values(x?.data.labels), values(x?.data.values)];
+    };
+    const byYear = ["chart", [2024, 2025], [1200, 900]];
+    expect(drawn({ label: "anio", value: "importe" })).toEqual(byYear);
+    expect(drawn({ label: "anio" })).toEqual(byYear);
+    expect(drawn({ value: "importe" })).toEqual(["chart", ["Uno", "Dos", "Tres"], [1200, 900, 50]]);
+    // As before: the first text against the first number, which here is the year; a label that is no text is left out.
+    expect(drawn()).toEqual(["chart", ["Uno", "Dos"], [2024, 2025]]);
+    const sizes = [
+      { talla: cell("M"), n: cell(3) },
+      { talla: cell(42), n: cell(5) },
+    ];
+    expect(drawn(undefined, sizes)).toEqual(["chart", ["M"], [3]]);
+    expect(drawn({ label: "talla" }, sizes)).toEqual(["chart", ["M", 42], [3, 5]]);
+    // With one named, a gap in the first row does not hide the other field; a caption alone with no rows.
+    expect(drawn({ label: "anio" }, [{ ...rows[0], importe: cell(null) }, rows[1]])).toEqual([
+      "chart",
+      [2025],
+      [900],
+    ]);
+    expect(drawn({ label: "anio" }, [])[0]).toBe("text");
+    // The first row's gap hides nothing; a field that no row has is the answer's words, never another field.
+    expect(drawn({ label: "anio", value: "importe" }, [...rows].reverse())).toEqual([
+      "chart",
+      [2025, 2024],
+      [900, 1200],
+    ]);
+    expect(drawn({ label: "anio", value: "otro" })[0]).toBe("text");
+  });
+
   /** A chat whose «Agente» reads its page's figures (the default chats do), converted. */
   const FIGURES = ["entities.query", "pages.figures", "pages.set_value"];
   /** The model reads the page's count, then answers with it by ref: its words a template, the figure in `a`. */

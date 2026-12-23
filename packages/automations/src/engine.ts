@@ -189,6 +189,7 @@ import {
   REPLY_PARAMS,
   REPLY_TYPE,
   type ReplyAs,
+  type ReplyChart,
   type RunCounts,
   type RunReply,
   viaOf,
@@ -1735,6 +1736,7 @@ class Run {
                     (REPLY_AS as readonly unknown[]).includes(as) ? (as as ReplyAs) : "text",
                     t,
                     rows,
+                    chartOf(step),
                   )
                 : { step: step.id, text: asPlainText(t.value), label: t.label };
               if (r) {
@@ -3215,6 +3217,16 @@ const CHOSEN_EXECUTORS: Readonly<Record<"all" | "perRow", Executor>> = {
   perRow: { mode: "perRow", run: (ctx, row) => chosenUnit(ctx, row ? [row] : []) },
 };
 
+/** The fields a «Responder»'s «Gráfica» names (AU-222): the ones chosen, none empty. */
+function chartOf(step: Step): ReplyChart {
+  const named = (key: string) => {
+    const v = step.params[key];
+    return typeof v === "string" && v ? v : undefined;
+  };
+  const label = named(REPLY_PARAMS.label);
+  const value = named(REPLY_PARAMS.value);
+  return { ...(label ? { label } : {}), ...(value ? { value } : {}) };
+}
 /** «Responder»'s answer, with the rows it shows. */
 function replyWith(ctx: StepContext, rows: readonly Row[]): void {
   if (!ctx.reply)
