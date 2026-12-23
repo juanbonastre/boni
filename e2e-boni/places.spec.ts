@@ -30,6 +30,11 @@ async function fromMenu(page: Page, of: string, item: string) {
   await inSide(page, of).click({ button: "right" });
   await page.getByRole("menuitem", { name: item }).click();
 }
+/** The browser holds `n` entries of Boni's: added right after the screen is drawn, and Back is pressed once they are. */
+const entries = (page: Page, n: number) =>
+  expect
+    .poll(() => page.evaluate(() => (history.state as { boniBack?: number } | null)?.boniBack ?? 0))
+    .toBe(n);
 /** The tree as the sidebar paints it, its top pages only. */
 const tops = (page: Page) =>
   side(page).locator(":scope > li > .chart-row .nav-name").allTextContents();
@@ -65,6 +70,7 @@ test("problem 151 · the browser's Back returns to the screen before and Forward
   await page.keyboard.type(" y más", { delay: 40 });
   await inSide(page, "Libros").click();
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
+  await entries(page, 2);
   await page.goBack();
   await expect(docTitle(page)).toHaveValue("Viaje");
   await expect(page.locator(".doc-blocks .blk-input").first()).toHaveText("Texto de Viaje y más");
@@ -77,11 +83,13 @@ test("problem 151 · the browser's Back returns to the screen before and Forward
   // Settings, open over it, is what Back closes first.
   await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
   await expect(page.getByRole("dialog", { name: "Ajustes" })).toBeVisible();
+  await entries(page, 3);
   await page.goBack();
   await expect(page.getByRole("dialog", { name: "Ajustes" })).toHaveCount(0);
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
   await fromMenu(page, "Viaje", "Borrar página");
   await expect(inSide(page, "Viaje")).toHaveCount(0);
+  await entries(page, 1);
   await page.goBack();
   await expect(docTitle(page)).toHaveValue("Curso");
   // Nothing before the first screen: Boni is left, never a trap.
