@@ -40,7 +40,23 @@ export interface UpdateView {
   lookedAt: number | null;
   lookError: string | null;
   run: UpdateRun | null;
+  /** The desktop apps' versions that go with this server (A-52): the ones of its own source. */
+  desktop: { boni: string; calendar: string } | null;
 }
+
+/** They are in the same release as this code, so an app never goes ahead of the server it talks to. */
+const desktop = ((): UpdateView["desktop"] => {
+  const version = (app: string) =>
+    String(
+      JSON.parse(readFileSync(new URL(`../../${app}/package.json`, import.meta.url), "utf8"))
+        .version,
+    );
+  try {
+    return { boni: version("boni-desktop"), calendar: version("calendar-desktop") };
+  } catch {
+    return null;
+  }
+})();
 
 export class UpdateError extends Error {
   code: string;
@@ -60,6 +76,7 @@ const NOTHING: UpdateView = {
   lookedAt: null,
   lookError: null,
   run: null,
+  desktop,
 };
 
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -122,6 +139,7 @@ export class ServerUpdate {
             endedAt: number(u.endedAt),
           }
         : null,
+      desktop,
     };
   }
 

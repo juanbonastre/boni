@@ -306,13 +306,14 @@ agent.health.start(
   (account) => {
     recheckCalendars(agent.health, feeds, account, readAccount(db, key, account).externals);
     forgetGone(agent.health, account, {
-      phone: () => push?.shows(account) ?? false,
+      phone: () => push?.reaches(account) ?? false,
       automation: (id) => {
         const a = agent.store(account).journal.automation(id);
         return !!a && !a.deleted && a.enabled && a.published !== null;
       },
     });
-    if (agent.health.failing(account).push) void push?.probe(account);
+    if (agent.health.failing(account).push)
+      push?.probe(account).catch((e) => console.warn("push not tried", (e as Error).message));
   },
 );
 // A run of an automation cut by the last stop is «Interrumpida» (decision 12): opening each account's store marks

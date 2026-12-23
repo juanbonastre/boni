@@ -283,7 +283,7 @@ si no). En la web de Boni: Ajustes → Lo que ve la IA. La importación del vaul
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 
 
-## Cuando algo deja de funcionar (2026-12-23, tarea 208, A-52)
+## Cuando algo deja de funcionar (2026-12-23, tarea 208, A-53)
 
 Lo que Boni hace solo puede fallar sin que nadie mire. Un aviso lo dice cuando empieza y otro cuando vuelve, en el móvil
 y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Boni (A-17) y el de una automatización que falla
@@ -298,10 +298,11 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 | El presupuesto del mes | Avisaba al acercarse (D-53), no al gastarse | Al gastarse, aunque «Aviso del presupuesto» esté apagado; y cuando vuelve a haber |
 | La copia diaria | Una línea en el registro | Disco lleno: al momento. Lo demás: al fallar otra vez, 65 minutos después |
 | Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, al momento; sin respuesta, tras una hora |
-| Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien |
+| Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien (como mucho una vuelta cada seis horas) |
 | Lo que queda del motor anterior de flujos y pasar los archivos al disco | Una línea en el registro | Igual: los flujos con hora ya son automatizaciones, y los archivos se siguen leyendo donde estaban |
 
-- **Una vez.** Lo dicho no se repite en cada intento ni al reiniciar el servidor. Lo que vuelve a fallar en las seis horas
+- **Una vez.** Lo dicho no se repite en cada intento ni al reiniciar el servidor. La vuelta se dice donde se dijo el
+  fallo, y lo que se dice tarde a un dispositivo es lo que sigue fallando entonces. Lo que vuelve a fallar en las seis horas
   siguientes a su vuelta tiene que durar más para decirse (tres horas; una, si es de lo que se dice al momento).
 - **Un corte, un aviso.** Lo que cae por el mismo corte de red va junto, y su vuelta también. Si una parte no vuelve, a la
   hora se dice lo que volvió y lo que sigue sin funcionar. Es el mismo corte mientras nada de fuera contesta; si algo
@@ -398,3 +399,34 @@ antes de actualizar.
 los datos de después ya son suyos; se arregla con otra versión.
 
 Actualizar la app no cambia esta pieza: se instala a mano, a propósito.
+
+## Las apps de escritorio (2026-12-23, tarea 232, A-52)
+Boni y Boni Calendar se actualizan juntas desde Boni (Ajustes → Escritorio), con un botón y la contraseña del sistema una vez.
+
+- **Qué versión.** `GET /api/data/server` dice en `desktop` las versiones de las dos apps que hay en el código del servidor:
+  las de su misma entrega. Así una app nunca va por delante de su servidor, y el aviso sale solo cuando este ya está
+  actualizado.
+- **De dónde.** `.github/workflows/desktop.yml` construye los dos `.deb` en cada entrega (el único cambio que escribe el
+  CHANGELOG) y publica cada versión una vez, y solo si es la que nombra el CHANGELOG: `boni-desktop-v…` y
+  `calendar-desktop-v…`.
+- **Cómo.** `apps/boni-desktop/update.cjs` los descarga, comprueba su SHA-256 con el que da GitHub y llama a `pkexec`, que pide
+  la contraseña en la ventana del sistema. Como root se copian donde nadie más escribe, se comprueban otra vez y los instala
+  `apt`. Boni se vuelve a abrir solo, en la bandeja si estaba ahí; con algo escrito que no se guarda en ningún sitio, espera
+  a que se pulse «Reiniciar ahora». Si Boni Calendar estaba abierto, el programa nuevo se lo dice y también se reinicia,
+  en cuanto no se esté escribiendo en él. Uno de antes de esta versión no lo entiende: la primera se instala a mano, las dos.
+- **Qué se dice.** Un aviso al abrir Boni o cuando su servidor vuelve, una vez por versión y ventana. Cómo va lo guarda la
+  app, no la página: se puede cerrar Ajustes y volver, y cómo acabó se dice también con Ajustes cerrado.
+- **Lo que no hace.** No actualiza sin que se pulse, ni una app que no esté instalada como paquete (el AppImage, una
+  ejecutada desde el código).
+
+Cuando falla:
+- **Límites**: 400 MB por archivo (más no es el publicado, y se dice así), 60 s sin recibir nada (una conexión lenta tarda lo
+  que necesite; pasado eso, «no se pudo descargar») y 60 s de espera a otro programa que esté instalando («el sistema no
+  pudo»).
+- **Errores**: sin conexión, sin publicar todavía, un archivo que no es el publicado, la contraseña cancelada o `apt` que se
+  niega: se dice cuál, y siguen las versiones de antes. Si `apt` falla con uno solo, vale lo que haya quedado instalado: se
+  termina de configurar, se dice que falta el otro y el botón sigue. Una app a medio instalar se dice y se ofrece otra vez.
+- **Conflicto**: una actualización a la vez, desde cualquier ventana, y todas ven cómo va. Lo que se estuviera escribiendo se
+  guarda como al salir de la app; lo que no se puede guardar hace esperar al reinicio.
+- **Vacío**: con las dos al día, solo sus versiones; con un servidor de antes, que no las dice, igual.
+- **Móvil**: no aplica: solo está en la app de escritorio, también con la ventana estrecha; las de Android tienen su camino.

@@ -348,7 +348,7 @@ const open = async (
 };
 
 describe("the read-only IMAP client", () => {
-  it("a login refused for now is not a wrong password (A-52)", async () => {
+  it("a login refused for now is not a wrong password (A-53)", async () => {
     const codes: string[] = [];
     for (const answer of [
       "NO [AUTHENTICATIONFAILED] Invalid credentials, try again later",

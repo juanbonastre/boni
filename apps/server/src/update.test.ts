@@ -112,6 +112,14 @@ describe("A-51 · the server asks for its update and installs nothing", () => {
     }
   });
 
+  it("A-52 · says the desktop apps' versions of its own release, also where the server is updated by hand", async () => {
+    const version = (app: string) =>
+      JSON.parse(readFileSync(new URL(`../../${app}/package.json`, import.meta.url), "utf8"))
+        .version;
+    const desktop = { boni: version("boni-desktop"), calendar: version("calendar-desktop") };
+    expect(new ServerUpdate(null).view()).toMatchObject({ on: false, desktop });
+  });
+
   it("leaves the version he saw and his code for the piece outside, for its owner's eyes, and gives its id", async () => {
     const [q, r] = await Promise.all([taken(), call("POST", "data/server/install", GOOD)]);
     expect(q).toMatchObject({ ask: "install", ...GOOD, mode: "600" });

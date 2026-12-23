@@ -618,7 +618,7 @@ describe("a failure that started alone (F14d)", () => {
     }
   });
 
-  it("AU-102 A-52 · once told, it is told to work again, once, when an hour of it ends well; a run by hand that ends well tells nothing, and one Boni was off for is not told back", async () => {
+  it("AU-102 A-53 · once told, it is told to work again, once, when an hour of it ends well; a run by hand that ends well tells nothing, and one Boni was off for is not told back", async () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-avisos-"));
     const host = new AgentHost({ dataDir: dir, providers: null });
     try {
@@ -658,7 +658,34 @@ describe("a failure that started alone (F14d)", () => {
     }
   });
 
-  it("AU-102 A-52 · a failure that something already told explains tells nothing, and the next one, for its own reason, does", async () => {
+  it("AU-102 A-53 · one that comes and goes does not tell each return; one whose streak began with an hour Boni was off for tells its return", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-avisos-"));
+    const host = new AgentHost({ dataDir: dir, providers: null });
+    try {
+      const pushed: string[] = [];
+      host.pushNotice = (_account, text) => pushed.push(text);
+      const s = host.store(1);
+      seeded(s);
+      const h = hourly(s);
+      expect(missRun(s, h.a.id, h.a.step("A su hora"), at(1), Date.now())).toBe(true);
+      h.answer(throwing("se rompió"));
+      await h.next();
+      expect(pushed).toHaveLength(1);
+      for (let i = 0; i < 3; i++) {
+        h.answer(answering());
+        await h.next();
+        h.answer(throwing("se rompió"));
+        await h.next();
+      }
+      expect(pushed.filter((t) => /^Vuelve a funcionar/.test(t))).toHaveLength(1);
+      expect(pushed.filter((t) => /falló/.test(t))).toHaveLength(3);
+    } finally {
+      host.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AU-102 A-53 · a failure that something already told explains tells nothing, and the next one, for its own reason, does", async () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-avisos-"));
     const host = new AgentHost({ dataDir: dir, providers: null });
     try {

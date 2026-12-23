@@ -1,5 +1,5 @@
 /**
- * What of Boni's own has stopped working, told to its owner once, and once more when it works again (task 208, A-52).
+ * What of Boni's own has stopped working, told to its owner once, and once more when it works again (task 208, A-53).
  * What Boni does alone (bring the mail, download calendars, call models, copy the data, push notices, run his
  * automations) says here how each try went, with a fixed code; this decides when that is worth a notice:
  *
@@ -85,13 +85,16 @@ export interface Failing extends Omit<Thing, "key"> {
   part?: boolean;
   /** Since when it is known not to be part of that cut. */
   apart?: number;
+  /** The devices that were told that it fails: only they are told that it works again. */
+  heard?: { phone?: boolean; desktop?: boolean };
 }
 
 /** A notice and the devices still to be reached. */
 interface Out {
   notice: string;
   way: "down" | "back";
-  text: string;
+  /** A return's words. A failure's are written as it is sent: by then part of it may be over. */
+  text?: string;
   phone: boolean;
   desktop: boolean;
   /** When the phone is tried next. */
@@ -203,8 +206,10 @@ export class Health {
     // It failed again before its return was told: he still knows it as failing.
     delete f.back;
     s.failing[key] = f;
-    if (said) f.told ??= randomUUID();
-    else if (f.told && AT_ONCE.has(code) && !f.sure?.includes(code)) this.leave(s, f);
+    if (said) {
+      f.told ??= randomUUID();
+      f.heard = { phone: true, desktop: true };
+    } else if (f.told && AT_ONCE.has(code) && !f.sure?.includes(code)) this.leave(s, f);
     else if (f.told && f.part && this.isApart(account, s, f, now)) this.leave(s, f);
     const quiet = now - (s.returned[key] ?? Number.NEGATIVE_INFINITY) < HEALTH.quietMs;
     const grace = AT_ONCE.has(code)
@@ -280,14 +285,9 @@ export class Health {
       account,
       `told: ${with_.map(([k, x]) => `${k} stopped working (${x.code})`).join(", ")}`,
     );
-    const text = downText(
-      with_.map(([, x]) => x),
-      languageOf(this.host.store(account)),
-      this.host.tz,
-    );
     // That the phone's notices do not work cannot be told on the phone.
     const phone = with_.some(([, x]) => x.kind !== "push");
-    s.out.push({ notice, way: "down", text, phone, desktop: true, next: 0 });
+    s.out.push({ notice, way: "down", phone, desktop: true, next: 0 });
     this.save(account, s);
     this.flush(account);
   }
@@ -304,7 +304,11 @@ export class Health {
     if (!f || f.back) return;
     const now = this.host.now();
     this.log(account, `${key} works again, after ${Math.round((now - f.since) / 60_000)} min`);
-    if (!f.told) {
+    // An automation tells each failure of its own (AU-102): one that comes and goes does not tell each return too.
+    const often =
+      f.kind === "automation" &&
+      now - (s.returned[key] ?? Number.NEGATIVE_INFINITY) < HEALTH.quietMs;
+    if (!f.told || often) {
       delete s.failing[key];
       this.save(account, s);
       return;
@@ -319,27 +323,33 @@ export class Health {
   private tellBack(account: number, s: State, notice: string, now: number): void {
     const all = Object.entries(s.failing).filter(([, f]) => f.told === notice);
     const back = all.filter(([, f]) => f.back);
-    const still = all.filter(([, f]) => !f.back).map(([, f]) => f);
     if (!back.length) return;
-    if (still.length && now - Math.min(...back.map(([, f]) => f.back ?? now)) < HEALTH.togetherMs)
-      return;
-    const text = backText(
-      back.map(([, f]) => f),
-      still,
-      languageOf(this.host.store(account)),
-      this.host.tz,
-    );
+    const first = Math.min(...back.map(([, f]) => f.back ?? now));
+    if (back.length < all.length && now - first < HEALTH.togetherMs) return;
+    // What nobody has tried since the first one came back is not said to fail still.
+    const still = all.filter(([, f]) => !f.back && f.last > first).map(([, f]) => f);
+    for (const f of still) {
+      delete f.part;
+      delete f.apart;
+    }
     for (const [k] of back) {
       delete s.failing[k];
       s.returned[k] = now;
     }
-    // A device that never heard of the failure does not hear of its return either.
-    const down = s.out.find((o) => o.notice === notice && o.way === "down");
-    const phone =
-      back.some(([, f]) => f.kind !== "push") && (!down?.phone || this.sending.has(notice));
-    const desktop = !down?.desktop;
-    if (!still.length) s.out = s.out.filter((o) => o !== down);
-    if (phone || desktop) s.out.push({ notice, way: "back", text, phone, desktop, next: 0 });
+    if (back.length === all.length)
+      s.out = s.out.filter((o) => o.notice !== notice || o.way !== "down");
+    // A device that never heard of a failure does not hear of its return either.
+    for (const device of ["phone", "desktop"] as const) {
+      const things = back
+        .map(([, f]) => f)
+        .filter((f) => f.heard?.[device] || (device === "phone" && this.sending.has(notice)));
+      if (!things.length || (device === "phone" && things.every((f) => f.kind === "push")))
+        continue;
+      const text = backText(things, still, languageOf(this.host.store(account)), this.host.tz);
+      for (const f of still) f.heard = { ...f.heard, [device]: true };
+      const to = { phone: device === "phone", desktop: device === "desktop" };
+      s.out.push({ notice, way: "back", text, ...to, next: 0 });
+    }
   }
 
   /** It is no longer his to know about: he turned it off or removed it. */
@@ -378,15 +388,28 @@ export class Health {
     const s = this.state(account);
     const now = this.host.now();
     const before = JSON.stringify(s.out);
-    for (const o of s.out) {
+    for (const o of [...s.out]) {
+      const of =
+        o.way === "down"
+          ? Object.values(s.failing).filter((f) => f.told === o.notice && !f.back)
+          : [];
+      const text =
+        o.text ??
+        (of.length ? downText(of, languageOf(this.host.store(account)), this.host.tz) : null);
+      if (text === null) continue;
+      const heard = (device: "phone" | "desktop") => {
+        for (const f of of) f.heard = { ...f.heard, [device]: true };
+      };
       if (o.desktop && this.host.listening(account)) {
         o.desktop = false;
-        this.host.emit(account, "notify", { text: o.text, integrity: "own" });
+        heard("desktop");
+        this.host.emit(account, "notify", { text, integrity: "own" });
       }
       if (!o.phone || o.next > now) continue;
-      const sent = this.host.pushNotice?.(account, o.text);
+      const sent = this.host.pushNotice?.(account, text);
       if (!(sent instanceof Promise)) {
         o.phone = false;
+        heard("phone");
         continue;
       }
       o.next = now + HEALTH.retryMs;
@@ -395,6 +418,7 @@ export class Health {
         .then((reached) => {
           if (reached === false || !this.states.has(account)) return;
           o.phone = false;
+          heard("phone");
           s.out = s.out.filter((x) => x.phone || x.desktop);
           this.save(account, s);
         })
@@ -467,7 +491,7 @@ export function forgetGone(
   for (const [key, f] of Object.entries(health.failing(account)))
     if (
       (f.kind === "push" && !is.phone()) ||
-      (f.kind === "automation" && !is.automation(key.slice("automation:".length)))
+      (f.kind === "automation" && !is.automation(key.split(":")[1] ?? ""))
     )
       health.drop(account, key);
 }

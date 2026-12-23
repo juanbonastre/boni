@@ -1,4 +1,4 @@
-// What of Boni's own stops working is told once, and once more when it works again (task 208, A-52; health.ts): one
+// What of Boni's own stops working is told once, and once more when it works again (task 208, A-53; health.ts): one
 // notice per failure and never one per try, none for a cut that passes, and words that say what to do. Each source is
 // the real one (the mailbox over IMAP, the calendars, the models' calls, the copies, the phone's notices) with the
 // other end invented here; the clock is the test's.
@@ -135,7 +135,7 @@ async function mailbox() {
   };
 }
 
-describe("A-52 · what stops working is told once, and once more when it works again", () => {
+describe("A-53 · what stops working is told once, and once more when it works again", () => {
   it("the mailbox refuses the password: told at the first check, with what to do, once in 17 days and a restart; and once when it is back", async () => {
     const m = await mailbox();
     await m.mails.check(1);
@@ -260,7 +260,7 @@ describe("A-52 · what stops working is told once, and once more when it works a
     expect(phone).toEqual([
       "Boni no consigue conectarse desde el 4 de diciembre a las 10:10. No funciona: tu correo y el calendario «Festivos de ejemplo». Mira si el servidor tiene internet; Boni sigue probando y te avisa cuando vuelva.",
     ]);
-    // One asked for only later falls in the same cut.
+    // One asked for only later falls in the same cut: neither its failure nor its return is told.
     for (let i = 0; i < 14; i++, now += 5 * MIN) {
       host.health.failed(1, late, "timeout");
       await m.mails.check(1);
@@ -273,7 +273,7 @@ describe("A-52 · what stops working is told once, and once more when it works a
     host.health.works(1, late.key);
     expect(phone).toHaveLength(2);
     expect(phone[1]).toMatch(
-      /^Vuelve a funcionar: tu correo, el calendario «Festivos de ejemplo» y el calendario «Trabajo de ejemplo»\./,
+      /^Vuelve a funcionar: tu correo y el calendario «Festivos de ejemplo»\./,
     );
   });
 
@@ -290,6 +290,7 @@ describe("A-52 · what stops working is told once, and once more when it works a
     now += 50 * MIN;
     h.tick(1);
     expect(phone).toHaveLength(1);
+    h.failed(1, b, "network");
     now += 10 * MIN;
     h.tick(1);
     h.tick(1);
@@ -361,6 +362,58 @@ describe("what changes while it fails", () => {
     expect(phone).toEqual([expect.stringMatching(/^Ha dejado de funcionar: tu correo, desde/)]);
   });
 
+  it("a desktop that heard the first cause and not the second hears that it works again", () => {
+    const h = host.health;
+    every(90 * MIN, () => h.failed(1, mail, "network"));
+    host.close();
+    open({ desktop: false });
+    host.health.failed(1, mail, "auth");
+    host.health.works(1, mail.key);
+    listen();
+    host.health.tick(1);
+    expect(phone).toHaveLength(3);
+    expect(desktop).toEqual([phone[0], phone[2]]);
+  });
+
+  it("a desktop that connects when part of the cut is over hears only what still fails, and only that return", () => {
+    host.close();
+    open({ desktop: false });
+    const h = host.health;
+    every(70 * MIN, () => {
+      h.failed(1, mail, "network");
+      h.failed(1, cal, "network");
+    });
+    h.works(1, mail.key);
+    every(70 * MIN, () => {
+      h.failed(1, cal, "network");
+      h.tick(1);
+    });
+    expect(phone).toHaveLength(2);
+    listen();
+    h.tick(1);
+    expect(desktop).toEqual([expect.stringMatching(/^Ha dejado de funcionar: el calendario/)]);
+    // It was said to fail still: not told again as something new.
+    every(3 * HOUR, () => h.failed(1, cal, "network"));
+    expect(phone).toHaveLength(2);
+    h.works(1, cal.key);
+    expect(desktop[1]).toMatch(/^Vuelve a funcionar: el calendario/);
+    expect([phone, desktop].map((x) => x.length)).toEqual([3, 2]);
+  });
+
+  it("what nobody has tried since the cut ended is not said to fail still", () => {
+    const h = host.health;
+    const models = { key: "models:openrouter", kind: "models" as const, name: "openrouter" };
+    every(70 * MIN, () => {
+      h.failed(1, mail, "network");
+      h.failed(1, models, "network");
+    });
+    h.works(1, mail.key);
+    now += HOUR;
+    h.tick(1);
+    expect(phone[1]).toMatch(/^Vuelve a funcionar: tu correo\./);
+    expect(phone[1]).not.toMatch(/Sigue sin funcionar/);
+  });
+
   it("turned off before the desktop heard that it failed: it does not hear it later", () => {
     host.close();
     open({ desktop: false });
@@ -374,10 +427,10 @@ describe("what changes while it fails", () => {
   it("the phone taken away and an automation turned off are forgotten; what is still there is not", () => {
     const h = host.health;
     h.failed(1, { key: "push", kind: "push" }, "push-refused");
-    h.failed(1, { key: "automation:a", kind: "automation", name: "Una" }, "failed", true);
-    h.failed(1, { key: "automation:b", kind: "automation", name: "Otra" }, "failed", true);
+    h.failed(1, { key: "automation:a:hora", kind: "automation", name: "Una" }, "failed", true);
+    h.failed(1, { key: "automation:b:hora", kind: "automation", name: "Otra" }, "failed", true);
     forgetGone(h, 1, { phone: () => false, automation: (id) => id === "b" });
-    expect(Object.keys(h.failing(1))).toEqual(["automation:b"]);
+    expect(Object.keys(h.failing(1))).toEqual(["automation:b:hora"]);
   });
 
   it("a failure that cannot be kept (the disk is full) is told all the same, and never fails what tells it", () => {
@@ -672,6 +725,8 @@ describe("what tells it", () => {
     expect(desktop[2]).toMatch(/^Vuelve a funcionar: los avisos en el móvil\./);
     host.health.tick(1);
     expect(got).toHaveLength(3);
+    // With only Boni Calendar's address left it is tried with its own message.
+    expect([push.shows(1), push.reaches(1)]).toEqual([true, true]);
     // What reached nobody took no place among the ten of the hour.
     for (let i = 0; i < 12; i++) await push.notice(1, `Aviso ${i}`);
     expect(got).toHaveLength(13);

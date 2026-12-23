@@ -724,10 +724,17 @@ export class AgentHost {
 
   /** What an automation's run that ended tells his devices: its failure, or that it works again. */
   private runTold(account: number, store: UserStore, e: RunEvent): void {
-    const key = `automation:${e.automation}`;
+    const r =
+      e.state === "failed" || e.state === "done" ? store.journal.automationRun(e.run) : null;
+    // One on its hour, by the trigger it started in: a failure of one that a mail started is that mail's.
+    const key = `automation:${e.automation}:${r?.trigger ?? ""}`;
+    const onItsHour = !!r && !r.test && r.slot !== null && r.retryOf === null;
+    const failed = () => {
+      const name = store.journal.automationDraft(e.automation)?.name ?? "";
+      this.health.failed(account, { key, kind: "automation", name }, "failed", true);
+    };
     if (e.notice?.kind === "failed") {
       // Cut or missed because Boni was off: over once it is on (and told as the store opens, before `health` may ask it).
-      const r = e.state === "failed" ? store.journal.automationRun(e.run) : null;
       let why: string | null = null;
       try {
         why = refusalCode(r?.error ? (JSON.parse(r.error) as StepError) : undefined);
@@ -746,16 +753,13 @@ export class AgentHost {
         return;
       }
       this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
-      // One on its hour: a failure of one that a mail started is that mail's.
-      if (r && r.slot !== null) {
-        const name = store.journal.automationDraft(e.automation)?.name ?? "";
-        this.health.failed(account, { key, kind: "automation", name }, "failed", true);
-      }
-    } else if (e.state === "done" && this.health.failing(account)[key]) {
-      const r = store.journal.automationRun(e.run);
-      if (!r || r.test) return;
+      if (onItsHour) failed();
+    } else if (e.state === "failed" && onItsHour) {
+      // Its streak was told already (by an hour Boni was off for, or by this one before): its return is to be told.
+      failed();
+    } else if (e.state === "done" && r && !r.test && this.health.failing(account)[key]) {
       // By his own hand he sees it on the screen.
-      if (r.startedBy === "schedule") this.health.works(account, key);
+      if (onItsHour) this.health.works(account, key);
       else this.health.drop(account, key);
     }
   }

@@ -180,10 +180,19 @@ export class Push {
    */
   async probe(userId: number): Promise<void> {
     const text = Buffer.from(JSON.stringify({ kind: "probe" }));
-    for (const r of this.rows(userId, "notices")) {
-      const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
-      if (!validKeys(keys)) continue;
-      await this.post(userId, r.token_hash, r.endpoint, encrypt(text, keys), {
+    const rows = this.rows(userId, "notices");
+    // Only Boni Calendar's: its own message, which makes it ask for its reminders again and shows nothing.
+    if (!rows.length) return this.send(userId);
+    for (const r of rows) {
+      let body: Buffer;
+      try {
+        body = encrypt(text, { p256dh: r.p256dh ?? "", auth: r.auth ?? "" });
+      } catch {
+        // Keys that are not a point of the curve, as in `notice`.
+        this.unregister(r.token_hash);
+        continue;
+      }
+      await this.post(userId, r.token_hash, r.endpoint, body, {
         ...SEALED,
         ttl: "0",
         urgency: "very-low",
@@ -194,6 +203,10 @@ export class Push {
   /** Whether the account has a device that shows Boni's notices. */
   shows(userId: number): boolean {
     return this.rows(userId, "notices").length > 0;
+  }
+  /** Whether it has any the distributor posts to: Boni's, or Boni Calendar's for its reminders. */
+  reaches(userId: number): boolean {
+    return this.shows(userId) || this.rows(userId, "reminders").length > 0;
   }
 
   /**

@@ -47,6 +47,7 @@ import {
   useStore,
   useVisibleCharts,
 } from "../store.ts";
+import { AppsUpdate } from "./AppsUpdate.tsx";
 import { ACCENT } from "./Chart.tsx";
 import { whoName } from "./Dash.tsx";
 import { useDialogFocus } from "./dialogFocus.ts";
@@ -367,6 +368,7 @@ function DesktopSettings() {
   const settings = useStore((s) => s.settings);
   return (
     <>
+      <AppsUpdate />
       <DesktopWidgets />
       <div className="setting">
         <div className="setting-label">

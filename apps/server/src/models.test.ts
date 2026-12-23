@@ -706,7 +706,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect([stopped.status, stopped.error]).toEqual(["stopped", "P13-month-budget"]);
     expect(s.model.requests).toHaveLength(0);
     expect([s.told, s.runs()]).toEqual([[], []]);
-    // That it stopped is told all the same, once: it is a failure, not the warning he turned off (A-52).
+    // That it stopped is told all the same, once: it is a failure, not the warning he turned off (A-53).
     expect(s.stops).toHaveLength(1);
     // Turned on later in the month: the next check tells, once; the cap answers the same.
     s.store().journal.setFlowEnabled(BUDGET_FLOW, true);

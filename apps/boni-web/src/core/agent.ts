@@ -2871,9 +2871,30 @@ export interface ServerUpdateView {
     startedAt: number;
     endedAt: number | null;
   } | null;
+  /** The desktop apps' versions that go with this server (A-52); null from an older one. */
+  desktop: AppVersions | null;
+}
+export interface AppVersions {
+  boni: string;
+  calendar: string;
+}
+
+/** The apps installed on a computer that are older than the versions their server goes with, by the newer one. */
+export function newerApps(
+  here: { boni: string | null; calendar: string | null },
+  wanted: AppVersions | null,
+): Partial<AppVersions> {
+  const out: Partial<AppVersions> = {};
+  for (const app of ["boni", "calendar"] as const) {
+    const [a, b] = [wanted?.[app] ?? "", here[app] ?? ""].map((v) => v.split(".").map(Number));
+    const i = a?.findIndex((n, at) => n !== b?.[at]) ?? -1;
+    if (wanted && here[app] && i >= 0 && (a?.[i] ?? 0) > (b?.[i] ?? 0)) out[app] = wanted[app];
+  }
+  return out;
 }
 
 function parseServerUpdate(b: unknown): ServerUpdateView {
+  const d = isObj(b) && isObj(b.desktop) ? b.desktop : null;
   const v = isObj(b) && b.on === true ? (b as unknown as ServerUpdateView) : null;
   return {
     on: v !== null,
@@ -2882,6 +2903,10 @@ function parseServerUpdate(b: unknown): ServerUpdateView {
     lookedAt: v?.lookedAt ?? null,
     lookError: v?.lookError ?? null,
     run: v?.run ?? null,
+    desktop:
+      typeof d?.boni === "string" && typeof d.calendar === "string"
+        ? { boni: d.boni, calendar: d.calendar }
+        : null,
   };
 }
 
