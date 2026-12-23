@@ -4,6 +4,7 @@ import {
   emit,
   type FakePage,
   inBrowser,
+  inFull,
   type Options,
   openApp,
   recorded,
@@ -225,6 +226,7 @@ test("problem 166 · Ctrl+Z after a cell of a page's table or a property is edit
   expect((await book(page)).f_paginas).toBe(600);
 
   await line(page, "Rayuela").locator(".db-title-open").click();
+  await inFull(page);
   await expect(text).toHaveText("Acta");
   await type(" de hoy");
   const list = page.locator(".row-doc .row-props-toggle").first();

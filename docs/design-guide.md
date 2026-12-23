@@ -87,7 +87,7 @@ slate `#94a3b8`.
   11 to 12.5 px. Times and numbers use tabular figures.
 - **Radii:** 6 (small controls, event cards), 7 to 8 (buttons, pills, inputs), 10 (menus, cards), 12 (popover), 14 (modals).
 - **Sizes:** controls 28 to 30 px high, icon buttons 28 px square, menu rows 30 px. Sidebar 252 px (in Boni its right edge changes it, 200 to 480 px: below), top bar 62 px, event
-  popover 340 px, side panel 352 px (Boni's all start at the top of the window, their head 62 px high with its ✕ 14 px
+  popover 340 px, side panel 352 px (in Boni, a row beside its table 34 % of the window, 400 to 620 px; Boni's all start at the top of the window, their head 62 px high with its ✕ 14 px
   from the edge, as Ajustes' and Boni's window's), hour gutter 64 px.
 - **Icons:** Lucide, 14 to 16 px, stroke 1.8, `--muted` until hovered. No product or brand icons.
 - **Event card:** background = calendar colour mixed into `--bg` at 24 % (dark) or 20 % (light); text = calendar colour
@@ -663,6 +663,24 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     the main window. Nothing inside the app: a notice is not a toast.
   - **The text is text:** at most 500 characters (the server cuts it), never bold or a link (on Linux its markup shows
     as it was typed), and it travels sealed for each device (the distributor never reads it).
+- **A row beside its table** (task 231, I-45; Notion's side peek and Linear's are the model). In Boni, pressing a row in
+  a table, a board, a list, a gallery or a calendar opens its page in the right side panel, and the table stays where it
+  was, the open row marked in it (`--beside`, a faint accent, and an accent
+  line at its start; a card, the same tint and its edge in the accent) and a card brought into view. The next row pressed takes the
+  panel's place at once, with what was written in the one before kept. It is the row's own page: its name (28 px), its
+  properties, «Relacionado» and its text, all written in place, each text with its own caret and `Ctrl+Z`. The head has the
+  collection's icon and name, at the edge of the row's name, then «Agrandar» (⤢: the row in full, with what was being
+  written; Atrás returns to the table), «…» (Historial, Ver en el mapa, Copiar enlace, Borrar) and ✕. Esc, ✕ and Atrás
+  close it, and the focus goes back to its row. A mention or a related row pressed in the panel opens there. What needs the
+  same place gives the row the page: its Historial, a block's settings, a new chart, asked for from its text; asked for from
+  the page, it takes the panel. The panel is 34 % of the window, 400 to 620 px, and the sidebar gives way as beside any
+  other panel. **At 860 px or less** there is no room for both: it lies over the page, whole, with «‹» (Atrás) in
+  the place of ⤢ and ✕, and the table is where it was when it closes. **On the phone** a row takes the screen, with «Atrás». A window narrowed to the phone's layout goes on
+  with the row in full. The sidebar, «Buscar», a link and the conversation open a row in full, as before, and so do the
+  collections whose rows stand for something else (automations, runs). **When it fails:** what the server refuses is said and
+  the text stays, to go with the next letter; a note over the limit says so in the panel; with no network the row says
+  it could not be opened, with the table still there, or what is typed waits and goes later; a row deleted elsewhere says
+  so, with «Restaurar» and «Descartar».
 - **Boni's main window** is laid out as this app: the sidebar, the main area and the right side panel. The sidebar
   (decided 2026-10-28; docs/clases.md §2.7): Buscar, the conversation, «Mis datos» and «Automatizaciones» at the top,
   always in view (only what is under them scrolls: task 225); then two

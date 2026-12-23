@@ -65,6 +65,7 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
+import { useBeside } from "./beside.ts";
 import { useDialogFocus } from "./dialogFocus.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, MenuSep } from "./Popover.tsx";
@@ -212,13 +213,17 @@ const viewBox = (c: Crop | undefined): CSSProperties | undefined => {
 
 // ——— The viewer and the crop, one dialog over the page ———
 
-type Shown = { at: ImageAt; mode: "view" | "crop"; back: boolean } | null;
+/** `beside`: of the side panel's row, whose blocks may have the ids of the page's. */
+type Shown = { at: ImageAt; mode: "view" | "crop"; back: boolean; beside: boolean } | null;
 let shownNow: Shown = null;
 const watchers = new Set<() => void>();
-const showImage = (s: Shown) => {
-  shownNow = s;
+const showImage = (s: Omit<NonNullable<Shown>, "beside"> | null) => {
+  shownNow = s && { ...s, beside: useStore.getState().inSide };
   for (const f of watchers) f();
 };
+/** Where the images of the text being edited are drawn: the panel's, or the page's. */
+const drawnIn = () =>
+  document.querySelector(useStore.getState().inSide ? ".side-panel" : ".main") ?? document;
 const watch = (f: () => void) => {
   watchers.add(f);
   return () => {
@@ -706,9 +711,10 @@ function scrollParent(el: HTMLElement): HTMLElement {
 /** The viewer or the crop, over the page; mounted once with the page's blocks. */
 export function ImageDialogs() {
   const s = useSyncExternalStore(watch, () => shownNow);
-  const doc = useEditing();
+  const beside = useBeside();
+  const doc = useEditing(beside);
   const blocks = doc?.spec.blocks ?? [];
-  if (!s) return null;
+  if (!s || s.beside !== beside) return null;
   const all = imagesOf(blocks);
   const here = all.find((i) => i.at.block === s.at.block && i.at.index === s.at.index);
   if (!here) return <Closer />;
@@ -770,7 +776,7 @@ function useBackToImage(self: { current: HTMLElement | null }, at: ImageAt) {
       const now = document.activeElement;
       if (now && now !== document.body && !box?.contains(now)) return;
       const { block, index } = latest.current;
-      const image = document.querySelector<HTMLElement>(
+      const image = drawnIn().querySelector<HTMLElement>(
         `[data-img-block="${CSS.escape(block)}"][data-img-index="${index}"] img`,
       );
       if (!image) return;
@@ -913,7 +919,7 @@ const CROP_SHORT = 160;
 const ratioOf = (i: HTMLImageElement) => i.naturalWidth / i.naturalHeight;
 /** The width over the height of an image's cell in its row; none for one alone, that shows all its crop. */
 function cellRatio(at: ImageAt): number | undefined {
-  const cell = document.querySelector<HTMLElement>(
+  const cell = drawnIn().querySelector<HTMLElement>(
     `.in-row[data-img-block="${CSS.escape(at.block)}"][data-img-index="${at.index}"]`,
   );
   return cell?.offsetHeight ? cell.offsetWidth / cell.offsetHeight : undefined;

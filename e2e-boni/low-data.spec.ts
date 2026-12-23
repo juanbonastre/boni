@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FLOWS_WITH_SUMMARY } from "./agent-scenarios.ts";
-import { fault, type Options, openApp, openInTree, setLayout } from "./fixtures.ts";
+import { fault, inFull, type Options, openApp, openInTree, setLayout } from "./fixtures.ts";
 
 /**
  * «Mis datos», its diagram, the sidebar's collections and a row's page (task 223; the numbers are the test campaign's
@@ -303,6 +303,7 @@ test.describe("on a computer", () => {
     await openApp(page, "/?still");
     await openInTree(page, "Libros");
     await page.getByRole("button", { name: "Título: Rayuela", exact: true }).click();
+    await inFull(page);
     const doc = page.locator(".row-doc");
     const title = page.getByRole("textbox", { name: "Nombre de la página" });
     await expect(title).toHaveValue("Rayuela");

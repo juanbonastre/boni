@@ -22,8 +22,10 @@ import {
   setRowHistory,
   toast,
   toggleRowProps,
+  usePageFocus,
   useStore,
 } from "../store.ts";
+import { useBeside, useOpenRow } from "./beside.ts";
 import { Cell, SaysEmpty, showValue, useDraft } from "./DatabaseBlock.tsx";
 import { HistoryPanel, historyColor, whoLabel } from "./History.tsx";
 import { RowFile } from "./Images.tsx";
@@ -46,12 +48,14 @@ import { useLargeTitle } from "./titleInView.tsx";
  */
 export function RowView({ mobile = false }: { mobile?: boolean }) {
   const t = useStore((s) => s.t);
-  const view = useStore((s) => s.view);
-  const row = useStore((s) => s.row);
-  const doc = useStore((s) => s.rowDoc);
-  const related = useStore((s) => s.related);
+  // Beside its table (task 231) it is drawn the same, but for what the panel's head has.
+  const beside = useBeside();
+  const at = useOpenRow();
+  const row = at?.row;
+  const doc = at?.doc;
+  const related = at?.related;
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  const history = useStore((s) => s.rowHistory);
+  const history = useStore((s) => s.rowHistory) && !beside;
   // On the phone the properties are chips under the title; a tap opens them all in a sheet (decided 2026-10-31).
   const [propsSheet, setPropsSheet] = useState(false);
   /** The property the sheet was opened at, by its chip. */
@@ -60,9 +64,9 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
     setPropAt(at);
     setPropsSheet(true);
   };
-  const fresh = useStore((s) => s.rowNew !== null && s.rowNew === s.row?.id);
+  const fresh = useStore((s) => s.rowNew !== null && s.rowNew === row?.id);
   // With History open, each property in the colour of who changed it last (decided 2026-10-30).
-  const marks = useStore((s) => s.historyMarks);
+  const marks = useStore((s) => (beside ? null : s.historyMarks));
   const lang = useStore((s) => s.settings.language);
   const locale = localeOf(lang);
   const markOf = (field: string) => {
@@ -73,29 +77,25 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
     const m = markOf(field);
     return m ? ({ "--who": historyColor(m.by) } as React.CSSProperties) : undefined;
   };
-  const type = useStore((s) =>
-    s.view.kind === "row"
-      ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)
-      : undefined,
-  );
+  const type = useStore((s) => s.dataTypes?.find((x) => x.id === at?.type));
   const failed = useStore((s) =>
-    s.view.kind !== "row" || (s.row && s.dataTypes)
+    !at || (row && s.dataTypes)
       ? null
-      : (s.notLoaded[`row:${s.view.id}`] ?? (s.dataTypes ? null : s.notLoaded.types)),
+      : (s.notLoaded[`row:${at.id}`] ?? (s.dataTypes ? null : s.notLoaded.types)),
   );
-  if (view.kind === "row" && failed)
+  if (at && failed)
     return (
       <div className="content page-doc">
         <LoadFailed
           failed={failed}
           again={() =>
-            Promise.all([type ? null : loadDataTypes(), row ? null : readRow(view.type, view.id)])
+            Promise.all([type ? null : loadDataTypes(), row ? null : readRow(at.type, at.id)])
           }
           className="doc"
         />
       </div>
     );
-  if (view.kind !== "row" || !row || !type)
+  if (!row || !type)
     return (
       <div className="content page-doc">
         <PageLoading />
@@ -189,22 +189,24 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
       <div className="content page-doc">
         <div className="doc row-doc">
           {/* Its collection's line stands for the record when it is pointed at (F9): its paragraphs, for themselves. */}
-          <div
-            className="row-kind"
-            {...pointAttrs({ kind: "row", id: row.id }, chipTitle(type.name, titleOf(type, row)))}
-          >
-            <ThingIcon of={type} size={14} none={null} />
-            {type.name}
-            <button
-              type="button"
-              className={`btn ghost small row-history${history ? " on" : ""}`}
-              aria-pressed={history}
-              onClick={() => setRowHistory(!history)}
+          {!beside && (
+            <div
+              className="row-kind"
+              {...pointAttrs({ kind: "row", id: row.id }, chipTitle(type.name, titleOf(type, row)))}
             >
-              <History size={13} strokeWidth={1.8} aria-hidden="true" />
-              {t("history.title")}
-            </button>
-          </div>
+              <ThingIcon of={type} size={14} none={null} />
+              {type.name}
+              <button
+                type="button"
+                className={`btn ghost small row-history${history ? " on" : ""}`}
+                aria-pressed={history}
+                onClick={() => setRowHistory(!history)}
+              >
+                <History size={13} strokeWidth={1.8} aria-hidden="true" />
+                {t("history.title")}
+              </button>
+            </div>
+          )}
           {type.view === "mail" ? (
             <MailView type={type} row={row} titles={related?.titles ?? {}} />
           ) : (
@@ -459,10 +461,13 @@ function RowTitle({
     from.current = value;
     setText(value);
   }, [value]);
-  useLargeTitle(ref);
+  const beside = useBeside();
+  const doc = useOpenRow()?.doc;
+  // The top bar says the screen's name, not that of the row beside it.
+  useLargeTitle(ref, !beside);
   useGrow(ref, text);
   // Asked for as the row is made (`openNewRow`).
-  const focus = useStore((s) => s.pageFocus);
+  const focus = usePageFocus(beside);
   useEffect(() => {
     if (!focus || !("title" in focus)) return;
     focusAtEnd(ref.current);
@@ -532,7 +537,6 @@ function RowTitle({
           commit();
         }}
         onKeyDown={(e) => {
-          const doc = useStore.getState().rowDoc;
           if (doc && leavesDown(e.nativeEvent, e.currentTarget)) {
             e.preventDefault();
             intoPage(doc);

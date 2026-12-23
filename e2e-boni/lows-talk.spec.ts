@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { CARD_DETAILED, CARD_EVENT, CHOICES_AGENT, DONE, ROW_HISTORY } from "./agent-scenarios.ts";
-import { elsewhere, fault, inBrowser, openApp, openInTree, recorded } from "./fixtures.ts";
+import { elsewhere, fault, inBrowser, inFull, openApp, openInTree, recorded } from "./fixtures.ts";
 
 /**
  * The conversation, the Bandeja, the phone's screens and sheets, and being without a connection (task 225): each test
@@ -194,6 +194,7 @@ test("problem 506 · the panels on the right are one: from the top, 352 px, the 
       middle: x.y + x.height / 2 - top.y,
     };
   };
+  await inFull(page);
   await page.locator(".row-history").click();
   const history = page.locator(".history-panel");
   await expect(history).toBeVisible();

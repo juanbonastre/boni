@@ -499,6 +499,15 @@ select.input {
 .app.no-sidebar {
   grid-template-columns: minmax(0, 1fr) auto;
 }
+/* What a panel on the right takes; a row beside its table (task 231) has more, to be read in it: as `shares`. */
+:root {
+  --panel-w: min(352px, 60vw);
+  /* The row it shows, in its table. */
+  --beside: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.app.with-row {
+  --panel-w: clamp(400px, 34vw, 620px);
+}
 .sidebar {
   position: relative;
   background: var(--sidebar);
@@ -923,7 +932,7 @@ select.input {
   min-width: 0;
 }
 .side-panel {
-  width: min(352px, 60vw);
+  width: var(--panel-w);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -960,6 +969,74 @@ select.input {
   padding: 12px 20px;
   border-top: 1px solid var(--line);
   flex: none;
+}
+
+/* A row beside its table (RowSide.tsx, task 231): its page, with what a page has at its sides taken in. */
+.row-side {
+  background: var(--bg);
+}
+.row-side .panel-head {
+  gap: 4px;
+  /* Its collection starts where the row's name does. */
+  padding: 0 14px 0 58px;
+}
+.row-side .panel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.row-side .panel-head h2 > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-side .content.page-doc {
+  padding: 0 32px 0 56px;
+}
+.row-side:focus {
+  outline: none;
+}
+.row-side .row-prop-name {
+  flex-basis: 120px;
+}
+.row-side-back {
+  display: none;
+}
+.row-side .doc {
+  padding-top: 20px;
+}
+.row-side .doc-title {
+  font-size: 28px;
+}
+/* No room for both: it lies over the page, which keeps its place behind it. */
+@media (max-width: 860px) {
+  .app.with-row {
+    --panel-w: 0px;
+  }
+  .app.with-row > .main {
+    visibility: hidden;
+  }
+  .row-side {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    width: auto;
+    border-left: 0;
+  }
+  .row-side .panel-head {
+    padding-left: 26px;
+  }
+  .row-side-back {
+    display: inline-grid;
+  }
+  .row-side-only {
+    display: none;
+  }
+  .row-side .content.page-doc {
+    padding: 0 56px;
+  }
 }
 
 /* ---------- cards and charts ---------- */
@@ -6040,6 +6117,18 @@ body:has(.toast) .db-selinfo {
 .db-table tbody tr.selected > td {
   background: var(--accent-soft);
 }
+/* The row open beside the table: its line, and the accent at its start. */
+.db-table tbody tr.beside:not(.selected) > td:not(.sel-col) {
+  background: var(--beside);
+}
+.db-table tbody tr.beside > td.is-title {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.db-table tbody tr.beside > td.is-title.pin-edge {
+  box-shadow:
+    inset 2px 0 0 var(--accent),
+    inset -2px 0 0 var(--line-strong);
+}
 .content.db-gutter-on {
   cursor: pointer;
 }
@@ -6158,6 +6247,9 @@ body:has(.toast) .db-selinfo {
 .db-table tbody tr.lit:not(.selected) > td.pinned,
 .db-table tbody tr:not(.selected):not(.ghost-row):has(> td.sel-col:hover) > td.pinned {
   background: linear-gradient(var(--hover), var(--hover)) var(--bg);
+}
+.db-table tbody tr.beside:not(.selected) > td.pinned:not(.sel-col) {
+  background: linear-gradient(var(--beside), var(--beside)) var(--bg);
 }
 .db-table tbody tr.selected > td.pinned {
   background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--bg);
@@ -6578,6 +6670,14 @@ textarea.db-input {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
+}
+.db-card.beside {
+  border-color: var(--accent);
+  background: linear-gradient(var(--beside), var(--beside)) var(--surface);
+}
+.db-list-row.beside {
+  background: var(--beside);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .db-gallery .db-card {
   cursor: default;
@@ -7181,6 +7281,10 @@ textarea.db-input {
 }
 .db-cal-item:hover {
   background: var(--hover);
+}
+.db-cal-item.beside {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 /* A day after the first of what lasts several: it goes on from the one before, with no edge of its own. */
 .db-cal-item.later {
@@ -13071,14 +13175,14 @@ body.dragging-image * {
 }
 /* With a panel on the right (the Bandeja, a record), the circle and the window stay beside it, never over its cards. */
 .app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-circle {
-  right: calc(min(352px, 60vw) + 20px);
+  right: calc(var(--panel-w) + 20px);
 }
 .app.snug:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel)
   .boni-circle {
-  right: calc(min(352px, 60vw) + 8px);
+  right: calc(var(--panel-w) + 8px);
 }
 .app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-window {
-  --boni-right-min: calc(min(352px, 60vw) + 20px);
+  --boni-right-min: calc(var(--panel-w) + 20px);
   /* Narrower where there is little room: some of the page stays in view on its left, 8 px at the least (283). */
   --boni-free: calc(100vw - var(--boni-right-min) - 8px);
   --boni-w: min(400px, var(--boni-free), max(280px, var(--boni-free) - 88px));

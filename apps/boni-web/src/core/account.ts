@@ -73,6 +73,8 @@ export const nobody = (): Partial<State> => ({
   openedNote: null,
   row: null,
   rowDoc: null,
+  side: null,
+  inSide: false,
   related: null,
   historyMarks: null,
   blockSel: null,

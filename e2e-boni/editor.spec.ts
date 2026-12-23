@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { emit, openApp, recorded } from "./fixtures.ts";
+import { emit, inFull, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The page editor as a document (decided 2026-10-30, phase 1 of «Boni: el editor de páginas»; task 2g, its engine):
@@ -458,6 +458,8 @@ test("a note with every format, opened, clicked, selected and left, is not writt
     "Texto con __negrita__, _cursiva_, ~~tachado~~, `código` y [enlace](<https://example.com/a b>).\n\n" +
     "***Las dos*** y [[Nota enlazada|alias]] y https://example.com/x.\n";
   await openRayuela(page, body);
+  // In full, its first paragraph is one line: beside the table it wraps, and Home goes to the start of the line pressed.
+  await inFull(page);
   const text = page.locator(".row-doc .blk-input");
   await expect(text.first().locator(".md-strong")).toHaveText("negrita");
   expect(await seen(text.nth(1))).toBe("Las dos y alias y https://example.com/x.");
@@ -640,6 +642,7 @@ test("a note of three thousand paragraphs opens and is typed in without lag (A-1
   const text = page.locator(".row-doc .blk-input");
   await expect(text).toHaveCount(3000, { timeout: 15000 });
   const opened = clock() - started;
+  await inFull(page);
   const { usual, worst } = await typeTimed(page, text.nth(1501));
   console.info(
     `3000 paragraphs: opened in ${opened} ms; a letter shown ${usual} ms after its key (at worst ${worst})`,

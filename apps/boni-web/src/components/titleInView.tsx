@@ -8,11 +8,11 @@ import { create } from "zustand";
 const useSeen = create<{ title: Element | null }>(() => ({ title: null }));
 export const useTitleInView = () => useSeen((s) => s.title !== null);
 
-/** The title in `ref`, watched while it is on the screen. */
-export function useLargeTitle(ref: RefObject<HTMLElement | null>) {
+/** The title in `ref`, watched while it is on the screen; `own` false: it is not the screen's (the row in the panel). */
+export function useLargeTitle(ref: RefObject<HTMLElement | null>, own = true) {
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !own) return;
     const seen = (yes: boolean) => {
       if (yes) useSeen.setState({ title: el });
       else if (useSeen.getState().title === el) useSeen.setState({ title: null });

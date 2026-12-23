@@ -5,6 +5,7 @@ import {
   addFilter,
   emit,
   grown,
+  inFull,
   openApp,
   PAGE_FROM_HOME,
   recorded,
@@ -366,6 +367,7 @@ test("a note's history: who wrote what, each in their colour, and what each AI s
     .locator(".db-table")
     .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click();
+  await inFull(page);
   await expect(page.locator(".topbar .crumbs")).toHaveText(/Libros\s*\/\s*Rayuela/);
   await page.getByRole("button", { name: "Historial" }).click();
   const h = page.locator(".history-panel");

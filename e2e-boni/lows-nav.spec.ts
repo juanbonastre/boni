@@ -3,6 +3,7 @@ import {
   elsewhere,
   type FakePage,
   inBrowser,
+  inFull,
   openApp,
   openInTree,
   pngOf,
@@ -101,7 +102,11 @@ for (const [language, says] of [
     await expect(page).toHaveTitle("Curso · Boni");
     await inTree(page, "Libros").click();
     await expect(page).toHaveTitle("Libros · Boni");
+    // Beside its table the screen is still the table (task 231).
     await page.getByText("Rayuela", { exact: true }).first().click();
+    await expect(docTitle(page)).toHaveValue("Rayuela");
+    await expect(page).toHaveTitle("Libros · Boni");
+    await inFull(page);
     await expect(page).toHaveTitle("Rayuela · Boni");
     await place(page, says.chat).click();
     await expect(page).toHaveTitle(`${says.chat} · Boni`);
@@ -228,6 +233,7 @@ test("problems 371 and 530 · «Recientes» has the page just made, and each by 
   await page.getByText("Rayuela", { exact: true }).first().click();
   await docTitle(page).fill("Rayuela anotada");
   await docTitle(page).press("Enter");
+  await inFull(page);
   await expect(recent(page).locator(".nav-name").first()).toHaveText("Rayuela anotada");
   await inTree(page, "Libros").click();
   await page.locator(".db-title-open", { hasText: "Rayuela anotada" }).dblclick();
@@ -307,6 +313,7 @@ test("problem 352 · a reload comes back to the screen it was on, and Back still
   // A record comes back with what it says.
   await inTree(page, "Libros").click();
   await page.getByText("Rayuela", { exact: true }).first().click();
+  await inFull(page);
   await expect(docTitle(page)).toHaveValue("Rayuela");
   await steps(5);
   await page.reload();

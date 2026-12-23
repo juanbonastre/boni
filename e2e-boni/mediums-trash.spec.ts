@@ -3,6 +3,7 @@ import {
   elsewhere,
   type FakePage,
   fault,
+  inFull,
   type Options,
   openApp,
   openInTree,
@@ -57,6 +58,7 @@ async function openRayuela(page: Page, opts: Options = {}) {
     .locator(".db-table")
     .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click();
+  await inFull(page);
   await expect(rowTitle(page)).toHaveValue("Rayuela");
 }
 async function deletePage(page: Page) {
@@ -180,6 +182,7 @@ test("problem 311 · refused by the server, the row stays open and it is said; i
     .locator(".db-table")
     .getByRole("button", { name: "Título: Rayuela", exact: true })
     .click();
+  await inFull(page);
   await expect(rowTitle(page)).toHaveValue("Rayuela");
   await fault(page, { on: "DELETE api/data/rows/r1", status: 500, error: "disk" });
   await more(page, "More options").click();

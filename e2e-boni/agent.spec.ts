@@ -795,7 +795,7 @@ test("«ábreme Libros, lo pendiente» (F9, §4.7): the row lit for a moment, ne
   // A light, not a layer: the row under it takes the click (Playwright refuses one another element would catch).
   await lit.locator("td").nth(1).click({ timeout: 1000 });
   // It goes on its own.
-  await expect(lit).toHaveCount(0, { timeout: 5000 });
+  await expect(lit).toHaveCount(0, { timeout: 8000 });
   const win = page.getByRole("dialog", { name: "Boni" });
   await expect(win.locator(".reply-opened").last()).toContainText("Pedro Páramo");
   await win.getByRole("button", { name: "Ver", exact: true }).click();

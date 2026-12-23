@@ -5,6 +5,7 @@ import {
   fault,
   grown,
   inBrowser,
+  inFull,
   type Options,
   openApp,
   openInTree,
@@ -189,7 +190,7 @@ test("problem 390 · «Duplicar» in a row's menu makes another with its values 
   await expect(copy).toHaveCount(1);
   await expect(cell(copy, "Estado")).toHaveText("Leyendo");
   await copy.locator("td.is-title .db-title-open").click();
-  await expect(page.locator(".row-view, .doc").first()).toContainText("Boni es el núcleo");
+  await expect(page.locator(".row-doc")).toContainText("Boni es el núcleo");
   await page.keyboard.press("Escape");
   await expect(rows(page)).toHaveCount(4);
   await page.keyboard.press("Control+z");
@@ -219,6 +220,7 @@ test("problem 390 · the browser's Back returns from a row to its table", async 
   await inBrowser(page);
   await open(page);
   await row(page, "Ficciones").locator("td.is-title .db-title-open").click();
+  await inFull(page);
   await expect(rows(page)).toHaveCount(0);
   await page.goBack();
   await expect(rows(page)).toHaveCount(3);

@@ -2,9 +2,6 @@ import {
   Copy,
   FilePlus,
   FolderInput,
-  History,
-  Link,
-  Map as MapIcon,
   MoreHorizontal,
   MoveHorizontal,
   PanelLeft,
@@ -28,6 +25,7 @@ import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
 import { useStepUndo } from "./components/pageUndo.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
+import { RowMore } from "./components/RowMore.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
@@ -59,7 +57,6 @@ import {
   closeProposal,
   configured,
   deletePage,
-  deleteRow,
   dismissRejected,
   duplicatePage,
   foldSidebar,
@@ -76,16 +73,14 @@ import {
   sameMadePage,
   setChartDrill,
   setPageFull,
-  setRowHistory,
   showAllPages,
   showChat,
   showLog,
-  showMapOf,
   showStart,
-  toast,
   toggleBoniWindow,
   togglePointing,
   useStore,
+  writeInSide,
 } from "./store.ts";
 import { useTheme } from "./theme.ts";
 
@@ -112,6 +107,8 @@ export function App() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const panelOpen = useStore((s) => s.panel != null);
+  // A row beside its table has a wider one, and the text written in is the one last touched (task 231).
+  const beside = useStore((s) => s.side != null);
   const panelAway = useStore((s) => s.panelAway);
   const inboxOpen = useStore((s) => s.inboxOpen);
   const past = useStore(historyOpen);
@@ -131,7 +128,7 @@ export function App() {
   const tight = useMedia("(max-width: 860px)");
   useLayoutEffect(() => foldSidebar(tight && !mobile), [tight, mobile]);
   // The side panel takes the sidebar's room while it is open, where both would leave too little of the page.
-  const { width, crowded, snug } = useShares(panelOpen || inboxOpen || docked || past);
+  const { width, crowded, snug } = useShares(panelOpen || inboxOpen || docked || past, beside);
   const showSidebar = sidebarOpen && !crowded;
   // Asked for while a panel has its room, it comes over the content, the panel and what is typed in it kept (282).
   const over = useSidebarOver(crowded);
@@ -149,8 +146,11 @@ export function App() {
   if (mobile) return <MobileApp />;
   return (
     <div
-      className={`app${showSidebar ? "" : " no-sidebar"}${snug ? " snug" : ""}`}
+      className={`app${showSidebar ? "" : " no-sidebar"}${snug ? " snug" : ""}${beside ? " with-row" : ""}`}
       style={{ "--sidebar-w": `${width}px` } as CSSProperties}
+      onPointerDownCapture={inMain}
+      onFocusCapture={inMain}
+      onDropCapture={inMain}
     >
       <SkipLink />
       {/* Pointing (F9): the first of all, so its `Esc` is heard before any other's. */}
@@ -195,6 +195,9 @@ export function App() {
     </div>
   );
 }
+
+/** Before the side panel's own (RowSide.tsx), which says its row. */
+const inMain = () => writeInSide(false);
 
 /** The first stop of Tab: over the sidebar, to what the main area shows (264). */
 function SkipLink() {
@@ -545,67 +548,6 @@ function TopBar() {
       )}
       {onRow && view.kind === "row" && <RowMore type={view.type} id={view.id} />}
     </header>
-  );
-}
-
-/** «…» of a row open as a page (task 220): as a page's, with what a row has. */
-function RowMore({ type, id }: { type: string; id: string }) {
-  const t = useStore((s) => s.t);
-  const def = useStore((s) => s.dataTypes?.find((x) => x.id === type));
-  return (
-    <PopButton
-      className="icon-btn"
-      title={t("page.more")}
-      width={240}
-      label={<MoreHorizontal size={16} strokeWidth={1.8} />}
-    >
-      {(close) => (
-        <div className="menu-list" role="menu">
-          <MenuRow
-            icon={<History {...I} />}
-            label={t("history.title")}
-            onClick={() => {
-              close();
-              setRowHistory(true);
-            }}
-          />
-          <MenuRow
-            icon={<MapIcon {...I} />}
-            label={t("map.show")}
-            onClick={() => {
-              close();
-              showMapOf(type, id);
-            }}
-          />
-          <MenuRow
-            icon={<Link {...I} />}
-            label={t("db.copyLink")}
-            onClick={() => {
-              close();
-              void navigator.clipboard
-                ?.writeText(`boni://note?id=${id}`)
-                .then(() => toast(t("db.linkCopied")))
-                .catch(() => {});
-            }}
-          />
-          {def && !def.system && !def.readOnly && (
-            <>
-              <MenuSep />
-              <MenuRow
-                icon={<Trash2 {...I} />}
-                label={t("db.delete")}
-                danger
-                boniAction="entities.delete"
-                onClick={() => {
-                  close();
-                  void deleteRow(type, id);
-                }}
-              />
-            </>
-          )}
-        </div>
-      )}
-    </PopButton>
   );
 }
 
