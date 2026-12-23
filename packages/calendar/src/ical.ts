@@ -1,5 +1,6 @@
 import { parseRule } from "./codec.ts";
 import type { CalEvent, When } from "./model.ts";
+import { plainText } from "./plainText.ts";
 import { type CivilDay, daysFromCivil, fromLocal, MS_DAY, toLocal } from "./time.ts";
 
 /**
@@ -210,7 +211,8 @@ export function parseIcal(
       title: unescapeText(get(e, "SUMMARY")?.value ?? ""),
       when,
       location: unescapeText(get(e, "LOCATION")?.value ?? ""),
-      description: unescapeText(get(e, "DESCRIPTION")?.value ?? ""),
+      // Google's editor and others write it as HTML.
+      description: plainText(unescapeText(get(e, "DESCRIPTION")?.value ?? "")),
       props: {},
       isTask: false,
       done: false,

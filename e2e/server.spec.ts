@@ -113,6 +113,22 @@ async function connect(page: Page, password = PASSWORD) {
   await form.getByRole("button", { name: "Conectar" }).click();
 }
 
+test("problems 337 and 531 · signing in says that the sample and its changes go, and calls the browser as Boni does", async ({
+  page,
+}) => {
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await page.waitForSelector(".ev");
+  await page.keyboard.press("n");
+  await page.locator(".palette-input").fill("Prueba mañana 10-11");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".detail")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const asked = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("login"));
+  await connect(page);
+  await expect(page.locator(".toast")).toContainText("Los eventos de ejemplo");
+  expect((await asked).postDataJSON().device).toBe("navegador");
+});
+
 test("a browser logs in to the server and shows its calendar, live", async ({ page }) => {
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
@@ -122,7 +138,8 @@ test("a browser logs in to the server and shows its calendar, live", async ({ pa
   await page.locator(".modal .server-form input").nth(2).fill(PASSWORD);
   await page.locator(".modal .server-form").getByRole("button", { name: "Conectar" }).click();
   await expect(page.locator(".modal")).toContainText("Conectado como elena");
-  await expect(page.locator(".modal")).toContainText("En directo · 1 nota");
+  await expect(page.locator(".modal")).toContainText("En directo");
+  await expect(page.locator(".modal")).not.toContainText(/\d+ notas?/);
   await page.screenshot({ path: "e2e/screenshots/server-settings.png" });
   await page.keyboard.press("Escape");
   // The account's entry, not the sample data.
@@ -879,7 +896,9 @@ test("external calendars and preferences belong to the account: every device see
   await phone.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await connect(phone);
   await expect(phone.locator(".modal")).toContainText("En directo");
-  await expect(phone.locator(".ext-hint")).toContainText("cifrados en tu cuenta");
+  await phone.locator(".ext-settings .btn.add").click();
+  await expect(phone.locator(".ext-form .how")).toContainText("cifrados en tu cuenta");
+  await phone.locator(".ext-form").getByRole("button", { name: "Cancelar" }).click();
   await expect(phone.locator(".ext-settings")).toContainText("Talleres");
   await phone.keyboard.press("Escape");
   await expect(phone.locator(".ev", { hasText: "Taller de la cuenta" })).toHaveCount(1);

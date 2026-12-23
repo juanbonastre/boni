@@ -21,15 +21,32 @@ export interface Placed {
   span: number;
 }
 
+/** Events of a cluster with more at once than fit: the last column holds one box in their place, «+N». */
+export interface Crowd {
+  ids: string[];
+  /** From the first of them to the end of the last one. */
+  start: number;
+  end: number;
+  /** The columns of its cluster: it takes the last one. */
+  cols: number;
+}
+
 /** Events shorter than this are laid out as if they were this long (it is their minimum height). */
 export const MIN_LAYOUT_MINUTES = 20;
 
 /**
  * Side-by-side layout of overlapping timed items of one day. Items are grouped in clusters of
  * transitively overlapping events; inside a cluster each gets the first free column, and then
- * expands to the right while the next columns are free during its span.
+ * expands to the right while the next columns are free during its span. In a cluster of more than `maxCols`
+ * columns, the items past the last but one are not placed: they go together in `crowds`, those that overlap in one.
+ * The `first` ones have a column before the others, as many of them as fit.
  */
-export function layoutColumns(items: TimedItem[]): Placed[] {
+export function layoutColumns(
+  items: TimedItem[],
+  maxCols = Number.POSITIVE_INFINITY,
+  first: readonly string[] = [],
+): { placed: Placed[]; crowds: Crowd[] } {
+  const crowds: Crowd[] = [];
   const sorted = [...items]
     .map((it) => ({ ...it, end: Math.max(it.end, it.start + MIN_LAYOUT_MINUTES) }))
     .sort((a, b) => a.start - b.start || b.end - a.end || a.id.localeCompare(b.id));
@@ -58,20 +75,55 @@ export function layoutColumns(items: TimedItem[]): Placed[] {
       }
       cols.push(c);
     }
-    cluster.forEach((it, idx) => {
+    const crowded = colEnds.length > maxCols;
+    const total = crowded ? Math.max(1, Math.floor(maxCols)) : colEnds.length;
+    const room = crowded ? total - 1 : total;
+    const wanted = first.flatMap((id) => {
+      const idx = cluster.findIndex((it) => it.id === id);
+      return idx < 0 ? [] : [idx];
+    });
+    if (wanted.some((idx) => (cols[idx] ?? 0) >= room)) {
+      // Laid out again, those first: each in the first column where nothing is at its time.
+      const byCol: (typeof cluster)[] = [];
+      const rest = cluster.map((_, idx) => idx).filter((idx) => !wanted.includes(idx));
+      for (const idx of [...new Set(wanted), ...rest]) {
+        const it = cluster[idx];
+        if (!it) continue;
+        let c = byCol.findIndex((col) => col.every((o) => o.end <= it.start || o.start >= it.end));
+        if (c < 0) c = byCol.push([]) - 1;
+        byCol[c]?.push(it);
+        cols[idx] = c;
+      }
+    }
+    let crowd: Crowd | undefined;
+    for (const [idx, it] of cluster.entries()) {
       const col = cols[idx] ?? 0;
+      if (col >= room) {
+        if (crowd && it.start < crowd.end) {
+          crowd.ids.push(it.id);
+          crowd.end = Math.max(crowd.end, it.end);
+        } else {
+          crowd = { ids: [it.id], start: it.start, end: it.end, cols: total };
+          crowds.push(crowd);
+        }
+        continue;
+      }
       let span = 1;
-      for (let c = col + 1; c < colEnds.length; c++) {
+      for (let c = col + 1; c < room; c++) {
         const blocked = cluster.some(
           (o, oi) => cols[oi] === c && o.start < it.end && o.end > it.start,
         );
         if (blocked) break;
         span++;
       }
-      out.push({ id: it.id, col, cols: colEnds.length, span });
-    });
+      out.push({ id: it.id, col, cols: total, span });
+    }
   }
-  return out;
+  // One alone needs no box over it: it takes that column itself.
+  for (const c of crowds)
+    if (c.ids.length === 1)
+      out.push({ id: c.ids[0] ?? "", col: c.cols - 1, cols: c.cols, span: 1 });
+  return { placed: out, crowds: crowds.filter((c) => c.ids.length > 1) };
 }
 
 export interface SpanItem {

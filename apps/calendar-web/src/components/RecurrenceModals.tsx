@@ -2,11 +2,13 @@
  * Dialogs for repeated events: which ones a change touches (this, this and the following, all) and the custom
  * repetition.
  */
-import { civilFromDays, monthNames, type Recurrence, weekdayNames } from "@boni/calendar";
+import { civilFromDays, type Recurrence, weekdayNames } from "@boni/calendar";
+import { X } from "lucide-react";
 import { useState } from "react";
+import { dayText } from "../dateText.ts";
 import { t } from "../i18n.ts";
 import { useApp } from "../store.ts";
-import { DateField } from "./fields.tsx";
+import { DateField, fromIso, toIso } from "./fields.tsx";
 import { useDialog } from "./useDialog.ts";
 
 /** "This event / this and following / all" for edits and deletions inside a series. */
@@ -15,32 +17,44 @@ export function ScopeModal() {
   const cancel = () => prompt?.onCancel();
   const box = useDialog(cancel, prompt !== null);
   if (!prompt) return null;
+  const many = prompt.count > 1;
+  const title = t(
+    prompt.kind === "delete"
+      ? many
+        ? "scope.deleteMany"
+        : "scope.deleteTitle"
+      : many
+        ? "scope.editMany"
+        : "scope.editTitle",
+  );
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-      <div
-        ref={box}
-        className="modal scope"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t(prompt.kind === "delete" ? "scope.deleteTitle" : "scope.editTitle")}
-      >
+      <div ref={box} className="modal scope" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
-          <h2>{t(prompt.kind === "delete" ? "scope.deleteTitle" : "scope.editTitle")}</h2>
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={cancel} title={t("event.close")}>
+            <X size={16} />
+          </button>
         </div>
         <div className="modal-body">
-          <p className="muted">{t("scope.hint")}</p>
+          <p className="muted">{t(many ? "scope.hintMany" : "scope.hint")}</p>
           {prompt.notes && prompt.kind === "delete" && (
             <p className="muted">{t("scope.keepPast")}</p>
           )}
           <div className="scope-options">
-            <button type="button" className="btn" onClick={() => prompt.onChoose("this")}>
-              {t("scope.this")}
+            <button
+              type="button"
+              className="btn"
+              data-first
+              onClick={() => prompt.onChoose("this")}
+            >
+              {t(many ? "scope.these" : "scope.this")}
             </button>
             <button type="button" className="btn" onClick={() => prompt.onChoose("following")}>
-              {t("scope.following")}
+              {t(many ? "scope.followingMany" : "scope.following")}
             </button>
             <button type="button" className="btn" onClick={() => prompt.onChoose("all")}>
-              {t("scope.all")}
+              {t(many ? "scope.allMany" : "scope.all")}
             </button>
             <button type="button" className="btn ghost" onClick={cancel}>
               {t("scope.cancel")}
@@ -51,20 +65,6 @@ export function ScopeModal() {
     </div>
   );
 }
-
-const toIso = (day: number) => {
-  const { y, m, d } = civilFromDays(day);
-  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-};
-const fromIso = (s: string): number | null => {
-  const [y, m, d] = s.split("-").map(Number);
-  return y && m && d ? Math.floor(Date.UTC(y, m - 1, d) / 86_400_000) : null;
-};
-
-const dayLabel = (day: number, locale: "es" | "en") => {
-  const { y, m, d } = civilFromDays(day);
-  return `${d} ${monthNames(locale, "short")[m - 1]} ${y}`;
-};
 
 type End = "never" | "date" | "count";
 
@@ -95,11 +95,16 @@ export function RecurrenceModal({
   const [count, setCount] = useState(initial?.count ?? 10);
   const names = weekdayNames(locale, "short");
   const order = Array.from({ length: 7 }, (_, i) => (first + i) % 7);
+  const thisYear = civilFromDays(useApp.getState().today()).y;
+  /** It would end before it begins, and nothing would repeat. */
+  const early = end === "date" && until < startDay;
+  const [said, setSaid] = useState(false);
 
   const save = () => {
+    if (early) return setSaid(true);
     const rule: Recurrence = { freq, interval: Math.max(1, Math.floor(interval) || 1) };
     if (freq === "weekly") rule.byWeekday = days.length ? [...days].sort() : [startWd];
-    if (end === "date") rule.until = Math.max(until, startDay);
+    if (end === "date") rule.until = until;
     if (end === "count") rule.count = Math.max(1, Math.floor(count) || 1);
     onSave(rule);
   };
@@ -115,6 +120,9 @@ export function RecurrenceModal({
       >
         <div className="modal-head">
           <h2>{t("rec.customTitle")}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} title={t("event.close")}>
+            <X size={16} />
+          </button>
         </div>
         <div className="modal-body">
           <div className="setting">
@@ -122,6 +130,7 @@ export function RecurrenceModal({
             <span className="rec-inline">
               <input
                 type="number"
+                data-first
                 min={1}
                 max={99}
                 className="field-input num"
@@ -135,7 +144,7 @@ export function RecurrenceModal({
               >
                 {(["daily", "weekly", "monthly", "yearly"] as const).map((f) => (
                   <option key={f} value={f}>
-                    {t(`rec.unit.${f}` as "rec.unit.daily")}
+                    {t(`rec.unit.${f}` as "rec.unit.daily", { n: interval })}
                   </option>
                 ))}
               </select>
@@ -161,8 +170,8 @@ export function RecurrenceModal({
               </span>
             </div>
           )}
-          <div className="setting">
-            <span>{t("rec.ends")}</span>
+          <div className="setting top">
+            <span className="rec-name">{t("rec.ends")}</span>
             <span className="rec-ends">
               <label>
                 <input
@@ -183,7 +192,8 @@ export function RecurrenceModal({
                 {t("rec.onDate")}
                 <DateField
                   className={end === "date" ? "" : "disabled"}
-                  label={dayLabel(until, locale)}
+                  label={dayText(until, locale, thisYear)}
+                  name={t("rec.ends")}
                   iso={toIso(until)}
                   min={toIso(startDay)}
                   onChange={(iso) => {
@@ -211,10 +221,15 @@ export function RecurrenceModal({
                   value={count}
                   onChange={(e) => setCount(Number(e.target.value))}
                 />
-                {t("rec.times")}
+                {t("rec.times", { n: count })}
               </label>
             </span>
           </div>
+          {early && said && (
+            <p className="field-limit" role="alert">
+              {t("rec.endsEarly", { date: dayText(startDay, locale, thisYear, { bare: true }) })}
+            </p>
+          )}
           <div className="modal-actions">
             <button type="button" className="btn ghost" onClick={onClose}>
               {t("rec.cancel")}

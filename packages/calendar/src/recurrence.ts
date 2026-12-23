@@ -102,6 +102,26 @@ export function occurrencesBefore(e: CalEvent, day: CivilDay): number {
   return n;
 }
 
+/**
+ * How many events `after` has less than `before`, each day of a series one of them; null: a series with no end lost its
+ * end, or went whole, and there is no such number.
+ */
+export function eventsLost(before: readonly CalEvent[], after: readonly CalEvent[]): number | null {
+  const left = new Map(after.map((e) => [e.id, e]));
+  const endless = (e: CalEvent) => !!e.recurrence && !e.recurrence.count && !e.recurrence.until;
+  const size = (e: CalEvent | undefined, r = e?.recurrence) =>
+    !e ? 0 : r ? occurrenceDays(e, whenStartDay(e.when), Number.POSITIVE_INFINITY).length : 1;
+  let lost = 0;
+  for (const e of before) {
+    const now = left.get(e.id);
+    if (now === e) continue;
+    if (!endless(e)) lost += size(e) - size(now);
+    else if (now && endless(now)) lost += (now.exdates?.length ?? 0) - (e.exdates?.length ?? 0);
+    else return null;
+  }
+  return lost;
+}
+
 export function makeOccurrence(master: CalEvent, day: CivilDay): CalEvent {
   const start = whenStartDay(master.when);
   return {

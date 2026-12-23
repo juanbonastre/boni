@@ -32,7 +32,7 @@ test("correcting a wrong end time takes back the day it added", async ({ page })
   await expect(duration).toHaveText("1h");
   await typeEnd("9:00");
   await expect(duration).toHaveText("23h");
-  await expect(nextDay).toContainText("24 Dic");
+  await expect(nextDay).toContainText("24 dic");
   await typeEnd("11:00");
   await expect(end).toHaveValue("11:00");
   await expect(duration).toHaveText("1h");
@@ -43,14 +43,14 @@ test("24:00 typed twice as the end is the same midnight", async ({ page }) => {
   const { duration, nextDay, typeEnd } = await newEvent(page);
   await typeEnd("24:00");
   await expect(duration).toHaveText("14h");
-  await expect(nextDay).toContainText("24 Dic");
+  await expect(nextDay).toContainText("24 dic");
   await typeEnd("24:00");
   // The next edit is read after the repeated one, so a day added by it would show here.
   await typeEnd("23:00");
   await expect(duration).toHaveText("13h");
   await typeEnd("24:00");
   await expect(duration).toHaveText("14h");
-  await expect(nextDay).toContainText("24 Dic");
+  await expect(nextDay).toContainText("24 dic");
 });
 
 test("24:00 typed twice as the start moves the event one day, not two", async ({ page }) => {
@@ -60,7 +60,7 @@ test("24:00 typed twice as the start moves the event one day, not two", async ({
   for (let i = 0; i < 2; i++) {
     await start.fill("24:00");
     await start.press("Enter");
-    await expect(day).toContainText("24 Dic");
+    await expect(day).toContainText("24 dic");
   }
   await expect(start).toHaveValue("00:00");
   await expect(duration).toHaveText("1h");

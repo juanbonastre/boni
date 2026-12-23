@@ -15,7 +15,6 @@ import {
   NAME_MAX,
   occurrenceDays,
   occurrenceId,
-  PALETTE,
   type PropertyDef,
   type PropertyType,
   parseQuickEvent,
@@ -27,8 +26,10 @@ import {
   type When,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Search, Trash2, X } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { COLORS, colorName } from "../colors.ts";
+import { dayText } from "../dateText.ts";
 import { type DefinitionEdit, freeName, withEdits } from "../definitionEdits.ts";
 import { findInApp, getHost } from "../host.ts";
 import { formatNumber, type Key, t } from "../i18n.ts";
@@ -320,8 +321,6 @@ const TYPES: PropertyType[] = [
   "url",
   "project",
 ];
-const COLOR_CHOICES = Object.values(PALETTE);
-
 export function SchemaEditor({ calendarId }: { calendarId: string }) {
   const collections = useApp((s) => s.collections);
   const views = useApp((s) => s.views);
@@ -338,6 +337,18 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   // A split waits for the calendars the server sends back; so does any other change (`edits`): its part of the screen
   // says «Guardando…» and stays in use (a name saved by clicking the next control never loses that click).
   const [splitting, setSplitting] = useState(0);
+  /** The properties there were when one was added: the new one takes the focus. */
+  const had = useRef<Set<string> | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!had.current) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-prop]") ?? [])];
+    const input = rows.find((r) => !had.current?.has(r.dataset.prop ?? ""))?.querySelector("input");
+    if (!input) return;
+    had.current = null;
+    input.focus();
+    input.select();
+  });
   const close = () => useApp.getState().set({ schemaCalendarId: null });
   // What was opened: a calendar (whole, or one a split made), or a node above some (the definition, or a value
   // split again: the group row's id). A node's properties are read through a calendar under it.
@@ -379,7 +390,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   };
   const swatches = (id: string, color: string, who = "") => (
     <div className="swatches">
-      {COLOR_CHOICES.map((c) => (
+      {COLORS.map((c) => (
         <button
           type="button"
           key={c}
@@ -387,7 +398,8 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
           data-boni-action="calendars.color"
           style={{ "--c": c } as React.CSSProperties}
           onClick={() => void useApp.getState().setCalendarColor(id, c)}
-          aria-label={who ? `${who}: ${c}` : c}
+          aria-label={who ? `${who}: ${colorName(c)}` : colorName(c)}
+          aria-pressed={c === color}
         />
       ))}
     </div>
@@ -414,7 +426,7 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
   );
   const members = node && children.length > 0 && (
     <>
-      <h3 className="schema-head">{t("schema.members", { field: node.fieldName })}</h3>
+      <h3>{t("schema.members", { field: node.fieldName })}</h3>
       <div className="schema-members">
         {children.map((m) => (
           <div key={m.id} className="schema-member">
@@ -456,14 +468,12 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       schema.map((d) => (d.id === id ? { ...d, ...p } : d)),
     );
   const nextId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  // The server knows a property by its name too: a new one never starts with another's. A relation needs its target's
-  // records, which a calendar of the server does not have: not offered there.
-  const newName = (base: string, taken: string[]) =>
-    source === "server" ? freeName(base, taken) : base;
+  // The server knows a property by its name too, and so do the lists of columns: a new one never starts with another's.
+  const newName = freeName;
+  // A relation needs its target's records, which a calendar of the server does not have: not offered there.
   const types = source === "server" ? TYPES.filter((ty) => ty !== "project") : TYPES;
   return (
     <Modal title={t("schema.title", { name })} onClose={close} wide>
-      <p className="muted">{t("schema.subtitle")}</p>
       {!node && (
         <Setting label={t("schema.calendarName")}>
           <DraftInput
@@ -481,18 +491,20 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
       {view && coll && (
         <ViewMapping view={view} coll={coll} saving={saving((e) => e.external !== undefined)} />
       )}
-      <h3 className="schema-head">
+      <h3>
         {t("schema.props")} {saving((e) => e.set || e.remove)}
       </h3>
-      <div className="schema-list">
+      <p className="muted small section-hint">{t("schema.subtitle")}</p>
+      <div ref={list} className="schema-list">
         {schema.map((d) => (
-          <div key={d.id} className="schema-row">
+          <div key={d.id} className="schema-row" data-prop={d.id}>
             <div className="schema-main">
               {/* What the collection has is changed in Boni: here it is shown, and only taken out (task 210). */}
               <fieldset className="schema-own" disabled={d.field}>
                 <DraftInput
                   maxLength={NAME_MAX}
                   value={d.name}
+                  label={t("schema.propName")}
                   onCommit={(v) => v.trim() && patch(d.id, { name: v.trim() })}
                 />
                 <select
@@ -547,8 +559,9 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
         type="button"
         className="btn add"
         data-boni-action="calendars.edit"
-        onClick={() =>
-          setSchema(cal.id, [
+        onClick={() => {
+          had.current = new Set(schema.map((d) => d.id));
+          void setSchema(cal.id, [
             ...schema,
             {
               id: nextId(),
@@ -559,8 +572,8 @@ export function SchemaEditor({ calendarId }: { calendarId: string }) {
               ),
               type: "text",
             },
-          ])
-        }
+          ]);
+        }}
       >
         <Plus size={14} /> {t("schema.add")}
       </button>
@@ -600,10 +613,10 @@ function ViewMapping({
   const taskCol = coll.columns.find((c) => c.id === m.task?.column);
   return (
     <>
-      <h3 className="schema-head">
+      <h3>
         {t("schema.view")} {saving}
       </h3>
-      <p className="muted">{t("schema.viewHint")}</p>
+      <p className="muted small section-hint">{t("schema.viewHint")}</p>
       {rolesOf(m).map((role) => (
         <Setting key={role} label={t(`schema.map.${role}` as Key)}>
           <select
@@ -669,16 +682,16 @@ function OptionsEditor({
           <button
             type="button"
             className="swatch sm pick"
-            title={t("schema.color")}
+            title={`${t("ctx.color")}: ${colorName(o.color)}`}
             onClick={() => {
-              const idx = COLOR_CHOICES.indexOf(o.color as (typeof COLOR_CHOICES)[number]);
-              const color = COLOR_CHOICES[(idx + 1) % COLOR_CHOICES.length] ?? o.color;
+              const color = COLORS[(COLORS.indexOf(o.color) + 1) % COLORS.length] ?? o.color;
               onChange(options.map((x, j) => (j === i ? { ...x, color } : x)));
             }}
           />
           <DraftInput
             maxLength={NAME_MAX}
             value={o.label}
+            label={t("schema.optionName")}
             onCommit={(v) =>
               onChange(options.map((x, j) => (j === i ? { ...x, label: v || x.label } : x)))
             }
@@ -686,6 +699,7 @@ function OptionsEditor({
           <button
             type="button"
             className="icon-btn tiny"
+            title={t("schema.removeOption")}
             onClick={() => onChange(options.filter((_, j) => j !== i))}
           >
             <X size={11} />
@@ -704,7 +718,7 @@ function OptionsEditor({
                 t("prop.addOption"),
                 options.map((o) => o.label),
               ),
-              color: COLOR_CHOICES[options.length % COLOR_CHOICES.length] ?? "#94a3b8",
+              color: COLORS[options.length % COLORS.length] ?? "#94a3b8",
             },
           ])
         }
@@ -793,7 +807,8 @@ export function Palette() {
     const to = end ?? start + app.settings.defaultDuration;
     return timedSpan({ day, minute: start }, { day, minute: to }, tz);
   }, [parsed, tz, app.settings.defaultDuration]);
-  const hour = (ms: number) => formatMinute(toLocal(ms, tz).minute, app.settings.h24);
+  const hour = (ms: number) =>
+    formatMinute(toLocal(ms, tz).minute, app.settings.h24, app.settings.locale);
 
   const createItem: Command | null =
     parsed?.title && when && !over
@@ -813,11 +828,13 @@ export function Palette() {
           },
         }
       : null;
+  const thisYear = civilFromDays(app.today()).y;
+  const day = (d: number) => dayText(d, app.settings.locale, thisYear, { bare: true });
   const needle = q.trim().toLowerCase();
   const gotoItem: Command | null = parsed?.hasDate
     ? {
         id: "goto",
-        label: `${t("cmd.gotoDate")} ${dayLabel(parsed.day, app.today())}`,
+        label: `${t("cmd.gotoDate")} ${app.settings.locale === "es" ? day(parsed.day).toLowerCase() : day(parsed.day)}`,
         run: () => useApp.getState().goTo(parsed.day),
       }
     : null;
@@ -841,7 +858,7 @@ export function Palette() {
         const target = e.recurrence ? occurrenceId(e.id, day) : e.id;
         return {
           id: `ev-${e.id}`,
-          label: `${e.title} · ${dayLabel(day)}`,
+          label: `${e.title} · ${dayText(day, st.settings.locale, civilFromDays(today).y, { bare: true })}`,
           run: (byKeys) => {
             useApp.getState().showEvent(target, day);
             if (byKeys) openByKeys(target);
@@ -883,28 +900,32 @@ export function Palette() {
         aria-modal="true"
         aria-label={t("sidebar.search")}
       >
-        <input
-          ref={inputRef}
-          className="palette-input"
-          placeholder={t("palette.placeholder")}
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setSel(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setSel((s) => Math.min(items.length - 1, s + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setSel((s) => Math.max(0, s - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              if (!over) run(items[sel], true);
-            }
-          }}
-        />
+        <label className="palette-box">
+          <Search size={16} strokeWidth={1.8} aria-hidden />
+          <input
+            ref={inputRef}
+            className="palette-input"
+            aria-label={t("sidebar.search")}
+            placeholder={t("palette.placeholder")}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setSel(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSel((s) => Math.min(items.length - 1, s + 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSel((s) => Math.max(0, s - 1));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (!over) run(items[sel], true);
+              }
+            }}
+          />
+        </label>
         {over && (
           <div className="palette-preview">
             <span className="field-limit" role="alert">
@@ -916,8 +937,10 @@ export function Palette() {
           <div className="palette-preview">
             {[
               when.kind === "allday" ? t("event.allDay") : `${hour(when.start)}–${hour(when.end)}`,
-              dayLabel(parsed.day, app.today()),
-              parsed.recurrence ? recurrenceLabel(parsed.recurrence, app.settings.locale) : null,
+              day(parsed.day),
+              parsed.recurrence
+                ? recurrenceLabel(parsed.recurrence, app.settings.locale, thisYear)
+                : null,
               calName ? t("palette.createdIn", { calendar: calName }) : null,
             ]
               .filter(Boolean)
@@ -953,19 +976,8 @@ export function Palette() {
   );
 }
 
-/** "mié, 17 sept"; given `today`, with the year when it is not today's. */
-function dayLabel(day: number, today = day): string {
-  const d = new Date(day * 86_400_000);
-  return new Intl.DateTimeFormat(locale(), {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    ...(civilFromDays(day).y === civilFromDays(today).y ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  }).format(d);
-}
-
 export function HelpModal() {
+  const compact = useApp((s) => s.compact);
   const close = () => useApp.getState().set({ helpOpen: false });
   const rows: [string, string][] = [
     ["T", t("shortcuts.today")],
@@ -976,12 +988,25 @@ export function HelpModal() {
     ["N", t("shortcuts.new")],
     ["Ctrl K  /", t("shortcuts.palette")],
     ["Ctrl Z · Ctrl Shift Z", t("shortcuts.undo")],
-    ["Supr", t("shortcuts.delete")],
+    [t("ctx.deleteKey"), t("shortcuts.delete")],
     ["[", t("shortcuts.sidebar")],
     ["Ctrl ,", t("shortcuts.settings")],
     ["Ctrl A", t("shortcuts.selectAll")],
     ["Esc", t("shortcuts.close")],
   ];
+  // On a phone there are no keys: what the fingers do.
+  if (compact)
+    return (
+      <Modal title={t("shortcuts.gestures")} onClose={close}>
+        <ul className="gestures">
+          {(["tap", "hold", "holdEmpty", "swipe", "pinch", "several", "sheet"] as const).map(
+            (g) => (
+              <li key={g}>{t(`gestures.${g}`)}</li>
+            ),
+          )}
+        </ul>
+      </Modal>
+    );
   return (
     <Modal title={t("shortcuts.title")} onClose={close}>
       <div className="shortcuts">

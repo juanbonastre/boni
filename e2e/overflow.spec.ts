@@ -168,6 +168,8 @@ async function walkEverything(page: Page): Promise<string[]> {
   const issues: string[] = [];
   const check = async (where: string) => issues.push(...(await audit(page, where)));
 
+  // In a narrow window it folds by itself (task 224).
+  if (!(await page.locator(".sidebar").isVisible())) await page.keyboard.press("[");
   await check("sidebar and top bar");
 
   // view picker
@@ -202,6 +204,12 @@ async function walkEverything(page: Page): Promise<string[]> {
     .locator(".choice-btn")
     .click();
   await check("repeat menu");
+  await page.locator(".popover .menu-item", { hasText: /Personalizado|Custom/ }).click();
+  await page.locator(".modal .select").selectOption("weekly");
+  await check("custom repetition");
+  await page.keyboard.press("Escape");
+  await page.locator(".popover .date-btn").first().click();
+  await check("date picker");
   await page.keyboard.press("Escape");
   await page
     .locator(".popover button[title='Abrir como panel'], .popover button[title='Open as panel']")
@@ -252,7 +260,7 @@ async function walkEverything(page: Page): Promise<string[]> {
   await page.keyboard.press("Delete");
   await page.waitForTimeout(150);
   await check("scope dialog");
-  await page.locator(".modal").getByRole("button").first().click();
+  await page.locator(".scope-options .btn").first().click();
   await page.waitForTimeout(150);
   await check("toast");
   return issues;
@@ -310,6 +318,10 @@ test.describe("on a phone", () => {
         await tab.tap();
         await check(`settings, ${await tab.textContent()}`);
       }
+      await page.keyboard.press("Escape");
+      await page.locator(".topbar .icon-btn").first().tap();
+      await page.getByTitle(/^(Gestos|Gestures)$/).tap();
+      await check("gestures");
       expect(issues, issues.join("\n")).toEqual([]);
     });
   }

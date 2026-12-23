@@ -27,6 +27,7 @@
   --bad: #ff7b7b;
   --hover: rgba(255, 255, 255, 0.06);
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-drag: 0 8px 24px rgba(0, 0, 0, 0.45);
   --ev-mix: 24%;
   color-scheme: dark;
   /* The app's own box: overlays (popovers, menus, dialogs, toasts) are placed and clipped inside it,
@@ -59,6 +60,7 @@
   --bad: #c22f2f;
   --hover: rgba(0, 0, 0, 0.05);
   --shadow: 0 12px 40px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.1);
+  --shadow-drag: 0 8px 24px rgba(20, 20, 40, 0.2);
   --ev-mix: 20%;
   color-scheme: light;
 }
@@ -192,6 +194,11 @@ select,
 }
 .btn:hover {
   background: var(--hover);
+}
+/* What cannot be pressed now looks it, whatever its colour. */
+:is(.btn, .mini-btn, .select, .field-input.num):disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .btn.add {
   margin-top: 10px;
@@ -338,17 +345,17 @@ select,
 /* A narrow window with the detail's panel open: the calendar keeps what it can, and then the sidebar gives way. */
 @container (max-width: 1060px) {
   /* The month in short: `font-size: 0` leaves only the one after it. */
-  .app.with-panel .title-month {
+  .app.with-panel :is(.title-month, .title-year) {
     flex: none;
     font-size: 0;
   }
-  .app.with-panel .title-month::after {
+  .app.with-panel :is(.title-month, .title-year)::after {
     content: attr(data-short);
     font-size: 18px;
   }
 }
 @container (max-width: 700px) {
-  .app.with-panel .title-month::after {
+  .app.with-panel :is(.title-month, .title-year)::after {
     font-size: 15px;
   }
 }
@@ -451,6 +458,12 @@ select,
 .choice {
   position: relative;
 }
+/* A choice without a colour of its own is text, not a chip. */
+.choice-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .choice-menu {
   left: 0;
   top: 30px;
@@ -506,7 +519,7 @@ select,
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 4px 8px;
+  padding: 2px 2px 8px;
 }
 .sidebar-scroll {
   flex: 1;
@@ -520,10 +533,15 @@ select,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 4px 2px;
+  gap: 8px;
+  padding: 6px 0 2px;
   border-top: 1px solid var(--line-soft);
 }
 .foot-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
   color: var(--muted);
   padding: 5px 8px;
   border-radius: 6px;
@@ -533,9 +551,20 @@ select,
   background: var(--hover);
   color: var(--text);
 }
+.foot-user {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11.5px;
+}
 
+/* One left edge, 16 px from the sidebar's: the month, the accounts, the calendars' squares and the foot. */
 .mini {
-  padding: 4px 6px 10px;
+  padding: 4px 2px 10px;
 }
 .mini-head {
   display: flex;
@@ -544,6 +573,7 @@ select,
   margin-bottom: 4px;
 }
 .mini-title {
+  padding-left: 6px;
   font-weight: 600;
   font-size: 13.5px;
 }
@@ -559,6 +589,18 @@ select,
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   row-gap: 2px;
+}
+.mini-grid.with-weeks {
+  grid-template-columns: 22px repeat(7, 1fr);
+}
+.mini-week {
+  height: 26px;
+  line-height: 26px;
+  padding-right: 4px;
+  text-align: right;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .mini-dow {
   text-align: center;
@@ -597,6 +639,24 @@ select,
 .mini-day.today {
   color: var(--now);
   font-weight: 700;
+}
+.mini-day.chosen {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 8px;
+  opacity: 1;
+}
+.mini-day:disabled {
+  opacity: 0.3;
+  background: none;
+}
+/* The app's own date picker, under its button. */
+.day-picker {
+  width: 252px;
+  padding: 6px 8px 10px;
+}
+.day-picker .mini-day {
+  height: 30px;
 }
 
 .cal-list {
@@ -761,7 +821,7 @@ select,
   gap: 6px;
   flex: 1;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 4px 8px;
   border: 0;
   background: none;
   color: var(--text);
@@ -844,7 +904,7 @@ select,
   font-size: 11px;
 }
 .gutter-head .icon-btn {
-  flex: 0 1 18px;
+  flex: 0 0 14px;
 }
 .tz-label {
   font-variant-numeric: tabular-nums;
@@ -862,6 +922,13 @@ select,
   flex: 1;
   min-width: 0;
   overflow: clip; /* clip, unlike hidden, can never be scrolled by focus or scrollIntoView */
+}
+/* The days take whole pixels, so a few are left over at the right: nothing of the next day shows in them. (Not a
+   narrower box: the days' width is measured from this one.) */
+.head-viewport,
+.allday-viewport,
+.cols-viewport {
+  clip-path: inset(0 calc(100% - var(--colw) * var(--n)) 0 0);
 }
 .strip {
   position: absolute;
@@ -1188,9 +1255,45 @@ select,
   outline-offset: -2px;
   z-index: 5;
 }
+/* The events at once that do not fit side by side: how many, in the last column, and a list with all of them. */
+.ev-crowd {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  padding-top: 3px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ev-crowd:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
+}
+.ev-crowd > span {
+  position: sticky;
+  top: 0;
+  height: 14px;
+  line-height: 14px;
+  transform: scaleY(var(--inv, 1));
+  transform-origin: 0 0;
+}
+.ev-crowd:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  z-index: 5;
+}
+/* The part of a day an event only goes on in, from the day before. */
+.goes-on {
+  flex: none;
+  opacity: 0.75;
+}
 .ev.dragging {
   opacity: 0.92;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-drag);
   z-index: 6;
   cursor: grabbing;
 }
@@ -1454,6 +1557,18 @@ select,
   grid-template-columns: repeat(7, var(--mcol));
   border-top: 1px solid var(--line);
 }
+/* The number of the week, in the corner of its first day (Settings: «Mostrar número de semana»). */
+.month-week {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .mcell {
   position: relative;
   border-left: 1px solid var(--line-soft);
@@ -1584,7 +1699,7 @@ select,
 .detail-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
   padding: 8px 16px 12px;
 }
 .task-toggle {
@@ -1592,6 +1707,7 @@ select,
   place-items: center;
   width: 22px;
   height: 22px;
+  margin: 0 -4px;
   color: var(--c);
   flex: none;
 }
@@ -1622,7 +1738,12 @@ select,
 }
 .prop-row.top {
   align-items: flex-start;
-  padding-top: 5px;
+  padding-top: 1px;
+}
+/* The name on the line of the field's first. */
+.prop-row.top > :is(.prop-icon, .prop-name) {
+  height: 28px;
+  line-height: 28px;
 }
 /* The event's video call, one button under the head (task 49); its other links as pills by their host. */
 .detail-join {
@@ -1740,11 +1861,25 @@ select,
   flex: 1;
   min-width: 0;
 }
+/* Two edges for the whole detail: the names, 42 px in, and what they are worth, 153 px in, whatever draws it. */
 .prop-value.ro {
+  padding: 0 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  text-align: right;
   font-size: 12.5px;
+}
+.prop-value > .choice > .choice-btn {
+  padding-inline: 7px;
+}
+/* Whose reminders and which: whole, on two lines if need be. */
+.prop-value .reminders-picker .choice-btn > span {
+  white-space: normal;
+}
+.prop-value > :is(.check, .detail-links) {
+  margin-left: 7px;
 }
 .field-input {
   width: 100%;
@@ -1780,12 +1915,12 @@ textarea.field-input {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 34px;
+  padding: 0 8px 0 26px;
   min-height: 30px;
 }
 .when-row .time-input {
   width: 70px;
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 7px;
   font-variant-numeric: tabular-nums;
 }
 .duration {
@@ -1803,7 +1938,7 @@ textarea.field-input {
 }
 .flags {
   justify-content: space-between;
-  padding-left: 42px;
+  padding-left: 34px;
 }
 .toggle-row {
   display: inline-flex;
@@ -1812,6 +1947,9 @@ textarea.field-input {
   color: var(--muted);
   padding: 4px 0;
   cursor: pointer;
+}
+.toggle-row input {
+  margin: 0;
 }
 .toggle-row input,
 .check {
@@ -1838,7 +1976,7 @@ textarea.field-input {
 }
 .scrim.top {
   place-items: start center;
-  padding-top: 14cqh;
+  padding-top: 12cqh;
 }
 .modal {
   width: min(520px, 92cqw);
@@ -1885,6 +2023,34 @@ textarea.field-input {
   border-bottom: 1px solid var(--line-soft);
   padding: 4px 0;
 }
+/* Several lines of controls: the name goes with the first. */
+.setting.top {
+  align-items: flex-start;
+  padding: 10px 0;
+}
+.setting.top > .rec-name {
+  line-height: 30px;
+}
+/* A value with no box ends where the boxes do. */
+.setting-control .choice-btn {
+  padding-inline: 0;
+}
+/* What a section is about, in one line, always at the same distance. */
+.section-hint {
+  margin: 0 0 8px;
+}
+/* Lists and fields: one width and one height, whatever is in them. */
+.setting-control > :is(.field-input, .select):not(.num) {
+  width: 220px;
+  height: 30px;
+}
+.setting-control > .field-input {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.setting-control > .field-input:focus {
+  border-color: var(--accent);
+}
 .setting-label {
   display: flex;
   flex-direction: column;
@@ -1908,7 +2074,7 @@ textarea.field-input {
   padding: 2px;
 }
 .segmented :is(button, label) {
-  height: 26px;
+  height: 24px;
   padding: 0 12px;
   border-radius: 6px;
   color: var(--muted);
@@ -1944,12 +2110,6 @@ textarea.field-input {
   border: 1px solid var(--line-strong);
   padding: 0 8px;
   max-width: 220px;
-}
-.schema-head {
-  margin: 18px 0 6px;
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--muted);
 }
 .schema-list {
   margin-top: 4px;
@@ -1994,19 +2154,33 @@ textarea.field-input {
   width: min(620px, 92cqw);
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: var(--shadow);
   overflow: hidden;
 }
+/* The same box as Boni's search: its line, its sizes. */
+.palette-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.palette-box > svg {
+  flex: none;
+}
 .palette-input {
-  width: 100%;
-  height: 52px;
-  padding: 0 20px;
-  font-size: 15px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-size: 16px;
+  color: var(--text);
   background: transparent;
   border: 0;
   outline: none;
-  border-bottom: 1px solid var(--line);
 }
 .palette-preview {
   display: flex;
@@ -2014,21 +2188,21 @@ textarea.field-input {
   padding: 8px 16px 0;
 }
 .palette-list {
-  max-height: 340px;
+  max-height: 58cqh;
   overflow: auto;
-  padding: 8px;
+  padding: 6px;
 }
 .palette-item {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
   text-align: left;
 }
 .palette-item.on {
-  background: var(--accent-soft);
+  background: var(--hover);
 }
 .pad {
   padding: 14px;
@@ -2052,6 +2226,27 @@ textarea.field-input {
 .tips {
   margin: 12px 0 0;
   padding-left: 18px;
+}
+.gestures {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
+/* Longer instructions, folded under one line. */
+.how {
+  margin: 8px 0;
+}
+.how > summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+.how > summary:hover {
+  color: var(--text);
+}
+.how > p {
+  margin: 4px 0 0;
 }
 
 .toast {
@@ -2136,6 +2331,23 @@ textarea.field-input {
 }
 .ctx .grow {
   flex: 1;
+}
+/* A list of events: as long as they are, inside the app. */
+.ctx.list {
+  width: 280px;
+  max-height: min(420px, calc(100cqh - 16px));
+  overflow: auto;
+}
+.ctx-time {
+  min-width: 38px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ctx-note {
   padding: 6px 10px 4px;
@@ -2268,13 +2480,14 @@ textarea.field-input {
 .rec-ends {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
   align-items: flex-start;
 }
 .rec-ends label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 30px;
 }
 .weekday-pick {
   display: inline-flex;
@@ -2414,9 +2627,6 @@ textarea.field-input {
 }
 
 /* ---------------------------------------------------------------- external calendars (Settings) */
-.ext-hint {
-  margin: -4px 0 10px;
-}
 .ext-name {
   display: inline-flex;
   align-items: center;
@@ -2450,6 +2660,9 @@ textarea.field-input {
   padding: 2px 6px 0;
   font-size: 12px;
   color: var(--danger, #e5484d);
+}
+.ext-form > .field-limit {
+  padding-left: 0;
 }
 .ext-actions {
   display: flex;
@@ -2621,8 +2834,8 @@ textarea.field-input {
   padding-top: 0;
 }
 .app.compact .prop-row.top > :is(.prop-icon, .prop-name) {
+  height: 48px;
   line-height: 48px;
-  min-height: 48px;
 }
 .app.compact .prop-name {
   width: 116px;
@@ -2734,6 +2947,18 @@ textarea.field-input {
 .app.compact .setting-control:has(> .field-input) {
   flex: 1 1 100%;
 }
+.app.compact .setting-control > .field-input:not(.num) {
+  width: 100%;
+}
+/* What is chosen from: always as wide, so every line ends and starts alike. */
+.app.compact .setting-control > :is(.segmented, .select) {
+  width: 230px;
+  max-width: 100%;
+}
+.app.compact .setting-control > .segmented > label {
+  flex: 1 1 auto;
+  padding: 0 6px;
+}
 /* A phone's day of the month has room for the title or for the hour: the title says more. */
 .app.compact .modal :is(small, .small) {
   font-size: 14px;
@@ -2745,8 +2970,62 @@ textarea.field-input {
 .app.compact .mchip-time {
   display: none;
 }
+/* One line across the screen, over the «+», and its button for a finger. */
 .app.compact .toast {
+  left: 8px;
+  right: 8px;
   bottom: 88px;
+  transform: none;
+  gap: 0;
+  padding: 0 4px 0 16px;
+  font-size: 15px;
+}
+.app.compact .toast-text {
+  flex: 1;
+  padding: 12px 0;
+}
+.app.compact .toast button {
+  flex: none;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 12px;
+}
+.app.compact .toast .toast-close {
+  padding: 0;
+}
+/* The week's number and «1 sept» fit side by side in the narrowest day, with air between them. */
+.app.compact .mnum {
+  right: 0;
+  padding: 1px 3px;
+}
+.app.compact .month-week {
+  left: 2px;
+  font-size: 9px;
+  opacity: 0.8;
+}
+.app.compact .more {
+  height: 28px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+/* The whole corner is its button, for the time zones. */
+.app.compact .gutter-head {
+  position: relative;
+  padding-right: 6px;
+  font-size: 12px;
+}
+.app.compact .gutter-head .icon-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.app.compact .allday-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.app.compact :is(.hour-label, .now-label) {
+  right: 6px;
+  font-size: 11.5px;
 }
 .app.compact .selbar {
   left: 8px;

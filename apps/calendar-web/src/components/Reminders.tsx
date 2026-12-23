@@ -25,8 +25,9 @@ const PRESETS: Record<Reminder["kind"], Reminder[]> = {
 };
 
 export function reminderLabel(r: Reminder, h24: boolean): string {
+  const { locale } = useApp.getState().settings;
   if (r.kind === "day") {
-    const time = formatMinute(r.at, h24);
+    const time = formatMinute(r.at, h24, locale);
     if (r.days === 0) return t("reminders.sameDay", { time });
     if (r.days === 1) return t("reminders.dayBefore", { time });
     return t("reminders.daysBefore", { n: r.days, time });
@@ -156,7 +157,7 @@ export function RemindersSettings() {
   const list = calendars.filter((c) => !c.readOnly || isExternalCalendar(c.id));
   return (
     <div ref={ref} className="reminder-settings">
-      <p className="muted small">{t("reminders.hint")}</p>
+      <p className="muted small section-hint">{t("reminders.hint")}</p>
       {list.map((c) => {
         const d: ReminderDefaults = app.remindersOf(c.id);
         const set = (patch: Partial<ReminderDefaults>) =>
