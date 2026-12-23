@@ -324,6 +324,12 @@ escribe una entrega (T-20), y a `main` solo se llega con las comprobaciones en v
 entrada, si su `ci` de `main` está en verde, y no otro posterior. GitHub escribe el commit dentro del archivo que da, y se
 comprueba. La app manda la versión y el commit que el dueño vio; si ya no es esa, se rechaza.
 
+**Node y Alpine, al día (2026-12-23, tarea 233).** Los dos `Dockerfile` nombran la imagen de Node por su versión exacta y su huella
+(T-24). Construir no vuelve a buscar una etiqueta que la máquina ya tiene, así que con `node:24-alpine` se quedaba en el Node del
+primer día; con una línea nueva en el repositorio, la siguiente actualización descarga esa imagen, y la pieza no cambia. `node
+scripts/node-image.mjs` dice si hay una más nueva, y con `--write` la pone en los dos. Si la máquina no puede descargarla, la
+construcción falla y el servidor sigue como estaba; si el script no llega al registro de Docker, lo dice y no escribe nada.
+
 **Qué no protege.** Quien pudiera publicar en `main` publicaría aquí también: es la misma confianza que al desplegar a
 mano. Y un servidor ya comprometido podría pedir la versión publicada con un código que el dueño escribiera para eso;
 nunca otra cosa, porque la petición solo dice versión, commit y código.

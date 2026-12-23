@@ -16,7 +16,7 @@
     "test": "pnpm test:parallel && pnpm test:serial && pnpm test:scripts",
     "test:parallel": "BONI_TESTS=parallel pnpm -r --no-sort --if-present test",
     "test:serial": "pnpm -r --if-present --workspace-concurrency=1 test:timed",
-    "test:scripts": "node --test scripts/map.test.mjs scripts/queue.test.mjs scripts/design-rules.test.mjs scripts/ci.test.mjs scripts/hooks.test.mjs scripts/counts.test.mjs scripts/method.test.mjs scripts/changelog.test.mjs scripts/clean-repo.test.mjs scripts/android-version.test.mjs",
+    "test:scripts": "node --test scripts/map.test.mjs scripts/queue.test.mjs scripts/design-rules.test.mjs scripts/ci.test.mjs scripts/hooks.test.mjs scripts/counts.test.mjs scripts/method.test.mjs scripts/changelog.test.mjs scripts/clean-repo.test.mjs scripts/android-version.test.mjs scripts/node-image.test.mjs",
     "test:fast": "pnpm test:parallel && pnpm test:scripts",
     "test:docs": "node scripts/docs-tests.mjs && pnpm test:scripts",
     "dev": "pnpm --filter @boni/calendar-web dev",

@@ -2,7 +2,7 @@
 #   docker build -f apps/sandbox/Dockerfile -t boni-sandbox .
 # It runs TypeScript directly (Node 24). Run it with no network, a read-only root, no capabilities and its memory
 # bounded; its only volume is the folder of its socket, shared with Boni's server (both run as `node`, uid 1000).
-FROM node:24-alpine
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 RUN corepack enable && apk add --no-cache tini
 WORKDIR /app
 COPY . .
