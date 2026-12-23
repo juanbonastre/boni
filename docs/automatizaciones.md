@@ -2055,6 +2055,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   Lo sostienen `scheduler.test.ts` (tres fallos seguidos, un aviso; tras una que acaba bien, el siguiente fallo
   avisa; un código que lanza un texto con HTML no lo deja en el aviso) y `runs.test.ts` (el registro y el aviso de
   `code.write.outside`, iguales con la fila y sin ella).
+  Desde la tarea 208 (A-53, 2026-12-23): una con hora que avisó de su fallo avisa también, una vez, cuando vuelve a
+  acabar bien a su hora; si la arregla su mano, no, porque lo ve en su pantalla. Un fallo que explica algo ya avisado
+  (el buzón que no deja entrar, una clave de modelos, el presupuesto gastado) se guarda en «Ejecuciones» y no avisa.
   Hecho en S4: `notices.ts` escribe el aviso al acabar la ejecución y lo guarda con ella (`notice`, migración 30),
   así que su línea lo dice aunque la app mire tarde; la racha la marca la ejecución anterior de la automatización
   que acabó bien o falló sola (`streakMark` del almacén). El motivo es una frase sin parámetros por código de las

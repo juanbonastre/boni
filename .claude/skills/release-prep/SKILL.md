@@ -24,6 +24,8 @@ What an entry says and where each app's version lives is the head of `CHANGELOG.
    one merged meanwhile included). Then by hand: under «Needs:» what each app needs and in what order (a store
    migration, a backup by hand before it, going back), and «What it brings:» read as the owner will: what he can try,
    what was not verified. A list for him to try only for what changes his data or whose shape is in doubt (item 4).
+   `collect` ends by saying whether there is a newer Node image: if so, `node scripts/node-image.mjs --write` puts it in
+   the release (T-24); build both images once with it where Docker is, or say that they were not built.
 4. `make package-boni` (and `make package` if Boni Calendar changed), then `make e2e-boni-desktop` (and
    `make e2e-calendar-desktop`): packages land in the worktree's ignored `release/`.
 5. The cycle as any change (the `change-cycle` skill): `make check`, the PR with the versions table and the runs with

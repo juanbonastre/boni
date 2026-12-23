@@ -1,6 +1,6 @@
 {
   "name": "boni",
-  "version": "0.4.97",
+  "version": "0.4.98",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Boni: páginas, bases de datos, gráficas, conversación y capturas",
@@ -12,7 +12,7 @@
     "dist": "node scripts/copy-web.mjs && electron-builder --linux deb --publish never"
   },
   "devDependencies": {
-    "electron": "44.7.2",
+    "electron": "44.9.1",
     "electron-builder": "26.15.3"
   },
   "author": "Boni <boni@example.com>",

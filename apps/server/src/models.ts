@@ -64,6 +64,7 @@ import { runBoni } from "./automations/runs.ts";
 import { publishedOf } from "./automations/service.ts";
 import type { Db } from "./db.ts";
 import { BUDGET_FLOW, ensureFlow } from "./flows.ts";
+import { watched } from "./health.ts";
 import { bodyOf, send } from "./reply.ts";
 import type { SecretKey } from "./secret.ts";
 
@@ -297,6 +298,11 @@ export class AccountModels {
     return this.keys(account)[c] ?? this.o.serverKeys[c] ?? null;
   }
 
+  /** The server's own model of a role and its connection (its environment); null when it brings none. */
+  serverChoice(role: Role): RoleChoice | null {
+    return this.o.defaults[role] ?? null;
+  }
+
   /** Whose key `keyFor` gives for a connection: the account's own, the server's, or none. */
   private keySource(account: number, c: Connection): KeySource | null {
     const own = this.keys(account)[c];
@@ -438,7 +444,11 @@ export class AccountModels {
       store.setting(WARNED) !== month
     )
       this.warn(account, store, month, figuresOf(eur, budget.monthlyEur, languageOf(store)));
-    return budget.monthlyEur > 0 && eur >= budget.monthlyEur;
+    const over = budget.monthlyEur > 0 && eur >= budget.monthlyEur;
+    // Spent, what Boni does alone with models stops: told once, and once more when it goes on (task 208).
+    if (!asking.dry)
+      this.o.host.health.report(account, { key: "budget", kind: "budget" }, over ? "budget" : null);
+    return over;
   }
 
   /**
@@ -1013,7 +1023,12 @@ export class AccountModels {
     const key = this.keyFor(account, r.connection);
     if (!key) return null;
     try {
-      return (this.o.makeProvider ?? provider)({ role: ROLE_OF_KIND[kind], ...r }, key);
+      const p = (this.o.makeProvider ?? provider)({ role: ROLE_OF_KIND[kind], ...r }, key);
+      return watched(this.o.host.health, account, p, {
+        connection: r.connection,
+        model: r.model,
+        server: this.keySource(account, r.connection) === "server",
+      });
     } catch {
       return null;
     }

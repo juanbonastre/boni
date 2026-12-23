@@ -387,8 +387,14 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     h.providersFor = (a) => m.providers(a);
     h.overBudget = (a, asking) => m.overBudget(a, asking);
     const told: { text: string; integrity: string }[] = [];
+    /** That the spent budget stopped what Boni does alone, and that it goes on (task 208): not the flow's. */
+    const stops: string[] = [];
     h.subscribe(1, (event, data) => {
-      if (event === "notify") told.push(data as { text: string; integrity: string });
+      if (event !== "notify") return;
+      const n = data as { text: string; integrity: string };
+      if (/^(Ha dejado de|Vuelve a) funcionar: lo que Boni hace solo/.test(n.text))
+        stops.push(n.text);
+      else told.push(n);
     });
     made.push(() => {
       h.close();
@@ -401,6 +407,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       models: m,
       model,
       told,
+      stops,
       clock,
       store,
       /** A model call of this month that cost so many dollars (0.9 € each), written as the agent writes them. */
@@ -699,6 +706,8 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     expect([stopped.status, stopped.error]).toEqual(["stopped", "P13-month-budget"]);
     expect(s.model.requests).toHaveLength(0);
     expect([s.told, s.runs()]).toEqual([[], []]);
+    // That it stopped is told all the same, once: it is a failure, not the warning he turned off (A-53).
+    expect(s.stops).toHaveLength(1);
     // Turned on later in the month: the next check tells, once; the cap answers the same.
     s.store().journal.setFlowEnabled(BUDGET_FLOW, true);
     expect(await s.check()).toBe(true);

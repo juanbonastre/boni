@@ -283,6 +283,52 @@ si no). En la web de Boni: Ajustes → Lo que ve la IA. La importación del vaul
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 
 
+## Cuando algo deja de funcionar (2026-12-23, tarea 208, A-53)
+
+Lo que Boni hace solo puede fallar sin que nadie mire. Un aviso lo dice cuando empieza y otro cuando vuelve, en el móvil
+y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Boni (A-17) y el de una automatización que falla
+(AU-102); la única manera de decirlo es `health.ts`, a la que cada parte cuenta cómo fue cada intento, con un código fijo.
+
+| Qué hace solo | Qué pasaba al fallar | Cuándo se dice ahora |
+|---|---|---|
+| Traer el correo (cada 5 minutos) | Solo se veía en Ajustes → Correo | Usuario o contraseña rechazados, o «Traer correo» parada: al momento. Sin respuesta: tras una hora |
+| Leer el correo («Leer correo») | Avisaba con un código si no podía empezar, y no al volver | Si no puede empezar: al momento, y cuando vuelve. Apagada o en su tope del día, como antes: un aviso de esa automatización |
+| Descargar los calendarios externos | Nada: se veía la última copia | Tras una hora; mientras fallan, el servidor los prueba cada diez minutos |
+| Llamar a modelos | Fallaba cada automatización que los usa | Clave, saldo, límite de gasto o modelo retirado: al momento, una vez para todas. Sin respuesta, o un modelo que no deja usar: tras una hora |
+| El presupuesto del mes | Avisaba al acercarse (D-53), no al gastarse | Al gastarse, aunque «Aviso del presupuesto» esté apagado; y cuando vuelve a haber |
+| La copia diaria | Una línea en el registro | Disco lleno: al momento. Lo demás: al fallar otra vez, 65 minutos después |
+| Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, al momento; sin respuesta, tras una hora |
+| Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien (como mucho una vuelta cada seis horas) |
+| Lo que queda del motor anterior de flujos y pasar los archivos al disco | Una línea en el registro | Igual: los flujos con hora ya son automatizaciones, y los archivos se siguen leyendo donde estaban |
+
+- **Una vez.** Lo dicho no se repite en cada intento ni al reiniciar el servidor. La vuelta se dice donde se dijo el
+  fallo, y lo que se dice tarde a un dispositivo es lo que sigue fallando entonces. Lo que vuelve a fallar en las seis horas
+  siguientes a su vuelta tiene que durar más para decirse (tres horas; una, si es de lo que se dice al momento).
+- **Un corte, un aviso.** Lo que cae por el mismo corte de red va junto, y su vuelta también. Si una parte no vuelve, a la
+  hora se dice lo que volvió y lo que sigue sin funcionar. Es el mismo corte mientras nada de fuera contesta; si algo
+  contesta, lo que falla se dice por separado.
+- **Si cambia la causa** a una que no se arregla sola (el servidor de correo vuelve y ya no acepta la contraseña), se dice
+  otra vez, porque lo que hay que hacer es otra cosa.
+- **Lo que quita o apaga** (el correo, un calendario) no es un fallo ni una vuelta.
+- **En el registro**, una línea por fallo, aviso y vuelta, con la cuenta por su número: `health 1: mail is failing (auth)`,
+  `health 1: told: mail stopped working (auth)`, `health 1: mail works again, after 95 min`.
+- **Dónde se guarda**: en los datos de la cuenta (`health` en sus ajustes), fuera del registro de operaciones. Los tiempos
+  están en `HEALTH` y las palabras en `healthWords.ts`.
+
+**Cuando falla:**
+- **Límites**: diez avisos por hora al móvil (A-17); el que no cabe se intenta después. Un aviso tiene como mucho 500
+  caracteres y nombra cuatro cosas; esperan como mucho veinte.
+- **Errores**: si no se alcanza el móvil, se intenta cada diez minutos, y si el fallo se arregla antes no recibe ni el fallo
+  ni la vuelta. Que los avisos al móvil no funcionan solo se dice en el ordenador; cada diez minutos se prueban con un
+  mensaje que la app no enseña. Un disco lleno no impide avisar. Una automatización con hora que coincide con un corte
+  corto avisa de su fallo al momento, porque ese trabajo se perdió; si algo ya avisado lo explica, no avisa otra vez. El
+  servidor entero parado no lo ve esto, porque se para con él: lo vigila otra pieza, fuera de Boni.
+- **Conflicto**: con dos móviles o dos ordenadores, basta con que le llegue a uno. Lo que se quita o se apaga mientras falla
+  se olvida, también lo que esperaba para decirse.
+- **Vacío**: sin móvil registrado se dice solo en el ordenador, cuando se conecte, si sigue fallando. Una cuenta sin datos
+  no tiene nada que decir.
+- **Móvil**: es un aviso del sistema, como los demás de Boni; no hay pantalla nueva.
+
 ## Actualizarse (2026-12-23, tarea 230, A-51)
 Una versión publicada se instala desde la app (Ajustes → Servidor, también en el móvil) con el código de un solo uso del
 dueño. Hasta entonces hacía falta un ordenador que subiera el código al servidor. No abre nada a internet: es la máquina
@@ -323,6 +369,12 @@ petición, la misma pieza y el mismo código; no hay nada más que instalar en l
 escribe una entrega (T-20), y a `main` solo se llega con las comprobaciones en verde. Se instala el commit que escribió esa
 entrada, si su `ci` de `main` está en verde, y no otro posterior. GitHub escribe el commit dentro del archivo que da, y se
 comprueba. La app manda la versión y el commit que el dueño vio; si ya no es esa, se rechaza.
+
+**Node y Alpine, al día (2026-12-23, tarea 233).** Los dos `Dockerfile` nombran la imagen de Node por su versión exacta y su huella
+(T-24). Construir no vuelve a buscar una etiqueta que la máquina ya tiene, así que con `node:24-alpine` se quedaba en el Node del
+primer día; con una línea nueva en el repositorio, la siguiente actualización descarga esa imagen, y la pieza no cambia. `node
+scripts/node-image.mjs` dice si hay una más nueva, y con `--write` la pone en los dos; cada entrega lo mira (`changelog.mjs collect`). Si la máquina no puede descargarla, la
+construcción falla y el servidor sigue como estaba; si el script no llega al registro de Docker, lo dice y no escribe nada.
 
 **Qué no protege.** Quien pudiera publicar en `main` publicaría aquí también: es la misma confianza que al desplegar a
 mano. Y un servidor ya comprometido podría pedir la versión publicada con un código que el dueño escribiera para eso;

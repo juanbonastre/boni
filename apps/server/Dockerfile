@@ -2,7 +2,7 @@
 #   docker build -f apps/server/Dockerfile -t boni-calendar-server .
 # It runs TypeScript directly (Node 24) and reuses packages/calendar, so the server applies the apps' rules.
 # Data: /data (system.db and each account's store, SQLite; see docs/servidor.md).
-FROM node:24-alpine
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 RUN corepack enable && apk add --no-cache tini
 WORKDIR /app
 COPY . .

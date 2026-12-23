@@ -46,6 +46,13 @@ const ALLOWED = new Set([
 ]);
 const MAX_LITERAL = 30 * 1024 * 1024;
 
+/**
+ * A login refused for a reason that passes: RFC 5530's response codes, and what Gmail says without one. Never one whose
+ * code says it is the password, whatever its words («Invalid password, try again»).
+ */
+const PASSING =
+  /^NO (?!\[(?:AUTHENTICATIONFAILED|AUTHORIZATIONFAILED|EXPIRED)\])(?:\[(?:UNAVAILABLE|INUSE|LIMIT|SERVERBUG)\]|.*\b(?:too many (?:simultaneous )?(?:connections|sessions)|temporar(?:y|ily)|try again later)\b)/i;
+
 /** A string as an IMAP quoted string; CR and LF can never be in one (they would end the command). */
 export function quote(s: string): string {
   if (/[\r\n\0]/.test(s)) throw new ImapError("refused", "a value with a line break");
@@ -98,7 +105,8 @@ export class ImapReader {
       after = await r.command("LOGIN", `${quote(o.user)} ${quote(o.password)}`);
     } catch (e) {
       r.close();
-      if (e instanceof ImapError && e.code === "protocol")
+      // Refused for now (too many connections, a server that is down for a while): not the password's fault.
+      if (e instanceof ImapError && e.code === "protocol" && !PASSING.test(e.message))
         throw new ImapError("auth", "the server refused the user or password");
       throw e;
     }
