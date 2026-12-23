@@ -17,6 +17,9 @@
   --line: #25262b;
   --line-soft: #1f2024;
   --line-strong: #34363d;
+  /* The edge of a field and an empty switch; `-soft`, of the fields whose edge is fainter in the dark theme. */
+  --control: #34363d;
+  --control-soft: #25262b;
   --text: #e9eaed;
   --text-2: #c2c5cc;
   --muted: #8b8f99;
@@ -66,6 +69,9 @@
   --line: #e6e6ea;
   --line-soft: #efeff2;
   --line-strong: #d4d4db;
+  /* 3 to 1 on every surface a field is on (problem 511; core/palette.test.ts). */
+  --control: #8a8a94;
+  --control-soft: #8a8a94;
   --text: #1b1c20;
   --text-2: #3f424a;
   --muted: #5f636d;
@@ -329,7 +335,7 @@ fieldset.segmented {
   height: 30px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   background: var(--surface-2);
 }
 /* A select's text has 4 px of the browser's own before it: with these, it starts where a field's does. */
@@ -394,7 +400,7 @@ select.input {
   height: 18px;
   margin: 0;
   border-radius: 9px;
-  background: var(--line-strong);
+  background: var(--control);
   position: relative;
   cursor: pointer;
   transition: background 150ms var(--ease-out);
@@ -1662,6 +1668,7 @@ select.input {
 /* The dialog is lighter than the page in the dark theme: its lines too, or a list's rows run into one (problem 470). */
 :root:not([data-theme="light"]) .modal {
   --line: #303138;
+  --control-soft: #303138;
   --line-soft: #2c2d33;
 }
 .modal-head {
@@ -3090,11 +3097,11 @@ html.widget-page body {
   gap: 4px;
   padding: 10px 10px 8px 14px;
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 16px;
 }
 .chat-composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--control));
 }
 .chat-composer textarea {
   width: 100%;
@@ -3841,7 +3848,7 @@ span.page-icon {
   width: 100%;
   margin: 2px 0 4px;
   padding: 6px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--surface-2);
   color: var(--text);
@@ -4591,7 +4598,7 @@ select.input.invalid {
   width: min(280px, calc(100vw - 60px));
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -5078,7 +5085,7 @@ button.crumb:hover {
   height: 26px;
   margin: 2px 4px;
   padding: 0 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 5px;
   background: transparent;
   color: var(--text);
@@ -5619,7 +5626,7 @@ body:has(.toast) .db-selinfo {
   height: 28px;
   width: 180px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -6973,7 +6980,7 @@ textarea.db-input {
   flex: 0 1 240px;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   color: var(--muted);
 }
@@ -7597,7 +7604,7 @@ textarea.db-input {
 .inbox-correct .inbox-prop-value :is(.db-cell, .db-input) {
   min-height: 30px;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 7px;
   background: var(--surface-2);
 }
@@ -8605,7 +8612,7 @@ button.barlist-row:hover .barlist-label {
   max-width: 100%;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -9828,7 +9835,7 @@ body.dragging-image * {
   min-height: 48px;
   margin: 4px 0 6px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   border-radius: 12px;
   background: var(--hover);
   color: var(--muted);
@@ -10284,7 +10291,7 @@ body.dragging-image * {
   z-index: -1;
   inset: 12px;
   border-radius: 7px;
-  border: 2px solid var(--line-strong);
+  border: 2px solid var(--control);
 }
 .m-tick.on::before {
   background: var(--accent);
@@ -10327,7 +10334,7 @@ body.dragging-image * {
   padding: 0 16px;
   border-radius: 999px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   color: var(--muted);
   font-size: 16px;
 }
@@ -11603,7 +11610,7 @@ body.dragging-image * {
   min-width: 0;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -13816,7 +13823,7 @@ tr[data-boni-pointed] > td {
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   border-radius: 6px;
   padding: 5px 8px;
 }
@@ -14307,7 +14314,7 @@ tr[data-boni-pointed] > td {
   min-height: 120px;
 }
 .auto-code-editor.loading {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -14797,7 +14804,7 @@ button.auto-log-line {
   font: inherit;
   font-size: 12.5px;
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -15046,7 +15053,7 @@ button.auto-log-line {
   font-size: 12px;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   border-radius: 6px;
   padding: 1px 4px;
 }
@@ -15272,7 +15279,7 @@ button.auto-log-line {
   font-size: 12px;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-soft);
   border-radius: 6px;
 }
 .auto-rules-table select:disabled {

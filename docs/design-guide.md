@@ -63,6 +63,7 @@ behaviour covered by `e2e/`. Validated by the owner on the desktop app up to ver
 | `--surface-2` | `#232429` | `#f5f5f7` |
 | `--sidebar` | `#121316` | `#f3f3f6` |
 | `--line` / `--line-soft` / `--line-strong` | `#25262b` / `#1f2024` / `#34363d` | `#e6e6ea` / `#efeff2` / `#d4d4db` |
+| `--control` (Boni: a field's edge, an empty switch) | `#34363d` | `#8a8a94` |
 | `--text` / `--muted` | `#e9eaed` / `#8b8f99` | `#1b1c20` / `#666a75` |
 | `--accent` / `--accent-soft` | `#7b8cff` / 16 % accent | `#4b5ce0` / 12 % accent |
 | `--now` (current time, today) | `#ff5f5f` | `#e5383b` |
@@ -72,6 +73,8 @@ behaviour covered by `e2e/`. Validated by the owner on the desktop app up to ver
 In Boni's light theme `--muted` is `#5f636d`, `--now` `#c92a2d`, `--good` `#167535` and `--bad` `#c13030`: its small texts
 reach 4.5 to 1 on every surface, hints (`::placeholder`) are `--muted` whole, and in the dark a dialog's lines are one step
 lighter (`#303138`), or they would not be seen on it (task 225, measured by `core/palette.test.ts`).
+A field's edge and a switch that is off are `--control` (`--control-soft` where the dark theme's is fainter), never a
+line's colour: 3 to 1 in the light theme on every surface; the dark theme's are as they were (decided 2026-12-23).
 
 Calendar palette (colour of a calendar, always from this list): violet `#a78bfa`, orange `#fb923c`, coral `#f87171`,
 amber `#fbbf24`, green `#4ade80`, teal `#2dd4bf`, sky `#38bdf8`, blue `#60a5fa`, pink `#f472b6`, red `#ef4444`,
