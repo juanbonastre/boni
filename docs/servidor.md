@@ -282,3 +282,74 @@ las colecciones con su nivel; `PUT /api/agent/visibility/<tipo> { level }` lo ca
 si no). En la web de Boni: Ajustes → Lo que ve la IA. La importación del vault deja Diario y Salud en "No la ve" si el dueño no
 ha elegido antes; volver a importar nunca cambia lo que él eligió.
 
+
+## Actualizarse (2026-12-23, tarea 230, A-51)
+Una versión publicada se instala desde la app (Ajustes → Servidor, también en el móvil) con el código de un solo uso del
+dueño. Hasta entonces hacía falta un ordenador que subiera el código al servidor. No abre nada a internet: es la máquina
+del servidor quien sale a buscar la versión.
+
+**Las piezas.** El servidor no puede instalarse a sí mismo: su contenedor no tiene Docker, ni permisos, ni acceso a su
+propio código. Lo hace `apps/server/updater/boni-update.py`, fuera del contenedor y como root (Python 3.8 y su biblioteca
+estándar, lo que la máquina ya tiene):
+- `boni-update X.Y.Z [commit]` instala esa versión. Es una acción de agent-sudo, el programa del dueño que ejecuta como root
+  solo las acciones que él instaló y solo con un código suyo.
+- `boni-update --watch` arranca con la máquina: mira cada hora si hay una versión nueva, recoge lo que pide la app y se
+  lo pasa a agent-sudo con el código. Él mismo no instala nada.
+- `boni-update --check` lee la configuración, la máquina y GitHub sin cambiar nada.
+
+**Cómo se hablan.** Por dos carpetas del proyecto de Docker: `update/in`, donde el servidor deja `request.json`, y
+`update/out`, que solo lee (`available.json`, `run.json`). El código está en un archivo que desaparece al segundo y no
+se escribe en ningún registro de Boni; el de la máquina puede anotar la orden que se dio, con un código ya gastado. Si nadie recoge la petición en 8 s, el servidor la borra y lo dice: un código nunca queda para luego.
+Lo que hay en `in` se trata como de fuera: ni enlaces, ni tuberías, ni nada de más de un minuto o con otra forma. Tampoco sin
+límite: con cinco códigos malos en una hora, la pieza no prueba más hasta que pase, y a GitHub le pregunta como mucho diez
+veces por hora a petición de la app.
+
+**Qué es una versión publicada.** La entrada más nueva del `CHANGELOG.md` de `main` que nombre al servidor: ahí solo
+escribe una entrega (T-20), y a `main` solo se llega con las comprobaciones en verde. Se instala el commit que escribió esa
+entrada, si su `ci` de `main` está en verde, y no otro posterior. GitHub escribe el commit dentro del archivo que da, y se
+comprueba. La app manda la versión y el commit que el dueño vio; si ya no es esa, se rechaza.
+
+**Qué no protege.** Quien pudiera publicar en `main` publicaría aquí también: es la misma confianza que al desplegar a
+mano. Y un servidor ya comprometido podría pedir la versión publicada con un código que el dueño escribiera para eso;
+nunca otra cosa, porque la petición solo dice versión, commit y código.
+
+**Pasos y cuando falla.**
+
+| Paso | Si falla |
+|---|---|
+| Comprobar (versión, `ci`, Docker, espacio) y descargar | No se ha tocado nada; un corte aquí también se dice, y se puede pedir otra vez |
+| Construir las imágenes, dos intentos; el servidor sigue funcionando | Vuelven `app/`, la etiqueta del compose y las imágenes; el contenedor ni se entera |
+| Parar el servidor y copiar sus bases de datos a `update/before-<versión>` | Sigue o vuelve a arrancar el de antes |
+| Arrancar, esperar a que diga su línea de arranque y conteste `/healthz`, y vigilarlo 30 s | Vuelve la versión anterior con la copia; lo que dejó la nueva queda en `update/failed-<versión>` |
+| Se corta la luz | Al volver, `--watch` lee `update/journal.json`: si es la nueva la que está en marcha y funciona, la da por buena; si no, deshace, y repone los datos enteros aunque Docker haya arrancado la nueva por su cuenta |
+| Tampoco arranca la anterior | Lo dice («broken») y no insiste ni instala nada más: hay que mirarlo en la máquina y quitar `update/journal-broken.json` |
+
+Cuando falla, lo que ve el dueño:
+- **Límites**: el código son 6 cifras; la petición, 4 KB y 60 s de vida; la espera a que arranque, 20 minutos (una migración
+  larga cabe); una actualización a la vez. Se guardan la copia de la última
+  actualización y lo que dejó la última que falló, y ninguna anterior.
+- **Errores**: la app dice cuál de los pasos de arriba falló y qué versión funciona ahora. Sin conexión al pulsar, lo dice y sigue
+  preguntando, por si la petición sí llegó.
+- **Conflicto**: con otra actualización en marcha, desde cualquier dispositivo, no se puede pedir otra; si se publicó una
+  nueva mientras miraba, se rechaza y se enseña esa. Lo que se escribiera en los segundos en que la
+  nueva llegó a funcionar, si hay que volver, queda en `update/failed-<versión>` y no en Boni.
+- **Vacío**: sin versión nueva, dice que tiene la última y cuándo miró; sin la pieza, que se actualiza a mano.
+- **Móvil**: la misma pantalla en una columna, con teclado de números.
+
+Los archivos de las cuentas (`users/<id>/files`) no se copian: se llaman por su contenido y una versión no los cambia. Una
+versión que necesite algo hecho a mano antes (una variable nueva, un volumen) lo dice en «Needs:», que la app enseña
+antes de actualizar.
+
+**Instalarlo** (una vez, el dueño, como root; sus rutas están en sus notas, nunca aquí):
+1. `/etc/boni-update.json`, de root y que nadie más pueda escribir: `{"dir": "<carpeta del proyecto de Docker>"}`. Lo demás
+   tiene valores por defecto (`DEFAULTS` en el script).
+2. `boni-update.py` como acción `boni-update` de agent-sudo, con su sha256 comprobado.
+3. Las carpetas `update/` y `update/out` (de root, 755) y `update/in` (del usuario del servidor, 700).
+4. En el servicio del servidor: `BONI_UPDATE=/run/boni-update`, `./update/in:/run/boni-update/in` y
+   `./update/out:/run/boni-update/out:ro`.
+5. Una tarea al arrancar la máquina, como root: el mismo archivo con `--watch`.
+
+**Volver atrás.** Solo lo hace la pieza, y solo cuando la nueva falla. Una versión ya instalada no se deshace desde la app:
+los datos de después ya son suyos; se arregla con otra versión.
+
+Actualizar la app no cambia esta pieza: se instala a mano, a propósito.

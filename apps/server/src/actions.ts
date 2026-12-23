@@ -496,6 +496,9 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/agent/models/account/:kind": "qué modelo contesta por la cuenta",
   "POST /api/agent/models/list/evaluate": "gasta su presupuesto en modelos",
   "PUT /api/data/audit/settings": "la auditoría que vigila a la IA",
+  "POST /api/data/server/look": "mira si hay una versión nueva del servidor (A-51)",
+  "POST /api/data/server/install":
+    "una versión del servidor se instala con su código de un solo uso, en Ajustes (A-05, A-51)",
   "POST /api/data/audit/undo": "deshace un cambio suyo hecho a mano",
   "PUT /api/agent/decisions/:area": "lo que Boni hace solo (docs/fiabilidad.md)",
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",

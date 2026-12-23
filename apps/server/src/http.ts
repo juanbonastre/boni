@@ -128,6 +128,7 @@ import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { fileUses, trashOf } from "./trash.ts";
+import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
 import { V1Service } from "./v1/service.ts";
@@ -213,6 +214,8 @@ export interface ServerOptions {
   mails?: Mails;
   /** Proxies whose X-Forwarded-For is trusted besides loopback (BONI_TRUSTED_PROXIES; limits.ts). */
   trustedProxies?: ReadonlySet<string>;
+  /** The server's own update (update.ts); off when missing. */
+  update?: ServerUpdate;
 }
 
 export interface App {
@@ -773,6 +776,25 @@ export function makeApp(opts: ServerOptions): App {
         return void res.end();
       }
       return send(res, 200, out);
+    }
+    if (route.includes(" /api/data/server")) {
+      // The server's own update (update.ts, A-51): it needs no store, so it works with one that does not open.
+      const s = sessionUser(db, tokenOf(req));
+      if (!s) return send(res, 401, { error: "unauthorized" });
+      if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      const update = opts.update ?? new ServerUpdate(null);
+      try {
+        if (route === "GET /api/data/server") return send(res, 200, update.view());
+        if (route === "POST /api/data/server/look") {
+          await update.look();
+          return send(res, 200, {});
+        }
+        return send(res, 200, { id: await update.install(await bodyOf(req)) });
+      } catch (e) {
+        if (e instanceof UpdateError)
+          return send(res, e.code === "bad-request" ? 400 : 409, { error: e.code });
+        throw e;
+      }
     }
     if (route.includes(" /api/data/")) {
       // The user's collections as databases (data.ts): only from a personal device, reading too (the rows

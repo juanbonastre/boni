@@ -19,6 +19,7 @@ import { note, watchSlowness } from "./perf.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
+import { ServerUpdate } from "./update.ts";
 
 /**
  * Boni Calendar server. Environment:
@@ -53,6 +54,8 @@ import { databasePaths, openServerDb } from "./startup.ts";
  *                    default: a turn's plan runs on the new engine when it does there what it did (automations/turn.ts)
  *   BONI_FILES  "db": the accounts' files go back into their stores (docs/datos.md §6.1, the way back of D1)
  *                    default: on disk, users/<id>/files, moved out of the stores while the server runs
+ *   BONI_UPDATE  the folder shared with the piece that installs a release from outside (updater/boni-update.py): `in/`
+ *                    is written here, `out/` only read   optional: without it the app says this server is updated by hand
  * Memory: no cap is set here; Node's heap and SQLite's cache come from the limit the process sees (memory.ts, DT-07).
  */
 const paths = databasePaths();
@@ -303,6 +306,7 @@ const app = makeApp({
   tz,
   agent,
   mails,
+  update: new ServerUpdate(process.env.BONI_UPDATE || null),
   trustedProxies: new Set(
     (process.env.BONI_TRUSTED_PROXIES ?? "")
       .split(",")

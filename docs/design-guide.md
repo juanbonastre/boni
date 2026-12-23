@@ -2535,6 +2535,15 @@ AU-222). Who answers it or puts it away is what the server
   with each step's line of what it does under it and the run's own status in words on its first line. A stop says
   why in words: «una regla de seguridad lo impide» (the policy's rules and what a model may read), «se llegó al límite
   de gasto de hoy», «se llegó a un límite de la petición», «lo paraste tú», «un fallo al hacerlo».
+- **Ajustes → Servidor** (2026-12-23, task 230, A-51; only linked to a server): first row, «Versión 0.8.131», under
+  it muted «Es la última publicada · mirado el …», and «Buscar ahora». A newer one is a second row, «Hay una versión
+  nueva: …», with the field «Código de 6 cifras» (`.server-code`: numeric keyboard, `one-time-code`, takes a pasted «123
+  456») and «Actualizar» as the primary; while its tests run or if they failed, the row says so and has neither. Below,
+  closed, «Qué necesita» (its changelog's «Needs:» as plain text, never Markdown). A wrong code is said right under that
+  row and goes as soon as he types; it is never kept. While it installs, one row takes the place of both, `role=status`:
+  «Actualizando a la …» and the step in words; the seconds without an answer are part of it, not an error. At the end one
+  sentence stays (`.server-ended`): updated, muted, or in `--bad` back to the one before and why. Without the piece beside
+  the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared
   canvas; what every model does and costs is on the map's flows and steps, `docs/sistema.md` §4.4; without uses since
   task 154, `docs/automatizaciones.md` §5.16): what configures the models, top to bottom. «Añadir modelo» beside the
