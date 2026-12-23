@@ -1832,6 +1832,9 @@ async function answerAgent(
     case "POST /api/agent/proposals/:id/reject":
       if (off && !isRunProposal(host.store(who.account).journal.proposal(params.id ?? "")))
         return agentOff();
+      // Accepted meanwhile on another device: what it made stays, so a «No» here is never said to have worked (task 157).
+      if (host.store(who.account).journal.proposal(params.id ?? "")?.status === "accepted")
+        return send(res, 409, { error: "no-such-proposal" });
       agent.rejectProposal(params.id ?? "");
       learned(params.id ?? "");
       return send(res, 200, {});

@@ -688,7 +688,9 @@ const titleOf = (
     row("values.title")?.value ??
       row(`values.${def?.fields.find((f) => f.id === def.titleField)?.key ?? ""}`)?.value ??
       // Its name and its summary, in its own words.
-      functionTitle(textOf(row("cambios.nombre")?.value), textOf(row("cambios.resumen")?.value)),
+      functionTitle(textOf(row("cambios.nombre")?.value), textOf(row("cambios.resumen")?.value)) ??
+      // «¿Lo recuerdo?» (task 157): the words it would remember.
+      row("text")?.value,
   ) || null;
 
 /** At most this many refusals go with the Registro's runs. */

@@ -213,6 +213,8 @@ const leaves = (v: Val): Label[] =>
   v.t === "v"
     ? [v.label]
     : [v.label, ...(v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leaves)];
+/** A value that is the owner's own words, as he said them: his in every part, and not made from pieces of them. */
+const told = (v: Val): boolean => !v.derived && leaves(v).every((l) => l.integrity === "user");
 const ambientTurn = (l: Label) => l.integrity === "ambient";
 
 /** Why P29 denies (AU-205): every reason but `private-collection` is told to the model that asked (AU-198). */
@@ -441,7 +443,10 @@ export function decide(
       if (externalArgs || controlExternal) return deny("P9", "external-to-memory");
       if (origin.kind === "background") return propose("P7");
       if (!personal) return propose("P6");
-      return allow("P1");
+      // What the owner told Boni, in his words, is kept; anything else (a model's words, words put together, what a
+      // record says) asks him first, «¿Lo recuerdo?», and his yes is what keeps it (A-11).
+      if (origin.kind === "accepted") return allow("P9");
+      return Object.values(call.args).every(told) ? allow("P1") : propose("P9");
     case "schema":
       if (origin.kind === "accepted" && personal) return allow("P10");
       if (externalArgs || controlExternal) return propose("P10");

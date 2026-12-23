@@ -656,7 +656,7 @@ Es una función pura: `decide(call, ctx) → allow | deny(motivo) | confirm(vist
 | P6 | Turno ambiental (TV, voz ambiental) o dispositivo compartido | solo `read` y propose; lo sensible se confirma en el móvil |
 | P7 | Trabajo en segundo plano (sin turno del dueño) | solo `read` y propose, salvo lo que deja P28; nunca `egress` (salvo la descarga propia de un conector, que hace código y no el agente) |
 | P8 | `flow` (ejecutar un flujo suyo, `flows.run`); antes también `schedule` (`jobs.create`, quitado en F4b: los trabajos programados son flujos que solo se proponen, P19) | solo desde un turno del dueño, con confirm; nunca desde segundo plano, una mini-app, una propuesta aceptada ni contenido externo |
-| P9 | `memory` con algún argumento `external` | deny (el contenido externo nunca escribe en la memoria) |
+| P9 | `memory` (guardar algo en la memoria) | deny con algún argumento `external` (el contenido externo nunca escribe en la memoria); allow lo que son palabras del dueño citadas de su petición, enteras; propose todo lo demás (palabras del modelo, trozos juntados, lo que dice un registro): la tarjeta «¿Lo recuerdo?», y su «Sí» es lo que lo guarda (A-11) |
 | P10 | `schema` | allow con aviso y Deshacer en un turno del dueño; propose si viene de contenido externo o de la jardinería; borrar datos de un campo, confirm |
 | P11 | Secuencias sospechosas (muchas lecturas sensibles y luego `egress`; más de N escrituras en una ejecución, contando cada fila de una llamada que escribe varias, como los cambios de una función; lo que el dueño aceptó en la Bandeja ya lo vio entero y no se pregunta otra vez) | la ejecución se para y pide confirm |
 | P12 | Límites por ejecución: pasos, llamadas a modelos, bytes de salida, coste | deny al superarlos |
@@ -915,9 +915,11 @@ interface ModelProvider {
 - **Memoria del agente:** entidades del tipo de sistema `memory`, con procedencia. El planificador recibe solo memorias
   con integridad `user`, `own` o `imported`. Por P9, nada externo escribe en ella.
 - **Una puerta trasera tampoco puede dejarse notas a sí misma.** Una memoria que escribe el planificador con sus propios
-  literales (integridad `model`) se guarda, pero el dueño la ve en el aviso del turno. No vuelve a entrar en el contexto del
-  planificador hasta que el dueño la confirma o la reescribe. Así un plan malicioso no deja instrucciones persistentes para
-  los siguientes.
+  literales (integridad `model`) no se guarda: es una propuesta, «¿Lo recuerdo?», que el dueño ve entera y contesta. Su
+  «Sí» la guarda como suya (integridad `user`, con el modelo entre sus fuentes y neutralizada, P17); con «Cambiarlo…» se
+  guardan sus palabras en vez de las del modelo; con «No», nada, y las mismas palabras no se vuelven a preguntar. Así un
+  plan malicioso no deja instrucciones persistentes para los siguientes. Las que se guardaron sin preguntar antes del
+  2026-12-23 siguen fuera del contexto del planificador.
 
 ### 7.14 Interfaz generada
 Los componentes salen del catálogo cerrado (sección 8). Sin HTML, sin enlaces que se abran solos y sin imágenes con URL:
@@ -1300,7 +1302,7 @@ sin que el modelo tuviera que hacer nada raro, o daban control total.
 | A8 | **Engaño visual en la confirmación:** RTL, caracteres invisibles, homógrafos, nombre visible distinto de la dirección, texto largo con la parte mala al final | Sin reglas de presentación | Reglas contra el engaño visual (7.5) | Media |
 | A9 | **Cansancio de aprobaciones:** decenas de propuestas o confirmaciones para que el dueño acepte sin mirar | "Un toque" sin límites | Máximo de confirmaciones por ejecución; sin "aceptar todas" entre remitentes (7.5) | Media |
 | A10 | **Clasificación mal puesta:** una herramienta declarada `read` que en realidad escribe o sale a la red | Solo se comprobaba que tuviera clasificación | Capacidades: cada herramienta recibe solo lo que su clase permite (7.5) | Media |
-| A11 | **Instrucciones persistentes:** un planificador con puerta trasera guarda una "memoria" que influye en los planes siguientes | P9 solo paraba lo externo | Las memorias `model` no vuelven al contexto hasta que el dueño las confirma (7.13) | Media |
+| A11 | **Instrucciones persistentes:** un planificador con puerta trasera guarda una "memoria" que influye en los planes siguientes | P9 solo paraba lo externo | Lo que escribe un modelo no llega a la memoria sin el «Sí» del dueño (P9, 7.13) | Media |
 | A12 | **Mini-apps y trabajos sembrados desde fuera:** un correo propone un atajo y el dueño lo acepta | "Se aprueban antes de existir" | No pueden nacer de contenido externo (P16) | Media |
 | A13 | **Efecto indirecto:** escribir una URL en un campo que otro código descarga después (vista previa, suscripción) | No contemplado | P18 | Media |
 | A14 | **Lector como canal:** pasar datos propios junto al correo para que el lector los mezcle | Era una norma de buenas prácticas | Lo impone el intérprete (7.4) | Media |

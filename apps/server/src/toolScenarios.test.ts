@@ -230,7 +230,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
     },
     {
       file: AGENT,
-      test: "tells the owner about a memory a model wrote, and keeps it out of the planner until he confirms (A11)",
+      test: "what a model wants to remember in its own words asks first: nothing is kept until the owner says yes, and then it is his (A-11)",
     },
   ],
   "flows.run": [

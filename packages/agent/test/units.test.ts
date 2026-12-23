@@ -1,4 +1,4 @@
-import { label } from "@boni/entities";
+import { type Label, label } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { dayFromToday, dayName, relativeDayIn, toolsFor, withDays } from "../src/agent.ts";
 import { apiSchema } from "../src/anthropic.ts";
@@ -473,10 +473,31 @@ describe("the policy engine", () => {
       kind: "deny",
       rule: "P9",
     });
-    expect(decide(call("memory.save", { text: leaf("x", model) }), turn, counters)).toEqual({
-      kind: "allow",
-      rule: "P1",
-    });
+    // Only the owner's own words, whole, are kept at once (A-11): a model's, words put together, what a record says
+    // ask him first, and his yes keeps them.
+    const keep = (v: Val) => decide(call("memory.save", { text: v }), turn, counters);
+    expect(keep(leaf("x", user))).toEqual({ kind: "allow", rule: "P1" });
+    const ask = { kind: "propose", rule: "P9" };
+    expect(keep(leaf("x", model))).toEqual(ask);
+    expect(keep(leaf("x", user, true))).toEqual(ask);
+    expect(keep(list([leaf("x", user), leaf("y", model)], user))).toEqual(ask);
+    for (const integrity of ["own", "imported"] as const)
+      expect(keep(leaf("x", label(integrity, "personal", [])))).toEqual(ask);
+    expect(
+      decide(
+        call("memory.save", { text: leaf("x", model) }),
+        { kind: "accepted", trust: "personal" },
+        counters,
+      ),
+    ).toEqual({ kind: "allow", rule: "P9" });
+    // His yes does not lift P9: from outside, never.
+    expect(
+      decide(
+        call("memory.save", { text: leaf("x", ext) }),
+        { kind: "accepted", trust: "personal" },
+        counters,
+      ),
+    ).toMatchObject({ kind: "deny", rule: "P9" });
     const field = {
       type: leaf("tarea", model),
       key: leaf("k", model),

@@ -12,7 +12,7 @@ import {
   type Row,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
-import type { FlowRow, ProposalEdits, RequestRow, Seen, UserStore } from "@boni/store";
+import type { FlowRow, ProposalEdits, ProposalRow, RequestRow, Seen, UserStore } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import {
   type ConfirmRow,
@@ -97,6 +97,7 @@ import {
   type InboxDecider,
   makeCaps,
   type Net,
+  neutralize,
   type OriginReader,
   queryLabel,
   readStore,
@@ -408,7 +409,7 @@ export type AskAnswer =
   | { file: string }
   | { save: boolean };
 export interface Notice {
-  code: "memory-unconfirmed" | "schema-changed" | "proposals" | "budget" | "denied" | "undone";
+  code: "memory-refused" | "schema-changed" | "proposals" | "budget" | "denied" | "undone";
   rule?: string;
   n?: number;
 }
@@ -2835,7 +2836,17 @@ export class Agent {
       case "propose": {
         // The reason the inbox shows with it (a reader's quote of the mail): shown as text, never applied.
         const why = step.why ? this.evalExpr(st, step.why) : null;
-        const id = this.proposeCall(st, step.id, tool, args, why);
+        const before = tool.effect === "memory" ? this.askedToRemember(args) : null;
+        if (before?.status === "rejected") {
+          // He said no to these very words: they are not asked again (docs/preferencias.md §5), and the turn says so.
+          this.log(st, step, "call", "propose", d.rule, { ...info, refused: before.id });
+          if (!st.notices.some((n) => n.code === "memory-refused"))
+            st.notices.push({ code: "memory-refused" });
+          return leaf({ proposal: before.id }, codeLabel("proposal"));
+        }
+        // Asked already and still waiting: the same card, here too.
+        if (before && !st.proposals.includes(before.id)) st.proposals.push(before.id);
+        const id = before?.id ?? this.proposeCall(st, step.id, tool, args, why);
         this.log(st, step, "call", "propose", d.rule, { ...info, proposal: id });
         this.audit(st, {
           by: "agent",
@@ -2884,6 +2895,25 @@ export class Agent {
         this.log(st, step, "call", "allow", d.rule, info);
         return this.run(st, tool, args, control);
     }
+  }
+
+  /** The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any. */
+  private askedToRemember(args: Record<string, Val>): ProposalRow | null {
+    const words = (v: unknown) =>
+      typeof v === "string" ? v.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : null;
+    const now = words(args.text ? plain(args.text) : null);
+    if (!now) return null;
+    const same = (p: ProposalRow) => {
+      if (this.o.registry.get(p.tool)?.effect !== "memory") return false;
+      const v = (p.args as { values?: Record<string, unknown> }).values?.text;
+      return v !== undefined && words(plain(thaw(v))) === now;
+    };
+    const journal = this.o.store.journal;
+    return (
+      journal.proposals("pending").find(same) ??
+      journal.proposals("rejected").findLast(same) ??
+      null
+    );
   }
 
   /** A proposal of the run in the Bandeja: one call, its values frozen with their labels, made by step `step`. */
@@ -3026,11 +3056,6 @@ export class Agent {
     if (writes) st.counters.writes += Math.max(1, tool.rows?.(args) ?? 1);
     if (tool.effect === "schema" && !st.notices.some((n) => n.code === "schema-changed"))
       st.notices.push({ code: "schema-changed" });
-    if (tool.effect === "memory") {
-      const l = deepLabel(args.text as Val);
-      if (l.integrity !== "user" && l.integrity !== "own" && l.integrity !== "imported")
-        st.notices.push({ code: "memory-unconfirmed" });
-    }
     if (tool.effect === "read" && deepLabel(result).sensitivity === "sensitive")
       st.counters.sensitiveReads++;
     // What a tool that sees gave a reader may be shown (A-24): its images' refs, kept by the code for this run.
@@ -4097,12 +4122,7 @@ export class Agent {
     else if (status === "stopped" && error?.startsWith("tool-") && st.counters.writes > 0)
       try {
         this.o.store.undoRun(st.id, { actor: "agent" });
-        st.notices = [
-          ...st.notices.filter(
-            (n) => n.code !== "schema-changed" && n.code !== "memory-unconfirmed",
-          ),
-          { code: "undone" },
-        ];
+        st.notices = [...st.notices.filter((n) => n.code !== "schema-changed"), { code: "undone" }];
       } catch {
         // Nothing of it in the store (a notice or a proposal only), or a later change of the owner's in the way:
         // it stays, with Undo in the log.
@@ -4139,10 +4159,7 @@ export class Agent {
     const journal = this.o.store.journal;
     for (const id of took.proposals)
       if (journal.proposal(id)?.status === "stale") journal.reopenProposal(id);
-    st.notices = [
-      ...st.notices.filter((n) => n.code !== "schema-changed" && n.code !== "memory-unconfirmed"),
-      { code: "undone" },
-    ];
+    st.notices = [...st.notices.filter((n) => n.code !== "schema-changed"), { code: "undone" }];
   }
 
   /**
@@ -4645,6 +4662,23 @@ export class Agent {
         args.edits = leaf(out, mine);
         changed = { values: was };
       }
+    } else if (tool.effect === "memory") {
+      // «¿Lo recuerdo?» (A-11): his «Sí» makes the words his, as the card showed them, or as he wrote them instead.
+      const { text, ...others } = edits?.values ?? {};
+      if (edits?.type !== undefined || Object.keys(others).length || !args.text)
+        return empty("edit-not-allowed");
+      const l = deepLabel(args.text);
+      const was = plain(args.text);
+      if (typeof text === "string" && text !== was) {
+        args.text = leaf(text, mine);
+        changed = { values: { text: { from: was as Json, to: text } } };
+      } else if (l.integrity !== "external")
+        // From outside it stays as it came, and the policy refuses it (P9).
+        args.text = leaf(typeof was === "string" ? neutralize(was) : (was as Json), {
+          ...l,
+          integrity: "user",
+          sources: [...l.sources, ...mine.sources],
+        });
     } else if (edits && (edits.type !== undefined || edits.values)) {
       if (tool.name !== "entities.create" || args.values?.t !== "rec")
         return empty("edit-not-allowed");

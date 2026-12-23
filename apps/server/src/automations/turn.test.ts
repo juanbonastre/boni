@@ -2947,7 +2947,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
   });
   it("AU-260 · every action of the list runs in a turn: one of Boni's that changes something is decided as before, and one the owner confirms waits on the same card, whose «Sí» goes on with the run", async () => {
     // «Recuerda que prefiero las citas por la tarde»: his words are saved, with the same rule, on both engines; the
-    // model's own words are saved unconfirmed and he is told, as before.
+    // model's own words ask him first on both (A-11), and nothing is saved.
     for (const said of [
       quote("prefiero las citas por la tarde"),
       lit("Prefiere las citas por la tarde"),
@@ -2968,7 +2968,8 @@ describe("every turn on the new engine (F16, task 184)", () => {
       );
       const kept = (s: UserStore) => s.list("memory").map((e) => e.entity.values);
       expect(kept(after.store)).toEqual(kept(before.store));
-      expect(kept(after.store)).toHaveLength(1);
+      expect(kept(after.store)).toHaveLength("quote" in said ? 1 : 0);
+      expect(rb.proposals).toHaveLength("quote" in said ? 0 : 1);
       expect(left(after.store, rb)).toEqual(left(before.store, ra));
     }
 

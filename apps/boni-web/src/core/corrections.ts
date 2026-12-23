@@ -47,6 +47,10 @@ export const correctionOf = (
 export const useCorrectionOf = (id: string): Correction | null =>
   useCorrections((s) => s[id] ?? null);
 
+/** What is written in a proposal now, to give it back if its decision is taken back. */
+export const correctionNow = (id: string): Correction | null =>
+  useCorrections.getState()[id] ?? null;
+
 export function setCorrection(
   id: string,
   next: Correction | null | ((now: Correction | null) => Correction | null),

@@ -1963,6 +1963,15 @@ AU-222). Who answers it or puts it away is what the server
   «Ver la ejecución»; accepted, the toast says «Propuesta aceptada: Leer correo» with «Ver la ejecución» and no
   «Deshacer», as the summary. A question of a run that began with a mail («Duda» of the «Decisora», AU-252) says that
   mail under its prompt, as a mail's proposal does.
+- **«¿Lo recuerdo?»** (task 157, `MemoryProposalCard` in `InboxCards.tsx`; A-11): what the model wants to remember, in
+  the Bandeja and under the turn it comes from, the same card in both. «¿Lo recuerdo?» with a brain is its kind on the
+  small line on top; the words are its title, whole however long, with their line breaks and as plain text, and «Por
+  qué» under them when the plan says why. Its buttons, in one row: «Sí» (primary), «No» and «Cambiarlo…» (ghost), which
+  turns the words into a box, «Qué recordar», with the caret at the end; the third button is then «Deshacer cambios».
+  What he writes is kept while the card waits, as a correction is, and comes back with «Deshacer»; `Esc` only leaves the
+  box, in both places, and over 2,000 characters the card counts them under it and «Sí» takes him back to it. The toast
+  says «Recordado» or «No se recuerda», with «Deshacer», which makes the question wait again. The same words refused
+  before are not asked again: the turn says so in its notice.
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a

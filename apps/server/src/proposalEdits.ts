@@ -61,6 +61,14 @@ export function acceptEdits(
     req.values === undefined
   )
     return {};
+  // «¿Lo recuerdo?» (task 157): what he wrote instead of the model's words. It comes as the card's `title`, which a
+  // server before this one refuses for anything but a new record, so it never keeps the model's words as if his.
+  if (p.tool === "memory.save") {
+    if (req.collection !== undefined || req.done === true || req.values !== undefined)
+      return { error: "edit-not-allowed" };
+    const words = text(typeof req.title === "string" ? req.title.trim() : null);
+    return words ? { values: { text: words } } : { error: "bad-title" };
+  }
   // One row of a run's proposal (AU-251) is corrected as a proposal to create, in the collection its step writes.
   const ofRun = runRowOf(p) !== null;
   if (p.tool !== "entities.create" && !ofRun) return { error: "edit-not-allowed" };
