@@ -331,6 +331,7 @@ export class AgentHost {
       mkdirSync(users, { recursive: true, mode: 0o700 });
       s = openUserStore(join(users, `${account}.db`), {
         ...(this.o.storeOptions ?? {}),
+        zone: this.tz,
         ...(this.o.now ? { now: this.o.now } : {}),
       });
       ensureSystemTypes(s);

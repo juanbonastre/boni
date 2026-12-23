@@ -5329,4 +5329,33 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       a.done();
     }
   });
+
+  it("AU-253 · its notice says «ayer» of the day before also when that day, or this one, had 23 or 25 hours", async () => {
+    for (const [on, told, when] of [
+      // Madrid, 2027: past midnight after the Sunday of 23 hours, and late on the Sunday of 25.
+      ["2027-03-28T10:00:00Z", "2027-03-28T22:30:00Z", "ayer"],
+      ["2027-03-27T10:00:00Z", "2027-03-28T22:30:00Z", "el 27 de marzo"],
+      ["2027-10-30T10:00:00Z", "2027-10-31T22:30:00Z", "ayer"],
+    ] as const) {
+      const a = await account();
+      try {
+        const mine = his(a);
+        const name = a.store.journal.automations().find((x) => x.id === mine.id)?.name ?? "";
+        a.at(Date.parse(on));
+        a.store.journal.spend(on.slice(0, 10), `mail-cap\u0000${mine.id}`, MAIL_CAP.perDay);
+        a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+        await a.m.check(1);
+        a.at(Date.parse(told));
+        await a.m.check(1);
+        expect(
+          a.notices.filter((t) => /sin pasar por/.test(t)),
+          told,
+        ).toEqual([
+          `1 correo sin pasar por «${name}»: ${when} llegó a su tope de llamadas a modelos.`,
+        ]);
+      } finally {
+        a.done();
+      }
+    }
+  });
 });

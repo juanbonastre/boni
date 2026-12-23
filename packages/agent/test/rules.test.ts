@@ -32,8 +32,8 @@ const stores: UserStore[] = [];
 afterEach(() => {
   for (const s of stores.splice(0)) s.close();
 });
-function env() {
-  const store = openUserStore(":memory:");
+function env(zone?: string) {
+  const store = openUserStore(":memory:", zone ? { zone } : {});
   stores.push(store);
   store.applySchema({ op: "create_type", type: MOV }, { actor: "user" });
   const add = (concepto: string, cat: string) =>
@@ -227,5 +227,63 @@ describe("privacy is inherited (docs/clases.md §2.8; A-06)", () => {
     const at = () => Date.UTC(2026, 11, 22, 23, 5);
     expect(titles(readStore(store, at))).toEqual(["De ayer", "Médico inventado", "Pan"]);
     expect(titles(readStore(store, at, "UTC"))).toEqual(["Médico inventado", "Pan"]);
+  });
+
+  /** Two records of one day each, and a rule that closes to the models the ones of «hoy». */
+  const closedToday = (store: UserStore, before: string, day: string) => {
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_mov",
+        field: { id: "f_dia", key: "dia", name: "Día", type: "date", label: L },
+      },
+      { actor: "user" },
+    );
+    for (const [concepto, dia] of [
+      ["De ayer", before],
+      ["De hoy", day],
+    ] as const)
+      store.create(
+        "t_mov",
+        { f_concepto: { value: concepto, label: L }, f_dia: { value: dia, label: L } },
+        { actor: "user" },
+      );
+    store.setAiRule(
+      {
+        type: "t_mov",
+        filter: [{ field: "f_dia", op: "is", value: "today" }],
+        level: "restricted",
+      },
+      "portatil",
+    );
+  };
+
+  it("a rule closes the day's records from midnight to midnight on the days the clocks change", () => {
+    for (const [before, day, from, to] of [
+      // Madrid's 29 March has 23 hours and its 25 October 25.
+      ["2026-03-28", "2026-03-29", "2026-03-28T23:00:00Z", "2026-03-29T21:59:00Z"],
+      ["2026-10-24", "2026-10-25", "2026-10-24T22:00:00Z", "2026-10-25T22:59:00Z"],
+    ] as const) {
+      const { store } = env();
+      closedToday(store, before, day);
+      for (const at of [from, to])
+        expect(titles(readStore(store, () => Date.parse(at))), at).toEqual([
+          "De ayer",
+          "Médico inventado",
+          "Pan",
+        ]);
+      // A minute before, the day before is the one closed; a minute after, none of the two.
+      expect(titles(readStore(store, () => Date.parse(from) - 60_000))).toContain("De hoy");
+      expect(titles(readStore(store, () => Date.parse(to) + 60_000))).toContain("De hoy");
+    }
+  });
+
+  it("a rule's «hoy» is the day of the store's own zone, for whoever reads it without saying one", () => {
+    const { store } = env("Pacific/Auckland");
+    closedToday(store, "2026-12-22", "2026-12-23");
+    // 0:05 of the 23rd in Auckland, noon of the 22nd in Madrid.
+    const at = () => Date.UTC(2026, 11, 22, 11, 5);
+    expect(titles(readStore(store, at))).toEqual(["De ayer", "Médico inventado", "Pan"]);
+    expect(titles(readStore(store, at, "Europe/Madrid"))).toContain("De hoy");
   });
 });

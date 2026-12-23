@@ -190,7 +190,7 @@ export interface Audit {
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 /** A quarter of an hour, in ms: the step of every time zone's offset. */
-const QUARTER = 15 * 60_000;
+export const QUARTER = 15 * 60_000;
 /** Quarters in a UTC day. */
 const PER_DAY = 96;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);

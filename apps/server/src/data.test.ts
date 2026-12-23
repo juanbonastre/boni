@@ -120,6 +120,34 @@ const call = async (t: string, method: string, path: string, body?: unknown) => 
   return { status: r.status, body: (await r.json()) as Record<string, unknown> };
 };
 
+describe("the export", () => {
+  it("is named by the owner's day just past midnight, not UTC's", async () => {
+    const t = await token();
+    const named: (string | null)[] = [];
+    // Madrid: 0:05 in winter, in summer, and of the days the clocks change.
+    for (const now of [
+      "2026-12-31T23:05:00Z",
+      "2026-07-14T22:05:00Z",
+      "2026-03-28T23:05:00Z",
+      "2026-10-24T22:05:00Z",
+    ]) {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(now) });
+      try {
+        const r = await fetch(`${base}/api/export`, { headers: { authorization: `Bearer ${t}` } });
+        await r.arrayBuffer();
+        named.push(r.headers.get("content-disposition"));
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    expect(named).toEqual(
+      ["2027-01-01", "2026-07-15", "2026-03-29", "2026-10-25"].map(
+        (day) => `attachment; filename="boni-${day}.zip"`,
+      ),
+    );
+  });
+});
+
 describe("collections as databases (plan PR 19)", () => {
   it("lists the user's types and rows; a view adds, edits, deletes and restores rows", async () => {
     const t = await token();

@@ -256,6 +256,18 @@ describe("the export", () => {
         .join(""),
     );
     expect(text(files, "README.md")).toContain("Persona (`persona`): 2");
+    // Its day is the account's: past midnight in Madrid, in winter and in summer, and the night of a clock change.
+    for (const [now, day] of [
+      ["2026-12-31T23:05:00Z", "2027-01-01"],
+      ["2026-07-14T22:05:00Z", "2026-07-15"],
+      ["2026-10-24T22:05:00Z", "2026-10-25"],
+      ["2026-10-25T22:55:00Z", "2026-10-25"],
+    ] as const) {
+      const readme = exportFiles(store, { now: Date.parse(now) }).find(
+        (e) => e.path === "README.md",
+      );
+      expect(entryData(readme as never).toString(), now).toContain(day);
+    }
     // The system's own unzip agrees.
     const dir = mkdtempSync(join(tmpdir(), "boni-zip-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
