@@ -31,6 +31,14 @@ export function installBrowserBack() {
   if (host.desktop || host.phone || host.embed) return;
   const entry = () => Number((history.state as Record<string, unknown> | null)?.[KEY]) || 0;
   let at = Math.min(entry(), history.length - 1);
+  /**
+   * Where the browser is in its own list, when it says it. A reload right behind a new entry drops or repeats one, and
+   * then the numbers lie: a Back onto one with the same number did nothing (task 225, 352).
+   */
+  const place = () =>
+    (window as { navigation?: { currentEntry: { index: number } | null } }).navigation?.currentEntry
+      ?.index;
+  let stood = place();
   /** Entries are being taken back: the `popstate` that comes is this module's own, not the user's. */
   let taking = false;
   let guarded = false;
@@ -59,6 +67,7 @@ export function installBrowserBack() {
       ? stepsBack({ ...s, discardAsk: false }) + openLayers()
       : dialogsOpen(s) + returnable(s.trail, { tab: s.tab, view: s.view, phone }, s).length;
     while (at < want) history.pushState({ [KEY]: ++at }, "");
+    stood = place();
     if (at > want) {
       taking = true;
       history.go(want - at);
@@ -80,7 +89,9 @@ export function installBrowserBack() {
   });
   window.addEventListener("popstate", () => {
     const from = at;
-    at = entry();
+    const now = place();
+    at = now === undefined || stood === undefined ? entry() : Math.max(0, from + now - stood);
+    stood = now;
     if (taking) taking = false;
     else if (!phoneLayout()) walk(at - from);
     else if (at < from) {

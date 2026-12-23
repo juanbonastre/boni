@@ -293,8 +293,12 @@ test("problem 352 · a reload comes back to the screen it was on, and Back still
   await page.goto("about:blank");
   await openApp(page, "/?still", { sharedPages: true, pages: TREE });
   await expect(docTitle(page)).toHaveValue("Curso");
-  for (const name of ["Conversación", "Mis datos", "Automatizaciones"]) {
+  // The browser has the screen: a reload before that is the next test's.
+  const steps = (n: number) =>
+    expect.poll(() => page.evaluate(() => history.state?.boniBack ?? 0)).toBe(n);
+  for (const [n, name] of ["Conversación", "Mis datos", "Automatizaciones"].entries()) {
     await place(page, name).click();
+    await steps(n + 1);
     await page.reload();
     await expect(page.locator(".nav-row.active")).toHaveText(name);
     await expect(page.locator(".topbar h1")).toHaveText(name);
@@ -304,6 +308,7 @@ test("problem 352 · a reload comes back to the screen it was on, and Back still
   await inTree(page, "Libros").click();
   await page.getByText("Rayuela", { exact: true }).first().click();
   await expect(docTitle(page)).toHaveValue("Rayuela");
+  await steps(5);
   await page.reload();
   await expect(docTitle(page)).toHaveValue("Rayuela");
   await page.goBack();
@@ -337,6 +342,27 @@ test("problem 352 · reloaded right as a screen opens, each Back still goes to t
     await page.goBack();
     await expect(page.locator(".nav-row.active")).toHaveText(name);
   }
+  await page.goBack();
+  await expect(docTitle(page)).toHaveValue("Curso");
+});
+
+test("problem 352 · with an entry the browser repeated as it reloaded, Back is still one screen", async ({
+  page,
+}) => {
+  await inBrowser(page);
+  await page.goto("about:blank");
+  await openApp(page, "/?still", { sharedPages: true, pages: TREE });
+  await expect(docTitle(page)).toHaveValue("Curso");
+  for (const name of ["Conversación", "Mis datos"]) {
+    await place(page, name).click();
+    await expect(page.locator(".nav-row.active")).toHaveText(name);
+  }
+  // What a reload a few milliseconds behind the last screen leaves.
+  await page.evaluate(() => history.pushState(history.state, ""));
+  await page.reload();
+  await expect(page.locator(".nav-row.active")).toHaveText("Mis datos");
+  await page.goBack();
+  await expect(page.locator(".nav-row.active")).toHaveText("Conversación");
   await page.goBack();
   await expect(docTitle(page)).toHaveValue("Curso");
 });
