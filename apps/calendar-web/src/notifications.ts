@@ -55,8 +55,11 @@ export function noticesFor(
     today - 1,
     today + Math.ceil(hours / 24) + 30,
   );
+  // The first with each id, as a search would find it.
+  const byId = new Map<string, CalEvent>();
+  for (const e of expanded) if (!byId.has(e.id)) byId.set(e.id, e);
   return upcomingAlerts(expanded, defaultsOf, now, to, tz).map((a) => {
-    const ev = expanded.find((e) => e.id === a.eventId);
+    const ev = byId.get(a.eventId);
     const startDay = toLocal(a.start, tz).day;
     let when = dayWord(startDay, today, locale);
     if (ev && ev.when.kind === "timed") {

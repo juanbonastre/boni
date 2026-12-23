@@ -6,7 +6,10 @@
 import { closedToAi, type UserStore } from "@boni/store";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 
-const EMBED = /!\[\[([^\]\n]*)\]\]/g;
+/** `![[` up to where it stops: [1] what it holds, [2] its end. One left open is taken too, and is no embed. */
+const OPEN = /!\[\[([^\]\n]*)(\]\])?/g;
+/** The `![[…]]` of a text, in one pass (A-54). */
+const embedsOf = (text: string) => [...text.matchAll(OPEN)].filter((m) => m[2]);
 const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "bmp", "avif"]);
 type Kind = "imagen" | "pdf" | "fichero" | "nota" | "vista";
 const KINDS: { kind: Kind; name: string; finds: string }[] = [
@@ -45,7 +48,7 @@ export function embedCounts(store: UserStore): string[] {
         continue;
       }
       fileNames.add(title);
-      const folder = String(e.values[FOLDER_FIELD] ?? "").replace(/\/+$/, "");
+      const folder = String(e.values[FOLDER_FIELD] ?? "").replace(/(?<!\/)\/+$/, "");
       files.add(`${folder.toLowerCase()}/${title}`);
     }
   const counts = new Map<Kind, { all: number; exact: number; byName: number }>();
@@ -53,7 +56,7 @@ export function embedCounts(store: UserStore): string[] {
   let records = 0;
   for (const t of types)
     for (const e of store.entities(t.id)) {
-      const hits = [...(e.body ?? "").matchAll(EMBED)];
+      const hits = embedsOf(e.body ?? "");
       if (!hits.length) continue;
       records++;
       byCollection.set(t.name, (byCollection.get(t.name) ?? 0) + hits.length);
@@ -112,7 +115,8 @@ export function embedDoubts(store: UserStore): string[] {
         .trim()
         .toLowerCase();
       if (!title || e.values[FILE_FIELD] === undefined) continue;
-      const folder = String(e.values[FOLDER_FIELD] ?? "").replace(/\/+$/, "") || "(sin carpeta)";
+      const folder =
+        String(e.values[FOLDER_FIELD] ?? "").replace(/(?<!\/)\/+$/, "") || "(sin carpeta)";
       folders.set(title, [...(folders.get(title) ?? []), folder]);
     }
   const lines: string[] = [];
@@ -122,7 +126,7 @@ export function embedDoubts(store: UserStore): string[] {
   for (const t of types) {
     let hidden = 0;
     for (const e of store.entities(t.id)) {
-      const files = [...(e.body ?? "").matchAll(EMBED)]
+      const files = embedsOf(e.body ?? "")
         .map((m) => targetOf(m[1] ?? ""))
         .filter((x) => ["imagen", "pdf", "fichero"].includes(kindOf(x.toLowerCase())));
       if (!files.length) continue;

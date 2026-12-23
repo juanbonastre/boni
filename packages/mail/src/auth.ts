@@ -86,10 +86,12 @@ export function parseAuthResults(value: string): AuthResults | null {
   if (!/^[a-z0-9._-]{1,253}$/.test(authserv)) return null;
   const results: AuthResult[] = [];
   for (const part of rest) {
-    const pairs = [...part.matchAll(/([a-z0-9_./-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^\s;"]+)/gi)];
+    const pairs = [
+      ...part.matchAll(/(?<![a-z0-9_./-])([a-z0-9_./-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^\s;"]+)/gi),
+    ];
     const [first, ...props] = pairs;
     if (!first || results.length >= MAX_RESULTS) continue;
-    const method = (first[1] as string).toLowerCase().replace(/\/.*$/, "");
+    const method = (first[1] as string).toLowerCase().split("/", 1)[0] as string;
     if (method === "reason") continue;
     const r: AuthResult = { method, result: unquote(first[2] as string).toLowerCase() };
     for (const p of props) {

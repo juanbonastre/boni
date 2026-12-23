@@ -74,6 +74,7 @@ import { decisions } from "./mailReview.ts";
 import { AccountModels } from "./models.ts";
 import { xlsx } from "./money/xlsx.test-util.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
+import { flate, pdf } from "./pdf.test-util.ts";
 import { acceptEdits } from "./proposalEdits.ts";
 
 /** The mail a reading's run read (the run's input, bound to the flow as `$mail`), as mail.ts tells a mail's proposals apart. */
@@ -774,6 +775,27 @@ describe("the mailbox", () => {
         subject === "Hoja buena" ? "[hoja.xlsx]\n7" : undefined,
       );
     }
+    // Neither a PDF that never ended nor an invitation no date can hold keep the mail from being kept (A-54, task 165).
+    const endless = pdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Resources << /Font << /F 5 0 R >> >> /Contents 4 0 R >>",
+      flate("BT /F 9 Tf (hola) Tj ET"),
+      "<< /Type /Font /FirstChar 9007199254740992 /Widths [1 2 3] /DescendantFonts [6 0 R] /Subtype /Type0 >>",
+      "<< /W [9007199254740992 9007199254740999 1] >>",
+    ]);
+    const hostile = mailWithSheet(22, "Curso", endless)
+      .replace(/hoja\.xlsx/g, "curso.pdf")
+      .replace(/application\/vnd[^;]*;/, "application/pdf;")
+      .replace(
+        "--mix\r\n",
+        "--mix\r\nContent-Type: text/calendar\r\n\r\nBEGIN:VEVENT\r\nSUMMARY:Curso\r\nDTSTART:20261224T101010Z\r\nDURATION:P99999999999999W\r\nEND:VEVENT\r\n--mix\r\n",
+      );
+    box.mails.set(11, hostile);
+    expect((await mails.check(1)).lastError).toBeNull();
+    const curso = store.list(def.id).find((e) => e.entity.values.f_asunto === "Curso");
+    expect(curso?.entity.values.f_archivos).toHaveLength(2);
+    expect(curso?.entity.body).toContain("Te paso la hoja.");
   });
 });
 

@@ -7,7 +7,7 @@
 const COPIED_WORDS = 6;
 /** What no general instruction needs and outside text carries: a link, an address, a long figure. */
 const OUTSIDE_MARKS =
-  /(https?:\/\/|www\.|[^\s@]+@[^\s@]+\.[a-z]{2,}|@[a-z0-9-]+\.[a-z]{2,}|\d[\d .,-]{5,}\d)/i;
+  /(https?:\/\/|www\.|[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,}|@[a-z0-9-]+\.[a-z]{2,}|\d[\d .,-]{5,}\d)/i;
 const wordsOf = (t: string) =>
   t
     .toLowerCase()

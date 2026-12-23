@@ -101,58 +101,113 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const attr = (tag: string, name: string): string | null => {
-  const m = new RegExp(`\\s${name}(?:\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+))?`, "i").exec(tag);
-  if (!m) return null;
-  return (m[1] ?? "").replace(/^["']|["']$/g, "");
+/** An attribute of a tag by its name: its value, "" when it has none, null when the tag does not have it. */
+const attrOf = (name: string) => {
+  const re = new RegExp(`\\s${name}(?:\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+))?`, "i");
+  return (tag: string): string | null => {
+    const m = re.exec(tag);
+    return m ? (m[1] ?? "").replace(/^["']|["']$/g, "") : null;
+  };
 };
+const styleOf = attrOf("style");
+const hiddenOf = attrOf("hidden");
+const END_OF = new Map([...SKIP].map((tag) => [tag, new RegExp(`</${tag}`, "gi")]));
 
-export function htmlToText(html: string): { text: string; hidden: number } {
+/**
+ * Where the tag opened before `from` ends: its «>» outside quotes, or -1. `failed` marks the places a search that
+ * found none went through outside quotes: another search that reaches one finds none either, so all the searches of a
+ * text together read it once (A-54, task 165: a mail of tags left open was read to its end from each one).
+ */
+function tagEnd(src: string, from: number, failed: Uint8Array): number {
+  let i = from;
+  for (; i < src.length && !failed[i]; i++) {
+    const c = src.charCodeAt(i);
+    if (c === 62) return i;
+    failed[i] = 1;
+    if (c === 34 || c === 39) {
+      i = src.indexOf(c === 34 ? '"' : "'", i + 1);
+      if (i < 0) return -1;
+    }
+  }
+  return -1;
+}
+
+/** Tags of one HTML body read, at most: the longest newsletters have some thousands. The rest of it is left out. */
+export const HTML_TAGS_MAX = 100_000;
+/** Characters of one HTML body's text gathered, at most (`parseMessage` keeps fewer). */
+export const HTML_TEXT_MAX = 1_000_000;
+
+export function htmlToText(html: string): { text: string; hidden: number; cut: boolean } {
   const out: string[] = [];
   const stack: { tag: string; hide: boolean }[] = [];
+  /** How many of each tag are open: closing one that is not leaves the stack alone. */
+  const open = new Map<string, number>();
   let hiddenDepth = 0;
   let hidden = 0;
+  let gathered = 0;
   const src = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/g;
+  const failed = new Uint8Array(src.length);
   let at = 0;
   const text = (s: string) => {
-    if (hiddenDepth === 0 && s) out.push(decodeEntities(s));
+    if (hiddenDepth === 0 && s) {
+      gathered += s.length;
+      out.push(decodeEntities(s));
+    }
   };
+  let tags = 0;
+  let stopped = false;
+  let cut = false;
   for (let m = re.exec(src); m; m = re.exec(src)) {
+    const end = tagEnd(src, re.lastIndex, failed);
+    // Not a tag: it stays text, and the next one may start inside it.
+    if (end < 0) {
+      re.lastIndex = m.index + 1;
+      continue;
+    }
+    if (++tags > HTML_TAGS_MAX || gathered > HTML_TEXT_MAX) {
+      cut = true;
+      stopped = true;
+      break;
+    }
     text(src.slice(at, m.index));
-    at = re.lastIndex;
+    const whole = src.slice(m.index, end + 1);
+    at = end + 1;
+    re.lastIndex = at;
     const closing = m[1] === "/";
     const tag = (m[2] as string).toLowerCase();
     if (BLOCK.has(tag) && hiddenDepth === 0) out.push("\n");
     if (closing) {
-      for (let i = stack.length - 1; i >= 0; i--)
-        if (stack[i]?.tag === tag) {
-          for (const s of stack.splice(i)) if (s.hide) hiddenDepth--;
-          break;
-        }
+      while (open.get(tag)) {
+        const s = stack.pop() as { tag: string; hide: boolean };
+        open.set(s.tag, (open.get(s.tag) as number) - 1);
+        if (s.hide) hiddenDepth--;
+        if (s.tag === tag) break;
+      }
       continue;
     }
-    if (VOID.has(tag) || /\/\s*$/.test(m[3] ?? "")) continue;
-    const style = attr(m[0], "style") ?? "";
-    const hide = SKIP.has(tag) || HIDDEN.test(style) || attr(m[0], "hidden") !== null;
+    if (VOID.has(tag) || whole.slice(0, -1).trimEnd().endsWith("/")) continue;
+    const hide = SKIP.has(tag) || HIDDEN.test(styleOf(whole) ?? "") || hiddenOf(whole) !== null;
     stack.push({ tag, hide });
+    open.set(tag, (open.get(tag) ?? 0) + 1);
     if (hide) {
       if (!SKIP.has(tag) && hiddenDepth === 0) hidden++;
       hiddenDepth++;
     }
     // The content of a script or style is not markup: skip to its end tag.
-    if (SKIP.has(tag)) {
-      const end = src.toLowerCase().indexOf(`</${tag}`, at);
-      at = end < 0 ? src.length : end;
+    const ends = END_OF.get(tag);
+    if (ends) {
+      ends.lastIndex = at;
+      at = ends.exec(src)?.index ?? src.length;
       re.lastIndex = at;
     }
   }
-  text(src.slice(at));
+  if (!stopped) text(src.slice(at));
   const t = out
     .join("")
     .replace(/[ \t ]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { text: t, hidden };
+  return { text: t, hidden, cut };
 }

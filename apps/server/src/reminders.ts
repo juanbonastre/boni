@@ -42,7 +42,9 @@ export async function noticesOfAccount(
     defaults.set(ext.id, d);
     try {
       const copy = await feeds.get(userId, ext.id, ext.url);
-      events.push(...parseIcal(copy.text, { calendarId: ext.id, defaultTz: opts.tz }).events);
+      // One by one: a calendar may hold more events than a call takes arguments.
+      for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: opts.tz }).events)
+        events.push(e);
     } catch {
       // Not reachable now: its reminders wait for the next time the device asks.
     }
@@ -292,6 +294,8 @@ export class Push {
           userId,
           res.status === 401 || res.status === 403 ? "push-refused" : "push-failed",
         );
+      // What it says besides is not read, however long it is.
+      await res.body?.cancel().catch(() => {});
       return res.ok;
     } catch (e) {
       console.warn("push failed", e instanceof Error ? e.message : e);

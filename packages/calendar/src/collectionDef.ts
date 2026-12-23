@@ -92,7 +92,7 @@ export function parseCollectionDef(data: unknown): DefResult {
   if (id && !/^[a-z0-9][a-z0-9-]*$/.test(id))
     errors.push("id: use lowercase letters, digits and dashes");
   const name = str("name");
-  const folder = str("folder")?.replace(/^\/+|\/+$/g, "");
+  const folder = str("folder")?.replace(/^\/+|(?<!\/)\/+$/g, "");
   if (folder?.split("/").some((p) => p === ".." || p.startsWith("."))) {
     errors.push("folder: not allowed");
   }
@@ -348,7 +348,7 @@ export function noteFileName(def: CollectionDef, values: Record<string, PropValu
     .replace(OBSIDIAN_UNSAFE, "")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[. ]+$/, "")
+    .replace(/(?<![. ])[. ]+$/, "")
     .slice(0, 120)
     .trim();
 }
@@ -413,12 +413,12 @@ export function liftTemplateLinks(
 ): { body: string; values: Record<string, string> } {
   const values: Record<string, string> = {};
   let out = body;
-  for (const m of templateBody.matchAll(/^([A-Za-z][A-Za-z0-9_ ]*): \[\[[^\]\n]*\]\][ \t]*$/gm)) {
+  for (const m of templateBody.matchAll(/^([A-Za-z][A-Za-z0-9_ ]*): \[\[[^\]\r\n]*\]\][ \t]*$/gm)) {
     const key = m[1] as string;
     const prop = key.toLowerCase();
     if (prop in values || has(prop)) continue;
     const line = new RegExp(
-      `^${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: (\\[\\[[^\\]\\n]*\\]\\])[ \\t]*(?:\\r?\\n(?:[ \\t]*\\r?\\n)?|$)`,
+      `^${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: (\\[\\[[^\\]\\r\\n]*\\]\\])[ \\t]*(?:\\r?\\n(?:[ \\t]*\\r?\\n)?|$)`,
       "m",
     );
     const found = line.exec(out);
@@ -434,7 +434,7 @@ export function liftTemplateLinks(
  * template (when both have one), the rest of the body is untouched.
  */
 export function withAreaLine(body: string, templateBody: string): string {
-  const area = /^Area: \[\[[^\]]*\]\][ \t]*$/m;
+  const area = /^Area: \[\[[^\]\r\n]*\]\][ \t]*$/m;
   const target = area.exec(templateBody);
   return target && area.test(body) ? body.replace(area, () => target[0]) : body;
 }

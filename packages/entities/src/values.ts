@@ -145,7 +145,7 @@ export function checkValue(field: CheckedField, raw: unknown): ValueResult {
         ? ok(raw.trim())
         : bad("expected an http(s) address");
     case "email":
-      return typeof raw === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())
+      return typeof raw === "string" && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(raw.trim())
         ? ok(raw.trim())
         : bad("expected an e-mail address");
     case "phone":

@@ -172,7 +172,7 @@ export type AgentReply =
 const ANSWER = "answer";
 /** What a reply of the code to the model is labelled: the code's words, never a model's. */
 const SAID = codeLabel("agent");
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TEXT_MAX = 4000;
 

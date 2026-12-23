@@ -162,7 +162,7 @@ export function plain(s: string, max = 300): string {
   const t = s
     .replace(/(https?):\/\//gi, "$1 ")
     .replace(/www\./gi, "www ")
-    .replace(/<(?=\s*\/?\s*[a-z!])/gi, "‹")
+    .replace(/<(?=\s*(?:\/\s*)?[a-z!])/gi, "‹")
     .replace(/\]\(/g, "] (")
     .replace(/(javascript|data):/gi, "$1 ")
     .replace(/[\t\n\v\f\r]+/g, " ")

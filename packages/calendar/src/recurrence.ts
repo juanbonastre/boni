@@ -14,6 +14,11 @@ import {
 } from "./time.ts";
 
 const MAX_STEPS = 60_000;
+/**
+ * Occurrences after which `expandAll` opens no more series: years of hundreds of daily series. A calendar from outside may
+ * hold thousands of series, each with every one of its days lasting a century, and all of them touch any window (A-54).
+ */
+export const EXPANDED_MAX = 200_000;
 
 export const occurrenceId = (seriesId: string, day: CivilDay): string => `${seriesId}~${day}`;
 
@@ -24,16 +29,26 @@ export function parseOccurrenceId(id: string): { seriesId: string; day: CivilDay
   return Number.isInteger(day) ? { seriesId: id.slice(0, i), day } : null;
 }
 
-/** Start days of a series in order, honouring `until` and `count` (not the exdates). */
-function* seriesDays(start: CivilDay, r: Recurrence): Generator<CivilDay> {
+/**
+ * Start days of a series in order, honouring `until` and `count` (not the exdates). With `from`, the ones before it may
+ * be left out: they are counted, not walked, so a series begun a century ago answers for today at once (A-54).
+ */
+function* seriesDays(
+  start: CivilDay,
+  r: Recurrence,
+  from = Number.NEGATIVE_INFINITY,
+): Generator<CivilDay> {
   const interval = Math.max(1, Math.floor(r.interval || 1));
   const { y, m, d } = civilFromDays(start);
+  /** The step to begin at: the last one sure not to leave out a day from `from` on. */
+  const skipTo = (steps: number) => (steps > 0 ? Math.min(Math.floor(steps), MAX_STEPS) : 0);
   let emitted = 0;
   const ok = (day: CivilDay) =>
     (r.until == null || day <= r.until) && (r.count == null || emitted < r.count);
 
   if (r.freq === "daily") {
-    for (let i = 0; i < MAX_STEPS; i++) {
+    emitted = skipTo((from - start) / interval);
+    for (let i = emitted; i < MAX_STEPS; i++) {
       const day = start + i * interval;
       if (!ok(day)) return;
       emitted++;
@@ -44,7 +59,9 @@ function* seriesDays(start: CivilDay, r: Recurrence): Generator<CivilDay> {
       .map((w) => (w + 6) % 7) // Monday-first offsets
       .sort((a, b) => a - b);
     const week0 = startOfWeek(start, 1);
-    for (let w = 0; w < MAX_STEPS; w++) {
+    const w0 = skipTo((from - 6 - week0) / (7 * interval));
+    if (w0) emitted = wds.filter((o) => week0 + o >= start).length + (w0 - 1) * wds.length;
+    for (let w = w0; w < MAX_STEPS; w++) {
       for (const off of wds) {
         const day = week0 + w * 7 * interval + off;
         if (day < start) continue;
@@ -54,7 +71,9 @@ function* seriesDays(start: CivilDay, r: Recurrence): Generator<CivilDay> {
       }
     }
   } else if (r.freq === "monthly") {
-    for (let k = 0; k < MAX_STEPS; k++) {
+    const f = Number.isFinite(from) ? civilFromDays(from) : null;
+    emitted = f ? skipTo((f.y * 12 + f.m - (y * 12 + m)) / interval) : 0;
+    for (let k = emitted; k < MAX_STEPS; k++) {
       const total = y * 12 + (m - 1) + k * interval;
       const ny = Math.floor(total / 12);
       const nm = (total % 12) + 1;
@@ -64,7 +83,8 @@ function* seriesDays(start: CivilDay, r: Recurrence): Generator<CivilDay> {
       yield day;
     }
   } else {
-    for (let k = 0; k < MAX_STEPS; k++) {
+    emitted = Number.isFinite(from) ? skipTo((civilFromDays(from).y - y) / interval) : 0;
+    for (let k = emitted; k < MAX_STEPS; k++) {
       const ny = y + k * interval;
       const day = daysFromCivil(ny, m, Math.min(d, daysInMonth(ny, m)));
       if (!ok(day)) return;
@@ -82,7 +102,7 @@ export function occurrenceDays(e: CalEvent, from: CivilDay, to: CivilDay): Civil
   const span = whenEndDay(e.when) - start;
   const skip = new Set(e.exdates ?? []);
   const out: CivilDay[] = [];
-  for (const day of seriesDays(start, r)) {
+  for (const day of seriesDays(start, r, from - span)) {
     if (day > to) break;
     if (day + span < from || skip.has(day)) continue;
     out.push(day);
@@ -138,7 +158,8 @@ export type OccurrenceCache = WeakMap<CalEvent, Map<CivilDay, CalEvent>>;
 
 /**
  * Replaces every recurring event by its occurrences touching [from, to]. Plain events pass
- * through untouched (the caller filters them by range as it always did).
+ * through untouched (the caller filters them by range as it always did). Past `EXPANDED_MAX` occurrences the series
+ * left are not opened.
  */
 export function expandAll(
   events: readonly CalEvent[],
@@ -147,17 +168,20 @@ export function expandAll(
   cache?: OccurrenceCache,
 ): CalEvent[] {
   const out: CalEvent[] = [];
+  let made = 0;
   for (const e of events) {
     if (!e.recurrence) {
       out.push(e);
       continue;
     }
+    if (made >= EXPANDED_MAX) continue;
     let byDay = cache?.get(e);
     if (cache && !byDay) {
       byDay = new Map();
       cache.set(e, byDay);
     }
     for (const day of occurrenceDays(e, from, to)) {
+      made++;
       let occ = byDay?.get(day);
       if (!occ) {
         occ = makeOccurrence(e, day);

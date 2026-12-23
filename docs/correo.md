@@ -213,6 +213,9 @@ ti» si el lector no encontró nada; y «Otra vez» lee el correo de nuevo a pet
   el lector de fondo recibe después del cuerpo, hasta 50 KB: una tarea que esté en la hoja se propone como las del
   texto. Un adjunto que pasa del tope no se guarda y el cuerpo lo dice. Un enlace a una hoja de Google en el texto
   no se sigue: traer algo de fuera es otra cosa (descargas por `@boni/net`, con su política), pendiente.
+  Leer un correo y todos sus adjuntos tiene un tope de trabajo (tarea 165, A-54; `readingWork.ts`): lo que lo gasta se
+  lee hasta ahí, y lo que no se puede leer se guarda igual, el adjunto como archivo y el correo con sus cabeceras
+  (`mailReading.ts`).
 - **Una invitación de calendario** (2026-11-03, tarea 45) guarda su evento en campos ocultos del correo («Evento»,
   «Evento: día», «Evento: inicio», «Evento: fin», «Evento: lugar», «Evento: enlace», «Evento: nota», «Evento: id» e
   «Invitación», la línea que la tarjeta enseña como razón), leídos del `.ics` por código (`apps/server/src/invitation.ts`);

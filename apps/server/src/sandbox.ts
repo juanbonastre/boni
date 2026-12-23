@@ -8,6 +8,7 @@ import { createConnection } from "node:net";
 import {
   DEFAULT_SOCKET,
   limitsOf,
+  MAX_REQUEST_BYTES,
   type RunRequest,
   type RunResponse,
   requestErrors,
@@ -22,7 +23,8 @@ export const sandboxSocket = () => process.env.BONI_SANDBOX_SOCKET ?? DEFAULT_SO
 const once = (req: RunRequest, socket: string, waitMs: number): Promise<RunResponse> =>
   new Promise((resolve) => {
     const s = createConnection(socket);
-    let buf = "";
+    const parts: string[] = [];
+    let size = 0;
     let done = false;
     const end = (r: RunResponse) => {
       if (done) return;
@@ -37,11 +39,20 @@ const once = (req: RunRequest, socket: string, waitMs: number): Promise<RunRespo
     );
     s.setEncoding("utf8");
     s.on("data", (d: string) => {
-      buf += d;
-      const at = buf.indexOf("\n");
+      const at = d.indexOf("\n");
+      parts.push(at < 0 ? d : d.slice(0, at));
+      size += d.length;
+      // Held whole only up to what a line may be, as the automations' box is (automations/box.ts).
+      if (size > MAX_REQUEST_BYTES)
+        return end({
+          id: req.id,
+          ok: false,
+          error: "invalid",
+          message: "la caja ha contestado demasiado",
+        });
       if (at < 0) return;
       try {
-        const r = JSON.parse(buf.slice(0, at)) as RunResponse;
+        const r = JSON.parse(parts.join("")) as RunResponse;
         end(
           r.id === req.id
             ? r

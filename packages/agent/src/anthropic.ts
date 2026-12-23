@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { anthropicCost } from "./models.ts";
 import type {
   CallOptions,
@@ -181,7 +182,7 @@ export class AnthropicProvider implements ModelProvider {
       maxRetries: o.maxRetries ?? 2,
       timeout: o.timeoutMs ?? 300_000,
       ...(o.baseURL ? { baseURL: o.baseURL } : {}),
-      ...(o.fetch ? { fetch: o.fetch } : {}),
+      fetch: boundedFetch(o.fetch),
     });
   }
 
@@ -239,6 +240,7 @@ export class AnthropicProvider implements ModelProvider {
         : await this.client.messages.create(params as never, options)) as unknown as typeof res;
     } catch (e) {
       if (call.signal?.aborted) throw new ProviderError("aborted");
+      if (isTooLong(e)) throw new ProviderError("bad-body");
       if (e instanceof Anthropic.APIConnectionTimeoutError) throw new ProviderError("timeout");
       if (e instanceof Anthropic.APIConnectionError) throw new ProviderError("network");
       if (e instanceof Anthropic.APIError) {

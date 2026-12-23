@@ -1,3 +1,4 @@
+import { boundedFetch, isTooLong } from "./answerBody.ts";
 import { apiSchema, charged, jsonIn, ProviderError, refusedCode } from "./anthropic.ts";
 import type { CallOptions, ModelProvider, ModelRequest, ModelResponse } from "./providers.ts";
 
@@ -131,9 +132,10 @@ export class OpenAIProvider implements ModelProvider {
         : {}),
     };
     let res: Response;
+    let text: string;
     try {
-      res = await (this.o.fetch ?? fetch)(
-        `${this.o.baseURL.replace(/\/+$/, "")}/chat/completions`,
+      res = await boundedFetch(this.o.fetch)(
+        `${this.o.baseURL.replace(/(?<!\/)\/+$/, "")}/chat/completions`,
         {
           method: "POST",
           headers: {
@@ -146,12 +148,13 @@ export class OpenAIProvider implements ModelProvider {
             : AbortSignal.timeout(this.o.timeoutMs ?? 300_000),
         },
       );
+      text = await res.text();
     } catch (e) {
       if (call.signal?.aborted) throw new ProviderError("aborted");
+      if (isTooLong(e)) throw new ProviderError("bad-body");
       const name = (e as { name?: string }).name;
       throw new ProviderError(name === "TimeoutError" ? "timeout" : "network");
     }
-    const text = await res.text();
     // OpenRouter routes only to providers that take every parameter asked for: none takes `reasoning`, ask without.
     if (
       res.status === 404 &&

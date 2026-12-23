@@ -52,6 +52,12 @@ export interface Message {
 const MAX_TEXT = 50_000;
 /** An invitation's calendar part is small; anything bigger is a feed, not an invitation. */
 const CALENDAR_MAX = 200_000;
+/** Characters of a message's or a part's headers read, at most: real ones are some tens of thousands. */
+const HEAD_MAX = 1024 * 1024;
+/** Parts of one message read, at most, those inside others too: a mail has some tens. */
+const PARTS_MAX = 1000;
+/** Characters kept of one server's verdict on who signed the mail, at most. */
+const AUTH_MAX = 64 * 1024;
 const latin1 = new TextDecoder("latin1");
 
 function decodeCharset(bytes: Uint8Array, charset: string | undefined): string {
@@ -68,7 +74,7 @@ function decodeCharset(bytes: Uint8Array, charset: string | undefined): string {
   }
 }
 
-const bin = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
+const bin = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, "latin1"));
 
 function fromBase64(s: string): Uint8Array {
   return new Uint8Array(Buffer.from(s.replace(/[^A-Za-z0-9+/=]/g, ""), "base64"));
@@ -76,15 +82,16 @@ function fromBase64(s: string): Uint8Array {
 
 function fromQuotedPrintable(s: string, header = false): Uint8Array {
   const t = header ? s.replace(/_/g, " ") : s.replace(/=\r?\n/g, "");
-  const out: number[] = [];
+  const out = new Uint8Array(t.length);
+  let n = 0;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
     if (c === 0x3d && /^[0-9A-Fa-f]{2}$/.test(t.slice(i + 1, i + 3))) {
-      out.push(Number.parseInt(t.slice(i + 1, i + 3), 16));
+      out[n++] = Number.parseInt(t.slice(i + 1, i + 3), 16);
       i += 2;
-    } else out.push(c & 0xff);
+    } else out[n++] = c & 0xff;
   }
-  return Uint8Array.from(out);
+  return out.slice(0, n);
 }
 
 /** RFC 2047: "=?utf-8?B?...?=" words, the whitespace between two of them dropped. */
@@ -120,7 +127,7 @@ interface Part {
 
 function splitHead(raw: string): Part {
   const m = /\r?\n\r?\n/.exec(raw);
-  const head = m ? raw.slice(0, m.index) : raw;
+  const head = raw.slice(0, Math.min(m ? m.index : raw.length, HEAD_MAX));
   const body = m ? raw.slice(m.index + m[0].length) : "";
   const headers = new Map<string, string>();
   const auth: string[] = [];
@@ -128,15 +135,33 @@ function splitHead(raw: string): Part {
     const i = line.indexOf(":");
     if (i <= 0) continue;
     const k = line.slice(0, i).trim().toLowerCase();
-    if (k === "authentication-results") auth.push(line.slice(i + 1).trim());
-    if (!headers.has(k)) headers.set(k, utf8IfValid(line.slice(i + 1).trim()));
+    const value = line.slice(i + 1).trim();
+    if (k === "authentication-results") auth.push(value.slice(0, AUTH_MAX));
+    if (!headers.has(k)) headers.set(k, utf8IfValid(value));
   }
   return { headers, auth, body };
 }
 
+/** Splits at each `mark` with an even number of quotes after it (outside a quoted string, when all are closed). */
+function splitOutside(s: string, mark: string): string[] {
+  let after = 0;
+  for (let i = s.indexOf('"'); i >= 0; i = s.indexOf('"', i + 1)) after++;
+  const out: string[] = [];
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') after--;
+    else if (s[i] === mark && after % 2 === 0) {
+      out.push(s.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(s.slice(from));
+  return out;
+}
+
 /** "text/plain; charset=utf-8; name=..." -> value and parameters (RFC 2231 `name*=` read as UTF-8). */
 function params(v: string | undefined): { value: string; p: Record<string, string> } {
-  const [first, ...rest] = (v ?? "").split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+  const [first, ...rest] = splitOutside(v ?? "", ";");
   const p: Record<string, string> = {};
   for (const r of rest) {
     const i = r.indexOf("=");
@@ -171,13 +196,22 @@ function decodeBody(part: Part): Uint8Array {
 export function parseAddresses(v: string | undefined): Address[] {
   if (!v) return [];
   const out: Address[] = [];
-  for (const one of decodeWords(v).split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
+  for (const one of splitOutside(decodeWords(v), ",")) {
     const s = one.trim();
     if (!s) continue;
-    const m = /^(.*?)\s*<([^<>]+)>\s*$/.exec(s);
-    const address = (m ? (m[2] as string) : s).trim().toLowerCase();
+    // "Name <address>": the last «<», with nothing but the address up to the «>» that ends it.
+    const last = s.endsWith(">") ? s.lastIndexOf("<") : -1;
+    const inside = last < 0 ? "" : s.slice(last + 1, -1);
+    const named =
+      inside !== "" &&
+      !inside.includes(">") &&
+      !/[\r\n\u2028\u2029]/.test(s.slice(0, last).trimEnd());
+    const address = (named ? inside : s).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+$/.test(address)) continue;
-    out.push({ name: (m ? (m[1] as string) : "").replace(/^"|"$/g, "").trim(), address });
+    out.push({
+      name: (named ? s.slice(0, last).trimEnd() : "").replace(/^"|"$/g, "").trim(),
+      address,
+    });
   }
   return out.slice(0, 100);
 }
@@ -192,6 +226,9 @@ interface Walk {
   keep: number;
   /** The calendar parts' text (text/calendar, .ics), at most a few. */
   calendars: string[];
+  /** Parts it may still read (`PARTS_MAX`), and whether some were left out. */
+  parts: number;
+  cut: boolean;
 }
 
 const EXT: Record<string, string> = {
@@ -202,16 +239,37 @@ const EXT: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
+/** What follows each `mark` that starts a line, up to the next one (its line's end before it left out): `most`. */
+function between(body: string, mark: string, most: number): string[] {
+  const out: string[] = [];
+  let from = -1;
+  for (
+    let at = body.indexOf(mark);
+    at >= 0 && out.length < most;
+    at = body.indexOf(mark, at + mark.length)
+  ) {
+    if (at > 0 && body[at - 1] !== "\n") continue;
+    if (from >= 0)
+      out.push(body.slice(from, at > 1 && body[at - 2] === "\r" ? at - 2 : Math.max(from, at - 1)));
+    from = at + mark.length;
+  }
+  if (from >= 0 && out.length < most) out.push(body.slice(from));
+  return out;
+}
+
 function walk(part: Part, w: Walk, depth: number): void {
   const ct = params(part.headers.get("content-type") ?? "text/plain");
   const disp = params(part.headers.get("content-disposition"));
   const filename = disp.p.filename ?? ct.p.name;
   if (ct.value.startsWith("multipart/") && ct.p.boundary && depth < 20) {
-    const b = `--${ct.p.boundary}`;
-    const chunks = part.body.split(
-      new RegExp(`(?:^|\\r?\\n)${b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    const inner = between(part.body, `--${ct.p.boundary}`, w.parts + 1).filter(
+      (c) => !c.startsWith("--"),
     );
-    const inner = chunks.slice(1).filter((c) => !c.startsWith("--"));
+    if (inner.length > w.parts) {
+      inner.length = w.parts;
+      w.cut = true;
+    }
+    w.parts -= inner.length;
     const parts = inner.map((c) => splitHead(c.replace(/^[ \t]*\r?\n/, "")));
     if (ct.value === "multipart/alternative") {
       // One of the alternatives: plain text if there is one, else the last (the richest).
@@ -268,13 +326,21 @@ function walk(part: Part, w: Walk, depth: number): void {
 export function parseMessage(raw: Uint8Array, partial = false, o: { keep?: number } = {}): Message {
   const top = splitHead(latin1.decode(raw));
   const h = (k: string) => top.headers.get(k);
-  const w: Walk = { texts: [], attachments: [], keep: o.keep ?? 0, calendars: [] };
+  const w: Walk = {
+    texts: [],
+    attachments: [],
+    keep: o.keep ?? 0,
+    calendars: [],
+    parts: PARTS_MAX,
+    cut: false,
+  };
   walk(top, w, 0);
   const plain = w.texts.filter((t) => t.type === "text/plain");
   const html = w.texts.filter((t) => t.type === "text/html");
   let text = "";
   let format: Message["format"] = "none";
   let hidden = 0;
+  let left = false;
   if (plain.length) {
     text = plain.map((t) => t.text).join("\n\n");
     format = "text";
@@ -282,11 +348,12 @@ export function parseMessage(raw: Uint8Array, partial = false, o: { keep?: numbe
     const parts = html.map((t) => htmlToText(t.text));
     text = parts.map((p) => p.text).join("\n\n");
     hidden = parts.reduce((n, p) => n + p.hidden, 0);
+    left = parts.some((p) => p.cut);
     format = "html";
   }
   text = text.replace(/\r\n?/g, "\n").trim();
   const cut = text.length > MAX_TEXT;
-  const parsedDate = Date.parse((h("date") ?? "").replace(/\s*\([^)]*\)\s*$/, ""));
+  const parsedDate = Date.parse((h("date") ?? "").replace(/(?<!\s)\s*\([^()]*\)\s*$/, ""));
   const ids = (v: string | undefined) =>
     (v ?? "")
       .split(/\s+/)
@@ -306,7 +373,7 @@ export function parseMessage(raw: Uint8Array, partial = false, o: { keep?: numbe
     format,
     hidden,
     attachments: w.attachments.slice(0, 50),
-    truncated: partial || cut,
+    truncated: partial || cut || left || w.cut,
     calendar: w.calendars.find((c) => /BEGIN:VEVENT/i.test(c)) ?? null,
     authentication: authResultsOf(top.auth),
   };

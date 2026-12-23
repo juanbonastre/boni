@@ -553,6 +553,8 @@ var conciliacion = (() => {
     }
     throw new Error(`fecha no reconocida: '${s}'`);
   }
+  var CELL_MAX = 32767;
+  var cellText = (s) => s.length > CELL_MAX ? s.slice(0, CELL_MAX) : s;
   function decodeText(raw) {
     try {
       const t = utf8(raw, { fatal: true });
@@ -561,47 +563,70 @@ var conciliacion = (() => {
       return cp1252(raw);
     }
   }
-  function readCsvRows(raw, maxRows = Number.POSITIVE_INFINITY) {
+  function readCsvRows(raw, limits = SHEET_LIMITS) {
     const text2 = decodeText(raw);
     let end = 0;
     for (let k = 0; k < 20 && end < text2.length; k++) {
       const nl = text2.indexOf("\n", end);
       end = nl < 0 ? text2.length : nl + 1;
     }
-    const sample = text2.slice(0, end);
-    const count2 = (d) => sample.split(d).length - 1;
-    const delim = [",", ";", "	"].reduce((a, b) => count2(b) > count2(a) ? b : a);
+    const marks = [",", ";", "	"];
+    const seen = [0, 0, 0];
+    for (let i2 = 0; i2 < end; i2++) {
+      const k = marks.indexOf(text2[i2]);
+      if (k >= 0) seen[k] = seen[k] + 1;
+    }
+    const most = seen.reduce((a, b, i2) => b > seen[a] ? i2 : a, 0);
+    const delim = marks[most];
     const rows = [];
     let row = [];
+    let laid = 0;
     let cell = "";
+    let from = 0;
     let quoted = false;
-    for (let i = 0; i < text2.length; i++) {
+    const put = (at) => {
+      row.push(cellText(cell + text2.slice(from, at)));
+      cell = "";
+      if (++laid > limits.cells) throw new Error("hoja demasiado grande");
+    };
+    const endRow = () => {
+      rows.push(row.length === 1 && row[0] === "" ? [] : row);
+      row = [];
+    };
+    let i = 0;
+    for (; i < text2.length; i++) {
       const ch = text2[i];
       if (quoted) {
-        if (ch === '"') {
-          if (text2[i + 1] === '"') {
-            cell += '"';
-            i++;
-          } else quoted = false;
-        } else cell += ch;
-      } else if (ch === '"') quoted = true;
-      else if (ch === delim) {
-        row.push(cell);
-        cell = "";
+        const q = text2.indexOf('"', i);
+        if (q < 0) {
+          i = text2.length;
+          break;
+        }
+        const pair = text2[q + 1] === '"';
+        if (cell.length <= CELL_MAX) cell += text2.slice(from, pair ? q + 1 : q);
+        i = pair ? q + 1 : q;
+        from = i + 1;
+        quoted = pair;
+      } else if (ch === '"') {
+        if (cell.length <= CELL_MAX) cell += text2.slice(from, i);
+        from = i + 1;
+        quoted = true;
+      } else if (ch === delim) {
+        put(i);
+        from = i + 1;
       } else if (ch === "\n" || ch === "\r") {
+        put(i);
+        endRow();
         if (ch === "\r" && text2[i + 1] === "\n") i++;
-        row.push(cell);
-        rows.push(row);
-        row = [];
-        cell = "";
-        if (rows.length >= maxRows) break;
-      } else cell += ch;
+        from = i + 1;
+        if (rows.length >= limits.rows) break;
+      }
     }
-    if ((cell !== "" || row.length) && rows.length < maxRows) {
-      row.push(cell);
-      rows.push(row);
+    if (rows.length < limits.rows && (row.length || cell || from < i)) {
+      put(i);
+      endRow();
     }
-    return rows.map((r) => r.length === 1 && r[0] === "" ? [] : r);
+    return rows;
   }
   var SHEET_UNPACKED_MAX = 32 * 1024 * 1024;
   var SHEET_CELLS_MAX = 2e6;
@@ -675,20 +700,29 @@ var conciliacion = (() => {
     for (const t of elements(body, "t")) out += xmlText(t.body);
     return out;
   };
+  var SHEET_FILE = /^xl\/worksheets\/sheet(\d+)\.xml$/;
   function readXlsxRows(raw, limits = SHEET_LIMITS) {
     const files = unzip(raw);
     let left = limits.bytes;
     const take = (name) => {
-      const bytes = files.get(name)?.(left);
-      if (!bytes) return "";
+      const file = files.get(name);
+      if (!file) return "";
+      let bytes;
+      try {
+        bytes = file(left);
+      } catch (e) {
+        limits.unpacked?.(Math.min(left, raw.byteLength * 1032), false);
+        throw e;
+      }
+      limits.unpacked?.(bytes.byteLength, true);
       if (bytes.byteLength > left) throw new Error("xlsx demasiado grande");
       left -= bytes.byteLength;
       return utf8(bytes);
     };
     const shared = [];
     const sst = take("xl/sharedStrings.xml");
-    for (const si of elements(sst, "si")) shared.push(pieces(si.body));
-    const sheets = [...files.keys()].filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => Number(/(\d+)\.xml$/.exec(a)?.[1]) - Number(/(\d+)\.xml$/.exec(b)?.[1]));
+    for (const si of elements(sst, "si")) shared.push(cellText(pieces(si.body)));
+    const sheets = [...files.keys()].filter((n) => SHEET_FILE.test(n)).sort((a, b) => Number(SHEET_FILE.exec(a)?.[1]) - Number(SHEET_FILE.exec(b)?.[1]));
     if (!sheets.length) throw new Error("xlsx sin hojas");
     const xml = take(sheets[0]);
     const rows = [];
@@ -708,9 +742,9 @@ var conciliacion = (() => {
         const v = vEnd < 0 ? void 0 : c.body.slice(vAt + 3, vEnd);
         let val;
         if (t === "s") val = v !== void 0 ? shared[Number(v)] ?? "" : "";
-        else if (t === "inlineStr") val = pieces(c.body);
+        else if (t === "inlineStr") val = cellText(pieces(c.body));
         else if (v === void 0) val = "";
-        else if (t === "str" || t === "e" || t === "b") val = xmlText(v);
+        else if (t === "str" || t === "e" || t === "b") val = cellText(xmlText(v));
         else val = Number(v);
         cells.set(col, val);
       }
@@ -724,8 +758,12 @@ var conciliacion = (() => {
   var END = 4294967290;
   function oleStream(data, names = ["Workbook", "Book"]) {
     if (!startsWith(data, OLE)) throw new Error("no es un archivo OLE2");
-    const ssz = 1 << u16(data, 30);
-    const msz = 1 << u16(data, 32);
+    const shift = u16(data, 30);
+    const miniShift = u16(data, 32);
+    if (shift < 7 || shift > 16 || miniShift < 4 || miniShift > shift)
+      throw new Error("el .xls está dañado");
+    const ssz = 1 << shift;
+    const msz = 1 << miniShift;
     const nFat = u32(data, 44);
     const firstDir = u32(data, 48);
     const cutoff = u32(data, 56);
@@ -741,11 +779,14 @@ var conciliacion = (() => {
     const per = ssz / 4 - 1;
     for (let k = 0; k < Math.min(nDifat, sectors) && s < END; k++) {
       const vals = u32s(sector(s));
-      difat.push(...vals.slice(0, per));
+      for (const v of vals.slice(0, per)) difat.push(v);
       s = vals[per] ?? END;
     }
     const fat = [];
-    for (const x of difat.slice(0, Math.min(nFat, sectors))) fat.push(...u32s(sector(x)));
+    for (const x of difat.slice(0, Math.min(nFat, sectors))) {
+      if (fat.length > sectors) break;
+      for (const v of u32s(sector(x))) fat.push(v);
+    }
     const chain = (start, table) => {
       const out = [];
       const seen = /* @__PURE__ */ new Set();
@@ -762,7 +803,8 @@ var conciliacion = (() => {
     for (let off = 0; off + 128 <= dirs.length; off += 128) {
       const nlen = u16(dirs, off + 64);
       entries.push({
-        name: utf16le(dirs.subarray(off, off + Math.max(nlen - 2, 0))),
+        // A name has 64 bytes at most: a forged length read 64 KB for each of a hundred thousand entries (task 165).
+        name: utf16le(dirs.subarray(off, off + Math.min(Math.max(nlen - 2, 0), 64))),
         type: dirs[off + 66],
         start: u32(dirs, off + 116),
         size: u32(dirs, off + 120)
@@ -773,7 +815,8 @@ var conciliacion = (() => {
       if (e.type !== 2 || !names.includes(e.name)) continue;
       if (e.size >= cutoff) return concat(chain(e.start, fat).map(sector)).subarray(0, e.size);
       const mfat = [];
-      for (const x of chain(firstMfat, fat).slice(0, nMfat)) mfat.push(...u32s(sector(x)));
+      for (const x of chain(firstMfat, fat).slice(0, nMfat))
+        for (const v of u32s(sector(x))) mfat.push(v);
       const mini = concat(chain(root?.start ?? END, fat).map(sector));
       return concat(chain(e.start, mfat).map((m) => mini.subarray(m * msz, (m + 1) * msz))).subarray(
         0,
@@ -819,6 +862,10 @@ var conciliacion = (() => {
         }
         const cur = this.c[this.i];
         const per = high ? 2 : 1;
+        if (cur.length - this.p < per) {
+          this.p = cur.length;
+          continue;
+        }
         const take = Math.min(cch, Math.floor((cur.length - this.p) / per));
         const raw = cur.subarray(this.p, this.p + take * per);
         out += high ? utf16le(raw) : latin1(raw);
@@ -851,31 +898,47 @@ var conciliacion = (() => {
   }
   function readXlsRows(raw, limits = SHEET_LIMITS) {
     const wb = oleStream(raw);
-    const recs = [];
+    const sst = [];
+    const cells = /* @__PURE__ */ new Map();
+    let count2 = 0;
+    let maxC = 0;
+    let maxR = 0;
+    const set = (r, c, v) => {
+      maxR = Math.max(maxR, r);
+      maxC = Math.max(maxC, c);
+      if (r >= limits.rows) return;
+      let row = cells.get(r);
+      if (!row) {
+        row = /* @__PURE__ */ new Map();
+        cells.set(r, row);
+      }
+      if (!row.has(c) && ++count2 > limits.cells) throw new Error("hoja demasiado grande");
+      row.set(c, typeof v === "string" ? cellText(v) : v);
+    };
+    let sheet = -1;
+    let pending = null;
     for (let pos = 0; pos + 4 <= wb.length; ) {
       const type = u16(wb, pos);
       const len = u16(wb, pos + 2);
-      recs.push([type, wb.subarray(pos + 4, pos + 4 + len)]);
+      const d = wb.subarray(pos + 4, pos + 4 + len);
       pos += 4 + len;
-    }
-    const sst = [];
-    const cells = /* @__PURE__ */ new Map();
-    let sheet = -1;
-    let pending = null;
-    const at = (r, c) => `${r},${c}`;
-    for (let k = 0; k < recs.length; k++) {
-      const [type, d] = recs[k];
       if (type === 2057) {
         sheet++;
         continue;
       }
       if (type === 252) {
         const chunks = [d.subarray(8)];
-        for (let j = k + 1; j < recs.length && recs[j][0] === 60; j++)
-          chunks.push(recs[j][1]);
+        while (pos + 4 <= wb.length && u16(wb, pos) === 60) {
+          const more = u16(wb, pos + 2);
+          chunks.push(wb.subarray(pos + 4, pos + 4 + more));
+          pos += 4 + more;
+        }
         const pieces2 = new Pieces(chunks);
         const n = u32(d, 4);
-        for (let i = 0; i < n; i++) sst.push(pieces2.xlstring());
+        for (let i = 0; i < n; i++) {
+          if (sst.length >= limits.cells) throw new Error("hoja demasiado grande");
+          sst.push(cellText(pieces2.xlstring()));
+        }
         continue;
       }
       if (sheet !== 1) {
@@ -884,55 +947,44 @@ var conciliacion = (() => {
       }
       if (type === 253) {
         const idx = u32(d, 6);
-        cells.set(at(u16(d, 0), u16(d, 2)), sst[idx] ?? "");
+        set(u16(d, 0), u16(d, 2), sst[idx] ?? "");
       } else if (type === 515) {
-        cells.set(at(u16(d, 0), u16(d, 2)), f64(d, 6));
+        set(u16(d, 0), u16(d, 2), f64(d, 6));
       } else if (type === 638) {
-        cells.set(at(u16(d, 0), u16(d, 2)), rk(d.subarray(6, 10)));
+        set(u16(d, 0), u16(d, 2), rk(d.subarray(6, 10)));
       } else if (type === 189) {
         const r = u16(d, 0);
         const c0 = u16(d, 2);
         for (let n = 0; n < Math.floor((d.length - 6) / 6); n++)
-          cells.set(at(r, c0 + n), rk(d.subarray(4 + n * 6 + 2, 4 + n * 6 + 6)));
+          set(r, c0 + n, rk(d.subarray(4 + n * 6 + 2, 4 + n * 6 + 6)));
       } else if (type === 516 || type === 214) {
-        cells.set(at(u16(d, 0), u16(d, 2)), new Pieces([d.subarray(6)]).xlstring());
+        set(u16(d, 0), u16(d, 2), new Pieces([d.subarray(6)]).xlstring());
       } else if (type === 6) {
-        const key = at(u16(d, 0), u16(d, 2));
+        const [r, c] = [u16(d, 0), u16(d, 2)];
         const res = d.subarray(6, 14);
         if (res[6] === 255 && res[7] === 255) {
-          pending = res[0] === 0 ? key : null;
-          if (res[0] !== 0) cells.set(key, "");
-        } else cells.set(key, f64(res, 0));
+          pending = res[0] === 0 ? [r, c] : null;
+          if (res[0] !== 0) set(r, c, "");
+        } else set(r, c, f64(res, 0));
       } else if (type === 519 && pending) {
-        cells.set(pending, new Pieces([d]).xlstring());
+        set(pending[0], pending[1], new Pieces([d]).xlstring());
         pending = null;
       }
     }
     if (!cells.size) return [];
-    let maxR = 0;
-    let maxC = 0;
-    const filled = /* @__PURE__ */ new Set();
-    for (const k of cells.keys()) {
-      const [r, c] = k.split(",").map(Number);
-      maxR = Math.max(maxR, r);
-      maxC = Math.max(maxC, c);
-      filled.add(r);
-    }
-    const count2 = Math.min(maxR + 1, limits.rows);
-    let laid = 0;
-    for (const r of filled) if (r < count2) laid += maxC + 1;
-    if (laid > limits.cells) throw new Error("hoja demasiado grande");
+    const many = Math.min(maxR + 1, limits.rows);
+    if (cells.size * (maxC + 1) > limits.cells) throw new Error("hoja demasiado grande");
     const rows = [];
-    for (let r = 0; r < count2; r++)
-      rows.push(
-        filled.has(r) ? Array.from({ length: maxC + 1 }, (_x, c) => cells.get(at(r, c)) ?? "") : []
-      );
+    for (let r = 0; r < many; r++) {
+      const row = cells.get(r);
+      rows.push(row ? Array.from({ length: maxC + 1 }, (_x, c) => row.get(c) ?? "") : []);
+    }
     return rows;
   }
   function readRows(raw, name, limits = SHEET_LIMITS) {
     if (raw[0] === 80 && raw[1] === 75) return readXlsxRows(raw, limits);
     if (startsWith(raw, OLE)) return readXlsRows(raw, limits);
-    if (name.toLowerCase().endsWith(".csv")) return readCsvRows(raw, limits.rows);
+    if (name.toLowerCase().endsWith(".csv")) return readCsvRows(raw, limits);
     const ext = /\.[^.]*$/.exec(name)?.[0] ?? "";
     throw new Error(`formato no soportado (${ext}): guardalo como .xlsx o .csv`);
   }
@@ -1516,7 +1568,7 @@ ${preview.join("\n")}`
     };
   }
   function plain(s, max = 300) {
-    const t = s.replace(/(https?):\/\//gi, "$1 ").replace(/www\./gi, "www ").replace(/<(?=\s*\/?\s*[a-z!])/gi, "‹").replace(/\]\(/g, "] (").replace(/(javascript|data):/gi, "$1 ").replace(/[\t\n\v\f\r]+/g, " ").trimEnd();
+    const t = s.replace(/(https?):\/\//gi, "$1 ").replace(/www\./gi, "www ").replace(/<(?=\s*(?:\/\s*)?[a-z!])/gi, "‹").replace(/\]\(/g, "] (").replace(/(javascript|data):/gi, "$1 ").replace(/[\t\n\v\f\r]+/g, " ").trimEnd();
     const cut2 = t.length > max ? `${t.slice(0, max - 1)}…` : t;
     return cut2.trim() ? cut2 : "?";
   }

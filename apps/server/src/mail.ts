@@ -32,7 +32,7 @@ import { dayToIso, systemTimeZone, todayIn } from "@boni/calendar";
 import { type FieldDef, label, newId, rolesOf, type TypeDef } from "@boni/entities";
 import type { ExtensionManifest, RouteSpec } from "@boni/extensions";
 import { wrappedKeysIn } from "@boni/identity";
-import { gmailThreadUrl, ImapError, ImapReader, type Message, parseMessage } from "@boni/mail";
+import { gmailThreadUrl, ImapError, ImapReader, type Message } from "@boni/mail";
 import { BODY, type FlowRow, open, seal, type UserStore, wrappedKeyProvider } from "@boni/store";
 import { readAccount } from "./account.ts";
 import type { AgentHost } from "./agent.ts";
@@ -80,7 +80,7 @@ import { publishedOf } from "./automations/service.ts";
 import type { Db } from "./db.ts";
 import { extension, MAIL_EXTENSION } from "./extensions.ts";
 import type { Feeds } from "./feeds.ts";
-import { attachmentText, TEXT_MAX } from "./fileReading.ts";
+import { ATTACHMENT_MAX, attachmentText, TEXT_MAX } from "./fileReading.ts";
 import {
   collectionKeysOf,
   ensureFlow,
@@ -102,6 +102,7 @@ import {
   reviewEvery,
   TRIED_FOR,
 } from "./learning.ts";
+import { readMail } from "./mailReading.ts";
 import {
   type Decision,
   decisions,
@@ -122,6 +123,7 @@ import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { timed } from "./perf.ts";
 import { type MailPieces, PIECES } from "./pieces.ts";
 import { type Named, ownText, type Prefill, prefillOf } from "./prefill.ts";
+import { ReadingWork } from "./readingWork.ts";
 import { decrypt, type SecretKey } from "./secret.ts";
 import { likeTitle, normalizeSubject, threadIdOf, whenOf, whenParts } from "./thread.ts";
 
@@ -842,9 +844,8 @@ export function readWindow<T>(items: T[], from: number, n: number): { take: T[];
   const take = [...items.slice(at), ...items.slice(0, at)].slice(0, n);
   return { take, next: (at + n) % items.length };
 }
-/** Bytes fetched of one message (its attachments included), and kept of one attachment (decided 2026-11-02). */
+/** Bytes fetched of one message, its attachments included (decided 2026-11-02; of one attachment, `ATTACHMENT_MAX`). */
 export const FETCH_MAX = 16 * 1024 * 1024;
-export const ATTACHMENT_MAX = 8 * 1024 * 1024;
 /**
  * A mail's original (its `.eml`, as it came) is kept as a file of the mail up to this size (decided 2026-11-03, task
  * 26; docs/correo.md §4.6): it opens whole in a mail app, with its HTML and its attachments.
@@ -2199,7 +2200,8 @@ export class Mails {
       f_asunto: w(m.subject || "(sin asunto)"),
       f_id_mensaje: w(m.messageId),
     };
-    if (from && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from.address)) values.f_de = w(from.address);
+    if (from && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(from.address))
+      values.f_de = w(from.address);
     // The thread (task 46): the first message's id, else what it answers, else a reply by its subject.
     if (m.inReplyTo) values.f_en_respuesta_a = w(m.inReplyTo);
     if (def.fields.some((f) => f.id === "f_hilo"))
@@ -2303,10 +2305,17 @@ export class Mails {
       }
       values.f_archivos = w(ids);
     }
-    const texts = kept
-      .map((a) => ({ a, text: attachmentText(a).trim() }))
-      .filter((x) => x.text)
-      .map((x) => `[${x.a.name}]\n${x.text}`);
+    // One count of work for them all, and none is opened once there is text enough (A-54).
+    const work = new ReadingWork();
+    const texts: string[] = [];
+    let size = 0;
+    for (const a of kept) {
+      if (size >= TEXT_MAX) break;
+      const text = attachmentText(a, work).trim();
+      if (!text) continue;
+      texts.push(`[${a.name}]\n${text.slice(0, TEXT_MAX)}`);
+      size += text.length;
+    }
     if (texts.length && def.fields.some((f) => f.id === "f_adjuntos_texto"))
       values.f_adjuntos_texto = w(texts.join("\n\n").slice(0, TEXT_MAX));
     return store.create(def.id, values, { actor: "connector" }).entity.id;
@@ -2457,7 +2466,7 @@ export class Mails {
         for (const uid of rescan) {
           const f = await reader.fetch(uid, FETCH_MAX);
           if (!f) continue;
-          const m = parseMessage(f.raw, f.raw.length < f.size, { keep: ATTACHMENT_MAX });
+          const m = readMail(f.raw, f.raw.length < f.size);
           // Without a Message-ID a mail cannot be told from one already in: left out.
           if (!m.messageId || known.has(m.messageId)) continue;
           const id = this.keepOne(account, store, def, m, f.internalDate, {
@@ -2476,7 +2485,7 @@ export class Mails {
           const f = await reader.fetch(uid, FETCH_MAX);
           st.lastUid = Math.max(st.lastUid, uid);
           if (!f) continue;
-          const m = parseMessage(f.raw, f.raw.length < f.size, { keep: ATTACHMENT_MAX });
+          const m = readMail(f.raw, f.raw.length < f.size);
           if (m.messageId && known.has(m.messageId)) continue;
           // One mail that cannot be kept never stops the others (task 34: it stopped the check, and was lost).
           const id = timed("a mail kept", 300, () =>

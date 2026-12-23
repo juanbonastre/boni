@@ -13,14 +13,14 @@ export { likeTitle, normalizeTitle };
 export function normalizeSubject(subject: string): string {
   return subject
     .toLowerCase()
-    .replace(/^(\s*(re|rv|fwd?|fw|tr|aw|sv|vs|wg)\s*(\[\d+\])?\s*:\s*)+/i, "")
+    .replace(/^\s*(?:(?:re|rv|fwd?|fw|tr|aw|sv|vs|wg)\s*(?:\[\d+\]\s*)?:\s*)+/i, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 /** Whether a subject carries a reply or forward mark: only then may it join an earlier thread by its words. */
 export const isReplySubject = (subject: string): boolean =>
-  /^\s*(re|rv|fwd?|fw|tr|aw|sv|vs|wg)\s*(\[\d+\])?\s*:/i.test(subject);
+  /^\s*(?:re|rv|fwd?|fw|tr|aw|sv|vs|wg)\s*(?:\[\d+\]\s*)?:/i.test(subject);
 
 /**
  * The thread a message belongs to: the first id of its References, else what it answers, else (a reply without

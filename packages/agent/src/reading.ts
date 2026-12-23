@@ -42,7 +42,7 @@ const ACTORS = ["recipient", "sender", "other"] as const;
 const NOTICE = "notice";
 
 const KIND_ID = /^[a-z][a-z0-9_]{1,23}$/;
-const LINKY = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINKY = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 /**
  * The modules a reading asks for, as the plan carried them: built-in ones by id, or ones an extension's
  * manifest defines (`{ id, kind, prompt }`, bound by code: docs/extensiones.md 3). Null when anything is
@@ -164,7 +164,7 @@ export function readMessageSchema(mods: readonly ReadingModule[]): object {
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const okText = (v: unknown, max: number) =>

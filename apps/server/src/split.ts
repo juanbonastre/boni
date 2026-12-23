@@ -29,7 +29,7 @@ const keyOf = (name: string) => {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-|-$/g, "")
     .slice(0, 36);
   return /^[a-z]/.test(k) ? k : `p-${k || "x"}`;
 };

@@ -82,7 +82,7 @@ export interface Catalogue {
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
 const KEY = /^[a-z][a-z0-9_-]{0,39}$/;
 const KIND = /^[a-z][a-z0-9_]{1,23}$/;
-const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*\/?\s*[a-z!]|\]\(|javascript:|data:)/i;
+const LINK_OR_HTML = /(https?:\/\/|www\.|<\s*(?:\/\s*)?[a-z!]|\]\(|javascript:|data:)/i;
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const only = (o: Record<string, unknown>, keys: string[]) =>

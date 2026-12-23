@@ -1,4 +1,5 @@
 import { createServer, type Server, Socket } from "node:net";
+import { cpu, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
 import { authenticated, authResultsOf, parseAuthResults } from "./auth.ts";
 import { htmlToText } from "./html.ts";
@@ -449,6 +450,64 @@ describe("the read-only IMAP client", () => {
       }),
     ).rejects.toBeInstanceOf(ImapError);
     expect(imapDate("2026-10-07")).toBe("7-Oct-2026");
+  });
+});
+
+/** A server that greets, takes the login and then answers what `after` writes, whatever it is asked (A-54). */
+const rude = async (after: (s: Socket, tag: string) => void) => {
+  const server = createServer((s) => {
+    s.on("error", () => {});
+    s.write("* OK ready\r\n");
+    s.on("data", (d) => {
+      const [tag = "", name] = d.toString("latin1").split(" ");
+      if (name === "LOGIN") s.write(`${tag} OK\r\n`);
+      else after(s, tag);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const { port } = server.address() as { port: number };
+  return ImapReader.open({
+    host: "imap.example.com",
+    user: "ejemplo@example.com",
+    password: "x",
+    timeoutMs: 20_000,
+    connect: () => new Socket().connect(port, "127.0.0.1"),
+  });
+};
+
+describe("A-54 · a mail server cannot fill the memory nor hold the reader", () => {
+  it("a line with no end, and an answer with no end, are refused", async () => {
+    // Without end: one line, many of them, and one response made of texts with a length (two sizes of them).
+    for (const piece of [
+      "a".repeat(1 << 20),
+      "* x\r\n".repeat(200_000),
+      "a{1}\r\nx".repeat(100_000),
+      `a{${1 << 20}}\r\n${"x".repeat(1 << 20)}`,
+    ]) {
+      const r = await rude((s) => {
+        const more = () => {
+          while (!s.destroyed && s.write(piece));
+          if (!s.destroyed) s.once("drain", more);
+        };
+        more();
+      });
+      await expect(r.examine()).rejects.toMatchObject({ code: "protocol" });
+    }
+  });
+
+  it("a big mail that comes in many small pieces is joined once", TIMED, async () => {
+    const raw = Buffer.alloc(16 << 20, 97);
+    const r = await rude((s, tag) => {
+      s.write(`* 1 FETCH (UID 7 RFC822.SIZE ${raw.length} BODY[]<0> {${raw.length}}\r\n`);
+      for (let i = 0; i < raw.length; i += 4096) s.write(raw.subarray(i, i + 4096));
+      s.write(`)\r\n${tag} OK\r\n`);
+    });
+    const t = cpu();
+    const got = await r.fetch(7, raw.length);
+    under(cpu() - t, 1500, "cpu", "16 MB in pieces of 4 KB");
+    expect(got?.raw.length).toBe(raw.length);
+    r.close();
   });
 });
 
