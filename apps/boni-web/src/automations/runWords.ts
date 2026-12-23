@@ -4,6 +4,7 @@
  * words of `i18n.ts`, from the run's summary (never its rows); a step is said by its name in the version that ran.
  */
 import { type Automation, BONI_TRIGGER_OWNER, isTrigger, type Step } from "@boni/automations";
+import { civilFromDays, todayIn } from "@boni/calendar";
 import type { Refused, RunCount, RunSummary } from "./client.ts";
 import { stepFailure } from "./failure.ts";
 import { localeOf, rowsWords, said, secsWords } from "./words.ts";
@@ -14,21 +15,15 @@ type Lang = "es" | "en";
 /** A run's moment as the list says it: «hoy, 09:12», «ayer, 19:44», «9 nov, 10:05», «9 nov 2025, 10:05». */
 export function whenWords(t: T, lang: Lang, zone: string, at: number, now: number): string {
   const locale = localeOf(lang);
-  const day = (x: number) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(x);
+  const [day, today] = [todayIn(zone, at), todayIn(zone, now)];
   const time = new Intl.DateTimeFormat(locale, {
     timeZone: zone,
     hour: "2-digit",
     minute: "2-digit",
   }).format(at);
-  if (day(at) === day(now)) return t("auto.runs.today", { time });
-  if (day(at) === day(now - 86_400_000)) return t("auto.runs.yesterday", { time });
-  const sameYear = day(at).slice(0, 4) === day(now).slice(0, 4);
+  if (day === today) return t("auto.runs.today", { time });
+  if (day === today - 1) return t("auto.runs.yesterday", { time });
+  const sameYear = civilFromDays(day).y === civilFromDays(today).y;
   return new Intl.DateTimeFormat(locale, {
     timeZone: zone,
     day: "numeric",

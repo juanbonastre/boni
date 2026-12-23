@@ -44,6 +44,7 @@ import {
 } from "@boni/agent";
 import { type EvalResult, evalModel, evalRole } from "@boni/agent/evals";
 import { BONI_TRIGGERS, callKindOf } from "@boni/automations";
+import { addMonths, dayToIso, fromLocal, startOfMonth, todayIn } from "@boni/calendar";
 import { wrappedKeysIn } from "@boni/identity";
 import { fetchText } from "@boni/net";
 import {
@@ -190,7 +191,7 @@ export interface ModelsOptions {
   /** The server's own keys (its environment), used when the account has none of its own. */
   serverKeys: Partial<Record<Connection, string>>;
   now?: () => number;
-  /** The accounts' zone (IANA), for a run of «Aviso del presupuesto» on the engine of automations; UTC when not given. */
+  /** The accounts' zone (IANA): the month of their spending, and a run of «Aviso del presupuesto»; the host's when not given. */
   zone?: string;
   /** Tests only: the catalogue's download. */
   fetchCatalogue?: (url: string) => Promise<string>;
@@ -218,7 +219,7 @@ export class AccountModels {
   private o: ModelsOptions;
   private keysOf = new Map<number, Buffer>();
   private built = new Map<number, { sig: string; providers: Providers | null }>();
-  private spent = new Map<number, { at: number; eur: number }>();
+  private spent = new Map<number, { at: number; month: string; eur: number }>();
   private cached: { at: number; models: CatalogueModel[] } | null = null;
   /** The evaluation running for each account (one at a time). */
   private running = new Map<number, Pick<Evaluation, "role" | "connection" | "model" | "zdr">>();
@@ -372,12 +373,19 @@ export class AccountModels {
     return providers;
   }
 
-  /** This month (UTC), from its first millisecond to the next month's. */
+  /** The zone the account's days and months are in. */
+  private get zone(): string {
+    return this.o.zone ?? this.o.host.tz;
+  }
+
+  /** This month where the account lives, from its first millisecond to the next month's. */
   private month(): { label: string; from: number; to: number } {
-    const d = new Date(this.now());
-    const from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-    const to = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
-    return { label: new Date(from).toISOString().slice(0, 7), from, to };
+    const first = startOfMonth(todayIn(this.zone, this.now()));
+    return {
+      label: dayToIso(first).slice(0, 7),
+      from: fromLocal(first, 0, this.zone),
+      to: fromLocal(addMonths(first, 1), 0, this.zone),
+    };
   }
 
   spending(account: number): {
@@ -389,12 +397,13 @@ export class AccountModels {
     const m = this.month();
     const rate = this.config(account).usdToEur;
     const j = this.o.host.store(account).journal;
+    const dayOf = (ms: number) => dayToIso(todayIn(this.zone, ms));
     const rows = j.spending(m.from, m.to).map((r) => ({ ...r, eur: r.cost * rate }));
     return {
       month: m.label,
       eur: rows.reduce((a, r) => a + r.eur, 0),
       rows,
-      byDay: j.spendingByDay(m.from, m.to).map((d) => ({
+      byDay: j.spendingByDay(m.from, m.to, dayOf).map((d) => ({
         day: d.day,
         eur: d.cost * rate,
         byModel: Object.fromEntries(Object.entries(d.byModel).map(([k, v]) => [k, v * rate])),
@@ -404,7 +413,7 @@ export class AccountModels {
 
   /**
    * The month's budget is spent (asked before each background model call). The month's spending is read again once
-   * its figure is 30 s old, also while the calls keep coming (a burst of readings never looks at an old figure for
+   * its figure is 30 s old, or of the month before, also while the calls keep coming (a burst of readings never looks at an old figure for
    * longer). Passing the budget's warning fraction starts Boni's «Aviso del presupuesto» once a month (`warn`). The
    * answer is the cap, and nothing of that flow changes it: on, off or changed, background work stops at the budget
    * (D-53). A «Probar» that asks (`dry`) gets the same answer and starts nothing: the notice waits for the next call
@@ -413,14 +422,14 @@ export class AccountModels {
   overBudget(account: number, asking: { dry?: boolean } = {}): boolean {
     const now = this.now();
     let had = this.spent.get(account);
-    if (!had || now - had.at >= 30_000) {
-      had = { at: now, eur: this.spending(account).eur };
+    const month = this.month().label;
+    if (!had || had.month !== month || now - had.at >= 30_000) {
+      had = { at: now, month, eur: this.spending(account).eur };
       this.spent.set(account, had);
     }
     const eur = had.eur;
     const { budget } = this.config(account);
     const store = this.o.host.store(account);
-    const month = this.month().label;
     // Without a budget (0) there is no warning to pass.
     if (
       !asking.dry &&
@@ -540,7 +549,7 @@ export class AccountModels {
           BUDGET_FLOW,
           { trigger, fields: rowOf(figures).json },
           { row: rowOf(figures) },
-          this.o.zone ?? "UTC",
+          this.zone,
         ),
       )
       .then(

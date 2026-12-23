@@ -205,7 +205,8 @@ error. Solo en la entrada tailnet (como el servidor de Boni, que nunca fue publi
 - "Apuntar gasto" escribe la nota del movimiento con el mismo formato que antes, sin pisar nunca otra (`-2`, `-3`...), una
   sola vez por `client_id`; si el vault no responde queda en cola y se escribe al minuto. Necesita `BONI_WRITE=1`.
 - Graficas, atajos, widgets (por dispositivo), preferencias y capturas viven en `system.db`, por cuenta.
-- `BONI_TZ` (por defecto `Europe/Madrid`): el "hoy" de las graficas y la hora de una captura.
+- `BONI_TZ` (por defecto `Europe/Madrid`): el "hoy" de las graficas, de las reglas que cierran registros a la IA
+  por su fecha y de la exportación, el mes del gasto en modelos y la hora de una captura.
 - Traer lo del servidor antiguo: `node src/cli.ts import-boni <boni.sqlite3> <usuario>` ensaya y dice que moveria;
   con `--apply` lo mueve (cuentas y sesiones, asi los dispositivos siguen conectados, y graficas, atajos, widgets,
   preferencias y capturas). Repetirlo no duplica nada.

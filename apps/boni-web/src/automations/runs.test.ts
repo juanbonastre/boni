@@ -176,6 +176,27 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(whenWords(es, "es", ZONE, Date.UTC(2025, 10, 9, 9, 5), now)).toMatch(/2025/);
     expect(whenWords(en, "en", ZONE, Date.UTC(2026, 10, 17, 8, 12), now)).toBe("today, 09:12");
   });
+  it("AU-99 · when: «ayer» is the day before, just past midnight and after a day of 23 or 25 hours", () => {
+    const said = (at: string, now: string) =>
+      whenWords(es, "es", ZONE, Date.parse(at), Date.parse(now));
+    // 0:05 of a winter day.
+    expect(said("2026-12-21T22:50:00Z", "2026-12-21T23:05:00Z")).toBe("ayer, 23:50");
+    expect(said("2026-12-21T23:01:00Z", "2026-12-21T23:05:00Z")).toBe("hoy, 00:01");
+    // Monday 0:30, after the Sunday of 23 hours: Sunday is «ayer», Saturday its date.
+    expect(said("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z")).toBe("ayer, 12:00");
+    expect(said("2026-03-28T22:45:00Z", "2026-03-29T22:30:00Z")).toMatch(/^28 mar,? 23:45$/);
+    // The Sunday of 25 hours, at 23:30: Saturday is «ayer».
+    expect(said("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z")).toBe("ayer, 12:00");
+    expect(
+      whenWords(
+        en,
+        "en",
+        ZONE,
+        Date.parse("2026-10-24T10:00:00Z"),
+        Date.parse("2026-10-25T22:30:00Z"),
+      ),
+    ).toBe("yesterday, 12:00");
+  });
   it("AU-99 · how it ended, by the step's name; a step the document no longer has is left unsaid, never said by its id", () => {
     const names = (s: string) => (s === "s_01jbuscar" ? "Buscar facturas" : undefined);
     expect(howWords(es, "es", summary({ ms: 4_100 }), names)).toBe("Completada · 4,1 s");

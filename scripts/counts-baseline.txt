@@ -45,7 +45,6 @@ alone apps/sandbox/test/box.test.ts 1 31a38a24
 alone apps/server/src/perf.test.ts 1 a188da67
 date-math apps/boni-desktop/backup.cjs 3 54b57b16
 date-math apps/boni-desktop/main.cjs 1 947e26e5
-date-math apps/boni-web/src/automations/runWords.ts 1 ad574ae6
 date-math apps/boni-web/src/components/Chat.tsx 3 0e423762
 date-math apps/boni-web/src/components/Collections.tsx 1 5ec5464d
 date-math apps/boni-web/src/components/Dash.tsx 2 e2ce73d9
@@ -55,7 +54,6 @@ date-math apps/boni-web/src/core/formLogic.ts 2 a8b35059
 date-math apps/boni-web/src/core/runText.ts 1 d8137539
 date-math apps/boni-web/src/core/tableCalc.ts 1 e0cdc20a
 date-math apps/calendar-desktop/main.cjs 1 837dbec2
-date-math apps/calendar-web/src/components/Modals.tsx 1 aa3b5747
 date-math apps/calendar-web/src/embed.tsx 2 01e77306
 date-math apps/calendar-web/src/main.tsx 2 df70c6b8
 date-math apps/sandbox/src/world.js 1 6977d013
@@ -71,13 +69,12 @@ date-math apps/server/src/externalItems.ts 1 a0bbbcda
 date-math apps/server/src/fileMoves.ts 2 c17d1a3f
 date-math apps/server/src/flowMap.ts 1 267ac14f
 date-math apps/server/src/flows.ts 1 c5061846
-date-math apps/server/src/http.ts 1 20a9e0c3
 date-math apps/server/src/inboxCard.ts 3 d5e7686c
 date-math apps/server/src/invitation.ts 4 75314f0c
 date-math apps/server/src/learning.ts 1 c3228d3e
-date-math apps/server/src/mail.ts 9 69b81496
+date-math apps/server/src/mail.ts 8 3c852e1a
 date-math apps/server/src/mailTargets.ts 1 778e830f
-date-math apps/server/src/models.ts 8 f0948a42
+date-math apps/server/src/models.ts 2 526b3995
 date-math apps/server/src/money/reconcile.ts 1 0fb59893
 date-math apps/server/src/money/sheets.ts 12 6a2c3bb2
 date-math apps/server/src/systemCollections.ts 1 635a3c39
@@ -95,7 +92,6 @@ date-math packages/automations/src/people.ts 1 92fd9f78
 date-math packages/calendar/src/codec.ts 1 c5518c66
 date-math packages/calendar/src/ical.ts 1 02b96e54
 date-math packages/calendar/src/reminders.ts 1 8753961e
-date-math packages/export/src/export.ts 1 53b23c9b
 date-math packages/export/src/zip.ts 7 a1901a41
 date-math packages/identity/src/identity.ts 1 63d55c82
 date-math packages/identity/src/import.ts 1 1ec15127

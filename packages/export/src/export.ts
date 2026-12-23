@@ -1,4 +1,4 @@
-import { formatNote } from "@boni/calendar";
+import { dayToIso, formatNote, todayIn } from "@boni/calendar";
 import type { FieldDef, Label, TypeDef, Value } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { type Links, notDevice, render, safeName } from "./markdown.ts";
@@ -310,7 +310,7 @@ export function exportFiles(store: UserStore, o: ExportOptions = {}): ZipEntry[]
     path: "README.md",
     data: enc(
       README(
-        new Date(now).toISOString().slice(0, 10),
+        dayToIso(todayIn(store.zone, now)),
         types
           .filter((t) => !t.system)
           .map((t) => ({ key: t.key, name: t.name, n: lists.get(t.id)?.length ?? 0 })),

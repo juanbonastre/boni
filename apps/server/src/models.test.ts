@@ -501,6 +501,75 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
     ];
   };
 
+  it("the month of the spending and its days are the account's, from its first midnight, not UTC's", () => {
+    // Madrid: a month in winter time, one that starts after the clocks went forward and one after they went back.
+    for (const [label, first] of [
+      ["2027-01", "2026-12-31T23:00:00Z"],
+      ["2027-04", "2027-03-31T22:00:00Z"],
+      ["2027-11", "2027-10-31T23:00:00Z"],
+    ] as const) {
+      const t = serverOf();
+      const midnight = Date.parse(first);
+      // Half an hour before and after midnight: in UTC, both are the last day of the month before.
+      t.clock.now = midnight - 30 * 60_000;
+      t.spend(9);
+      expect(t.models.overBudget(1), label).toBe(false);
+      expect(t.models.spending(1).eur, label).toBeCloseTo(8.1, 6);
+      t.clock.now = midnight + 30 * 60_000;
+      expect(t.models.spending(1), label).toMatchObject({ month: label, eur: 0, byDay: [] });
+      t.spend(2);
+      t.clock.now += 60_000;
+      const now = t.models.spending(1);
+      expect(now.eur, label).toBeCloseTo(1.8, 6);
+      expect(
+        now.byDay.map((d) => d.day),
+        label,
+      ).toEqual([`${label}-01`]);
+    }
+  });
+
+  it("the budget spent closes until the owner's midnight on the 1st and opens then, its notice the new month's", async () => {
+    for (const first of ["2026-12-31T23:00:00Z", "2027-03-31T22:00:00Z", "2027-10-31T23:00:00Z"]) {
+      const t = serverOf();
+      const midnight = Date.parse(first);
+      t.clock.now = midnight - 10_000;
+      t.spend(12);
+      expect(t.models.overBudget(1), first).toBe(true);
+      await t.models.idle();
+      expect(t.told, first).toHaveLength(1);
+      // Twenty seconds later it is the new month: open, and last month's figure warns of nothing.
+      t.clock.now = midnight + 10_000;
+      expect(t.models.overBudget(1), first).toBe(false);
+      await t.models.idle();
+      expect(t.told, first).toHaveLength(1);
+      t.clock.now += 3_600_000;
+      t.spend(9);
+      expect(await t.check(), first).toBe(false);
+      expect(t.told, first).toHaveLength(2);
+    }
+  });
+
+  it("a day's spending adds up whole on the days the clocks change", () => {
+    const t = serverOf();
+    // Madrid's 25 October 2026, 25 hours: its first and its last minutes, and those around them.
+    for (const [at, usd] of [
+      ["2026-10-24T21:59:00Z", 1],
+      ["2026-10-24T22:01:00Z", 2],
+      ["2026-10-25T22:59:00Z", 3],
+      ["2026-10-25T23:01:00Z", 1],
+    ] as const) {
+      t.clock.now = Date.parse(at) + 1000;
+      t.spend(usd);
+    }
+    const { byDay } = t.models.spending(1);
+    expect(byDay.map((d) => [d.day, Number(d.eur.toFixed(2))])).toEqual([
+      ["2026-10-24", 0.9],
+      ["2026-10-25", 4.5],
+      ["2026-10-26", 0.9],
+    ]);
+    expect(byDay[1]?.byModel["claude-haiku-4-5"]).toBeCloseTo(4.5, 6);
+  });
+
   it("passing the warning runs it once a month: one run with no model call, its «Avisar» telling the devices", async () => {
     const s = serverOf();
     s.spend(5); // 4.50 € of 10 €: under the warning (80 %)
