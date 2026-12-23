@@ -1,8 +1,21 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { findInApp, focusIsNowhere } from "../host.ts";
+import { type CivilDay, civilFromDays, daysFromCivil, startOfMonth } from "@boni/calendar";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { eventTarget, findInApp, focusIsNowhere } from "../host.ts";
 import { formatNumber, t } from "../i18n.ts";
 import { useApp } from "../store.ts";
 import { Menu } from "./Menu.tsx";
+import { MonthGrid } from "./MonthGrid.tsx";
+import { useLayer } from "./useDialog.ts";
+import { useMenuPlace } from "./useMenuPlace.ts";
 
 /**
  * Enter saves by leaving the field, and comes back to it: Tab goes on from there. What the change opens (which of a
@@ -38,7 +51,8 @@ function useDraft(value: string, commit: (draft: string, over: boolean) => void)
   // The user's own edits (and their undo) change the undo history with the value; what comes from elsewhere does not.
   const past = useApp((s) => s.past);
   const seen = useRef({ value, past });
-  useEffect(() => {
+  // Before the next key: a second Ctrl+Z at once must find the field saved (`data-saved`), not half way.
+  useLayoutEffect(() => {
     const was = seen.current;
     seen.current = { value, past };
     if (value === was.value) return;
@@ -175,15 +189,15 @@ export function DraftInput({
   );
 }
 
-/** "9", "930", "9:30", "21.15", "9pm" -> minutes since midnight, or null. */
+/** "9", "930", "9:30", "9:5", "21.15", "21h", "9h30", "9pm", «3 p. m.» -> minutes since midnight, or null. */
 export function parseTime(raw: string): number | null {
-  const s = raw.trim().toLowerCase();
-  const m = s.match(/^(\d{1,2})(?:[:.h]?(\d{2}))?\s*(am|pm)?$/);
+  const s = raw.toLowerCase().replace(/\s/g, "");
+  const m = s.match(/^(\d{1,2})(?:[:.h](\d{1,2})|(\d{2}))?h?(?:([ap])\.?m\.?)?$/);
   if (!m) return null;
   let h = Number(m[1]);
-  const min = Number(m[2] ?? 0);
-  if (m[3] === "pm" && h < 12) h += 12;
-  if (m[3] === "am" && h === 12) h = 0;
+  const min = Number(m[2] ?? m[3] ?? 0);
+  if (m[4] === "p" && h < 12) h += 12;
+  if (m[4] === "a" && h === 12) h = 0;
   if (h > 24 || min > 59 || (h === 24 && min > 0)) return null;
   return h * 60 + min;
 }
@@ -205,6 +219,9 @@ export function TimeInput({
     format(minute),
     (v, over) => {
       const p = parseTime(v);
+      // What is no time is said, not only put back.
+      if (p === null && v.trim())
+        useApp.getState().showToast("time.invalid", false, { text: v.trim().slice(0, 20) });
       // «24:00» in a field that is at midnight already is the time it has.
       if (p === null || p % 1440 === minute) setDraft(format(minute));
       else onCommit(p, over);
@@ -332,12 +349,13 @@ export function ChoicePicker({
             className="menu-item"
             onClick={() => pick(c.id)}
           >
-            <span
-              className="chip"
-              style={{ "--c": c.color ?? "var(--muted)" } as React.CSSProperties}
-            >
-              {c.label}
-            </span>
+            {c.color ? (
+              <span className="chip" style={{ "--c": c.color } as React.CSSProperties}>
+                {c.label}
+              </span>
+            ) : (
+              <span className="choice-label">{c.label}</span>
+            )}
             {selected.includes(c.id) && <span className="menu-tick">✓</span>}
           </button>
         ))}
@@ -346,7 +364,72 @@ export function ChoicePicker({
   );
 }
 
-/** Date field that shows a localised label and opens the native picker on click. */
+export const toIso = (day: CivilDay): string => {
+  const { y, m, d } = civilFromDays(day);
+  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+};
+export const fromIso = (s: string): CivilDay | null => {
+  const [y, m, d] = s.split("-").map(Number);
+  return y && m && d ? daysFromCivil(y, m, d) : null;
+};
+
+/** The app's own date picker, under its field: a month walked with the arrows, Enter picks, Esc leaves it as it was. */
+function DayPicker({
+  chosen,
+  min,
+  onPick,
+  onClose,
+}: {
+  chosen: CivilDay | null;
+  min: CivilDay | undefined;
+  onPick: (day: CivilDay) => void;
+  /** `left`: the focus went elsewhere by itself. */
+  onClose: (left?: boolean) => void;
+}) {
+  const { firstDay, locale } = useApp((s) => s.settings);
+  const today = useApp.getState().today();
+  const start = chosen ?? Math.max(today, min ?? today);
+  const [shown, setShown] = useState(() => startOfMonth(start));
+  const ref = useRef<HTMLDivElement>(null);
+  useLayer(true, onClose);
+  useMenuPlace(ref, true);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      const target = eventTarget(e);
+      // The button that opened it closes it by itself.
+      if (!(target && ref.current?.parentElement?.contains(target))) onClose(true);
+    };
+    document.addEventListener("mousedown", down, true);
+    return () => document.removeEventListener("mousedown", down, true);
+  }, [onClose]);
+  return (
+    <div
+      ref={ref}
+      className="menu day-picker"
+      role="dialog"
+      aria-label={t("event.pickDay")}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.parentElement?.contains(e.relatedTarget))
+          onClose(true);
+      }}
+    >
+      <MonthGrid
+        shown={shown}
+        setShown={setShown}
+        stop={start}
+        today={today}
+        firstDay={firstDay}
+        locale={locale}
+        min={min}
+        {...(chosen === null ? {} : { chosen })}
+        onPick={onPick}
+        autoFocus
+      />
+    </div>
+  );
+}
+
+/** Date field that shows a localised label and opens the app's picker; on a phone, the phone's own. */
 export function DateField({
   label,
   iso,
@@ -364,15 +447,25 @@ export function DateField({
   className?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const named = useNamed(name);
+  const close = useCallback((left = false) => {
+    setOpen(false);
+    if (!left) button.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <span className={`date-field ${className}`}>
       {named.name}
       <button
+        ref={button}
         type="button"
         className="date-btn"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         {...named.button}
         onClick={() => {
+          if (!useApp.getState().compact) return setOpen(!open);
           try {
             ref.current?.showPicker();
           } catch {
@@ -392,6 +485,17 @@ export function DateField({
         min={min}
         onChange={(e) => e.target.value && onChange(e.target.value)}
       />
+      {open && (
+        <DayPicker
+          chosen={fromIso(iso)}
+          min={min ? (fromIso(min) ?? undefined) : undefined}
+          onClose={close}
+          onPick={(day) => {
+            close();
+            onChange(toIso(day));
+          }}
+        />
+      )}
     </span>
   );
 }

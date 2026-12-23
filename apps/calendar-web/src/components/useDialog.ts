@@ -49,7 +49,9 @@ export function useDialog(onClose: () => void, open = true): RefObject<HTMLDivEl
     // The last one opened is painted on top, whatever the order the app draws them in (`.scrim` starts at 100).
     const scrim = el.closest<HTMLElement>(".scrim");
     if (scrim) scrim.style.zIndex = String(100 + layers.length);
-    if (!el.contains(was)) stopsIn(el)[0]?.focus({ preventScroll: true });
+    // Where its question starts (`data-first`), when that is not the cross of its head.
+    const first = el.querySelector<HTMLElement>("[data-first]") ?? stopsIn(el)[0];
+    if (!el.contains(was)) first?.focus({ preventScroll: true });
     return () => {
       const now = focusedInApp();
       const nowhere = !now || now === document.body || now === appRoot() || el.contains(now);

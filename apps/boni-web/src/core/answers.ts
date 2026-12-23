@@ -67,8 +67,8 @@ export function numberText(n: number, lang: string, decimals = 0): string {
   return lang === "en" ? even : even.replace(".", ",");
 }
 
-/** Minutes as a cell writes them. */
-export const durationText = (min: number) => `${Math.floor(min / 60)} h ${min % 60} min`;
+/** Minutes as a cell writes them, and the calendar too (its `formatDuration`): «45min», «1h», «1h 15min». */
+export const durationText = (min: number) => durationWords(min).replace(/ (?=h|min)/g, "");
 
 /** Minutes as they are said: «45 min», «2 h», «1 h 30 min». */
 export const durationWords = (min: number) =>
@@ -80,7 +80,7 @@ const HOURS = "(?:h|hr|hrs|horas?|hours?)";
 const MINUTES = "(?:m|min|mins|minutos?|minutes?)";
 
 /**
- * A duration in minutes, as a cell writes it («1 h 30 min») and as people do: «90» (minutes), «1:30», «1h30», «2h»,
+ * A duration in minutes, as a cell writes it («1h 30min») and as people do: «90» (minutes), «1:30», «1h30», «2h»,
  * «1h 15min», «45 min», «1,5h». Null when it is none of them (a bare «1,5» says no unit) or not whole minutes.
  */
 export function parseDuration(text: string): number | null {

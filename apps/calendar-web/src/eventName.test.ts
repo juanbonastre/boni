@@ -34,7 +34,9 @@ describe("what a screen reader says", () => {
   it("names an event with its title, its day and its hours", () => {
     const ev = event("Dentista", timed(600, 675));
     expect(eventName(ev, "es", true)).toBe("Dentista, lunes, 22 de diciembre, de 10:00 a 11:15");
-    expect(eventName(ev, "en", false)).toBe("Dentista, Monday, December 22, 10 AM to 11:15 AM");
+    expect(eventName(ev, "en", false)).toBe(
+      "Dentista, Monday, December 22, 10\u00a0AM to 11:15\u00a0AM",
+    );
   });
 
   it("says «Sin título» for one without a title, and stays in its day when it ends at midnight", () => {

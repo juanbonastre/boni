@@ -1,6 +1,7 @@
 /** The repetition presets of the event detail (none, daily, weekly…) and how a repetition reads in words. */
 import type { Locale } from "@boni/calendar";
-import { civilFromDays, monthNames, type Recurrence, weekdayNames } from "@boni/calendar";
+import { type Recurrence, weekdayNames } from "@boni/calendar";
+import { dayText } from "./dateText.ts";
 import { t } from "./i18n.ts";
 
 export type RecPreset = "none" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays" | "custom";
@@ -30,8 +31,12 @@ export function ruleOf(preset: RecPreset): Recurrence | null {
   }
 }
 
-/** "Cada semana (Lun, Mié), hasta el 12 oct". */
-export function recurrenceLabel(r: Recurrence | null | undefined, locale: Locale): string {
+/** "Cada semana (Lun, Mié), hasta el 12 oct": the end says its year when it is not `thisYear`. */
+export function recurrenceLabel(
+  r: Recurrence | null | undefined,
+  locale: Locale,
+  thisYear: number,
+): string {
   if (!r) return t("rec.none", undefined, locale);
   const preset = presetOf(r);
   let base: string;
@@ -52,8 +57,8 @@ export function recurrenceLabel(r: Recurrence | null | undefined, locale: Locale
       .join(", ")})`;
   }
   if (r.until != null) {
-    const { m, d } = civilFromDays(r.until);
-    base += `, ${t("rec.label.until", { date: `${d} ${monthNames(locale, "short")[m - 1]}` }, locale)}`;
+    const date = dayText(r.until, locale, thisYear, { bare: true, name: false });
+    base += `, ${t("rec.label.until", { date }, locale)}`;
   } else if (r.count != null) {
     base += `, ${t("rec.label.count", { n: r.count }, locale)}`;
   }

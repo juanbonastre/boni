@@ -3,6 +3,7 @@ import {
   type CalEvent,
   daysFromCivil,
   editOccurrence,
+  eventsLost,
   expandAll,
   fromLocal,
   occurrenceDays,
@@ -106,6 +107,27 @@ describe("occurrenceDays", () => {
   it("includes an occurrence that started before the range but still overlaps it", () => {
     const e = ev("a", mon, 1320, 1320 + 300, { freq: "daily", interval: 1 }); // 22:00 -> 03:00 next day
     expect(days(e, mon + 1, mon + 1)).toEqual([mon, mon + 1]);
+  });
+});
+
+describe("eventsLost", () => {
+  const day = D(2026, 1, 5);
+  const month = ev("m", day, 600, 660, { freq: "daily", interval: 1, count: 30 });
+  const endless = ev("e", day, 600, 660, { freq: "daily", interval: 1 });
+  const alone = ev("a", day, 600, 660);
+  it("counts each day of a series, whole, cut short or without two of them", () => {
+    expect(eventsLost([month, alone], [alone])).toBe(30);
+    expect(eventsLost([month, alone], [])).toBe(31);
+    const cut = { ...month, recurrence: { freq: "daily", interval: 1, until: day + 9 } as const };
+    expect(eventsLost([month], [cut])).toBe(20);
+    expect(eventsLost([month], [{ ...month, exdates: [day, day + 1] }])).toBe(2);
+    expect(eventsLost([month, alone], [{ ...month }, { ...alone }])).toBe(0);
+  });
+  it("has no number for a series with no end that loses it or goes, and one for its days taken out", () => {
+    expect(eventsLost([endless], [])).toBeNull();
+    const cut = { ...endless, recurrence: { freq: "daily", interval: 1, until: day + 9 } as const };
+    expect(eventsLost([endless], [cut])).toBeNull();
+    expect(eventsLost([endless, alone], [{ ...endless, exdates: [day + 3] }, alone])).toBe(1);
   });
 });
 

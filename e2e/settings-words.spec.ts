@@ -62,7 +62,7 @@ test("«Conectar» completes the address, or says what is missing and goes to it
 
 for (const [locale, said] of [
   ["es", "192.0.2.7:8787 no responde: comprueba la dirección y que el servidor esté encendido"],
-  ["en", "192.0.2.7:8787 does not answer: check the address and that the server is on"],
+  ["en", "192.0.2.7:8787 isn't responding: check the address and that the server is on"],
 ] as const)
   test(`a server that does not answer is said without technical words (${locale})`, async ({
     page,

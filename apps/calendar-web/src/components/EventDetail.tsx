@@ -17,7 +17,6 @@ import {
   isExternalId,
   isProposalId,
   linksOf,
-  monthNames,
   occurrenceId,
   type PropertyDef,
   type PropValue,
@@ -29,7 +28,6 @@ import {
   toLocal,
   videoLink,
   type When,
-  weekdayNames,
   whenStartDay,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
@@ -67,6 +65,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { dayText, stampText } from "../dateText.ts";
 import { useCalendarMap } from "../hooks.ts";
 import { appRect, appRoot, findInApp, openUrl } from "../host.ts";
 import { t } from "../i18n.ts";
@@ -74,7 +73,15 @@ import { notesBridge } from "../notesBridge.ts";
 import { presetOf, type RecPreset, recurrenceLabel, ruleOf } from "../recurrence.ts";
 import { firstId, useApp } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
-import { ChoicePicker, DateField, DraftInput, overLimitField, TimeInput } from "./fields.tsx";
+import {
+  ChoicePicker,
+  DateField,
+  DraftInput,
+  fromIso,
+  overLimitField,
+  TimeInput,
+  toIso,
+} from "./fields.tsx";
 import { Menu } from "./Menu.tsx";
 import { RecurrenceModal } from "./RecurrenceModals.tsx";
 import { EventReminders } from "./Reminders.tsx";
@@ -139,9 +146,12 @@ function Popover({ ev }: { ev: CalEvent }) {
       return;
     }
     const id = CSS.escape(ev.id);
-    const anchor = findInApp<HTMLElement>(
-      `.ev[data-id="${id}"], .bar[data-id="${id}"], .mchip[data-id="${id}"]`,
-    );
+    const anchor =
+      findInApp<HTMLElement>(
+        `.ev[data-id="${id}"], .bar[data-id="${id}"], .mchip[data-id="${id}"]`,
+      ) ??
+      // One of too many at once: the «+N» that stands for it.
+      findInApp<HTMLElement>(`.ev-crowd[data-crowd~="${id}"]`);
     if (!anchor) {
       setHidden(!overLimitField());
       return;
@@ -239,8 +249,8 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
   const update = (patch: Partial<CalEvent>, over?: boolean) => app.editEvents([ev.id], patch, over);
   const setProp = (id: string, v: PropValue, over?: boolean) =>
     update({ props: { ...ev.props, [id]: v } }, over);
-  const h24 = app.settings.h24;
-  const fmt = useCallback((m: number) => formatMinute(m, h24), [h24]);
+  const { h24, locale } = app.settings;
+  const fmt = useCallback((m: number) => formatMinute(m, h24, locale), [h24, locale]);
   // Its links (task 49): the video call as the button above, every http(s) address as a pill by its host.
   const video = videoLink(ev);
   const links = linksOf(ev);
@@ -252,7 +262,9 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <div className="detail-head" {...drag}>
-        <span className="detail-kind">{t(proposal ? "event.proposal" : "event.page")}</span>
+        <span className="detail-kind">
+          {t(proposal ? "event.proposal" : ev.isTask ? "event.typeTask" : "event.page")}
+        </span>
         <span className="spacer" />
         {app.noteOfEvent(ev.id) && (
           <button
@@ -436,19 +448,18 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
             </div>
           )}
           {tasks && ev.isTask && (
-            <div className="prop-row">
+            <label className="prop-row">
               <span className="prop-icon" />
               <span className="prop-name">{t("event.done")}</span>
-              <div className="prop-value">
+              <span className="prop-value">
                 <input
                   type="checkbox"
                   className="check"
-                  aria-label={t("event.done")}
                   checked={ev.done}
                   onChange={(e) => update({ done: e.target.checked })}
                 />
-              </div>
-            </div>
+              </span>
+            </label>
           )}
         </div>
 
@@ -530,12 +541,12 @@ function DetailBody({ ev, drag }: { ev: CalEvent; drag?: SheetDrag }) {
         <MetaRow
           icon={<Clock size={15} strokeWidth={1.8} />}
           name={t("event.updated")}
-          value={ev.updated ? stamp(ev.updated, app.settings.tz, app.settings.locale, h24) : "—"}
+          value={ev.updated ? stampText(ev.updated, app.settings.tz, locale, h24) : "—"}
         />
         <MetaRow
           icon={<Clock size={15} strokeWidth={1.8} />}
           name={t("event.created")}
-          value={ev.created ? stamp(ev.created, app.settings.tz, app.settings.locale, h24) : "—"}
+          value={ev.created ? stampText(ev.created, app.settings.tz, locale, h24) : "—"}
         />
       </div>
     </div>
@@ -550,7 +561,7 @@ function LinkExternal({ ev }: { ev: CalEvent }) {
   const app = useApp();
   const calMap = useCalendarMap();
   const events = app.expanded();
-  const h24 = app.settings.h24;
+  const { h24, locale } = app.settings;
   const suggestion = useMemo(() => suggestLink(ev, events), [ev, events]);
   const candidates = useMemo(() => candidatesFor(ev, events), [ev, events]);
   const calendars = app.data.calendars.filter((c) => !c.readOnly);
@@ -561,7 +572,7 @@ function LinkExternal({ ev }: { ev: CalEvent }) {
   const label = (e: CalEvent) => {
     const title = e.title || t("event.title");
     return e.when.kind === "timed"
-      ? `${title} · ${formatMinute(toLocal(e.when.start, e.when.tz).minute, h24)}`
+      ? `${title} · ${formatMinute(toLocal(e.when.start, e.when.tz).minute, h24, locale)}`
       : title;
   };
   return (
@@ -667,7 +678,11 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
             selected={[preset === "custom" ? "custom" : preset]}
             placeholder={t("rec.none")}
             label={t("rec.title")}
-            trigger={<span className={rule ? "" : "muted"}>{recurrenceLabel(rule, locale)}</span>}
+            trigger={
+              <span className={rule ? "" : "muted"}>
+                {recurrenceLabel(rule, locale, thisYear())}
+              </span>
+            }
             onChange={(ids) => {
               const p = (ids[0] ?? "none") as RecPreset;
               if (p === "custom") setCustom(true);
@@ -691,41 +706,36 @@ function RepeatRow({ ev }: { ev: CalEvent }) {
   );
 }
 
-function stamp(ms: number, tz: string, locale: "es" | "en", h24: boolean): string {
-  const l = toLocal(ms, tz);
-  const { m, d } = civilFromDays(l.day);
-  return `${monthNames(locale, "long")[m - 1]} ${d}, ${formatMinute(l.minute, h24)}`;
-}
-
 function MetaRow({ icon, name, value }: { icon: React.ReactNode; name: string; value: string }) {
   return (
     <div className="prop-row">
       <span className="prop-icon">{icon}</span>
       <span className="prop-name">{name}</span>
-      <span className="prop-value ro">{value}</span>
+      <span className="prop-value ro" title={value}>
+        {value}
+      </span>
     </div>
   );
 }
 
-const toIso = (day: number) => {
-  const { y, m, d } = civilFromDays(day);
-  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-};
-const fromIso = (s: string) => {
-  const [y, m, d] = s.split("-").map(Number);
-  return y && m && d ? Math.floor(Date.UTC(y, m - 1, d) / 86_400_000) : null;
-};
+/** The year of today: the one a date does not need to say whole. */
+const thisYear = () => civilFromDays(useApp.getState().today()).y;
+
+/** «ejemplo.com» is the address `https://ejemplo.com`; an address is itself; anything else is none (null). */
+export function asLink(raw: string): string | null {
+  const s = raw.trim();
+  if (/^https?:\/\/\S+$/i.test(s)) return s;
+  return /^[\p{L}\d-]+(\.[\p{L}\d-]+)*\.\p{L}{2,}(:\d+)?([/?#]\S*)?$/u.test(s)
+    ? `https://${s}`
+    : null;
+}
 
 function WhenEditor({ ev, fmt }: { ev: CalEvent; fmt: (m: number) => string }) {
   const settings = useApp((s) => s.settings);
   const update = (when: When, over?: boolean) =>
     useApp.getState().editEvents([ev.id], { when }, over);
   const w = ev.when;
-  const dateLabel = (day: number) => {
-    const { y, m, d } = civilFromDays(day);
-    const wd = weekdayNames(settings.locale, "short")[(((day + 4) % 7) + 7) % 7];
-    return `${wd} ${d} ${monthNames(settings.locale, "short")[m - 1]} ’${String(y).slice(2)}`;
-  };
+  const dateLabel = (day: number) => dayText(day, settings.locale, thisYear());
 
   if (w.kind === "allday") {
     return (
@@ -943,11 +953,7 @@ export function PropEditor({
       control = (
         <DateField
           name={def.name}
-          label={
-            day === null
-              ? t("event.empty")
-              : `${weekdayNames(locale, "short")[(((day + 4) % 7) + 7) % 7]} ${civilFromDays(day).d} ${monthNames(locale, "short")[civilFromDays(day).m - 1]}`
-          }
+          label={day === null ? t("event.empty") : dayText(day, locale, thisYear(), { bare: true })}
           iso={iso}
           onChange={(v) => onChange(v)}
           className={day === null ? "empty" : ""}
@@ -962,7 +968,13 @@ export function PropEditor({
           label={def.name}
           value={typeof value === "string" ? value : ""}
           placeholder={t("event.empty")}
-          onCommit={(v, over) => onChange(v || null, over)}
+          onCommit={(v, over) => {
+            const link = asLink(v);
+            // Kept as it was typed, and said: it will open nothing.
+            if (v && !link)
+              useApp.getState().showToast("event.notLink", false, { text: v.trim().slice(0, 40) });
+            onChange(link ?? (v || null), over);
+          }}
         />
       );
       break;

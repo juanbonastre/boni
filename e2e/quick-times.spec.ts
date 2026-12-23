@@ -26,13 +26,13 @@ test("the event is the one its preview says: past midnight, 24:00, spoken hours,
   page,
 }) => {
   await start(page);
-  await make(page, "Turno 22:30-01:00", ["22:30–01:00", "mar, 22 dic"]);
-  await make(page, "Brindis 23:00-24:00", ["23:00–00:00", "mar, 22 dic"]);
-  await make(page, "Cena 21h", ["21:00–22:00", "mar, 22 dic"]);
-  await make(page, "Café a las 5 de la tarde", ["17:00–18:00", "mar, 22 dic"]);
-  await make(page, "Cita a las 9 de la mañana", ["09:00–10:00", "mar, 22 dic"]);
-  await make(page, "Taller en 3 días a las 10", ["10:00–11:00", "vie, 25 dic"]);
-  await make(page, "Carrera 3 mar 8:00", ["08:00–09:00", "mié, 3 mar 2027"]);
+  await make(page, "Turno 22:30-01:00", ["22:30–01:00", "Mar 22 dic"]);
+  await make(page, "Brindis 23:00-24:00", ["23:00–00:00", "Mar 22 dic"]);
+  await make(page, "Cena 21h", ["21:00–22:00", "Mar 22 dic"]);
+  await make(page, "Café a las 5 de la tarde", ["17:00–18:00", "Mar 22 dic"]);
+  await make(page, "Cita a las 9 de la mañana", ["09:00–10:00", "Mar 22 dic"]);
+  await make(page, "Taller en 3 días a las 10", ["10:00–11:00", "Vie 25 dic"]);
+  await make(page, "Carrera 3 mar 8:00", ["08:00–09:00", "Mié 3 mar 2027"]);
   expect(await stored(page)).toEqual([
     ["Turno", "2026-12-22T21:30", "2026-12-23T00:00"],
     ["Brindis", "2026-12-22T22:00", "2026-12-22T23:00"],
@@ -48,7 +48,7 @@ test("«todos los lunes» makes a repeated event, and a calendar that does not e
   page,
 }) => {
   await start(page);
-  await make(page, "Inglés todos los lunes 18:00 2h", ["18:00–20:00", "lun, 28 dic", /semana/]);
+  await make(page, "Inglés todos los lunes 18:00 2h", ["18:00–20:00", "Lun 28 dic", /semana/]);
   // The grid went to its first day, 28 December; each press of the arrow is the week after: 4 and 11 January.
   const on = (day: number) => page.locator(`.ev[data-id$="~${day}"]`, { hasText: "Inglés" });
   await expect(on(20815)).toBeInViewport({ ratio: 1 });

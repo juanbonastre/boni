@@ -29,7 +29,7 @@ import {
 } from "./host.ts";
 import { t } from "./i18n.ts";
 import { noticesFor } from "./notifications.ts";
-import { COMPACT_WIDTH, daysShown, SERVER_TOKEN_KEY, useApp, useVisible } from "./store.ts";
+import { daysShown, SERVER_TOKEN_KEY, useApp, useVisible } from "./store.ts";
 
 function useTheme() {
   const theme = useApp((s) => s.settings.theme);
@@ -40,6 +40,8 @@ function useTheme() {
     const apply = () => {
       const dark = theme === "dark" || (theme === "system" && mq.matches);
       root.dataset.theme = dark ? "dark" : "light";
+      // The page around it too, when it is ours (theme-first.js set it before the first paint).
+      if (getHost().keys === "window") document.documentElement.dataset.theme = root.dataset.theme;
       root.dataset.density = density;
     };
     apply();
@@ -98,7 +100,7 @@ function useClickAway() {
       if (heldByField(e)) return;
       const s = useApp.getState();
       if (!s.popoverId) return;
-      if (el?.closest(".popover, .menu, .ev, .bar, .mchip, .scrim, .toast")) return;
+      if (el?.closest(".popover, .menu, .ev, .bar, .mchip, .scrim, .toast, .detail-panel")) return;
       s.set({ popoverId: null });
     };
     // What a press outside brings after it (its click, a double one, the menu) is held as the press is.
@@ -207,6 +209,8 @@ function useShortcuts() {
         if (getHost().keys === "root") e.preventDefault();
         if (s.paletteOpen || s.settingsOpen || s.helpOpen || s.schemaCalendarId || s.scopePrompt)
           return; // modals handle it
+        // The drawer lies over the calendar: it goes first.
+        if (s.compact && s.sidebarOpen) return s.toggleSidebar();
         if (s.popoverId || s.selectedId || s.selectedIds.length > 0) {
           s.clearSelection();
           // What has the focus outside the detail (a button, an event) keeps it: Tab goes on from there.
@@ -360,12 +364,12 @@ function Toast({ children }: { children: ReactNode }) {
   );
 }
 
-/** The phone layout follows the app's own width (a pane of another app can be narrow too). */
+/** The phone layout and the sidebar follow the app's own width (a pane of another app can be narrow too). */
 function useCompact() {
   useEffect(() => {
     const root = appRoot();
     if (!root) return;
-    const sync = () => useApp.getState().setCompact(root.clientWidth < COMPACT_WIDTH);
+    const sync = () => useApp.getState().setWidth(root.clientWidth);
     sync();
     const ro = new ResizeObserver(sync);
     ro.observe(root);
@@ -564,7 +568,7 @@ export function App() {
       {helpOpen && <HelpModal />}
       {toast && (
         <Toast key={toast.id}>
-          <span>{t(toast.text as never, toast.params)}</span>
+          <span className="toast-text">{t(toast.text as never, toast.params)}</span>
           {(toast.undo || toast.back) && (
             <button
               type="button"

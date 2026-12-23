@@ -831,7 +831,7 @@ test("on a phone, in English: a text over the limit, a refused change, the quest
   await ask.getByRole("button", { name: "Only this event" }).tap();
   const toast = page.locator(".toast");
   await expect(toast).toContainText(
-    "The entry changed elsewhere: it was reloaded and your change was not saved",
+    "The entry changed elsewhere, so it was reloaded and your change was not saved",
   );
   await expect(toast).toBeInViewport({ ratio: 1 });
   await expect(ev(page, "Tutoría con Ana")).toHaveCount(1);

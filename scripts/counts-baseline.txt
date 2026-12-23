@@ -56,9 +56,7 @@ date-math apps/boni-web/src/core/formLogic.ts 2 a8b35059
 date-math apps/boni-web/src/core/runText.ts 1 d8137539
 date-math apps/boni-web/src/core/tableCalc.ts 1 e0cdc20a
 date-math apps/calendar-desktop/main.cjs 1 837dbec2
-date-math apps/calendar-web/src/components/EventDetail.tsx 2 376df362
-date-math apps/calendar-web/src/components/Modals.tsx 2 d48c22b5
-date-math apps/calendar-web/src/components/RecurrenceModals.tsx 2 017d5970
+date-math apps/calendar-web/src/components/Modals.tsx 1 aa3b5747
 date-math apps/calendar-web/src/embed.tsx 2 01e77306
 date-math apps/calendar-web/src/main.tsx 2 df70c6b8
 date-math apps/sandbox/src/world.js 1 6977d013
