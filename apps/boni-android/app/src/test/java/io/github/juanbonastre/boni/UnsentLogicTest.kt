@@ -206,6 +206,12 @@ class UnsentLogicTest {
     }
 
     @Test
+    fun problem411TheChangeOfALongNoteCarriesItsText() {
+        val body = JSONObject("""{"values":{"a":"1"},"bodyPart":{"of":"marca","at":5,"cut":0,"put":" largo"}}""")
+        assertEquals(listOf("values.a", "body"), UnsentLogic.carriedBy("api/data/rows/r1", body))
+    }
+
+    @Test
     fun problem22TwoWritesOfARowKeepWhatEachFieldHadFirst() {
         val first = row("r1", 10, JSONObject().put("a", "B").put("b", "1")).put("was", JSONObject("""{"a":["A"],"b":["0"]}"""))
         val second = row("r1", 20, JSONObject().put("a", "C")).put("was", JSONObject("""{"a":["B"]}"""))

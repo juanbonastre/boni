@@ -38,6 +38,13 @@ const entries = (page: Page, n: number) =>
 /** The tree as the sidebar paints it, its top pages only. */
 const tops = (page: Page) =>
   side(page).locator(":scope > li > .chart-row .nav-name").allTextContents();
+/** The same once it is whole: the pages, the collections and Boni's own come each in their answer. */
+const allTops = async (page: Page) => {
+  await expect
+    .poll(() => tops(page))
+    .toEqual(expect.arrayContaining(["Curso", "Viaje", "Libros", "Boni"]));
+  return tops(page);
+};
 
 test("problem 104 · a note opened from «Buscar» over a page is under its collection, and Esc goes up to it", async ({
   page,
@@ -119,7 +126,7 @@ test("problem 146 · a page the server does not delete stays open, and nothing o
 }) => {
   await openApp(page, "/?still", { pages: TREE });
   await inSide(page, "Viaje").click();
-  const before = await tops(page);
+  const before = await allTops(page);
   await fault(page, { on: "DELETE api/pages/viaje", status: 500, error: "disk" });
   await fromMenu(page, "Viaje", "Borrar página");
   await expect(toast(page)).toContainText("No se pudo guardar la página");
@@ -138,9 +145,9 @@ test("problem 147 · deleting the open collection goes to the one above it and s
     .pressSequentially("Temporal", { delay: 20 });
   await page.keyboard.press("Enter");
   await expect(page.locator(".cols-title")).toHaveText("Temporal");
-  await fromMenu(page, "Temporal", "Eliminar colección");
+  await fromMenu(page, "Temporal", "Borrar colección");
   await expect(page.locator(".cols-title")).toHaveText("📚Libros");
-  await expect(toast(page)).toContainText("«Temporal» eliminada");
+  await expect(toast(page)).toContainText("«Temporal» borrada");
   await undo(page).click();
   await expect(inSide(page, "Temporal")).toBeVisible();
 });
@@ -194,7 +201,7 @@ test("problem 144 · a page the server does not move goes back to its place and 
   page,
 }) => {
   await openApp(page, "/?still", { pages: TREE });
-  const before = await tops(page);
+  const before = await allTops(page);
   const move = async () => {
     await fromMenu(page, "Viaje", "Mover a…");
     await page.getByRole("option", { name: "Curso", exact: true }).click();
@@ -220,7 +227,7 @@ test("problem 145 · a copy the server refuses leaves the page open and offers n
 }) => {
   await openApp(page, "/?still", { pages: TREE });
   await inSide(page, "Curso").click();
-  const before = await tops(page);
+  const before = await allTops(page);
   await fault(page, { on: "POST api/pages/curso/copy", status: 500, error: "disk" });
   await fromMenu(page, "Curso", "Duplicar");
   await expect(toast(page)).toContainText("No se pudo guardar la página");

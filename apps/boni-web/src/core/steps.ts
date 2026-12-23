@@ -14,6 +14,10 @@ interface Kept extends Step {
   place: string;
   at: number;
 }
+/** One place, or the several in sight at once (a screen and the inbox beside it). */
+type Places = string | readonly string[];
+const isIn = (places: Places, s: Kept) =>
+  typeof places === "string" ? s.place === places : places.includes(s.place);
 
 const LIMIT = 100;
 let past: Kept[] = [];
@@ -31,17 +35,17 @@ export function addStep(place: string, step: Step): () => void {
 }
 
 /** When the change of `place` that would be undone (or, with `redo`, done again) was made; 0 when there is none. */
-export const lastStepAt = (place: string, redo = false): number =>
-  (redo ? future : past).findLast((s) => s.place === place)?.at ?? 0;
+export const lastStepAt = (place: Places, redo = false): number =>
+  (redo ? future : past).findLast((s) => isIn(place, s))?.at ?? 0;
 
 /** Whether that one is of a row's own value. */
-export const lastStepIsValue = (place: string): boolean =>
-  past.findLast((s) => s.place === place)?.value === true;
+export const lastStepIsValue = (place: Places): boolean =>
+  past.findLast((s) => isIn(place, s))?.value === true;
 
 /** Undoes the last change of `place` (or, with `redo`, does again the last one undone); false when there is none. */
-export function runStep(place: string, redo = false): boolean {
+export function runStep(place: Places, redo = false): boolean {
   const from = redo ? future : past;
-  const step = from.findLast((s) => s.place === place);
+  const step = from.findLast((s) => isIn(place, s));
   if (!step) return false;
   const rest = from.filter((s) => s !== step);
   if (redo) {

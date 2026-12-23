@@ -43,8 +43,8 @@ export function eventName(ev: CalEvent, locale: Locale, h24: boolean): string {
   const at = {
     title,
     day: dayName(a.day, locale),
-    from: formatMinute(a.minute, h24),
-    to: formatMinute(toLocal(w.end, w.tz).minute, h24),
+    from: formatMinute(a.minute, h24, locale),
+    to: formatMinute(toLocal(w.end, w.tz).minute, h24, locale),
   };
   if (lastDay === a.day) return t("event.name", at, locale);
   return t("event.nameAcross", { ...at, endDay: dayName(lastDay, locale) }, locale);

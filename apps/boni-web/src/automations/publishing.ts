@@ -58,6 +58,13 @@ export const PUBLISH_WORDS = {
   changes: "auto.pub.changes",
 } as const;
 
+/** The same in one state, which is what the header shows (AU-62); `PUBLISH_WORDS` is its tooltip. */
+export const PUBLISH_STATES = {
+  never: "auto.pub.state.never",
+  running: "auto.pub.state.running",
+  changes: "auto.pub.state.changes",
+} as const;
+
 /** One line of «Qué cambia» (AU-96): its words and, for a step still in the draft, the step it opens. */
 export interface Line {
   text: string;

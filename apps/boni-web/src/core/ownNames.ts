@@ -1,6 +1,7 @@
 import { SYS } from "@boni/views";
 import { KEYS, type T, translator } from "../i18n.ts";
 import type { DataRow, DataType, PageInfo } from "./agent.ts";
+import { calledModel } from "./modelChoices.ts";
 
 /**
  * Boni's own names in the app's language. The server keeps and sends them in Spanish (its pages, its records, their
@@ -69,7 +70,7 @@ export const ownName = (t: T, text: string, ...among: Kind[]): string =>
 /** «Tú · portatil», «Agente · un-modelo»: who, and the device or the model as it is called. */
 const whoWords = (t: T, text: string) => {
   const [who = "", ...rest] = text.split(" · ");
-  return [ownName(t, who, "who"), ...rest].join(" · ");
+  return [ownName(t, who, "who"), ...rest.map(calledModel)].join(" · ");
 };
 /** An automation's hours: one sentence each. */
 const startWords = (t: T, text: string) =>
@@ -98,7 +99,8 @@ export function typesIn(t: T, types: DataType[]): DataType[] {
     if (field === SYS.activity.who || field === SYS.data.reads || field === SYS.data.writes)
       return whoWords(t, name);
     // A provider's and a model's name are theirs.
-    if (field === SYS.calls.provider || field === SYS.calls.model) return name;
+    if (field === SYS.calls.provider) return name;
+    if (field === SYS.calls.model) return calledModel(name);
     return ownName(t, name, "option", "who");
   };
   return types.map((d) =>

@@ -32,7 +32,7 @@ import {
 } from "../automations/panel.ts";
 import { stoppedByLimit } from "../automations/publishing.ts";
 import { type TreeLine, treeLines } from "../automations/runs.ts";
-import { type EditorState, failedAt, logLine } from "../automations/state.ts";
+import { type EditorState, failedAt, logLine, stepWas } from "../automations/state.ts";
 import {
   agoWords,
   choiceNames,
@@ -40,6 +40,7 @@ import {
   fieldNames,
   KEY,
   localeOf,
+  logState,
   logWords,
   rowsWords,
   type SaidNames,
@@ -221,7 +222,12 @@ export function TestBar({
   const [from, setFrom] = useState<string | null>(null);
   const triggers = state.draft.steps.filter(isTrigger);
   const testing = state.testing !== null;
-  const nameOf = (id: string) => stepIn(t, state.draft, id);
+  // A step deleted since the test keeps the name it had.
+  const nameOf = (id: string) => {
+    const step = stepWas(state, id);
+    return step ? stepName(t, step) : t("auto.log.stepGone");
+  };
+  const inDraft = (id: string) => state.draft.steps.some((s) => s.id === id);
   const line = logLine(state);
   const go = (trigger: string) => tester?.run(null, trigger);
   const only = triggers.length === 1 ? triggers[0] : undefined;
@@ -234,13 +240,12 @@ export function TestBar({
     </>
   );
   /** Where a click on the «Registro» goes: the first step with a problem, or the one the test failed in. */
-  const goTo =
-    line.kind === "problems"
-      ? line.first || null
-      : line.kind === "tested" && !line.ok
-        ? line.failedAt
-        : null;
+  const at =
+    line.kind === "problems" ? line.first : line.kind === "tested" && !line.ok ? line.failedAt : "";
+  const goTo = inDraft(at) ? at : null;
+  const bad = line.kind === "problems" || (line.kind === "tested" && !line.ok);
   const words = logWords(t, lang, line, nameOf, now);
+  const how = logState(t, line, nameOf);
   const phone = usePhone();
   const limit = line.kind === "tested" && !line.ok ? stoppedByLimit(state) : null;
   const fieldsBox = (trigger: string, close: () => void) => (
@@ -304,7 +309,7 @@ export function TestBar({
             const chosen = only?.id ?? from;
             if (chosen) return fieldsBox(chosen, close);
             return (
-              <div role="menu" aria-label={t("auto.test.from")}>
+              <div className="menu-list" role="menu" aria-label={t("auto.test.from")}>
                 <p className="auto-pop-head">{t("auto.test.from")}</p>
                 {triggers.map((s) => (
                   <MenuRow
@@ -331,20 +336,21 @@ export function TestBar({
         {goTo ? (
           <button
             type="button"
-            className={`auto-log-line link${line.kind === "problems" || (line.kind === "tested" && !line.ok) ? " bad" : ""}`}
+            className={`auto-log-line link${bad ? " bad" : ""}`}
             title={words}
             onClick={() => apply((s) => ({ ...s, selected: [goTo], arrow: null }))}
           >
-            {words}
+            {how}
           </button>
         ) : (
-          <span className="auto-log-line" title={words}>
-            {words}
+          <span className={`auto-log-line${bad ? " bad" : ""}`} title={words}>
+            {how}
           </span>
         )}
       </div>
       {line.kind === "tested" && (
         <TreeButton
+          head={words}
           lines={treeLines(state.draft, state.tests, {
             ran: state.last ? [...state.last.ran, ...state.last.reused] : undefined,
             pins: state.pins,
@@ -372,10 +378,13 @@ export function TestBar({
  * for a test and for a run.
  */
 export function TreeButton({
+  head,
   lines,
   collectionName,
   onStep,
 }: {
+  /** What the bar's one state leaves out of the last test, said above its steps. */
+  head?: string;
   lines: readonly TreeLine[];
   collectionName: (key: string) => string;
   onStep: (step: string) => void;
@@ -391,14 +400,17 @@ export function TreeButton({
       width={380}
     >
       {(close) => (
-        <LogTree
-          lines={lines}
-          collectionName={collectionName}
-          onStep={(step) => {
-            close();
-            onStep(step);
-          }}
-        />
+        <>
+          {head && <p className="auto-pop-head">{head}</p>}
+          <LogTree
+            lines={lines}
+            collectionName={collectionName}
+            onStep={(step) => {
+              close();
+              onStep(step);
+            }}
+          />
+        </>
       )}
     </PopButton>
   );
@@ -664,6 +676,7 @@ export function StepOutput({
       const { failure, param } = says;
       body = (
         <>
+          <p className="auto-out-state">{t("auto.state.failed")}</p>
           <p className="auto-out-failure">
             {said(t, "failure", failure, localeOf(lang), { collection: collectionName })}
           </p>
@@ -845,7 +858,7 @@ export function StepInput({
         <label className="auto-in-source">
           <span className="sr-only">{t("auto.in.source")}</span>
           <select
-            className="input small"
+            className="input"
             aria-label={t("auto.in.source")}
             value={source ?? ""}
             onChange={(e) => setSource(e.target.value || null)}

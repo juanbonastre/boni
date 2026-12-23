@@ -87,7 +87,7 @@ test.describe("on the phone", () => {
     await books.tap();
     await expect(page.locator(".m-status", { hasText: "Offline" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Libros" }).last()).toBeVisible();
-    await expect(failed(page)).toContainText("No connection to the server");
+    await expect(failed(page)).toContainText("Offline");
     const button = failed(page).getByRole("button", { name: "Try again" });
     expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await network(page, true);
@@ -107,7 +107,7 @@ test("problem 100 · a page and a collection opened without a connection say so 
   await expect(first).toHaveText("Acta de hoy");
   await network(page, false);
   await openInTree(page, "Libros");
-  await expect(failed(page)).toContainText("Sin conexión con el servidor");
+  await expect(failed(page)).toContainText("Sin conexión");
   await network(page, true);
   await expect(rows(page)).toHaveCount(3);
   await expect(failed(page)).toHaveCount(0);
@@ -116,7 +116,7 @@ test("problem 100 · a page and a collection opened without a connection say so 
   // Never seen: its name, and why it is not here.
   await openInTree(page, "Ideas");
   await expect(page.getByRole("heading", { name: "Ideas" }).last()).toBeVisible();
-  await expect(failed(page)).toContainText("Sin conexión con el servidor");
+  await expect(failed(page)).toContainText("Sin conexión");
   // «Reintentar» by the keyboard, still without a connection: it stays, with the focus.
   await again(page).focus();
   await page.keyboard.press("Enter");
@@ -300,7 +300,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
   const tab = (name: string) => page.locator(".modal").getByRole("tab", { name }).click();
   for (const name of ["Modelos", "Privacidad", "Decisiones", "Extensiones", "Correo"]) {
     await tab(name);
-    await expect(pane.locator(".load-failed")).toContainText("Sin conexión con el servidor");
+    await expect(pane.locator(".load-failed")).toContainText("Sin conexión");
     await expect(pane).not.toContainText("El agente está apagado");
     await expect(pane).not.toContainText("Sin decisiones");
   }
@@ -343,21 +343,21 @@ test("problem 296 · without a connection «Buscar» says so instead of «Sin re
   await network(page, false);
   await page.keyboard.press("Control+k");
   const box = page.locator(".find-box");
-  await box.getByRole("textbox").fill("Rayuela");
-  await expect(failed(page)).toContainText("Sin conexión con el servidor");
+  await box.getByRole("combobox").fill("Rayuela");
+  await expect(failed(page)).toContainText("Sin conexión");
   await expect(box).not.toContainText("Sin resultados");
   await expect(box.locator(".find-loading")).toHaveCount(0);
   // Tab reaches «Reintentar», and Esc closes the search from it.
   await page.keyboard.press("Tab");
   await expect(again(page)).toBeFocused();
-  await box.getByRole("textbox").focus();
+  await box.getByRole("combobox").focus();
   await network(page, true);
   await expect(box.locator(".find-row", { hasText: "Rayuela" })).toBeVisible();
   await expect(failed(page)).toHaveCount(0);
-  await box.getByRole("textbox").fill("zzzz");
+  await box.getByRole("combobox").fill("zzzz");
   await expect(box).toContainText("Sin resultados");
   await fault(page, { on: "GET api/data/search", status: 500, error: "disk" });
-  await box.getByRole("textbox").fill("zzz");
+  await box.getByRole("combobox").fill("zzz");
   await expect(failed(page)).toContainText("No se pudo cargar");
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);

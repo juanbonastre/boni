@@ -7,10 +7,11 @@
  * filters of its own that dim what does not match («Leída por», «Escrita por», «Nivel», «Padre») and «Nueva
  * colección». It is edited here too: a click opens the collection's panel (its level, who reads and writes it,
  * «Abrir», a new collection inside), a drag from a card's edge to another draws a relation, a card dropped on another
- * puts it inside. React Flow draws it, dagre lays it out (`core/diagram.ts`); «Ordenar» lays it out again. Docs:
+ * puts it inside. React Flow draws it, dagre lays it out (`core/diagram.ts`); «Recolocar» lays it out again. Docs:
  * docs/design-guide.md «Mis datos».
  */
 import { MAX_NAME } from "@boni/entities";
+import { SYS } from "@boni/views";
 import {
   Background,
   BackgroundVariant,
@@ -22,6 +23,7 @@ import {
   type EdgeProps,
   type EdgeTypes,
   Handle,
+  type InternalNode,
   MarkerType,
   type Node,
   type NodeProps,
@@ -30,22 +32,40 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
+  useInternalNode,
   useNodesState,
   useReactFlow,
+  type Viewport,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
-import { SYS } from "@boni/views";
-import { Database, Eye, LayoutGrid, PenLine, Plus } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CornerLeftUp,
+  Database,
+  Eye,
+  FolderOutput,
+  FolderPlus,
+  LayoutGrid,
+  Pencil,
+  PenLine,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AiLevel, DataType, DataUsage, Who } from "../core/agent.ts";
 import {
-  cardHeight,
+  type Box,
+  CARD_WIDTH,
   type Diagram,
   type DiagramCard,
   type DiagramFrame,
   diagramOf,
+  edgePath,
+  firstView,
   type Layout,
+  labelOf,
   layoutOf,
+  loopLift,
+  loopPath,
+  type Route,
 } from "../core/diagram.ts";
 import { number } from "../core/format.ts";
 import {
@@ -61,6 +81,7 @@ import {
 } from "../store.ts";
 import { MenuRow, MenuSep, PointMenu } from "./Popover.tsx";
 import { LEVEL_ICONS, ProtectionMenu } from "./Protection.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
 
 const LEVELS: AiLevel[] = ["visible", "opaque", "restricted", "private"];
 /** How many names a card says of who writes it and who reads it. */
@@ -165,38 +186,48 @@ const FrameView = memo(function FrameView({ data }: NodeProps<FrameNode>) {
 
 const NODE_TYPES: NodeTypes = { card: CardView, frame: FrameView };
 
-type LoopEdgeType = Edge<{ height: number }, "loop">;
-/** A relation of a collection with itself: an arc over its own card, out of its right side and back into its left. */
-function LoopEdge({
-  id,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  label,
-  markerEnd,
-  data,
-}: EdgeProps<LoopEdgeType>) {
-  const top = sourceY - ((data?.height ?? 80) / 2 + 26);
-  const mid = (sourceX + targetX) / 2;
-  const path = `M ${sourceX} ${sourceY} C ${sourceX + 48} ${sourceY} ${sourceX + 48} ${top} ${mid} ${top} C ${targetX - 48} ${top} ${targetX - 48} ${targetY} ${targetX} ${targetY}`;
+/** An arrow's way as it was laid out (`from`, `to`: where its cards were then), or how far over its own card it goes. */
+type RelationData = { route?: Route; from: Box; to: Box; lift?: number };
+type RelationEdgeType = Edge<RelationData, "relation">;
+const boxOf = (n: InternalNode): Box => ({
+  x: n.internals.positionAbsolute.x,
+  y: n.internals.positionAbsolute.y,
+  width: n.measured.width ?? CARD_WIDTH,
+  height: n.measured.height ?? 0,
+});
+const inPlace = (now: Box, then: Box) =>
+  Math.abs(now.x - then.x) < 1 && Math.abs(now.y - then.y) < 1;
+/**
+ * A relation: an arrow by the way its layout gave it, clear of the other cards, with the field's name on it; straight
+ * once one of its cards was dragged; over its own card when it points to itself.
+ */
+function RelationEdge({ id, source, target, label, markerEnd, data }: EdgeProps<RelationEdgeType>) {
+  const s = useInternalNode(source);
+  const t = useInternalNode(target);
+  if (!s || !t || !data) return null;
+  const [from, to] = [boxOf(s), boxOf(t)];
+  const laid = inPlace(from, data.from) && inPlace(to, data.to);
+  const { d, label: at } = data.lift
+    ? loopPath(from, data.lift)
+    : edgePath(from, to, laid ? data.route : undefined);
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} className="dg-edge" />
-      {label && (
-        <EdgeLabelRenderer>
-          <div
-            className="dg-loop-label"
-            style={{ transform: `translate(-50%, -50%) translate(${mid}px, ${top}px)` }}
-          >
-            {label}
-          </div>
-        </EdgeLabelRenderer>
-      )}
+      <BaseEdge id={id} path={d} markerEnd={markerEnd} className="dg-edge" />
+      <EdgeLabelRenderer>
+        <div
+          className={`dg-edge-label${data.lift ? " dg-loop-label" : ""}`}
+          style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+        >
+          {label}
+        </div>
+      </EdgeLabelRenderer>
     </>
   );
 }
-const EDGE_TYPES: EdgeTypes = { loop: LoopEdge };
+const EDGE_TYPES: EdgeTypes = { relation: RelationEdge };
+
+/** Where each diagram was left (its zoom and its place), by its collection («» for «Mis datos»), until the app closes. */
+const leftAt = new Map<string, Viewport>();
 
 const usageOf = (usage: DataUsage | null, type: string) =>
   usage?.types[type] ?? { reads: [], writes: [] };
@@ -235,21 +266,24 @@ function nodesOf(d: Diagram, l: Layout, usage: DataUsage | null): DiagramNode[] 
   return [...frames, ...cards];
 }
 
-function edgesOf(d: Diagram, many: string): Edge[] {
-  return d.edges.map((e) => {
-    const self = e.from === e.to;
-    const card = self ? d.cards.find((c) => c.id === e.from) : undefined;
-    return {
-      id: e.id,
-      source: e.from,
-      target: e.to,
-      type: self ? "loop" : "smoothstep",
-      ...(card ? { data: { height: cardHeight(card.fields.length, card.lines) } } : {}),
-      label: e.many ? `${e.name} · ${many}` : e.name,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-      className: "dg-edge",
-    };
-  });
+function edgesOf(d: Diagram, l: Layout, many: string): RelationEdgeType[] {
+  const at = new Map(l.cards.map((c) => [c.id, c]));
+  const nowhere = { x: 0, y: 0, width: 0, height: 0 };
+  return d.edges.map((e) => ({
+    id: e.id,
+    source: e.from,
+    target: e.to,
+    type: "relation",
+    data: {
+      route: l.routes.find((r) => r.id === e.id),
+      from: at.get(e.from) ?? nowhere,
+      to: at.get(e.to) ?? nowhere,
+      ...(e.from === e.to ? { lift: loopLift(d, e) } : {}),
+    },
+    label: labelOf(e, many),
+    markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+    className: "dg-edge",
+  }));
 }
 
 /** Lines a card has under its fields: one for who writes it, one for who reads it. */
@@ -304,19 +338,54 @@ function Canvas({
   const [connecting, setConnecting] = useState(false);
   const diagram = useMemo(() => diagramOf(types, root, linesOf(usage)), [types, root, usage]);
   const [nodes, setNodes, onNodesChange] = useNodesState<DiagramNode>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const { fitView, getIntersectingNodes } = useReactFlow();
+  const [edges, setEdges, onEdgesChange] = useEdgesState<RelationEdgeType>([]);
+  const { getIntersectingNodes, getViewport, setViewport } = useReactFlow();
+  const stage = useRef<HTMLDivElement>(null);
+  const place = root ?? "";
+  // The cards drawn before the last change: a new one is brought into view.
+  const drawn = useRef<Set<string> | null>(null);
   useEffect(() => {
     void loadDataUsage();
   }, []);
-  const arrange = useCallback(() => {
-    setNodes(nodesOf(diagram, layoutOf(diagram), usage));
-    setEdges(edgesOf(diagram, t("data.many")));
-    requestAnimationFrame(() => void fitView({ padding: 0.08, duration: 200 }));
-  }, [diagram, usage, t, setNodes, setEdges, fitView]);
+  const arrange = useCallback(
+    (again: boolean) => {
+      const size = {
+        width: stage.current?.clientWidth ?? 0,
+        height: stage.current?.clientHeight ?? 0,
+      };
+      const l = layoutOf(diagram, size.width || undefined);
+      setNodes(nodesOf(diagram, l, usage));
+      setEdges(edgesOf(diagram, l, t("data.many")));
+      const was = drawn.current;
+      drawn.current = new Set(l.cards.map((c) => c.id));
+      if (again) leftAt.delete(place);
+      const own = leftAt.get(place);
+      if (!own) return void setViewport(firstView(l, size), again ? { duration: 200 } : undefined);
+      // As it was left; a card just made, out of sight, comes to the middle.
+      const v = was ? getViewport() : own;
+      const made = was && l.cards.find((c) => !was.has(c.id));
+      const at = made && { x: made.x * v.zoom + v.x, y: made.y * v.zoom + v.y };
+      const seen =
+        !at ||
+        (at.x >= 0 &&
+          at.y >= 0 &&
+          at.x + made.width * v.zoom <= size.width &&
+          at.y + made.height * v.zoom <= size.height);
+      if (seen) return void (was || setViewport(own));
+      const next = {
+        zoom: v.zoom,
+        x: size.width / 2 - (made.x + made.width / 2) * v.zoom,
+        y: size.height / 2 - (made.y + made.height / 2) * v.zoom,
+      };
+      leftAt.set(place, next);
+      void setViewport(next, { duration: 200 });
+    },
+    [diagram, usage, t, place, setNodes, setEdges, getViewport, setViewport],
+  );
+  const keepView = () => leftAt.set(place, getViewport());
   // Laid out when the schema or who uses it changes; the filters only dim, they move nothing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on the diagram only
-  useEffect(() => arrange(), [diagram]);
+  useEffect(() => arrange(false), [diagram]);
   useEffect(() => {
     setNodes((ns) =>
       ns.map((n) =>
@@ -427,7 +496,7 @@ function Canvas({
             {t("data.newCollection")}
           </button>
         )}
-        <button type="button" className="btn small" onClick={arrange}>
+        <button type="button" className="btn small" onClick={() => arrange(true)}>
           <LayoutGrid size={14} strokeWidth={1.8} aria-hidden />
           {t("data.arrange")}
         </button>
@@ -471,7 +540,7 @@ function Canvas({
         </form>
       )}
       <div className="data-stage">
-        <div className={`data-diagram editable${connecting ? " connecting" : ""}`}>
+        <div ref={stage} className={`data-diagram editable${connecting ? " connecting" : ""}`}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -511,14 +580,20 @@ function Canvas({
                 setNaming({ parent: root, relateFrom: from });
             }}
             isValidConnection={(c) => !!typeOfNode(c.source) && !!typeOfNode(c.target)}
-            fitView
+            // Only what the person moves is kept: placing it has no event.
+            onMoveEnd={(e) => e && keepView()}
             minZoom={0.15}
             maxZoom={1.6}
             edgesFocusable={false}
             deleteKeyCode={null}
           >
             <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
-            <Controls showInteractive={false} />
+            <Controls
+              showInteractive={false}
+              onZoomIn={keepView}
+              onZoomOut={keepView}
+              onFitView={keepView}
+            />
           </ReactFlow>
         </div>
         {menu && menuType && (
@@ -535,6 +610,7 @@ function Canvas({
               return (
                 <>
                   <MenuRow
+                    icon={<Database size={14} strokeWidth={1.8} />}
                     label={t("data.open")}
                     onClick={() => {
                       close();
@@ -543,6 +619,7 @@ function Canvas({
                   />
                   {parent && (
                     <MenuRow
+                      icon={<CornerLeftUp size={14} strokeWidth={1.8} />}
                       label={t("data.openParent", { name: parent.name })}
                       onClick={() => {
                         close();
@@ -553,6 +630,7 @@ function Canvas({
                   {own && (
                     <>
                       <MenuRow
+                        icon={<Pencil size={14} strokeWidth={1.8} />}
                         label={t("data.rename")}
                         onClick={() => {
                           close();
@@ -563,6 +641,7 @@ function Canvas({
                         }}
                       />
                       <MenuRow
+                        icon={<FolderPlus size={14} strokeWidth={1.8} />}
                         label={t("data.newInside")}
                         onClick={() => {
                           close();
@@ -571,6 +650,7 @@ function Canvas({
                       />
                       {parent && (
                         <MenuRow
+                          icon={<FolderOutput size={14} strokeWidth={1.8} />}
                           label={t("data.moveOut", { name: parent.name })}
                           boniAction="schema.move_type"
                           onClick={() => {
@@ -594,6 +674,7 @@ function Canvas({
                       <MenuSep />
                       <MenuRow
                         danger
+                        icon={<Trash2 size={14} strokeWidth={1.8} />}
                         label={t("data.delete")}
                         disabled={menuType.count > 0}
                         onClick={() => {
@@ -664,7 +745,7 @@ function CollectionPanel({
     <aside className="flow-step-panel data-panel" aria-label={type.name}>
       <div className="flow-panel-head">
         <h3>
-          {type.icon && <span className="db-icon">{type.icon}</span>}
+          <ThingIcon of={type} size={15} none={null} className="db-icon" />
           {type.name}
         </h3>
         <button

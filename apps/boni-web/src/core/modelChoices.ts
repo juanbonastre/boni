@@ -2,8 +2,23 @@
 // AU-242): the step's dropdown, a row «De la cuenta», the chat's chip and the list's words. No React, no fetching.
 import type { ModelChoices, ModelMark, ModelUses } from "./agent.ts";
 
-/** A model's name without its provider (`z-ai/glm-5.2` → `glm-5.2`): the server's text, painted as plain text. */
-export const modelName = (model: string) => model.replace(/^[a-z0-9._-]+\//i, "");
+/** `claude-opus-5-5`, `anthropic/claude-opus-5.5`, `claude-haiku-4-5-20251001`: the family and its version. */
+const CLAUDE = /^(?:[a-z0-9._-]+\/)*claude-([a-z]+)-(\d{1,2})(?:[.-](\d{1,2}))?(?:-\d{8})?$/;
+/** A model as it is called, when its id says it («Claude Opus 5.5»); any other id, and what is no id, as it is. */
+export function calledModel(id: string): string {
+  const [, family = "", major, minor] = CLAUDE.exec(id) ?? [];
+  if (!family) return id;
+  return `Claude ${family[0]?.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
+}
+
+/**
+ * How a model's id is shown, everywhere: by its name, else without its provider (`z-ai/glm-5.2` → `glm-5.2`). The
+ * server's text, painted as plain text.
+ */
+export const modelName = (model: string) => {
+  const name = calledModel(model);
+  return name === model ? model.replace(/^(?:[a-z0-9._-]+\/)+/i, "") : name;
+};
 
 /** The model of an id (`connection:model[:zdr]`), as `modelName` says it. */
 export function nameOfId(id: string): string {

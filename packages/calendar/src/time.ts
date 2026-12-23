@@ -238,15 +238,21 @@ export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** "07:00" (24 h) or "7 AM" / "7:30 PM" (12 h). */
-export function formatMinute(minute: number, h24: boolean): string {
-  const total = Math.round(minute) % 1440;
+/** Holds «a. m.» together, and with its hour: a time never breaks in two lines. */
+const NBSP = "\u00a0";
+
+/**
+ * "07:00" (24 h) or, with 12 h, "7 AM" / "7:30 PM" in English and "7 a. m." / "7:30 p. m." in Spanish. The minute it is
+ * in, as a clock says it: 14:29 and 50 seconds is 14:29.
+ */
+export function formatMinute(minute: number, h24: boolean, locale: Locale = "en"): string {
+  const total = Math.floor(minute + 1e-6) % 1440;
   const h = Math.floor(total / 60);
   const m = total % 60;
   if (h24) return `${pad2(h)}:${pad2(m)}`;
-  const suffix = h < 12 ? "AM" : "PM";
+  const suffix = locale === "es" ? `${h < 12 ? "a" : "p"}.${NBSP}m.` : h < 12 ? "AM" : "PM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return m === 0 ? `${h12} ${suffix}` : `${h12}:${pad2(m)} ${suffix}`;
+  return `${h12}${m === 0 ? "" : `:${pad2(m)}`}${NBSP}${suffix}`;
 }
 
 export function formatDuration(minutes: number): string {

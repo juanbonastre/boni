@@ -3,7 +3,7 @@
  * Without them those pages say «Este fichero ya no está». On the computer and on the phone; Esc keeps the files.
  */
 import { type State, useStore } from "../store.ts";
-import { Modal } from "./AutomationPublish.tsx";
+import { Modal } from "./AutomationModal.tsx";
 
 export function FileUseDialog() {
   const use = useStore((s) => s.fileUse);

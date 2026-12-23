@@ -266,6 +266,51 @@ describe("the audit", () => {
     });
   });
 
+  it("problem 450 · says which writes deleted and which are an accepted proposal's, asked whole or since the last", () => {
+    const { s } = fresh();
+    const agent = (run: string): OpMeta => ({ actor: "agent", run });
+    const run = (id: string, origin: string) =>
+      s.journal.startRun({ id, turn: null, origin, device: null, started: clock });
+    run("r-accepted", "accepted");
+    run("r-other", "background");
+    const one = s.create("t_nota", { f_titulo: t("Una") }, agent("r-accepted")).entity.id;
+    const two = s.create("t_nota", { f_titulo: t("Dos") }, agent("r-other")).entity.id;
+    s.remove(two, me);
+    const bare = (x: { by: string; type: string }) => {
+      const { q: _q, ...rest } = x as { q: number; by: string; type: string };
+      return rest;
+    };
+    const first = s.audit.activitySince(0, 0, 0);
+    expect(first.erased.map(bare)).toEqual([{ by: "user:portatil", type: "t_nota", n: 1 }]);
+    expect(first.accepted.map(bare)).toEqual([
+      { by: "agent", type: "t_nota", run: "r-accepted", writes: 1, erased: 0 },
+    ]);
+    // From there, only what came after.
+    s.remove(one, agent("r-accepted"));
+    const since = s.audit.activitySince(first.action, first.op, 0);
+    expect(since.erased.map(bare)).toEqual([{ by: "agent", type: "t_nota", n: 1 }]);
+    expect(since.accepted.map(bare)).toEqual([
+      { by: "agent", type: "t_nota", run: "r-accepted", writes: 1, erased: 1 },
+    ]);
+    const none = s.audit.activitySince(since.action, since.op, 0);
+    expect([none.erased, none.accepted]).toEqual([[], []]);
+  });
+
+  it("problem 339 · gives the calls to a model that failed in a period, and no other action", () => {
+    const { s } = fresh();
+    const call = (at: number, result: unknown, tool = "model.reader", n: number | null = null) =>
+      s.audit.record({ at, by: "model:reader:x/y", tool, decision: "allow", call: n, result });
+    call(1000, { tokens: 5 });
+    call(2000, { error: "timeout" });
+    call(3000, { error: "bad-answer" }, "model.planner", 7);
+    call(4000, { error: "timeout" }, "net.fetch");
+    call(9000, { error: "timeout" });
+    expect(s.audit.failedCalls(0, 9000).map(({ at, by, call: n }) => [at, by, n])).toEqual([
+      [2000, "model:reader:x/y", null],
+      [3000, "model:reader:x/y", 7],
+    ]);
+  });
+
   it("counts a period's activity from the kept sums, the same as reading the audit, at any bounds (task 108)", () => {
     const { s, path } = fresh();
     const at0 = Date.UTC(2026, 9, 1, 10);

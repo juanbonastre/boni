@@ -66,7 +66,7 @@ test("whole blocks selected as Notion's: Esc and Shift+arrows; duplicated, moved
   await lines(page).nth(4).click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Tab");
-  await expect(page.locator(".blk.selected")).toHaveAttribute("style", /margin-left/);
+  await expect(page.locator(".blk.selected")).toHaveAttribute("style", /margin-inline-start/);
   await page.keyboard.type("Z");
   await expect.poll(() => values(page)).toEqual(["Uno", "Dos", "Dos", "Tres", "Z"]);
 });
@@ -209,6 +209,39 @@ test("a note opened, its text clicked, walked with the arrows and selected, then
   await page.keyboard.type("x");
   await page.locator(".row-doc .doc-title").click();
   await expect.poll(async () => (await writes()).length, { timeout: 400 }).toBe(2);
+});
+
+test("task 223 · a block deleted in a note comes back with «Deshacer» with what was written since kept, also once another page is open", async ({
+  page,
+}) => {
+  await openRayuela(page, "Uno\n\nDos\n\nTres");
+  const text = page.locator(".row-doc .blk-input");
+  const toast = page.locator(".toast");
+  const remove = async () => {
+    const dos = page.locator(".row-doc .blk").nth(1);
+    await dos.hover();
+    await dos.getByRole("button", { name: /^Mover o modificar/ }).click();
+    await page.getByRole("menuitem", { name: "Borrar", exact: true }).click();
+    await expect(toast).toContainText("Bloque borrado");
+  };
+  await expect(text).toHaveText(["Uno", "Dos", "Tres"]);
+  await remove();
+  await page.keyboard.type(" más");
+  await expect(text).toHaveText(["Uno más", "Tres"]);
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(text).toHaveText(["Uno más", "Dos", "Tres"]);
+  await remove();
+  await page.keyboard.type(" aún");
+  await expect(text).toHaveText(["Uno más aún", "Tres"]);
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Gastos", exact: true })
+    .click();
+  await expect(page.locator(".doc-title")).toHaveValue("Gastos");
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await expect(page.locator(".row-doc .doc-title")).toHaveValue("Rayuela");
+  await expect(text).toHaveText(["Uno más aún", "Dos", "Tres"]);
 });
 
 /** What a line shows a person: its words without the marks hidden around them. */
@@ -623,7 +656,9 @@ const focused = (page: Page) =>
     return el?.getAttribute("aria-label") ?? el?.className ?? "";
   });
 const nested = (page: Page) =>
-  page.locator(".blk").evaluateAll((els) => els.map((e) => (e as HTMLElement).style.marginLeft));
+  page
+    .locator(".blk")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).style.marginInlineStart));
 
 test("the keyboard leaves the text (213, 53): Tab nests while writing and with blocks selected; after a second Esc, Tab goes on past the text and Shift+Tab before it", async ({
   page,

@@ -1,7 +1,7 @@
 {
   "chart_id": "",
   "title": "Gasto por grupo",
-  "subtitle": "ago 2026 - oct 2026 - hasta hoy",
+  "subtitle": "ago 2026 - oct 2026",
   "kind": "stacked_bar",
   "measure": "spending",
   "unit": "EUR",
@@ -19,7 +19,7 @@
         },
         {
           "key": "2026-09",
-          "label": "sep",
+          "label": "sept",
           "value": 124.41,
           "partial": false,
           "no_data": false
@@ -47,7 +47,7 @@
         },
         {
           "key": "2026-09",
-          "label": "sep",
+          "label": "sept",
           "value": 0.0,
           "partial": false,
           "no_data": false
@@ -75,7 +75,7 @@
         },
         {
           "key": "2026-09",
-          "label": "sep",
+          "label": "sept",
           "value": 12.0,
           "partial": false,
           "no_data": false
@@ -103,7 +103,7 @@
         },
         {
           "key": "2026-09",
-          "label": "sep",
+          "label": "sept",
           "value": 0.0,
           "partial": false,
           "no_data": false

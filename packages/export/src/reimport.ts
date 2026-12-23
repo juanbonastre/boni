@@ -18,6 +18,7 @@ import {
   type Writes,
 } from "@boni/store";
 import { type ExportRecord, FORMAT } from "./export.ts";
+import { notDevice } from "./markdown.ts";
 import { type ZipArchive, ZipError } from "./zip.ts";
 
 /**
@@ -240,7 +241,9 @@ function importRecords(
   const later: { id: string; writes: Writes }[] = [];
   for (const t of schema.types) {
     const target = have()[t.id] ?? (t.system ? undefined : t);
-    const text = zip.read(`json/${t.key}.ndjson`)?.toString("utf8") ?? "";
+    // One called as a device of Windows (`con`) has «_» before it; the exports from before that, its key alone.
+    const kept = zip.read(`json/${notDevice(t.key)}.ndjson`) ?? zip.read(`json/${t.key}.ndjson`);
+    const text = kept?.toString("utf8") ?? "";
     const entry = report.types.find((x) => x.key === t.key);
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;

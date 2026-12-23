@@ -22,6 +22,15 @@ describe("undoing outside a page's text (problem 166)", () => {
     ]);
     expect(log).toEqual(["-2", "-1", "+1", "+2"]);
   });
+  it("problem 355 · with two places in sight, the last change of either", () => {
+    step("a", "1");
+    step("inbox", "2");
+    step("b", "other");
+    expect(runStep(["a", "inbox"])).toBe(true);
+    expect(runStep(["a", "inbox"])).toBe(true);
+    expect(lastStepAt(["a", "inbox"])).toBe(0);
+    expect(log).toEqual(["-2", "-1"]);
+  });
   it("a change undone from its toast, or refused, is not undone twice; a new one leaves nothing to do again", () => {
     const forget = step("a", "1");
     forget();

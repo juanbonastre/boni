@@ -12,9 +12,10 @@ import {
   setParam,
   setSetting,
 } from "./edit.ts";
-import { outputSays } from "./panel.ts";
+import { markedOf, outputSays, reached } from "./panel.ts";
 import {
   added,
+  allMarked,
   arrowCount,
   askTest,
   change,
@@ -22,6 +23,7 @@ import {
   created,
   emptyEditor,
   failedAt,
+  goneElsewhere,
   logLine,
   openedEditor,
   outputCount,
@@ -32,11 +34,12 @@ import {
   refreshed,
   saved,
   saveFailed,
+  stepWas,
   tested,
   testLost,
   undo,
 } from "./state.ts";
-import { logWords, namer } from "./words.ts";
+import { logState, logWords, namer } from "./words.ts";
 
 const names = namer(translator("es"), { gastos: "Gastos" });
 const ids = () => {
@@ -593,5 +596,73 @@ describe("after a test", () => {
     // A step taken away takes its problems with it.
     const gone = change(changed, { draft: removeSteps(changed.draft, ["s_filtro"]) });
     expect(gone.problems.map((p) => p.step)).toEqual([undefined]);
+  });
+
+  it("problem 454 · a step deleted after its test failed keeps its name for «Registro»; one nobody knows gives none", () => {
+    const draft = {
+      ...opened.automation,
+      steps: [trigger, { ...trigger, id: "s_dos", name: "Dos" }],
+    };
+    const start = openedEditor({ ...opened, automation: draft });
+    const gone = change(start, { draft: removeSteps(draft, ["s_dos"]) });
+    expect(gone.draft.steps.some((s) => s.id === "s_dos")).toBe(false);
+    expect(stepWas(gone, "s_dos")?.name).toBe("Dos");
+    expect(stepWas(gone, "s_otro")).toBeUndefined();
+  });
+
+  it("problem 498 · «Registro» says one state in either language", () => {
+    const say = (lang: "es" | "en") => {
+      const t = translator(lang);
+      const all = { at: 0, steps: 3, ms: 10 };
+      return [
+        logState(t, { kind: "untested" }, String),
+        logState(t, { kind: "problems", count: 2, first: "" }, String),
+        logState(t, { kind: "waiting", at: 0, step: "a" }, String),
+        logState(t, { ...all, kind: "tested", ok: true, wouldWrite: 4 }, String),
+        logState(t, { ...all, kind: "tested", ok: false, failedAt: "Si" }, String),
+      ];
+    };
+    expect(say("es")).toEqual([
+      "Sin probar",
+      "2 problemas",
+      "Esperando respuesta",
+      "Completada",
+      "Falló en «Si»",
+    ]);
+    expect(say("en")).toEqual([
+      "Not tested",
+      "2 problems",
+      "Awaiting answer",
+      "Completed",
+      "Failed at “Si”",
+    ]);
+  });
+
+  it("problem 526 · a step added after a test marks nothing of its own until it is left or another test is asked, and no trigger reaches it until it is joined", () => {
+    const asked = askTest(openedEditor(opened), null);
+    const place = { from: "canvas", x: 300, y: 0 } as const;
+    const loose = added(asked, addStep(asked.draft, "sort", undefined, place, names, ids()), place);
+    const step = loose.draft.steps.at(-1) as Step;
+    expect(allMarked(loose, "s_inicio")).toBe(true);
+    expect(markedOf(step, [], allMarked(loose, step.id))).toEqual([]);
+    expect(markedOf(step, ["by"], allMarked(loose, step.id)).map((p) => p.key)).toEqual(["by"]);
+    expect(allMarked(askTest(loose, null), step.id)).toBe(true);
+    expect(reached(loose.draft, step.id)).toBe(false);
+    expect(reached(loose.draft, "s_inicio")).toBe(true);
+    const joined = connect(loose.draft, {
+      from: { step: "s_inicio", output: "main" },
+      to: { step: step.id, input: "main" },
+    });
+    expect("refused" in joined ? false : reached(joined, step.id)).toBe(true);
+  });
+
+  it("problem 523 · deleted elsewhere, what is here stays and says so", () => {
+    const edited = change(openedEditor(opened), {
+      draft: { ...opened.automation, name: "Otro nombre" },
+    });
+    const gone = goneElsewhere(edited);
+    expect(gone.save).toBe("gone");
+    expect(gone.draft.name).toBe("Otro nombre");
+    expect(gone.owed).toEqual(edited.owed);
   });
 });

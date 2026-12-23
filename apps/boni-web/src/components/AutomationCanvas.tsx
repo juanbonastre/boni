@@ -38,7 +38,6 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import {
   LayoutGrid,
   Maximize,
@@ -49,9 +48,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { type PanelEntry, panelList, searchPanel } from "../automations/adding.ts";
-import { citedName, namesOnDemand } from "../automations/cite.ts";
+import { changedUpTo, citedName, namesOnDemand } from "../automations/cite.ts";
 import { changeMark, chipWords } from "../automations/connections.ts";
 import {
   addStep,
@@ -78,6 +87,7 @@ import { below, CARD, pastedPlaces, tidy, withPlaces } from "../automations/plac
 import {
   type AddAt,
   added,
+  allMarked,
   change,
   type EditorState,
   outputCount,
@@ -258,7 +268,7 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
           className="icon-btn auto-bar-btn"
         >
           {(close) => (
-            <>
+            <div className="menu-list" role="menu">
               <MenuRow
                 label={t(DO.rename)}
                 boniAction="automations.edit"
@@ -282,7 +292,7 @@ const StepCard = memo(function StepCard({ data, selected }: NodeProps<CardNode>)
                   acts.copy([step.id]);
                 }}
               />
-            </>
+            </div>
           )}
         </PopButton>
       </NodeToolbar>
@@ -599,7 +609,7 @@ function Canvas({
       // A citation alone is said by its field's name, which a change before the step can change too (AU-21).
       const summary = summaryOf(
         step,
-        summaryWords(t, collections, step, citedName(state.draft, step.id, cited)),
+        summaryWords(t, collections, step, citedName(state.draft, step.id, cited), lang),
       ).join(" · ");
       const from = [
         summary,
@@ -615,7 +625,7 @@ function Canvas({
         collections,
         state.tests[step.id],
         problems,
-        state.asked,
+        allMarked(state, step.id),
         testing,
         lang,
         state.pins[step.id],
@@ -639,6 +649,7 @@ function Canvas({
     state.problems,
     lost,
     state.asked,
+    state.addedSince,
     state.testing,
     state.pins,
     shown,
@@ -684,7 +695,7 @@ function Canvas({
       shownLabels.push(w);
       room -= w.length + 2;
     }
-    const marked = markedOf(step, left, state.asked);
+    const marked = markedOf(step, left, allMarked(state, step.id));
     const problems = problemsOf(step.id);
     return {
       id: step.id,
@@ -914,7 +925,15 @@ function Canvas({
     const inView = !!(e.target as HTMLElement | null)?.closest?.(".auto-view");
     if (state.open && inView && mod && (k === "z" || k === "y")) {
       e.preventDefault();
-      apply(k === "y" || e.shiftKey ? redo : undo);
+      const field = document.activeElement;
+      const text = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+      const was = text ? field.value : "";
+      flushSync(() => apply(k === "y" || e.shiftKey ? redo : undo));
+      // The browser leaves the caret at the end of a text set from outside: it stays by what came back.
+      if (text && field.value !== was && field.selectionStart !== null) {
+        const at = changedUpTo(was, field.value);
+        field.setSelectionRange(at, at);
+      }
       return;
     }
     if (typing(e) || renaming) return;
@@ -939,6 +958,9 @@ function Canvas({
           ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
           : { x: 0, y: 0 });
       paste(clip, at);
+    } else if (mod && k === "a" && !on?.closest(".modal")) {
+      e.preventDefault();
+      apply((s) => ({ ...s, arrow: null, selected: s.draft.steps.map((x) => x.id) }));
     } else if (e.key === "Delete" && !mod) {
       if (state.selected.length) removeThese(state.selected);
       else if (state.arrow) acts.disconnect(state.arrow);
@@ -1305,13 +1327,34 @@ function AddPanel({
   const list = panelList(showing);
   const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e)) : null;
   const say = (e: PanelEntry) => t(e.action ? KEY.action(e.type, e.action) : KEY.step(e.type));
+  // The keys of «Buscar» (AU-69): the arrows go through what is listed and Enter adds the one marked, which is the
+  // first found while something is searched and none until an arrow is pressed otherwise.
+  const id = useId();
+  const keyOf = (e: PanelEntry) => `${e.type}.${e.action ?? ""}`;
+  const listed =
+    found ?? (list.kind === "triggers" ? list.entries : list.sections.flatMap((s) => s.entries));
+  const [chosen, setChosen] = useState<string | null>(null);
+  const at = listed.findIndex((e) => keyOf(e) === chosen);
+  const active = listed[at < 0 && found ? 0 : at];
+  const box = useRef<HTMLElement>(null);
+  const move = (by: 1 | -1) => {
+    const n = listed.length;
+    const from = active ? listed.indexOf(active) : by > 0 ? -1 : n;
+    const next = n ? listed[(from + by + n) % n] : undefined;
+    if (!next) return;
+    setChosen(keyOf(next));
+    box.current
+      ?.querySelector(`[id="${CSS.escape(`${id}${keyOf(next)}`)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  };
   const row = (e: PanelEntry) => {
     const Icon = iconOf(e.type);
     return (
-      <li key={`${e.type}.${e.action ?? ""}`}>
+      <li key={keyOf(e)}>
         <button
           type="button"
-          className="auto-start-row"
+          id={`${id}${keyOf(e)}`}
+          className={`auto-start-row${e === active ? " on" : ""}`}
           data-boni-action={first ? "automations.create" : "automations.edit"}
           onClick={() => onChoose(e)}
         >
@@ -1322,7 +1365,11 @@ function AddPanel({
     );
   };
   return (
-    <aside className={`auto-panel${empty ? " auto-start" : ""}`} aria-label={t("auto.add")}>
+    <aside
+      ref={box}
+      className={`auto-panel${empty ? " auto-start" : ""}`}
+      aria-label={t("auto.add")}
+    >
       <div className="auto-panel-head">
         <Search size={15} strokeWidth={1.8} aria-hidden />
         <input
@@ -1332,9 +1379,19 @@ function AddPanel({
           // biome-ignore lint/a11y/noAutofocus: the panel opens because the owner asked to add a step
           autoFocus={!empty}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          aria-activedescendant={active ? `${id}${keyOf(active)}` : undefined}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setChosen(null);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              move(e.key === "ArrowDown" ? 1 : -1);
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (active) onChoose(active);
+            } else if (e.key === "Escape") {
               e.stopPropagation();
               if (q) setQ("");
               else onClose();

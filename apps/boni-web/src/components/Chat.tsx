@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   Copy,
-  Inbox,
   ListChecks,
   ListPlus,
   MessageSquarePlus,
@@ -46,6 +45,8 @@ import { parseNumber } from "../core/answers.ts";
 import { useBackLayer } from "../core/back.ts";
 import { focusAtEnd } from "../core/caret.ts";
 import { deviceZone, today } from "../core/clock.ts";
+import { fileName } from "../core/fileName.ts";
+import { dayAndTime, localeOf, moment } from "../core/format.ts";
 import { modelOptions } from "../core/modelChoices.ts";
 import { pointKey } from "../core/pointing.ts";
 import { moneyText, runCopy, runWords } from "../core/runText.ts";
@@ -83,6 +84,7 @@ import {
   loadModelChoices,
   loadPageChat,
   loadRunDetail,
+  loadRuns,
   modelSilent,
   newConversation,
   type Outgoing,
@@ -118,6 +120,7 @@ import { ActionIcon } from "./ActionIcon.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
 import { FileButton } from "./FileButton.tsx";
 import {
+  InboxEmpty,
   learningKey,
   ProposalCard,
   RequestCard,
@@ -125,7 +128,9 @@ import {
   useInboxQueue,
 } from "./InboxCards.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
+import { useCardFocus } from "./inboxFocus.ts";
 import { LearningCard } from "./LearningCard.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { fold } from "./MailToTry.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
@@ -141,9 +146,6 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
   const t = useStore((s) => s.t);
   const chat = useStore((s) => s.chat);
   const live = useStore((s) => s.live);
-  const waiting = useStore(
-    (s) => s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length,
-  );
   // On the phone the list is a drawer the top bar opens.
   const list = useStore((s) => s.chatList);
   const setList = (open: boolean) => toggleChatList(open);
@@ -335,10 +337,6 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
         )}
         {!compact && (
           <div className="chat-tools">
-            <button type="button" className="pill" onClick={showInbox}>
-              <Inbox size={14} strokeWidth={1.8} />
-              <span>{waiting ? t("inbox.titleN", { n: waiting }) : t("inbox.title")}</span>
-            </button>
             <button type="button" className="pill" onClick={showLog}>
               <ListChecks size={14} strokeWidth={1.8} />
               <span>{t("log.title")}</span>
@@ -445,6 +443,7 @@ function ConversationList({
 }) {
   const t = useStore((s) => s.t);
   const all = useStore((s) => s.conversations);
+  const failed = useStore((s) => s.notLoaded.conversations);
   const open = useStore((s) => s.conversationId);
   // The conversation Boni is answering in: marked, and not deleted meanwhile; the rest are used as ever.
   const working = useStore((s) =>
@@ -481,6 +480,7 @@ function ConversationList({
           onClick={() => {
             newConversation();
             onPick?.();
+            focusComposer();
           }}
         >
           <MessageSquarePlus size={15} strokeWidth={1.8} />
@@ -508,7 +508,12 @@ function ConversationList({
       />
       <div className="chat-groups">
         {all === null && <p className="muted small">{t("chats.loading")}</p>}
-        {all?.length === 0 && <p className="muted small">{t("chats.none")}</p>}
+        {all?.length === 0 &&
+          (failed ? (
+            <LoadFailed failed={failed} again={loadConversations} />
+          ) : (
+            <p className="muted small">{t("chats.none")}</p>
+          ))}
         {!!all?.length && !groups.length && (
           <p className="muted small" role="status">
             {t("chats.noMatch")}
@@ -517,8 +522,11 @@ function ConversationList({
         {groups.map(([g, items]) => (
           <section key={g} className="chat-group">
             <h3>{g === "pinned" ? t("chats.pinned") : t(`chats.when.${g}`)}</h3>
-            {items.map((c) =>
-              editing?.id === c.id ? (
+            {items.map((c) => {
+              // Said with whose it is: each row has the same three buttons (task 225, problem 388).
+              const named = (act: string) =>
+                t("chats.actOn", { act: t(act), title: c.title || t("chats.untitled") });
+              return editing?.id === c.id ? (
                 <div key={c.id} className="chat-rename">
                   <RenameInput
                     className="input"
@@ -559,7 +567,7 @@ function ConversationList({
                     type="button"
                     className={`icon-btn chat-pin${c.pinned ? " on" : ""}`}
                     title={c.pinned ? t("chats.unpin") : t("chats.pin")}
-                    aria-label={c.pinned ? t("chats.unpin") : t("chats.pin")}
+                    aria-label={named(c.pinned ? "chats.unpin" : "chats.pin")}
                     aria-pressed={c.pinned}
                     onClick={() => void pinConversation(c.id, !c.pinned)}
                   >
@@ -573,7 +581,7 @@ function ConversationList({
                     type="button"
                     className="icon-btn"
                     title={t("chats.rename")}
-                    aria-label={t("chats.rename")}
+                    aria-label={named("chats.rename")}
                     onClick={() => {
                       setEditing({ id: c.id });
                     }}
@@ -584,15 +592,15 @@ function ConversationList({
                     type="button"
                     className="icon-btn"
                     title={t("chats.delete")}
-                    aria-label={t("chats.delete")}
+                    aria-label={named("chats.delete")}
                     disabled={c.id === working}
                     onClick={() => void removeConversation(c.id)}
                   >
                     <Trash2 size={13} strokeWidth={1.8} />
                   </button>
                 </div>
-              ),
-            )}
+              );
+            })}
           </section>
         ))}
       </div>
@@ -606,6 +614,20 @@ function ConversationList({
  * other chats), and nothing moves under the finger while it taps.
  */
 const keepFocus = (e: React.PointerEvent) => e.preventDefault();
+/** «Nueva conversación»: what is typed next goes to its box (at once: a phone raises its keyboard only on the tap). */
+export const focusComposer = () =>
+  focusAtEnd(document.querySelector<HTMLTextAreaElement>(".chat-composer textarea"));
+
+/** On the phone a notice sits over the box, as tall as its text makes it (styles.css `--composer`). */
+function composerTall(box: HTMLFormElement | null) {
+  const app = box?.closest<HTMLElement>(".m-app");
+  if (!box || !app) return;
+  const seen = new ResizeObserver(() =>
+    app.style.setProperty("--composer", `${Math.round(box.offsetHeight)}px`),
+  );
+  seen.observe(box);
+  return () => seen.disconnect();
+}
 
 function Composer({ inWindow }: { inWindow: boolean }) {
   const t = useStore((s) => s.t);
@@ -638,6 +660,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
   };
   return (
     <form
+      ref={composerTall}
       className="chat-composer"
       onSubmit={(e) => {
         e.preventDefault();
@@ -680,7 +703,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
               className={`chat-chip upload ${u.state}`}
               aria-busy={u.state === "uploading"}
             >
-              <span className="chat-chip-text">{u.name}</span>
+              <span className="chat-chip-text">{fileName(u.name)}</span>
               <span className="chat-chip-word">
                 {u.state === "uploading" ? `${percent(u)} %` : t(`drop.state.${u.state}`)}
               </span>
@@ -688,7 +711,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
                 <span
                   className="chat-chip-bar"
                   role="progressbar"
-                  aria-label={u.name}
+                  aria-label={fileName(u.name)}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={percent(u)}
@@ -701,7 +724,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
                   onPointerDown={keepFocus}
                   onClick={() => forgetUpload(u.key)}
                   title={t("point.remove")}
-                  aria-label={`${t("point.remove")}: ${u.name}`}
+                  aria-label={`${t("point.remove")}: ${fileName(u.name)}`}
                 >
                   <X size={12} strokeWidth={2} />
                 </button>
@@ -756,7 +779,7 @@ function Composer({ inWindow }: { inWindow: boolean }) {
         )}
         <ModelChip />
         {/* Over a screen there is something to point at: the pointer marks what the message is about. */}
-        {inWindow && (
+        {inWindow && !phoneLayout() && (
           <button
             type="button"
             className={`icon-btn chat-point${pointing ? " on" : ""}`}
@@ -1390,13 +1413,7 @@ function readable(v: unknown, lang: string): string | null {
   const locale = lang === "en" ? "en-GB" : "es-ES";
   if (INSTANT.test(v)) {
     const ms = Date.parse(v);
-    return Number.isNaN(ms)
-      ? null
-      : new Intl.DateTimeFormat(locale, {
-          dateStyle: "medium",
-          timeStyle: "short",
-          timeZone: deviceZone(),
-        }).format(ms);
+    return Number.isNaN(ms) ? null : dayAndTime(ms, locale);
   }
   if (CIVIL_DAY.test(v)) {
     const [y, m, d] = v.split("-").map(Number);
@@ -2615,15 +2632,15 @@ export function InboxView() {
   const queue = useInboxQueue();
   const learning = useStore((s) => s.cellNotices);
   const instructions = useStore((s) => s.instructionNotices);
+  const list = useRef<HTMLDivElement>(null);
+  const focus = useCardFocus(list);
   useEffect(() => {
     void loadInbox();
   }, []);
   return (
-    <div className="agent-page">
+    <div className="agent-page" ref={list} {...focus}>
       <p className="muted small">{t("inbox.help")}</p>
-      {queue.length + learning.length + instructions.length === 0 && (
-        <p className="muted center-note">{t("inbox.empty")}</p>
-      )}
+      {queue.length + learning.length + instructions.length === 0 && <InboxEmpty />}
       {queue.map((x) =>
         "p" in x ? (
           <ProposalCard key={x.p.id} p={x.p} wide />
@@ -2800,6 +2817,7 @@ function Accuracy({ t, areas, lang }: { t: T; areas: AreaAccuracy[]; lang: strin
 export function LogView() {
   const t = useStore((s) => s.t);
   const runs = useStore((s) => s.runs);
+  const failed = useStore((s) => s.notLoaded.runs);
   const rejected = useStore((s) => s.refusals);
   const auto = useStore((s) => s.autoAccept);
   const accuracy = useStore((s) => s.accuracy);
@@ -2807,10 +2825,7 @@ export function LogView() {
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null | "loading">(null);
   const [groups, setGroups] = useState<Set<string>>(new Set());
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
+  const when = (at: number) => moment(at, localeOf(lang));
   const toggle = (id: string) => {
     if (open === id) return setOpen(null);
     setOpen(id);
@@ -2828,7 +2843,7 @@ export function LogView() {
         >
           <span className="log-title">{runTitle(t, r)}</span>
           <span className="log-result muted">
-            {when.format(r.started)} · {runResult(t, r)}
+            {when(r.started)} · {runResult(t, r)}
           </span>
         </button>
         {/* A stopped run may have left changes (a limit stopped it after some): it can be undone too. */}
@@ -2844,9 +2859,13 @@ export function LogView() {
   );
   return (
     <div className="agent-page">
-      {runs.length === 0 && rejected.length === 0 && (
-        <p className="muted center-note">{t("log.empty")}</p>
-      )}
+      {runs.length === 0 &&
+        rejected.length === 0 &&
+        (failed ? (
+          <LoadFailed failed={failed} again={loadRuns} />
+        ) : (
+          <p className="muted center-note">{t("log.empty")}</p>
+        ))}
       {/* What Boni ran is here; what he changed by hand is «Auditoría»'s, a click away (task 222, problem 310). */}
       <p className="log-mine">
         <button
@@ -2874,7 +2893,7 @@ export function LogView() {
                     {t("log.what.rejected")} · «{e.rejected.title || t("page.untitled")}»
                   </span>
                   <span className="log-result muted">
-                    {when.format(e.rejected.at)}
+                    {when(e.rejected.at)}
                     {e.rejected.collection ? ` · ${e.rejected.collection}` : ""}
                   </span>
                 </div>
@@ -2900,7 +2919,7 @@ export function LogView() {
               >
                 <span className="log-title">{t("log.quiet", { n: e.quiet.length })}</span>
                 <span className="log-result muted">
-                  {when.format(last.started)} – {when.format(first.started)}
+                  {when(last.started)} – {when(first.started)}
                 </span>
               </button>
               {shown && <ul className="log-list log-group">{e.quiet.map(line)}</ul>}
@@ -2926,11 +2945,8 @@ function RunSteps({ t, detail }: { t: T; detail: RunDetail | null | "loading" })
   const money = (usd: number) => moneyText(lang, usd);
   const w = runWords(t, detail, money);
   const copy = () => {
-    const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      dateStyle: "short",
-      timeStyle: "short",
-      timeZone: deviceZone(),
-    }).format(detail.started);
+    // Pasted somewhere else, «Hoy» would say nothing.
+    const when = dayAndTime(detail.started, localeOf(lang));
     void navigator.clipboard
       .writeText(runCopy(t, detail, w, when))
       .then(() => toast(t("log.copied")));

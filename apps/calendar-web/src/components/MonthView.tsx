@@ -2,15 +2,17 @@
 import {
   type CivilDay,
   civilFromDays,
+  type DaySegment,
   formatMinute,
+  isoWeek,
   isProposalId,
+  type Locale,
   layoutSpans,
-  monthNames,
   startOfMonth,
   startOfWeek,
   weekdayNames,
 } from "@boni/calendar";
-import { Check, Repeat } from "lucide-react";
+import { Check, CornerDownRight, Repeat } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -20,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { monthWord } from "../dateText.ts";
 import type { DayIndex } from "../engine/dayIndex.ts";
 import { clamp, looksLikeNotch, wheelPixels } from "../engine/viewport.ts";
 import { dayName, eventName } from "../eventName.ts";
@@ -34,11 +37,21 @@ import { useTouchGestures } from "./useTouch.ts";
 
 const LANE = 19;
 const HEAD = 26;
+/** On a phone «+N más» is for a finger, and the last weeks stay over the floating button. */
+const MORE_PHONE = 28;
+const FAB_ROOM = 84;
 const BUFFER = 3;
 /** Rows are positioned relative to an epoch that only moves every this many weeks, so scrolling never shifts existing rows. */
 const EPOCH_WEEKS = 26;
 
+/** When a chip starts; where it only goes on from the day before, until when. */
+function chipTime(s: DaySegment, h24: boolean, locale: Locale): string {
+  if (!s.continuesBefore) return formatMinute(s.start, h24, locale);
+  return s.continuesAfter ? "" : `–${formatMinute(s.end, h24, locale)}`;
+}
+
 export function MonthView() {
+  const compact = useApp((s) => s.compact);
   const settings = useApp((s) => s.settings);
   const nav = useApp((s) => s.nav);
   const index = useDayIndex();
@@ -130,7 +143,8 @@ export function MonthView() {
     const measure = () => {
       const dpr = window.devicePixelRatio || 1;
       // Whole device pixels for rows and columns: fractional boxes soften the text inside them.
-      setRowH(Math.floor((body.clientHeight * dpr) / ROWS) / dpr);
+      const room = body.clientHeight - (useApp.getState().compact ? FAB_ROOM : 0);
+      setRowH(Math.floor((room * dpr) / ROWS) / dpr);
       (body.parentElement ?? body).style.setProperty(
         "--mcol",
         `${Math.floor((body.clientWidth * dpr) / 7) / dpr}px`,
@@ -140,7 +154,8 @@ export function MonthView() {
     const ro = new ResizeObserver(measure);
     ro.observe(body);
     return () => ro.disconnect();
-  }, []);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a phone's rows are measured otherwise
+  }, [compact]);
 
   // Navigation requests.
   const firstRun = useRef(true);
@@ -262,6 +277,8 @@ export function MonthView() {
               newId={newId}
               h24={settings.h24}
               locale={settings.locale}
+              compact={compact}
+              weekNumber={settings.weekNumbers}
             />
           ))}
         </div>
@@ -284,7 +301,10 @@ const WeekRow = memo(function WeekRow(p: {
   /** The event just created: without a title it shows only as a highlighted range. */
   newId: string | null;
   h24: boolean;
-  locale: "es" | "en";
+  locale: Locale;
+  compact: boolean;
+  /** Its number is shown. */
+  weekNumber: boolean;
 }) {
   const { weekStart, index } = p;
   const bars = useMemo(() => {
@@ -295,7 +315,8 @@ const WeekRow = memo(function WeekRow(p: {
     );
     return layoutSpans(items, weekStart, weekStart + 6);
   }, [index.allDay, weekStart]);
-  const capacity = Math.max(1, Math.floor((p.rowH - HEAD - 4) / LANE));
+  const more = p.compact ? MORE_PHONE : LANE;
+  const capacity = Math.max(1, Math.floor((p.rowH - HEAD - 4 - (more - LANE)) / LANE));
   const used = bars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
   // The bars never leave their week: over what fits (or with no line left for a day's hours), the last line is «+N más».
   const days = Array.from({ length: 7 }, (_, i) => weekStart + i);
@@ -305,6 +326,12 @@ const WeekRow = memo(function WeekRow(p: {
 
   return (
     <div className="week-row" style={{ top: `${p.top * p.rowH}px`, height: `${p.rowH}px` }}>
+      {p.weekNumber && (
+        // On a phone a day is as wide as its own number and this one: the word stays for who cannot see it.
+        <span className="month-week" title={t("grid.week", { n: isoWeek(weekStart + 3) })}>
+          {p.compact ? isoWeek(weekStart + 3) : t("grid.week", { n: isoWeek(weekStart + 3) })}
+        </span>
+      )}
       {days.map((day) => {
         const { y, m, d } = civilFromDays(day);
         const segs = [...(index.timed.get(day) ?? [])].sort(
@@ -333,7 +360,7 @@ const WeekRow = memo(function WeekRow(p: {
                 s.goTo(day, false);
               }}
             >
-              {d === 1 ? `${d} ${monthNames(p.locale, "short")[m - 1]?.toLowerCase()}` : d}
+              {d === 1 ? `${d} ${monthWord(m, p.locale)}` : d}
             </button>
             {shown.map((seg) => {
               const ev = index.byId.get(seg.eventId);
@@ -359,7 +386,8 @@ const WeekRow = memo(function WeekRow(p: {
                       {ev.done && <Check size={8} strokeWidth={3.5} />}
                     </span>
                   )}
-                  <span className="mchip-time">{formatMinute(seg.start, p.h24)}</span>
+                  {seg.continuesBefore && <CornerDownRight size={10} className="goes-on" />}
+                  <span className="mchip-time">{chipTime(seg, p.h24, p.locale)}</span>
                   <span className="mchip-title">{ev.title || t("event.untitled")}</span>
                   {ev.recurrence && <Repeat size={10} className="rep" />}
                 </button>
@@ -369,6 +397,7 @@ const WeekRow = memo(function WeekRow(p: {
               <button
                 type="button"
                 className="more"
+                aria-label={t("month.more", { n: hidden })}
                 tabIndex={p.shown ? 0 : -1}
                 onClick={() => {
                   const s = useApp.getState();
@@ -376,7 +405,7 @@ const WeekRow = memo(function WeekRow(p: {
                   s.goTo(day, false);
                 }}
               >
-                {t("month.more", { n: hidden })}
+                {p.compact ? `+${hidden}` : t("month.more", { n: hidden })}
               </button>
             )}
           </div>

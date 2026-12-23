@@ -15,6 +15,8 @@ import { DatabaseBlock, SystemPill } from "./DatabaseBlock.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
 import { RolesTags } from "./Roles.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
+import { LargeHeading } from "./titleInView.tsx";
 
 /** One collection on a page of its own: its name, its protection (unlocked only here), what it can do and its rows. */
 export function CollectionView() {
@@ -50,10 +52,10 @@ export function CollectionView() {
       <div className="doc">
         {/* Its mother, where it is in the tree (a collection at the root has none). */}
         <div className="row-kind">{mother?.name ?? ""}</div>
-        <h1 className="cols-title">
-          {type.icon && <span>{type.icon}</span>}
+        <LargeHeading>
+          <ThingIcon of={type} size={26} none={null} />
           {type.name}
-        </h1>
+        </LargeHeading>
         <div className="col-protect">
           <span className="muted small">{t("col.ai")}</span>
           {type.system ? <SystemPill /> : <ProtectionMenu type={type} canUnlock />}

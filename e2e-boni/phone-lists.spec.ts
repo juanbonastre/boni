@@ -377,7 +377,7 @@ test("a list or a page's collection the server does not give says so in its plac
   // In a page, with no answer at all.
   await fault(page, { on: "POST api/data/blocks/rows" });
   await main(page, "Mi día").tap();
-  await expect(failed).toContainText("No connection to the server");
+  await expect(failed).toContainText("Offline");
   await fault(page, null);
   await again.tap();
   await expect(titles(page).first()).toHaveText("Dentista");

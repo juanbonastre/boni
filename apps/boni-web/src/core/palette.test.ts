@@ -1,5 +1,5 @@
 // The colours of the styles against what is under them, read from styles.css: a chart's tones (problem 280), the text on
-// the accent (285) and what is chosen (286), in both themes.
+// the accent (285), what is chosen (286), small text on every surface (510), a hint (512) and a dialog's lines (470).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -67,4 +67,43 @@ it("a kept chart keeps its colour, in the theme's tone; one outside the palette 
   expect(PALETTE.map((c) => toneOf(c.hex))).toEqual(PALETTE.map((c) => `var(--tone-${c.name})`));
   expect(PALETTE.map((c) => dark[`--tone-${c.name}`])).toEqual(PALETTE.map((c) => c.hex));
   expect([toneOf("#123456"), toneOf(null), toneOf(undefined)]).toEqual(["#123456", null, null]);
+});
+
+describe.each([
+  ["dark", dark],
+  ["light", light],
+])("small text in the %s theme (problem 510)", (_name, tokens) => {
+  it.each(["--muted", "--bad", "--good", "--now"])(
+    "%s reaches 4.5 to 1 on every surface",
+    (text) => {
+      for (const under of ["--bg", "--surface", "--surface-2", "--sidebar"])
+        expect(ratio(rgb(tokens[text]), rgb(tokens[under])), under).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it("the count of the sidebar's chosen row does too", () => {
+    const [r = 0, g = 0, b = 0, alpha = 0] = (tokens["--accent-soft"]?.match(/[\d.]+/g) ?? []).map(
+      Number,
+    );
+    const row = over([r, g, b], alpha, rgb(tokens["--sidebar"]));
+    expect(ratio(rgb(tokens["--muted"]), row)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+it("a hint is written in --muted and never fainter (problem 512)", () => {
+  expect(css).toMatch(/\n::placeholder \{\n {2}color: var\(--muted\);\n {2}opacity: 1;\n\}/);
+  const hints = [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter(
+    ([, who = "", what = ""]) =>
+      /::placeholder|\.doc-hint/.test(who) || what.includes("content: attr(data-placeholder"),
+  );
+  expect(hints.length).toBeGreaterThan(2);
+  for (const [, who, what] of hints) expect(what, who).not.toContain("opacity: 0");
+});
+
+it("in the dark theme a dialog's lines stand out from it as they do in the light one (problem 470)", () => {
+  const dialog = { ...dark, ...tokensOf(':root:not([data-theme="light"]) .modal') };
+  for (const line of ["--line-soft", "--line"])
+    expect(ratio(rgb(dialog[line]), rgb(dialog["--surface"]))).toBeGreaterThanOrEqual(
+      ratio(rgb(light[line]), rgb(light["--surface"])),
+    );
 });

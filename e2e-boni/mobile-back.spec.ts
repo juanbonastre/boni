@@ -107,12 +107,21 @@ test("problem 28 · what is closed by its own button leaves no Back behind; at I
   await leaves(page);
 });
 
-test("problem 28 · a reload over an open note starts at Inicio with no old Back to swallow", async ({
+test("problem 28 · a reload over an open note comes back to it (352), and Back goes on from there", async ({
   page,
 }) => {
   await openInBrowser(page);
   await openNote(page);
   await page.reload();
+  await expect(page.locator(".row-doc")).toBeVisible();
+  await steps(page, 3);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Libros");
+  await page.reload();
+  await expect(title(page)).toHaveText("Libros");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Páginas");
+  await page.goBack();
   await expect(title(page)).toHaveText("Inicio");
   await leaves(page);
 });

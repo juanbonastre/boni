@@ -1,6 +1,6 @@
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { join, normalize, resolve, sep } from "node:path";
 import type { ToolRegistry } from "@boni/agent";
 import {
   dayToIso,
@@ -32,7 +32,7 @@ import {
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
-import { BlocksError, blockRowsOf, computeBlocks } from "./blocks.ts";
+import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
 import { createByName, sharedKind } from "./byName.ts";
 import {
   type CalendarSource,
@@ -46,6 +46,7 @@ import {
   addFile,
   changeColumn,
   changedRows,
+  copyRow,
   createCollection,
   createRow,
   DataError,
@@ -109,9 +110,21 @@ import {
 import { noteRequest } from "./perf.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { noticesOfAccount, type Push } from "./reminders.ts";
-import { bodyOf, CORS, header, KEPT, SAFE, send, sendFileChunks, tokenOf } from "./reply.ts";
+import {
+  bodyOf,
+  CORS,
+  header,
+  KEPT,
+  MAX_BODY,
+  SAFE,
+  send,
+  sendFileChunks,
+  TooLarge,
+  tokenOf,
+} from "./reply.ts";
 import { allowed, type Listener, ROUTES, routeOf } from "./routes.ts";
 import type { SecretKey } from "./secret.ts";
+import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { fileUses, trashOf } from "./trash.ts";
@@ -208,17 +221,6 @@ export interface App {
   close(): void;
 }
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".ico": "image/x-icon",
-  ".map": "application/json",
-};
-
 /**
  * The web app's own files: only its scripts and styles run (inline style attributes are React's), it
  * talks to this server or to https (external calendars without a server), and no other site may frame it.
@@ -284,6 +286,7 @@ const CONFLICTS = new Set([
   "plays-role",
   "would-empty",
   "changed",
+  "body-changed",
   "stale",
 ]);
 
@@ -387,6 +390,15 @@ export function makeApp(opts: ServerOptions): App {
     moneyOf: (account) => {
       const store = moneyStore(account);
       return store ? new StoreMoney(store) : null;
+    },
+    rowsOf: (account, ids, device) => {
+      const store = moneyStore(account);
+      const def = store?.schema().types.t_movimiento;
+      if (!store || !def) return null;
+      const rows = ids.flatMap((id) => store.get(id)?.entity ?? []);
+      const { date, amount, category } = rolesOf(store.schema(), def.id);
+      const read = [def.titleField, date, amount, category].filter((f): f is string => !!f);
+      return listedRows(store, def, rows, read, { device, now: (opts.now ?? Date.now)() });
     },
     ...(opts.now ? { now: opts.now } : {}),
   });
@@ -992,9 +1004,13 @@ export function makeApp(opts: ServerOptions): App {
           });
         }
         if (route === "POST /api/data/types/:type/rows") {
-          const b = (await bodyOf(req)) as { values?: unknown };
+          const b = (await bodyOf(req)) as { values?: unknown; copy?: unknown; title?: unknown };
           return send(res, 200, {
-            row: createRow(store, params.type ?? "", b.values ?? {}, s.device),
+            // `copy`: a row's duplicate, named `title`.
+            row:
+              b.copy === undefined
+                ? createRow(store, params.type ?? "", b.values ?? {}, s.device)
+                : copyRow(store, params.type ?? "", b.copy, b.title, s.device),
           });
         }
         if (route === "POST /api/data/blocks" || route === "POST /api/data/blocks/rows") {
@@ -1110,10 +1126,11 @@ export function makeApp(opts: ServerOptions): App {
           }
         }
         if (route === "PUT /api/data/rows/:id") {
-          const b = (await bodyOf(req)) as { values?: unknown; body?: unknown; was?: unknown };
+          const b = await bodyOf(req);
           const id = params.id ?? "";
           if (inTrash(store, id)) return send(res, 410, { error: "deleted" });
-          return send(res, 200, { row: updateRow(store, id, b.values, s.device, b.body, b.was) });
+          const row = updateRow(store, id, b.values, s.device, b.body, b.was, b.bodyPart);
+          return send(res, 200, { row });
         }
         if (route === "DELETE /api/data/rows/:id") {
           removeRow(store, params.id ?? "", s.device);
@@ -1703,7 +1720,9 @@ export function makeApp(opts: ServerOptions): App {
     }
   };
 
+  const files = staticFiles();
   const staticFile = async (
+    req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
     listener: Listener,
@@ -1738,15 +1757,15 @@ export function makeApp(opts: ServerOptions): App {
       return send(res, 404, { error: "not-found" });
     try {
       if ((await stat(file)).isDirectory()) file = join(file, "index.html");
-      const data = await readFile(file);
-      res.writeHead(200, {
+      const answer = await files(file, req.headers);
+      res.writeHead(answer.status, {
         ...PAGE,
-        "content-type": MIME[extname(file)] ?? "application/octet-stream",
+        ...answer.headers,
         "cache-control": rel.startsWith("assets/")
           ? "public, max-age=31536000, immutable"
           : "no-cache",
       });
-      res.end(data);
+      res.end(answer.body);
     } catch {
       send(res, 404, { error: "not-found" });
     }
@@ -1770,8 +1789,10 @@ export function makeApp(opts: ServerOptions): App {
       const handle =
         url.pathname.startsWith("/api/") || url.pathname === "/healthz"
           ? api(req, res, url, listener)
-          : staticFile(res, url.pathname, listener);
+          : staticFile(req, res, url.pathname, listener);
       handle.catch((e) => {
+        if (e instanceof TooLarge && !res.headersSent)
+          return send(res, 413, { error: "too-large", max: MAX_BODY });
         console.error(e);
         if (!res.headersSent) send(res, 500, { error: "server" });
         else res.end();

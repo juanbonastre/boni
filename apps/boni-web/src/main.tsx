@@ -2,10 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { installBrowserBack } from "./browserBack.ts";
+import { readLater } from "./components/Later.tsx";
 import { PeekPage } from "./components/Peek.tsx";
 import { PicturePage } from "./Picture.tsx";
 import { androidBack, init } from "./store.ts";
 import { WidgetPage } from "./Widget.tsx";
+// Before the app's own, which change it: with the diagrams it would come after them (problem 410).
+import "@xyflow/react/dist/style.css";
 import "./styles.css";
 
 // One page, four roles: the main window, one desktop widget (`?widget=<id>&chart=<chart id>`), the picture of one
@@ -56,5 +59,6 @@ if (pictureId) {
       </StrictMode>,
     );
     installBrowserBack();
+    readLater();
   });
 }

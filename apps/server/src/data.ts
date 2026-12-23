@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   branch,
@@ -45,7 +46,7 @@ import {
   savedViewsOf,
 } from "@boni/views";
 import { startsByBoni } from "./flowTriggers.ts";
-import { mimeOf } from "./paths.ts";
+import { FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { isSystemCollection, type SystemCollections } from "./systemCollections.ts";
 
 /**
@@ -693,6 +694,45 @@ export function createRow(store: UserStore, type: string, values: unknown, devic
   }
 }
 
+/**
+ * «Duplicar» of a row (task 223): another of its collection with `title`, its values and its text, each with where it
+ * came from. What no screen shows (where a record was read from) stays the original's alone.
+ */
+export function copyRow(
+  store: UserStore,
+  type: string,
+  id: unknown,
+  title: unknown,
+  device?: string,
+) {
+  const e = typeof id === "string" ? store.get(id) : null;
+  const def = userTypes(store).find((t) => t.id === type);
+  if (!e || !def || e.entity.type !== type || e.entity.deleted !== undefined)
+    throw new DataError("not-found");
+  const own = label("user", def.sensitivity, [{ kind: "user-edit", id: device ?? "device" }]);
+  const from = (field: string) => {
+    const was = e.labels[field];
+    return was ? join(was, own) : own;
+  };
+  const writes: Record<string, { value: unknown; label: Label }> = {};
+  for (const f of def.fields) {
+    let value = e.entity.values[f.id];
+    // A record it points to and that is gone (in the trash) is not pointed to anew: no write takes it.
+    if (f.relation) {
+      const there = (x: unknown) =>
+        typeof x === "string" && store.get(x)?.entity.deleted === undefined && !!store.get(x);
+      value = Array.isArray(value) ? value.filter(there) : there(value) ? value : null;
+    }
+    if (f.archived || f.hidden || isEmptyValue(value)) continue;
+    writes[f.id] = { value, label: from(f.id) };
+  }
+  if (typeof title === "string" && title.length <= MAX_TEXT && writes[def.titleField])
+    writes[def.titleField] = { value: title, label: from(def.titleField) };
+  if (e.entity.body) writes[BODY] = { value: e.entity.body, label: from(BODY) };
+  const { entity } = store.create(type, writes, meta(device));
+  return { id: entity.id, values: entity.values, updated: entity.updated };
+}
+
 /** The images a page can paint in a note's text (an SVG in an image cannot run anything), and how big at most. */
 const INLINE = new Set([
   "image/png",
@@ -766,12 +806,60 @@ export function addFile(
     (f) => f.type === "file" && !f.archived,
   ) as TypeDef["fields"][number];
   const sha = store.putFile(bytes, mimeOf(name));
-  const row = createRow(store, def.id, { [def.titleField]: name, [field.id]: sha }, device);
-  return { id: row.id, name, type: def.id };
+  const free = freeFileName(store, def, name);
+  const row = createRow(store, def.id, { [def.titleField]: free, [field.id]: sha }, device);
+  return { id: row.id, name: free, type: def.id };
+}
+
+/** A file's name in its collection and folder: «acta (2).pdf» when there is an «acta.pdf» (two files are told apart). */
+export function freeFileName(
+  store: UserStore,
+  def: TypeDef,
+  name: string,
+  folder?: unknown,
+): string {
+  const taken = new Set(
+    store
+      .entities(def.id)
+      .filter((e) => e.values[FOLDER_FIELD] === folder)
+      .map((e) => String(e.values[def.titleField] ?? "")),
+  );
+  const dot = name.lastIndexOf(".");
+  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  let free = name;
+  for (let n = 2; taken.has(free); n++) free = `${base} (${n})${ext}`;
+  return free;
+}
+
+/** From here a note's text has a mark, and the app sends what changes in it (task 225, problem 411). */
+const LONG_BODY = 16_000;
+/** What names a long text: a part of it (`bodyPart`) goes only into the very text it was made on. */
+const markOf = (body: string | undefined): { bodyMark?: string } =>
+  body && body.length >= LONG_BODY
+    ? { bodyMark: createHash("sha256").update(body, "utf16le").digest("base64url") }
+    : {};
+
+/** `now` with a part of the app's put in it: `cut` characters from `at` go and `put` comes in their place. */
+function withPart(now: string | undefined, part: unknown): string {
+  const p = (part && typeof part === "object" ? part : {}) as Record<string, unknown>;
+  const { of, at, cut, put } = p;
+  if (typeof of !== "string" || typeof put !== "string") throw new DataError("bad-body");
+  if (!Number.isInteger(at) || !Number.isInteger(cut)) throw new DataError("bad-body");
+  const mark = markOf(now).bodyMark;
+  // Another text than the app had: nothing is written, and it sends the whole of its own.
+  if (!mark || mark !== of) throw new DataError("body-changed");
+  const from = at as number;
+  const to = from + (cut as number);
+  const text = now as string;
+  if (from < 0 || to < from || to > text.length) throw new DataError("bad-body");
+  return text.slice(0, from) + put + text.slice(to);
 }
 
 /** One row with its body (a row opened as a page). */
-export function getRow(store: UserStore, id: string): DataRow & { type: string } {
+export function getRow(
+  store: UserStore,
+  id: string,
+): DataRow & { type: string; bodyMark?: string } {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
     throw new DataError("not-found");
@@ -781,6 +869,7 @@ export function getRow(store: UserStore, id: string): DataRow & { type: string }
     values: e.entity.values,
     updated: e.entity.updated,
     body: e.entity.body ?? "",
+    ...markOf(e.entity.body),
   };
 }
 
@@ -823,6 +912,7 @@ export function updateRow(
   device?: string,
   body?: unknown,
   was?: unknown,
+  bodyPart?: unknown,
 ) {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
@@ -836,12 +926,13 @@ export function updateRow(
         values: e.entity.values,
         updated: e.entity.updated,
       });
-    if (body !== undefined) {
-      if (typeof body !== "string") throw new DataError("bad-body");
-      if (body.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
+    const text = bodyPart !== undefined ? withPart(e.entity.body, bodyPart) : body;
+    if (text !== undefined) {
+      if (typeof text !== "string") throw new DataError("bad-body");
+      if (text.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
-        value: body || null,
+        value: text || null,
         label: label(
           "user",
           def?.sensitivity ?? "personal",
@@ -851,7 +942,13 @@ export function updateRow(
       };
     }
     const u = store.update(id, writes, meta(device));
-    return { id: u.entity.id, values: u.entity.values, updated: u.entity.updated };
+    return {
+      id: u.entity.id,
+      values: u.entity.values,
+      updated: u.entity.updated,
+      // Only of the text as it was sent: a store that kept it another way gives none, and the next goes whole.
+      ...(text !== undefined && u.entity.body === text ? markOf(text as string) : {}),
+    };
   } catch (err) {
     if (err instanceof DataError) throw err;
     throw refusedValues(store.schema().types[e.entity.type], values);
@@ -1417,6 +1514,12 @@ export function deleteCollection(store: UserStore, type: string, device?: Who): 
   if (!userTypes(store).some((t) => t.id === type)) throw new DataError("not-found");
   const schema = store.schema();
   const live = branch(schema, type).filter((id) => !schema.types[id]?.archived);
+  // What it has inside is said by name (task 223): its own table may count none.
+  const inside = live.filter((id) => schema.types[id]?.parent === type);
+  if (inside.length)
+    throw new DataError("not-empty", {
+      inside: inside.slice(0, 3).map((id) => schema.types[id]?.name ?? ""),
+    });
   if (live.length > 1 || live.some((id) => store.count(id) > 0)) throw new DataError("not-empty");
   store.applySchema({ op: "archive_type", type, archived: true }, meta(device));
 }

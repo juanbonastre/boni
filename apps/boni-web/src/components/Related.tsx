@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { RelatedGroup } from "../core/agent.ts";
+import { titleShown } from "../core/fileName.ts";
 import { openRow, toggleRelated, toggleRelatedGroup, useStore } from "../store.ts";
 
 /**
@@ -13,6 +14,7 @@ export function RelatedSection({ type, groups }: { type: string; groups: Related
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
   const ui = useStore((s) => s.dataTypes?.find((x) => x.id === type)?.rowUi);
+  const types = useStore((s) => s.dataTypes);
   const open = ui?.related === true;
   const folded = new Set(ui?.folded ?? []);
   const day = (d: string) =>
@@ -74,7 +76,10 @@ export function RelatedSection({ type, groups }: { type: string; groups: Related
                             onClick={() => void openRow(g.type, r.id)}
                           >
                             <span className="row-related-title">
-                              {r.title || t("page.untitled")}
+                              {titleShown(
+                                types?.find((x) => x.id === g.type),
+                                r.title,
+                              ) || t("page.untitled")}
                             </span>
                             {r.date && <span className="muted">{day(r.date)}</span>}
                           </button>

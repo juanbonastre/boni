@@ -218,11 +218,13 @@ describe("the store", () => {
     }
   });
 
+  /** The migration that remakes them: the last one that is code. */
+  const REMAKE = MIGRATIONS.findLastIndex((m) => typeof m !== "string");
   it("A-49 · remakes the records and their history with the long values last, keeping every row, its place and the log's counter (task 173)", () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-store-"));
     dirs.push(dir);
     const db = new DatabaseSync(join(dir, "old.db"));
-    const before = MIGRATIONS.length - 1;
+    const before = REMAKE;
     for (const m of MIGRATIONS.slice(0, before)) typeof m === "string" ? db.exec(m) : m(db);
     db.exec(`PRAGMA user_version = ${before}`);
     const put = db.prepare(
@@ -304,7 +306,7 @@ describe("the store", () => {
     const again = new DatabaseSync(join(dir, "old.db"));
     try {
       const once = rows(again);
-      (MIGRATIONS.at(-1) as (d: DatabaseSync) => void)(again);
+      (MIGRATIONS[REMAKE] as (d: DatabaseSync) => void)(again);
       expect(rows(again)).toEqual(once);
     } finally {
       again.close();
@@ -469,7 +471,7 @@ describe("the store", () => {
     const s1 = store.stamp("t_libro");
     expect(s1).toEqual({
       count: 2,
-      updated: Math.max(...store.list("t_libro").map((e) => e.entity.updated)),
+      updated: store.get(gone.entity.id)?.entity.deleted,
     });
     store.update(a.entity.id, { f_titulo: { value: "Uno bis", label: OWNER } }, me);
     const s2 = store.stamp("t_libro");
@@ -478,6 +480,24 @@ describe("the store", () => {
     store.remove(a.entity.id, me);
     expect(store.stamp("t_libro").count).toBe(1);
     expect(store.stamp("t_nada")).toEqual({ count: 0, updated: 0 });
+  });
+
+  it("problem 387 · one brought back as another goes, as many as before: the type's stamp is another", () => {
+    let at = 1_000;
+    const store = openUserStore(join(fresh().dir, "otra.db"), { now: () => ++at });
+    stores.push(store);
+    store.applySchema({ op: "create_type", type: persona() }, me);
+    store.applySchema({ op: "create_type", type: libro() }, me);
+    const made = (v: string) =>
+      store.create("t_libro", { f_titulo: { value: v, label: OWNER } }, me).entity;
+    const [one, two] = [made("Uno"), made("Dos")];
+    store.remove(one.id, me);
+    const before = store.stamp("t_libro");
+    store.remove(two.id, me);
+    store.restore(one.id, me);
+    expect(store.list("t_libro").map((e) => e.entity.updated)).toEqual([one.updated]);
+    expect(store.stamp("t_libro").count).toBe(before.count);
+    expect(store.stamp("t_libro").updated).toBeGreaterThan(before.updated);
   });
 
   it("sees a schema another connection changed (the import while the server runs)", () => {
@@ -855,7 +875,9 @@ describe("the store", () => {
       { kind: "delete", target: keep.entity.id, undone: false },
     ]);
     expect(store.runUndoable("r9")).toBe(true);
+    expect(store.runsTouched()).toEqual([]);
     store.undoRun("r9", me);
+    expect(store.runsTouched()).toEqual(["r9"]);
     expect(store.runOps("r9").every((o) => o.undone)).toBe(true);
     expect(store.runUndoable("r9")).toBe(false);
     expect(store.runOps("nada")).toEqual([]);

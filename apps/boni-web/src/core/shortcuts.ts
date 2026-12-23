@@ -102,6 +102,15 @@ export function summary(
   return parts;
 }
 
+/** What was just captured, for its notice: what it was, as typed, and its amount («Menú con Ana, 1.234,56 €»). */
+export function captured(form: FormComponent, values: F.Values, lang: string): string {
+  const first = (type: "text" | "amount") =>
+    form.fields.find((f) => f.type === type && !F.isEmpty(values[f.id]) && F.isVisible(f, values));
+  return [first("text"), first("amount")]
+    .flatMap((f) => (f ? summary({ ...form, fields: [f] }, values, {}, lang) : []))
+    .join(", ");
+}
+
 /** A name to start from: the first text typed (a concept), else the two most telling parts of the summary. */
 export function suggestedLabel(
   form: FormComponent,

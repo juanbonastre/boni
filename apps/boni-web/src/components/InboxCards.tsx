@@ -48,7 +48,9 @@ import {
   setCorrection,
   useCorrectionOf,
 } from "../core/corrections.ts";
+import { triggerText } from "../core/flowText.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
+import { dayText } from "../core/recordLine.ts";
 import { forgetUnread } from "../core/unreadTyping.ts";
 import { webmailOf } from "../core/webmail.ts";
 import { coincide, saidWhen } from "../core/when.ts";
@@ -70,17 +72,19 @@ import {
   peekMail,
   rejectProposal,
   showAutomation,
+  showInbox,
   showRun,
   toggleInbox,
   useStore,
 } from "../store.ts";
 import { CallRows, functionRowName, ValueText } from "./Chat.tsx";
 import { Cell } from "./DatabaseBlock.tsx";
-import { triggerText } from "./FlowEditor.tsx";
-import { FlowPreview } from "./FlowPreview.tsx";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
+import { useCardFocus } from "./inboxFocus.ts";
+import { FlowPreview } from "./Later.tsx";
 import { LearningCard } from "./LearningCard.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { GmailMark, KeptMail } from "./MailIcons.tsx";
 import { MenuRow, PointMenu } from "./Popover.tsx";
 import { RunProposalCard } from "./RunProposalCard.tsx";
@@ -104,17 +108,7 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
     panel.current?.focus();
     inboxFocused();
   }, [asked]);
-  // A card answered goes with the focus it had: the panel keeps it, and its Esc.
-  const held = useRef(false);
-  useEffect(() => {
-    const lost = () => held.current && document.activeElement === document.body;
-    if (!lost()) return;
-    // A frame later: a card's value left with a key takes the focus back itself (DatabaseBlock `backToValue`).
-    const frame = requestAnimationFrame(() => {
-      if (lost()) panel.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  });
+  const focus = useCardFocus(panel);
   // Closed from inside, or with the focus nowhere, it goes back to its button; from elsewhere it stays there.
   const close = () => {
     const at = document.activeElement;
@@ -150,13 +144,7 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
     <aside
       ref={panel}
       tabIndex={-1}
-      onFocus={() => {
-        held.current = true;
-      }}
-      onBlur={(e) => {
-        // A button waiting for the server is disabled: what it had is still the panel's.
-        held.current = !e.relatedTarget && !!(e.target as HTMLButtonElement).disabled;
-      }}
+      {...focus}
       className="side-panel inbox-panel"
       data-boni-action="inbox.pending"
       aria-label={t("inbox.title")}
@@ -164,6 +152,15 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
     >
       <header className="panel-head">
         <h2>{waiting ? t("inbox.titleN", { n: waiting }) : t("inbox.title")}</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={showInbox}
+          title={t("boni.widen")}
+          aria-label={t("boni.widen")}
+        >
+          <Maximize2 size={16} strokeWidth={1.8} />
+        </button>
         <button
           type="button"
           className="icon-btn"
@@ -175,7 +172,7 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
         </button>
       </header>
       <div className="panel-body inbox-list">
-        {waiting === 0 && <p className="muted center-note">{t("inbox.empty")}</p>}
+        {waiting === 0 && <InboxEmpty />}
         {queue.map((x) =>
           "p" in x ? <ProposalCard key={x.p.id} p={x.p} /> : <RequestCard key={x.r.id} r={x.r} />,
         )}
@@ -187,6 +184,19 @@ export function InboxPanel({ under = false }: { under?: boolean }) {
         ))}
       </div>
     </aside>
+  );
+}
+
+/** Nothing waits; or it could not be asked, which is not the same (task 225, problem 363). */
+export function InboxEmpty() {
+  const t = useStore((s) => s.t);
+  const failed = useStore((s) => s.notLoaded.inbox);
+  return failed ? (
+    <LoadFailed failed={failed} again={loadInbox} />
+  ) : (
+    <p className="muted center-note inbox-empty" tabIndex={-1}>
+      {t("inbox.empty")}
+    </p>
   );
 }
 
@@ -1429,11 +1439,11 @@ function DecideButtons({
           className={`btn decide-btn${busy === "done" ? " busy" : ""}`}
           disabled={!!busy || !!failed?.gone}
           aria-busy={busy === "done"}
-          aria-label={busy === "done" ? t("inbox.markingDone") : undefined}
-          title={t("inbox.doneHelp")}
+          aria-label={t(busy === "done" ? "inbox.markingDone" : "inbox.done")}
+          title={t("inbox.done")}
           onClick={done}
         >
-          <span className="decide-label">{t("inbox.done")}</span>
+          <span className="decide-label">{t("inbox.doneShort")}</span>
           {busy === "done" && <span className="spinner" aria-hidden="true" />}
         </button>
       )}
@@ -1579,12 +1589,7 @@ function MailSource({
   const [showEarlier, setShowEarlier] = useState(false);
   const day = (at: string | null) => {
     const ms = at ? Date.parse(at) : Number.NaN;
-    return Number.isFinite(ms)
-      ? new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-          day: "numeric",
-          month: "short",
-        }).format(ms)
-      : "";
+    return Number.isFinite(ms) ? dayText(at, lang) : "";
   };
   return (
     <>
@@ -1697,6 +1702,8 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
   const decide = async (how: "accept" | "done" | "reject" | "same") => {
     if (how !== "reject" && !fix.ready()) return;
     const e = fix.edits();
+    const { inbox, requests } = useStore.getState();
+    const at = inboxOrder(inbox, requests).findIndex((x) => "p" in x && x.p.id === id);
     await (how === "reject"
       ? rejectProposal(id)
       : how === "same" && same
@@ -1705,7 +1712,11 @@ function ProposalPageOf({ p, onDone }: { p: Proposal; onDone?: () => void }) {
     const s = useStore.getState();
     // A failed decision stays on the page, saying why under its buttons.
     if (s.decideErrors[id]) return;
-    if (s.view.kind === "proposal" && s.view.id === id) closeProposal();
+    if (s.view.kind === "proposal" && s.view.id === id) {
+      closeProposal();
+      // Back on the Bandeja, or with it beside: its next card.
+      useStore.setState({ cardFocus: { at } });
+    }
     onDone?.();
   };
   return (

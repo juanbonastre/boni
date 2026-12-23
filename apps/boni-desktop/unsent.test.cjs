@@ -108,6 +108,15 @@ test("a list the page keeps after an answer it had not seen yet leaves that writ
   assert.equal(listIn(dir), null);
 });
 
+test("the answer to a long note's change takes its text out, as the whole one's does (problem 411)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 200);
+  u.keep(JSON.stringify([row("r1", 150, { a: "1" }, "Texto largo")]));
+  const bodyPart = { of: "marca", at: 5, cut: 0, put: " largo" };
+  u.answered(u.sending("PUT", "api/data/rows/r1", { values: {}, bodyPart }), true);
+  assert.deepEqual(listIn(dir), [row("r1", 150, { a: "1" })]);
+});
+
 test("a server that could not be reached leaves the write kept", () => {
   const dir = folder();
   const u = createUnsent(dir, () => 300);

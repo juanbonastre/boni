@@ -39,7 +39,7 @@ import {
   settingsAudit,
   templatesAudit,
 } from "./audit.ts";
-import { openApp, PAGE_FROM_HOME, TEMPLATE } from "./fixtures.ts";
+import { openApp, openInboxPage, PAGE_FROM_HOME, TEMPLATE } from "./fixtures.ts";
 
 /**
  * Text fits its box, everywhere (Boni Calendar's rule): no control breaks its label over two lines and nothing
@@ -438,7 +438,7 @@ async function converse(page: Page, l: (typeof C)["es"], issues: string[], where
     await page.locator(".m-tabs").getByRole("button", { name: l.tab, exact: true }).click();
     await page.locator(".m-top").getByRole("button", { name: l.chats }).click();
   } else {
-    await page.locator(".chat-tools").getByRole("button", { name: l.inbox }).click();
+    await openInboxPage(page);
     await page.locator(".proposal").first().waitFor();
     issues.push(...(await audit(page, `${where} inbox`)));
     await page.keyboard.press("Escape");
@@ -497,7 +497,7 @@ for (const language of ["es", "en"] as const) {
       if (sidebar === "folded") {
         // Folded with room for it: in a narrow window beside the Bandeja `[` brings it over the page.
         await page.setViewportSize({ width: 1440, height: 800 });
-        await page.locator(".topbar").click({ position: { x: 2, y: 2 } });
+        await page.locator(".topbar").click({ position: { x: 12, y: 2 } });
         await page.keyboard.press("[");
       }
       for (const width of [1024, 900, 800, 768]) {

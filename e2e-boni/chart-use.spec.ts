@@ -299,7 +299,7 @@ test.describe("on the phone", () => {
     await expect(sheet(page).locator(".db-input")).toHaveCount(0);
     await expect(prop(page, "Páginas")).toHaveText("612");
     // A day with its hour, whole as it is written too.
-    await expect(prop(page, "Aviso")).toHaveText("24 dic 2026, 9:30");
+    await expect(prop(page, "Aviso")).toHaveText("24 dic 2026, 09:30");
     await prop(page, "Aviso").tap();
     const when = sheet(page).locator(".db-input");
     expect(await when.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
@@ -347,7 +347,7 @@ test.describe("on the phone", () => {
       ["Web", "url", "https://example.org/ana"],
     ]);
     const chips = page.locator(".m-row-chips");
-    await expect(chips).toContainText(/24 dic,? 9:30/);
+    await expect(chips).toContainText(/24 dic,? 09:30/);
     await expect(chips).not.toContainText("2026-12-24T");
     for (const name of [
       "Llamar: +34 600 000 000",
@@ -377,7 +377,7 @@ test.describe("on the phone", () => {
     await box.fill("-5");
     await box.press("Enter");
     await expect(page.locator(".toast")).toContainText("Duración no válida");
-    await expect(prop(page, "Lectura")).toHaveText("1 h 30 min");
+    await expect(prop(page, "Lectura")).toHaveText("1h 30min");
     expect((await requests(page, "PUT api/data/rows/r1")).join()).not.toContain("-5");
   });
 

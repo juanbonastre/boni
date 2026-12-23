@@ -77,13 +77,20 @@ describe("timezones", () => {
   });
   it("formats minutes", () => {
     expect(formatMinute(7 * 60, true)).toBe("07:00");
-    expect(formatMinute(15 * 60 + 30, false)).toBe("3:30 PM");
+    expect(formatMinute(15 * 60 + 30, false)).toBe("3:30\u00a0PM");
+    expect(formatMinute(15 * 60 + 30, false, "es")).toBe("3:30\u00a0p.\u00a0m.");
+    expect(formatMinute(9 * 60, false, "es")).toBe("9\u00a0a.\u00a0m.");
+  });
+  it("says the minute it is in until it ends (537)", () => {
+    expect(formatMinute(1439.9, true)).toBe("23:59");
+    expect(formatMinute(119.9, true)).toBe("01:59");
+    expect(formatMinute(120, true)).toBe("02:00");
   });
 });
 
 describe("layoutColumns", () => {
   it("puts overlapping events side by side and lets others expand", () => {
-    const placed = layoutColumns([
+    const { placed } = layoutColumns([
       { id: "a", start: 600, end: 750 },
       { id: "b", start: 630, end: 660 },
       { id: "c", start: 660, end: 705 },
@@ -96,18 +103,59 @@ describe("layoutColumns", () => {
     expect(by.d).toMatchObject({ col: 0, cols: 1, span: 1 });
   });
   it("expands into free columns", () => {
-    const placed = layoutColumns([
+    const { placed } = layoutColumns([
       { id: "a", start: 600, end: 700 },
       { id: "b", start: 600, end: 620 },
       { id: "c", start: 600, end: 620 },
     ]);
     expect(placed.find((p) => p.id === "a")?.cols).toBe(3);
-    const late = layoutColumns([
+    const { placed: late } = layoutColumns([
       { id: "a", start: 600, end: 700 },
       { id: "b", start: 600, end: 620 },
       { id: "c", start: 640, end: 700 },
     ]);
     expect(late.find((p) => p.id === "b")?.span).toBe(1);
+  });
+  it("keeps together, in the last column, the events that do not fit side by side (412)", () => {
+    const many = Array.from({ length: 330 }, (_, i) => ({ id: `e${i}`, start: 600, end: 660 }));
+    const { placed, crowds } = layoutColumns([...many, { id: "alone", start: 700, end: 760 }], 6);
+    expect(placed.filter((p) => p.id !== "alone")).toHaveLength(5);
+    expect(crowds).toHaveLength(1);
+    expect(crowds[0]).toMatchObject({ start: 600, end: 660, cols: 6 });
+    // Nobody is lost.
+    expect(new Set([...placed.map((p) => p.id), ...(crowds[0]?.ids ?? [])]).size).toBe(331);
+    expect(placed.find((p) => p.id === "alone")).toMatchObject({ col: 0, cols: 1 });
+  });
+  it("has a box only for two or more, and one for each group that overlaps", () => {
+    const day = [
+      { id: "a", start: 600, end: 900 },
+      { id: "b", start: 600, end: 900 },
+      { id: "c", start: 600, end: 630 },
+      { id: "d", start: 700, end: 730 },
+      { id: "e", start: 710, end: 740 },
+    ];
+    const { placed, crowds } = layoutColumns(day, 3);
+    expect(placed.find((p) => p.id === "c")).toMatchObject({ col: 2, cols: 3 });
+    expect(crowds).toEqual([{ ids: ["d", "e"], start: 700, end: 740, cols: 3 }]);
+    expect(layoutColumns(day).crowds).toEqual([]);
+  });
+  it("gives a column to what is in hand, however many are at its time", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, start: 600, end: 660 }));
+    const { placed, crowds } = layoutColumns([...many, { id: "mine", start: 630, end: 650 }], 3, [
+      "mine",
+      "elsewhere",
+    ]);
+    expect(placed.map((p) => p.id)).toContain("mine");
+    expect(crowds.flatMap((c) => c.ids)).not.toContain("mine");
+    expect(new Set([...placed.map((p) => p.id), ...crowds.flatMap((c) => c.ids)]).size).toBe(41);
+    // More in hand than columns: as many as fit.
+    const all = layoutColumns(
+      many,
+      3,
+      many.map((m) => m.id),
+    );
+    expect(all.placed).toHaveLength(2);
+    expect(all.crowds[0]?.ids).toHaveLength(38);
   });
 });
 

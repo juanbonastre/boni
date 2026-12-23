@@ -32,7 +32,7 @@ test("the sidebar: «Mis datos» by Buscar and Conversación, then «Recientes»
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", { pages: [PAGE_FROM_HOME, TEMPLATE("uso-ia")] });
   const side = page.locator(".sidebar");
-  await expect(side.locator(".sidebar-scroll > .nav-row")).toHaveText([
+  await expect(side.locator(".sidebar-places > .nav-row")).toHaveText([
     /^Buscar/,
     "Conversación",
     "Mis datos",
@@ -113,13 +113,17 @@ test("the tree: a folder shows its notes, the eye another's; a collection made i
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("textbox", { name: "Nombre de la colección" })).toHaveCount(0);
-  // Only an empty collection is deleted: Libros has its books, Clásicos nothing.
-  await pages.getByRole("button", { name: "Más opciones: Libros" }).click();
-  await page.getByRole("menuitem", { name: "Eliminar colección" }).click();
-  await expect(page.locator(".toast")).toContainText("Solo se elimina una colección vacía");
-  await pages.getByRole("button", { name: "Más opciones: Clásicos" }).click();
-  await page.getByRole("menuitem", { name: "Eliminar colección" }).click();
+  // Only an empty collection is deleted: Libros has Clásicos inside, then only its books; Clásicos, nothing.
+  const remove = async (name: string) => {
+    await pages.getByRole("button", { name: `Más opciones: ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Borrar colección" }).click();
+  };
+  await remove("Libros");
+  await expect(page.locator(".toast")).toContainText("Tiene dentro «Clásicos»");
+  await remove("Clásicos");
   await expect(pages.getByRole("button", { name: "Clásicos", exact: true })).toHaveCount(0);
+  await remove("Libros");
+  await expect(page.locator(".toast")).toContainText("Solo se borra una colección vacía");
   // A new note: a record of the collection, open as its page.
   await pages.locator(".tree-row", { hasText: "Documentos" }).first().hover();
   await pages.getByRole("button", { name: "Nueva nota: Documentos" }).click();
@@ -201,7 +205,7 @@ test("the right button in the sidebar (task 42): a page's, a collection's and a 
     "Nueva colección dentro",
     "Cambiar nombre",
     "Ver en el mapa",
-    "Eliminar colección",
+    "Borrar colección",
   ]);
   await rename("Libros", "Lecturas");
   await page.screenshot({ path: `${SHOTS}/sidebar-rename.png` });
@@ -336,7 +340,7 @@ test("«Mis datos» is a collection (F6b): a row per page and collection, then B
   await line("Lecturas")
     .getByRole("button", { name: /^Borrar/ })
     .click();
-  await expect(page.locator(".toast")).toContainText("Solo se elimina una colección vacía");
+  await expect(page.locator(".toast")).toContainText("Solo se borra una colección vacía");
   await expect(line("Lecturas")).toHaveCount(1);
   // A row opens what it is: the collection's page, the page.
   await line("Lecturas").getByRole("button", { name: "Nombre: Lecturas", exact: true }).click();

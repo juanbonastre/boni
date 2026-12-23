@@ -6,7 +6,17 @@
  */
 
 import { type Crop, type FileShown, ROW_MAX } from "@boni/views";
-import { ChevronLeft, ChevronRight, Crop as CropIcon, Paperclip, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Crop as CropIcon,
+  Maximize2,
+  Paperclip,
+  RotateCcw,
+  Scaling,
+  X,
+} from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -21,6 +31,7 @@ import {
 import { createPortal } from "react-dom";
 import type { Page } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
+import { fileName } from "../core/fileName.ts";
 import {
   cropped,
   filling,
@@ -256,6 +267,7 @@ export function ImageMenu({
   return (
     <>
       <MenuRow
+        icon={<Maximize2 size={15} strokeWidth={1.8} />}
         label={t("image.view")}
         onClick={() => {
           close();
@@ -265,6 +277,7 @@ export function ImageMenu({
       {block.type === "file" ? (
         <>
           <MenuRow
+            icon={<CropIcon size={15} strokeWidth={1.8} />}
             label={t("image.crop")}
             onClick={() => {
               close();
@@ -273,12 +286,14 @@ export function ImageMenu({
           />
           {block.crop && (
             <MenuRow
+              icon={<RotateCcw size={15} strokeWidth={1.8} />}
               label={t("image.uncrop")}
               onClick={() => done(withImage(blocks, at, cropped(undefined)))}
             />
           )}
           {block.width && (
             <MenuRow
+              icon={<Scaling size={15} strokeWidth={1.8} />}
               label={t("image.natural")}
               onClick={() => done(withImage(blocks, at, sized(undefined)))}
             />
@@ -291,7 +306,8 @@ export function ImageMenu({
               isImage(f) && (
                 <MenuRow
                   key={`${index}:${f.file}`}
-                  label={t("image.cropTitle", { name: f.name })}
+                  icon={<CropIcon size={15} strokeWidth={1.8} />}
+                  label={t("image.cropTitle", { name: fileName(f.name) })}
                   onClick={() => {
                     close();
                     cropImage({ block: block.id, index });
@@ -300,6 +316,7 @@ export function ImageMenu({
               ),
           )}
           <MenuRow
+            icon={<Columns2 size={15} strokeWidth={1.8} />}
             label={t("image.split")}
             onClick={() => done(splitRow(blocks, block.id, blockId))}
           />
@@ -326,7 +343,7 @@ export function RowFile({ sha, name }: { sha: string; name: string }) {
     <button
       type="button"
       className={url ? "m-row-image" : "m-chip m-row-file"}
-      aria-label={url ? `${t("db.openFile")}: ${name}` : undefined}
+      aria-label={url ? `${t("db.openFile")}: ${fileName(name)}` : undefined}
       onClick={() => void openFile(sha, name)}
     >
       {url ? (
@@ -386,7 +403,7 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
         onClick={() => file && void openFile(file.sha, name)}
       >
         <Paperclip size={15} strokeWidth={1.8} aria-hidden="true" />
-        <span className="doc-file-name">{name}</span>
+        <span className="doc-file-name">{fileName(name)}</span>
         <span className="muted">{t("file.open")}</span>
       </button>
     );
@@ -396,7 +413,7 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
       : undefined
     : undefined;
   const pointed = inRow
-    ? pointAttrs({ kind: "row", id: shown.file }, chipTitle(t("block.kind.file"), name))
+    ? pointAttrs({ kind: "row", id: shown.file }, chipTitle(t("block.kind.file"), fileName(name)))
     : {};
   return (
     <figure
@@ -411,7 +428,7 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
         <img
           ref={img}
           src={url}
-          alt={name}
+          alt={fileName(name)}
           className={painted === url ? undefined : "doc-img-coming"}
           draggable={false}
           decoding="async"
@@ -444,14 +461,14 @@ function ImageFrame({ at, shown, inRow }: { at: ImageAt; shown: FileShown; inRow
       ) : (
         <span className="doc-img-wait" />
       )}
-      <figcaption>{name}</figcaption>
+      <figcaption>{fileName(name)}</figcaption>
       {url && (
         <>
           <span className="doc-img-tools">
             <button
               type="button"
               title={t("image.crop")}
-              aria-label={`${t("image.crop")}: ${name}`}
+              aria-label={`${t("image.crop")}: ${fileName(name)}`}
               onClick={() => cropImage(at)}
             >
               <CropIcon size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -738,6 +755,31 @@ function useKeys(
   }, []);
 }
 
+/**
+ * Closed with nothing having had the focus before (task 223, problem 344), it goes to the image it was opened from:
+ * focusable only while it has it, so that a click on an image never takes the focus from the text. After
+ * `useDialogFocus`, which gives it back to what had it.
+ */
+function useBackToImage(self: { current: HTMLElement | null }, at: ImageAt) {
+  const latest = useRef(at);
+  latest.current = at;
+  useLayoutEffect(() => {
+    const box = self.current;
+    return () => {
+      const now = document.activeElement;
+      if (now && now !== document.body && !box?.contains(now)) return;
+      const { block, index } = latest.current;
+      const image = document.querySelector<HTMLElement>(
+        `[data-img-block="${CSS.escape(block)}"][data-img-index="${index}"] img`,
+      );
+      if (!image) return;
+      image.tabIndex = -1;
+      image.focus({ preventScroll: true });
+      image.addEventListener("blur", () => image.removeAttribute("tabindex"), { once: true });
+    };
+  }, []);
+}
+
 function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: number }) {
   const t = useStore((s) => s.t);
   const item = list[at] as { at: ImageAt; shown: FileShown };
@@ -745,6 +787,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
   const close = useRef<HTMLButtonElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const self = useDialogFocus<HTMLDivElement>();
+  useBackToImage(self, item.at);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const url = file && file !== "gone" && !unpainted.has(item.shown.file) ? file.url : null;
   useEffect(() => close.current?.focus({ preventScroll: true }), []);
@@ -783,7 +826,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
       }}
     >
       <div className="image-viewer-bar">
-        <span className="image-viewer-name">{name}</span>
+        <span className="image-viewer-name">{fileName(name)}</span>
         {list.length > 1 && (
           <span className="muted">{t("image.count", { n: at + 1, total: list.length })}</span>
         )}
@@ -826,7 +869,7 @@ function Viewer({ list, at }: { list: { at: ImageAt; shown: FileShown }[]; at: n
         <img
           className="image-viewer-img"
           src={url}
-          alt={name}
+          alt={fileName(name)}
           draggable={false}
           style={viewBox(item.shown.crop)}
           onError={() => {
@@ -884,6 +927,7 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
   const stage = useRef<HTMLDivElement>(null);
   const ok = useRef<HTMLButtonElement>(null);
   const self = useDialogFocus<HTMLDivElement>();
+  useBackToImage(self, at);
   useEffect(() => ok.current?.focus({ preventScroll: true }), []);
   const opened = (i: HTMLImageElement) => {
     if (!i.naturalWidth || !i.naturalHeight) return;
@@ -955,10 +999,10 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
       className="image-viewer image-crop"
       role="dialog"
       aria-modal="true"
-      aria-label={t("image.cropTitle", { name })}
+      aria-label={t("image.cropTitle", { name: fileName(name) })}
     >
       <div className="image-viewer-bar">
-        <span className="image-viewer-name">{t("image.cropTitle", { name })}</span>
+        <span className="image-viewer-name">{t("image.cropTitle", { name: fileName(name) })}</span>
         <span className="image-viewer-gap" />
         <button type="button" className="btn small" onClick={() => setBox(WHOLE)}>
           {t("image.cropReset")}
@@ -974,7 +1018,7 @@ function CropEditor({ at, shown, done }: { at: ImageAt; shown: FileShown; done: 
         <div ref={stage} className="image-crop-stage">
           <img
             src={file.url}
-            alt={name}
+            alt={fileName(name)}
             draggable={false}
             // As wide as the screen lets it be, its shape kept.
             style={

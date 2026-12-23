@@ -382,16 +382,15 @@ test.describe("the editor", () => {
     const summary = card(page, "s_01jbuscar").locator(".auto-card-summary");
     await expect(summary).toHaveText("Libros · Límite 10");
     await expect(summary).toHaveAttribute("title", "Libros · Límite 10");
-    // One line each, cut with an ellipsis; the whole text on hover (its title).
+    // The name in two lines at most (problem 499) and the summary in one; the whole text on hover (its title).
     const name = card(page, "s_01jbuscar").locator(".auto-card-name");
     await expect(name).toHaveAttribute("title", "Buscar filas en Libros");
-    for (const line of [name, summary])
-      expect(
-        await line.evaluate((el) => {
-          const s = getComputedStyle(el);
-          return [s.whiteSpace, s.textOverflow, s.overflow];
-        }),
-      ).toEqual(["nowrap", "ellipsis", "hidden"]);
+    const cut = (el: Element) => {
+      const s = getComputedStyle(el);
+      return [s.whiteSpace, s.textOverflow, s.webkitLineClamp, s.overflow];
+    };
+    expect(await name.evaluate(cut)).toEqual(["normal", "clip", "2", "hidden"]);
+    expect(await summary.evaluate(cut)).toEqual(["nowrap", "ellipsis", "none", "hidden"]);
     // A step not given a value says only its name.
     await expect(card(page, "s_01jfiltrar").locator(".auto-card-summary")).toHaveCount(0);
     // The only output says no name; a «Si» says «sí» and «no», on its right.
@@ -473,16 +472,20 @@ test.describe("the editor", () => {
     await expect(testBar(page).locator(".auto-log-name")).toHaveText("Registro");
     await expect(logLine(page)).toHaveText("Sin probar");
     expect(await logLine(page).evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("nowrap");
-    // Then the last test: when, how, how many steps, how long, and that it wrote nothing.
+    // Then the last test: how it ended; when, how many steps, how long and that it wrote nothing, on hover.
     await testGo(page).click();
     await testBar(page).getByRole("dialog").getByRole("button", { name: "Probar" }).click();
-    await expect(logLine(page)).toHaveText(
+    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveAttribute(
+      "title",
       "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",
     );
     // Opened again: the line of the tests the server keeps.
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
     await openCanvas(page, TESTED.name, 7);
-    await expect(logLine(page)).toHaveText(
+    await expect(logLine(page)).toHaveText("Completada");
+    await expect(logLine(page)).toHaveAttribute(
+      "title",
       "Última prueba hace un momento · completada · 7 pasos · 0,4 s · no escribió nada · habría escrito 129 filas",
     );
   });
@@ -1187,7 +1190,7 @@ test.describe("the editor", () => {
     await expect(countOn(page, "s_01jsi", "s_01jeliminar")).toHaveCount(0);
     await expect(countOn(page, "s_01jmodificar", "s_01jcombinar")).toHaveCount(0);
     // In «Registro»: in which step; a click selects it.
-    await expect(logLine(page)).toContainText("falló en «Si»");
+    await expect(logLine(page)).toHaveText("Falló en «Si»");
     await logLine(page).click();
     await expect(page.locator(".auto-card.selected")).toHaveAttribute("data-step", "s_01jsi");
     // Whole in its SALIDA, with the parameter and «Ir al parámetro», which opens that parameter.

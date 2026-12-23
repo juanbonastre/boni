@@ -1,5 +1,6 @@
 import type { Entity, FieldDef, TypeDef } from "@boni/entities";
 import { type Profile, timeKey } from "./chart.ts";
+import { chartWords } from "./chartWords.ts";
 import { type Day, wallClock } from "./dates.ts";
 import { pySum } from "./pyround.ts";
 
@@ -46,6 +47,8 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
     values(e, id) {
       if (id === "date") return [asDay(e.values[o.dateField], o.zone) ?? ""];
       const v = e.values[id];
+      // A box nobody ticked yet is not ticked, as its cell shows it.
+      if (field(id)?.type === "checkbox") return [String(v === true)];
       if (v === null || v === undefined || v === "") return [""];
       if (Array.isArray(v)) return v.length ? v.map(String) : [""];
       if (typeof v === "object") return [String((v as { amount?: number }).amount ?? "")];
@@ -55,10 +58,11 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
     pathLike: new Set(),
     number: (e, id) => numberOf(field(id), e.values[id]),
     isNumber,
-    labeler(id) {
+    labeler(id, _keys, words = chartWords("es")) {
       const f = field(id);
       return (k) => {
         if (!k) return "(vacío)";
+        if (f?.type === "checkbox") return k === "true" ? words.yes : words.no;
         if (f?.options) return f.options.find((x) => x.id === k)?.name ?? k;
         if (f?.type === "relation") return o.titleOf?.(k) || k;
         return k;
@@ -82,7 +86,8 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
       const [fn, f] = parseMeasure(m);
       // A collection of money keeps its amount as a number too: it is euros all the same.
       const money = f && (f.type === "money" || f.id === def.roles?.amount);
-      return fn !== "count" && money ? "EUR" : "";
+      if (fn === "count") return "";
+      return money ? "EUR" : f?.type === "duration" ? "min" : "";
     },
     allStart: "2000-01-01",
     isAverage: (m) => m.startsWith("avg:"),

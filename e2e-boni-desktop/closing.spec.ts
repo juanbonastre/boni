@@ -165,14 +165,14 @@ type Close = "quit" | "tray" | "signal" | "sigint" | "window";
 async function close(how: Close): Promise<number> {
   const a = app as ElectronApplication;
   if (how === "window") {
-    // The main window, as the owner closes it. The peek (also «Boni», hidden, `?peek=1`) is not it: Boni makes it 4 s after
+    // The main window, as the owner closes it. The peek (also called so, hidden, `?peek=1`) is not it: Boni makes it 4 s after
     // the start, so it may come up just after the main window went (task 119). A window whose page is gone is going.
     // Both run in Boni's process, so each says it: nothing of this file reaches there.
     await a.evaluate(({ BrowserWindow }) => {
       for (const b of BrowserWindow.getAllWindows())
         if (
           !b.webContents.isDestroyed() &&
-          b.getTitle() === "Boni" &&
+          /(^| · )Boni$/.test(b.getTitle()) &&
           !b.webContents.getURL().includes("peek=1")
         )
           b.close();
@@ -184,7 +184,7 @@ async function close(how: Close): Promise<number> {
             (b) =>
               !b.isDestroyed() &&
               !b.webContents.isDestroyed() &&
-              b.getTitle() === "Boni" &&
+              /(^| · )Boni$/.test(b.getTitle()) &&
               !b.webContents.getURL().includes("peek=1"),
           ),
         ),
@@ -690,7 +690,8 @@ test("a write the server keeps failing (5xx) is said once and then tried once an
   const minute = () =>
     a.evaluate(({ BrowserWindow }) => {
       for (const b of BrowserWindow.getAllWindows())
-        if (b.getTitle() === "Boni") b.webContents.send("boni:event", { type: "tick", minute: 1 });
+        if (/(^| · )Boni$/.test(b.getTitle()))
+          b.webContents.send("boni:event", { type: "tick", minute: 1 });
     });
   // The test's minutes only: the main process's own would add a resend of its own.
   await awayFromTheMinute(40_000);
@@ -764,7 +765,7 @@ for (const how of ["quit", "signal"] as const) {
     await (app as ElectronApplication).evaluate(({ BrowserWindow, ipcMain }, id) => {
       for (const b of BrowserWindow.getAllWindows()) {
         if (b.webContents.getURL().includes("peek=1")) b.destroy();
-        else if (b.getTitle() === "Boni")
+        else if (/(^| · )Boni$/.test(b.getTitle()))
           b.once("close", () => ipcMain.emit("shell:open-peek", {}, `note:${id}`));
       }
     }, noteId);

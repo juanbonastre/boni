@@ -862,9 +862,7 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
     await openCanvas(page, "Archivar leídos", 4);
     await testBar(page).locator(".auto-test-go").click();
-    await expect(testBar(page).locator(".auto-log-line")).toHaveText(
-      "Última prueba hace un momento · esperando respuesta",
-    );
+    await expect(testBar(page).locator(".auto-log-line")).toHaveText("Esperando respuesta");
     const ask = askPanel(page);
     await expect(ask.locator(".auto-ask-text")).toHaveText(LOOKS_LIKE_MARKUP);
     await expect(ask.locator("img, a, strong")).toHaveCount(0);
@@ -877,7 +875,7 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await expect(send).toBeDisabled();
     await ask.getByRole("button", { name: "Sí", exact: true }).click();
     await send.click();
-    await expect(testBar(page).locator(".auto-log-line")).toContainText("completada");
+    await expect(testBar(page).locator(".auto-log-line")).toHaveText("Completada");
     await expect(askPanel(page)).toHaveCount(0);
     const bodies = await testBodies(page);
     expect(bodies.at(-1)).toEqual({

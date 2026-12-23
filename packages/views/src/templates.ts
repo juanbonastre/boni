@@ -17,6 +17,8 @@ export const SYS = {
     provider: "f_prov",
     cost: "f_coste",
     tokens: "f_tokens",
+    /** Whether it gave an answer. */
+    status: "f_estado",
   },
   activity: {
     id: "t_sys_actividad",
@@ -26,9 +28,12 @@ export const SYS = {
     what: "f_que",
     collection: "f_col",
     rows: "f_filas",
-    /** «Qué»: read or changed. */
+    /** Of «Filas», the ones an AI changed: not what a person did or accepted, nor what was imported. */
+    byAi: "f_ia",
+    /** «Qué»: read, changed or deleted. A figure that counts what changed counts what was deleted (blockData.ts). */
     read: "o_que_leyo",
     wrote: "o_que_cambio",
+    erased: "o_que_borro",
   },
   runs: {
     id: "t_sys_runs",
@@ -38,6 +43,9 @@ export const SYS = {
     seconds: "f_segundos",
     changes: "f_cambios",
     cost: "f_coste",
+    /** A row's id: this, then the run's own id; or this, then an automation's id, a dot and its run's. */
+    row: "sys_run_",
+    automation: "sys_autorun_",
   },
   /**
    * «Mis datos» (docs/flujos.md §4.7, F6b): a row per collection and page of the user's, and Boni's own last. The
@@ -119,6 +127,13 @@ export const dataRowTarget = (row: string): string | null =>
 /** A row of «Flujos» as its flow's id; null for any other row. */
 export const flowRowTarget = (row: string): string | null =>
   row.startsWith(SYS.flows.row) ? row.slice(SYS.flows.row.length) : null;
+/** What a row of «Ejecuciones» opens: a run, or an automation's own run; null for any other row. */
+export const runRowTarget = (row: string): { automation?: string; run: string } | null => {
+  if (row.startsWith(SYS.runs.row)) return { run: row.slice(SYS.runs.row.length) };
+  if (!row.startsWith(SYS.runs.automation)) return null;
+  const [automation, run] = row.slice(SYS.runs.automation.length).split(".");
+  return automation && run ? { automation, run } : null;
+};
 /** The automation of the new format a row of «Automatizaciones» is (AU-151), or null for a flow of before. */
 export const automationRowTarget = (row: string): string | null =>
   row.startsWith(SYS.flows.automation) ? row.slice(SYS.flows.automation.length) : null;
@@ -177,10 +192,8 @@ const USO_IA: PageSpec = {
       title: "Cambios de las IAs",
       collection: A.id,
       measure: "sum",
-      field: A.rows,
+      field: A.byAi,
       period: "month",
-      filterField: A.what,
-      filterValue: A.wrote,
       bg: true,
       at: at("r1", 3, 3),
     },

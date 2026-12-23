@@ -629,4 +629,16 @@ describe("what JavaScript's problems and failures say", () => {
     expect(say(text, { expr: "{{ $json.total }}" })).toBe("Total");
     expect(say(text, { expr: "Van {{ 1 + 2 }}" })).toBe("Van {{ 1 + 2 }}");
   });
+
+  it("problem 526 · a day in a step's summary is said as a day, in the app's language; what is not a day, as written", () => {
+    const step = { id: "s_a", name: "Fecha", type: "date", params: {} } as unknown as Step;
+    const date = { key: "date", control: "value", of: "date", place: "shown" } as never;
+    const es = summaryWords(translator("es"), {}, step);
+    const en = summaryWords(translator("en"), {}, step, undefined, "en");
+    expect(es(date, "2026-12-25")).toBe("25 dic 2026");
+    expect(en(date, "2026-12-25")).toBe("25 Dec 2026");
+    expect(es(date, "2026-12-25T09:30")).toBe("25 dic 2026, 09:30");
+    expect(es(date, "today")).toBe("today");
+    expect(es(date, "2026-13-45")).toBe("2026-13-45");
+  });
 });

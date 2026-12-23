@@ -33,6 +33,7 @@ import {
   spliceRun,
   type TextBlock,
 } from "../core/docModel.ts";
+import { fileName } from "../core/fileName.ts";
 import type { Where } from "../core/grid.ts";
 import { plainText } from "../core/inline.ts";
 import { tableOf } from "../core/mdTable.ts";
@@ -141,6 +142,8 @@ const GRIP = SVG(
   16,
   1.8,
 );
+/** A text the browser writes from right to left (`dir="auto"`): its first letter says so. */
+const RTL = /^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 const CHEVRON = SVG('<path d="m9 18 6-6-6-6"/>', 16, 2);
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string) => {
@@ -420,20 +423,20 @@ class RunCore {
               window.removeEventListener("pointercancel", up, true);
               this.held = false;
               // After the engine has read where the pointer left the selection.
-              setTimeout(() => {
+              this.later(() => {
                 formatSeen(v, { held: false });
                 this.selectionChanged();
-              }, 0);
+              });
             };
             window.addEventListener("pointerup", up, true);
             window.addEventListener("pointercancel", up, true);
             return false;
           },
           compositionend: (v) => {
-            setTimeout(() => {
+            this.later(() => {
               formatSeen(v, { redraw: true });
               this.selectionChanged();
-            }, 0);
+            });
             return false;
           },
           blur: (v, e) => {
@@ -447,7 +450,7 @@ class RunCore {
               flushPage();
               void flushRowBody();
             }
-            setTimeout(() => this.selectionChanged(), 0);
+            this.later(() => this.selectionChanged());
             return false;
           },
         },
@@ -464,6 +467,13 @@ class RunCore {
       onTextCaret(null);
     }
     this.view.destroy();
+  }
+
+  /** Done once the event is over, unless the block picked in it took this text away (problem 348). */
+  later(run: () => void) {
+    setTimeout(() => {
+      if (!this.view.isDestroyed) run();
+    }, 0);
   }
 
   /** What the screen shows and the engine has not read yet (a word being composed, a selection a key moved). */
@@ -617,6 +627,12 @@ class RunCore {
     const i = order.indexOf(id);
     const other = i < 0 ? undefined : order[i + dir];
     return other ? this.live.ctx.byId.get(other) : undefined;
+  }
+
+  /** A block that is not text chosen, as the arrows choose it: in this text, or outside it. */
+  choose(b: Block) {
+    if (this.viewOf(b.id)) setPageFocus({ block: b.id, at: "start" });
+    else this.selectBlocks(b.id, b.id);
   }
 
   /** Leaves the text with blocks selected (Esc, Ctrl+A twice, Shift+arrows past the run). */
@@ -874,30 +890,39 @@ class RunCore {
         }
         return this.enter(true);
       case "Backspace":
+        // Held down from the line it was pressed in, it stops at a block that is not text.
+        if (e.repeat && sel instanceof NodeSelection) return true;
         if (!sel.empty) {
           view.dispatch(view.state.tr.deleteSelection().scrollIntoView());
           return true;
         }
-        if (i.off > 0 || mod || e.altKey || !isText(b)) return false;
+        // With Ctrl too: there is no word to delete here (problem 381). Held down with it, it stops at the line's edge.
+        if (i.off > 0 || e.altKey || !isText(b)) return false;
+        if (mod && e.repeat) return true;
         {
           const full = blocksNow();
-          const edit = backspaceAtStart(full, full.indexOf(b), this.near(b.id, -1));
+          const prev = this.near(b.id, -1);
+          const edit = backspaceAtStart(full, full.indexOf(b), prev);
           if (edit) {
             setPageBlocks(edit.blocks);
             if (edit.focus) setPageFocus(edit.focus);
+          } else if (prev) {
+            if (!e.repeat) this.choose(prev);
           }
           // At the page's start, up to its name; held down, it stops here and never goes on deleting the name.
           else if (!e.repeat && this.live.ctx.order[0] === b.id) toTitle(view.dom);
         }
         return true;
       case "Delete":
+        if (e.repeat && sel instanceof NodeSelection) return true;
         if (!sel.empty) {
           view.dispatch(view.state.tr.deleteSelection().scrollIntoView());
           return true;
         }
-        if (!isText(b) || i.off < i.node.content.size || mod || e.altKey) return false;
+        if (!isText(b) || i.off < i.node.content.size || e.altKey) return false;
+        if (mod && e.repeat) return true;
         {
-          // At a block's end, the next text block comes up into it.
+          // At a block's end, the next text block comes up into it; one that is not text is chosen (problem 380).
           const next = this.near(b.id, 1);
           if (next && isText(next)) {
             const joined = { ...b, text: b.text + next.text } as TextBlock;
@@ -905,7 +930,7 @@ class RunCore {
               blocksNow().flatMap((x) => (x.id === next.id ? [] : x.id === b.id ? [joined] : [x])),
             );
             setPageFocus({ block: b.id, at: b.text.length });
-          }
+          } else if (next && !e.repeat) this.choose(next);
         }
         return true;
       case "Escape": {
@@ -939,8 +964,11 @@ class RunCore {
       case "ArrowDown":
       case "ArrowRight": {
         if (mod || e.altKey) return false;
-        const up = e.key === "ArrowUp" || e.key === "ArrowLeft";
+        // In a line written from right to left, ← goes on and → goes back.
         const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
+        const dom = vertical ? undefined : this.viewOf(b.id)?.dom;
+        const rtl = dom && getComputedStyle(dom).direction === "rtl";
+        const up = e.key === "ArrowUp" || e.key === (rtl ? "ArrowRight" : "ArrowLeft");
         const edgeOfRun = up ? first : last;
         // A painted table shows none of its text: the browser's own arrow would pass over it (problem 272).
         const table = edgeOfRun ? null : this.tableAt(i.index + (up ? -1 : 1), up);
@@ -1208,6 +1236,8 @@ class BlockView implements NodeView {
     this.block = blockOfNode(node);
     const dom = el("div");
     this.dom = dom;
+    // Each line goes the way its language is written, with its marker and its nesting (problem 382).
+    if (node.isTextblock) dom.dir = "auto";
     const gutter = el("div", "blk-gutter");
     gutter.contentEditable = "false";
     const add = el("button", "blk-btn");
@@ -1331,6 +1361,7 @@ class BlockView implements NodeView {
           kind === "text" ? t("block.placeholder") : t(`block.kind.${kind}`);
         this.contentDOM.spellcheck = b.type !== "code";
       }
+      if (b.type === "toggle") this.marker?.classList.toggle("rtl", RTL.test(b.text));
     }
     this.refresh();
   }
@@ -1360,7 +1391,10 @@ class BlockView implements NodeView {
         const now = this.block;
         if (now.type === "todo") put({ ...now, done: m.checked });
       });
-      return m;
+      // Its label is where a finger ticks it on the phone, wider than the box (styles.css).
+      const hit = el("label", "blk-hit");
+      hit.append(m);
+      return hit;
     }
     if (b.type === "toggle") {
       const m = el("button", `blk-fold${b.open ? " open" : ""}`);
@@ -1466,7 +1500,7 @@ class BlockView implements NodeView {
     }
     const indent = indentOf(b);
     if (indent !== d.indent) {
-      this.dom.style.marginLeft = indent ? `${indent * 26}px` : "";
+      this.dom.style.marginInlineStart = indent ? `${indent * 26}px` : "";
       d.indent = indent;
     }
     // With History open, the block in the colour of who wrote it last (decided 2026-10-30).
@@ -1477,6 +1511,8 @@ class BlockView implements NodeView {
       else this.dom.style.removeProperty("--who");
       if (lit && !this.who) {
         this.who = el("span", "blk-who");
+        // Not a word of the line: its direction is not worked out from it.
+        this.who.dir = "ltr";
         this.who.contentEditable = "false";
         this.dom.prepend(this.who);
       }
@@ -1500,6 +1536,7 @@ class BlockView implements NodeView {
     if (overText !== d.over) {
       if (overText && !this.overMark) {
         this.overMark = el("span", "blk-over");
+        this.overMark.dir = "ltr";
         this.overMark.contentEditable = "false";
         this.dom.prepend(this.overMark);
       }
@@ -1565,7 +1602,10 @@ class BlockView implements NodeView {
           )
         : note && b.type === "file"
           ? // An image alone in a note points at its file, as each image of a row does (Images.tsx; task 85).
-            pointAttrs({ kind: "row", id: b.file }, chipTitle(t("block.kind.file"), b.name))
+            pointAttrs(
+              { kind: "row", id: b.file },
+              chipTitle(t("block.kind.file"), fileName(b.name)),
+            )
           : live.onPage && b.type !== "divider"
             ? pointAttrs(
                 { kind: "block", page: ctx.page.id, block: b.id },
@@ -1574,9 +1614,9 @@ class BlockView implements NodeView {
                   isText(b)
                     ? plainText(b.text)
                     : b.type === "file"
-                      ? b.name
+                      ? fileName(b.name)
                       : b.type === "files"
-                        ? b.files.map((f) => f.name).join(", ")
+                        ? b.files.map((f) => fileName(f.name)).join(", ")
                         : b.type === "page"
                           ? (live.pageTitles.get(b.page) ?? "")
                           : "",
@@ -1618,6 +1658,7 @@ class BlockView implements NodeView {
     if (!this.under) {
       this.under = el("div", "blk-under");
       this.under.contentEditable = "false";
+      this.under.dir = "ltr";
       this.body.append(this.under);
     }
     return this.under;
@@ -1744,6 +1785,7 @@ export function TextRun({ ids, ctx }: { ids: readonly string[]; ctx: RunContext 
                 : menuName
           }
           width={menu.kind === "add" ? 300 : menu.kind === "icon" ? 330 : 230}
+          sheet={menu.kind === "block"}
           onClose={close}
         >
           {(done) =>

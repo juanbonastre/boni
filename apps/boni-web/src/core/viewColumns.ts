@@ -67,3 +67,40 @@ export function withoutField<V extends DatabaseView>(view: V, field: string): V 
   for (const k of Object.keys(next) as (keyof V)[]) if (next[k] === undefined) delete next[k];
   return next;
 }
+
+/**
+ * A filter with what was taken off it back in its place: as it `was` when nothing changed since (it is what was `left`);
+ * otherwise what was put on, changed or taken off since stays so. A rule out of an advanced filter goes back into it,
+ * also when its other rules changed since.
+ */
+export function filterBack(
+  was: readonly FilterItem[] = [],
+  left: readonly FilterItem[] = [],
+  now: readonly FilterItem[] = [],
+): FilterItem[] {
+  const has = (list: readonly FilterItem[], x: FilterItem) =>
+    list.some((y) => JSON.stringify(y) === JSON.stringify(x));
+  // One of `left` that `was` had not is an advanced filter that lost a rule: `was` has it whole.
+  const i = left.findIndex((x) => !has(was, x));
+  const [whole, less, today] = [was[i], left[i], now[i]];
+  if (
+    was.length === left.length &&
+    now.length === left.length &&
+    whole &&
+    less &&
+    today &&
+    isFilterGroup(whole) &&
+    isFilterGroup(less) &&
+    isFilterGroup(today)
+  ) {
+    const rules = [...today.rules];
+    whole.rules.forEach((r, at) => {
+      if (!has(less.rules, r) && !has(rules, r)) rules.splice(at, 0, r);
+    });
+    return now.map((x, j) => (j === i ? { ...today, rules } : x));
+  }
+  return [
+    ...was.filter((x) => !has(left, x) || has(now, x)),
+    ...now.filter((x) => !has(was, x) && !has(left, x)),
+  ];
+}

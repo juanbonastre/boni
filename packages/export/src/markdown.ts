@@ -23,13 +23,35 @@ export interface Links {
   nameOf(entity: string): string | null;
 }
 
-/** A title as a file name: no characters a file system or a link refuses, at most 100 long. */
-export const safeName = (title: string) =>
-  title
+/** What Windows keeps for its devices, with any extension («con.md»). */
+const DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
+/** A name that is one of those starts with «_», which no collection's key does: two never end as the same file. */
+export const notDevice = (name: string): string =>
+  DEVICE.test((name.split(".")[0] ?? "").trim()) ? `_${name}` : name;
+
+/** Characters nobody sees: controls, marks that turn the text round, spaces with no width, half an emoji. */
+const UNSEEN = /[\p{Cc}\p{Cs}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069]/gu;
+/** Under the 255 bytes most file systems give a name, with « 12.md» after it. */
+const NAME_BYTES = 200;
+
+/**
+ * A title as a file name any system can write (problem 542): no characters a file system or a link refuses, none
+ * unseen, not a name of Windows' own, at most 100 long.
+ */
+export const safeName = (title: string): string => {
+  const seen = title
+    .normalize("NFC")
     .replace(/[\\/:*?"<>|#^[\]]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 100) || "Sin título";
+    .replace(UNSEEN, "")
+    .trim();
+  let name = "";
+  for (const c of seen) {
+    if (name.length + c.length > 100 || Buffer.byteLength(name + c) > NAME_BYTES) break;
+    name += c;
+  }
+  return notDevice(name.trim()) || "Sin título";
+};
 
 /** The fields a note shows, each with the property it is written as (its name; its key too when two share it). */
 function noteFields(type: TypeDef): { field: FieldDef; prop: string }[] {

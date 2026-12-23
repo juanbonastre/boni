@@ -701,19 +701,23 @@ export function rejectedSince(
   store: UserStore,
   from: number,
 ): { id: string; at: number; title: string; collection: string }[] {
-  const types = Object.values(store.schema().types);
-  return store.journal.rejectedSince(from, REJECTED).map((p) => {
-    const rows = rowsOf(p);
-    const row = (arg: string) => rows.find((r) => r.arg === arg);
-    const key = textOf(row("type")?.value);
-    const def = types.find((t) => t.key === key || t.id === key);
-    return {
-      id: p.id,
-      at: p.decided ?? 0,
-      title: titleOf(row, def) ?? "",
-      collection: textOf(row("type")?.detail) || def?.name || "",
-    };
-  });
+  return store.journal
+    .rejectedSince(from, REJECTED)
+    .map((p) => ({ id: p.id, at: p.decided ?? 0, ...proposalNamed(store, p) }));
+}
+/** What a proposal is about, by name: its record's title and its collection's; empty when it says neither. */
+export function proposalNamed(
+  store: UserStore,
+  p: ProposalRow,
+): { title: string; collection: string } {
+  const rows = rowsOf(p);
+  const row = (arg: string) => rows.find((r) => r.arg === arg);
+  const key = textOf(row("type")?.value);
+  const def = Object.values(store.schema().types).find((t) => t.key === key || t.id === key);
+  return {
+    title: titleOf(row, def) ?? "",
+    collection: textOf(row("type")?.detail) || def?.name || "",
+  };
 }
 
 export function inboxCard(

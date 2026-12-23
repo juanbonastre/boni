@@ -20,6 +20,7 @@ import {
   type WriteAction,
   type WriteMode,
 } from "@boni/automations";
+import { calledModel } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
 import type { CodeWould, StepTest } from "./client.ts";
 import { isCode, sourceOf } from "./code.ts";
@@ -417,7 +418,7 @@ export function aiCost(t: T, ai: AiRecord | undefined, ms: number, locale: strin
     parts.push(t(counted("auto.did.calls", ai.calls), { n: num(ai.calls) }));
     // Of those calls, the ones «Reintentar si el modelo falla» asked again (decision 28): said beside them.
     if (ai.retried) parts.push(t(counted("auto.did.retried", ai.retried), { n: num(ai.retried) }));
-    if (ai.models.length > 0) parts.push(ai.models.join(", "));
+    if (ai.models.length > 0) parts.push(ai.models.map(calledModel).join(", "));
   }
   parts.push(
     `${((ai?.ms ?? ms) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,

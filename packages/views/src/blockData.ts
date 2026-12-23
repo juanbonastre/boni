@@ -18,6 +18,7 @@ import { type DayClock, spanOf } from "./dates.ts";
 import { entityMonths, entityProfile } from "./entities.ts";
 import type { DataBlock } from "./page.ts";
 import { type ControlBlock, heldValue, refOf } from "./pageValues.ts";
+import { SYS } from "./templates.ts";
 
 /**
  * A data block of a page (a number, a bar list or a chart; catalogue.ts) computed from one of the user's
@@ -70,7 +71,17 @@ export function blockChartSpec(b: DataBlock, controls: readonly ControlBlock[] =
     period,
     filters:
       b.filterField && filterValue !== undefined
-        ? [{ field: b.filterField, op: "in", values: [String(filterValue)] }]
+        ? [
+            {
+              field: b.filterField,
+              op: "in",
+              // «Cambió» of Boni's «Actividad» is every change, as it was before a deletion had a word of its own.
+              values:
+                b.collection === SYS.activity.id && filterValue === SYS.activity.wrote
+                  ? [SYS.activity.wrote, SYS.activity.erased]
+                  : [String(filterValue)],
+            },
+          ]
         : [],
     compare: "none",
   };

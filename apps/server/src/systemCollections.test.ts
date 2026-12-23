@@ -1,5 +1,8 @@
-import { openUserStore } from "@boni/store";
+import { label } from "@boni/entities";
+import { type OpMeta, openUserStore, type UserStore } from "@boni/store";
+import { runRowTarget, SYS } from "@boni/views";
 import { describe, expect, it, vi } from "vitest";
+import { AUTO_AREA } from "./autoAccept.ts";
 import { listTypes } from "./data.ts";
 import {
   SYS_DATA,
@@ -39,7 +42,8 @@ describe("Boni's own records", () => {
       systemCollections(store, { now: at + 60_000, usdToEur: 0.9, tz }).rows(type)[0]?.values
         .f_fecha;
     expect(day("t_sys_llamadas", "Europe/Madrid")).toBe("2026-11-01");
-    expect(day("t_sys_runs", "Europe/Madrid")).toBe("2026-11-01");
+    // A run says its hour too, and its reader the day it falls on (problem 451).
+    expect(day("t_sys_runs", "Europe/Madrid")).toBe("2026-10-31T23:30:00.000Z");
     expect(day("t_sys_llamadas", "UTC")).toBe("2026-10-31");
     store.close();
   });
@@ -53,7 +57,7 @@ describe("Boni's own records", () => {
       return new Map(options?.map((o) => [o.id, o.name]));
     };
     const before = names();
-    const states = ["done", "stopped:x", "proposed", "waiting", "running", "otra-cosa"];
+    const states = ["done", "stopped:P12-steps", "proposed", "waiting", "running", "otra-cosa"];
     for (const [i, status] of states.entries()) {
       store.journal.startRun({
         id: `r_${i}`,
@@ -176,6 +180,226 @@ describe("Boni's own records", () => {
     // Only what came after the last one counted was asked for.
     expect(since.mock.calls[0]?.[0]).toBe(last);
     since.mockRestore();
+    store.close();
+  });
+});
+
+/** A store with a collection of books and a clock of its own, to write as its owner and as Boni. */
+const AT = Date.UTC(2026, 10, 3, 12);
+const OWNER = label("user", "personal", []);
+function library(): UserStore {
+  const store = openUserStore(":memory:", { now: () => AT });
+  store.applySchema(
+    {
+      op: "create_type",
+      type: {
+        id: "t_libro",
+        key: "libro",
+        name: "Libros",
+        fields: [{ id: "f_titulo", key: "titulo", name: "Título", type: "text", label: OWNER }],
+        titleField: "f_titulo",
+        sensitivity: "personal",
+        schemaVersion: 1,
+        label: OWNER,
+      },
+    },
+    { actor: "system" },
+  );
+  return store;
+}
+const book = (store: UserStore, title: string, meta: OpMeta) =>
+  store.create("t_libro", { f_titulo: { value: title, label: OWNER } }, meta).entity.id;
+const run = (store: UserStore, id: string, more: Record<string, unknown> = {}, status = "done") => {
+  store.journal.startRun({
+    id,
+    turn: null,
+    origin: "background",
+    device: null,
+    started: AT,
+    ...more,
+  });
+  store.journal.finishRun(id, status, null, AT + 3000);
+};
+const proposal = (store: UserStore, id: string, of: string, title: string, view = {}) =>
+  store.journal.addProposal({
+    id,
+    run: of,
+    tool: "entities.create",
+    args: {},
+    view: {
+      rows: [
+        { arg: "type", role: "type", value: "libro", detail: "Libros" },
+        { arg: "values.titulo", value: title },
+      ],
+      ...view,
+    },
+    sources: [],
+    created: AT,
+  });
+const ownOf = (store: UserStore) =>
+  systemCollections(store, { now: AT + 60_000, usdToEur: 0.9, tz: "Europe/Madrid" });
+
+describe("«Actividad»", () => {
+  const rowsOf = (store: UserStore) =>
+    ownOf(store)
+      .rows(SYS.activity.id)
+      .filter((r) => !String(r.values.f_titulo).endsWith("t_libro"))
+      .map((r) => [r.values.f_titulo, r.values.f_filas, r.values.f_ia])
+      .sort();
+
+  it("problem 450 · says who changed what: a deletion is no change, what a person accepted is theirs, and a device nobody kept is «Tú»", () => {
+    const store = library();
+    const [a] = ["Uno", "Dos", "Tres"].map((x) =>
+      book(store, x, { actor: "user", device: "portatil-ejemplo" }),
+    );
+    store.remove(a as string, { actor: "user" });
+    run(store, "r_boni");
+    const b = book(store, "De Boni", { actor: "agent", run: "r_boni" });
+    store.remove(b, { actor: "agent", run: "r_boni" });
+    expect(rowsOf(store)).toEqual([
+      ["Boni · borró Libros", 1, 1],
+      ["Boni · cambió Libros", 1, 1],
+      ["Tú · borró Libros", 1, undefined],
+      ["Tú · portatil-ejemplo · cambió Libros", 3, undefined],
+    ]);
+    // Accepted by a person: it leaves the agent's count, whether counted before or after the rest.
+    run(store, "r_aceptada", { origin: "accepted" });
+    book(store, "Aceptada", { actor: "agent", run: "r_aceptada" });
+    expect(rowsOf(store)).toContainEqual(["Tú · cambió Libros", 1, undefined]);
+    expect(rowsOf(store)).toContainEqual(["Boni · cambió Libros", 1, 1]);
+    // What Boni accepted alone is Boni's.
+    store.journal.addDecision({
+      id: "d_solo",
+      run: "r_solo",
+      area: AUTO_AREA,
+      cost: "A",
+      p: 1,
+      outcome: "do",
+      detail: { run: "r_solo" },
+      at: AT,
+    });
+    run(store, "r_solo", { origin: "accepted" });
+    book(store, "Sola", { actor: "agent", run: "r_solo" });
+    expect(rowsOf(store)).toContainEqual(["Boni · cambió Libros", 2, 2]);
+    // Its count is that of its rows.
+    const own = ownOf(store);
+    expect(own.count(SYS.activity.id)).toBe(own.rows(SYS.activity.id).length);
+    store.close();
+  });
+});
+
+describe("«Ejecuciones»", () => {
+  const seen = (store: UserStore) => {
+    const own = ownOf(store);
+    const names = new Map(
+      own.types[SYS.runs.id]?.fields
+        .find((f) => f.id === "f_estado")
+        ?.options?.map((x) => [x.id, x.name]),
+    );
+    return Object.fromEntries(
+      own
+        .rows(SYS.runs.id)
+        .map((r) => [r.id, [r.values.f_titulo, names.get(String(r.values.f_estado))]]),
+    );
+  };
+
+  it("problem 451 · a run is named by what it was about, and opens it", () => {
+    const store = library();
+    run(store, "r_vacia");
+    run(store, "r_propuso");
+    proposal(store, "p1", "r_propuso", "Libro propuesto");
+    run(store, "r_si", { origin: "accepted", proposal: "p1" });
+    run(store, "r_pide", { origin: "automation" });
+    proposal(store, "p2", "r_pide", "Otro", {
+      run: { automation: "a_ejemplo", run: "x_1", name: "Pedir libros" },
+    });
+    const got = seen(store);
+    expect(got).toEqual({
+      sys_run_r_vacia: ["Segundo plano", "Hecha"],
+      sys_run_r_propuso: ["Propuesta: Libro propuesto", "Hecha"],
+      sys_run_r_si: ["Propuesta aceptada: Libro propuesto", "Hecha"],
+      "sys_autorun_a_ejemplo.x_1": ["Pedir libros", "Hecha"],
+    });
+    expect(Object.keys(got).map(runRowTarget)).toContainEqual({ run: "r_vacia" });
+    expect(runRowTarget("sys_autorun_a_ejemplo.x_1")).toEqual({
+      automation: "a_ejemplo",
+      run: "x_1",
+    });
+    store.close();
+  });
+
+  it("problem 451 · one that failed says so, apart from one its owner or a limit stopped, and one undone whole says that", () => {
+    const store = library();
+    run(store, "r_falla", {}, "stopped:plan-invalid");
+    run(store, "r_limite", {}, "stopped:P12-steps");
+    run(store, "r_parada", {}, "stopped:stopped-by-owner");
+    run(store, "r_deshecha");
+    book(store, "Uno", { actor: "agent", run: "r_deshecha" });
+    run(store, "r_media");
+    book(store, "Dos", { actor: "agent", run: "r_media" });
+    book(store, "Tres", { actor: "agent", run: "r_media" });
+    const last = store.version();
+    expect(seen(store).sys_run_r_deshecha?.[1]).toBe("Hecha");
+    store.undoRun("r_deshecha", { actor: "user" });
+    store.undo(last, { actor: "user" });
+    expect(Object.fromEntries(Object.entries(seen(store)).map(([id, x]) => [id, x[1]]))).toEqual({
+      sys_run_r_falla: "Falló",
+      sys_run_r_limite: "Parada",
+      sys_run_r_parada: "Parada",
+      sys_run_r_deshecha: "Deshecha",
+      sys_run_r_media: "Hecha",
+    });
+    store.close();
+  });
+});
+
+describe("«Llamadas a modelos»", () => {
+  it("problem 339 · a call that gave no answer is there, said to have failed; one charged all the same is once", () => {
+    const store = library();
+    run(store, "r_1");
+    const call = (at: number) =>
+      store.journal.modelCall({
+        run: "r_1",
+        role: "reader",
+        provider: "openrouter",
+        model: "ejemplo/modelo",
+        promptHash: "h",
+        request: {},
+        response: {},
+        usage: { input: 10, output: 5, cost: 0.1 },
+        at,
+      });
+    call(AT);
+    const charged = call(AT + 1000);
+    const failed = (at: number, n: number | null) =>
+      store.audit.record({
+        at,
+        by: "model:reader:openrouter",
+        tool: "model.reader",
+        decision: "allow",
+        call: n,
+        result: { error: "timeout" },
+      });
+    failed(AT + 1000, charged);
+    failed(AT + 2000, null);
+    const own = ownOf(store);
+    const def = own.types[SYS.calls.id];
+    const names = new Map(
+      def?.fields.flatMap((f) => (f.options ?? []).map((o) => [o.id, o.name] as const)),
+    );
+    const rows = own.rows(SYS.calls.id);
+    expect(
+      rows.map((r) => [
+        names.get(String(r.values[SYS.calls.status])),
+        names.get(String(r.values[SYS.calls.provider])),
+        r.values.f_coste !== undefined,
+      ]),
+    ).toEqual([
+      ["Hecha", "openrouter", true],
+      ["Falló", "openrouter", true],
+      ["Falló", "openrouter", false],
+    ]);
+    expect(own.count(SYS.calls.id)).toBe(3);
     store.close();
   });
 });

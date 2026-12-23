@@ -62,7 +62,7 @@ async function openRayuela(page: Page, opts: Options = {}) {
 async function deletePage(page: Page) {
   await more(page).click();
   await page.getByRole("menu").getByText("Borrar página", { exact: true }).click();
-  await expect(toast(page)).toContainText("Página borrada");
+  await expect(toast(page)).toContainText("Borrado: ");
 }
 
 // ---------- Ctrl+Z after a deletion ----------
@@ -154,7 +154,7 @@ test("problem 311 · a row open as a page has a page's «…»: it goes to the t
   await expect(more(page)).toBeFocused();
   await more(page).click();
   await menu.getByText("Borrar", { exact: true }).click();
-  await expect(toast(page)).toContainText("Elemento borrado");
+  await expect(toast(page)).toContainText("Borrado: Rayuela");
   // Where it was: its collection, without it.
   await expect(page.locator(".db-table tbody tr")).toHaveCount(2);
   await expect(inRecent(page, "Rayuela 2")).toHaveCount(0);
@@ -185,12 +185,12 @@ test("problem 311 · refused by the server, the row stays open and it is said; i
   await more(page, "More options").click();
   await page.getByRole("menu").getByText("Delete", { exact: true }).click();
   await expect(toast(page)).toBeVisible();
-  await expect(toast(page)).not.toContainText("Item deleted");
+  await expect(toast(page)).not.toContainText("Deleted: Rayuela");
   await expect(rowTitle(page)).toHaveValue("Rayuela");
   await fault(page, null);
   await more(page, "More options").click();
   await page.getByRole("menu").getByText("Delete", { exact: true }).click();
-  await expect(toast(page)).toContainText("Item deleted");
+  await expect(toast(page)).toContainText("Deleted: Rayuela");
 });
 
 // ---------- «Papelera» behind another tab ----------
@@ -579,7 +579,7 @@ test.describe("on the phone", () => {
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
     await menu("Mover a la papelera");
-    await expect(toast(page)).toContainText("Elemento borrado");
+    await expect(toast(page)).toContainText("Borrado: Rayuela");
     await toast(page).getByRole("button", { name: "Deshacer" }).tap();
     await expect.poll(async () => (await book(page)).values.f_titulo).toBe("Rayuela");
   });

@@ -365,7 +365,7 @@ describe("a page's values on the server (F11, D-59)", () => {
     vi.useFakeTimers({ toFake: ["Date"], now });
     try {
       const seen = plain(blockFigures(store, p.id, block.id, { zone: o.zone }) as Val);
-      expect(seen).toMatchObject({ span: "noviembre 2026 - hasta hoy", count: 3 });
+      expect(seen).toMatchObject({ span: "noviembre 2026", count: 3 });
       // The assistants' `query` of the same day.
       const property = mov.fields.find((f) => f.key === "date")?.name;
       const asked = async (op: string, value: string) => {

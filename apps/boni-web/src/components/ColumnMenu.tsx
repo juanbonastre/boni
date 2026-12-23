@@ -90,7 +90,7 @@ const UNSEEN = 500;
 const I = { size: 14, strokeWidth: 1.8 } as const;
 type Panel = "main" | "edit" | "kind" | "options" | "sort" | "group" | "calc";
 
-/** A name for a column put beside another that no other column has: «Propiedad», «Propiedad 2»… */
+/** A name for a column given none that no other column has: «Propiedad», «Propiedad 2»… */
 const freeName = (type: DataType, base: string) => {
   const has = (n: string) => type.fields.some((f) => sameName(f.name, n));
   let name = base;
@@ -582,7 +582,7 @@ export function ColumnMenu({
   );
 }
 
-/** The «+» at the end of a table's head: a new column, named and of a kind (the kind's name when left empty). */
+/** The «+» at the end of a table's head: a new column, named and of a kind (the kind's name when left empty, the next one free). */
 export function AddColumn({ type }: { type: DataType }) {
   const t = useStore((s) => s.t);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -632,9 +632,11 @@ export function AddColumn({ type }: { type: DataType }) {
                   label={t(`db.col.kinds.${k}`)}
                   boniAction="schema.add_field"
                   onClick={() =>
-                    void addColumn(type.id, name.trim() || t(`db.col.kinds.${k}`), k).then(
-                      (ok) => ok && close(),
-                    )
+                    void addColumn(
+                      type.id,
+                      name.trim() || freeName(type, t(`db.col.kinds.${k}`)),
+                      k,
+                    ).then((ok) => ok && close())
                   }
                 />
               ))}

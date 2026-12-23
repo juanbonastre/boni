@@ -6,7 +6,7 @@
  */
 import type { IncomingMessage } from "node:http";
 import { MAX_UPLOAD_BYTES, StoreError, type UserStore } from "@boni/store";
-import { createRow, type DataRow, userTypes } from "./data.ts";
+import { createRow, type DataRow, freeFileName, userTypes } from "./data.ts";
 import { type FileState, fileState } from "./fileReading.ts";
 import { filesType } from "./mail.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
@@ -111,16 +111,7 @@ export async function receiveDrop(
       ? { [FOLDER_FIELD]: `${DROP_FOLDER}/${new Date(now).toISOString().slice(0, 7)}` }
       : given;
   const folder = values[FOLDER_FIELD];
-  const taken = new Set(
-    store
-      .entities(def.id)
-      .filter((e) => e.values[FOLDER_FIELD] === folder)
-      .map((e) => String(e.values[def.titleField] ?? "")),
-  );
-  const dot = name.lastIndexOf(".");
-  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
-  let unique = name;
-  for (let n = 2; taken.has(unique); n++) unique = `${base} (${n})${ext}`;
+  const unique = freeFileName(store, def, name, folder);
   const row = createRow(
     store,
     def.id,

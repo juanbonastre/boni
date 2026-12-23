@@ -56,13 +56,13 @@ test("a date-time is on its day and at its hour in the calendar, the filter and 
   page,
 }) => {
   const db = await libros(page, "2026-12-22T11:00:00Z");
-  await expect(db.locator("tbody tr", { hasText: "Rayuela" })).toContainText("23 dic 2026, 0:30");
+  await expect(db.locator("tbody tr", { hasText: "Rayuela" })).toContainText("23 dic 2026, 00:30");
   await addFilter(page, db, "Aviso", "Una fecha");
   await page.getByRole("button", { name: /^Aviso es/ }).click();
   await page.getByLabel("Una fecha").last().fill("2026-12-23");
   await page.keyboard.press("Escape");
   await expect(db.locator(".db-table tbody tr")).toHaveCount(3);
-  await removeFilter(page, db, "Aviso es 2026-12-23");
+  await removeFilter(page, db, "Aviso es 23 dic 2026");
   await setLayout(page, db, "Calendario");
   await byAviso(page, db);
   const day = (n: string) =>
@@ -76,7 +76,7 @@ test("a date-time is on its day and at its hour in the calendar, the filter and 
   ]);
   await expect(day("22").locator(".db-cal-item")).toHaveCount(0);
   await day("24").hover();
-  await day("24").getByRole("button", { name: "Nuevo: 2026-12-24" }).click();
+  await day("24").getByRole("button", { name: "Nuevo: 24 dic 2026" }).click();
   await expect
     .poll(async () =>
       (await recorded(page)).requests.some(

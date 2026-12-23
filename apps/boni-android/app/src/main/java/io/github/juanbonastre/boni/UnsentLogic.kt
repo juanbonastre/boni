@@ -79,7 +79,8 @@ object UnsentLogic {
         if (path.startsWith("api/pages/")) return body.keys().asSequence().map { "patch.$it" }.toList()
         val out = mutableListOf<String>()
         body.optJSONObject("values")?.keys()?.forEach { out.add("values.$it") }
-        if (body.has("body")) out.add("body")
+        // A long note's text goes as what changed in it (`bodyPart`, core/bodyPart.ts): its answer takes the text out too.
+        if (body.has("body") || body.has("bodyPart")) out.add("body")
         return out
     }
 

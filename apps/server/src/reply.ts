@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { PAGE_LIMITS } from "@boni/views";
 import { timed } from "./perf.ts";
 
 /**
@@ -100,14 +101,27 @@ export async function sendFileChunks(
   res.end();
 }
 
+/** The most a request's body in JSON may weigh, and what is read (and let go) of a longer one. */
+export const MAX_BODY = PAGE_LIMITS.size;
+const MAX_READ = 64_000_000;
+/** A body over `MAX_BODY`: answered 413 `too-large` (http.ts), so the app says it and does not send it again. */
+export class TooLarge extends Error {
+  constructor() {
+    super("too large");
+  }
+}
+
 export async function bodyOf(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
+  // To its end even when it is over: cut in the middle, the connection closes and the device sees no answer.
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > 8_000_000) throw new Error("too large");
-    chunks.push(c as Buffer);
+    if (size > MAX_READ) throw new TooLarge();
+    if (size <= MAX_BODY) chunks.push(c as Buffer);
+    else chunks.length = 0;
   }
+  if (size > MAX_BODY) throw new TooLarge();
   const text = Buffer.concat(chunks).toString("utf8");
   return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }

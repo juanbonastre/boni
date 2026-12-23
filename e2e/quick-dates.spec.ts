@@ -31,7 +31,7 @@ const created = (page: Page, title: string) =>
 
 test("a date that does not exist stays in the title and the event is today", async ({ page }) => {
   await type(page, "es", "cita 12/25 18:00");
-  await expect(chips(page)).toHaveText(["18:00–19:00", /^mar, 22 dic$/]);
+  await expect(chips(page)).toHaveText(["18:00–19:00", "Mar 22 dic"]);
   await expect(page.locator(".palette-item").first()).toContainText("cita 12/25");
   await expect(page.locator(".palette-item", { hasText: "Ir al " })).toHaveCount(0);
   await page.keyboard.press("Enter");
@@ -41,7 +41,7 @@ test("a date that does not exist stays in the title and the event is today", asy
 
 test("English reads month/day", async ({ page }) => {
   await type(page, "en", "dentist 12/31 10am");
-  await expect(chips(page).nth(1)).toHaveText(/^Thu, Dec 31$/);
+  await expect(chips(page).nth(1)).toHaveText("Thu 31 Dec");
   await page.keyboard.press("Enter");
   await expect(page.locator(".popover .title-input")).toHaveValue("dentist");
   expect(await created(page, "dentist")).toEqual(["2026-12-31T09:00:00.000Z"]);
@@ -49,7 +49,7 @@ test("English reads month/day", async ({ page }) => {
 
 test("the preview says the year when the date is next year's", async ({ page }) => {
   await type(page, "es", "cita 3/11 18:00");
-  await expect(chips(page).nth(1)).toHaveText(/^mié, 3 nov 2027$/);
+  await expect(chips(page).nth(1)).toHaveText("Mié 3 nov 2027");
   await expect(page.locator(".palette-item").nth(1)).toContainText("3 nov 2027");
 });
 
@@ -102,10 +102,10 @@ test.describe("on a phone, in English", () => {
     page,
   }) => {
     await type(page, "en", "dentist 2/30 10am");
-    await expect(chips(page)).toHaveText(["10:00–11:00", /^Tue, Dec 22$/]);
+    await expect(chips(page)).toHaveText(["10:00–11:00", "Tue 22 Dec"]);
     const input = page.locator(".palette-input");
     await input.fill("dentist 3/11 10am");
-    await expect(chips(page).nth(1)).toHaveText(/^Thu, Mar 11, 2027$/);
+    await expect(chips(page).nth(1)).toHaveText("Thu 11 Mar 2027");
     const items = page.locator(".palette-item");
     await expect(items.first()).toHaveText("Create event: dentist");
     await expect(items.nth(1)).toHaveText(/^Go to .*2027$/);

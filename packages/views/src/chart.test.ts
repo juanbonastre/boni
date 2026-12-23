@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type ChartSpec, computeChart, describeRange, SpecError } from "./chart.ts";
+import { type ChartSpec, chartRecords, computeChart, describeRange, SpecError } from "./chart.ts";
 import { chartWords } from "./chartWords.ts";
 import {
   type Debt,
@@ -16,10 +16,24 @@ import { pyRound, pySum } from "./pyround.ts";
 /**
  * The golden test of the port: golden/cases.json is what the ORIGINAL Python engine of the first Boni
  * computed for each spec on golden/money.json (invented data, golden/make_golden.py). Every number,
- * label, order and flag must be the same; so must what an error says, but for its spelling (task 219: its accents).
+ * label, order and flag must be the same; so must what an error says, but for its spelling (task 219: its accents) and
+ * how dates are written, one way in every chart and table since task 223 (`now`).
  */
 const read = (f: string) =>
   JSON.parse(readFileSync(new URL(`../golden/${f}`, import.meta.url), "utf8"));
+const MONTHS = chartWords("es").monthsShort;
+/** What the first Boni wrote of a date, as it is written now: «sept», «30 sept 2026», «hasta hoy» only to compare. */
+const now = <V>(v: V): V => {
+  if (typeof v === "string")
+    return v
+      .replace(/\bsep\b/g, "sept")
+      .replace(/\b(\d+)\/(\d+)\/(\d{4})\b/g, (_, d, m, y) => `${d} ${MONTHS[m - 1]} ${y}`)
+      .replace(/ - hasta hoy$/, "") as V;
+  if (Array.isArray(v)) return v.map(now) as V;
+  if (v && typeof v === "object")
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, now(x)])) as V;
+  return v;
+};
 const money = read("money.json") as { movements: Movement[]; debts: Debt[] };
 const cases = read("cases.json") as {
   name: string;
@@ -45,7 +59,7 @@ describe("the chart engine gives what the Python one gave", () => {
       if (want.error) {
         expect(run).toThrow(SpecError);
         expect(run).toThrow(want.error);
-      } else expect(run()).toEqual(want);
+      } else expect(run()).toEqual(now(want));
     });
 });
 
@@ -102,13 +116,70 @@ describe("Python's sum", () => {
 
 it("problem 298 · a chart's range is said in English when the app asks in it, in Spanish when it does not", () => {
   const said = (start: string, end: string, lang?: "en") =>
-    describeRange(start, end, "2026-12-22", lang && chartWords(lang));
+    describeRange(start, end, lang && chartWords(lang));
   expect([said("2026-01-01", "2026-01-31"), said("2026-01-01", "2026-01-31", "en")]).toEqual([
     "enero 2026",
     "January 2026",
   ]);
   expect([said("2026-08-01", "2026-12-31"), said("2026-08-01", "2026-12-31", "en")]).toEqual([
-    "ago 2026 - dic 2026 - hasta hoy",
-    "Aug 2026 - Dec 2026 - so far",
+    "ago 2026 - dic 2026",
+    "Aug 2026 - Dec 2026",
   ]);
+});
+
+it("problem 349 · a month is short in one way, the tables' own («sept»), in both languages", () => {
+  for (const [lang, locale] of [
+    ["es", "es-ES"],
+    ["en", "en-GB"],
+  ] as const) {
+    const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+    const cells = Array.from({ length: 12 }, (_, m) => day.format(Date.UTC(2026, m, 24)));
+    expect(cells).toEqual(
+      cells.map((_, m) =>
+        describeRange(
+          `2026-${String(m + 1).padStart(2, "0")}-24`,
+          "2026-12-31",
+          chartWords(lang),
+        ).replace(/ - .*/, ""),
+      ),
+    );
+  }
+});
+
+it("problem 405 · a period is said in one way: its months, or its days as the tables write them", () => {
+  const said = (period: ChartSpec["period"], compare?: "previous_period") =>
+    computeChart(
+      moneyProfile,
+      { title: "x", kind: "number", period, ...(compare ? { compare } : {}) },
+      recs,
+      { today: "2026-12-21", monthsWithData: months },
+    ).subtitle;
+  expect(said({ kind: "this_month" })).toBe("diciembre 2026");
+  expect(said({ kind: "last_days", days: 30 })).toBe("22 nov 2026 - 21 dic 2026");
+  expect(said({ kind: "last_months", months: 3 })).toBe("oct 2026 - dic 2026");
+  expect(said({ kind: "last_months", months: 12 })).toBe("2026");
+  // Against another period, both stop at the same day: there it is said.
+  expect(said({ kind: "this_month" }, "previous_period")).toBe(
+    "diciembre 2026 - hasta hoy - frente a noviembre 2026",
+  );
+});
+
+it("problem 459 · one point of a chart's detail lists the movements that add up to it", () => {
+  const spec: ChartSpec = {
+    title: "Gasto por mes",
+    kind: "bar",
+    x: { field: "date", granularity: "month" },
+    period: { kind: "last_months", months: 12 },
+    drilldown: true,
+  };
+  const o = { today: "2026-10-20", monthsWithData: months };
+  const month = computeChart(moneyProfile, spec, recs, o).series[0]?.points.find((p) => p.value);
+  const drill = month?.key as string;
+  const detail = computeChart(moneyProfile, spec, recs, { ...o, drill }).series[0]?.points ?? [];
+  expect(detail.length).toBeGreaterThan(1);
+  for (const p of detail) {
+    const rows = chartRecords(moneyProfile, spec, recs, { ...o, drill, point: p.key });
+    expect(pyRound(pySum(rows.map((r) => r.spending)), 2)).toBe(p.value);
+    expect(rows.every((r) => r.name && r.date.startsWith(drill))).toBe(true);
+  }
 });

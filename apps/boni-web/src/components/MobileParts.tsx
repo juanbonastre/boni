@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
+import { titleShown } from "../core/fileName.ts";
 import { useStore } from "../store.ts";
 import { useDialogFocus } from "./dialogFocus.ts";
 
@@ -43,7 +44,7 @@ export interface Menu {
 /** A record's title (its title field), or nothing. */
 export const titleOf = (d: DataType, r: DataRow) => {
   const v = r.values[d.titleField];
-  return typeof v === "string" ? v : "";
+  return typeof v === "string" ? titleShown(d, v) : "";
 };
 
 /** The box of a collection that keeps tasks (its calendar says which one, never a guess). */

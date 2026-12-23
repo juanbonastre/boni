@@ -1,7 +1,7 @@
 {
   "chart_id": "spending-by-category",
   "title": "Gasto del mes",
-  "subtitle": "octubre 2026 - hasta hoy",
+  "subtitle": "octubre 2026",
   "kind": "hbar",
   "measure": "spending",
   "unit": "EUR",

@@ -51,6 +51,13 @@ describe("problem 138 · Boni's own names", () => {
     expect(rowsIn(en, SYS.activity.id, [row])[0]?.values.f_titulo).toBe(
       "You · portatil · changed Libros",
     );
+    const said = (type: string, f_titulo: string) =>
+      rowsIn(en, type, [{ id: "b", values: { f_titulo } } as unknown as DataRow])[0]?.values
+        .f_titulo;
+    expect(said(SYS.activity.id, "Tú · borró Libros")).toBe("You · deleted Libros");
+    expect(said(SYS.runs.id, "Propuesta aceptada: Un libro")).toBe("Proposal accepted: Un libro");
+    expect(said(SYS.runs.id, "Propuesta: Un libro")).toBe("Proposal: Un libro");
+    expect(said(SYS.runs.id, "Prueba: Ordenar")).toBe("Test: Ordenar");
   });
 });
 

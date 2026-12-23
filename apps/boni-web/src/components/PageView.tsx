@@ -11,12 +11,30 @@ import {
   partsOf,
   passedValues,
 } from "@boni/views";
-import { ArrowRight, FileText, GripVertical, Play, Plus, Smile, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Copy,
+  FileText,
+  GripVertical,
+  IndentDecrease,
+  IndentIncrease,
+  Pencil,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  Smile,
+  Trash2,
+  Waypoints,
+  X,
+} from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,6 +49,7 @@ import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
+import { fileName } from "../core/fileName.ts";
 import { fold as plain } from "../core/formLogic.ts";
 import {
   colsOf,
@@ -51,6 +70,7 @@ import {
   moved,
   rangeIds,
   replacedBy,
+  withFolded,
   withoutBlocks,
 } from "../core/selection.ts";
 import {
@@ -70,7 +90,9 @@ import {
   choosePageFiles,
   clearBlockSel,
   createCollectionNamed,
+  deleteBlocks,
   loadDataTypes,
+  loadTrashedPages,
   nameCollection,
   newChartForPage,
   newChatBlock,
@@ -83,10 +105,12 @@ import {
   openRowsPanel,
   openScreen,
   pressButton,
+  restoreFromTrash,
   runShortcut,
   type State,
   savePageAgain,
   selectBlocks,
+  setBlockView,
   setPageBlocks,
   setPageFocus,
   setPageIcon,
@@ -97,6 +121,7 @@ import {
   useStore,
   useVisibleCharts,
 } from "../store.ts";
+import { BlockIcon } from "./BlockIcon.tsx";
 import { kindName } from "./BlockPanel.tsx";
 import { LinkBlock } from "./BoniBlocks.tsx";
 import { ACCENT } from "./Chart.tsx";
@@ -125,6 +150,8 @@ import {
   TextRun,
   toTitle,
 } from "./TextRun.tsx";
+import { ThingIcon } from "./ThingIcon.tsx";
+import { LargeHeading, useLargeTitle } from "./titleInView.tsx";
 
 type Block = Page["spec"]["blocks"][number];
 
@@ -170,6 +197,24 @@ export function DocEditor({ doc }: { doc: Page }) {
   );
 }
 
+/** A page (or a note) on its way: its shape, a title and lines (problem 483), in the page's own `.content`. */
+export function PageLoading() {
+  const t = useStore((s) => s.t);
+  return (
+    <div
+      className="doc page-loading as-page"
+      role="status"
+      aria-busy="true"
+      aria-label={t("chart.loading")}
+    >
+      <span className="title" />
+      {[96, 100, 88, 62].map((w) => (
+        <span key={w} style={{ width: `${w}%` }} />
+      ))}
+    </div>
+  );
+}
+
 export function PageView({ after }: { after?: ReactNode }) {
   const t = useStore((s) => s.t);
   const page = useStore((s) => s.page);
@@ -182,20 +227,15 @@ export function PageView({ after }: { after?: ReactNode }) {
     return (
       <div className="content page-doc">
         <div className="doc">
-          <h1 className="doc-title">{name || t("page.untitled")}</h1>
+          <LargeHeading className="doc-title">{name || t("page.untitled")}</LargeHeading>
           <LoadFailed failed={failed} again={() => openPage(asked)} />
         </div>
       </div>
     );
   if (!page)
     return (
-      <div className="content">
-        <div
-          className="page-loading"
-          role="status"
-          aria-busy="true"
-          aria-label={t("chart.loading")}
-        />
+      <div className="content page-doc">
+        <PageLoading />
       </div>
     );
   return (
@@ -266,13 +306,56 @@ const EMOJIS = [
   "🐾",
 ];
 
-/** A grid of emojis to choose one from. */
-function EmojiGrid({ onPick }: { onPick: (e: string) => void }) {
+/** How many emojis go in a row of the grid (styles.css `.emoji-grid`). */
+const EMOJI_ROW = 8;
+/**
+ * A grid of emojis to choose one from: it opens with the keys in it (on the icon there is, or the first), the arrows
+ * go through it, and Tab passes it as one thing (problem 466).
+ */
+function EmojiGrid({ now, onPick }: { now?: string; onPick: (e: string) => void }) {
   const t = useStore((s) => s.t);
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(() => Math.max(0, EMOJIS.indexOf(now ?? "")));
+  const go = (i: number) => {
+    if (i < 0 || i >= EMOJIS.length) return;
+    setAt(i);
+    (box.current?.children[i] as HTMLElement | undefined)?.focus();
+  };
+  // The box is placed (and visible) after it mounts.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => go(at)));
+    return () => cancelAnimationFrame(id);
+  }, []);
   return (
-    <div className="emoji-grid" role="group" aria-label={t("page.icon")}>
-      {EMOJIS.map((e) => (
-        <button key={e} type="button" className="emoji" aria-label={e} onClick={() => onPick(e)}>
+    <div
+      ref={box}
+      className="emoji-grid"
+      role="group"
+      aria-label={t("page.icon")}
+      onKeyDown={(e) => {
+        const to: Record<string, number> = {
+          ArrowRight: at + 1,
+          ArrowLeft: at - 1,
+          ArrowDown: at + EMOJI_ROW,
+          ArrowUp: at - EMOJI_ROW,
+          Home: 0,
+          End: EMOJIS.length - 1,
+        };
+        const next = to[e.key];
+        if (next === undefined || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        go(next);
+      }}
+    >
+      {EMOJIS.map((e, i) => (
+        <button
+          key={e}
+          type="button"
+          className="emoji"
+          tabIndex={i === at ? 0 : -1}
+          aria-label={e}
+          onClick={() => onPick(e)}
+        >
           {e}
         </button>
       ))}
@@ -286,6 +369,7 @@ function PageIcon({ page }: { page: Page }) {
   const picker = (close: () => void) => (
     <div className="pop-section">
       <EmojiGrid
+        now={page.icon}
         onPick={(e) => {
           close();
           setPageIcon(e);
@@ -313,7 +397,7 @@ function PageIcon({ page }: { page: Page }) {
           title={t("page.iconChange")}
           align="start"
           width={330}
-          label={page.icon}
+          label={<ThingIcon of={page} size={56} />}
         >
           {picker}
         </PopButton>
@@ -350,7 +434,9 @@ function PageHeld({ page }: { page: Page }) {
   return (
     <p className="doc-unsaved" role="status">
       {first
-        ? t(`page.over.${first.limit}`, { max: first.max.toLocaleString(locale) })
+        ? t(`page.over.${first.limit}`, {
+            max: (first.limit === "size" ? first.max / 1e6 : first.max).toLocaleString(locale),
+          })
         : t("page.notSaved")}
       {/* One past a limit goes once it fits; one the server refused can be asked again (problem 273). */}
       {!first && (
@@ -371,12 +457,23 @@ export function intoPage(page: Page) {
   setPageFocus({ block: b.id, at: "start" });
 }
 
+/**
+ * A name written in place shows no frame but its caret; come to with Tab it has the frame of any field, until a key or a
+ * press (problem 463).
+ */
+export const framedByTab = {
+  onKeyUp: (e: KeyboardEvent<HTMLElement>) =>
+    e.currentTarget.classList.toggle("by-tab", e.key === "Tab" || e.key === "Shift"),
+  onPointerDown: (e: { currentTarget: HTMLElement }) => e.currentTarget.classList.remove("by-tab"),
+};
+
 /** The page's name, as its first line (Enter goes to the first block, and so do the arrows past its end). */
 function PageTitle({ page }: { page: Page }) {
   const t = useStore((s) => s.t);
   const focus = useStore((s) => s.pageFocus);
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutosize(ref, page.title);
+  useLargeTitle(ref);
   useEffect(() => {
     if (focus && "title" in focus) {
       focusAtEnd(ref.current);
@@ -387,12 +484,13 @@ function PageTitle({ page }: { page: Page }) {
     <textarea
       ref={ref}
       className="doc-title"
+      dir="auto"
+      {...framedByTab}
       data-boni-action="pages.update"
       rows={1}
       value={page.title}
       placeholder={t("page.untitled")}
       aria-label={t("page.name")}
-      maxLength={PAGE_LIMITS.title}
       onChange={(e) => setPageTitle(e.target.value)}
       onKeyDown={(e) => {
         if (leavesDown(e.nativeEvent, e.currentTarget)) {
@@ -428,14 +526,7 @@ export function DocTail({ page }: { page: Page }) {
     }
   };
   return (
-    <button type="button" className="doc-tail" onClick={write} aria-label={t("block.writeHere")}>
-      {blocks.length === 0 && (
-        // On the phone a finger taps, and there is no «/» to press on its keyboard's first view.
-        <span className="doc-hint">
-          {t(phoneLayout() ? "block.placeholderFirstPhone" : "block.placeholderFirst")}
-        </span>
-      )}
-    </button>
+    <button type="button" className="doc-tail" onClick={write} aria-label={t("block.writeHere")} />
   );
 }
 
@@ -531,7 +622,7 @@ export function Blocks({ page }: { page: Page }) {
     const out = withoutBlocks(blocks, chosen, blockId);
     clearBlockSel();
     setPageBlocks(out);
-    const before = out[Math.max(0, first - 1)];
+    const before = out.slice(0, Math.max(1, first)).findLast((b) => !hidden.has(b.id));
     if (before && isText(before)) setPageFocus({ block: before.id, at: "end" });
   };
   const onSelKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -541,6 +632,8 @@ export function Blocks({ page }: { page: Page }) {
     if (!s || e.target !== box.current || e.nativeEvent.isComposing) return;
     const chosen = rangeIds(blocks, s.anchor, s.focus);
     if (!chosen.length) return clearBlockSel();
+    // What is done to a closed toggle is done to all it folds; the arrows go by what is on the screen.
+    const whole = withFolded(blocks, chosen);
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const first = chosen[0] as string;
@@ -548,19 +641,21 @@ export function Blocks({ page }: { page: Page }) {
     if (k === "Escape") {
       clearBlockSel();
       letGo.current = chosen;
-    } else if (k === "Backspace" || k === "Delete") removeSelected(chosen);
-    else if (mod && (k === "c" || k === "x")) {
-      copyText(blocksToMarkdown(blocks.filter((b) => chosen.includes(b.id))));
-      if (k === "x") removeSelected(chosen);
+    } else if (k === "Backspace" || k === "Delete") {
+      // Held down from the text beside it, it stops at a block that is not text (TextRun.tsx `choose`).
+      if (!e.repeat) removeSelected(whole);
+    } else if (mod && (k === "c" || k === "x")) {
+      copyText(blocksToMarkdown(blocks.filter((b) => whole.includes(b.id))));
+      if (k === "x") removeSelected(whole);
     } else if (mod && k === "d") {
-      const d = duplicated(blocks, chosen, blockId);
+      const d = duplicated(blocks, whole, blockId);
       setPageBlocks(d.blocks);
-      if (d.ids.length) selectBlocks(d.ids[0] as string, d.ids[d.ids.length - 1] as string);
+      if (d.ids.length) selectBlocks(d.ids[0] as string, d.ids[whole.indexOf(last)] as string);
     } else if (mod && k === "a") {
       if (order.length) selectBlocks(order[0] as string, order[order.length - 1] as string);
-    } else if (k === "Tab") setPageBlocks(indented(blocks, chosen, e.shiftKey ? -1 : 1));
+    } else if (k === "Tab") setPageBlocks(indented(blocks, whole, e.shiftKey ? -1 : 1));
     else if (mod && e.shiftKey && (k === "ArrowUp" || k === "ArrowDown")) {
-      const m = moved(blocks, chosen, k === "ArrowUp" ? -1 : 1);
+      const m = moved(blocks, whole, k === "ArrowUp" ? -1 : 1, hidden);
       if (m) setPageBlocks(m);
     } else if (k === "ArrowUp" || k === "ArrowDown") {
       const dir = k === "ArrowUp" ? -1 : 1;
@@ -577,18 +672,19 @@ export function Blocks({ page }: { page: Page }) {
       else if (edit) openBlockPanel(edit.id);
     } else if (k.length === 1 && !mod && !e.altKey) {
       // Typing over selected blocks puts what is typed in their place; over one alone that is not text (the arrows
-      // reach it), in a line after it (problem 69).
+      // reach it), in a line after it (problem 69), and so after a closed toggle: what it folds is not seen going.
       const at = blocks.findIndex((b) => b.id === first);
       const alone = blocks[at];
-      if (chosen.length === 1 && alone && !isText(alone)) {
+      if (whole.length > chosen.length || (chosen.length === 1 && alone && !isText(alone))) {
         const line = { ...emptyText(), text: e.key };
+        const end = blocks.findIndex((b) => b.id === whole[whole.length - 1]) + 1;
         clearBlockSel();
-        setPageBlocks([...blocks.slice(0, at + 1), line, ...blocks.slice(at + 1)]);
+        setPageBlocks([...blocks.slice(0, end), line, ...blocks.slice(end)]);
         setPageFocus({ block: line.id, at: "end" });
         e.preventDefault();
         return;
       }
-      const out = replacedBy(blocks, chosen, [{ ...emptyText(), text: e.key }], blockId);
+      const out = replacedBy(blocks, whole, [{ ...emptyText(), text: e.key }], blockId);
       clearBlockSel();
       setPageBlocks(out);
       const made = out[at];
@@ -650,7 +746,7 @@ export function Blocks({ page }: { page: Page }) {
     const incoming = blocksPasted(e.clipboardData);
     if (!incoming.length) return;
     clearBlockSel();
-    setPageBlocks(replacedBy(blocks, chosen, incoming, blockId));
+    setPageBlocks(replacedBy(blocks, withFolded(blocks, chosen), incoming, blockId));
   };
   const onBoxDrop = (e: React.DragEvent<HTMLDivElement>) => {
     // Files from outside (a picture from the desktop), never a block being moved.
@@ -731,9 +827,7 @@ export function Blocks({ page }: { page: Page }) {
           view={b.view}
           controls={controls}
           table={`${page.id}/${b.id}`}
-          onView={(view) =>
-            setPageBlocks(page.spec.blocks.map((x) => (x.id === b.id ? { ...b, view } : x)))
-          }
+          onView={(view) => setBlockView(b.id, view)}
         />
       ) : null}
     </BlockRow>
@@ -755,9 +849,16 @@ export function Blocks({ page }: { page: Page }) {
     block: (b, close) => <BlockMenu block={b} page={page} close={close} />,
     icon: (b, close) => (
       <EmojiGrid
+        now={b.type === "callout" ? b.icon : undefined}
         onPick={(icon) => {
           close();
           setPageBlocks(blocks.map((x) => (x.id === b.id ? ({ ...b, icon } as Block) : x)));
+          // Its button is drawn anew with the icon: the focus is on it again.
+          requestAnimationFrame(() =>
+            box.current
+              ?.querySelector<HTMLElement>(`.blk[data-block="${b.id}"] .blk-callout-icon`)
+              ?.focus({ preventScroll: true }),
+          );
         }}
       />
     ),
@@ -987,15 +1088,35 @@ function FileChoiceBox({ choice }: { choice: NonNullable<State["fileChoice"]> })
   );
 }
 
-/** A link to a subpage: its icon and name; a click opens it. */
+/** A link to a subpage: its icon and name; a click opens it. One in the trash says so and comes back from here. */
 function PageLink({ id }: { id: string }) {
   const t = useStore((s) => s.t);
   const target = useStore((s) => s.pages?.find((p) => p.id === id));
+  const trashed = useStore((s) => s.trashedPages?.find((p) => p.id === id));
+  const missing = useStore((s) => s.pages !== null) && !target;
+  useEffect(() => {
+    if (missing) void loadTrashedPages();
+  }, [missing]);
+  if (!target && trashed)
+    return (
+      <div className="doc-gone in-trash">
+        <span>
+          {t("page.gone")}: {trashed.title || t("page.untitled")}
+        </span>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void restoreFromTrash({ kind: "page", id })}
+        >
+          {t("page.restore")}
+        </button>
+      </div>
+    );
   if (!target) return <p className="doc-gone">{t("block.pageGone")}</p>;
   return (
     <button type="button" className="doc-page-link" onClick={() => void openPage(id)}>
       <span className="doc-page-icon">
-        {target.icon || <FileText size={18} strokeWidth={1.7} />}
+        <ThingIcon of={target} size={18} />
       </span>
       <span className={`doc-page-name${target.title ? "" : " untitled"}`}>
         {target.title || t("page.untitled")}
@@ -1093,9 +1214,9 @@ function BlockRow({
                   : block.type === "link"
                     ? (block.title ?? "")
                     : block.type === "file"
-                      ? block.name
+                      ? fileName(block.name)
                       : block.type === "files"
-                        ? block.files.map((f) => f.name).join(", ")
+                        ? block.files.map((f) => fileName(f.name)).join(", ")
                         : named,
           ),
         )
@@ -1226,6 +1347,7 @@ function BlockRow({
             title={`${t("block.menu")}: ${name}`}
             align="start"
             width={230}
+            sheet="fit"
             onOpenChange={setMenu}
             label={<GripVertical size={16} strokeWidth={1.8} />}
           >
@@ -1315,68 +1437,63 @@ function keysTo(next: Block[], id: string | undefined, at: "start" | "end" = "en
   else selectBlocks(b.id, b.id);
 }
 
+const menuIcon = { size: 15, strokeWidth: 1.8 } as const;
+
 function BlockMenu({ block, page, close }: { block: Block; page: Page; close: () => void }) {
   const t = useStore((s) => s.t);
   const spec = useStore((s) =>
     block.type === "chart" ? s.chartSpecs.find((c) => c.id === block.chart) : null,
   );
+  const phone = phoneLayout();
   const blocks = page.spec.blocks;
   const i = blocks.findIndex((b) => b.id === block.id);
+  // The block with the ones nested under it, in its column when it is on the grid.
+  const group = withChildren(blocks, i);
+  const ids = group.map((b) => b.id);
   const put = (next: Block[]) => {
     close();
     setPageBlocks(next);
   };
   const move = (by: -1 | 1) => {
-    const next = [...blocks];
-    next.splice(i, 1);
-    next.splice(i + by, 0, block);
+    let next = moved(blocks, ids, by, layoutOf(blocks).hidden);
+    // On the grid, or beside a block of it: only its place in the page's list.
+    if (!next) {
+      next = blocks.filter((b) => !ids.includes(b.id));
+      next.splice(i + by, 0, ...group);
+    }
     put(next);
     keysTo(next, block.id);
   };
   const remove = () => {
-    const next = blocks.filter((b) => b.id !== block.id);
-    put(next);
+    const next = blocks.filter((b) => !ids.includes(b.id));
+    close();
+    deleteBlocks(ids, t("block.deleted"));
     // The text before it, or after it; a block that is not text is not selected: a key typed would take its place.
     const before = blocks[i - 1];
-    const after = blocks[i + 1];
+    const after = blocks[i + group.length];
     if (before && isText(before)) keysTo(next, before.id);
     else if (after && isText(after)) keysTo(next, after.id, "start");
     else keysTo(next, undefined);
-    toast(t("block.deleted"), { label: t("toast.undo"), run: () => setPageBlocks(blocks) });
   };
-  return (
-    <div className="menu-list" role="menu">
-      {isText(block) && (
-        <>
-          <div className="menu-head">{t("block.turnInto")}</div>
-          {TURN_INTO.map((k) => (
-            <MenuRow
-              key={k}
-              label={t(`block.kind.${k}`)}
-              on={kindOf(block) === k}
-              onClick={() => {
-                put(blocks.map((b) => (b.id === block.id ? asKind(block, k) : b)));
-                setPageFocus({ block: block.id, at: "end" });
-              }}
-            />
-          ))}
-          <MenuSep />
-          {/* On the phone there is no Tab: the bar over the keyboard has these in a list, here for any text. */}
-          {phoneLayout() &&
-            ([false, true] as const).map((out) => {
-              const next = tabIn(blocks, i, blocks[i - 1], out);
-              return (
-                next && (
-                  <MenuRow
-                    key={String(out)}
-                    label={t(out ? "kb.outdent" : "kb.indent")}
-                    onClick={() => put(next)}
-                  />
-                )
-              );
-            })}
-        </>
-      )}
+  const turnInto = isText(block) && (
+    <>
+      <div className="menu-head">{t("block.turnInto")}</div>
+      {TURN_INTO.map((k) => (
+        <MenuRow
+          key={k}
+          icon={<BlockIcon of={k} />}
+          label={t(`block.kind.${k}`)}
+          on={kindOf(block) === k}
+          onClick={() => {
+            put(blocks.map((b) => (b.id === block.id ? asKind(block, k) : b)));
+            setPageFocus({ block: block.id, at: "end" });
+          }}
+        />
+      ))}
+    </>
+  );
+  const change = (
+    <>
       {block.type === "action" && (
         <>
           <ButtonLabel block={block} blocks={blocks} />
@@ -1388,6 +1505,7 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
       )}
       {modifiable(block) && (
         <MenuRow
+          icon={<SlidersHorizontal {...menuIcon} />}
           label={t("block.modify")}
           onClick={() => {
             close();
@@ -1397,6 +1515,7 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
       )}
       {block.type === "chart" && spec && (
         <MenuRow
+          icon={<Pencil {...menuIcon} />}
           label={t("controls.edit")}
           onClick={() => {
             close();
@@ -1404,18 +1523,22 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
           }}
         />
       )}
+    </>
+  );
+  const actions = (
+    <>
       <MenuRow
+        icon={<Copy {...menuIcon} />}
         label={t("block.duplicate")}
         onClick={() => {
-          const next = [...blocks];
-          const copy = { ...block, id: blockId() };
-          next.splice(i + 1, 0, copy);
-          put(next);
-          keysTo(next, copy.id);
+          const d = duplicated(blocks, ids, blockId);
+          put(d.blocks);
+          keysTo(d.blocks, d.ids[0]);
         }}
       />
       {mapCentre(block, blocks, page.id) && (
         <MenuRow
+          icon={<Waypoints {...menuIcon} />}
           label={t("map.show")}
           onClick={() => {
             close();
@@ -1423,10 +1546,53 @@ function BlockMenu({ block, page, close }: { block: Block; page: Page; close: ()
           }}
         />
       )}
-      {i > 0 && <MenuRow label={t("block.up")} onClick={() => move(-1)} />}
-      {i < blocks.length - 1 && <MenuRow label={t("block.down")} onClick={() => move(1)} />}
-      <MenuSep />
-      <MenuRow label={t("block.delete")} danger onClick={remove} />
+      {i > 0 && (
+        <MenuRow icon={<ArrowUp {...menuIcon} />} label={t("block.up")} onClick={() => move(-1)} />
+      )}
+      {i + group.length < blocks.length && (
+        <MenuRow
+          icon={<ArrowDown {...menuIcon} />}
+          label={t("block.down")}
+          onClick={() => move(1)}
+        />
+      )}
+      {/* On the phone there is no Tab: the bar over the keyboard has these in a list, here for any text. */}
+      {phone &&
+        ([false, true] as const).map((out) => {
+          const next = tabIn(blocks, i, blocks[i - 1], out);
+          return (
+            next && (
+              <MenuRow
+                key={String(out)}
+                icon={out ? <IndentDecrease {...menuIcon} /> : <IndentIncrease {...menuIcon} />}
+                label={t(out ? "kb.outdent" : "kb.indent")}
+                onClick={() => put(next)}
+              />
+            )
+          );
+        })}
+      {!phone && <MenuSep />}
+      <MenuRow icon={<Trash2 {...menuIcon} />} label={t("block.delete")} danger onClick={remove} />
+    </>
+  );
+  // On the phone the usual actions come first: eleven kinds would leave them out of the sheet (problem 456).
+  return (
+    <div className="menu-list" role="menu">
+      {phone ? (
+        <>
+          {change}
+          {actions}
+          {turnInto && <MenuSep />}
+          {turnInto}
+        </>
+      ) : (
+        <>
+          {turnInto}
+          {turnInto && <MenuSep />}
+          {change}
+          {actions}
+        </>
+      )}
     </div>
   );
 }
@@ -1650,6 +1816,9 @@ function pick(choice: Choice, block: TextBlock, blocks: Block[], index: number) 
         catalogueOf(state.dataTypes, state.pages, controlsOf(blocks)),
       );
       if (!b) return;
+      // The name it starts with is kept as the user's own: in the app's language from the start (problem 525).
+      for (const key of ["title", "name", "label"])
+        if (typeof b[key] === "string") b[key] = catText(t, b[key]);
       const w = catalogueKind(choice.type)?.w ?? 12;
       // A button goes in the page's flow, where buttons one after another share a row (only what they need).
       const at =
@@ -1728,6 +1897,9 @@ const HINTS: Partial<Record<TextKind | "divider", string>> = {
 interface SlashItem {
   group: string;
   label: string;
+  /** Its kind's icon (`BlockIcon`), or its own: a collection's emoji. */
+  icon: string;
+  emoji?: string;
   hint?: string;
   color?: string;
   choice: Choice;
@@ -1750,39 +1922,55 @@ function useBlockItems(query: string): SlashItem[] {
     const all: SlashItem[] = [
       ...[...TURN_INTO, "divider" as const].map((k) => ({
         group: write,
+        icon: k,
         label: t(`block.kind.${k}`),
         hint: HINTS[k],
         choice: { kind: k },
       })),
-      { group: write, label: t("block.kind.page"), choice: { kind: "page" } },
-      { group: write, label: t("block.image"), choice: { kind: "files", accept: "image/*" } },
-      { group: write, label: t("block.kind.file"), choice: { kind: "files" } },
+      { group: write, icon: "page", label: t("block.kind.page"), choice: { kind: "page" } },
+      {
+        group: write,
+        icon: "image",
+        label: t("block.image"),
+        choice: { kind: "files", accept: "image/*" },
+      },
+      { group: write, icon: "files", label: t("block.kind.file"), choice: { kind: "files" } },
       ...CATALOGUE.filter((k) => k.type !== "heading" && k.type !== "text").map(
         (k): SlashItem => ({
           group: catText(t, k.group),
+          icon: k.type,
           label: catText(t, k.name),
           choice: { kind: "data", type: k.type },
         }),
       ),
-      { group: "Boni", label: t("block.chat"), choice: { kind: "chat" } },
-      { group: "Boni", label: t("block.ai"), hint: t("block.soon"), choice: { kind: "ai" } },
+      { group: "Boni", icon: "chat", label: t("block.chat"), choice: { kind: "chat" } },
+      {
+        group: "Boni",
+        icon: "ai",
+        label: t("block.ai"),
+        hint: t("block.soon"),
+        choice: { kind: "ai" },
+      },
       {
         group: t("block.databases"),
+        icon: "new-database",
         label: t("block.newDatabase"),
         choice: { kind: "new-database" },
       },
       ...(dataTypes ?? []).map(
         (d): SlashItem => ({
           group: t("block.databases"),
+          icon: "database",
+          emoji: d.icon || undefined,
           label: d.name,
-          hint: d.icon || undefined,
           choice: { kind: "database", source: d.id },
         }),
       ),
-      { group: charts, label: t("block.chartNew"), choice: { kind: "new-chart" } },
+      { group: charts, icon: "graph", label: t("block.chartNew"), choice: { kind: "new-chart" } },
       ...specs.map(
         (s): SlashItem => ({
           group: charts,
+          icon: "graph",
           label: s.title,
           color: toneOf(s.color) ?? ACCENT,
           choice: { kind: "chart", chart: s.id },
@@ -1793,6 +1981,7 @@ function useBlockItems(query: string): SlashItem[] {
           ? [
               {
                 group: buttons,
+                icon: "action",
                 label: c.label,
                 choice: { kind: "action", screen: c.screen, label: c.label },
               },
@@ -1802,6 +1991,7 @@ function useBlockItems(query: string): SlashItem[] {
       ...shortcuts.map(
         (s): SlashItem => ({
           group: buttons,
+          icon: "action",
           label: s.label,
           choice: { kind: "action", screen: s.screen, label: s.label, shortcut: s.id },
         }),
@@ -1810,6 +2000,48 @@ function useBlockItems(query: string): SlashItem[] {
     return blocksFor(all, query);
   }, [query, specs, home, shortcuts, dataTypes, t]);
   return items;
+}
+
+/** A block of the "/" menu or of the "+" menu; its id is what a screen reader is told is chosen (problem 465). */
+function BlockChoice({
+  it,
+  id,
+  at,
+  active,
+  phone,
+  onEnter,
+  onPick,
+}: {
+  it: SlashItem;
+  id: string;
+  at: number;
+  active: boolean;
+  /** Under a thumb the key it is written with is of no use (522). */
+  phone: boolean;
+  onEnter: () => void;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      id={`${id}-${at}`}
+      data-i={at}
+      className={`menu-item${active ? " active" : ""}`}
+      onMouseEnter={onEnter}
+      onClick={onPick}
+    >
+      <span className="menu-icon" aria-hidden="true">
+        {it.color ? (
+          <span className="swatch" style={{ ["--c" as string]: it.color }} />
+        ) : (
+          (it.emoji ?? <BlockIcon of={it.icon} />)
+        )}
+      </span>
+      <span className="menu-text">{it.label}</span>
+      {it.hint && !phone && <span className="menu-hint">{it.hint}</span>}
+    </button>
+  );
 }
 
 /** The tallest the "/" menu is, and the room left between it and the window's edge or what is over it. */
@@ -1892,6 +2124,17 @@ function SlashMenu({
     return () => window.removeEventListener("keydown", esc, true);
   }, [phone, onClose]);
   useEffect(() => setActive(0), [query]);
+  // The keys and the focus stay in the text: it says which of the menu's rows is the chosen one (problem 465).
+  const id = useId();
+  const chosen = items[active] ? `${id}-${active}` : null;
+  useEffect(() => {
+    keys.setAttribute("aria-controls", id);
+    if (chosen) keys.setAttribute("aria-activedescendant", chosen);
+    return () => {
+      keys.removeAttribute("aria-controls");
+      keys.removeAttribute("aria-activedescendant");
+    };
+  }, [keys, id, chosen]);
   // The keys stay in the text field: the menu follows them.
   useEffect(() => {
     const el = keys;
@@ -1921,6 +2164,7 @@ function SlashMenu({
   const menu = (
     <div
       ref={box}
+      id={id}
       className={`slash-menu pop-box${phone ? " over-bar" : ""}`}
       style={place}
       role="menu"
@@ -1950,18 +2194,15 @@ function SlashMenu({
           return (
             <div key={`${it.group}-${it.label}-${i}`}>
               {head && <div className="menu-head">{it.group}</div>}
-              <button
-                type="button"
-                role="menuitem"
-                data-i={i}
-                className={`menu-item${i === active ? " active" : ""}`}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => onPick(it.choice)}
-              >
-                {it.color && <span className="swatch" style={{ ["--c" as string]: it.color }} />}
-                <span className="menu-text">{it.label}</span>
-                {it.hint && <span className="menu-hint">{it.hint}</span>}
-              </button>
+              <BlockChoice
+                it={it}
+                id={id}
+                at={i}
+                active={i === active}
+                phone={!!phone}
+                onEnter={() => setActive(i)}
+                onPick={() => onPick(it.choice)}
+              />
             </div>
           );
         })}
@@ -1979,6 +2220,7 @@ function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
   const [q, setQ] = useState("");
   const items = useBlockItems(q);
   const [active, setActive] = useState(0);
+  const id = useId();
   const search = useRef<HTMLInputElement>(null);
   // The box is placed (and visible) after it mounts: focus then, so typing filters at once.
   useEffect(() => {
@@ -1987,11 +2229,13 @@ function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
   }, []);
   let group = "";
   return (
-    <div className="menu-list add-menu" role="menu" aria-label={t("block.menuTitle")}>
+    <div className="menu-list add-menu" id={id} role="menu" aria-label={t("block.menuTitle")}>
       <input
         className="input add-menu-search"
         placeholder={t("block.search")}
         aria-label={t("block.search")}
+        aria-controls={id}
+        aria-activedescendant={items[active] ? `${id}-${active}` : undefined}
         ref={search}
         value={q}
         onChange={(e) => {
@@ -2017,17 +2261,15 @@ function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
         return (
           <div key={`${it.group}-${it.label}-${i}`}>
             {head && <div className="menu-head">{it.group}</div>}
-            <button
-              type="button"
-              role="menuitem"
-              className={`menu-item${i === active ? " active" : ""}`}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => onPick(it.choice)}
-            >
-              {it.color && <span className="swatch" style={{ ["--c" as string]: it.color }} />}
-              <span className="menu-text">{it.label}</span>
-              {it.hint && <span className="menu-hint">{it.hint}</span>}
-            </button>
+            <BlockChoice
+              it={it}
+              id={id}
+              at={i}
+              active={i === active}
+              phone={phoneLayout()}
+              onEnter={() => setActive(i)}
+              onPick={() => onPick(it.choice)}
+            />
           </div>
         );
       })}

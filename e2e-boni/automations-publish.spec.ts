@@ -309,25 +309,25 @@ test.describe("the header and «Publicar»", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
   });
-  test("AU-95 · the header of an automation never published has «Publicar» and says «Sin publicar»; published, «Guardado» says «publicada la versión 1», and after a change of the draft «cambios sin publicar»", async ({
+  test("AU-95 · the header of an automation never published has «Publicar» and says «Sin publicar»; published, it says «Versión 1», and after a change of the draft «Con cambios»", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [PUBLISHED, NEVER], agent: BEFORE() });
     await openCanvas(page, NEVER.name);
-    await expect(published(page)).toHaveText("· sin publicar");
+    await expect(published(page)).toHaveText("Sin publicar");
     await expect(publishButton(page)).toBeVisible();
     await expect(toggle(page)).toHaveCount(0);
     await openCanvas(page, PUBLISHED.name);
-    await expect(published(page)).toHaveText("· publicada la versión 1");
+    await expect(published(page)).toHaveText("Versión 1");
     await expect(toggle(page)).toBeChecked();
     // A change of the draft: what runs is no longer what is seen.
     await nameBox(page).fill("Revisar pendientes cada semana");
     await nameBox(page).press("Enter");
-    await expect(published(page)).toHaveText("· cambios sin publicar");
+    await expect(published(page)).toHaveText("Con cambios");
     // Back as it was, it is the version again.
     await nameBox(page).fill(PUBLISHED.name);
     await nameBox(page).press("Enter");
-    await expect(published(page)).toHaveText("· publicada la versión 1");
+    await expect(published(page)).toHaveText("Versión 1");
   });
   for (const language of ["es", "en"] as const)
     test(`AU-62 AU-95 · in a narrow window the header takes a second line: the name keeps room to be read, the tabs, the switch, «Publicar» and «⋯» are whole in the window, and the page does not scroll (${language})`, async ({
@@ -417,12 +417,12 @@ test.describe("the header and «Publicar»", () => {
     ]);
     await expect(toast(page)).toContainText("Publicada la versión 1");
     await expect(toast(page).getByRole("button", { name: "Ejecutar" })).toBeVisible();
-    await expect(published(page)).toHaveText("· publicada la versión 1");
+    await expect(published(page)).toHaveText("Versión 1");
     await expect(toggle(page)).toBeChecked();
     // Changed: what runs is no longer what is seen.
     await nameBox(page).fill("Libros nuevos del mes");
     await nameBox(page).press("Enter");
-    await expect(published(page)).toHaveText("· cambios sin publicar");
+    await expect(published(page)).toHaveText("Con cambios");
   });
   test("AU-96 · with a version running, the screen says what changes against it, each changed step a link", async ({
     page,
@@ -658,12 +658,12 @@ test.describe("the header and «Publicar»", () => {
     await expect(toggle(page)).not.toBeChecked();
     await nameBox(page).fill("Revisar pendientes del mes");
     await nameBox(page).press("Enter");
-    await expect(published(page)).toHaveText("· cambios sin publicar");
+    await expect(published(page)).toHaveText("Con cambios");
     await publishButton(page).click();
     await expect(screen(page)).toContainText("Será la versión 2.");
     await screen(page).getByRole("button", { name: "Publicar versión 2" }).click();
     await expect(toast(page)).toContainText("Publicada la versión 2");
-    await expect(published(page)).toHaveText("· publicada la versión 2");
+    await expect(published(page)).toHaveText("Versión 2");
     await expect(toggle(page)).not.toBeChecked();
     await expect(head(page).locator(".auto-switch")).toContainText("Apagada");
   });
@@ -679,7 +679,7 @@ test.describe("the header and «Publicar»", () => {
     // «Probar» goes.
     await page.locator(".auto-test-bar").getByRole("button", { name: "Probar" }).click();
     await page.locator(".auto-trial-box").getByRole("button", { name: "Probar" }).click();
-    await expect(page.locator(".auto-log-line")).toContainText("completada");
+    await expect(page.locator(".auto-log-line")).toHaveText("Completada");
     // «Ejecutar» is refused as «Publicar» is: its box stays, nothing runs.
     await more(page, "Ejecutar");
     await screen(page).getByLabel("Mínimo").pressSequentially("250", { delay: 60 });
@@ -693,7 +693,7 @@ test.describe("the header and «Publicar»", () => {
     await publishButton(page).click();
     await screen(page).getByRole("button", { name: "Publicar versión 1" }).click();
     await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
-    await expect(published(page)).toHaveText("· sin publicar");
+    await expect(published(page)).toHaveText("Sin publicar");
   });
 });
 
@@ -1458,12 +1458,12 @@ test.describe("«Versiones» and the deleted ones", () => {
     expect(sentNow.filter((x) => x.startsWith("PUT "))).toEqual([]);
   });
 
-  test("AU-98 · «Volver a esta» opens «Publicar» with that version's document, and publishing there leaves the draft saying «cambios sin publicar»", async ({
+  test("AU-98 · «Volver a esta» opens «Publicar» with that version's document, and publishing there leaves the draft saying «Con cambios»", async ({
     page,
   }) => {
     await openApp(page, "/?still", { automations: [VERSIONED], agent: BEFORE() });
     await openCanvas(page, TESTED.name);
-    await expect(published(page)).toHaveText("· publicada la versión 3");
+    await expect(published(page)).toHaveText("Versión 3");
     await more(page, "Versiones");
     await versionItems(page).nth(2).click();
     await expect(versionCanvas(page, 1).locator(".auto-card")).toHaveCount(TESTED.steps.length);
@@ -1489,7 +1489,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     );
     expect(await sent(page, `PUT api/agent/automations/${TESTED.id}/draft `)).toEqual([]);
     await page.getByRole("button", { name: "Volver al editor" }).click();
-    await expect(published(page)).toHaveText("· cambios sin publicar");
+    await expect(published(page)).toHaveText("Con cambios");
     await expect(page.locator(".auto-card")).toHaveCount(TESTED.steps.length);
   });
 
@@ -1514,7 +1514,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     under(opening, 2000, "clock", "«Versiones» with 200, from the menu to the canvas of the last");
   });
 
-  test("AU-191 · the list's «⋯» has «Eliminadas»: each deleted automation with «Recuperar», which brings it back to the list as «Apagada»", async ({
+  test("AU-191 · the list's «⋯» has «Eliminadas»: each deleted automation with «Restaurar», which brings it back to the list as «Apagada»", async ({
     page,
   }) => {
     const gone = {
@@ -1541,10 +1541,10 @@ test.describe("«Versiones» and the deleted ones", () => {
     ]);
     // A name that looks like HTML is painted as text (A-01).
     await expect(deletedScreen(page).locator(".auto-deleted-name b")).toHaveCount(0);
-    const recover = items.first().getByRole("button", { name: "Recuperar" });
+    const recover = items.first().getByRole("button", { name: "Restaurar" });
     await expect(recover).toHaveAttribute("data-boni-action", "automations.restore");
     await recover.click();
-    await expect(toast(page)).toContainText("«Resumen <b>semanal</b>» recuperada y apagada");
+    await expect(toast(page)).toContainText("«Resumen <b>semanal</b>» restaurada y apagada");
     await expect(items.locator(".auto-deleted-name")).toHaveText([NEVER.name]);
     expect(await recorded(page, "__automations")).toContain(`POST ${gone.id}/restore`);
     await page.keyboard.press("Escape");
@@ -1554,7 +1554,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     await expect(listState(page, NEVER.name)).toHaveCount(0);
   });
 
-  test("AU-191 · a shared device sees «Eliminadas» and its «Recuperar» is refused there", async ({
+  test("AU-191 · a shared device sees «Eliminadas» and its «Restaurar» is refused there", async ({
     page,
   }) => {
     await openApp(page, "/?still", {
@@ -1567,7 +1567,7 @@ test.describe("«Versiones» and the deleted ones", () => {
     await page.getByRole("menuitem", { name: "Eliminadas", exact: true }).click();
     const items = deletedScreen(page).locator(".auto-deleted-item");
     await expect(items.locator(".auto-deleted-name")).toHaveText([NEVER.name]);
-    await items.first().getByRole("button", { name: "Recuperar" }).click();
+    await items.first().getByRole("button", { name: "Restaurar" }).click();
     await expect(toast(page)).toContainText("Solo desde un dispositivo personal.");
     await expect(items).toHaveCount(1);
   });

@@ -9,7 +9,7 @@ import { type FakeRun, openApp } from "./fixtures.ts";
  * automations as the person sees them, Boni's own with their pieces in the canvas, the chat of a page, a proposal
  * from the assistant, and the old editor gone (AU-127, AU-137, AU-140, AU-152, AU-221, AU-225, AU-229).
  *
- * P1 makes the screens of the conversion real: the band «Tus flujos son ahora automatizaciones» and «⋯ → Conversión»,
+ * P1 makes the screens of the conversion real: the band «Convertidas en automatizaciones» and «⋯ → Conversión»,
  * the app's one notice, «Convertida» in «Versiones», «⋯ → Volver al flujo de antes» and «Convertir otra vez», Boni's
  * «De: Boni» and «Volver al de Boni», on a shared device and at phone size. They run over the mocked server of
  * fixtures.ts with ids shaped like the user's and a name that would be HTML if it were painted as such. The rest stay
@@ -115,8 +115,7 @@ const BONI = {
 };
 
 const head = (page: Page) => page.locator(".auto-head");
-const band = (page: Page) =>
-  page.getByRole("region", { name: "Tus flujos son ahora automatizaciones" });
+const band = (page: Page) => page.getByRole("region", { name: "Convertidas en automatizaciones" });
 const toast = (page: Page) => page.locator(".toast");
 const toggle = (page: Page) => head(page).locator('input[data-boni-action="automations.enable"]');
 const nameBox = (page: Page) => page.getByRole("textbox", { name: "Nombre de la automatización" });
@@ -213,7 +212,7 @@ test.describe("what came from before, as automations (F16)", () => {
     await expect(band(page)).toHaveCount(0);
     await listMore(page).click();
     await page.getByRole("menuitem", { name: "Conversión", exact: true }).click();
-    const screen = page.getByRole("dialog", { name: "Tus flujos son ahora automatizaciones" });
+    const screen = page.getByRole("dialog", { name: "Convertidas en automatizaciones" });
     await expect(screen.locator(".auto-conv-name")).toHaveText([
       "Aviso de prueba",
       "Resumen <b>semanal</b>",
@@ -228,10 +227,11 @@ test.describe("what came from before, as automations (F16)", () => {
     page,
   }) => {
     await openApp(page, "/?still", { automations: [CONVERTED, SAME], agent: BEFORE() });
-    await expect(toast(page)).toContainText("Tus flujos son ahora automatizaciones");
+    await expect(toast(page)).toContainText("Convertidas en automatizaciones");
     await toast(page).getByRole("button", { name: "Ver" }).click();
     await expect(band(page)).toBeVisible();
-    // Given once: the app opened again says nothing.
+    // Given once: the app opened again, on another screen (a reload comes back to the one it was on), says nothing.
+    await page.locator(".sidebar").getByRole("button", { name: "Conversación" }).click();
     await page.reload();
     await expect(page.locator(".sidebar")).toBeVisible();
     // The notice is not asked again: the list is not read until «Automatizaciones» opens.
@@ -258,7 +258,7 @@ test.describe("what came from before, as automations (F16)", () => {
     await expect(toggle(page)).toBeChecked();
     expect(await menuItems(page)).toContain("Volver al flujo de antes");
     await more(page, "Volver al flujo de antes");
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("En el flujo de antes");
+    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await expect(toggle(page)).toHaveCount(0);
     await expect(toast(page)).toContainText("«Revisar pendientes»: en el flujo de antes");
     const items = await menuItems(page);
@@ -292,7 +292,7 @@ test.describe("what came from before, as automations (F16)", () => {
     await openCanvas(page, CONVERTED.name);
     await expect(toggle(page)).not.toBeChecked();
     await more(page, "Volver al flujo de antes");
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("En el flujo de antes");
+    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await more(page, "Convertir otra vez");
     await expect(head(page).locator(".auto-conv-state")).toHaveCount(0);
     await expect(toggle(page)).not.toBeChecked();
@@ -488,7 +488,7 @@ test.describe("what came from before, as automations (F16)", () => {
     // «Abrir borrador»: the canvas opens the draft, never published and with no switch to turn it on.
     await card.getByRole("button", { name: "Abrir borrador" }).click();
     await expect(toast(page)).toContainText("Borrador abierto");
-    await expect(page.locator(".auto-head .auto-published")).toHaveText("· sin publicar");
+    await expect(page.locator(".auto-head .auto-published")).toHaveText("Sin publicar");
     await expect(page.getByRole("textbox", { name: "Nombre de la automatización" })).toHaveValue(
       TESTED.name,
     );
@@ -513,11 +513,11 @@ test.describe("what came from before, on a phone (F16)", () => {
     await page.setViewportSize({ width: 360, height: 740 });
     await openApp(page, "/?still", { automations: [CONVERTED, reverted], agent: BEFORE() });
     // The notice, and «Ver» opens the list with the band.
-    await expect(toast(page)).toContainText("Tus flujos son ahora automatizaciones");
+    await expect(toast(page)).toContainText("Convertidas en automatizaciones");
     await toast(page).getByRole("button", { name: "Ver" }).tap();
     await expect(band(page)).toBeVisible();
     await expect(band(page).locator(".auto-conv-item.reverted .auto-conv-state")).toHaveText(
-      "En el flujo de antes",
+      "Formato anterior",
     );
     // A converted one: looked at, run and switched; no «Publicar», no «⋯», the name not a field.
     await page.getByText(CONVERTED.name, { exact: true }).last().tap();
@@ -542,7 +542,7 @@ test.describe("what came from before, on a phone (F16)", () => {
       .last()
       .tap();
     await expect(head(page).locator(".auto-name")).toHaveText(reverted.name);
-    await expect(head(page).locator(".auto-conv-state")).toHaveText("En el flujo de antes");
+    await expect(head(page).locator(".auto-conv-state")).toHaveText("Formato anterior");
     await expect(toggle(page)).toHaveCount(0);
     expect(await recorded(page, "__autoConversion")).toEqual([]);
   });

@@ -14,6 +14,7 @@ import {
   optionList,
   preview,
   saveChart,
+  sayCaptured,
   setEditDraft,
   setEditPreview,
   submit,
@@ -26,7 +27,7 @@ import { BlockPanel, kindName } from "./BlockPanel.tsx";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
 import { RowPanel } from "./RowPanel.tsx";
-import { RowsPanel } from "./RowsPanel.tsx";
+import { ChartRowsPanel, RowsPanel } from "./RowsPanel.tsx";
 
 /**
  * The right side panel (Boni Calendar's side panel): what is being captured or edited, next to the charts, which
@@ -68,7 +69,7 @@ export function SidePanel() {
         : t("charts.editTitle")
       : panel.kind === "block"
         ? blockTitle
-        : panel.kind === "rows"
+        : panel.kind === "rows" || panel.kind === "chartRows"
           ? t("rows.title")
           : panel.kind === "row"
             ? (rowType?.name ?? "")
@@ -101,6 +102,8 @@ export function SidePanel() {
           label={panel.label}
           {...(panel.values ? { values: panel.values } : {})}
         />
+      ) : panel.kind === "chartRows" ? (
+        <ChartRowsPanel key={`${panel.id}:${panel.drill ?? ""}:${panel.point}`} {...panel} />
       ) : screen ? (
         <ScreenPanel screen={screen} />
       ) : (
@@ -129,7 +132,7 @@ function ScreenPanel({ screen }: { screen: Screen }) {
               onSubmit={async (values) => {
                 const r = await submit(c, values);
                 if (r.kind === "done" || r.kind === "queued") {
-                  toast(r.message);
+                  sayCaptured(r);
                   closePanel();
                   return {};
                 }

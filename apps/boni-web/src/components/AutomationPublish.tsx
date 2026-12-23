@@ -8,8 +8,7 @@
  */
 
 import { AUTOMATION_LIMITS, type Automation, type Cell, type RunLimit } from "@boni/automations";
-import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PublishView } from "../automations/client.ts";
 import { lostNames } from "../automations/lost.ts";
 import {
@@ -24,73 +23,10 @@ import {
 import { handTriggers } from "../automations/runWords.ts";
 import { change, type EditorState } from "../automations/state.ts";
 import { amountOf, DO, localeOf } from "../automations/words.ts";
-import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
 import { useCollectionNames } from "./AutomationCanvas.tsx";
+import { Modal } from "./AutomationModal.tsx";
 import { TrialFields, triggerFields } from "./AutomationTest.tsx";
-import { useDialogFocus } from "./dialogFocus.ts";
-
-/** A modal of the editor: Esc and a click outside close it. */
-export function Modal({
-  label,
-  title,
-  onClose,
-  children,
-  className = "",
-}: {
-  label: string;
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const t = useStore((s) => s.t);
-  useBackLayer();
-  const focus = useDialogFocus<HTMLDivElement>();
-  // Esc closes it and nothing else: taken before the app's own Esc, which would leave the editor or go back a page
-  // (App.tsx `useShortcuts` listens on the window, before a listener of the window's in the bubble). A popover open
-  // closes first, on its own, also one opened with the mouse, whose button keeps the focus.
-  // Put in the same commit as the window (a layout effect), never after it: «Publicar» shows when its view arrives,
-  // outside a click, and React runs such a commit's `useEffect`s in a later task, which Chrome runs after a key
-  // pressed meanwhile; that Esc was the app's and left the editor (task 186).
-  const close = useRef(onClose);
-  close.current = onClose;
-  useLayoutEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector(".pop-box")) return;
-      e.preventDefault();
-      close.current();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, []);
-  return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        ref={focus}
-        className={`modal auto-modal ${className}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-      >
-        <div className="modal-head">
-          <h2>{title}</h2>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClose}
-            title={t("flows.cancel")}
-            aria-label={t("flows.cancel")}
-          >
-            <X size={16} strokeWidth={1.8} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 /**
  * Pantalla 10 (AU-96): «Será la versión N» (and, the first time, that it will be on: AU-194), «Qué cambia respecto

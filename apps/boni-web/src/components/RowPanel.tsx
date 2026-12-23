@@ -1,6 +1,7 @@
 import { Maximize2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DataRow } from "../core/agent.ts";
+import { titleShown } from "../core/fileName.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { agentApi, closePanel, openRow, useStore } from "../store.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
@@ -51,7 +52,7 @@ export function RowPanel({ type, id }: { type: string; id: string }) {
         def.view === "mail" ? (
           <MailView type={def} row={row} titles={titles} />
         ) : (
-          <h3>{String(row.values[def.titleField] ?? "")}</h3>
+          <h3>{titleShown(def, String(row.values[def.titleField] ?? ""))}</h3>
         )
       ) : failed ? (
         <LoadFailed failed={failed} again={read} />

@@ -1,6 +1,7 @@
 import { type AndroidNative, androidHost } from "./android.ts";
 import type { Transport, TransportAnswer } from "./core/api.ts";
 import type { Widget } from "./core/contract.ts";
+import { opensOutside } from "./core/inline.ts";
 import type { TextStore } from "./core/storage.ts";
 import { MAX_DROP_BYTES, type UploadAnswer, uploadPath } from "./core/uploads.ts";
 import type { Lang } from "./i18n.ts";
@@ -529,9 +530,10 @@ export function browserHost(): Host {
     told(s);
     return s;
   };
-  // Another tab signed out or in, or found the session over: this one is told at once (problem 230).
+  // Another tab signed out or in, or found the session over: this one is told at once (problem 230). The theme and the
+  // language are the browser's, so it follows them too (problem 524).
   const sessionOf = (s: ClientSettings) =>
-    JSON.stringify([s.serverUrl, s.user, s.hasToken, s.sessionEnded]);
+    JSON.stringify([s.serverUrl, s.user, s.hasToken, s.sessionEnded, s.theme, s.language]);
   let session = sessionOf(read());
   const told = (s: ClientSettings) => {
     session = sessionOf(s);
@@ -750,7 +752,7 @@ export async function openContact(link: string): Promise<"opened" | "error"> {
 
 /** An outside http(s) address, opened where the host can; only http(s), at most 2000 characters (task 55). */
 export async function openUrl(url: string): Promise<"opened" | "error"> {
-  if (!/^https?:\/\/\S{1,2000}$/.test(url)) return "error";
+  if (!opensOutside(url)) return "error";
   if (host.openUrl) return host.openUrl(url);
   window.open(url, "_blank", "noopener,noreferrer");
   return "opened";

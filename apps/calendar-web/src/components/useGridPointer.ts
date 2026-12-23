@@ -299,6 +299,7 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
   const onPointerDown = (e: RPE<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
+    if (target.closest(".ev-crowd")) return; // a plain button: its own click opens the list
     const app = useApp.getState();
     if (target.closest("[data-check]")) {
       const id = (target.closest("[data-check]") as HTMLElement).dataset.check;
@@ -506,7 +507,7 @@ export function useGridPointer({ bodyRef, colsRef, index }: Args) {
     const item = under?.closest<HTMLElement>(".ev[data-id], .bar[data-id]");
     // On an event: its note in Boni's peek.
     if (item?.dataset.id) return void useApp.getState().peekEvent(item.dataset.id);
-    if (!under || under.closest(".ev, .bar")) return;
+    if (!under || under.closest(".ev, .bar, .ev-crowd")) return;
     const app = useApp.getState();
     const tz = app.settings.tz;
     const inside = (el: Element | null) => {

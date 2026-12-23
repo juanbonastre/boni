@@ -126,7 +126,7 @@ export const DO = {
   pin: "auto.do.pin",
   unpin: "auto.do.unpin",
   moreRuns: "auto.do.moreRuns",
-  /** F14d P3b-1: «⋯ → Versiones» and its «Volver a esta» (AU-98), «Eliminadas» and «Recuperar» (AU-191). */
+  /** F14d P3b-1: «⋯ → Versiones» and its «Volver a esta» (AU-98), «Eliminadas» and «Restaurar» (AU-191). */
   versions: "auto.do.versions",
   restoreVersion: "auto.do.restoreVersion",
   backToEditor: "auto.do.backToEditor",
@@ -235,6 +235,7 @@ export function summaryWords(
   step: Step,
   /** A citation's field's name, where the draft knows it (`paint` of cite.ts). */
   cited?: (cite: Citation) => string | undefined,
+  lang: "es" | "en" = "es",
 ): (param: ParamSpec, value: ParamValue) => string {
   const name = (p: ParamSpec) => t(KEY.param(step.type, p.key));
   return (p, v) => {
@@ -286,10 +287,26 @@ export function summaryWords(
         return typeof v === "number"
           ? t("auto.summary.number", { name: name(p), value: v })
           : typeof v === "string"
-            ? v
+            ? p.control === "value" && p.of === "date"
+              ? dayWords(lang, v)
+              : v
             : "";
     }
   };
+}
+
+/** A day written in a parameter («2026-12-25», with an hour or not) as the language says it; any other text, itself. */
+function dayWords(lang: "es" | "en", v: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2})?)?$/.exec(v.trim());
+  const at = m ? Date.parse(`${m[1]}T${m[2] ?? "00:00"}Z`) : Number.NaN;
+  if (!m || Number.isNaN(at)) return v;
+  return new Intl.DateTimeFormat(localeOf(lang), {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    ...(m[2] ? { hour: "2-digit", minute: "2-digit" } : {}),
+  }).format(at);
 }
 
 /**
@@ -384,6 +401,19 @@ export function logWords(
     if (line.wouldWrite > 0) parts.push(t("auto.log.wouldWrite", { n: line.wouldWrite }));
   }
   return parts.join(" · ");
+}
+
+/**
+ * The same in one state, which is what the bar shows (AU-64): «Sin probar», «2 problemas», «Esperando respuesta»,
+ * «Completada», «Falló en «Filtrar»»; the rest (`logWords`) is its tooltip and the head of the «Registro» unfolded.
+ */
+export function logState(t: T, line: LogLine, nameOf: (step: string) => string): string {
+  if (line.kind === "untested") return t("auto.view.untested");
+  if (line.kind === "problems") return t("auto.log.problems", { n: line.count });
+  if (line.kind === "waiting") return t("auto.run.how.waiting");
+  return line.ok
+    ? t("auto.run.how.done")
+    : t("auto.run.how.failedAt", { step: nameOf(line.failedAt) });
 }
 
 /** What names a step on its own (AU-86). */

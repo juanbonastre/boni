@@ -566,6 +566,11 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
       );
     }
   },
+  // The deletions among the operations and the model calls that failed among the actions, for Boni's «Actividad» and
+  // «Llamadas a modelos» (task 225): few rows of tables that grow whole, read by an index of only them.
+  `CREATE INDEX IF NOT EXISTS ops_erased ON ops(at) WHERE kind = 'delete';
+   CREATE INDEX IF NOT EXISTS actions_failed ON actions(at)
+     WHERE tool >= 'model.' AND tool < 'model/' AND json_extract(result, '$.error') IS NOT NULL;`,
 ];
 
 export function migrate(db: DatabaseSync): void {

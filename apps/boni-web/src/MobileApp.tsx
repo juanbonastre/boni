@@ -25,7 +25,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { AuditView } from "./components/Audit.tsx";
 import { BlockPanel } from "./components/BlockPanel.tsx";
 import { ChartCard, ChartCardContent } from "./components/ChartCard.tsx";
-import { ChatView, InboxView, LogView } from "./components/Chat.tsx";
+import { ChatView, focusComposer, InboxView, LogView } from "./components/Chat.tsx";
 import { useDialogFocus } from "./components/dialogFocus.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
@@ -34,18 +34,18 @@ import { KeyboardBar } from "./components/KeyboardBar.tsx";
 import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
-import { BottomSheet, LargeTitle, type Menu } from "./components/MobileParts.tsx";
+import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
-import { RowsPanel } from "./components/RowsPanel.tsx";
+import { ChartRowsPanel, RowsPanel } from "./components/RowsPanel.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { SettingsModal } from "./components/SettingsModal.tsx";
 import { EditorPanel } from "./components/SidePanel.tsx";
 import { SlowNotice } from "./components/SlowNotice.tsx";
 import { StaleNotice } from "./components/StaleNotice.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
-import { signedOut } from "./core/account.ts";
+import { inAccount, signedOut } from "./core/account.ts";
 import { useBackLayer } from "./core/back.ts";
 import * as B from "./core/chartBuilder.ts";
 import { emptyState } from "./core/charts.ts";
@@ -78,8 +78,8 @@ import {
   pinToHome,
   pressToast,
   saveShortcut,
+  sayCaptured,
   setRowHistory,
-  showHome,
   showTab,
   submit,
   toast,
@@ -105,6 +105,7 @@ export function MobileApp() {
   const panelAway = useStore((s) => s.panelAway);
   // Nobody is in: every place says so, as Inicio does.
   const nobody = useStore((s) => signedOut(s.settings));
+  const someone = useStore((s) => inAccount(s.settings));
   const toastState = useStore((s) => s.toast);
   const fileChoice = useStore((s) => s.fileChoice);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -155,7 +156,7 @@ export function MobileApp() {
           )}
           <Fab openMenu={setMenu} />
           <KeyboardBar />
-          <TabBar />
+          {someone && <TabBar />}
         </>
       )}
       {panel && (
@@ -190,8 +191,13 @@ export function MobileApp() {
       {toastState && (
         <div className={`toast${chartOpen ? "" : " over-tabs"}`} role="status" key={toastState.id}>
           <span>{toastState.text}</span>
+          {toastState.also && (
+            <button type="button" onClick={() => pressToast("also")}>
+              {toastState.also.label}
+            </button>
+          )}
           {toastState.action && (
-            <button type="button" onClick={pressToast}>
+            <button type="button" onClick={() => pressToast()}>
               {toastState.action.label}
             </button>
           )}
@@ -225,12 +231,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   const status = (
     <>
       {pending > 0 && <span className="m-status">{t("top.pending", { n: pending })}</span>}
-      {offline && (
-        <span className="m-status" title={t("top.offlineHelp")}>
-          <WifiOff size={16} strokeWidth={1.8} />
-          {t("top.offline")}
-        </span>
-      )}
+      <OfflineStatus />
     </>
   );
   if (tab === "boni" && !deep)
@@ -250,7 +251,10 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
         <button
           type="button"
           className="m-icon"
-          onClick={newConversation}
+          onClick={() => {
+            newConversation();
+            focusComposer();
+          }}
           title={t("chats.new")}
           aria-label={t("chats.new")}
         >
@@ -278,6 +282,18 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
   );
 }
 
+/** The one word for it, wherever the phone is, for as long as it lasts. */
+function OfflineStatus() {
+  const t = useStore((s) => s.t);
+  if (!useStore(isOffline)) return null;
+  return (
+    <span className="m-status" title={t("top.offlineHelp")}>
+      <WifiOff size={16} strokeWidth={1.8} />
+      {t("top.offline")}
+    </span>
+  );
+}
+
 /** A record's or a page's «…»: what the desktop has around it (a record's History, a page's copy) and the trash. */
 function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
   const t = useStore((s) => s.t);
@@ -292,7 +308,7 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
     view.kind === "row"
-      ? String((def && row?.values[def.titleField]) || "") || t("page.untitled")
+      ? (def && row && titleOf(def, row)) || t("page.untitled")
       : page?.title || t("page.untitled");
   const menu: Menu =
     view.kind === "row"
@@ -503,7 +519,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
         <button
           type="button"
           className="m-icon"
-          onClick={showHome}
+          onClick={goBack}
           title={t("chart.back")}
           aria-label={t("chart.back")}
         >
@@ -511,6 +527,7 @@ function ChartScreen({ id, openMenu }: { id: string; openMenu: (m: Menu) => void
         </button>
         <h1 className="m-title">{spec.title}</h1>
         <span className="spacer" />
+        <OfflineStatus />
         <button
           type="button"
           className="m-icon"
@@ -584,6 +601,9 @@ function Sheet() {
   } else if (panel.kind === "rows") {
     title = t("rows.title");
     body = <RowsPanel key={panel.id} id={panel.id} drill={panel.drill} label={panel.label} />;
+  } else if (panel.kind === "chartRows") {
+    title = t("rows.title");
+    body = <ChartRowsPanel key={`${panel.id}:${panel.drill ?? ""}:${panel.point}`} {...panel} />;
   } else if (panel.kind === "row") {
     title = rowTypeName;
     body = <RowPanel key={panel.id} type={panel.type} id={panel.id} />;
@@ -659,12 +679,12 @@ function ScreenSheet({ screen }: { screen: Screen }) {
                 if (r.kind === "done" || r.kind === "queued") {
                   closePanel();
                   // A capture that was not a shortcut yet can become one from its toast.
-                  if (!(panel?.kind === "screen" && panel.shortcut)) {
-                    toast(r.message, {
-                      label: t("shortcut.saveAs"),
-                      run: () => keepAsShortcut(c, values),
-                    });
-                  } else toast(r.message);
+                  sayCaptured(
+                    r,
+                    panel?.kind === "screen" && panel.shortcut
+                      ? undefined
+                      : { label: t("shortcut.saveAs"), run: () => keepAsShortcut(c, values) },
+                  );
                   return {};
                 }
                 if (r.kind === "invalid") {
@@ -690,6 +710,8 @@ function ScreenSheet({ screen }: { screen: Screen }) {
 }
 
 /** Name, what a tap does, colour, and the values it puts in the form (the form itself, nothing required). */
+/** A new one starts by its name. */
+const caretIn = (el: HTMLInputElement | null) => el?.focus();
 function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean }) {
   const t = useStore((s) => s.t);
   const screen = useStore((s) => s.screens[initial.screen]);
@@ -712,6 +734,7 @@ function ShortcutEditor({ initial, isNew }: { initial: Shortcut; isNew: boolean 
           {t("shortcut.name")}
         </label>
         <input
+          ref={isNew ? caretIn : undefined}
           id="sc-name"
           className="input"
           autoComplete="off"

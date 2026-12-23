@@ -25,6 +25,7 @@ import {
   type SystemColumns,
 } from "./audit.ts";
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
+import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
 import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
@@ -3320,6 +3321,10 @@ export interface Titled {
   icon?: string;
   title: string;
   updated: number;
+  /** What tells it from another (its amount, a word of it, its day; task 221); an older server does not say. */
+  says?: RecordSays;
+  /** How its text starts, as it is written: only of several of one title (problem 383). */
+  start?: string;
 }
 
 /**
@@ -3335,28 +3340,28 @@ export const queryValue = (s: string) =>
 export function parseTitled(v: unknown, max = 20): { rows: Titled[]; count: number } {
   const b = isObj(v) ? v : {};
   const s = (x: unknown, max = 300) => (typeof x === "string" ? x.slice(0, max) : "");
-  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, max).flatMap((r): Titled[] =>
-    isObj(r) && typeof r.id === "string" && typeof r.type === "string"
-      ? [
-          {
-            id: r.id,
-            type: r.type,
-            collection: s(r.collection, 80),
-            ...(typeof r.icon === "string" ? { icon: s(r.icon, 8) } : {}),
-            title: s(r.title),
-            updated: Number(r.updated) || 0,
-          },
-        ]
-      : [],
-  );
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, max).flatMap((r): Titled[] => {
+    if (!isObj(r) || typeof r.id !== "string" || typeof r.type !== "string") return [];
+    const says = parseSays(r.says);
+    return [
+      {
+        id: r.id,
+        type: r.type,
+        collection: s(r.collection, 80),
+        ...(typeof r.icon === "string" ? { icon: s(r.icon, 8) } : {}),
+        title: s(r.title),
+        updated: Number(r.updated) || 0,
+        ...(says ? { says } : {}),
+        ...(typeof r.start === "string" && r.start ? { start: s(r.start, 200) } : {}),
+      },
+    ];
+  });
   return { rows, count: Math.max(Number(b.count) || 0, rows.length) };
 }
 
 /** What «Buscar» (Ctrl+K) finds among the records and pages (task 169): `inTitle`, every word in its title. */
 export interface Found extends Titled {
   inTitle: boolean;
-  /** What tells it from another (its amount, a word of it, its day; task 221); an older server does not say. */
-  says?: RecordSays;
 }
 
 function parseSays(v: unknown): RecordSays | undefined {
@@ -3377,8 +3382,7 @@ export function parseFound(v: unknown): Found[] {
   const titled = parseTitled({ rows }, 30).rows;
   return titled.map((r) => {
     const got = rows.find((x) => isObj(x) && x.id === r.id);
-    const says = isObj(got) ? parseSays(got.says) : undefined;
-    return { ...r, inTitle: isObj(got) && got.inTitle === true, ...(says ? { says } : {}) };
+    return { ...r, inTitle: isObj(got) && got.inTitle === true };
   });
 }
 
@@ -4228,6 +4232,13 @@ export class AgentApi {
       next: str(b.next, 120),
     };
   };
+  /** The pages in the trash alone: what a page's link to one of them says (problem 342). */
+  trashedPages = async (): Promise<PageInfo[]> => {
+    const b = await this.call("GET", "", undefined, "api/pages-trash");
+    return isObj(b) && Array.isArray(b.pages)
+      ? b.pages.map(parsePageInfo).filter((x): x is PageInfo => !!x)
+      : [];
+  };
   /** In how many pages any of these files (their rows) is shown: asked before they are deleted. */
   fileUses = async (ids: string[]): Promise<number> => {
     const b = await this.call("POST", "/uses", { ids }, "api/data/files");
@@ -4639,44 +4650,50 @@ export class AgentApi {
         "api/data/types",
       ),
     ).rows;
-  createRow = async (type: string, values: Record<string, DataValue>) =>
+  private newRow = async (type: string, what: object) =>
     parseRow(
       (
-        (await this.call(
-          "POST",
-          `/${encodeURIComponent(type)}/rows`,
-          { values },
-          "api/data/types",
-        )) as {
+        (await this.call("POST", `/${encodeURIComponent(type)}/rows`, what, "api/data/types")) as {
           row?: unknown;
         }
       )?.row,
     );
+  /** The long notes' texts, sent as what changed in them (problem 411). */
+  private bodies = bodySender();
+  createRow = (type: string, values: Record<string, DataValue>) => this.newRow(type, { values });
+  /** Another row like `copy`, with its values and its text, named `title`. */
+  copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
   /** `was`: each field's values this device knows it had; the server refuses the write over any other (`changedIn`). */
   updateRow = async (
     id: string,
     values: Record<string, DataValue>,
     body?: string,
     was?: Record<string, DataValue[]>,
-  ) =>
-    parseRow(
-      (
+  ) => {
+    const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
+      const row = (
         (await this.call(
           "PUT",
           `/${encodeURIComponent(id)}`,
-          { values, ...(body !== undefined ? { body } : {}), ...(was ? { was } : {}) },
+          { values, ...text, ...(was ? { was } : {}) },
           "api/data/rows",
         )) as { row?: unknown }
-      )?.row,
-    );
-  dataRow = async (id: string) =>
-    parseRow(
-      (
-        (await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/data/rows")) as {
-          row?: unknown;
-        }
-      )?.row,
-    );
+      )?.row;
+      return { row: parseRow(row), mark: isObj(row) ? row.bodyMark : undefined };
+    };
+    const stale = (e: unknown) => e instanceof ApiError && e.code === "body-changed";
+    return (await (body === undefined ? put({}) : this.bodies.send(id, body, put, stale))).row;
+  };
+  dataRow = async (id: string) => {
+    const got = (
+      (await this.call("GET", `/${encodeURIComponent(id)}`, undefined, "api/data/rows")) as {
+        row?: unknown;
+      }
+    )?.row;
+    const row = parseRow(got);
+    this.bodies.know(id, row?.body, isObj(got) ? got.bodyMark : undefined);
+    return row;
+  };
   /** An image of the user's as a data: address a page can paint (its policy takes data:, never blob:); null if not. */
   fileInline = async (sha: string): Promise<string | null> => {
     const b = await this.call(

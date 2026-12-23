@@ -10,9 +10,10 @@ import { Setting, SettingInput } from "./Setting.tsx";
 export function ServerSettings() {
   const cfg = useApp((s) => s.settings.server);
   const remote = useApp((s) => s.remote);
-  const notes = useApp((s) => s.loaded.notes);
-  const [url, setUrl] = useState(cfg?.url ?? "https://");
-  const [user, setUser] = useState(cfg?.user ?? "");
+  // Logged out a moment ago: the same account, to be written again only if it is another.
+  const last = useApp((s) => s.lastServer);
+  const [url, setUrl] = useState((cfg ?? last)?.url ?? "https://");
+  const [user, setUser] = useState((cfg ?? last)?.user ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +43,7 @@ export function ServerSettings() {
 
   const status =
     remote.status === "live"
-      ? t("server.status.live", { n: notes })
+      ? t("server.status.live")
       : remote.status === "offline"
         ? t("server.status.offline")
         : remote.status === "login"
@@ -53,7 +54,7 @@ export function ServerSettings() {
     return (
       <>
         <NetworkHint />
-        <Setting label={t("server.connected", { user: cfg.user })} hint={`${cfg.url} · ${status}`}>
+        <Setting label={t("server.connected", { user: cfg.user })} hint={status}>
           <button
             type="button"
             className="btn"

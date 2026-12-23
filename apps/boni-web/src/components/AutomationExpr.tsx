@@ -24,6 +24,7 @@ import {
   useState,
 } from "react";
 import {
+  changedUpTo,
   citationFor,
   dropCitation,
   type Painted,
@@ -252,8 +253,11 @@ function ExprEditor({
   /** The expression as the editor holds it: what it last read from its text, or was painted with. */
   const held = useRef(expr);
   const [painted, setPainted] = useState({ expr, n: 0 });
-  /** Painted again while it had the focus (Deshacer, Rehacer): it keeps it, with the caret at the end. */
+  /** Painted again while it had the focus (Deshacer, Rehacer): it keeps it, with the caret where `back` says. */
   const refocus = useRef(false);
+  const back = useRef(0);
+  /** Where the caret was in each text the editor has held since it was entered, before a key changed it. */
+  const carets = useRef(new Map<string, number>());
   const repaint = () => {
     held.current = expr;
     setPainted((p) => ({ expr, n: p.n + 1 }));
@@ -261,11 +265,16 @@ function ExprEditor({
   useLayoutEffect(() => {
     if (expr === held.current) return;
     refocus.current = ref.current !== null && document.activeElement === ref.current;
+    if (refocus.current) {
+      keep();
+      back.current = carets.current.get(expr) ?? changedUpTo(held.current, expr);
+      carets.current.set(held.current, caret.current?.start ?? 0);
+    }
     repaint();
   }, [expr]);
   useLayoutEffect(() => {
     const el = ref.current;
-    const at = placeAt.current ?? (refocus.current && el ? textOf(el).length : null);
+    const at = placeAt.current ?? (refocus.current && el ? back.current : null);
     refocus.current = false;
     if (el && at !== null) {
       el.focus();
@@ -314,6 +323,7 @@ function ExprEditor({
         const el = ref.current;
         if (!el) return;
         const next = textOf(el);
+        carets.current.set(held.current, caret.current?.start ?? 0);
         held.current = next;
         keep();
         set(next);
@@ -322,6 +332,7 @@ function ExprEditor({
       onMouseUp={keep}
       onFocus={keep}
       onBlur={() => {
+        carets.current.clear();
         // Left, it is painted again: a citation typed by hand becomes its chip.
         if (
           painted.expr !== held.current ||
@@ -330,6 +341,7 @@ function ExprEditor({
           repaint();
       }}
       onKeyDown={(e) => {
+        keep();
         if (e.key === "Enter") {
           e.preventDefault();
           e.currentTarget.blur();

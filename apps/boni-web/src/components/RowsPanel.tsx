@@ -1,9 +1,13 @@
-import { controlsOf, withPassed } from "@boni/views";
-import { useEffect, useState } from "react";
+import { controlsOf, runRowTarget, withPassed } from "@boni/views";
+import { type ReactNode, useEffect, useState } from "react";
 import type { DataRow, DataType, DataValue } from "../core/agent.ts";
+import type { ChartRows } from "../core/api.ts";
 import { isDataBlock } from "../core/blocks.ts";
+import { titleShown } from "../core/fileName.ts";
+import { localeOf } from "../core/format.ts";
 import {
   agentApi,
+  chartRows,
   errorText,
   loadDataTypes,
   openBlockPanel,
@@ -17,7 +21,7 @@ import { showValue } from "./DatabaseBlock.tsx";
  * What a click on a number or a chart opens (design audit, decided 2026-10-25): the rows it counts, with its filter and
  * its period, as Notion opens a chart's rows; a bar or a point shows only its own (`drill`). The server picks them
  * with the same engine as the number (packages/views `blockRows`), so the list always adds up to it. A row of the
- * user's opens as its page; Boni's own records are read only. The block's menu stays on its handle.
+ * user's opens as its page and a run as what it did; Boni's other records are read only. The block's menu stays on its handle.
  */
 export function RowsPanel({
   id,
@@ -32,7 +36,6 @@ export function RowsPanel({
   values?: Record<string, string | number>;
 }) {
   const t = useStore((s) => s.t);
-  const lang = useStore((s) => s.settings.language);
   const doc = useEditing();
   const types = useStore((s) => s.dataTypes);
   const block = doc?.spec.blocks.find((b) => b.id === id);
@@ -75,7 +78,96 @@ export function RowsPanel({
       .catch((e) => setError(errorText(t, e)));
   }, [key, drill]);
   if (!data) return <p className="muted panel-body">{t("block.panel.gone")}</p>;
-  const locale = lang === "en" ? "en-GB" : "es-ES";
+  return (
+    <Rows
+      type={type}
+      label={label}
+      rows={rows}
+      error={error}
+      retry={
+        <button type="button" className="btn small" onClick={() => openBlockPanel(id)}>
+          {t("block.problem.fix")}
+        </button>
+      }
+      field={data.measure && data.measure !== "count" ? data.field : undefined}
+      group={data.groupBy && !data.groupBy.startsWith("@") ? data.groupBy : undefined}
+      date={data.date}
+    />
+  );
+}
+
+/** What one point of a chart's detail counts (problem 459): the movements, as a block's rows are listed. */
+export function ChartRowsPanel({
+  id,
+  drill,
+  point,
+  label,
+}: {
+  id: string;
+  drill: string | null;
+  point: string;
+  label: string;
+}) {
+  const t = useStore((s) => s.t);
+  const types = useStore((s) => s.dataTypes);
+  const tick = useStore((s) => s.refreshTick + (s.rowTicks[""] ?? 0));
+  const [rows, setRows] = useState<ChartRows | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!types) void loadDataTypes();
+  }, []);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    chartRows(id, drill, point)
+      .then((r) => live && setRows(r))
+      .catch((e) => live && setError(errorText(t, e)));
+    return () => {
+      live = false;
+    };
+  }, [id, drill, point, tick, again]);
+  const type = types?.find((x) => x.id === rows?.type);
+  return (
+    <Rows
+      type={type}
+      label={label}
+      rows={rows}
+      error={error}
+      retry={
+        <button type="button" className="btn small" onClick={() => setAgain(again + 1)}>
+          {t("load.again")}
+        </button>
+      }
+      field={type?.roles?.amount}
+      group={type?.roles?.category}
+    />
+  );
+}
+
+/** The panel's body: what is listed, how many, and the rows; or that they are coming, or why they are not here. */
+function Rows({
+  type,
+  label,
+  rows,
+  error,
+  retry,
+  field,
+  group,
+  date,
+}: {
+  type: DataType | undefined;
+  label?: string;
+  rows: { rows: DataRow[]; total: number; titles: Record<string, string> } | null;
+  error: string | null;
+  retry: ReactNode;
+  field?: string;
+  group?: string;
+  date?: string;
+}) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const locale = localeOf(lang);
   return (
     <div className="panel-body rows-panel">
       {type && (
@@ -87,10 +179,7 @@ export function RowsPanel({
       )}
       {error && (
         <p className="form-error">
-          {error}{" "}
-          <button type="button" className="btn small" onClick={() => openBlockPanel(id)}>
-            {t("block.problem.fix")}
-          </button>
+          {error} {retry}
         </p>
       )}
       {!rows && !error && <p className="muted">{t("chart.loading")}</p>}
@@ -99,9 +188,9 @@ export function RowsPanel({
           type={type}
           rows={rows.rows}
           titles={rows.titles}
-          field={data.measure && data.measure !== "count" ? data.field : undefined}
-          group={data.groupBy && !data.groupBy.startsWith("@") ? data.groupBy : undefined}
-          date={data.date}
+          field={field}
+          group={group}
+          date={date}
           locale={locale}
         />
       )}
@@ -159,7 +248,7 @@ function RowList({
         const inner = (
           <>
             <span className="rows-panel-title">
-              {String(r.values[type.titleField] ?? "") || t("page.untitled")}
+              {titleShown(type, String(r.values[type.titleField] ?? "")) || t("page.untitled")}
             </span>
             <span className="muted small rows-panel-sub">
               {[words(dateField, r.values[dateField ?? ""]), words(group, r.values[group ?? ""])]
@@ -171,7 +260,7 @@ function RowList({
         );
         return (
           <li key={r.id}>
-            {type.system ? (
+            {type.system && !runRowTarget(r.id) ? (
               <div className="rows-panel-row">{inner}</div>
             ) : (
               <button

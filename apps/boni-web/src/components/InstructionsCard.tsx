@@ -24,7 +24,7 @@ import {
   toast,
   useStore,
 } from "../store.ts";
-import { Modal } from "./AutomationPublish.tsx";
+import { Modal } from "./AutomationModal.tsx";
 
 const client = automationsClient(agentApi);
 /** The rule step's type, whose words say what a rule does («No leer»). */

@@ -78,7 +78,7 @@ test("a model's page and «Añadir modelo» keep the tab's edges, with one way b
   const panel = page.locator(".models-panel");
   // The server's model, with no tags of its own and none to put.
   await page.locator(".models-item-main").nth(2).click();
-  await expect(panel.locator("h3").first()).toHaveText("claude-opus-5-5");
+  await expect(panel.locator("h3").first()).toHaveText("Claude Opus 5.5");
   expect(await edges(panel)).toEqual(tab);
   for (const part of await panel.locator(".models-panel-body > *").all())
     expect(await edges(part)).toEqual(tab);

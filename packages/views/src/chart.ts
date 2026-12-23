@@ -139,7 +139,7 @@ export interface Profile<R> {
   number(r: R, field: string): number | null;
   isNumber(field: string): boolean;
   /** The labeller of a field for a set of keys (folded keys for folded fields). */
-  labeler(field: string, keys: string[]): (key: string) => string;
+  labeler(field: string, keys: string[], words?: ChartWords): (key: string) => string;
   /** The value of a measure over records (rounded by the engine). */
   measure(measure: string, recs: R[]): number;
   /** Whether a record takes part in a measure at all. */
@@ -231,25 +231,20 @@ export function compareRange(spec: ChartSpec, start: Day, end: Day, today: Day):
   return [ps, pe];
 }
 
-/** A period in words, in the app's language; `soFar`: with « - hasta hoy» while it is not over. */
+/** A period in words, in the app's language, its days as the tables write them: «22 nov 2026 - 21 dic 2026». */
 export function describeRange(
   start: Day,
   end: Day,
-  today: Day,
-  { months, monthsShort, soFar }: ChartWords = chartWords("es"),
+  { months, monthsShort }: ChartWords = chartWords("es"),
 ): string {
-  let text: string;
-  if (monthAligned(start, end)) {
-    if (year(start) === year(end) && month(start) === month(end))
-      text = `${months[month(start) - 1]} ${year(start)}`;
-    else if (month(start) === 1 && month(end) === 12 && year(start) === year(end))
-      text = String(year(start));
-    else
-      text = `${monthsShort[month(start) - 1]} ${year(start)} - ${monthsShort[month(end) - 1]} ${year(end)}`;
-  } else
-    text = `${dayOf(start)}/${month(start)}/${year(start)} - ${dayOf(end)}/${month(end)}/${year(end)}`;
-  if (start <= today && today <= end && today < end) text += soFar;
-  return text;
+  const inMonth = (d: Day) => `${monthsShort[month(d) - 1]} ${year(d)}`;
+  if (!monthAligned(start, end))
+    return `${dayOf(start)} ${inMonth(start)} - ${dayOf(end)} ${inMonth(end)}`;
+  if (year(start) === year(end) && month(start) === month(end))
+    return `${months[month(start) - 1]} ${year(start)}`;
+  if (month(start) === 1 && month(end) === 12 && year(start) === year(end))
+    return String(year(start));
+  return `${inMonth(start)} - ${inMonth(end)}`;
 }
 
 // ---------------------------------------------------------------- time buckets
@@ -506,7 +501,7 @@ export interface ComputeOptions {
 
 /** The profile's labels, with what it calls an empty value in the app's language. */
 const labeler = <R>(p: Profile<R>, field: string, keys: string[], w: ChartWords) => {
-  const of = p.labeler(field, keys);
+  const of = p.labeler(field, keys, w);
   return (k: string) => (k ? of(k) : (w.empty[of(k)] ?? of(k)));
 };
 
@@ -570,19 +565,30 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
   return { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets };
 }
 
+/** The keys of the points a record is in, along one dimension (none over time when it has no date). */
+const keysOf = <R>(p: Profile<R>, r: R, dim: Dimension): string[] =>
+  dim.field === "date"
+    ? p.dated?.(r) === false
+      ? []
+      : [timeKey(p.day(r), dim.granularity ?? "month")]
+    : p.values(r, dim.field).map((v) => (p.folded.has(dim.field) ? fold(v) : v));
+
 /**
- * The records a chart counts in its period (narrowed to `o.drill`, a point's key, if given): what a click on a
- * number or a bar lists. The same selection as `computeChart`'s total, so the list and the number always agree.
- * The rest of a top-N ("_rest") is not a key: it lists the whole period.
+ * The records a chart counts in its period (narrowed to `o.drill`, a point's key, if given, and in that detail to
+ * `o.point`, one of its own): what a click on a number or a bar lists. The same selection as `computeChart`'s total,
+ * so the list and the number always agree. The rest of a top-N ("_rest") is not a key: it lists the whole period.
  */
 export function chartRecords<R>(
   p: Profile<R>,
   input: ChartSpec,
   recs: R[],
-  o: ComputeOptions,
+  o: ComputeOptions & { point?: string | null },
 ): R[] {
-  const { start, end, select } = prepared(p, input, recs, o);
-  return select(start, end);
+  const { spec, start, end, select } = prepared(p, input, recs, o);
+  const counted = select(start, end);
+  const { point } = o;
+  const x = spec.x;
+  return point == null || !x ? counted : counted.filter((r) => keysOf(p, r, x).includes(point));
 }
 
 export function computeChart<R>(
@@ -617,11 +623,14 @@ export function computeChart<R>(
     subPrefix +
     (whole
       ? `${words.always}${undated ? ` - ${undated} ${words.undated}` : ""}`
-      : describeRange(start, end, today, words));
+      : describeRange(start, end, words));
   let cmpName = "";
   if (cmp) {
     const cmpEnd = monthAligned(start, end) ? lastDay(year(cmp[1]), month(cmp[1])) : cmp[1];
-    cmpName = describeRange(cmp[0], cmpEnd, today, words).replace(words.soFar, "");
+    cmpName = describeRange(cmp[0], cmpEnd, words);
+    // The other period stops at the same day while this one is not over. Said only then: a period on its own counts
+    // its rows of the days to come too (problem 407).
+    if (start <= today && today < end) subtitle += words.soFar;
     subtitle += ` - ${words.against} ${cmpName}`;
   }
   const base = {
@@ -669,16 +678,10 @@ export function computeChart<R>(
   const x = spec.x as Dimension;
   const isTime = x.field === "date";
   const gran: Granularity = x.granularity ?? "month";
-  const keysOf = (r: R, dim: Dimension): string[] =>
-    dim.field === "date"
-      ? dated(r)
-        ? [timeKey(p.day(r), dim.granularity ?? "month")]
-        : []
-      : p.values(r, dim.field).map((v) => (p.folded.has(dim.field) ? fold(v) : v));
   const grouped = (rs: R[], dim: Dimension): Map<string, R[]> => {
     const g = new Map<string, R[]>();
     for (const r of rs)
-      for (const k of new Set(keysOf(r, dim))) {
+      for (const k of new Set(keysOf(p, r, dim))) {
         const list = g.get(k);
         if (list) list.push(r);
         else g.set(k, [r]);

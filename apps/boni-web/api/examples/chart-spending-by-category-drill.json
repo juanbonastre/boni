@@ -1,7 +1,7 @@
 {
   "chart_id": "spending-by-category",
   "title": "Gasto del mes",
-  "subtitle": "Comida - octubre 2026 - hasta hoy",
+  "subtitle": "Comida - octubre 2026",
   "kind": "hbar",
   "measure": "spending",
   "unit": "EUR",

@@ -62,6 +62,9 @@ describe("problem 145 · a page copied", () => {
     expect(names().sort()).toEqual(["Alfa", "Alfa (1)", "Alfa (2)", "Alfa (3)"]);
     const [long] = copyPage(store, make("x".repeat(120)));
     expect(getPage(store, long as string)?.title).toBe(`${"x".repeat(116)} (1)`);
+    // Never half an emoji at its end (problem 335).
+    const [family] = copyPage(store, make(`${"x".repeat(109)}👩‍👩‍👧‍👦`));
+    expect(getPage(store, family as string)?.title).toBe(`${"x".repeat(109)} (1)`);
   });
 
   it("problem 145 · leaves nothing behind when it fails halfway", () => {

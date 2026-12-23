@@ -19,14 +19,13 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { Bot, Braces, HelpCircle, MessageSquare, Zap } from "lucide-react";
 import { memo, useEffect, useMemo } from "react";
 import type { FlowProposalView } from "../core/agent.ts";
 import { stepLayout } from "../core/flowLayout.ts";
+import { triggerText } from "../core/flowText.ts";
 import { stepName } from "../core/runText.ts";
 import { useStore } from "../store.ts";
-import { triggerText } from "./FlowEditor.tsx";
 import { inputName } from "./FlowStepPanel.tsx";
 
 const WIDTH = 190;

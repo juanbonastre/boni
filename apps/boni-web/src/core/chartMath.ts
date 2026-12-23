@@ -1,3 +1,4 @@
+import { durationWords } from "./answers.ts";
 import * as F from "./format.ts";
 
 /** Pure helpers for axes and number formats, in the app's language (`core/format.ts`). */
@@ -25,28 +26,64 @@ export const eurosAuto = (value: number) => euros(value, Math.abs(value) < 100);
 /** Plain number, with one decimal at most: 1.234 or 2,5; "1,234" or "2.5" in English. */
 export const number = (value: number): string => F.number(value, 1);
 
-/** A value in the chart's unit: money ("EUR") or a plain count (""). */
+/** Minutes as they are said, below zero too: «36 h», «-1 h 30 min». */
+const minutes = (value: number) => {
+  const whole = Math.round(Math.abs(value));
+  return `${value < 0 && whole ? "-" : ""}${durationWords(whole)}`;
+};
+
+/** A value in the chart's unit: money ("EUR"), a time in minutes ("min") or a plain count (""). */
 export const format = (value: number, unit = "EUR", decimals = true) =>
-  unit === "EUR" ? euros(value, decimals) : number(value);
+  unit === "EUR" ? euros(value, decimals) : unit === "min" ? minutes(value) : number(value);
 
 /** Best format for a label in the chart's unit. */
 export const formatAuto = (value: number, unit = "EUR") =>
-  unit === "EUR" ? eurosAuto(value) : number(value);
+  unit === "EUR" ? eurosAuto(value) : format(value, unit);
+
+/**
+ * How the values shown together (a chart's labels, a bar list) are written, all with the same decimals: «90,00 €» beside
+ * «136 €» reads as two kinds of amount (problems 404 to 406). `short`: money without its cents once any reaches 100;
+ * a plain number has the decimals of the one that needs most, `digits` at most.
+ */
+export function alike(
+  values: readonly number[],
+  unit = "EUR",
+  { short = false, digits = 1 } = {},
+): (value: number) => string {
+  if (unit === "EUR") {
+    const cents = !short || values.every((v) => Math.abs(v) < 100);
+    return (v) => euros(v, cents);
+  }
+  if (unit === "min") return minutes;
+  const own = (v: number) => String(Number(v.toFixed(digits))).split(".")[1]?.length ?? 0;
+  const least = Math.max(0, ...values.map(own));
+  return (v) => F.number(v, least, undefined, least);
+}
 
 /** Percentage with one decimal: "51,6 %", "51.6%". */
 export const share = (value: number) =>
   `${number(value)}${F.formatLanguage() === "en" ? "" : " "}%`;
-/** The same with its sign: "+51,6 %", "-3 %". */
+/** Shares shown together, with the same decimals: «51,6 %» and «30,0 %». */
+export const shares = (values: readonly number[]) => {
+  const written = alike(values, "");
+  return (value: number) => `${written(value)}${F.formatLanguage() === "en" ? "" : " "}%`;
+};
+/** A share with its sign: "+51,6 %", "-3 %". */
 export const percent = (value: number) => `${value > 0 ? "+" : ""}${share(value)}`;
 
 /** Show every n-th axis label so that at most `maxLabels` fit (the last one is always shown). */
 export const labelStep = (count: number, maxLabels: number) =>
   maxLabels <= 0 || count <= maxLabels ? 1 : Math.ceil(count / maxLabels);
 
-/** Compact axis tick: 0, 50, 1K, 2,5K. */
-export function compact(value: number): string {
-  // Millions as "M" (a "1000K" label does not fit the axis).
-  if (Math.abs(value) >= 1_000_000) return `${F.number(value / 1_000_000, 1)}M`;
-  if (Math.abs(value) >= 1000) return `${F.number(value / 1000, 1)}K`;
+/** An axis' ticks in its unit: a time's go by whole hours once it has them (0, 10 h, 20 h), never 1.000 minutes. */
+export const axisTicks = (max: number, count: number, unit = "") =>
+  unit === "min" && max >= 120 ? ticks(max / 60, count).map((h) => h * 60) : ticks(max, count);
+
+/** An axis tick, short, as the language does: «2,5 mil», «1 M»; «2.5K», «1M»; a time, «10 h». */
+export function compact(value: number, unit = ""): string {
+  if (unit === "min") return value >= 60 ? `${F.number(value / 60, 2)} h` : `${value} min`;
+  const en = F.formatLanguage() === "en";
+  if (Math.abs(value) >= 1_000_000) return `${F.number(value / 1_000_000, 2)}${en ? "M" : " M"}`;
+  if (Math.abs(value) >= 1000) return `${F.number(value / 1000, 2)}${en ? "K" : " mil"}`;
   return F.number(value, 12);
 }

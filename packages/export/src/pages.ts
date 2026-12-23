@@ -3,7 +3,7 @@ import type { PropValue } from "@boni/calendar";
 import type { Schema } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 import { blocksToMarkdown, type PageBlock, withoutRetired } from "@boni/views";
-import { ID_KEY, INTEGRITY_KEY, safeName } from "./markdown.ts";
+import { ID_KEY, INTEGRITY_KEY, notDevice, safeName } from "./markdown.ts";
 
 /**
  * The user's pages as Markdown notes, `paginas/<title>.md`: pages are a type of Boni's own, whose rows go only to
@@ -60,7 +60,7 @@ export function pageNote(
     if (b.type === "database") {
       const t = schema.types[b.source];
       if (!t || t.system) return b;
-      return { id: b.id, type: "text", text: linked(t.name, `csv/${t.key}.csv`) };
+      return { id: b.id, type: "text", text: linked(t.name, `csv/${notDevice(t.key)}.csv`) };
     }
     return b;
   });

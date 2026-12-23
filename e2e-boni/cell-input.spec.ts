@@ -123,7 +123,7 @@ test("problem 11 · an invalid number, date or duration keeps the value before a
   await expect(c).toContainText("5 nov 2026");
   c = await write(page, "Estimacion", "doce");
   await expect(toast(page)).toContainText("Duración no válida: escribe «1h 30min»");
-  await expect(c).toHaveText("0 h 30 min");
+  await expect(c).toHaveText("30min");
   for (const f of ["f_paginas", "f_fin", "f_aviso", "f_estimacion"])
     expect(await sent(page, f), f).toEqual([]);
   // Emptied on purpose, it clears.
@@ -172,12 +172,12 @@ test("problem 18 · a duration is read as its cell writes it and as people do; o
 }) => {
   await books(page);
   let c = await write(page, "Estimacion", "1h30");
-  await expect(c).toHaveText("1 h 30 min");
+  await expect(c).toHaveText("1h 30min");
   c = await write(page, "Estimacion", "2 h 15 min");
-  await expect(c).toHaveText("2 h 15 min");
+  await expect(c).toHaveText("2h 15min");
   c = await write(page, "Estimacion", "1,5");
   await expect(toast(page)).toContainText("Duración no válida: escribe «1h 30min»");
-  await expect(c).toHaveText("2 h 15 min");
+  await expect(c).toHaveText("2h 15min");
   await expect.poll(() => sent(page, "f_estimacion")).toEqual([90, 135]);
 });
 

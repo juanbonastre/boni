@@ -282,7 +282,7 @@ test("task 217 · a message over the limit is still there after loading the page
   await expect(box).toHaveValue(text);
 });
 
-test("task 217 · in English: a cut paste, a file, a deleted column and the budget say it in English", async ({
+test("task 217 · in English: a name too long, a file, a deleted column and the budget say it in English", async ({
   page,
 }) => {
   await books(page, {
@@ -302,13 +302,15 @@ test("task 217 · in English: a cut paste, a file, a deleted column and the budg
     .click();
   await fault(page, { on: "POST api/data/files", ...OFFLINE });
   await drop(page, "note.txt");
-  await expect(toast(page)).toContainText("Not saved: “note.txt” (there is no connection).");
+  await expect(toast(page)).toContainText("Not saved: “note.txt” (offline).");
   await expect(toast(page).getByRole("button", { name: "Try again" })).toBeVisible();
   await page.locator(".doc-title").click();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate((t) => navigator.clipboard.writeText(t), "n".repeat(300));
   await page.keyboard.press("Control+v");
-  await expect(toast(page)).toContainText("Text cut: 120 characters fit here");
+  await expect(page.locator(".doc-unsaved")).toHaveText(
+    "Not saved: the name is over 120 characters",
+  );
   await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
   await page.locator(".modal").getByRole("tab", { name: "Models" }).click();
   await page.getByRole("button", { name: "Change the budget" }).click();
@@ -376,5 +378,5 @@ test("task 217 · on a phone: a long message says how long it is, and a deleted 
   await expect(page.locator(".doc-blocks .blk")).toHaveCount(3);
   await fault(page, { on: "POST api/data/files", ...OFFLINE });
   await drop(page, "nota.txt");
-  await expect(toast(page)).toContainText("No se guardó «nota.txt» (no hay conexión)");
+  await expect(toast(page)).toContainText("No se guardó «nota.txt» (sin conexión)");
 });

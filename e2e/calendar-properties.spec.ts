@@ -227,7 +227,7 @@ test("a colour from the calendar's menu is there after a reload", async ({ page 
   const row = page.locator(".cal-list .cal-row").first();
   await row.click({ button: "right" });
   const other = page.locator(".ctx-colors .swatch:not(.on)").first();
-  const colour = (await other.getAttribute("aria-label")) as string;
+  const colour = await other.evaluate((e) => getComputedStyle(e).getPropertyValue("--c"));
   const answered = page.waitForResponse((r) => r.url().endsWith("/api/collections/color"));
   await other.click();
   expect((await answered).ok()).toBe(true);
@@ -508,7 +508,7 @@ test.describe("on a phone, in English", () => {
       await properties(page).last().press("Enter");
     }
     const toast = page.locator(".toast");
-    await expect(toast).toHaveText("Name taken");
+    await expect(toast).toHaveText("Name already in use");
     await expect(toast).toBeInViewport({ ratio: 1 });
     await expect(properties(page).last()).toHaveValue("Untitled");
     for (const left of [1, 0]) {

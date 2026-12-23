@@ -521,6 +521,8 @@ export const PAGE_LIMITS = {
   code: 20000,
   label: 80,
   title: 120,
+  /** What a page weighs as it is sent (bytes of JSON): the server takes no longer body (apps/server/src/reply.ts). */
+  size: 8_000_000,
 } as const;
 
 /** The most numbers, bar lists and charts of a page the server computes (its data blocks). */

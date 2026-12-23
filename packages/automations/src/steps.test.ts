@@ -216,4 +216,24 @@ describe("Transformar", () => {
     expect(await kept("after", "2026-11-02")).toBe(3);
     expect(await kept("after", "today")).toBe(1);
   });
+
+  it("problem 338 · a field called `__proto__` is written like any other: with its value, and still there as JSON", async () => {
+    const fields = [
+      { field: "__proto__", value: "uno" },
+      { field: "constructor", value: "dos" },
+      { field: "nota", value: "tres" },
+    ];
+    const out = await exec("edit", { fields }, [row({ id: 1 })]);
+    const json = out[MAIN]?.[0]?.json ?? {};
+    expect(Object.entries(json)).toEqual([
+      ["id", 1],
+      ["__proto__", "uno"],
+      ["constructor", "dos"],
+      ["nota", "tres"],
+    ]);
+    expect(JSON.stringify(json)).toBe(
+      '{"id":1,"__proto__":"uno","constructor":"dos","nota":"tres"}',
+    );
+    expect(Object.getPrototypeOf(json)).toBe(Object.prototype);
+  });
 });

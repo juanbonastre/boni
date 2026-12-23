@@ -10,6 +10,9 @@ const kept = new Map<string, Map<string, string>>();
 export const unreadOf = (row: string, field: string): string | undefined =>
   kept.get(row)?.get(field);
 
+/** Whether anything waits for the row, in any field. */
+export const hasUnread = (row: string): boolean => kept.has(row);
+
 export function keepUnread(row: string, field: string, text: string) {
   const fields = kept.get(row) ?? new Map<string, string>();
   kept.set(row, fields.set(field, text));

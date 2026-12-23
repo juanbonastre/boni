@@ -653,7 +653,7 @@ test("a capture in a sheet: required fields first, the rest folded; sent once; i
   await expect(s.locator(".m-title")).toHaveText("Nuevo atajo");
   await expect(s.getByLabel("Nombre")).toHaveValue("Menú del día");
   await expect(s.getByLabel("Importe")).toHaveValue("12,5");
-  await s.getByRole("button", { name: "Guardar directamente" }).tap();
+  await s.getByRole("button", { name: "Guardar", exact: true }).tap();
   await s.getByRole("button", { name: "Crear atajo" }).tap();
   await expect(s).toHaveCount(0);
   const created = body((await sent(page, "POST api/v1/shortcuts"))[0]!);
@@ -749,7 +749,7 @@ test("shortcuts: edit from their menu (or a long press); deleting waits for Undo
   await page.getByRole("menuitem", { name: "Editar" }).tap();
   const s = sheet(page);
   await expect(s.getByLabel("Nombre")).toHaveValue("Café");
-  await expect(s.getByRole("button", { name: "Guardar directamente" })).toHaveAttribute(
+  await expect(s.getByRole("button", { name: "Guardar", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -804,9 +804,11 @@ test("charts on Inicio with their totals; one on its own with periods; taps show
   await page.waitForTimeout(300);
   const ranking = (await page.locator(".m-chart-body .chart").boundingBox())!;
   await page.touchscreen.tap(ranking.x + ranking.width / 2, ranking.y + 20);
-  await expect(page.locator(".m-chart-body").getByRole("button", { name: "Volver" })).toBeVisible();
+  const detail = page.locator(".m-chart-body .card-sub", { hasText: "Comida" });
+  await expect(detail).toBeVisible();
   expect((await recorded(page)).requests.some((q) => q.includes("drill="))).toBe(true);
-  await page.locator(".m-chart-body").getByRole("button", { name: "Volver" }).tap();
+  await page.getByRole("button", { name: "Volver" }).tap();
+  await expect(detail).toHaveCount(0);
 
   // Back closes one thing at a time: the chart, and Inicio is there
   await page.keyboard.press("Escape");
@@ -1018,7 +1020,7 @@ test("on the phone too, a long sender never hides a mail card's icons (task 68, 
   });
   await tab(page, "Bandeja");
   const card = page.locator(".inbox-card").first();
-  await iconsWhole(card, 44);
+  await iconsWhole(card, 48);
   await card.screenshot({ path: `${SHOTS}/phone-inbox-long-sender.png` });
 });
 

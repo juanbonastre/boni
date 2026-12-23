@@ -51,7 +51,7 @@ test("problem 9 · a row deleted with Supr waits in «Papelera» with its collec
   await page.keyboard.press("Delete");
   await expect(page.locator(".db-table tbody tr")).toHaveCount(2);
   await expect(tableRow(page, "Ficciones")).toHaveCount(0);
-  await letNoticeGo(page, "Elemento borrado");
+  await letNoticeGo(page, "Borrado: Ficciones");
   await restoreOnly(page, "Ficciones", "Libros", "Elemento restaurado");
   await expect(tableRow(page, "Ficciones")).toContainText("Leído");
 });

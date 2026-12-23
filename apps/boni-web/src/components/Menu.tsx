@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBackLayer } from "../core/back.ts";
 import { useMenuKeys } from "./menuKeys.ts";
 
@@ -21,6 +21,16 @@ export function MenuButton({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // How far it goes to the left of its button so as to end within the window (problem 403).
+  const [back, setBack] = useState(0);
+  useLayoutEffect(() => {
+    const el = menu.current;
+    if (!open || !el || !ref.current) return setBack(0);
+    // As laid out: it grows in, and its box on screen is still the smaller one.
+    const right = ref.current.getBoundingClientRect().left + el.offsetLeft + el.offsetWidth;
+    setBack(Math.max(0, Math.ceil(right + 8 - window.innerWidth)));
+  }, [open]);
   useBackLayer(open);
   useMenuKeys(ref, open);
   useEffect(() => {
@@ -55,7 +65,12 @@ export function MenuButton({
         <ChevronDown size={14} strokeWidth={1.8} className="chev" />
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div
+          className="menu"
+          role="menu"
+          ref={menu}
+          style={back ? { marginLeft: -back } : undefined}
+        >
           {items.map((it) => (
             <button
               key={it.id}

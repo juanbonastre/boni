@@ -541,5 +541,11 @@ export function triggerFor(draft: Automation, step: string | null): string | nul
   return triggers[0] ?? null;
 }
 
+/** Whether the arrows of some trigger reach the step: one they do not has nothing to be tested with. */
+export const reached = (draft: Automation, step: string): boolean => {
+  const from = triggerFor(draft, step);
+  return from !== null && (from === step || stepsBefore(draft, step).includes(from));
+};
+
 /** A step that writes in a collection: in a test, its SALIDA shows «Haría esto» (AU-72). */
 export const writesRows = (step: Step): boolean => actionOf(step)?.effect === "write";

@@ -61,16 +61,17 @@
   --bg: #ffffff;
   --surface: #ffffff;
   --surface-2: #f5f5f7;
+  /* --muted, --now, --good and --bad: 4.5 to 1 on every surface small text is on (problem 510; core/palette.test.ts). */
   --sidebar: #f3f3f6;
   --line: #e6e6ea;
   --line-soft: #efeff2;
   --line-strong: #d4d4db;
   --text: #1b1c20;
   --text-2: #3f424a;
-  --muted: #666a75;
+  --muted: #5f636d;
   --accent: #4b5ce0;
   --accent-soft: rgba(75, 92, 224, 0.12);
-  --now: #e5383b;
+  --now: #c92a2d;
   --hover: rgba(0, 0, 0, 0.05);
   --shadow: 0 12px 40px rgba(20, 20, 40, 0.18), 0 2px 8px rgba(20, 20, 40, 0.1);
   --c1: #2a78d6;
@@ -82,8 +83,8 @@
   --c7: #6250d6;
   --c8: #e34948;
   --compare: #a3a29a;
-  --good: #1a8a3f;
-  --bad: #d03b3b;
+  --good: #167535;
+  --bad: #c13030;
   --on-accent: #ffffff;
   --chosen: rgba(75, 92, 224, 0.16);
   --tone-violet: #7c3aed;
@@ -146,6 +147,11 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+/* A hint is read as any small text is: 4.5 to 1 in both themes (problem 512). */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 :focus-visible {
   outline: 2px solid var(--focus);
@@ -281,6 +287,9 @@ select {
   border-radius: 8px;
   padding: 2px;
 }
+fieldset.segmented {
+  margin: 0;
+}
 .segmented button {
   height: 26px;
   padding: 0 12px;
@@ -322,19 +331,19 @@ select {
   border-radius: 7px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
-  outline: none;
 }
-.input:focus {
-  border-color: var(--accent);
+/* A select's text has 4 px of the browser's own before it: with these, it starts where a field's does. */
+select.input {
+  padding-left: 4px;
+}
+/* Its focus is the frame of any control (problem 463), over its own edge. */
+.input:focus-visible {
+  outline-offset: -1px;
 }
 .input.invalid,
 .input[aria-invalid="true"],
 .input-wrap.invalid .input {
   border-color: var(--bad);
-}
-.input::placeholder {
-  color: var(--muted);
-  opacity: 0.7;
 }
 .input.area {
   height: 72px;
@@ -478,13 +487,14 @@ select {
 /* ---------- app frame (Boni Calendar's: sidebar, main area, side panel) ---------- */
 .app {
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr) auto;
+  grid-template-columns: var(--sidebar-w, 252px) minmax(0, 1fr) auto;
   height: 100%;
 }
 .app.no-sidebar {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 .sidebar {
+  position: relative;
   background: var(--sidebar);
   border-right: 1px solid var(--line-soft);
   display: flex;
@@ -492,12 +502,38 @@ select {
   min-height: 0;
   padding: 10px 8px 6px;
 }
-/* Under 1100 px a panel on the right takes its room: asked for, it comes over the content (`useSidebarOver`). */
+/* Its right edge, dragged to change its width: a line in the accent under the pointer or with the focus. */
+.sidebar-edge {
+  position: absolute;
+  inset: 0 -4px 0 auto;
+  z-index: 5;
+  width: 8px;
+  margin: 0;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background 120ms var(--ease-out);
+}
+.sidebar-edge:hover::after,
+.sidebar-edge:active::after,
+.sidebar-edge:focus-visible::after {
+  background: var(--accent);
+}
+.sidebar-edge:focus-visible {
+  outline: none;
+}
+/* Where a panel on the right takes its room, it comes over the content when asked for (`useSidebarOver`). */
 .sidebar.over {
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 69;
-  width: 252px;
+  width: var(--sidebar-w, 252px);
   box-shadow: var(--shadow);
 }
 /* Boni's window, over the page, goes under it. */
@@ -525,38 +561,42 @@ select {
   gap: 2px;
   padding: 2px 4px 8px;
 }
+/* Search and Boni's places stay; what is under them scrolls. */
+.sidebar-places {
+  flex: none;
+  margin: 0 -8px;
+  padding: 6px 8px 0;
+  border-top: 1px solid var(--line-soft);
+}
 .sidebar-scroll {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
   margin: 0 -8px;
-  padding: 6px 8px 0;
-  border-top: 1px solid var(--line-soft);
+  padding: 0 8px;
+}
+/* Nobody in: its room stays, with nowhere to go to. */
+.sidebar-places[hidden],
+.sidebar-scroll[hidden] {
+  display: block;
+  visibility: hidden;
 }
 .sidebar-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 4px 2px;
+  margin: 0 -8px;
+  padding: 4px 8px 0;
   border-top: 1px solid var(--line-soft);
   min-width: 0;
 }
 .foot-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  padding: 5px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.foot-btn:hover {
-  background: var(--hover);
-  color: var(--text);
+  flex: 0 1 auto;
+  width: auto;
 }
 .foot-user {
+  padding-right: 8px;
   color: var(--muted);
   font-size: 11.5px;
   min-width: 0;
@@ -712,6 +752,16 @@ select {
   display: grid;
   place-items: center;
 }
+/* No colour: an empty ring, struck through as the phone's. */
+.swatch.big.none {
+  border: 2px solid var(--muted);
+  background: linear-gradient(135deg, transparent 46%, var(--muted) 46% 54%, transparent 54%);
+}
+.swatch.big.none.on::after {
+  width: 10px;
+  height: 10px;
+  background: var(--text);
+}
 /* A colour takes no tint: the chosen one has a dot, as a frame round it is the focus. */
 .swatch.big.on::after {
   content: "";
@@ -733,19 +783,36 @@ select {
   align-items: center;
   gap: 8px;
   height: 62px;
-  padding: 0 18px 0 22px;
+  /* The left edge a collection's page has too. */
+  padding: 0 18px 0 48px;
   flex: none;
   min-width: 0;
+}
+.topbar > .sidebar-show {
+  position: absolute;
+  left: 12px;
 }
 .title {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
+}
+/* The screen's large title is in view under it (titleInView.tsx): the name is written once. */
+.title:not(:has(.crumbs)),
+.title .crumb.current,
+.title .crumb-sep {
+  /* It waits a moment to come: from one page to another it would only blink. */
+  transition: opacity 120ms var(--ease-out) 100ms;
+}
+.title.below:not(:has(.crumbs)),
+.title.below .crumb.current,
+.title.below .crumb-part:has(+ .crumb.current) .crumb-sep {
+  opacity: 0;
+  transition: none;
 }
 /* However long the page's name, the path is what gives way (102). */
 .topbar > .inbox-btn,
@@ -754,7 +821,6 @@ select {
 }
 .title-crumb {
   color: var(--muted);
-  font-weight: 500;
   flex: none;
 }
 .title-crumb:hover {
@@ -762,7 +828,7 @@ select {
 }
 .title-sep {
   color: var(--muted);
-  font-weight: 400;
+  opacity: 0.6;
 }
 .title-name {
   min-width: 0;
@@ -851,7 +917,7 @@ select {
   min-width: 0;
 }
 .side-panel {
-  width: min(380px, 60vw);
+  width: min(352px, 60vw);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -937,7 +1003,8 @@ select {
   display: none;
   align-items: center;
   gap: 2px;
-  padding: 2px;
+  /* 28 px in all, its border too, beside the title. */
+  padding: 1px;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -964,7 +1031,7 @@ select {
   align-items: center;
   flex: none;
   gap: 6px;
-  height: 26px;
+  height: 24px;
   min-width: 26px;
   padding: 0 6px;
   border-radius: 6px;
@@ -1485,6 +1552,11 @@ select {
   border-radius: 24px 24px 0 0;
   animation: m-sheet-up 0.24s ease-out;
 }
+/* A menu of a few rows is as tall as they are (problem 456). */
+.pop-box.as-sheet.fit {
+  top: auto;
+  max-height: 80dvh;
+}
 .pop-box.as-sheet > .menu-list {
   flex: 1;
   min-height: 0;
@@ -1503,6 +1575,11 @@ select {
   min-height: 48px;
   font-size: 16px;
 }
+.pop-box.as-sheet .menu-option:has(> input[type="date"]) :is(input, .icon-btn) {
+  min-width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
 /* In the browser's top layer (Popover.tsx), with none of what the browser gives a popover of its own. */
 .pop-box[popover] {
   right: auto;
@@ -1519,6 +1596,10 @@ select {
 }
 .menu-list {
   padding: 5px;
+}
+/* A panel with fields inside a menu: its head at the edge of the rows, the fields as far in as in a chip's box. */
+.menu-list > .pop-section {
+  padding: 7px;
 }
 .menu-sep {
   height: 1px;
@@ -1561,6 +1642,13 @@ select {
   background: rgba(5, 6, 8, 0.55);
   backdrop-filter: blur(2px);
 }
+/* All of the scrim around the dialog, under it: a press there closes it. */
+.scrim-shut {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  cursor: default;
+}
 .modal {
   width: min(520px, 92vw);
   max-height: 86vh;
@@ -1571,10 +1659,18 @@ select {
   border-radius: 14px;
   box-shadow: var(--shadow);
 }
+/* The dialog is lighter than the page in the dark theme: its lines too, or a list's rows run into one (problem 470). */
+:root:not([data-theme="light"]) .modal {
+  --line: #303138;
+  --line-soft: #2c2d33;
+}
 .modal-head {
   display: flex;
   align-items: center;
-  padding: 14px 14px 10px 20px;
+  flex: none;
+  /* As a side panel's head: the same height, its ✕ in the same place. */
+  height: 62px;
+  padding: 0 14px 0 20px;
   border-bottom: 1px solid var(--line);
 }
 .modal-head h2 {
@@ -1637,7 +1733,19 @@ select {
   min-width: 0;
   min-height: 0; /* in a column (phone) it scrolls instead of growing past the screen */
 }
-.settings-pane > h3:first-child {
+/* Every tab's title takes the same room, «Modelos»' with its button too: the first row is at one height (problem 469). */
+.settings-pane > h3:first-child,
+.models-head {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin: 4px 0 8px;
+}
+.settings-pane .server-form,
+.settings-pane .page-loading {
+  margin-top: 0;
+}
+.setting-none {
   margin-top: 12px;
 }
 @media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
@@ -1650,8 +1758,8 @@ select {
     padding: 8px 12px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    overflow-x: auto;
-    overflow-y: hidden;
+    flex-wrap: wrap; /* every section in sight, none past the edge (problem 548) */
+    overflow: visible;
   }
   .settings-nav button {
     flex: none;
@@ -1666,11 +1774,15 @@ select {
   padding: 8px 12px;
   border-right: 0;
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  overflow-y: hidden;
+  flex-wrap: wrap;
+  overflow: visible;
 }
 .m-app .settings-nav button {
   flex: none;
+}
+/* A field per row: two side by side cut an address and put their boxes at two heights (problem 549). */
+.m-app .server-form .field-pair {
+  grid-template-columns: 1fr;
 }
 /* A group that opens and closes: title, a one-line summary, and its settings under it. */
 .disclosure {
@@ -1681,7 +1793,7 @@ select {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
+  min-height: 43px; /* a row's height with the group's line */
   padding: 6px 0;
   text-align: left;
 }
@@ -1745,7 +1857,7 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 6px 16px;
-  min-height: 40px;
+  min-height: 44px; /* a name with its line under it, or a name alone */
   border-bottom: 1px solid var(--line-soft);
   padding: 4px 0;
 }
@@ -2068,7 +2180,7 @@ html.widget-page body {
 .m-hint {
   padding: 0 4px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.5;
 }
 .m-list {
@@ -2242,12 +2354,12 @@ html.widget-page body {
 }
 .m-chip {
   flex: none;
-  height: 40px;
+  height: 48px;
   padding: 0 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 20px;
+  border-radius: 999px;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: 16px;
   white-space: nowrap;
 }
 .m-chip.on {
@@ -2392,8 +2504,8 @@ html.widget-page body {
   height: 52px;
 }
 .m-app .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
 }
 .m-app .input {
@@ -2401,6 +2513,9 @@ html.widget-page body {
   padding: 0 14px;
   border-radius: 10px;
   font-size: 16px;
+}
+.m-app select.input {
+  padding-left: 10px;
 }
 .m-app .input.area {
   height: auto;
@@ -2431,19 +2546,19 @@ html.widget-page body {
   padding: 3px;
 }
 .m-app .segmented button {
-  height: 42px;
+  height: 48px;
   padding: 0 14px;
   border-radius: 9px;
-  font-size: 15px;
+  font-size: 16px;
 }
 .m-app .choices {
   gap: 8px;
 }
 .m-app .choice {
-  height: 44px;
+  height: 48px;
   padding: 0 16px;
   border-radius: 10px;
-  font-size: 15px;
+  font-size: 16px;
 }
 .m-app .option {
   min-height: 48px;
@@ -2560,7 +2675,7 @@ html.widget-page body {
   max-width: none;
   min-height: 52px;
   transform: none;
-  font-size: 15px;
+  font-size: 16px;
 }
 .m-app .toast.over-tabs {
   bottom: calc(84px + env(safe-area-inset-bottom));
@@ -2571,7 +2686,16 @@ html.widget-page body {
 }
 .m-app .toast button {
   flex: none;
-  min-height: 40px;
+  min-height: 48px;
+}
+/* With two things to do, they go under what is said, which has the whole width. */
+.m-app .toast:has(button + button) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 20px;
+}
+.m-app .toast:has(button + button) span {
+  flex: 1 0 100%;
 }
 .m-sheet-body > .form {
   flex: 1 0 auto;
@@ -3209,9 +3333,14 @@ html.widget-page body {
   visibility: hidden;
 }
 .chat-item:hover .icon-btn,
-.chat-item.on .icon-btn,
-.chat-item .icon-btn:focus-visible {
+.chat-item:focus-within .icon-btn {
   visibility: visible;
+}
+/* With no pointer to pass over the list, the open one shows its own. */
+@media (hover: none) {
+  .chat-item.on .icon-btn {
+    visibility: visible;
+  }
 }
 /* The conversation Boni answers in: its button's own turn, small, while the rest of the list is used. */
 .chat-item-working {
@@ -3418,6 +3547,26 @@ html.widget-page body {
 .chat.compact {
   padding: 8px 12px 0;
 }
+/* The phone's (§6): some air over the tabs, 16 px text and 48 px to touch. */
+.m-app .chat.compact {
+  padding-bottom: 10px;
+}
+.m-app .chat-send {
+  width: 48px;
+  height: 48px;
+}
+.m-app .chat-model-btn {
+  min-height: 48px;
+  font-size: 16px;
+}
+.m-app .chat-model-menu button {
+  min-height: 48px;
+  font-size: 16px;
+}
+.m-app .chat-list .chat-item-open {
+  min-height: 48px;
+  font-size: 16px;
+}
 .chat.compact .turn-request {
   max-width: 90%;
 }
@@ -3471,6 +3620,24 @@ span.page-icon {
 }
 .page-loading.short {
   height: 64px;
+}
+/* A page's or a note's: a title and lines, where they will be (problem 483). */
+.page-loading.as-page {
+  height: auto;
+  border-radius: 0;
+  background: none;
+}
+.page-loading.as-page > span {
+  height: 14px;
+  margin-top: 14px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.page-loading.as-page > .title {
+  width: 45%;
+  height: 40px;
+  margin: 34px 0 16px;
+  border-radius: 8px;
 }
 /* What could not be read, in its place (task 220): why, and «Reintentar». */
 .load-failed {
@@ -3688,6 +3855,13 @@ span.page-icon {
 .menu-option .menu-input {
   margin: 1px 0;
 }
+/* A day of several (task 223), in its row of the box. */
+.menu-option input[type="date"].input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 1px 0;
+}
 .menu-movable > .menu-option {
   flex: 1 1 100%;
   min-width: 0;
@@ -3890,6 +4064,10 @@ th.row-tools .add-col:hover {
   font-weight: 700;
   line-height: 1.2;
 }
+.doc-title.by-tab:focus {
+  border-radius: 6px;
+  outline: 2px solid var(--focus);
+}
 /* A page whose last change is not saved (task 209): said under its name; the block past a limit marked, its length at
    its corner, always shown (not on hover: it is why the page is not saved). */
 .doc-unsaved .link-btn {
@@ -3914,11 +4092,6 @@ th.row-tools .add-col:hover {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-}
-.doc-title::placeholder,
-.blk-input::placeholder {
-  color: var(--muted);
-  opacity: 0.6;
 }
 .doc-blocks {
   display: flex;
@@ -4049,6 +4222,14 @@ th.row-tools .add-col:hover {
   .grid-col {
     grid-column: auto;
   }
+}
+/* A number is always read whole: in a narrow column it is written smaller, never cut (problem 405). */
+.blk-number .kpi-value {
+  font-size: clamp(11px, calc((100cqi - var(--pad, 34px)) / (var(--chars) * 0.6)), 26px);
+  line-height: 32px;
+}
+.blk-number:not(.blk-bg) .kpi-value {
+  --pad: 2px;
 }
 /* A number, a bar list or a chart from a collection; «Con fondo» puts it on a card. */
 .blk-number:not(.blk-bg) .kpi {
@@ -4196,10 +4377,16 @@ th.row-tools .add-col:hover {
   font-weight: 600;
   color: var(--muted);
 }
+/* All the colours on one row of the panel (problem 495). */
 .block-swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 2px;
+}
+/* All in one row of the side panel (495). */
+.block-swatches .swatch.big {
+  width: 22px;
+  height: 22px;
 }
 select.input.invalid {
   border-color: var(--bad);
@@ -4450,8 +4637,9 @@ select.input.invalid {
 }
 .fmt-choice {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
   width: 100%;
   min-height: 30px;
   padding: 4px 8px;
@@ -4470,6 +4658,16 @@ select.input.invalid {
 .fmt-choice-when {
   color: var(--muted);
   white-space: nowrap;
+}
+/* What tells it from the others of its title (problem 383). */
+.fmt-choice-more {
+  flex: 1 0 100%;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
 }
 .fmt-choices .fmt-state {
   padding: 4px 8px;
@@ -4502,7 +4700,6 @@ select.input.invalid {
   content: attr(data-placeholder);
   position: absolute;
   color: var(--muted);
-  opacity: 0.6;
   pointer-events: none;
 }
 .blk-h1 {
@@ -4549,8 +4746,8 @@ select.input.invalid {
 }
 .blk-mark.num {
   font-variant-numeric: tabular-nums;
-  text-align: right;
-  padding-right: 6px;
+  text-align: end;
+  padding-inline-end: 6px;
 }
 .blk-fold {
   flex: none;
@@ -4568,12 +4765,15 @@ select.input.invalid {
 .blk-fold svg {
   transition: transform 120ms var(--ease-out);
 }
+.blk-fold.rtl svg {
+  transform: rotate(180deg);
+}
 .blk-fold.open svg {
   transform: rotate(90deg);
 }
 .blk-quote .blk-body {
-  border-left: 3px solid var(--text);
-  padding-left: 12px;
+  border-inline-start: 3px solid var(--text);
+  padding-inline-start: 12px;
   margin: 4px 0;
 }
 .blk-quote .blk-input {
@@ -4649,8 +4849,12 @@ select.input.invalid {
   flex: none;
   width: 16px;
   height: 16px;
-  margin: 7px 6px 0 3px;
+  margin-block: 7px 0;
+  margin-inline: 3px 6px;
   accent-color: var(--accent);
+}
+.blk-hit {
+  display: contents;
 }
 .blk-todo:has(.blk-check:checked) .blk-input {
   color: var(--muted);
@@ -4679,6 +4883,10 @@ select.input.invalid {
 /* Side by side, a chart's handle sits just above its top left corner (the row gap leaves room). */
 .content.page-doc.full {
   padding: 0 24px 0 56px;
+}
+/* An automation's editor has no gutter with handles: the margins of its list. */
+.content.page-doc.auto-page {
+  padding: 0 48px;
 }
 .page-doc.full .doc-charts {
   row-gap: 32px;
@@ -4712,6 +4920,20 @@ select.input.invalid {
   border-radius: 10px;
   color: var(--muted);
 }
+.doc-gone.in-trash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.doc-gone.in-trash > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m-app .doc-gone.in-trash .btn {
+  min-height: 44px;
+}
 .doc-tail {
   flex: 1 0 120px;
   display: block;
@@ -4721,11 +4943,6 @@ select.input.invalid {
   text-align: left;
   cursor: text;
   align-self: stretch;
-}
-.doc-hint {
-  color: var(--muted);
-  opacity: 0.6;
-  font-size: 16px;
 }
 .slash-menu {
   position: absolute;
@@ -4758,6 +4975,13 @@ select.input.invalid {
 .over-bar .m-sheet-head h2 {
   font-size: 18px;
 }
+.over-bar .menu-list {
+  padding-bottom: 8px;
+}
+.over-bar .menu-item {
+  height: 48px;
+  font-size: 16px;
+}
 .m-app:has(> .over-bar) .doc::after {
   content: "";
   flex: none;
@@ -4777,6 +5001,8 @@ select.input.invalid {
   align-items: center;
   gap: 4px;
   min-width: 0;
+  /* Its first name's own padding is outside the bar's edge. */
+  margin-left: -4px;
   font-size: 14px;
   font-weight: 500;
 }
@@ -4812,7 +5038,7 @@ button.crumb:hover {
 }
 .page-row .chart-main,
 .tree-row .chart-main {
-  padding-left: 4px;
+  padding-left: 7px;
 }
 .page-toggle {
   flex: none;
@@ -4856,11 +5082,10 @@ button.crumb:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--text);
-  outline: none;
 }
-.tree-new input:focus,
-.tree-rename:focus {
-  border-color: var(--accent);
+.tree-new input:focus-visible,
+.tree-rename:focus-visible {
+  outline-offset: -1px;
 }
 .page-icon-slot {
   display: grid;
@@ -5045,7 +5270,7 @@ button.crumb:hover {
   min-height: 0;
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: var(--shadow);
   overflow: hidden;
 }
@@ -5058,9 +5283,11 @@ button.crumb:hover {
 }
 .find-input {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  padding: 0 14px;
+  /* The edge of the rows under it, and its glass where their icons are. */
+  padding: 0 16px;
   height: 48px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
@@ -5068,6 +5295,7 @@ button.crumb:hover {
 .find-input input {
   flex: 1;
   min-width: 0;
+  padding: 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -5078,14 +5306,14 @@ button.crumb:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px 0;
+  padding: 12px 14px 0 16px;
 }
 .find-head h2 {
   margin: 0;
   font-size: 16px;
 }
 .find-help {
-  margin: 4px 14px 8px;
+  margin: 4px 16px 8px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -5148,7 +5376,7 @@ button.find-row:hover {
   max-width: 45%;
 }
 .find-none {
-  margin: 10px;
+  margin: 6px 10px 10px;
   color: var(--muted);
 }
 /* A deleted column in the trash: its name keeps its room beside a long collection's. */
@@ -5250,8 +5478,8 @@ button.find-row:hover {
   white-space: nowrap;
 }
 .trash-row {
-  margin: 0 8px 4px;
-  width: auto;
+  flex: none;
+  margin: 6px 0 4px;
 }
 .page-row.drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
@@ -5398,18 +5626,13 @@ body:has(.toast) .db-selinfo {
   font: inherit;
   font-size: 13px;
 }
-.db-view-rename {
-  width: calc(100% - 12px);
-  margin: 4px 6px 6px;
-}
-/* The bar of the view's order (left) and filters (right), a line between them (Notion's). */
+/* The bar of the view's order (left) and filters (right), a line between them when it has an order (Notion's). Under
+   it, only the table's own line (task 223). */
 .db-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--line);
 }
 .db-bar-sorts,
 .db-bar-filters {
@@ -5600,6 +5823,10 @@ body:has(.toast) .db-selinfo {
 .db-table td :is(.db-cell, .db-check, .db-file),
 .db-table td {
   scroll-margin: 40px 0 24px;
+}
+/* Its own text too long for its cell ends in «…», which a flex box does not draw. */
+.db-table td .db-cell:not(:has(> *)) {
+  display: block;
 }
 /* A number under a number (110): to the right, every digit as wide. */
 .db-table th.num,
@@ -5838,6 +6065,10 @@ body:has(.toast) .db-selinfo {
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
+}
+/* A name longer than its cell ends in an ellipsis, which the text of a flex box does not have. */
+.db-table td:not(.wrap) .db-title-open {
+  display: block;
 }
 .db-table td {
   border-bottom: 1px solid var(--line);
@@ -6197,6 +6428,11 @@ textarea.db-input {
   gap: 4px;
   min-width: 0;
 }
+/* Only read, they are cut inside their cell too, as in one that is changed. */
+.db-ro > .db-pills {
+  max-width: 100%;
+  vertical-align: top;
+}
 .db-pill {
   display: inline-block;
   max-width: 100%;
@@ -6295,6 +6531,29 @@ textarea.db-input {
   padding: 3px 8px;
   font-size: 13px;
   color: var(--text-2);
+}
+/* What a value is, beside it, where it is not said by itself (task 223). */
+.db-card-prop:has(> .db-card-name) {
+  display: flex;
+  align-items: baseline;
+}
+.db-card-name {
+  flex: none;
+  max-width: 45%;
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-card-name + :not(.db-check) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.db-card-name + .db-check {
+  align-self: center;
+  margin-block: 4px;
 }
 .db-gallery {
   display: grid;
@@ -6421,9 +6680,11 @@ textarea.db-input {
   padding: 2px 6px;
 }
 
-/* A row opened as a page: the collection's name small, the title, the properties, the text. */
+/* A row opened as a page: the collection's name small, the title, the properties, the text; every line starts at the
+   title's edge, 2 px in (problem 484). */
 .row-kind {
   display: flex;
+  padding-left: 2px;
   align-items: center;
   gap: 6px;
   color: var(--muted);
@@ -6444,7 +6705,7 @@ textarea.db-input {
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  margin: 2px 0 10px -6px;
+  margin: 2px 0 10px -4px;
   padding: 4px 6px;
   border: 0;
   border-radius: 4px;
@@ -6459,7 +6720,9 @@ textarea.db-input {
   background: var(--hover);
   color: var(--text);
 }
+/* After its words, which start at the page's edge as the lines over and under them. */
 .row-props-toggle svg {
+  order: 1;
   transition: transform 0.15s ease;
 }
 .row-props-toggle.open svg {
@@ -6483,12 +6746,16 @@ textarea.db-input {
   gap: 8px;
   min-height: 34px;
   min-width: 0;
+  /* A name and its value, one size. */
+  font-size: 14px;
+}
+.row-prop-value :is(.db-pill, .db-file) {
+  font-size: inherit;
 }
 .row-prop-name {
-  flex: 0 0 160px;
-  padding: 7px 6px;
+  flex: 0 0 156px;
+  padding: 7px 6px 7px 2px;
   color: var(--muted);
-  font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6510,7 +6777,7 @@ textarea.db-input {
   opacity: 1;
 }
 .row-hidden-toggle {
-  margin: 6px 0 2px -6px;
+  margin: 6px 0 2px -4px;
 }
 .row-prop-hidden .row-prop-name {
   opacity: 0.7;
@@ -6648,19 +6915,19 @@ textarea.db-input {
 .protect-menu {
   display: flex;
   flex-direction: column;
-  padding: 4px 0;
+  padding: 5px;
 }
 .protect-option.off {
   opacity: 0.45;
 }
 .protect-help {
-  margin: -2px 10px 6px 34px;
+  margin: -2px 8px 6px 32px;
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.4;
 }
 .protect-note {
-  margin: 6px 10px;
+  margin: 6px 8px;
 }
 .unlock-box {
   gap: 12px;
@@ -6922,10 +7189,6 @@ textarea.db-input {
 }
 
 /* A calendar's week: seven tall days, every item with its time; and the view's filter rules. */
-.db-span {
-  display: inline-flex;
-  gap: 2px;
-}
 .db-cal-weekdays {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -7108,6 +7371,10 @@ textarea.db-input {
   flex: none;
   margin-top: -4px;
 }
+/* On the phone its icons are as tall as two lines: the title sits in their middle. */
+.m-app .inbox-card-head {
+  align-items: center;
+}
 /* What each card is, on top (decided 2026-10-24: one queue, option A): Pregunta · caduca en N días, Propuesta. */
 .inbox-kind {
   display: flex;
@@ -7141,15 +7408,15 @@ textarea.db-input {
   margin-left: auto;
   overflow: visible;
 }
-/* The mail's two icons (task 74): 28 px each, an 18 px drawing whose mark is part of it; on the phone, 44 px for the
+/* The mail's two icons (task 74): 28 px each, an 18 px drawing whose mark is part of it; on the phone, 48 px for the
    finger, as every icon there (the design guide's mobile targets). */
 .inbox-source-tools .icon-btn {
   width: 28px;
   height: 28px;
 }
 .m-app .inbox-source-tools .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
 }
 .mail-icon {
   flex: none;
@@ -7220,6 +7487,10 @@ textarea.db-input {
 /* Deciding a proposal (decided 2026-10-23): the clicked button keeps its size and turns into a spinner. */
 .decide-btn {
   position: relative;
+}
+/* Its two or three in one row on the narrowest phone too. */
+.m-app .decide-btn {
+  padding: 0 12px;
 }
 .decide-btn.busy .decide-label {
   visibility: hidden;
@@ -7311,6 +7582,30 @@ textarea.db-input {
 .inbox-correct-row .input {
   min-width: 0;
   width: 100%;
+}
+/* Its other values in the same column, each in the same field (task 225, problem 520). */
+.inbox-correct .inbox-prop {
+  gap: 8px;
+}
+.inbox-correct .inbox-prop-name {
+  flex: 0 0 7em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-correct .inbox-prop-value :is(.db-cell, .db-input) {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.m-app .inbox-correct .inbox-prop-value :is(.db-cell, .db-input) {
+  min-height: 48px;
+  padding: 4px 14px;
+  border-radius: 10px;
+  font-size: 16px;
 }
 .inbox-correct-row .search-list {
   flex: 1;
@@ -7826,7 +8121,7 @@ button.ghost-open:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px var(--box-pad) var(--box-pad);
+  padding: var(--box-pad);
   border-top: 1px solid var(--line-soft);
 }
 /* The budget's line, a box of its own: nothing above it, its text in the middle. */
@@ -7835,6 +8130,9 @@ button.ghost-open:hover {
   min-height: 44px;
   padding-block: 8px;
   border-top: 0;
+}
+.models-spend > .models-more:has(.models-form) {
+  padding-block: var(--box-pad);
 }
 .models-sub {
   margin: 8px 0 0;
@@ -7898,37 +8196,20 @@ button.ghost-open:hover {
   align-items: flex-end;
   gap: 10px;
 }
-.models-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 8rem;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
 /* A field with why it is not valid under it (the budget's). */
 .models-field {
   flex: 1 1 8rem;
   align-self: flex-start;
   min-width: 0;
 }
-.models-form input,
-.models-key input {
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-}
 .models-key {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   flex: 1 1 100%;
+}
+.models-list .models-key {
+  padding-bottom: 8px;
 }
 .models-key input {
   flex: 1 1 12rem;
@@ -8006,7 +8287,7 @@ button.ghost-open:hover {
 /* Dashboards (decided 2026-10-24: «Modelos», «Actividad», «Auditoría», «Colecciones»): numbers first, then charts and
    cards in two columns on a wide window (one when narrow), a readable size, detail on click. */
 .content.dash {
-  padding: 0 32px 40px;
+  padding: 0 48px 40px;
   gap: 18px;
   /* Its own width decides the columns (a side panel beside it makes it narrower). */
   container-type: inline-size;
@@ -8084,7 +8365,7 @@ button.kpi[aria-expanded="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* What the number covers («octubre 2026 - hasta hoy»): on a narrow tile it takes a second line, never losing its end. */
+/* What the number covers («22 nov 2026 - 21 dic 2026»): on a narrow tile it takes a second line, never losing its end. */
 .kpi-note {
   white-space: normal;
   display: -webkit-box;
@@ -8201,6 +8482,13 @@ button.kpi[aria-expanded="true"] {
   color: var(--text);
   font: inherit;
   text-align: left;
+}
+/* In a narrow column the label goes over its bar, which takes the row (problem 343: 24 px do not compare). */
+@container (max-width: 440px) {
+  .barlist-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 button.barlist-row {
   cursor: pointer;
@@ -8835,11 +9123,10 @@ button.rows-panel-row:hover {
 }
 /* Ajustes → Modelos (AU-232): the title with «Añadir modelo» beside it, «De la cuenta» one row per kind of call, then the list. */
 .models-head {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  min-height: 32px;
-  margin-top: 4px;
+}
+.models-settings > .models-head {
+  margin-bottom: calc(8px - var(--box-gap));
 }
 .models-head > h3 {
   flex: 1;
@@ -8941,10 +9228,11 @@ button.rows-panel-row:hover {
 .models-grip.off {
   visibility: hidden;
 }
+/* Every model takes two lines whatever its name's length: its name and what it spent, then the rest. */
 .models-item-main {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   flex: 1;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
@@ -8956,6 +9244,15 @@ button.rows-panel-row:hover {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.models-item-about {
+  display: flex;
+  flex-wrap: wrap;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
 }
 .models-item-main:hover {
   background: var(--hover);
@@ -9440,24 +9737,25 @@ body.dragging-image * {
   font-size: 12px;
 }
 
-/* Whole blocks selected (Notion's): tinted, the text not selectable while it lasts. */
+/* Whole blocks selected (Notion's): tinted, the text not selectable while it lasts; the one whose menu is open, too (384). */
 .doc-blocks:focus {
   outline: none;
 }
 .doc-blocks.selecting {
   user-select: none;
 }
-.blk.selected {
+.blk.selected,
+.blk.menu-open {
   border-radius: 4px;
   background: var(--accent-soft);
 }
 /* One that is not text paints over that colour (a card, an image): tinted over it, a line around it (problem 266). */
-.blk.selected:not(:has(> .blk-body)) {
+.blk:is(.selected, .menu-open):not(:has(> .blk-body)) {
   background: transparent;
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.blk.selected:not(:has(> .blk-body))::after {
+.blk:is(.selected, .menu-open):not(:has(> .blk-body))::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -9468,6 +9766,11 @@ body.dragging-image * {
 }
 .blk.selected .blk-input {
   caret-color: transparent;
+}
+/* A kind with a ground of its own would cover the tint. */
+.blk:is(.selected, .menu-open) > .blk-body.callout,
+.blk-code:is(.selected, .menu-open) > .blk-body {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
 }
 /* Where pasted files go, asked once. */
 .file-choice-list {
@@ -9937,19 +10240,54 @@ body.dragging-image * {
   color: var(--muted);
 }
 .m-tick {
+  position: relative;
+  z-index: 0;
   flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-left: 16px;
-  border-radius: 7px;
-  border: 2px solid var(--line-strong);
+  width: 48px;
+  height: 48px;
+  margin: -4px -12px -4px 4px;
   color: var(--bg);
 }
-.m-tick.on {
+/* Drawn small, its place to touch is 48 px, as the box of a to-do in a page. */
+.m-tick::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 12px;
+  border-radius: 7px;
+  border: 2px solid var(--line-strong);
+}
+.m-tick.on::before {
   background: var(--accent);
   border-color: var(--accent);
+}
+.m-app .blk-hit {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+}
+.m-app .blk-hit .blk-check {
+  position: relative;
+  z-index: 1;
+  margin-inline: 16px;
+}
+.m-app .blk-todo {
+  padding-block: 9px;
+}
+.m-app .blk-todo > .blk-gutter {
+  top: 12px;
+}
+/* The whole height of its first line; the block's menu is at its left. */
+.m-app .blk-hit::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 0;
+  width: 48px;
+  height: 48px;
 }
 .m-item .m-tick + .m-item-main {
   padding-left: 14px;
@@ -10010,21 +10348,15 @@ body.dragging-image * {
 }
 .m-chip {
   flex: none;
-  min-height: 36px;
   padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   color: var(--text-2);
-  font-size: 14px;
   font-weight: 550;
 }
 .m-chip.on {
   background: var(--chosen);
   color: var(--text);
-}
-.m-hint.small {
-  margin: 0 4px;
-  font-size: 13px;
 }
 .m-swipe {
   overflow: hidden;
@@ -10156,7 +10488,7 @@ body.dragging-image * {
   place-items: center;
   flex: 0 1 44px;
   min-width: 40px;
-  height: 44px;
+  height: 48px;
   border-radius: 10px;
   color: var(--text-2);
   font-size: 18px;
@@ -10365,6 +10697,15 @@ body.dragging-image * {
 /* A notice sits above the + button, never over it (Material 3's snackbar and FAB). */
 .m-app .toast.over-tabs {
   bottom: calc(150px + env(safe-area-inset-bottom));
+}
+/* In the conversation, above the box to write in, however tall its text makes it (Chat.tsx measures it). */
+.m-app:has(.chat.compact) .toast.over-tabs {
+  bottom: calc(82px + var(--composer, 110px) + env(safe-area-inset-bottom));
+}
+/* With a sheet or a menu open, at the top over the dimmed screen: never on the sheet's title. */
+.m-app:has(> .m-scrim, > .over-bar) .toast {
+  top: calc(8px + env(safe-area-inset-top));
+  bottom: auto;
 }
 /* While typing the keyboard is up: the tab bar and the + button step aside. */
 .m-typing .m-tabs,
@@ -10787,15 +11128,14 @@ body.dragging-image * {
   stroke: var(--line-strong);
   fill: var(--line-strong);
 }
-.data-diagram .react-flow__edge-text {
-  fill: var(--muted);
-  font-size: 11px;
-}
-.data-diagram .react-flow__edge-textbg {
-  fill: var(--surface);
-}
-.dg-loop-label {
+.dg-edge-label {
   position: absolute;
+  /* Over a mother's frame it crosses. */
+  z-index: 1;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 4px;
   background: var(--surface);
   color: var(--muted);
@@ -11535,12 +11875,13 @@ body.dragging-image * {
 .dg-card.related {
   border-style: dashed;
 }
+/* Its dot is drawn on the edge; what is pressed is more (`HANDLE`, core/diagram.ts), most of it out of the card. */
 .data-diagram.editable .dg-card .react-flow__handle.source {
-  width: 10px;
-  height: 10px;
-  right: -5px;
-  border-radius: 50%;
-  background: var(--accent);
+  width: 24px;
+  height: 32px;
+  right: -17px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 7px 50%, var(--accent) 5.5px, transparent 6px);
   opacity: 0;
   cursor: crosshair;
 }
@@ -12602,6 +12943,21 @@ body.dragging-image * {
 .boni-circle:hover {
   filter: brightness(1.08);
 }
+/* A narrow page (sidebarOver.ts `shares`) has no margin the circle fits in: it is smaller, at the edge, and the page
+   leaves it that strip, with nothing under it (507). */
+.app.snug .boni-circle {
+  right: 8px;
+  width: 40px;
+  height: 40px;
+}
+.app.snug:has(> .boni-circle) .main .content:is(:not(.page-doc, .center), .full, .is-collection) {
+  padding-right: 56px;
+}
+@container (max-width: 700px) {
+  .app.snug:has(> .boni-circle) .main .content.page-doc {
+    padding-right: 56px;
+  }
+}
 .boni-window {
   /* Where the owner dragged it (I-35), from the bottom right, and always inside the app's window, 8 px from each side
      however the window is resized. */
@@ -12639,10 +12995,6 @@ body.dragging-image * {
     animation: none;
   }
 }
-.boni-window-head {
-  height: 48px;
-  padding: 0 8px 0 16px;
-}
 /* Floating, its bar moves it: the open hand over it, the closed one while dragging, and no text is selected. */
 .boni-window > .boni-window-head {
   cursor: grab;
@@ -12672,10 +13024,14 @@ body.dragging-image * {
 }
 /* With a panel on the right (the Bandeja, a record), the circle and the window stay beside it, never over its cards. */
 .app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-circle {
-  right: calc(min(380px, 60vw) + 20px);
+  right: calc(min(352px, 60vw) + 20px);
+}
+.app.snug:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel)
+  .boni-circle {
+  right: calc(min(352px, 60vw) + 8px);
 }
 .app:has(> .side-panel:not(.boni-docked), > .panel-keep:not([hidden]) > .side-panel) .boni-window {
-  --boni-right-min: calc(min(380px, 60vw) + 20px);
+  --boni-right-min: calc(min(352px, 60vw) + 20px);
   /* Narrower where there is little room: some of the page stays in view on its left, 8 px at the least (283). */
   --boni-free: calc(100vw - var(--boni-right-min) - 8px);
   --boni-w: min(400px, var(--boni-free), max(280px, var(--boni-free) - 88px));
@@ -13166,9 +13522,8 @@ tr[data-boni-pointed] > td {
 .auto-name:hover:not(:disabled) {
   border-color: var(--line);
 }
-.auto-name:focus {
-  outline: none;
-  border-color: var(--accent);
+.auto-name:focus-visible {
+  outline-offset: -1px;
 }
 .auto-saved {
   color: var(--muted);
@@ -13176,7 +13531,8 @@ tr[data-boni-pointed] > td {
   white-space: nowrap;
 }
 .auto-saved.failed,
-.auto-saved.clash {
+.auto-saved.clash,
+.auto-saved.gone {
   color: var(--text);
 }
 .auto-canvas {
@@ -13215,7 +13571,8 @@ tr[data-boni-pointed] > td {
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  padding: 10px 14px;
+  /* A name of two lines and its summary fit in the card's 72 px (`CARD`, places.ts). */
+  padding: 6px 14px;
   background: var(--surface-2, var(--surface));
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -13251,17 +13608,20 @@ tr[data-boni-pointed] > td {
   min-width: 0;
   flex: 1 1 auto;
 }
-.auto-card-name,
+.auto-card-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
 .auto-card-summary {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.auto-card-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-.auto-card-summary {
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -13433,9 +13793,8 @@ tr[data-boni-pointed] > td {
   border-radius: 6px;
   padding: 5px 8px;
 }
-.auto-panel-find:focus {
-  outline: none;
-  border-color: var(--accent);
+.auto-panel-find:focus-visible {
+  outline-offset: -1px;
 }
 .auto-panel-section h3 {
   font-size: 11px;
@@ -13492,6 +13851,7 @@ tr[data-boni-pointed] > td {
   padding: 8px 10px;
   cursor: pointer;
 }
+.auto-start-row.on,
 .auto-start-row:hover {
   background: var(--hover);
 }
@@ -13600,8 +13960,7 @@ tr[data-boni-pointed] > td {
   border-color: var(--line);
 }
 .auto-view-name:focus {
-  outline: none;
-  border-color: var(--accent);
+  outline-offset: -1px;
   background: var(--surface);
 }
 .auto-view-summary {
@@ -13668,13 +14027,15 @@ tr[data-boni-pointed] > td {
   border: none;
   overflow: visible;
 }
+/* ENTRADA and SALIDA: the line of «Parámetros | Ajustes» between them, in its type and with its rule under it. */
 .auto-view-col-head {
-  margin: 0 0 10px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
+  margin: 0 0 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--text);
 }
 .auto-tabs {
   display: flex;
@@ -13693,6 +14054,14 @@ tr[data-boni-pointed] > td {
   border-bottom: 2px solid transparent;
   padding: 6px 10px;
   cursor: pointer;
+}
+/* In a step's view a tab's text starts where its fields do. */
+.auto-view .auto-tabs {
+  gap: 2px 20px;
+}
+.auto-view .auto-tab {
+  padding: 6px 0 4px;
+  line-height: 20px;
 }
 .auto-tab[aria-selected="true"] {
   color: var(--text);
@@ -13822,6 +14191,8 @@ tr[data-boni-pointed] > td {
   color: var(--accent);
 }
 .auto-chip-name {
+  /* The chip sits on its text's line, not on its icon's foot. */
+  align-self: baseline;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -14005,6 +14376,10 @@ tr[data-boni-pointed] > td {
   gap: 6px;
   cursor: pointer;
 }
+.auto-view input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
 .auto-many-item input:disabled {
   cursor: default;
 }
@@ -14084,14 +14459,14 @@ tr[data-boni-pointed] > td {
 .auto-conditions .db-filter-row.bad .input {
   border-color: var(--bad);
 }
-/* A row's trash: 18 px, or the phone's 44 (`.m-app .icon-btn`). */
+/* A row's trash: 18 px, or the phone's 48 (`.m-app .icon-btn`). */
 .auto-conditions,
 .auto-field-row {
   --auto-trash: 18px;
 }
 .m-app .auto-conditions,
 .m-app .auto-field-row {
-  --auto-trash: 44px;
+  --auto-trash: 48px;
 }
 /* A condition's value takes its own line with the trash beside it, as a row of «Campo · Valor» ends, at any width:
    «{ }» closes every value's row in one column (AU-20). 6 px: the row's gap. */
@@ -14103,7 +14478,7 @@ tr[data-boni-pointed] > td {
 .auto-field-row > .icon-btn,
 .auto-conditions .db-filter-row > .icon-btn {
   align-self: flex-start;
-  margin-top: calc((30px - var(--auto-trash)) / 2);
+  margin-block: calc((30px - var(--auto-trash)) / 2);
 }
 .auto-view-notice {
   display: flex;
@@ -14310,8 +14685,8 @@ button.auto-log-line {
   border-color: var(--bad);
 }
 /* ENTRADA and SALIDA of a tested step (AU-71, AU-72): a head with the count and «Ver como», then the rows. */
-.auto-in,
-.auto-out {
+.auto-view .auto-in,
+.auto-view .auto-out {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -14328,7 +14703,7 @@ button.auto-log-line {
 .auto-in-from {
   font-weight: 600;
 }
-.auto-out .auto-out-count {
+.auto-view .auto-out-count {
   position: static;
   transform: none;
   font-size: 12.5px;
@@ -14344,8 +14719,12 @@ button.auto-log-line {
 .auto-out-foot {
   margin: 0;
 }
-.auto-out-failure {
+.auto-out-failure,
+.auto-view-empty .auto-out-state {
   color: var(--bad);
+}
+.auto-view-empty .auto-out-state {
+  font-weight: 600;
 }
 .auto-show {
   margin-left: auto;
@@ -15041,6 +15420,9 @@ button.auto-log-line {
 }
 .modal.auto-pub {
   width: min(600px, 92vw);
+}
+.modal.auto-pub .modal-actions {
+  padding-top: 20px;
 }
 .auto-pub-will {
   margin: 10px 0 0;

@@ -1,7 +1,8 @@
 // What the keys of a page's text do to its blocks (task 2g): the same as the textarea editor did, as data.
 import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
-import { backspaceAtStart, codeTab, enterIn, shortcutTyped, tabIn } from "./textKeys.ts";
+import { blockOfNode, isText, nodeOf, schema, type TextBlock } from "./docModel.ts";
+import { asKind, backspaceAtStart, codeTab, enterIn, shortcutTyped, tabIn } from "./textKeys.ts";
 
 type Block = Page["spec"]["blocks"][number];
 let n = 0;
@@ -66,6 +67,35 @@ describe("Backspace at a block's start", () => {
   });
 });
 
+describe("a to-do turned into another kind and back (problem 333)", () => {
+  const done: TextBlock = { id: "a", type: "todo", text: "pan", done: true };
+  it("comes back done, through every kind and with its text changed meanwhile; what is saved says nothing of it", () => {
+    for (const kind of ["bullet", "toggle", "h1", "callout", "code", "text"] as const) {
+      const other = asKind(done, kind);
+      // Written in the editor: the block is made again with the new text.
+      const typed = blockOfNode(
+        schema.nodes.blk.create(nodeOf(other).attrs, schema.text("pan y leche")),
+      );
+      expect(JSON.stringify(typed)).not.toContain("done");
+      expect(isText(typed) && asKind(typed, "todo")).toEqual({ ...done, text: "pan y leche" });
+    }
+    expect(asKind(asKind(done, "bullet"), "numbered")).not.toHaveProperty("done");
+    expect(asKind(asKind(asKind(done, "bullet"), "numbered"), "todo")).toEqual(done);
+    expect(asKind(done, "todo")).toEqual(done);
+  });
+  it("one that was not done, or unticked, stays so; the line made from it by Enter is a new one", () => {
+    expect(asKind(asKind({ ...done, done: false }, "bullet"), "todo")).not.toHaveProperty("done");
+    const split = enterIn([asKind(done, "bullet")], 0, 3, newId)?.blocks[1] as TextBlock;
+    expect(asKind(split, "todo")).not.toHaveProperty("done");
+    const retyped = { ...asKind(done, "text"), text: "[ ] pan" } as Block;
+    expect(shortcutTyped([retyped], 0, "[ ]pan", newId)?.blocks[0]).toEqual({
+      id: "a",
+      type: "todo",
+      text: "pan",
+    });
+  });
+});
+
 describe("Tab", () => {
   it("nests at most one level under the block above; Shift+Tab takes it out", () => {
     const blocks: Block[] = [
@@ -110,6 +140,15 @@ describe("Markdown typed at a line's start", () => {
     ]);
     // A paragraph that already started with it (a note as it was written) stays as it is.
     expect(shortcutTyped(blocks, 0, "# Hol", newId)).toBeNull();
+  });
+  it("«[ ] » and «[] » typed in a to-do go, its tick kept; one already written so stays (problem 481)", () => {
+    const todo = (text: string): Block[] => [{ id: "a", type: "todo", text, done: true }];
+    for (const mark of ["[ ] ", "[] "])
+      expect(
+        shortcutTyped(todo(`${mark}otra tarea`), 0, `${mark.trim()}otra tarea`, newId),
+      ).toEqual({ blocks: todo("otra tarea"), focus: { block: "a", at: 0 } });
+    expect(shortcutTyped(todo("[ ] otra tarea"), 0, "[ ] otra tare", newId)).toBeNull();
+    expect(shortcutTyped(todo("# otra"), 0, "#otra", newId)).toBeNull();
   });
   it("«---» makes a line and a new block after it, with the caret", () => {
     const e = shortcutTyped([{ id: "a", type: "text", text: "---" }], 0, "--", newId);

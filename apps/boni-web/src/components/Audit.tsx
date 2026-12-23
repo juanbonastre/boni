@@ -9,6 +9,7 @@ import {
   type HandChange,
 } from "../core/audit.ts";
 import { useBackLayer } from "../core/back.ts";
+import { localeOf, moment } from "../core/format.ts";
 import { whyText } from "../core/runText.ts";
 import type { T } from "../i18n.ts";
 import {
@@ -23,6 +24,7 @@ import {
   useStore,
 } from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
+import { LargeHeading } from "./titleInView.tsx";
 
 const WHO = [
   { key: "all", by: {} },
@@ -94,12 +96,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
       setVerified(null);
     }
   };
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const when = (at: number) => moment(at, localeOf(lang));
   const whoKey =
     WHO.find((w) =>
       "who" in w.by
@@ -120,7 +117,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
       className={`audit-tr${open === a.seq ? " on" : ""}${a.decision === "deny" || failure(a) ? " denied" : ""}`}
       onClick={() => setOpen(open === a.seq ? null : a.seq)}
     >
-      <span className="muted">{when.format(a.at)}</span>
+      <span className="muted">{when(a.at)}</span>
       <span className="audit-who">
         <span className="audit-dot" style={{ background: whoColor(a.by) }} />
         <span className="audit-ellipsis">{whoName(t, a.by)}</span>
@@ -135,7 +132,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
     <div className="models-view">
       <div className="content dash">
         <header className="dash-head">
-          <h1 className="dash-title">{t("audit.title")}</h1>
+          <LargeHeading className="dash-title">{t("audit.title")}</LargeHeading>
           {verified === true && (
             <span className="audit-chain ok">
               <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -159,7 +156,6 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
             </button>
           )}
         </header>
-        <p className="cols-help">{t("audit.help")}</p>
         <div className="audit-filters">
           <span className="segmented" role="radiogroup" aria-label={t("audit.who")}>
             {WHO.map((w) => (
@@ -228,7 +224,7 @@ export function AuditView({ filter }: { filter: AuditFilter }) {
                   t={t}
                   c={l.change}
                   names={names}
-                  when={when.format(l.change.at)}
+                  when={when(l.change.at)}
                   onUndone={() => void load()}
                 />
               ) : (
@@ -399,10 +395,6 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const when = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  });
   const a = d && typeof d === "object" ? d.action : null;
   return (
     <aside className="side-panel audit-panel" aria-label={t("audit.detail")}>
@@ -423,7 +415,7 @@ function ActionPanel({ t, seq, onClose }: { t: T; seq: number; onClose: () => vo
         {(d === "error" || d === null) && <p className="muted">{t("audit.noDetail")}</p>}
         {a && d && typeof d === "object" && (
           <>
-            <p className="muted small">{when.format(a.at)}</p>
+            <p className="muted small">{moment(a.at, localeOf(lang))}</p>
             <p className="audit-title">{actionTitle(t, a)}</p>
             <h3 className="models-sub">{t("audit.saw")}</h3>
             {a.seen.length === 0 ? (
