@@ -66,7 +66,7 @@ export class UpdateError extends Error {
   }
 }
 
-const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+export const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const CODE = /^\d{6}$/;
 const NOTHING: UpdateView = {
@@ -88,9 +88,13 @@ const newer = (a: string, b: string): boolean => {
   return i >= 0 && (x[i] ?? 0) > (y[i] ?? 0);
 };
 
+/** Codes that were not good an assistant may bring in an hour: the piece takes five in all, and the rest are his. */
+const MAX_ASSISTANT_REFUSED = 2;
+
 export class ServerUpdate {
   private dir: string | null;
   private takenMs: number;
+  private refused: number[] = [];
 
   /** `dir`: the folder shared with the piece (BONI_UPDATE); null: this server is not updated from the app.
    * `takenMs`: how long a request may wait there before it counts as nobody listening. */
@@ -169,6 +173,35 @@ export class ServerUpdate {
   /** «Buscar ahora»: GitHub is asked again; the answer comes in `view` a moment later. */
   async look(): Promise<void> {
     await this.ask({ ask: "look" });
+  }
+
+  /**
+   * The newer release published now, asked for by an assistant with the code the owner has just given it (the MCP's
+   * `server_update`). It waits until the code is known to be good or not, a second or two, and no longer: the update stops
+   * this server. A wrong code is counted, so that a confused assistant does not use up the owner's own tries; one whose
+   * answer has not come counts too.
+   */
+  async installFor(version: string, code: string, waitMs = 15_000): Promise<UpdateRun | null> {
+    const at = Date.now();
+    this.refused = this.refused.filter((t) => at - t < 3_600_000);
+    if (this.refused.length >= MAX_ASSISTANT_REFUSED) throw new UpdateError("too-many-codes");
+    const v = this.view();
+    if (!v.on) throw new UpdateError("update-off");
+    if (!v.release) throw new UpdateError("update-none");
+    if (v.release.version !== version) throw new UpdateError("update-changed");
+    if (v.release.ci !== "green") throw new UpdateError(`update-ci-${v.release.ci}`);
+    const id = await this.install({ version, commit: v.release.commit, code });
+    this.refused.push(at);
+    let run: UpdateRun | null = null;
+    for (let ms = 0; ms < waitMs; ms += 100) {
+      run = this.view().run;
+      if (run?.id === id && (run.phase !== "code" || run.outcome !== null)) break;
+      await wait(100);
+    }
+    if (run?.id !== id) return null;
+    if (run.outcome !== "refused" && (run.phase !== "code" || run.outcome !== null))
+      this.refused.splice(this.refused.indexOf(at), 1);
+    return run;
   }
 
   /** The release he saw, by its version and commit, and his code: the piece refuses it if it is no longer that one. */

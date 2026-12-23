@@ -785,6 +785,7 @@ export function makeApp(opts: ServerOptions): App {
           }),
         (opts.agent as AgentHost).tz,
         opts.actions,
+        opts.update,
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });
