@@ -1259,7 +1259,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   nested under it; Enter at its end writes inside it), quote (a 3 px bar), callout (an emoji you can change, a
   `--surface-2` box), code (monospace, Enter is a new line, Ctrl+Enter leaves it; Tab puts the lines the selection touches two
   spaces in and Shift+Tab takes them out, `Esc` twice and Tab leaves the text as anywhere in it: task 220) and a link to a subpage ("/Página"
-  makes the subpage and opens it). **Nesting** as Notion's Tab: Tab puts a line one level under the one above (26 px
+  makes the subpage and opens it; in a row's note, which is no page to be under, the page goes at the top of «Páginas» and
+  its link stays in the note, and «Chat de la página» is not offered there: task 234). **Nesting** as Notion's Tab: Tab puts a line one level under the one above (26 px
   each, up to 4), Shift+Tab takes it out; an empty nested list item comes out with Enter before it ends the list; a
   block moves, is dragged and deleted with what is nested under it; blocks selected whole take with a closed toggle all it
   folds (copied, cut, moved, duplicated, deleted; typed over, what is typed goes after it). A done to-do turned into another kind comes back done (task 223).

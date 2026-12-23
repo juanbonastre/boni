@@ -4993,7 +4993,7 @@ export function setBlockView(id: string, view: DatabaseView) {
 
 /** A document's blocks kept: a page on the server; a row's text as Markdown, its row's body. */
 function putSpec(page: Page, spec: PageSpec) {
-  if (page.id.startsWith("row:")) {
+  if (isNote(page.id)) {
     const doc = { ...page, spec };
     set((s) => (s.side && docSlot(page.id) ? { side: { ...s.side, doc } } : { rowDoc: doc }));
     setRowBlocks(page.id.slice(4), spec.blocks);
@@ -5390,23 +5390,33 @@ async function reloadShown(type: string) {
   );
 }
 
-/** "/Página": a subpage made at once, linked from this block, and opened with the caret in its name. */
+/** Whether document `id` is a row's note, which is no page: none goes under it and it has no chat (task 234). */
+export const isNote = (id: string) => id.startsWith("row:");
+
+/**
+ * "/Página": a subpage made at once, linked from this block, and opened with the caret in its name. Written in a row's
+ * note, the page goes at the top of the list, and its link in that note (task 234).
+ */
 export async function newSubpageBlock(block: string) {
-  const page = get().page;
-  if (!page) return;
+  const doc = editing();
+  if (!doc) return;
   try {
-    const sub = await agent.createPage({ title: "", parent: page.id });
-    // The page as it is by now: joined with another device's change meanwhile, or left for another one.
-    const now = get().page;
-    if (!sub || now?.id !== page.id) return;
-    inDoc(page.id, () =>
-      setPageBlocks(
-        now.spec.blocks.map((b) =>
-          b.id === block ? { id: block, type: "page", page: sub.id } : b,
-        ),
-      ),
-    );
+    const sub = await agent.createPage({ title: "", parent: isNote(doc.id) ? null : doc.id });
+    if (!sub) return;
+    // The text as it is by now. In its line while that is empty; written in meanwhile, after it, and at the end when it is
+    // no longer there (a note read again numbers its lines anew): the link never takes the place of a text.
+    const link: Block = { id: blockId(), type: "page", page: sub.id };
+    const put = inDoc(doc.id, (now) => {
+      putAfter(now, [link], now.spec.blocks.some((b) => b.id === block) ? block : null);
+      return true;
+    });
+    if (!put) {
+      // Left for another one: at the top of the list, where nothing says what it was for, an empty page is not kept.
+      if (isNote(doc.id)) await agent.deletePage(sub.id);
+      return;
+    }
     flushPage();
+    void flushRowBody();
     set({ pages: [...(get().pages ?? []), sub] });
     set({ page: sub, view: { kind: "page", id: sub.id }, pageFocus: { title: true } });
     pageSends.arrived(sub);
@@ -5419,26 +5429,26 @@ export async function newSubpageBlock(block: string) {
 
 /**
  * «/Chat» (D-61): the page's chat, a flow made for this page, put where «/» was typed; its panel opens to say what
- * it says and may do.
+ * it says and may do. A row's note has none (its menu does not offer it, PageView.tsx).
  */
 export async function newChatBlock(block: string) {
-  const page = get().page;
-  if (!page) return;
+  const page = editing();
+  if (!page || isNote(page.id)) return;
   try {
     await pageSaved(page.id);
     const c = await agent.newPageChat(page.id);
     set((s) => ({ pageChats: { ...s.pageChats, [c.flow]: c } }));
-    const now = get().page;
-    if (now?.id !== page.id) return;
-    inDoc(page.id, () =>
+    const put = inDoc(page.id, (now) => {
       setPageBlocks(
         now.spec.blocks.map((b) =>
           b.id === block
             ? { id: block, type: "chat", flow: c.flow, ...(b.at ? { at: b.at } : {}) }
             : b,
         ),
-      ),
-    );
+      );
+      return true;
+    });
+    if (!put) return;
     await pageSaved(page.id);
     openBlockPanel(block);
   } catch (e) {

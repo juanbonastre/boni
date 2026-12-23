@@ -36,6 +36,7 @@ import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
+import { useMenuKeys } from "./components/menuKeys.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
 import { ChartRowsPanel, RowsPanel } from "./components/RowsPanel.tsx";
@@ -857,6 +858,7 @@ function ChartEditorSheet({ spec, isNew }: { spec: ChartSpec; isNew: boolean }) 
 function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   const t = useStore((s) => s.t);
   const focus = useDialogFocus<HTMLDivElement>();
+  useMenuKeys(focus, true);
   useBackLayer();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -9,7 +9,7 @@ import {
   type CalEvent,
   civilFromDays,
   expandAll,
-  MS_DAY,
+  isoToDay,
   parseIcal,
   toLocal,
 } from "@boni/calendar";
@@ -33,13 +33,9 @@ export interface ExternalItem {
   calendar: string;
 }
 
-const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-/** A civil day (days since the epoch) from "YYYY-MM-DD", or null. */
-export function dayOf(iso: string): number | null {
-  const m = DAY_RE.exec(iso);
-  if (!m) return null;
-  return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / MS_DAY);
-}
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** A civil day (days since the epoch) from "YYYY-MM-DD", or null: also for one that does not exist (31 February). */
+export const dayOf = (iso: string): number | null => (DAY_RE.test(iso) ? isoToDay(iso) : null);
 const hhmm = (minute: number) => {
   const m = Math.max(0, Math.min(1439, Math.round(minute)));
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

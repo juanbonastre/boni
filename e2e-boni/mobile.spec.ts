@@ -265,6 +265,42 @@ test("task 228 · without a swipe or a long press, a record is deleted from its 
   expect(await sent(page, "DELETE api/data/rows/r3")).toHaveLength(1);
 });
 
+test("task 234 · in the phone's «Más» the arrows go from one option to the next, round at the ends, Inicio and Fin to its ends, and Intro chooses", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Pedro Páramo" }).locator(".m-item-main").tap();
+  await expect(page.locator(".row-doc")).toBeVisible();
+  await page.getByRole("button", { name: "Más", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const option = (name: string) => page.locator(".m-action-sheet").getByText(name, { exact: true });
+  // As it opens, with no option chosen yet; Esc puts it away and the focus is on its button again.
+  await page.keyboard.press("End");
+  await expect(option("Cancelar")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".m-action-sheet")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Más", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  for (const [key, on] of [
+    ["ArrowDown", "Historial"],
+    ["ArrowDown", "Mover a la papelera"],
+    ["ArrowDown", "Cancelar"],
+    ["ArrowDown", "Historial"],
+    ["ArrowUp", "Cancelar"],
+    ["Home", "Historial"],
+    ["End", "Cancelar"],
+    ["ArrowUp", "Mover a la papelera"],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(option(on)).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".m-swipe-row")).toHaveCount(2);
+  expect(await sent(page, "DELETE api/data/rows/r3")).toHaveLength(1);
+});
+
 test("a note on the phone: its properties as chips, all in a sheet; «…»; a bar over the keyboard", async ({
   page,
 }) => {

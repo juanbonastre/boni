@@ -6,6 +6,7 @@ import {
   type FakePage,
   fault,
   inBrowser,
+  inFull,
   type Options,
   openApp,
   openInTree,
@@ -609,4 +610,175 @@ test("task 231 · in English", async ({ page }) => {
   await inPanel(page, "Enlarge").click();
   await expect(whole(page)).toHaveValue("Rayuela");
   expect((await recorded(page)).requests.filter((r) => r.includes("rows/r1"))).not.toHaveLength(0);
+});
+
+const slash = (page: Page) => page.locator(".slash-menu").getByRole("menuitem");
+/** A line of its own at the end of the note open beside, with what is typed in it. */
+async function lineInNote(page: Page, typed: string) {
+  await write(page, "");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(typed);
+}
+const made = async (page: Page, how: string) =>
+  (await recorded(page)).requests.filter((r) => r.startsWith(how));
+/** «Notas» with a line and a table; the stand-in names the pages it makes «p1», «p2»… */
+const NOTAS: Options = {
+  pages: [
+    {
+      id: "p_notas",
+      title: "Notas",
+      spec: { version: 1, blocks: [{ id: "b1", type: "text", text: "Uno" }, TABLE] },
+    },
+  ] as FakePage[],
+};
+const notas = async (page: Page) =>
+  JSON.stringify((await elsewhere(page, "GET", "api/pages/p_notas")).body.page);
+
+test("task 234 · «/Página» in a row's note makes a page and leaves its link in that note, never in the page opened before", async ({
+  page,
+}) => {
+  await books(page, NOTAS);
+  // The page is on the screen beside the row, and the text being written is the row's.
+  await openInTree(page, "Notas");
+  await press(page, "r1");
+  const before = await notas(page);
+  await lineInNote(page, "/Página");
+  await slash(page)
+    .filter({ hasText: /^Página$/ })
+    .click();
+  const name = page.locator(".main .doc-title");
+  await expect(name).toHaveValue("");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Citas");
+  const asked = await made(page, "POST api/pages ");
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain('"parent":null');
+  await expect.poll(async () => (await kept(page, "r1")).body).toContain('"type":"page"');
+  expect((await kept(page, "r1")).body).toContain("Acta");
+  expect(await notas(page)).toBe(before);
+  // Back in the row, its link says the page's name and opens it.
+  await openInTree(page, "Notas");
+  await press(page, "r1");
+  await panel(page).locator(".doc-page-link", { hasText: "Citas" }).click();
+  await expect(name).toHaveValue("Citas");
+});
+
+test("task 234 · a row in full from its collection, with no page opened before: «/Página» works the same", async ({
+  page,
+}) => {
+  await books(page);
+  await press(page, "r1");
+  await inFull(page);
+  await page.locator(".main .doc-blocks .blk-input").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/Página");
+  await slash(page)
+    .filter({ hasText: /^Página$/ })
+    .click();
+  await expect(page.locator(".main .doc-title")).toHaveValue("");
+  await expect.poll(async () => (await kept(page, "r1")).body).toContain('"type":"page"');
+});
+
+test("task 234 · «/Página» refused, or with no connection, leaves the row's line empty and says so; nothing of the page changes", async ({
+  page,
+}) => {
+  await books(page, NOTAS);
+  await openInTree(page, "Notas");
+  await press(page, "r1");
+  const before = await notas(page);
+  for (const how of [{ status: 500 }, { cutAfter: 0 }]) {
+    await fault(page, { on: "POST api/pages", ...how });
+    await lineInNote(page, "/Página");
+    await slash(page)
+      .filter({ hasText: /^Página$/ })
+      .click();
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(title(page)).toHaveValue("Rayuela");
+    await expect(text(page).last()).toHaveText("");
+  }
+  expect((await kept(page, "r1")).body).not.toContain('"type":"page"');
+  expect(await notas(page)).toBe(before);
+});
+
+test("task 234 · a row left and opened again before «/Página» is answered keeps all its text, and the link is in it", async ({
+  page,
+}) => {
+  await books(page, {
+    rayuelaBody: "Acta\n\nDos\n\nTres\n",
+    slow: { path: "api/pages", ms: 1500, method: "POST" },
+  });
+  await press(page, "r1");
+  // Its line is emptied by the menu: read again, the note has one line fewer, and «Tres» has its number.
+  await text(page).nth(1).click();
+  await page.keyboard.press("End");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type("/Página");
+  await slash(page)
+    .filter({ hasText: /^Página$/ })
+    .click();
+  await press(page, "r2");
+  await expect(title(page)).toHaveValue("Ficciones");
+  await press(page, "r1");
+  await expect(text(page)).toHaveText(["Acta", "Tres"]);
+  await expect(page.locator(".main .doc-title")).toHaveValue("");
+  await expect.poll(async () => (await kept(page, "r1")).body).toContain('"type":"page"');
+  const { body } = await kept(page, "r1");
+  expect(body).toContain("Acta");
+  expect(body).toContain("Tres");
+});
+
+test("task 234 · a row left for another before «/Página» is answered: no empty page stays in the list, and neither note changes", async ({
+  page,
+}) => {
+  await books(page, { slow: { path: "api/pages", ms: 1000, method: "POST" } });
+  await press(page, "r1");
+  await lineInNote(page, "/Página");
+  await slash(page)
+    .filter({ hasText: /^Página$/ })
+    .click();
+  await press(page, "r2");
+  await expect.poll(async () => (await made(page, "DELETE api/pages/")).length).toBe(1);
+  await expect(title(page)).toHaveValue("Ficciones");
+  for (const id of ["r1", "r2"])
+    expect((await kept(page, id)).body ?? "").not.toContain('"type":"page"');
+});
+
+test("task 234 · a page's chat is offered in a page, with a row beside it too, and never in a row's note", async ({
+  page,
+}) => {
+  await books(page, NOTAS);
+  await openInTree(page, "Notas");
+  await press(page, "r1");
+  await lineInNote(page, "/Cha");
+  await expect(slash(page).filter({ hasText: "Chat de la página" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.locator(".main .doc-blocks .blk-input").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/Cha");
+  await expect(slash(page).filter({ hasText: "Chat de la página" })).toHaveCount(1);
+  expect(await made(page, "POST api/agent/chats")).toEqual([]);
+});
+
+test.describe("on the phone, in English", () => {
+  test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+  test("task 234 · «/Page» in a row's note leaves its link there, and the chat is not offered", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { language: "en", rayuelaBody: "Acta\n" });
+    await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).tap();
+    await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+    await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+    await page.locator(".row-doc .blk-input").first().tap();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/Page");
+    await expect(slash(page).filter({ hasText: "Page chat" })).toHaveCount(0);
+    await slash(page)
+      .filter({ hasText: /^Page$/ })
+      .tap();
+    await expect(page.locator(".row-doc")).toHaveCount(0);
+    await expect.poll(async () => (await kept(page, "r1")).body).toContain('"type":"page"');
+  });
 });
