@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   elsewhere,
+  entered,
   type FakePage,
   fault,
   grown,
@@ -608,8 +609,10 @@ test.describe("on a computer", () => {
     const wait = page.locator(".page-loading");
     await expect(wait).toBeVisible();
     await expect(wait.locator("span")).toHaveCount(5);
+    await entered(page);
     const shape = await box(wait.locator(".title"));
     await expect(title(page)).toBeVisible();
+    await entered(page);
     const real = await box(title(page));
     expect(shape.x).toBeCloseTo(real.x, 0);
     expect(Math.abs(shape.y - real.y)).toBeLessThan(12);

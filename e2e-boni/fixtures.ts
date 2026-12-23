@@ -3914,6 +3914,9 @@ export async function openInTree(page: Page, name: string): Promise<void> {
   await item.click();
 }
 
+/** Waits for the page on the screen to have come in: it rises some px as it does, and its boxes are read one by one. */
+export const entered = (page: Page) => grown(page.locator(".main > .content"));
+
 /**
  * Waits for an element's own animations to end: a menu grows in (scaled from 95 %), so where it opened is measured
  * once it has grown.

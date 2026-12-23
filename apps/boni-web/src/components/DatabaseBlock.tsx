@@ -3208,11 +3208,12 @@ function TextCell({
       return;
     }
     // A rename starts with the whole name chosen, as a file's (typing replaces it): at once, and again a frame later,
-    // when the menu that asked is gone and has taken the focus with it. What is typed meanwhile stays.
+    // when the menu that asked is gone, if it has taken the focus with it. What is typed or moved to meanwhile stays.
     ref.current?.select();
     settling.current = true;
     const frame = requestAnimationFrame(() => {
       settling.current = false;
+      if (document.activeElement === ref.current) return;
       if (typed.current) ref.current?.focus();
       else ref.current?.select();
     });
