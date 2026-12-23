@@ -1637,7 +1637,7 @@ describe("mail as an automation (§5.17)", () => {
     }
   });
 
-  it("AU-254 AU-224 · «Lo que cambia» of the mail says its two sentences: «Ya no acepta sola: lo decide «Permiso»» only when its «Solo» was on, and always «Su duda es una pregunta en la Bandeja, y caduca»; «Volver al flujo de antes» leaves the flow as it was and it is not converted again", () => {
+  it("AU-254 AU-224 · «Lo que cambia» of the mail says its two sentences: «Ya no acepta sola: lo decide «Permiso»» only when its «Solo» was on, and always «Su duda es una pregunta en la Bandeja, y caduca»; «Volver al formato anterior» leaves the flow as it was and it is not converted again", () => {
     const s = mailStore();
     try {
       wired(s);

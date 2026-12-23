@@ -198,7 +198,7 @@ export function ConversionScreen({ list, onClose }: { list: ConversionList; onCl
 }
 
 /**
- * «Volver al flujo de antes» or «Convertir otra vez» (decision 21): the new state and the switch after it (coming
+ * «Volver al formato anterior» or «Convertir otra vez» (decision 21): the new state and the switch after it (coming
  * again, as the owner left it before going back), or null when refused (its words shown). From a personal device only: the server refuses another, and nothing changes.
  */
 export async function convertStep(

@@ -266,7 +266,7 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "automations.convert": [
     {
       file: "apps/server/src/automations/convert.test.ts",
-      test: "AU-225 · P1: «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»",
+      test: "AU-225 · P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»",
     },
   ],
   "automations.answer": [

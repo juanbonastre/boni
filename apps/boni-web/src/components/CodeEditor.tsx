@@ -61,7 +61,7 @@ const theme = EditorView.theme({
   "&": {
     color: "var(--text)",
     backgroundColor: "var(--bg)",
-    border: "1px solid var(--line-strong)",
+    border: "1px solid var(--control)",
     borderRadius: "var(--radius)",
     fontSize: "13px",
   },

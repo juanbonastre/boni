@@ -1,5 +1,5 @@
 // The colours of the styles against what is under them, read from styles.css: a chart's tones (problem 280), the text on
-// the accent (285), what is chosen (286), small text on every surface (510), a hint (512) and a dialog's lines (470).
+// the accent (285), what is chosen (286), small text on every surface (510), a field's edge and an empty switch (511), a hint (512) and a dialog's lines (470).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -88,6 +88,23 @@ describe.each([
     const row = over([r, g, b], alpha, rgb(tokens["--sidebar"]));
     expect(ratio(rgb(tokens["--muted"]), row)).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+it("in the light theme a field's edge and an empty switch reach 3 to 1 on every surface (problem 511)", () => {
+  for (const edge of ["--control", "--control-soft"])
+    for (const under of ["--bg", "--surface", "--surface-2", "--sidebar"])
+      expect(ratio(rgb(light[edge]), rgb(light[under])), under).toBeGreaterThanOrEqual(3);
+  // A field has that edge, not a line's (a list or a button under it has a line's).
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const field =
+    /(\.input|\.switch|-input|-search|-searchbar|-composer|-panel-find|-schema-find|input|select|textarea)$/;
+  const edges = [...bare.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter(
+    ([, who = "", what = ""]) =>
+      who.split(",").some((one) => field.test(one.trim())) && /var\(--(line|control)/.test(what),
+  );
+  expect(edges.length).toBeGreaterThan(10);
+  for (const [, who = "", what] of edges)
+    if (who.trim() !== ".find-input") expect(what, who).not.toContain("var(--line");
 });
 
 it("a hint is written in --muted and never fainter (problem 512)", () => {

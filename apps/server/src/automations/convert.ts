@@ -22,7 +22,7 @@
  *   the old scheduler counted them: no hour runs twice, none is skipped (AU-226).
  * - **Its runs.** Every finished run of before is copied as a «De antes» row of the automation, with its id, so
  *   «Deshacer lo que hizo» still undoes it (AU-227): in chunks of `COPY_CHUNK`, the server free between them.
- * - **Back.** «Volver al flujo de antes» turns the automation off and the flow runs again (decision 21); «Convertir otra
+ * - **Back.** «Volver al formato anterior» turns the automation off and the flow runs again (decision 21); «Convertir otra
  *   vez» undoes that while the flow has no version the automation lacks.
  *
  * Nothing of the flow is deleted or changed (its versions, its draft, `runs`, `run_steps`): the old engine sleeps.
@@ -556,7 +556,7 @@ export function boniWaiting(store: UserStore, id: string): boolean {
 /**
  * Boni's flows that go together, converted (`convertBoniFlows`) while one is not yet, then each kept current
  * (`followBoniFlow`): what the code that starts them calls when it brings them up to date. A flow the owner sent back
- * («Volver al flujo de antes») stays on the engine of before; one that could not convert is tried again next time.
+ * («Volver al formato anterior») stays on the engine of before; one that could not convert is tried again next time.
  */
 export function keepBoniFlows(store: UserStore, flows: readonly BoniFlow[], now: number): void {
   if (flows.some((f) => !onNewEngine(store, f.id))) convertBoniFlows(store, flows, now);
@@ -592,7 +592,7 @@ export async function copyBeforeRuns(
   return copied;
 }
 
-/** «Volver al flujo de antes» (decision 21): false when the flow was not converted. */
+/** «Volver al formato anterior» (decision 21): false when the flow was not converted. */
 export const revertFlow = (store: UserStore, id: string, now: number): boolean =>
   store.journal.revertFlow(id, now);
 

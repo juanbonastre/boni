@@ -671,7 +671,7 @@ export function AutomationPage({
   };
   const setBoniLast = (n: number | null) => setOrigin((o) => ({ ...o, boniLast: n }));
   /**
-   * «Volver al flujo de antes» and «Convertir otra vez» (decision 21): the flow runs as it was and this is off, or
+   * «Volver al formato anterior» and «Convertir otra vez» (decision 21): the flow runs as it was and this is off, or
    * this runs again, its switch as the owner left it before going back. Neither changes a version nor sets a «Sí».
    */
   const convert = async (step: "back" | "again") => {
@@ -958,7 +958,7 @@ function Header({
   /** F16 P1: the conversion it came from, if any, and whether it is one of Boni's own (no «Eliminar»). */
   conversion: Conversion | null;
   boni: boolean;
-  /** «⋯ → Volver al flujo de antes» (`back`) and «⋯ → Convertir otra vez» (`again`), decision 21. */
+  /** «⋯ → Volver al formato anterior» (`back`) and «⋯ → Convertir otra vez» (`again`), decision 21. */
   onConvert: (step: "back" | "again") => void;
   /** «⋯ → Volver al de Boni» (AU-221): null while Boni's runs, or for one that is not Boni's. */
   onToBoni: (() => void) | null;

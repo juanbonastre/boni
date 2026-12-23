@@ -1022,7 +1022,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       expect(row).toMatchObject({ by: "preset", enabled: true, published: 1 });
       const steps = publishedOf(s.store(), BUDGET_FLOW)?.automation.steps ?? [];
       expect(steps.map((x) => x.type)).toEqual(["boni.spending", NOTIFY_TYPE]);
-      // The flow of before is untouched and asleep, reachable again by «Volver al flujo de antes» (decision 21).
+      // The flow of before is untouched and asleep, reachable again by «Volver al formato anterior» (decision 21).
       expect(s.store().journal.flowVersions(BUDGET_FLOW)).toHaveLength(1);
       expect(s.store().journal.flow(BUDGET_FLOW)).toMatchObject({ by: "preset", version: 1 });
       s.models.keepFlowCurrent(1);
@@ -1132,7 +1132,7 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       expect(autoRuns(s)).toHaveLength(1);
     });
 
-    it("AU-221 · S2c: sent back to the flow («Volver al flujo de antes»), the flow runs as before and stays so", async () => {
+    it("AU-221 · S2c: sent back to the flow («Volver al formato anterior»), the flow runs as before and stays so", async () => {
       const s = serverOf();
       wire(s);
       s.models.keepFlowCurrent(1);

@@ -1658,7 +1658,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // A shared device sees and tests; every other touch is refused (decision 13, http.ts).
         if (opts.sharedDevice && method !== "GET" && rest !== "/test")
           return [403, '{"error":"personal-device-only"}'];
-        // «Volver al flujo de antes» and «Convertir otra vez» (decision 21): off with the flow running, or again with
+        // «Volver al formato anterior» and «Convertir otra vez» (decision 21): off with the flow running, or again with
         // its switch as it was before going back (conversion.ts); no version changes. Every touch:
         // `window.__autoConversion`.
         if (rest === "/conversion" && method === "POST") {

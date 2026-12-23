@@ -178,16 +178,16 @@ export const SHARED_DEVICE_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * F16 P1's touch (conversion.ts; decision 21, AU-225): «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» on
+ * F16 P1's touch (conversion.ts; decision 21, AU-225): «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on
  * the band «Tus flujos son ahora automatizaciones». The owner's, from a personal device only (decision 13). Its read, the
  * band's list, is `automations.read`'s part `conversion`.
  */
 export const CONVERSION_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   "automations.convert": {
     effect: "touch",
-    undo: "the other way: «Convertir otra vez» after «Volver al flujo de antes» and back; a closed band stays in «⋯ → Conversión»",
+    undo: "the other way: «Convertir otra vez» after «Volver al formato anterior» and back; a closed band stays in «⋯ → Conversión»",
     control:
-      "«Volver al flujo de antes» and «Convertir otra vez» in the editor's «⋯»; «Cerrar» on the list's band",
+      "«Volver al formato anterior» and «Convertir otra vez» in the editor's «⋯»; «Cerrar» on the list's band",
   },
 };
 

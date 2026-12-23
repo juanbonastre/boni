@@ -284,7 +284,7 @@ describe("a page's chat (D-61)", () => {
       actions: string[];
     };
     flow = chat.flow;
-    // The engine of before answers a chat of his only after «Volver al flujo de antes» (AU-225): one that cannot be
+    // The engine of before answers a chat of his only after «Volver al formato anterior» (AU-225): one that cannot be
     // converted is off (AU-150). Converted with Boni's steps and «Modelos» wired, as the server does, and sent back.
     const unwire = wireDryConversion(1);
     try {

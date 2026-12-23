@@ -291,7 +291,7 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(view.conversion?.changes).toContain("asksNow");
   });
 
-  it("AU-225 · S1: «Volver al flujo de antes» leaves the flow running as it was and the automation off; «Convertir otra vez» comes back only while the flow has no version the automation lacks; nothing is deleted from the old tables", () => {
+  it("AU-225 · S1: «Volver al formato anterior» leaves the flow running as it was and the automation off; «Convertir otra vez» comes back only while the flow has no version the automation lacks; nothing is deleted from the old tables", () => {
     const id = flow({ trigger: DAILY, plans: [COUNT, COUNT] });
     const run = oldRun(store, id, NOW - DAY, "done", "background");
     const plain = () => ({ flows: store.journal.flowVersions(id), run: store.journal.run(run) });
@@ -1072,7 +1072,7 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(theirs.boni).toBe(false);
   });
 
-  it("AU-225 · P1: «Volver al flujo de antes», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»", async () => {
+  it("AU-225 · P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» go through their action from a personal device only; a round trip loses nothing and sets no «Sí»", async () => {
     const id = flow({ trigger: MANUAL, plans: [CREATE(lit("una")), CREATE(ref("$nota"))] });
     convertFlows(store, NOW);
     const was = {
@@ -1172,7 +1172,7 @@ describe("the saved flows converted to automations (F16)", () => {
     expect(mcpToolNames().filter((t) => /conver/.test(t))).toEqual([]);
   });
 
-  it("AU-225 · AU-203 · P1: «Volver al flujo de antes» cancels the automation's waits with its state, so a «Preguntar» answered after it resumes nothing; and a wait that finds its automation back on the flow of before is cancelled by its own check, even with the switch on", async () => {
+  it("AU-225 · AU-203 · P1: «Volver al formato anterior» cancels the automation's waits with its state, so a «Preguntar» answered after it resumes nothing; and a wait that finds its automation back on the flow of before is cancelled by its own check, even with the switch on", async () => {
     const personal = { store, trust: "personal" as const, device: "d_portatil" };
     const NOTA = "creado tras la respuesta";
     const id = flow({ trigger: MANUAL, plans: [CREATE(lit("una"))] });

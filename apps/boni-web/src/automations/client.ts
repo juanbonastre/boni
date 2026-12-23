@@ -121,7 +121,7 @@ export interface Opened {
   boni: boolean;
 }
 
-/** Where a converted flow is (decision 21): `converted`, `reverted` («Volver al flujo de antes») or `kept`. */
+/** Where a converted flow is (decision 21): `converted`, `reverted` («Volver al formato anterior») or `kept`. */
 export type ConversionState = "converted" | "reverted" | "kept";
 export interface Conversion {
   state: ConversionState;
@@ -613,7 +613,7 @@ export interface AutomationsClient {
   ): Promise<{ done: true } | Refused>;
   /** `GET automations/conversion` (AU-225): the band's and «⋯ → Conversión»'s list. */
   conversion(): Promise<ConversionList>;
-  /** `POST automations/:id/conversion`: «Volver al flujo de antes» (`back`) or «Convertir otra vez» (`again`). */
+  /** `POST automations/:id/conversion`: «Volver al formato anterior» (`back`) or «Convertir otra vez» (`again`). */
   /** The state, and the switch after it: coming again, as the owner left it before going back. */
   convert(
     id: string,

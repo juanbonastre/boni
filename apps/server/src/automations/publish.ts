@@ -96,7 +96,7 @@ export type Refusal =
   /** Off (AU-194): no run starts for real. */
   | { refused: "off" }
   /**
-   * A converted flow sent back to the old engine (decision 21, «Volver al flujo de antes»): the flow runs, so its
+   * A converted flow sent back to the old engine (decision 21, «Volver al formato anterior»): the flow runs, so its
    * automation is neither published nor turned on until «Convertir otra vez» (AU-228: one id, one engine).
    */
   | { refused: "reverted" }
