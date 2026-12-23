@@ -11,6 +11,7 @@ import {
   type Automation,
   actionOf,
   BONI_CATEGORY,
+  BONI_TRIGGERS,
   BONI_TYPES,
   boniSpec,
   CATALOGUE,
@@ -38,7 +39,7 @@ import {
   specOf,
   WRITE_ACTIONS,
 } from "@boni/automations";
-import type { T } from "../i18n.ts";
+import { type T, translator } from "../i18n.ts";
 import { BESIDE_CATALOGUE } from "./adding.ts";
 import type { RowView } from "./client.ts";
 import { MODEL_REFUSALS } from "./failure.ts";
@@ -239,17 +240,19 @@ export function summaryWords(
   return (p, v) => {
     if (isExpr(v)) {
       const parts = parseExpression(v.expr);
-      if (parts.some((x) => x.kind === "code")) return v.expr.trim();
-      return parts
-        .map((x) =>
-          x.kind === "cite"
-            ? (cited?.(x.cite) ?? x.cite.path.join("."))
-            : x.kind === "text"
-              ? x.text
-              : "",
-        )
-        .join("")
-        .trim();
+      // Text with citations in it is read as text, each by its field's name; only code is shown as written.
+      return parts.some((x) => x.kind === "code")
+        ? v.expr.trim()
+        : parts
+            .map((x) =>
+              x.kind === "cite"
+                ? (cited?.(x.cite) ?? x.cite.path.join("."))
+                : x.kind === "text"
+                  ? x.text
+                  : "",
+            )
+            .join("")
+            .trim();
     }
     switch (p.control) {
       case "picker":
@@ -437,6 +440,29 @@ export function fieldNames(t: T, fields: readonly ConditionField[]): Record<stri
   for (const f of fields) out[f.key] = fieldName(t, f);
   return out;
 }
+
+/**
+ * A step's name as it is shown. A flow of before gives its steps their ids for names («notify») and Boni's triggers
+ * are named in Spanish: both are said by their type, in the app's language. Only said: citations go by the stored name.
+ */
+export function stepName(t: T, step: Pick<Step, "id" | "name" | "type">): string {
+  const key = KEY.step(step.type);
+  const own =
+    step.name === step.id || (isBoniType(step.type) && step.name === translator("es")(key));
+  return own ? t(key) : step.name;
+}
+
+/** The name of a step of `doc`, by its id; the id of one that is not there. */
+export function stepIn(t: T, doc: Automation, id: string): string {
+  const step = doc.steps.find((s) => s.id === id);
+  return step ? stepName(t, step) : id;
+}
+
+/** The figures «El gasto llega al aviso» brings, by their names: the server gives them, so no test tells their shape. */
+export const triggerNames = (t: T, type: string): Record<string, string> =>
+  type === BONI_TRIGGERS.spending
+    ? Object.fromEntries(["spent", "budget", "notice"].map((k) => [k, t(`flows.inputName.${k}`)]))
+    : {};
 
 /**
  * The names of a step's options by field and by id, for the fields that are a choice: a row's value is said by its

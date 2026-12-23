@@ -222,6 +222,63 @@ export function updatePage(
   }
 }
 
+/** «(2)» after a name, as a copy's is made. */
+const COUNTED = / \((\d{1,3})\)$/;
+
+/** What the copy of a page named `name` is called beside `taken`: the first number free, the copy of a copy's too. */
+function copyName(name: string, taken: ReadonlySet<string>): string {
+  if (!name) return "";
+  const stem = name.replace(COUNTED, "") || name;
+  for (let n = 1; ; n++) {
+    const end = ` (${n})`;
+    const made = stem.slice(0, PAGE_LIMITS.title - end.length).trimEnd() + end;
+    if (!taken.has(made)) return made;
+  }
+}
+
+/**
+ * A copy of a page and of all the pages under it, right below it (task 221, problem 145): whole or not at all. What
+ * the pages say of each other (a subpage's row, a link, a button) says it of their copies. The ids made, the copy's
+ * first and each page's after the one above it.
+ */
+export function copyPage(store: UserStore, id: string, device?: string): string[] {
+  const by = writerOf(device);
+  const v = val(by);
+  const src = getPage(store, id);
+  if (!src) throw new PageError("not-found");
+  const all = listPages(store);
+  const from = [id];
+  for (const at of from)
+    for (const p of all) if (p.parent === at && !from.includes(p.id)) from.push(p.id);
+  const beside = all.filter((p) => p.parent === src.parent);
+  const next = beside[beside.findIndex((p) => p.id === id) + 1];
+  const name = copyName(src.title, new Set(beside.map((p) => p.title)));
+  return store.batch(() => {
+    const made = new Map(from.map((x) => [x, createPage(store, {}, device).id]));
+    for (const [old, copy] of made) {
+      const p = getPage(store, old) as Page;
+      let spec = JSON.stringify(p.spec);
+      for (const [a, b] of made) spec = spec.replaceAll(`"${a}"`, () => `"${b}"`);
+      store.update(
+        copy,
+        {
+          f_title: v(old === id ? name : p.title),
+          f_icon: v(p.icon),
+          f_parent: v((old === id ? p.parent : made.get(p.parent ?? "")) ?? ""),
+          f_position: v(
+            String(
+              old !== id ? p.position : next ? (p.position + next.position) / 2 : p.position + 1,
+            ),
+          ),
+          f_spec: v(spec),
+        },
+        by.meta,
+      );
+    }
+    return [...made.values()];
+  });
+}
+
 /** Whether `page` is `root` or under it (a page never moves under itself). */
 function below(store: UserStore, page: string, root: string): boolean {
   const all = listPages(store);

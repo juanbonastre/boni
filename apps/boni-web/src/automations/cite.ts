@@ -22,7 +22,7 @@ import {
 import type { T } from "../i18n.ts";
 import type { RowView, Sample } from "./client.ts";
 import { type ConditionField, fieldsOutOf, stepsBefore } from "./panel.ts";
-import { fieldNames } from "./words.ts";
+import { fieldNames, triggerNames } from "./words.ts";
 
 /** The steps `into` hangs from, by id: the start of every arrow into it. */
 const parentsOf = (draft: Automation, into: string): string[] => [
@@ -384,7 +384,8 @@ export function namesOnDemand(
     if (id === undefined) return undefined;
     let names = made.get(name);
     if (!names) {
-      names = fieldNames(t, out(id));
+      const type = draft.steps.find((s) => s.id === id)?.type ?? "";
+      names = { ...triggerNames(t, type), ...fieldNames(t, out(id)) };
       made.set(name, names);
     }
     return names;

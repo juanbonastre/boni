@@ -1,11 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useStore } from "./store.ts";
+
+/** The setting as `public/theme-first.js` reads it before the first paint, in any host (they keep it elsewhere). */
+const FIRST = "boni:theme";
 
 /** Applies the theme (system, dark or light) to the page; dark is Boni's default, as in Boni Calendar. */
 export function useTheme() {
   const theme = useStore((s) => s.settings.theme);
   const lang = useStore((s) => s.settings.language);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    try {
+      localStorage.setItem(FIRST, theme);
+    } catch {
+      // No storage: the next start begins dark.
+    }
     const media = window.matchMedia?.("(prefers-color-scheme: light)");
     const apply = () => {
       const light = theme === "light" || (theme === "system" && Boolean(media?.matches));

@@ -9,7 +9,7 @@ import {
 import { useRef, useState } from "react";
 import * as B from "../core/chartBuilder.ts";
 import type { ChartSpec } from "../core/contract.ts";
-import { PALETTE, QUICK_PERIODS, TOP_CHOICES } from "../core/palette.ts";
+import { PALETTE, QUICK_PERIODS, TOP_CHOICES, toneOf } from "../core/palette.ts";
 import { host } from "../host.ts";
 import {
   addWidget,
@@ -205,7 +205,10 @@ export function CardControls({
             className="ctl"
             title={t("controls.color")}
             label={
-              <span className="swatch" style={{ background: spec.color ?? "var(--accent)" }} />
+              <span
+                className="swatch"
+                style={{ background: toneOf(spec.color) ?? "var(--accent)" }}
+              />
             }
             onOpenChange={onOpenChange}
           >
@@ -220,7 +223,7 @@ export function CardControls({
                     aria-label={t(`color.${c.name}`)}
                     title={t(`color.${c.name}`)}
                     className={`swatch big${spec.color === c.hex ? " on" : ""}`}
-                    style={{ background: c.hex }}
+                    style={{ background: toneOf(c.hex) ?? c.hex }}
                     onClick={() => {
                       close();
                       change({ ...spec, color: c.hex });

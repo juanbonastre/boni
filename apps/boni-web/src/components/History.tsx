@@ -17,6 +17,7 @@ import {
 } from "../store.ts";
 import { whoColor, whoName } from "./Dash.tsx";
 import { systemText } from "./DatabaseBlock.tsx";
+import { useDialogFocus } from "./dialogFocus.ts";
 import { typedText } from "./StaleNotice.tsx";
 
 /**
@@ -254,9 +255,16 @@ function HistoryFrame({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const focus = useDialogFocus<HTMLDivElement>();
   if (mobile)
     return createPortal(
-      <div className="m-sheet" role="dialog" aria-modal="true" aria-label={t("history.title")}>
+      <div
+        ref={focus}
+        className="m-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("history.title")}
+      >
         <header className="m-top">
           <button
             type="button"

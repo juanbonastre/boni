@@ -797,12 +797,9 @@ describe("the flow editor (docs/flujos.md, F2)", () => {
     expect(triggerOk({ spending: "warn", schedule: { every: "day" } })).toBe(false);
     expect(triggerOk({ spending: "warn", manual: true })).toBe(false);
     expect(triggerOk({ spending: "budget" })).toBe(false);
-    // What it gives the plan: the month's spending and the budget, each a text; nothing else is bound.
-    expect(triggerNames(trigger)).toEqual(["spent", "budget"]);
-    expect(inputsOf(BUDGET_PLAN, trigger)).toEqual([
-      { id: "spent", what: "text" },
-      { id: "budget", what: "text" },
-    ]);
+    // What it gives the plan: the month's spending, the budget and the sentence that says them, each a text; nothing else is bound.
+    expect(triggerNames(trigger)).toEqual(["spent", "budget", "notice"]);
+    expect(inputsOf(BUDGET_PLAN, trigger)).toEqual([{ id: "notice", what: "text" }]);
     expect(triggerWords(trigger, () => null)).toBe("El gasto llega al aviso");
     // Boni's own passes its checklist, and its «Avisar» may take both figures and nothing of a mail.
     const check = (t: unknown, steps: unknown[]) =>
@@ -812,6 +809,7 @@ describe("the flow editor (docs/flujos.md, F2)", () => {
     expect(boni.refs.notify).toEqual([
       { ref: "$spent", t: "text" },
       { ref: "$budget", t: "text" },
+      { ref: "$notice", t: "text" },
     ]);
     // Without «Avisar», or with it only on a condition or once per item: the month's run could say nothing.
     const [tell] = BUDGET_PLAN.steps;

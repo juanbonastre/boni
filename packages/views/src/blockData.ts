@@ -13,6 +13,7 @@ import {
   type Period,
   SpecError,
 } from "./chart.ts";
+import type { ChartLang } from "./chartWords.ts";
 import { type DayClock, spanOf } from "./dates.ts";
 import { entityMonths, entityProfile } from "./entities.ts";
 import type { DataBlock } from "./page.ts";
@@ -152,7 +153,11 @@ export function computeBlock(
   b: DataBlock,
   types: Readonly<Record<string, TypeDef>>,
   entities: (type: string) => Entity[],
-  o: DayClock & { titleOf?: (id: string) => string; controls?: readonly ControlBlock[] },
+  o: DayClock & {
+    titleOf?: (id: string) => string;
+    controls?: readonly ControlBlock[];
+    lang?: ChartLang;
+  },
 ): BlockResult {
   const controls = o.controls ?? [];
   const problems = catalogueErrors(b, catalogueData(Object.values(types), controls));
@@ -168,6 +173,7 @@ export function computeBlock(
       {
         today: o.today,
         monthsWithData: dateField ? entityMonths(rows, dateField, o.zone) : new Set(),
+        ...(o.lang ? { lang: o.lang } : {}),
       },
     );
     return { data };

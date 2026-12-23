@@ -91,6 +91,7 @@ import {
   labelWord,
   type Namer,
   said,
+  stepName,
   summaryWords,
 } from "../automations/words.ts";
 import type { DataType as AppType, DataField, ModelChoices } from "../core/agent.ts";
@@ -955,7 +956,9 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
   const choices =
     param.of === "collection"
       ? v.collections.flatMap((d) => (d.key ? [{ id: d.key, name: d.name }] : []))
-      : v.draft.steps.filter((s) => s.id !== v.step.id).map((s) => ({ id: s.id, name: s.name }));
+      : v.draft.steps
+          .filter((s) => s.id !== v.step.id)
+          .map((s) => ({ id: s.id, name: stepName(v.t, s) }));
   return (
     <select
       className="input"
@@ -1711,7 +1714,7 @@ export function AutomationStepView({
           ref={box}
           className={`auto-view${phone ? " phone" : wide ? "" : " narrow"}`}
           role="dialog"
-          aria-label={step.name}
+          aria-label={stepName(t, step)}
           tabIndex={-1}
           data-step={step.id}
           onKeyDown={(e) => {
@@ -1736,13 +1739,13 @@ export function AutomationStepView({
             </span>
             <div className="auto-view-title">
               {still ? (
-                <h2 className="auto-view-name look" title={step.name}>
-                  {step.name}
+                <h2 className="auto-view-name look" title={stepName(t, step)}>
+                  {stepName(t, step)}
                 </h2>
               ) : (
                 <NameBox
                   key={step.name}
-                  name={step.name}
+                  name={stepName(t, step)}
                   label={t("auto.view.name")}
                   onDone={(name) => edit((d) => rename(d, step.id, name))}
                 />

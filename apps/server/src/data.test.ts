@@ -628,8 +628,13 @@ describe("what a block counts, and Boni's own records as collections (design aud
       f_cambios: 0,
       f_coste: { amount: 1.08, currency: "EUR" },
     });
+    // Every state is there from the start, so a run's is never said by its id (problem 299).
     expect(runs?.fields.find((f) => f.id === "f_estado")?.options?.map((o) => o.name)).toEqual([
+      "En marcha",
+      "Esperando",
       "Hecha",
+      "Parada",
+      "Propuesta",
     ]);
     // Counted with the same blocks as any collection, in euros at the account's rate.
     const spent = await call(t, "POST", "/api/data/blocks", {

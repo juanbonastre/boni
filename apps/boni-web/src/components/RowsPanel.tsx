@@ -7,7 +7,7 @@ import {
   errorText,
   loadDataTypes,
   openBlockPanel,
-  openRow,
+  openRowHere as openRow,
   useEditing,
   useStore,
 } from "../store.ts";

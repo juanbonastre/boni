@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PageInfo } from "../core/agent.ts";
+import { MAX_DEPTH } from "../core/pageTree.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import {
+  askMovePage,
   deletePage,
   duplicatePage,
   loadTrash,
@@ -34,18 +36,19 @@ import {
   showFlows,
   showMap,
   toggleFold,
-  toggleSidebar,
   useStore,
 } from "../store.ts";
 import { CollectionTree, RenameInput } from "./CollectionTree.tsx";
 import { MenuRow, MenuSep, PointMenu, PopButton } from "./Popover.tsx";
+import { pressSidebar } from "./sidebarOver.ts";
+import { rowKeys, useTreeKeys } from "./treeKeys.ts";
 
 /**
  * The sidebar (decided 2026-10-28): search, the conversation with Boni and «Todas las páginas» (the whole tree, to
  * manage it); then «Recientes» and «Páginas» (the user's pages and the tree of collections, to open, add and
  * delete), each folded by its heading; at the bottom, the trash, settings and who is logged in.
  */
-export function Sidebar() {
+export function Sidebar({ over = false }: { over?: boolean }) {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
   const settings = useStore((s) => s.settings);
@@ -60,6 +63,7 @@ export function Sidebar() {
   const own = (pages ?? []).filter((p) => !p.template);
   // What is open, lit in «Páginas», is scrolled to when it is opened (the store unfolds what is above it).
   const list = useRef<HTMLUListElement>(null);
+  const treeKeys = useTreeKeys(list);
   const opened =
     view.kind === "row" || view.kind === "page"
       ? view.id
@@ -75,12 +79,12 @@ export function Sidebar() {
   }, [opened, tree !== null]);
 
   return (
-    <nav className="sidebar" aria-label={t("sidebar.label")}>
+    <nav className={`sidebar${over ? " over" : ""}`} aria-label={t("sidebar.label")}>
       <div className="sidebar-top">
         <button
           type="button"
           className="icon-btn"
-          onClick={toggleSidebar}
+          onClick={pressSidebar}
           title={t("sidebar.hide")}
           aria-label={t("sidebar.hide")}
         >
@@ -139,7 +143,7 @@ export function Sidebar() {
               }
             />
             {!folded.includes("pages") && (
-              <ul className="nav-list" aria-label={t("nav.pages")} ref={list}>
+              <ul className="nav-list" aria-label={t("nav.pages")} ref={list} onKeyDown={treeKeys}>
                 <PageTree pages={own} parent={null} depth={0} drag={drag} setDrag={setDrag} />
                 {/* One tree (docs/clases.md §2.7): collections, their records with a note, Boni's own things. */}
                 <CollectionTree />
@@ -290,8 +294,6 @@ export function RecentSection({ open, toggle }: { open: boolean; toggle: () => v
   );
 }
 
-const MAX_DEPTH = 6;
-
 /** A page being dragged in the sidebar, and where it would land (before, after or inside a row). */
 export type Drag = { id: string; over: string | null; where: "before" | "after" | "inside" } | null;
 
@@ -337,6 +339,8 @@ export function PageTree({
         const kids = depth < MAX_DEPTH && pages.some((c) => c.parent === p.id);
         const open = kids && !closed.includes(p.id);
         const name = p.title || t("page.untitled");
+        const fold = () =>
+          setClosed((c) => (c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id]));
         const items = (close: () => void) => (
           <div className="menu-list" role="menu">
             <MenuRow
@@ -367,6 +371,13 @@ export function PageTree({
                 showMap(`page:${p.id}`, { pages: true });
               }}
             />
+            <MenuRow
+              label={t("tree.moveTo")}
+              onClick={() => {
+                close();
+                askMovePage(p.id);
+              }}
+            />
             <MenuSep />
             <MenuRow
               label={t("page.delete")}
@@ -393,6 +404,11 @@ export function PageTree({
                 e.preventDefault();
                 setMenu({ x: e.clientX, y: e.clientY, id: p.id });
               }}
+              onKeyDown={rowKeys({
+                rename: () => setRenaming(p.id),
+                remove: () => void deletePage(p.id),
+                fold: kids ? fold : undefined,
+              })}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", p.id);
@@ -423,11 +439,7 @@ export function PageTree({
                   className={`page-toggle${open ? " open" : ""}`}
                   aria-expanded={open}
                   aria-label={`${open ? t("page.collapse") : t("page.expand")}: ${name}`}
-                  onClick={() =>
-                    setClosed((c) =>
-                      c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id],
-                    )
-                  }
+                  onClick={fold}
                 >
                   <span className="page-icon-slot">
                     {p.icon ? (
@@ -487,6 +499,7 @@ export function PageTree({
               <PointMenu
                 x={menu.x}
                 y={menu.y}
+                focusBack
                 label={`${t("page.more")}: ${name}`}
                 onClose={() => setMenu(null)}
               >

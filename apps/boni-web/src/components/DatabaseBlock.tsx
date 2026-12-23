@@ -25,7 +25,6 @@ import {
   SYSTEM_COLUMNS,
   type SystemColumn,
   shiftMonths,
-  wallClock,
 } from "@boni/views";
 import {
   ArrowUpDown,
@@ -83,11 +82,20 @@ import {
   withCentury,
 } from "../core/cellInput.ts";
 import { today as deviceToday, deviceZone, instantOf } from "../core/clock.ts";
+import {
+  dateFormat,
+  day,
+  dayAndTime,
+  localeOf,
+  money,
+  number as numberIn,
+} from "../core/format.ts";
 import { fold } from "../core/formLogic.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { mothersFor } from "../core/mothers.ts";
 import { newRowValues } from "../core/newRow.ts";
 import { optionColor } from "../core/optionColor.ts";
+import { firstRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
@@ -117,7 +125,7 @@ import {
   openFile,
   openNewRow,
   openProposal,
-  openRow,
+  openRowHere as openRow,
   renameCollection,
   resetColumnWidth,
   rowJustLeft,
@@ -149,6 +157,7 @@ import { DataDiagram } from "./DataDiagram.tsx";
 import { FlowMap } from "./FlowMap.tsx";
 import { focusBack, gridKeys, isTyping } from "./gridKeys.ts";
 import { LoadFailed } from "./LoadFailed.tsx";
+import { PhoneRows } from "./PhoneRows.tsx";
 import { BackRow, MenuRow, MenuSep, NextRow, PointMenu, PopButton } from "./Popover.tsx";
 import { ProtectionMenu } from "./Protection.tsx";
 import { useReorder } from "./reorder.ts";
@@ -180,6 +189,7 @@ const LAYOUTS: Layouts = [
  * table has them; a collection's own page and its saved views do not.
  */
 const NO_CONTROLS: readonly ControlBlock[] = [];
+const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
 
 export function DatabaseBlock({
@@ -208,6 +218,7 @@ export function DatabaseBlock({
   views?: ViewsControl;
 }) {
   const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
   const types = useStore((s) => s.dataTypes);
   const type = types?.find((x) => x.id === source);
   const server = !!table && !!type && !type.system;
@@ -569,6 +580,18 @@ export function DatabaseBlock({
           ) : (
             <div className="db-loading">{t("chart.loading")}</div>
           )
+        ) : table && !type.system && isList(view.layout) && phoneLayout() ? (
+          // On the phone, the collection's own list: a table there has room for its titles alone (254).
+          <PhoneRows
+            def={type}
+            sections={firstRows(
+              view.sort ? [{ key: "all", rows: sorted }] : phoneSections(type, sorted, { lang }),
+              limit,
+            )}
+            titles={data.titles}
+            hide={view.hide}
+            inside
+          />
         ) : view.layout === "table" ? (
           <TableView
             type={type}
@@ -2136,7 +2159,9 @@ function TableView({
             setPicked(new Set([r.id]));
             anchor.current = r.id;
           }
-          focusTable();
+          // At once: the menu takes the focus from the table, and gives it back there.
+          if (!table.current?.contains(document.activeElement))
+            table.current?.focus({ preventScroll: true });
           setMenu({ x: e.clientX, y: e.clientY, row: r });
         }}
       >
@@ -2181,9 +2206,13 @@ function TableView({
           >
             {/* Boni's records: text; in «Mis datos» a title opens what it is, the rest as Cell says. */}
             {type.system && (!type.editable || lookOnly) && f.id !== type.titleField ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
+              <span className="db-ro">
+                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
+              </span>
             ) : type.system && !type.editable ? (
-              <span className="db-ro">{ghostText(f, r.values[f.id], locale, decimals[f.id])}</span>
+              <span className="db-ro">
+                {ghostText(f, r.values[f.id], locale, decimals[f.id], true)}
+              </span>
             ) : f.id === type.titleField ? (
               <TitleCell
                 type={lookOnly ? readOnlyOf(type) : type}
@@ -2361,60 +2390,62 @@ function TableView({
           style={{ width: total }}
         >
           {heads(true)}
-          <tbody>
-            {/* Pending proposals first, dashed: read only, accepted or rejected here (decided 2026-10-22). */}
-            {ghosts.map((r) => (
-              <tr key={r.id} className="ghost-row" {...pointRow(t, type, r)}>
-                {pickable && <td className={selCls} {...selStick} />}
-                {ordered.map((f, i) => (
-                  <td key={f.id} {...stick(i, f.id === type.titleField ? "is-title" : undefined)}>
-                    <div className="ghost-cell">
-                      {f.id === type.titleField ? (
-                        <button
-                          type="button"
-                          className="ghost-text ghost-open"
-                          title={t("inbox.open")}
-                          onClick={() => void openProposal(r.ghost as string)}
-                        >
-                          {ghostText(f, r.values[f.id], locale) || t("page.untitled")}
-                        </button>
-                      ) : (
-                        <span className="ghost-text">{ghostText(f, r.values[f.id], locale)}</span>
-                      )}
-                      {f.id === type.titleField && (
-                        <>
-                          <span className="ghost-tag">{t("ghost.proposed")}</span>
+          {/* Pending proposals first, dashed: read only, accepted or rejected here (decided 2026-10-22). */}
+          {ghosts.length > 0 && (
+            <tbody>
+              {ghosts.map((r) => (
+                <tr key={r.id} className="ghost-row" {...pointRow(t, type, r)}>
+                  {pickable && <td className={selCls} {...selStick} />}
+                  {ordered.map((f, i) => (
+                    <td key={f.id} {...stick(i, f.id === type.titleField ? "is-title" : undefined)}>
+                      <div className="ghost-cell">
+                        {f.id === type.titleField ? (
                           <button
                             type="button"
-                            className="icon-btn tiny"
-                            title={t("inbox.accept")}
-                            aria-label={`${t("inbox.accept")}: ${titleOf(type, r)}`}
-                            onClick={() => void decideGhost(type.id, r.ghost as string, true)}
+                            className="ghost-text ghost-open"
+                            title={t("inbox.open")}
+                            onClick={() => void openProposal(r.ghost as string)}
                           >
-                            <Check size={13} strokeWidth={2} />
+                            {ghostText(f, r.values[f.id], locale) || t("page.untitled")}
                           </button>
-                          <button
-                            type="button"
-                            className="icon-btn tiny"
-                            title={t("inbox.reject")}
-                            aria-label={`${t("inbox.reject")}: ${titleOf(type, r)}`}
-                            onClick={() => void decideGhost(type.id, r.ghost as string, false)}
-                          >
-                            <X size={13} strokeWidth={2} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                ))}
-                {mixed && <td />}
-                {sys.map((c) => (
-                  <td key={c} className="sys-col" />
-                ))}
-                {pickable && <td className="row-tools" />}
-              </tr>
-            ))}
-          </tbody>
+                        ) : (
+                          <span className="ghost-text">{ghostText(f, r.values[f.id], locale)}</span>
+                        )}
+                        {f.id === type.titleField && (
+                          <>
+                            <span className="ghost-tag">{t("ghost.proposed")}</span>
+                            <button
+                              type="button"
+                              className="icon-btn tiny"
+                              title={t("inbox.accept")}
+                              aria-label={`${t("inbox.accept")}: ${titleOf(type, r)}`}
+                              onClick={() => void decideGhost(type.id, r.ghost as string, true)}
+                            >
+                              <Check size={13} strokeWidth={2} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn tiny"
+                              title={t("inbox.reject")}
+                              aria-label={`${t("inbox.reject")}: ${titleOf(type, r)}`}
+                              onClick={() => void decideGhost(type.id, r.ghost as string, false)}
+                            >
+                              <X size={13} strokeWidth={2} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  ))}
+                  {mixed && <td />}
+                  {sys.map((c) => (
+                    <td key={c} className="sys-col" />
+                  ))}
+                  {pickable && <td className="row-tools" />}
+                </tr>
+              ))}
+            </tbody>
+          )}
           <TableLines lines={lines} span={span} keep={renaming?.id ?? back} />
           {calcs.length > 0 && (
             <tfoot>
@@ -2516,7 +2547,7 @@ function RowMenu({
   const from = row.type ?? type.id;
   const targets = (types ?? []).filter((x) => !x.system && !x.readOnly && x.id !== from);
   return (
-    <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} onClose={onClose}>
+    <PointMenu x={at.x} y={at.y} label={t("db.rowMenu")} focusBack onClose={onClose}>
       {(close) =>
         moving ? (
           <div className="menu-list" role="menu" aria-label={t("db.moveTo")}>
@@ -2801,12 +2832,16 @@ function OpenButton({ type, row }: { type: DataType; row: DataRow }) {
   );
 }
 
-/** A ghost row's value as text (it is not edited): an option by its name, a check as ✓. */
+/**
+ * A ghost row's value as text (it is not edited): an option by its name, a check as ✓. `grouped`: a column nobody types
+ * in writes its thousands as the figures do («2,928», problem 299); one typed in does not, so it reads back the same.
+ */
 export function ghostText(
   f: DataField,
   v: DataValue | undefined,
   locale: string,
   decimals = 0,
+  grouped = false,
 ): string {
   if (v === null || v === undefined) return "";
   if (f.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v))
@@ -2824,9 +2859,15 @@ export function ghostText(
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(v));
-  if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? String(v);
+  // An option not read yet says nothing, never its id: its name comes with the collection, asked again (store.ts).
+  if (f.type === "select") return f.options?.find((o) => o.id === v)?.name ?? "";
   if (f.type === "checkbox") return v === true ? "✓" : "";
-  if (typeof v === "number") return numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
+  if (typeof v === "number")
+    return grouped
+      ? numberIn(tidy(v), 15, locale, decimals)
+      : numberText(tidy(v), locale === "en-GB" ? "en" : "es", decimals);
+  if (typeof v === "object" && !Array.isArray(v))
+    return money(v.amount, { currency: v.currency, locale });
   return typeof v === "string" ? v : "";
 }
 
@@ -2881,7 +2922,7 @@ export function Cell({
     ((v: DataValue, from?: DataValue) => void editCell(type.id, row.id, field.id, v, from));
   // A collection a connector fills (the mail's) is shown, never edited (D-22); in «Mis datos», what is computed.
   if (!fieldEditable(type, field.id, row))
-    return <span className="db-ro">{ghostText(field, value, locale, decimals)}</span>;
+    return <span className="db-ro">{ghostText(field, value, locale, decimals, true)}</span>;
   switch (field.type) {
     case "checkbox":
       return (
@@ -3235,44 +3276,19 @@ function Blank() {
 const cellName = (t: T, field: DataField, value: string) =>
   `${field.name}: ${value || t("db.emptyValue")}`;
 
-const localeOf = (lang: string) => (lang === "en" ? "en-GB" : "es-ES");
-
-// Formatters made once: building one per cell (toLocaleDateString does) cost most of a table's render.
-const DATE_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" });
-const DATETIME_FMT = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
-const MONEY_FMT = new Map<string, Intl.NumberFormat>();
-const moneyFmt = (currency: string, locale: string) => {
-  const key = `${locale} ${currency}`;
-  let f = MONEY_FMT.get(key);
-  if (!f) {
-    try {
-      f = new Intl.NumberFormat(locale, { style: "currency", currency });
-    } catch {
-      f = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-    }
-    MONEY_FMT.set(key, f);
-  }
-  return f;
-};
-
-const DATE_FMTS = new Map<string, Intl.DateTimeFormat>();
-const dateFmt = (locale: string, o: Intl.DateTimeFormatOptions) => {
-  const key = `${locale} ${JSON.stringify(o)}`;
-  let f = DATE_FMTS.get(key);
-  if (!f) {
-    f = new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC" });
-    DATE_FMTS.set(key, f);
-  }
-  return f;
-};
-
 /** A group of a date's (`periodOf`) in words: «19 dic 2026», «14–20 dic 2026» or «Diciembre de 2026». */
 function periodText(key: string, locale: string): string {
   const at = (d: string) => new Date(`${d}T00:00:00Z`);
   const [from = "", to] = key.split("/");
-  if (to) return dateFmt(locale, { dateStyle: "medium" }).formatRange(at(from), at(to));
+  if (to)
+    return dateFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).formatRange(
+      at(from),
+      at(to),
+    );
   if (!/^\d{4}-\d{2}$/.test(key)) return showValue({ type: "date" } as DataField, key, locale);
-  const text = dateFmt(locale, { month: "long", year: "numeric" }).format(at(`${key}-01`));
+  const text = dateFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    at(`${key}-01`),
+  );
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -3305,15 +3321,9 @@ export function showValue(
 ): string {
   if (value == null) return "";
   if (typeof value === "object" && !Array.isArray(value))
-    return moneyFmt(value.currency, locale).format(value.amount);
-  if (field.type === "datetime" && typeof value === "string") {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? value : DATETIME_FMT.format(d);
-  }
-  if (field.type === "date" && typeof value === "string") {
-    const d = new Date(`${value}T12:00:00Z`);
-    return Number.isNaN(d.getTime()) ? value : DATE_FMT.format(d);
-  }
+    return money(value.amount, { currency: value.currency, locale });
+  if (field.type === "datetime" && typeof value === "string") return dayAndTime(value, locale);
+  if (field.type === "date" && typeof value === "string") return day(value, locale);
   if (field.type === "duration" && typeof value === "number") return durationText(value);
   // Its decimal sign is the language's, as it is typed («2,5»): «1.234» would read back as a thousand.
   if (typeof value === "number")
@@ -3942,7 +3952,7 @@ function CalendarView({
   const shown = week ? days : days.slice(0, inMonth(days[35] as string) ? 42 : 35);
   const today = deviceToday();
   const fmt = (d: string, o: Intl.DateTimeFormatOptions) =>
-    dateFmt(locale, o).format(new Date(`${d}T00:00:00Z`));
+    dateFormat(locale, { ...o, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
   const long = week
     ? `${fmt(days[0] as string, { day: "numeric", month: "short" })} – ${fmt(days[6] as string, { day: "numeric", month: "short", year: "numeric" })}`
     : fmt(first, { month: "long", year: "numeric" });

@@ -2216,7 +2216,13 @@ function Canvas({
         )}
       </div>
       {menu && (
-        <PointMenu x={menu.x} y={menu.y} label={t("map.menu")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("map.menu")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => {
             const m = map.nodes.find((x) => x.id === menu.id) as MapNode;
             return (

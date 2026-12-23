@@ -911,7 +911,13 @@ function RecordProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean }
       }}
     >
       {menu && (
-        <PointMenu x={menu.x} y={menu.y} label={t("inbox.menu")} onClose={() => setMenu(null)}>
+        <PointMenu
+          x={menu.x}
+          y={menu.y}
+          label={t("inbox.menu")}
+          focusBack
+          onClose={() => setMenu(null)}
+        >
           {(close) => (
             <div className="menu-list" role="menu">
               <MenuRow

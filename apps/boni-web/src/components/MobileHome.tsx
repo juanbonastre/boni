@@ -10,14 +10,17 @@ import {
   Plus,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { signedOut } from "../core/account.ts";
 import * as B from "../core/chartBuilder.ts";
 import * as M from "../core/chartMath.ts";
 import { today as deviceToday, untilTomorrow } from "../core/clock.ts";
 import type { ChartSpec } from "../core/contract.ts";
+import { toneOf } from "../core/palette.ts";
 import {
   changeChart,
   configured,
   dismissRejected,
+  inPages,
   loadInbox,
   loadToday,
   openCollection,
@@ -34,6 +37,7 @@ import {
 } from "../store.ts";
 import { useChartData } from "./ChartCard.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
+import { SignedOut } from "./SignedOut.tsx";
 
 const initials = (user: string) =>
   user
@@ -84,6 +88,12 @@ export function MobileHome() {
       document.removeEventListener("visibilitychange", again);
     };
   }, [settings.serverUrl, settings.user]);
+  if (signedOut(settings))
+    return (
+      <main className="m-scroll center">
+        <SignedOut />
+      </main>
+    );
   if (!configured(settings))
     return (
       <main className="m-scroll center">
@@ -118,11 +128,10 @@ export function MobileHome() {
           </button>
         }
       />
-      {/* The server no longer takes this device's session: what shows is the device's copy until it signs in again. */}
-      {(settings.sessionEnded || settings.legacyToken) && (
+      {settings.legacyToken && (
         <button type="button" className="m-banner warn" onClick={() => openSettings()}>
           <LogIn size={20} strokeWidth={1.8} />
-          <span>{settings.sessionEnded ? t("account.ended") : t("account.legacy")}</span>
+          <span>{t("account.legacy")}</span>
           <ChevronRight size={18} strokeWidth={1.8} />
         </button>
       )}
@@ -162,12 +171,15 @@ export function MobileHome() {
                 key={`${r.kind}:${r.id}`}
                 type="button"
                 className="m-tile"
-                onClick={() => {
-                  showTab("pages");
-                  if (r.kind === "page") void openPage(r.id);
-                  else if (r.kind === "collection") openCollection(r.id);
-                  else void openRow(r.type, r.id);
-                }}
+                onClick={() =>
+                  void inPages(() =>
+                    r.kind === "page"
+                      ? openPage(r.id)
+                      : r.kind === "collection"
+                        ? openCollection(r.id)
+                        : openRow(r.type, r.id),
+                  )
+                }
               >
                 {r.kind === "collection" ? (
                   <Database size={18} strokeWidth={1.8} />
@@ -282,7 +294,7 @@ function ChartRow({ spec }: { spec: ChartSpec }) {
   const value = data?.total != null ? M.formatAuto(data.total, data.unit ?? "EUR") : "";
   return (
     <button type="button" className="m-chart-row" onClick={() => showChart(spec.id)}>
-      <span className="card-dot" style={{ background: spec.color ?? "var(--accent)" }} />
+      <span className="card-dot" style={{ background: toneOf(spec.color) ?? "var(--accent)" }} />
       <span className="m-chart-row-text">
         <span className="m-chart-row-name">{spec.title}</span>
         <span className="m-chart-row-sub">{B.periodLabel(t, spec.period)}</span>

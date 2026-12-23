@@ -107,7 +107,21 @@ export interface Options {
    */
   books?: number;
   /** Records of other collections a mention `[[Título]]` may name besides the books (GET api/data/titled, task 110). */
-  titled?: { id: string; type: string; collection: string; title: string; updated: number }[];
+  titled?: {
+    id: string;
+    type: string;
+    collection: string;
+    title: string;
+    updated: number;
+    /** What «Buscar» says of it besides (apps/server/src/related.ts `foundRows`). */
+    says?: Record<string, unknown>;
+  }[];
+  /** More collections, only read: each as `GET api/data/types` gives it, with its rows (their relations' titles). */
+  collections?: {
+    type: { id: string; name: string } & Record<string, unknown>;
+    rows: { id: string; values: Record<string, unknown> }[];
+    titles?: Record<string, string>;
+  }[];
   /** Files on the device (store), by name. */
   files?: Record<string, string>;
   /**
@@ -455,10 +469,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const pageAnswerHere = (method: string, p: string, body?: unknown): [number, string] => {
         if (pages === null) return [503, '{"error":"agent-off"}'];
         const info = ({ spec: _s, ...rest }: Record<string, unknown>) => rest;
-        const m = /^api\/pages\/([^/]+)(\/restore)?$/.exec(p);
+        const m = /^api\/pages\/([^/]+)(\/restore|\/copy)?$/.exec(p);
         const b = (body ?? {}) as Record<string, unknown>;
         if (!m) {
-          if (method === "GET") return [200, JSON.stringify({ pages: pageList.map(info) })];
+          if (method === "GET") {
+            const at = (x: Record<string, unknown>) => Number(x.position ?? 0);
+            const sorted = [...pageList].sort((a, b) => at(a) - at(b));
+            return [200, JSON.stringify({ pages: sorted.map(info) })];
+          }
           const page = {
             id: `p${++made}`,
             title: b.title,
@@ -472,6 +490,33 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           return [200, JSON.stringify({ page })];
         }
         const id = m[1]!;
+        if (m[2] === "/copy") {
+          const src = pageList.find((x) => x.id === id);
+          if (!src) return [404, '{"error":"not-found"}'];
+          // As pages.ts `copyPage`: the page and what is under it, below it, with the first number free.
+          const from = [src];
+          for (const at of from) from.push(...pageList.filter((x) => x.parent === at.id));
+          const ids = new Map(from.map((x) => [x.id, `p${++made}`]));
+          const beside = pageList.filter((x) => (x.parent ?? null) === (src.parent ?? null));
+          const at = (x: Record<string, unknown>) => Number(x.position ?? 0);
+          const after = beside.map(at).filter((x) => x > at(src));
+          const stem = String(src.title).replace(/ \(\d+\)$/, "");
+          let n = 1;
+          while (beside.some((x) => x.title === `${stem} (${n})`)) n++;
+          for (const x of from)
+            pageList.push({
+              ...x,
+              id: ids.get(x.id),
+              version: 1,
+              ...(x === src
+                ? {
+                    title: `${stem} (${n})`,
+                    position: after.length ? (at(src) + Math.min(...after)) / 2 : at(src) + 1,
+                  }
+                : { parent: ids.get(x.parent) }),
+            });
+          return [200, JSON.stringify({ ids: [...ids.values()] })];
+        }
         if (m[2]) {
           const i = trash.findIndex((x) => x.id === id);
           if (i < 0) return [404, '{"error":"not-found"}'];
@@ -2480,7 +2525,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const rolesFor = /^api\/data\/types\/([^/]+)\/roles$/.exec(p);
         if (rolesFor && method === "PUT") {
           const col = userCols().find((c) => c.id === rolesFor[1]) as
-            | { roles?: Record<string, string>; calendar?: boolean }
+            | { roles?: Record<string, string>; calendar?: boolean; done?: string }
             | undefined;
           if (!col) return [404, '{"error":"not-found"}'];
           const want = ((body ?? {}) as { roles?: Record<string, string | null> }).roles ?? {};
@@ -2489,6 +2534,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (f === null) delete next[r];
             else next[r] = f;
           col.roles = next;
+          // Its done box, which the phone's list ticks and filters by.
+          col.done = next.done;
           if (["t_tareas", "t_eventos"].includes(rolesFor[1] ?? ""))
             col.calendar = !!(next.date || next.start);
           return [200, JSON.stringify({ roles: next })];
@@ -2516,6 +2563,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 ...(opts.mail ? [correos] : []),
                 ...(opts.mail || opts.images || opts.archive ? [archivos] : []),
                 ...madeCols.map((c) => ({ ...c, count: own(c.id), parent: parents[c.id] })),
+                ...(opts.collections ?? []).map((c) => ({
+                  icon: "",
+                  level: "visible",
+                  rowUi: { open: false, hidden: [] },
+                  ...c.type,
+                  count: c.rows.length,
+                })),
                 ...boni,
                 ...money,
                 myType(),
@@ -2744,9 +2798,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (method === "DELETE" && !typeOp[2]) {
             if (deep(id) > 0 || treeNotes.some((n) => n.type === id))
               return [409, '{"error":"not-empty"}'];
-            madeCols.splice(
-              madeCols.findIndex((c) => c.id === id),
-              1,
+            goneMine.push(
+              ...madeCols.splice(
+                madeCols.findIndex((c) => c.id === id),
+                1,
+              ),
             );
             return [200, "{}"];
           }
@@ -2768,6 +2824,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           n.type = to;
           return [200, "{}"];
         }
+        const extra = opts.collections?.find((c) => p === `api/data/types/${c.type.id}/rows`);
+        if (extra && method === "GET")
+          return [
+            200,
+            JSON.stringify({
+              rows: extra.rows.map((r) => ({ updated: 0, ...r })),
+              titles: extra.titles ?? {},
+              ghosts: [],
+              columns: {},
+            }),
+          ];
+        const extraOf = opts.collections?.find((c) =>
+          c.rows.some((r) => p === `api/data/rows/${r.id}/related`),
+        );
+        if (extraOf) return [200, JSON.stringify({ groups: [], titles: extraOf.titles ?? {} })];
+        const extraRow = opts.collections
+          ?.flatMap((c) => c.rows)
+          .find((r) => p === `api/data/rows/${r.id}`);
+        if (extraRow && method === "GET")
+          return [200, JSON.stringify({ row: { updated: 0, body: "", ...extraRow } })];
         const madeList =
           /^api\/data\/types\/(t_hecha_\d+|t_private_documentos|t_agenda|t_tareas|t_eventos)\/rows$/.exec(
             p,
@@ -2871,13 +2947,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             myUi = { ...myUi, ...((body ?? {}) as Partial<typeof myUi>) };
             return [200, JSON.stringify(myUi)];
           }
-          const t = userCols().find((x) => x.id === rowUi[1]);
+          const t =
+            userCols().find((x) => x.id === rowUi[1]) ??
+            (opts.collections?.find((c) => c.type.id === rowUi[1])?.type as
+              | { rowUi: Record<string, unknown> }
+              | undefined);
           if (!t) return [404, '{"error":"not-found"}'];
           // Views come with the ones they were made from (`was`): those another tab added since stay (`mergeViews`).
           const { was, ...ui } = (body ?? {}) as Partial<typeof t.rowUi> & {
             was?: { id: string }[];
           };
-          const had = (t.rowUi as { views?: { id: string }[] }).views ?? [];
+          const had = (t.rowUi as { views?: { id: string }[] } | undefined)?.views ?? [];
           const mine = (ui as { views?: { id: string }[] }).views;
           if (was && mine) {
             const theirs = had.filter((v) => ![...was, ...mine].some((x) => x.id === v.id));
@@ -3536,7 +3616,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const list = ((body ?? {}) as { blocks?: unknown[] }).blocks ?? [];
           if (list.some(isMoney)) return [200, JSON.stringify(await spend("blocks", body))];
           if (!list.some(isSys)) return null;
-          const mine = (await call("blocks", { blocks: list.filter(isSys) })) as {
+          const mine = (await call("blocks", {
+            ...(body as object),
+            blocks: list.filter(isSys),
+          })) as {
             results: object;
           };
           const rest = list.filter((x) => !isSys(x));

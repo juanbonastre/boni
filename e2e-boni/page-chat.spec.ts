@@ -11,9 +11,13 @@ import { CATS, F, MOV, moneyEngine } from "./money-records.ts";
  */
 
 // Money, by its collection's role «Importe» (problem 112).
-const nf = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
+const nf = new Intl.NumberFormat("es-ES", {
+  style: "currency",
+  currency: "EUR",
+  useGrouping: "always",
+});
 // Boni's answer says the figure alone.
-const plain = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
+const plain = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2, useGrouping: "always" });
 const FLOW = "chat-gastos-3fa9c1";
 const v = (value: unknown, integrity: string) => ({
   t: "v",

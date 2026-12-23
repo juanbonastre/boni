@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import type { State, View } from "../store.ts";
+import { inLayout, type Place, returnable } from "./places.ts";
 
 /**
  * What Back does on the phone, as data: the next thing it closes and the screen that leaves. `goBack` (store.ts)
@@ -7,7 +8,17 @@ import type { State, View } from "../store.ts";
  */
 export type BackState = Pick<
   State,
-  "settingsOpen" | "discardAsk" | "panel" | "chatList" | "rowHistory" | "tab" | "view"
+  | "settingsOpen"
+  | "discardAsk"
+  | "panel"
+  | "chatList"
+  | "rowHistory"
+  | "tab"
+  | "view"
+  | "trail"
+  | "pages"
+  | "dataTypes"
+  | "openedNote"
 >;
 export type BackCloses =
   | "settings"
@@ -17,6 +28,8 @@ export type BackCloses =
   | "rowHistory"
   | "proposal"
   | "drill"
+  /** The screen on now, for the one visited before it (`to`). */
+  | "visit"
   | "chart"
   | "chatScreen"
   | "flow"
@@ -30,19 +43,29 @@ export type BackCloses =
 const HOME: View = { kind: "home" };
 
 /** The next thing Back closes, and what is left after it; null: nothing of Boni's own to close. */
-export function backStep(s: BackState): { closes: BackCloses; leaves: Partial<BackState> } | null {
+export function backStep(
+  s: BackState,
+): { closes: BackCloses; leaves: Partial<BackState>; to?: Place } | null {
   const { view } = s;
   if (s.settingsOpen) return { closes: "settings", leaves: { settingsOpen: false } };
   if (s.discardAsk) return { closes: "question", leaves: { discardAsk: false } };
   if (s.panel) return { closes: "panel", leaves: { panel: null } };
   if (s.chatList) return { closes: "chatList", leaves: { chatList: false } };
   if (s.rowHistory) return { closes: "rowHistory", leaves: { rowHistory: false } };
+  if (view.kind === "chart" && view.drill)
+    return { closes: "drill", leaves: { view: { ...view, drill: null } } };
+  // A record opened from another app (Boni Calendar's «Abrir en Boni») goes back to that app, not to a screen here.
+  const lone = s.tab === "boni" && view.kind === "row" && view.id === s.openedNote;
+  const trail = lone ? [] : returnable(s.trail, { tab: s.tab, view, phone: true }, s);
+  const before = trail.pop();
+  if (before) {
+    const to = inLayout(before, true);
+    return { closes: "visit", leaves: { tab: to.tab, view: to.view, trail }, to };
+  }
+  // None visited before it (Boni opened on it): the way up from it.
   if (s.tab === "inbox" && view.kind === "proposal")
     return { closes: "proposal", leaves: { view: HOME } };
-  if (view.kind === "chart")
-    return view.drill
-      ? { closes: "drill", leaves: { view: { ...view, drill: null } } }
-      : { closes: "chart", leaves: { view: HOME } };
+  if (view.kind === "chart") return { closes: "chart", leaves: { view: HOME } };
   if (view.kind === "inbox" || view.kind === "log")
     return { closes: "chatScreen", leaves: { view: { kind: "chat" } } };
   // A flow's page goes back to «Flujos»; the map asked for from another place, back to it.

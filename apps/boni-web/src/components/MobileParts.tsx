@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { useStore } from "../store.ts";
+import { useDialogFocus } from "./dialogFocus.ts";
 
 /**
  * A place's large title (Apple's), with a line above it (Inicio's day) and what goes on its right (the account's
@@ -45,27 +46,9 @@ export const titleOf = (d: DataType, r: DataRow) => {
   return typeof v === "string" ? v : "";
 };
 
-/**
- * What a phone list needs of a collection: its first date and its first choice (the second line), and its done box
- * when it keeps tasks (its calendar says which one, never a guess).
- */
-export function shape(def: DataType) {
-  const date = def.fields.find((f) => f.type === "date");
-  const done = def.done ? def.fields.find((f) => f.id === def.done) : undefined;
-  const choice = def.fields.find((f) => f.type === "select");
-  return { date, done, choice };
-}
-
-/** A civil day («2026-11-01») as a list says it: «1 nov». */
-export function useDay() {
-  const lang = useStore((s) => s.settings.language);
-  return (d: string) =>
-    new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
-      day: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    }).format(new Date(`${d.slice(0, 10)}T12:00:00Z`));
-}
+/** The box of a collection that keeps tasks (its calendar says which one, never a guess). */
+export const doneOf = (def: DataType) =>
+  def.done ? def.fields.find((f) => f.id === def.done) : undefined;
 
 /** The box that marks something done, in its row: a tap ticks it and never opens the row. */
 export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; label: string }) {
@@ -93,21 +76,24 @@ export function Tick({ on, toggle, label }: { on: boolean; toggle: () => void; l
 export function BottomSheet({
   title,
   close,
+  back = close,
   children,
 }: {
   title: string;
   close: () => void;
+  /** What Back and Esc do, in a step that has another before it. */
+  back?: () => void;
   children: ReactNode;
 }) {
   const t = useStore((s) => s.t);
   useBackLayer();
-  const box = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  const shut = () => {
+  const box = useDialogFocus<HTMLDivElement>();
+  const latest = useRef(back);
+  latest.current = back;
+  const shut = (how: () => void) => {
     const el = document.activeElement;
     if (el instanceof HTMLElement && box.current?.contains(el)) el.blur();
-    latest.current();
+    how();
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,18 +103,23 @@ export function BottomSheet({
       // A list opened from it is over it: that one closes first, by its own Esc (123).
       if (box.current?.querySelector(".pop-box")) return;
       e.preventDefault();
-      shut();
+      shut(latest.current);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return createPortal(
-    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut()}>
+    <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && shut(close)}>
       <div ref={box} className="m-bottom-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="m-grabber" aria-hidden="true" />
         <div className="m-sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="m-icon" onClick={shut} aria-label={t("settings.close")}>
+          <button
+            type="button"
+            className="m-icon"
+            onClick={() => shut(close)}
+            aria-label={t("settings.close")}
+          >
             <X size={22} strokeWidth={1.8} />
           </button>
         </div>

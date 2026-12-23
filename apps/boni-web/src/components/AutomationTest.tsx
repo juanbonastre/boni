@@ -45,6 +45,8 @@ import {
   type SaidNames,
   said,
   secsWords,
+  stepIn,
+  stepName,
 } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
@@ -219,7 +221,7 @@ export function TestBar({
   const [from, setFrom] = useState<string | null>(null);
   const triggers = state.draft.steps.filter(isTrigger);
   const testing = state.testing !== null;
-  const nameOf = (id: string) => state.draft.steps.find((s) => s.id === id)?.name ?? id;
+  const nameOf = (id: string) => stepIn(t, state.draft, id);
   const line = logLine(state);
   const go = (trigger: string) => tester?.run(null, trigger);
   const only = triggers.length === 1 ? triggers[0] : undefined;
@@ -307,7 +309,7 @@ export function TestBar({
                 {triggers.map((s) => (
                   <MenuRow
                     key={s.id}
-                    label={s.name}
+                    label={stepName(t, s)}
                     boniAction="automations.test"
                     onClick={() => {
                       if (triggerFields(state.draft, s.id).length) setFrom(s.id);
@@ -449,8 +451,8 @@ export function LogTree({
               onClick={() => onStep?.(l.step)}
             >
               <span className={`auto-tree-mark ${l.state}`}>{stateWord(l.state)}</span>
-              <span className="auto-tree-name" title={l.name}>
-                {l.name}
+              <span className="auto-tree-name" title={stepName(t, { ...l, id: l.step })}>
+                {stepName(t, { ...l, id: l.step })}
                 {l.pinned ? ` · ${t("auto.tree.pinned")}` : ""}
               </span>
               <span className="auto-tree-rows">
@@ -638,7 +640,7 @@ export function StepOutput({
   const [show, setShow] = useState<RowsShow | null>(null);
   const shown = show ?? firstShow(writes, total);
   const says = outputSays(step, test);
-  const nameOf = (id: string) => state.draft.steps.find((s) => s.id === id)?.name ?? id;
+  const nameOf = (id: string) => stepIn(t, state.draft, id);
   const testStep = <TestStepButton t={t} state={state} step={step} className="btn small" />;
   const names = useMemo(() => fieldNames(t, fields), [t, fields]);
   const choices = useMemo(() => choiceNames(fields), [fields]);
@@ -776,7 +778,7 @@ export function StepInput({
   const [source, setSource] = useState<string | null>(null);
   const [show, setShow] = useState<RowsShow>("schema");
   const draft = state.draft;
-  const nameOf = (id: string) => draft.steps.find((s) => s.id === id)?.name ?? id;
+  const nameOf = (id: string) => stepIn(t, draft, id);
   const before = stepsBefore(draft, step.id);
   const into = draft.arrows.filter((a) => a.to.step === step.id && a.to.input === input);
   const own = state.tests[step.id];

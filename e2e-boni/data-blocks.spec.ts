@@ -10,7 +10,8 @@ import { F, MOV, type MoneyEdits, moneyEngine } from "./money-records.ts";
  * money-records.ts, counted with the real engine.
  */
 const today = () => new Date().toISOString().slice(0, 10);
-const nf = (lang = "es-ES") => new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
+const nf = (lang = "es-ES") =>
+  new Intl.NumberFormat(lang, { maximumFractionDigits: 2, useGrouping: "always" });
 const MOVEMENT = (n: number) => `e_01m6mv${String(n).padStart(6, "0")}`;
 const count = { id: "b_n", type: "number", title: "Cuántos", collection: MOV, measure: "count" };
 const total = { ...count, id: "b_total", title: "Gastado", measure: "sum", field: F.amount };
@@ -130,9 +131,11 @@ test("a movement edited, put in the trash or brought back changes at once the nu
       results: Record<string, { data: { total: number } }>;
     };
     // Money, by its collection's role «Importe» (problem 112).
-    return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(
-      r.results.b_total?.data.total ?? 0,
-    );
+    return new Intl.NumberFormat("es-ES", {
+      style: "currency",
+      currency: "EUR",
+      useGrouping: "always",
+    }).format(r.results.b_total?.data.total ?? 0);
   };
   const chart = { id: "b_c", type: "chart", chart: "monthly-spending" };
   const numbers = pageOf("p_n", "Cifras", { ...total, period: "all" }, chart, table);

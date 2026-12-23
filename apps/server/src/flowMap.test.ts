@@ -550,7 +550,7 @@ describe("Boni's map, computed (F8; A-16)", () => {
       roles: [],
       // It did not come with the mail.
       pack: null,
-      steps: [expect.objectContaining({ id: "notify", what: "notify", deps: ["spent", "budget"] })],
+      steps: [expect.objectContaining({ id: "notify", what: "notify", deps: ["notice"] })],
     });
     // It reads and writes no collection: its one arrow is what it tells the devices, the month's notice (the test's
     // «Avisar» told nothing and counts nowhere).

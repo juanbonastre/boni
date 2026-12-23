@@ -29,7 +29,9 @@ import {
   REASONS,
   ruleWords,
   said,
+  stepName,
   summaryWords,
+  triggerNames,
   uniqueName,
 } from "./words.ts";
 
@@ -235,6 +237,31 @@ describe("the words of «Automatizaciones»", () => {
         expr: "{{ $json.sum_importe }}",
       }),
     ).toBe("Suma de Importe");
+  });
+  it("problem 134 · a step called by its id is said by its type, and a text with citations by their fields' names, never as code", () => {
+    const en = translator("en");
+    const step = (x: Partial<Step>) => x as Step;
+    expect(stepName(en, step({ id: "notify", name: "notify", type: "notify" }))).toBe("Notify");
+    const spending = step({
+      id: "trigger",
+      name: "El gasto llega al aviso",
+      type: "boni.spending",
+    });
+    expect(stepName(en, spending)).toBe("Spending reaches the notice");
+    expect(stepName(en, step({ ...spending, name: "El tope" }))).toBe("El tope");
+    const say = summaryWords(
+      en,
+      {},
+      step({ id: "notify", name: "notify", type: "notify" }),
+      (c) => triggerNames(en, "boni.spending")[c.path[0] ?? ""],
+    );
+    const text = { key: "text", control: "value", of: "text", place: "shown" } as never;
+    expect(say(text, { expr: "{{ $json.notice }}" })).toBe("Notice");
+    expect(say(text, { expr: "Los modelos llevan {{ $json.spent }} €" })).toBe(
+      "Los modelos llevan Month's spending €",
+    );
+    // Code is code.
+    expect(say(text, { expr: "{{ $json.spent * 2 }}" })).toBe("{{ $json.spent * 2 }}");
   });
   it("AU-114 · a «Programada»'s rules are said as the flows of before say theirs, on its card the first and how many more", () => {
     const es = translator("es");

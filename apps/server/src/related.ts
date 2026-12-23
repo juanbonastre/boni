@@ -4,8 +4,9 @@
  * points to. Computed from the relations alone, for any collection (D-14): a person's projects, movements and debts; a
  * project's tasks and events. It takes the place of the lists Obsidian's views drew (`![[person.base]]`).
  */
-import { branch } from "@boni/entities";
+import { branch, rolesOf } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { type RecordSays, recordSays, type SaysType } from "@boni/views";
 import { asShown, DataError, userTypes } from "./data.ts";
 
 export interface RelatedRow {
@@ -126,6 +127,8 @@ export function titledRows(store: UserStore, title: string): { rows: TitledRow[]
 export interface FoundRow extends TitledRow {
   /** Every word is in its title (not only in its text): it comes first. */
   inTitle: boolean;
+  /** What tells it from another of the same name, or of none (task 221). */
+  says?: RecordSays;
 }
 
 const MAX_FOUND = 30;
@@ -146,6 +149,20 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
   const limit = MAX_FOUND * 2;
   const inTitle = new Set(store.search(q, { in: "title", limit }));
   const rows: FoundRow[] = [];
+  // Read by its id alone, one for each record shown at most (A-15).
+  const titleOf = (id: string) => {
+    const e = store.get(id, { body: false })?.entity;
+    const v = e && e.deleted === undefined && e.values[schema.types[e.type]?.titleField ?? ""];
+    return typeof v === "string" ? v : undefined;
+  };
+  const defs = new Map<string, SaysType>();
+  const defOf = (t: { id: string; titleField: string; fields: SaysType["fields"] }) => {
+    const known = defs.get(t.id);
+    if (known) return known;
+    const def = { titleField: t.titleField, fields: t.fields, roles: rolesOf(schema, t.id) };
+    defs.set(t.id, def);
+    return def;
+  };
   for (const id of store.search(q, { limit })) {
     if (rows.length >= MAX_FOUND) break;
     // Its values alone: a title and an instant need no text (task 173, A-49).
@@ -161,6 +178,7 @@ export function foundRows(store: UserStore, q: string): { rows: FoundRow[] } {
       title: typeof title === "string" ? title : "",
       updated: e.entity.updated,
       inTitle: inTitle.has(id),
+      ...(t.id === "page" ? {} : { says: recordSays(defOf(t), e.entity.values, titleOf) }),
     });
   }
   return { rows };

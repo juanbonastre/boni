@@ -526,10 +526,11 @@ preguntas · 0,41 €»):
     un modelo.
   - El gasto se relee cada 30 s, también en una ráfaga de llamadas. Antes, mientras llegaban seguidas, se miraba una
     cifra vieja: ni el aviso ni el tope saltaban hasta 30 s de calma.
-  - El disparador da a sus pasos dos valores, «Gasto del mes» y «Presupuesto» (en euros, como texto). Su tarjeta y su
-    panel dicen los dos siempre.
-  - Su paso es «Avisar», la herramienta de siempre, con su texto («Los modelos llevan 8.55 € de 10 € este mes.»). El
-    texto es del flujo: se cambia en el editor como el de cualquier paso, y se le pueden añadir pasos.
+  - El disparador da a sus pasos «Gasto del mes» y «Presupuesto» (en euros, como texto) y «Aviso»: la frase entera
+    en el idioma y el formato de la cuenta («Los modelos llevan 8,55 € de 10,00 € este mes.»). Su tarjeta y su panel
+    los dicen siempre.
+  - Su paso es «Avisar», la herramienta de siempre, con el «Aviso». El texto es del flujo: se cambia en el editor
+    como el de cualquier paso, y se le pueden añadir pasos.
   - Hay una ejecución al mes, cuando salta, sin llamar a ningún modelo. Sale en el Registro con el nombre del flujo y
     cuenta en el mapa como una ejecución suya.
   - Apagado, no avisa, no hay ejecución y el mes no queda marcado: encendido más tarde ese mes, avisa en la siguiente

@@ -767,7 +767,8 @@ test("«enséñame los leídos» (F9, §4.7): Libros filtered by Boni, said in t
   await expect(rows.first()).toContainText("Ficciones");
   const win = page.getByRole("dialog", { name: "Boni" });
   await expect(win.locator(".reply-opened")).toContainText("Libros");
-  expect(await requests(page, "PUT api/")).toEqual([]);
+  const kept = (await requests(page, "PUT api/")).filter((r) => !r.includes("data/language"));
+  expect(kept).toEqual([]);
   // The window closed (Esc), the bar under it is his.
   await page.keyboard.press("Escape");
   await expect(win).toHaveCount(0);
@@ -2402,6 +2403,7 @@ test("the mailbox in Settings: a wrong password is said, a good one connects; co
   const modal = page.locator(".modal");
   await modal.getByRole("tab", { name: "Correo" }).click();
   await expect(modal.getByRole("heading", { name: "Correo" })).toBeVisible();
+  await modal.getByLabel("Servidor IMAP").fill("imap.example.com");
   await modal.getByLabel("Usuario", { exact: true }).last().fill("ejemplo@example.com");
   await modal.getByLabel("Contraseña de aplicación").fill("mala");
   await modal.getByRole("button", { name: "Conectar" }).click();
@@ -3009,7 +3011,7 @@ test("a proposal the calendar already has says so, and «Enlazar» accepts it li
         .map((b) => JSON.parse(b.slice(prefix.length)) as unknown),
     prefix,
   );
-  expect(sent[0]).toMatchObject({ edits: { link: "ext:ucam:u1" } });
+  expect(sent[0]).toMatchObject({ edits: { link: "ext:campus:u1" } });
 });
 
 test("Corregir: task or event is the collection's group, the day and hours are its own rows and move with it (task 47)", async ({

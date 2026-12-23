@@ -419,7 +419,8 @@ test('Ctrl+K finds a page; duplicate, subpage from "/", the trash restores', asy
   await page.keyboard.press("Control+k");
   await expect(page.locator(".find-box")).toBeVisible();
   await page.keyboard.type("doc", { delay: 15 });
-  await expect(page.locator(".find-row")).toHaveCount(1);
+  // The page, then the collection whose name starts the same (task 221, 278).
+  await expect(page.locator(".find-row .find-name")).toHaveText(["Docencia", "Documentos"]);
   await page.keyboard.press("Enter");
   await expect(page.locator(".doc-title")).toHaveValue("Docencia");
   // "/página" makes a subpage, linked from here, and opens it with the caret in its name.

@@ -18,7 +18,7 @@ import * as B from "../core/chartBuilder.ts";
 import type { ChartProblems } from "../core/chartProblems.ts";
 import type { ChartCatalog, ChartFilterRule, ChartSpec, FieldInfo } from "../core/contract.ts";
 import { isIsoDate, parseAmount } from "../core/formLogic.ts";
-import { PALETTE } from "../core/palette.ts";
+import { PALETTE, toneOf } from "../core/palette.ts";
 import { optionList, useStore } from "../store.ts";
 import { SearchList } from "./FormView.tsx";
 import { MenuButton } from "./Menu.tsx";
@@ -437,7 +437,7 @@ export function EditorForm({
                 title={t(`color.${c.name}`)}
                 aria-label={t(`color.${c.name}`)}
                 className={`swatch big${style.colors === "auto" && spec.color === c.hex ? " on" : ""}`}
-                style={{ background: c.hex }}
+                style={{ background: toneOf(c.hex) ?? c.hex }}
                 onClick={() =>
                   edit((s) => ({
                     ...s,

@@ -84,7 +84,7 @@ function filled(): UserStore {
     "Persona",
     [
       field("type", "text"),
-      field("tags", "multiselect", { options: ["ucam", "profesor", "amigo"].map(option) }),
+      field("tags", "multiselect", { options: ["campus", "profesor", "amigo"].map(option) }),
     ],
     { thirdParty: true },
   );
@@ -124,7 +124,7 @@ function filled(): UserStore {
   const ana = entry(s, persona, "registros/personas/ana-ejemplo.md", {
     title: "Ana",
     type: "person",
-    tags: ["o_ucam", "o_profesor"],
+    tags: ["o_campus", "o_profesor"],
   });
   const luis = entry(s, persona, "registros/personas/luis-ejemplo.md", {
     title: "luis-ejemplo",

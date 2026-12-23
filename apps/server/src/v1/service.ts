@@ -1,5 +1,6 @@
 import { toLocal } from "@boni/calendar";
 import {
+  type ChartLang,
   computeChart,
   fold,
   isSpending,
@@ -287,7 +288,7 @@ export class V1Service {
   }
 
   // ----- charts -----
-  compute(c: Caller, spec: V1ChartSpec, drill: string | null = null) {
+  compute(c: Caller, spec: V1ChartSpec, drill: string | null = null, lang?: ChartLang) {
     try {
       validate(moneyProfile, spec);
     } catch (e) {
@@ -298,6 +299,7 @@ export class V1Service {
       this.read(c, (f) => f),
       spec,
       drill,
+      lang,
     );
     const { stale, ...rest } = data;
     return { ...rest, computed_at: this.nowIso(), stale };
@@ -307,7 +309,7 @@ export class V1Service {
    * A chart's numbers over the money a source gives: the account's own (`compute`), or what the models may see of
    * it (a chart pointed at on the screen, F9). One definition, so both give the same numbers from the same rows.
    */
-  computeOver(fin: MoneySource, spec: V1ChartSpec, drill: string | null = null) {
+  computeOver(fin: MoneySource, spec: V1ChartSpec, drill: string | null = null, lang?: ChartLang) {
     let movements: ReturnType<MoneySource["movements"]>;
     let debts: ReturnType<MoneySource["debts"]>;
     let kindOf: KindOf;
@@ -322,6 +324,7 @@ export class V1Service {
         monthsWithData: monthsWithData(movements),
         drill,
         stale: false,
+        ...(lang ? { lang } : {}),
       });
     } catch (e) {
       if (e instanceof SpecError) throw new Invalid(e.message);
@@ -334,10 +337,10 @@ export class V1Service {
     return this.store.chart(account, id);
   }
 
-  chartData(c: Caller, id: string, drill: string | null) {
+  chartData(c: Caller, id: string, drill: string | null, lang?: ChartLang) {
     const spec = this.store.chart(c.account, id);
     if (!spec) throw new NotFound(id);
-    return this.compute(c, spec, drill);
+    return this.compute(c, spec, drill, lang);
   }
 
   private checked(spec: V1ChartSpec): V1ChartSpec {

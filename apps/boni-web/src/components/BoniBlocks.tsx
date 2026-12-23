@@ -1,5 +1,6 @@
 import { type ControlBlock, passedValues } from "@boni/views";
 import { ChevronRight } from "lucide-react";
+import { ownName } from "../core/ownNames.ts";
 import type { T } from "../i18n.ts";
 import { openPageWith, useStore } from "../store.ts";
 
@@ -24,6 +25,8 @@ export function LinkBlock({
 }) {
   const t = useStore((s) => s.t);
   const page = useStore((s) => s.pages?.find((p) => p.id === block.to));
+  // A link of Boni's own to another of its pages is said in the app's language.
+  const title = block.title && page?.template ? ownName(t, block.title, "block") : block.title;
   return (
     <button
       type="button"
@@ -32,7 +35,7 @@ export function LinkBlock({
       onClick={() => void openPageWith(block.to, passedValues(block.pass, controls))}
     >
       <span className="models-row-main">
-        <span className="models-name">{block.title || page?.title || t("block.pageGone")}</span>
+        <span className="models-name">{title || page?.title || t("block.pageGone")}</span>
         {!page && <span className="muted small">{t("block.pageGone")}</span>}
       </span>
       <ChevronRight size={15} strokeWidth={1.8} aria-hidden="true" />

@@ -236,7 +236,6 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
 }) => {
   await libros(page);
   const menu = page.getByRole("dialog", { name: "Opciones de la fila" });
-  const head = page.locator(".db-head");
   const opens = async (card: ReturnType<Page["locator"]>) => {
     await card.click({ button: "right", position: { x: 40, y: 10 } });
     await grown(menu);
@@ -1118,7 +1117,7 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
       const canvas = new OffscreenCanvas(image.width, image.height);
       const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
       const probe = document.createElement("i");
-      probe.style.color = "var(--accent)";
+      probe.style.color = "var(--focus)";
       document.body.append(probe);
       const accent = (getComputedStyle(probe).color.match(/\d+/g) ?? []).map(Number);
       probe.remove();
@@ -1128,7 +1127,7 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
         [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].every(
           (v, i) => Math.abs(v - (accent[i] ?? 0)) < 10,
         );
-      // A side is whole when a line of the accent runs near it at each of nine points of its length.
+      // A side is whole when a line of the focus runs near it at each of nine points of its length.
       const whole = (length: number, at: (along: number, deep: number) => boolean) =>
         Array.from({ length: 9 }, (_, i) => Math.floor(((i + 0.5) * length) / 9)).every((along) =>
           [0, 1, 2, 3].some((deep) => at(along, deep)),
@@ -1796,8 +1795,9 @@ test("with Tab alone: the kinds in their order, «Deshacer» in its toast, and a
     .toBe(true);
 });
 
-test.describe("on a phone, in English", () => {
-  test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+// (A phone shows the collection as its list, without columns: task 221, 254. A small tablet has the table.)
+test.describe("on a small tablet, in English", () => {
+  test.use({ viewport: { width: 700, height: 860 }, hasTouch: true, isMobile: true });
   test("a change of kind asks, changes and is undone, and a date is written, all within the screen and in English (task 209)", async ({
     page,
   }) => {
@@ -1814,17 +1814,14 @@ test.describe("on a phone, in English", () => {
         },
       ],
     });
-    await page
-      .locator(".m-tabs")
-      .getByRole("button", { name: /^Pages/ })
-      .tap();
-    await page.locator(".m-item-main", { hasText: "Lecturas" }).tap();
+    await page.getByRole("button", { name: /^Show the sidebar/ }).tap();
+    await page.locator(".sidebar .page-row", { hasText: "Lecturas" }).tap();
     const head = page.locator(".db-table thead");
     const within = async (el: Locator) => {
       await expect
         .poll(async () => {
           const b = await el.boundingBox();
-          return !!b && b.x >= 0 && b.x + b.width <= 412 && b.y >= 0 && b.y + b.height <= 860;
+          return !!b && b.x >= 0 && b.x + b.width <= 700 && b.y >= 0 && b.y + b.height <= 860;
         })
         .toBe(true);
     };
@@ -1864,7 +1861,7 @@ test.describe("on a phone, in English", () => {
     await notice.locator(".db-cell").tap();
     await notice.getByLabel("Notice").fill("2026-12-24T09:30");
     const field = await notice.getByLabel("Notice").boundingBox();
-    expect(field && field.width <= 412).toBe(true);
+    expect(field && field.width <= 700).toBe(true);
     await page.keyboard.press("Enter");
     // (The cells write dates in Spanish in both languages: older than this test, which does not hold it to that.)
     await expect(notice).toContainText(/24 de?i?c 2026/i);
