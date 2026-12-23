@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { AnthropicProvider, JevProvider, OpenAIProvider } from "@boni/agent";
 import { devicesOf, wrappedKeysIn } from "@boni/identity";
 import { startCheckpoints, wrappedKeyProvider } from "@boni/store";
+import { readAccount } from "./account.ts";
 import { AgentHost } from "./agent.ts";
 import { listUsers } from "./auth.ts";
 import { wireAutomationModels } from "./automations/ai.ts";
@@ -11,6 +12,7 @@ import { startBackups } from "./backups.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
+import { forgetGone, recheckCalendars } from "./health.ts";
 import { makeApp, serve } from "./http.ts";
 import { Mails } from "./mail.ts";
 import { memory, memoryLine } from "./memory.ts";
@@ -143,12 +145,23 @@ const keep = Number(process.env.BONI_BACKUPS ?? 14);
 // system.db, and each account's store (encrypted with the account's data key).
 const stopBackups =
   dbPath !== ":memory:" && keep > 0
-    ? startBackups(db, join(dirname(dbPath), "backups"), keep, {
-        usersDir,
-        accounts: () => listUsers(db).map((u) => u.id),
-        store: (a) => agent.store(a),
-        master: key,
-      })
+    ? startBackups(
+        db,
+        join(dirname(dbPath), "backups"),
+        keep,
+        {
+          usersDir,
+          accounts: () => listUsers(db).map((u) => u.id),
+          store: (a) => agent.store(a),
+          master: key,
+        },
+        // The first copy ends before the phone's notices are wired (makeApp, below): told once everything is.
+        (code) =>
+          void setImmediate(() => {
+            for (const u of listUsers(db))
+              agent.health.report(u.id, { key: "copies", kind: "copies" }, code);
+          }),
+      )
     : () => {};
 // The accounts' files out of their stores onto disk, a step at a time while the server answers, and their sweep.
 const keys = wrappedKeyProvider(key, wrappedKeysIn(db));
@@ -287,6 +300,21 @@ const automationScheduler = new AutomationScheduler({
   },
 });
 automationScheduler.start();
+// What stopped working and could not be told yet, and what nothing else would try soon, tried again (health.ts).
+agent.health.start(
+  () => listUsers(db).map((u) => u.id),
+  (account) => {
+    recheckCalendars(agent.health, feeds, account, readAccount(db, key, account).externals);
+    forgetGone(agent.health, account, {
+      phone: () => push?.shows(account) ?? false,
+      automation: (id) => {
+        const a = agent.store(account).journal.automation(id);
+        return !!a && !a.deleted && a.enabled && a.published !== null;
+      },
+    });
+    if (agent.health.failing(account).push) void push?.probe(account);
+  },
+);
 // A run of an automation cut by the last stop is «Interrumpida» (decision 12): opening each account's store marks
 // its runs that were queued or running, and none is continued by itself (automations/runs.ts).
 if (agent.hasData) for (const u of listUsers(db)) agent.store(u.id);

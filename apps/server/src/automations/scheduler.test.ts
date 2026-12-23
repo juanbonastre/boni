@@ -618,6 +618,70 @@ describe("a failure that started alone (F14d)", () => {
     }
   });
 
+  it("AU-102 A-52 · once told, it is told to work again, once, when an hour of it ends well; a run by hand that ends well tells nothing, and one Boni was off for is not told back", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-avisos-"));
+    const host = new AgentHost({ dataDir: dir, providers: null });
+    try {
+      const pushed: string[] = [];
+      host.pushNotice = (_account, text) => pushed.push(text);
+      const s = host.store(1);
+      seeded(s);
+      const h = hourly(s);
+      h.answer(throwing("se rompió"));
+      await h.next();
+      await h.next();
+      expect(pushed).toHaveLength(1);
+      h.answer(answering());
+      await h.next();
+      await h.next();
+      expect(pushed.slice(1)).toEqual([
+        expect.stringMatching(
+          /^Vuelve a funcionar: la automatización «Revisar pedidos»\. Fallaba desde /,
+        ),
+      ]);
+      // Put right by his hand: he sees it on its screen.
+      h.answer(throwing("se rompió"));
+      await h.next();
+      expect(pushed).toHaveLength(3);
+      h.answer(answering());
+      await ran(s, h.a.id, h.a.step("A su hora"), { date: at(11) }, { box: h.box });
+      await h.next();
+      expect(pushed).toHaveLength(3);
+      expect(missRun(s, h.a.id, h.a.step("A su hora"), at(22), Date.now())).toBe(true);
+      expect(pushed.slice(3)).toEqual([
+        "Revisar pedidos no corrió a su hora: Boni estaba apagado.",
+      ]);
+      expect(host.health.failing(1)).toEqual({});
+    } finally {
+      host.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AU-102 A-52 · a failure that something already told explains tells nothing, and the next one, for its own reason, does", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-avisos-"));
+    const host = new AgentHost({ dataDir: dir, providers: null });
+    try {
+      const pushed: string[] = [];
+      host.pushNotice = (_account, text) => pushed.push(text);
+      const s = host.store(1);
+      seeded(s);
+      const h = hourly(s);
+      h.answer(throwing("se rompió"));
+      const explained = vi.spyOn(host.health, "explains").mockReturnValue(true);
+      await h.next();
+      await h.next();
+      expect(pushed).toEqual([]);
+      explained.mockReturnValue(false);
+      await h.next();
+      await h.next();
+      expect(pushed).toEqual(["Revisar pedidos falló en «Calcular»: el código falló."]);
+    } finally {
+      host.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("AU-102 · three failures in a row give one notice; after a run that ends well, or a new published version, the next failure notifies again", async () => {
     const s = files.store();
     const h = hourly(s);

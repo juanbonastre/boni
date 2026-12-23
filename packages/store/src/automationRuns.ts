@@ -144,6 +144,8 @@ export interface AutomationRunRow {
 export interface AutomationRunMark {
   state: AutomationRunState;
   version: number | null;
+  /** What it told, as kept with it. */
+  notice: string | null;
 }
 
 /** What is kept whole of an automation's runs (AU-103): `keep` real ones younger than `since`, and `tests` tests. */
@@ -561,14 +563,20 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       // Before it: asked earlier, or in the same millisecond and kept before it (ids are random within one).
       const r = db
         .prepare(
-          `SELECT state, version FROM automation_runs
+          `SELECT state, version, notice FROM automation_runs
            WHERE automation = ? AND (at < ? OR (at = ? AND rowid < ?)) AND test = 0
              AND (state = 'done' OR (started_by = 'schedule' AND retry_of IS NULL
                                       AND state IN ('failed', 'interrupted', 'missed')))
            ORDER BY at DESC, id DESC LIMIT 1`,
         )
         .get(me.automation, me.at, me.at, me.n) as Record<string, unknown> | undefined;
-      return r ? { state: r.state as AutomationRunState, version: num(r.version) } : null;
+      return r
+        ? {
+            state: r.state as AutomationRunState,
+            version: num(r.version),
+            notice: (r.notice as string | null) ?? null,
+          }
+        : null;
     },
     pruneAutomationRuns: (automation, k) =>
       atomic(() => {

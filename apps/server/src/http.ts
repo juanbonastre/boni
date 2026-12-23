@@ -358,9 +358,24 @@ export function makeApp(opts: ServerOptions): App {
     // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
     if (push)
       agentHost.pushNotice = (account, text) =>
-        void push
+        push
           .notice(account, text)
-          .catch((e) => console.warn("push notice failed", e instanceof Error ? e.message : e));
+          .then((n) => n > 0 || !push.shows(account))
+          .catch((e) => {
+            console.warn("push notice failed", e instanceof Error ? e.message : e);
+            return false;
+          });
+    // Task 208: the phone's distributor and the external calendars, among what is told when it stops working.
+    if (push)
+      push.onPost = (account, code) =>
+        agentHost.health.report(account, { key: "push", kind: "push" }, code);
+    opts.feeds.onDownload = (account, id, code) => {
+      const thing = { key: `calendar:${id}`, kind: "calendar" as const };
+      if (code === null) return agentHost.health.works(account, thing.key);
+      const name = readAccount(db, key, account).externals.find((c) => c.id === id)?.name;
+      // One being tried before it is saved, or already removed, is not his to be told about.
+      if (name !== undefined) agentHost.health.failed(account, { ...thing, name }, code);
+    };
   }
   const v1store = new V1Store(db);
   /** The account's store when it keeps its movements in Boni (the collection Movimiento). */

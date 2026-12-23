@@ -82,9 +82,31 @@ export function backupStoresNow(
   return made;
 }
 
-/** A copy now (if today's is missing) and then every few hours; returns the function that stops it. */
-export function startBackups(db: Db, dir: string, keep: number, stores?: StoreBackups): () => void {
+/** How long a copy that failed waits to be tried again: over the hour after which it is told (health.ts). */
+const AGAIN_MS = 65 * 60_000;
+
+/** Why a copy failed, as a fixed code. */
+export const backupCode = (e: unknown): string => {
+  const x = e as { code?: unknown; errcode?: unknown } | null;
+  // Node's, and SQLite's SQLITE_FULL.
+  return x?.code === "ENOSPC" || x?.code === "EDQUOT" || x?.errcode === 13 ? "disk-full" : "failed";
+};
+
+/**
+ * A copy now (if today's is missing) and then every few hours, sooner after one that failed; returns the function
+ * that stops it. `onEnd`: how each went, null or a code (task 208).
+ */
+export function startBackups(
+  db: Db,
+  dir: string,
+  keep: number,
+  stores?: StoreBackups,
+  onEnd: (code: string | null) => void = () => {},
+): () => void {
+  let again: ReturnType<typeof setTimeout> | undefined;
   const run = () => {
+    clearTimeout(again);
+    let code: string | null = null;
     try {
       const made = backupNow(db, dir, keep);
       if (made) console.log(`backup ${made}`);
@@ -92,10 +114,21 @@ export function startBackups(db: Db, dir: string, keep: number, stores?: StoreBa
         for (const f of backupStoresNow(db, dir, keep, stores)) console.log(`backup ${f}`);
     } catch (e) {
       console.warn("backup failed", e instanceof Error ? e.message : e);
+      code = backupCode(e);
+      again = setTimeout(run, AGAIN_MS);
+      again.unref?.();
+    }
+    try {
+      onEnd(code);
+    } catch (e) {
+      console.warn("backup not told", e instanceof Error ? e.message : e);
     }
   };
   run();
   const timer = setInterval(run, 6 * 3_600_000);
   timer.unref?.();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    clearTimeout(again);
+  };
 }

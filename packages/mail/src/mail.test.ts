@@ -249,7 +249,13 @@ Yo puedo ese día.
 /** A fake IMAP server: answers from a script, keeps what it was asked. */
 /** A Gmail thread id as Gmail gives it (an invented one). */
 const THREAD = "1798273412345678901";
-function fakeImap(mails: Record<number, string>, password = "una-clave-de-prueba", gmail = false) {
+function fakeImap(
+  mails: Record<number, string>,
+  password = "una-clave-de-prueba",
+  gmail = false,
+  /** What every login is answered, whatever its password. */
+  login?: string,
+) {
   const asked: string[] = [];
   const server: Server = createServer((s) => {
     s.write("* OK fake IMAP ready\r\n");
@@ -262,7 +268,8 @@ function fakeImap(mails: Record<number, string>, password = "una-clave-de-prueba
         asked.push(line);
         const [tag, ...rest] = line.split(" ");
         const cmd = rest.join(" ");
-        if (/^LOGIN /.test(cmd))
+        if (/^LOGIN /.test(cmd) && login) s.write(`${tag} ${login}\r\n`);
+        else if (/^LOGIN /.test(cmd))
           s.write(
             cmd.includes(`"${password}"`)
               ? `${gmail ? "* CAPABILITY IMAP4rev1 X-GM-EXT-1 UIDPLUS\r\n" : ""}${tag} OK logged in\r\n`
@@ -341,6 +348,31 @@ const open = async (
 };
 
 describe("the read-only IMAP client", () => {
+  it("a login refused for now is not a wrong password (A-52)", async () => {
+    const codes: string[] = [];
+    for (const answer of [
+      "NO [AUTHENTICATIONFAILED] Invalid credentials, try again later",
+      "NO [ALERT] Too many simultaneous connections. (Failure)",
+      "NO [UNAVAILABLE] Temporary authentication failure",
+    ]) {
+      const f = await fakeImap({}, undefined, false, answer);
+      servers.push(f.server);
+      codes.push(
+        await ImapReader.open({
+          host: "imap.example.com",
+          user: "ejemplo@example.com",
+          password: "una-clave-de-prueba",
+          timeoutMs: 3000,
+          connect: () => new Socket().connect(f.port, "127.0.0.1"),
+        }).then(
+          () => "in",
+          (e) => (e as { code: string }).code,
+        ),
+      );
+    }
+    expect(codes).toEqual(["auth", "protocol", "protocol"]);
+  });
+
   it("logs in, opens the folder read-only, finds new mail by UID and fetches it with PEEK", async () => {
     const { r, asked } = await open({ 11: HTML_ONLY, 12: PLAIN });
     expect(await r.examine()).toEqual({ uidValidity: 777, uidNext: 13, exists: 3 });

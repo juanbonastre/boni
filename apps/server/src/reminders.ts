@@ -66,11 +66,21 @@ export const NOTICES_PER_HOUR = 10;
  * notices at once, sealed for each device (webpush.ts): the distributor never reads it. The recipient is the
  * code's: the account's own devices, never an argument (docs/nucleo.md 7.9).
  */
+/** How a sealed message says it is (RFC 8291). */
+const SEALED = {
+  "content-encoding": "aes128gcm",
+  "content-type": "application/octet-stream",
+};
+
 export class Push {
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
   /** When each account's latest notices went out (the hourly cap). */
   private sentAt = new Map<number, number[]>();
   private readonly db: Db;
+  /** How the distributor took the last posts to an account's devices: null, or a code (health.ts, task 208). */
+  onPost:
+    | ((userId: number, code: "network" | "push-failed" | "push-refused" | null) => void)
+    | null = null;
   private readonly opts: {
     hosts: string[];
     token?: string;
@@ -159,9 +169,31 @@ export class Push {
   private async send(userId: number): Promise<void> {
     await Promise.all(
       this.rows(userId, "reminders").map((r) =>
-        this.post(r.token_hash, r.endpoint, "reminders", {}),
+        this.post(userId, r.token_hash, r.endpoint, "reminders", {}),
       ),
     );
+  }
+
+  /**
+   * Whether the distributor takes the account's notices again: a message that says nothing, which the app leaves out
+   * (it shows only `kind` «notice»), so a failure is seen to last and to end without waiting for the next notice.
+   */
+  async probe(userId: number): Promise<void> {
+    const text = Buffer.from(JSON.stringify({ kind: "probe" }));
+    for (const r of this.rows(userId, "notices")) {
+      const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
+      if (!validKeys(keys)) continue;
+      await this.post(userId, r.token_hash, r.endpoint, encrypt(text, keys), {
+        ...SEALED,
+        ttl: "0",
+        urgency: "very-low",
+      });
+    }
+  }
+
+  /** Whether the account has a device that shows Boni's notices. */
+  shows(userId: number): boolean {
+    return this.rows(userId, "notices").length > 0;
   }
 
   /**
@@ -199,21 +231,27 @@ export class Push {
           return false;
         }
         // RFC 8030: how it is sealed, how long it may wait for the device (a day) and that it should wake it.
-        return this.post(r.token_hash, r.endpoint, body, {
-          "content-encoding": "aes128gcm",
-          "content-type": "application/octet-stream",
+        return this.post(userId, r.token_hash, r.endpoint, body, {
+          ...SEALED,
           ttl: "86400",
           urgency: "high",
         });
       }),
     );
     const n = sent.filter(Boolean).length;
+    // One that reached nobody does not take the place of the next.
+    if (!n) {
+      const counted = this.sentAt.get(userId) ?? [];
+      const mine = counted.indexOf(now);
+      if (mine >= 0) counted.splice(mine, 1);
+    }
     this.log(`push ${userId}: notice sent to ${n} of ${rows.length} devices`);
     return n;
   }
 
   /** One post to a distributor's address; false when it did not take it. */
   private async post(
+    userId: number,
     tokenHash: string,
     endpoint: string,
     body: string | Buffer,
@@ -235,9 +273,16 @@ export class Push {
       });
       // The distributor forgot this address (the app was removed): stop posting there.
       if (res.status === 404 || res.status === 410) this.unregister(tokenHash);
+      else if (res.ok) this.onPost?.(userId, null);
+      else
+        this.onPost?.(
+          userId,
+          res.status === 401 || res.status === 403 ? "push-refused" : "push-failed",
+        );
       return res.ok;
     } catch (e) {
       console.warn("push failed", e instanceof Error ? e.message : e);
+      this.onPost?.(userId, "network");
       return false;
     }
   }

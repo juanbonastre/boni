@@ -38,10 +38,23 @@ export function makeFetcher(opts: { allowPrivate?: boolean } = {}): Fetcher {
   };
 }
 
+/** Why a download failed, as a fixed code: what the other server said never goes on. */
+export function feedCode(e: unknown): string {
+  if (e instanceof NetSafetyError) {
+    const status = e.code === "http" ? /^HTTP (\d{3})$/.exec(e.message)?.[1] : undefined;
+    return status ? `http-${status}` : e.code;
+  }
+  const code = (e as { code?: unknown } | null)?.code;
+  // A name that does not resolve, a connection refused or cut: Node's own codes.
+  return typeof code === "string" && /^E[A-Z_]+$/.test(code) ? "network" : "failed";
+}
+
 /** The last copy of each account's calendars, downloaded again when older than a few minutes. */
 export class Feeds {
   private copies = new Map<string, FeedCopy & { url: string }>();
   private readonly fetcher: Fetcher;
+  /** How each download went: null, or a code of why not (health.ts, task 208). */
+  onDownload: ((userId: number, id: string, code: string | null) => void) | null = null;
 
   constructor(fetcher: Fetcher) {
     this.fetcher = fetcher;
@@ -52,7 +65,14 @@ export class Feeds {
     const c = this.copies.get(key);
     if (c && c.url === url && !fresh && Date.now() - c.at < FRESH_MS)
       return { text: c.text, at: c.at };
-    const text = await this.fetcher(url);
+    let text: string;
+    try {
+      text = await this.fetcher(url);
+    } catch (e) {
+      this.onDownload?.(userId, id, feedCode(e));
+      throw e;
+    }
+    this.onDownload?.(userId, id, /BEGIN:VCALENDAR/i.test(text) ? null : "not-calendar");
     const copy = { url, text, at: Date.now() };
     this.copies.set(key, copy);
     return { text, at: copy.at };
