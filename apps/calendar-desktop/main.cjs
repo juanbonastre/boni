@@ -414,13 +414,14 @@ function peekClick() {
 }
 /**
  * Boni has just installed a new version of this app (A-52): it starts again, in the tray if it was there. An event being
- * written, or a question open, is not cut: it waits until that is closed or the window put away.
+ * written (a field with the cursor, a new one with no title yet), or a question open, is not cut: it waits until that is
+ * done or the window put away. An event only being looked at does not hold it.
  */
 async function startUpdated() {
   if (quitting) return;
   const shown = BrowserWindow.getAllWindows().filter((w) => w.isVisible());
   const writing =
-    '!!document.querySelector("[role=dialog]") || !!document.activeElement?.matches("input, textarea, [contenteditable]")';
+    '!!document.querySelector("[aria-modal=true], .title-input:placeholder-shown") || !!document.activeElement?.matches("input, textarea, [contenteditable]")';
   const busy = await Promise.all(
     shown.map((w) => w.webContents.executeJavaScript(writing).catch(() => false)),
   );

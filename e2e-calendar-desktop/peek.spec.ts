@@ -284,26 +284,35 @@ test("A-52 · a new version installed: it starts again once nothing is being wri
     app.quit = () => void w.said.push("quit");
   });
   const said = () => run.evaluate(() => (globalThis as unknown as { said: string[] }).said);
+  // An event's card open, only looked at (the test before may leave one), does not hold it.
+  await main.evaluate(() => {
+    const card = document.createElement("div");
+    card.setAttribute("role", "dialog");
+    document.body.append(card);
+  });
   const updated = () =>
     run.evaluate(
       ({ app }) => void app.emit("second-instance", {}, ["boni-calendar", "--updated"], "/"),
     );
-  await main.evaluate(() => {
-    const field = document.createElement("input");
-    field.id = "written";
-    document.body.append(field);
-    field.focus();
-  });
-  await updated();
-  // Asked, the page answers before anything else does: still nothing after its answer.
-  await main.evaluate(() => document.activeElement?.id);
-  expect(await said()).toEqual([]);
-  await main.evaluate(() => document.getElementById("written")?.remove());
-  await expect.poll(said, { timeout: 10_000 }).toEqual(["relaunch ", "quit"]);
-  await updated();
-  expect(await said()).toEqual(["relaunch ", "quit"]);
-  // The app really quits for the suite's own closing.
-  await run.evaluate(({ app }) => {
-    app.quit = (globalThis as unknown as { quit(): void }).quit;
-  });
+  try {
+    await main.evaluate(() => {
+      const field = document.createElement("input");
+      field.id = "written";
+      document.body.append(field);
+      field.focus();
+    });
+    await updated();
+    // Asked, the page answers before anything else does: still nothing after its answer.
+    await main.evaluate(() => document.activeElement?.id);
+    expect(await said()).toEqual([]);
+    await main.evaluate(() => document.getElementById("written")?.remove());
+    await expect.poll(said, { timeout: 10_000 }).toEqual(["relaunch ", "quit"]);
+    await updated();
+    expect(await said()).toEqual(["relaunch ", "quit"]);
+  } finally {
+    // The app really quits for the suite's own closing.
+    await run.evaluate(({ app }) => {
+      app.quit = (globalThis as unknown as { quit(): void }).quit;
+    });
+  }
 });
