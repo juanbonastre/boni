@@ -7,6 +7,132 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-23 (fifty-sixth) — server 0.8.132 · Boni desktop 0.4.97 · Boni Calendar desktop 0.8.29 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, the small problems of the December testing campaign, the dates past midnight, the keyboard
+and the screen reader, and the mails «Leer correo» lost. It is also the last one installed by hand: the next ones are
+installed from the app, the server's from the phone too.
+
+Needs:
+- In this order: the server, the two desktop apps, the two Android apps. Boni, on the desktop and on Android, must not go
+  before the server: with the server before, «Duplicar» in a table makes an empty row (checked), and a chart's category
+  does not open its movements. Boni Calendar's apps may go at any moment, and the apps of before work with this server.
+- The server, 0.8.132, first; it replaces 0.8.131. **A store migration** (39 to 40): two indexes, no row touched, made by
+  itself at the first start. The day's sealed copy is enough; installed without the piece below, a copy by hand of
+  the account's store with the server stopped is worth its minute, as before every migration.
+- To install the server from «Ajustes → Servidor»: the piece `boni-update` set up beside it, once (`docs/servidor.md`,
+  «Actualizarse»). The screen comes with this release, so this one is asked of the piece itself or installed as before;
+  the next ones, from the app or by asking an assistant for it, always with the owner's one-time code. The piece copies
+  the databases with the server stopped, so no copy by hand is needed, and nothing new has to be installed for it.
+- Boni desktop 0.4.97 (`release/boni_0.4.97_amd64.deb`), after the server; it replaces 0.4.96.
+- Boni Calendar desktop 0.8.29 (`release/boni-calendar-desktop_0.8.29_amd64.deb`), with it; it replaces 0.8.28. Both are
+  installed by hand this last time, and both are needed for the button: from the next release, «Actualizar» in Boni's
+  «Ajustes → Escritorio» installs the two. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.532 and Boni Calendar Android 0.1.173, from main, through Obtainium, last.
+- Going back: the server's 0.8.131 opens the data this release leaves, with nothing to put back (checked in both
+  directions on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). One thing it does not
+  understand: the figure «Cambios de las IAs» of the page «Uso de la IA» says it cannot be computed until this release is
+  back. Boni's apps go back with the server.
+
+For him to look at, because it changes what he sees of his data:
+- **«Cambios de las IAs»**, in «Uso de la IA», counts only what an AI changed: it counted everybody's changes, so the
+  figure goes down.
+- **«Leer correo»** reads again, after the new ones and with at most 50 of the day's 150 calls, the mails that failed in
+  the last 30 days: late proposals may come to the Bandeja for some days.
+- **What the models have spent this month** can move by the calls of the first hours of the 1st.
+
+Not verified: the apps on a real phone; the server's image, built only where it is deployed; the migration on the owner's
+own store and disk; the first real update by the piece `boni-update`; the first run of the workflow that publishes the
+desktop packages.
+
+What it brings:
+- 68 small problems of the test campaign no longer happen in Boni: the page editor, tables and views, charts, «Mis datos», images, the trash, limits and dates.
+  - **Nothing is lost**: a file with a very long name, or one that starts with a dot, is kept under a name Boni takes,
+    and one that is not kept says why; a page's name over 120 characters stays whole and says it is not saved; a done
+    task turned into a list and back is still done; the first letters typed in a cell are all kept. After deleting a
+    block from its menu, «Deshacer» brings back that block alone: what was written since stays, and another page opened
+    meanwhile is not written over.
+  - **The editor**: icons in a block's menu and in «/», and the block lit while its menu is open; a closed
+    «Desplegable» goes with all it folds; Ctrl+Retroceso joins lines; Arabic and Hebrew go from right to left; the link
+    to a page in the trash offers «Restaurar». On the phone a block's menu is a sheet from below.
+  - **Tables**: «Duplicar» in a row's menu; a row brought back is where it was; a filter taken off has «Deshacer»; a
+    cell with several dates is edited; a month has its weekdays; cards say what each value is.
+  - **Charts**: a value is written only where it fits; axes in the app's language («2,5 mil»); amounts with their
+    currency and durations in hours. On the phone, one «Volver», step by step, and a category opens its movements. An
+    expense just saved has «Deshacer», also when it was saved with no connection.
+  - **«Mis datos»**: the diagram opens to be read, with every relation's name in sight; moving a collection has
+    «Deshacer»; one that cannot be deleted names the collection inside it.
+- Boni Calendar, the small problems of the testing campaign (task 224):
+  - The week: seven whole days with no strip of the next, the hours whole and never under the current time, a «+N» with its
+    list where many events coincide, and an event over midnight says its real hours and that it goes on. The number of the week
+    is right with weeks from Sunday, and is in the month and the small month too.
+  - The detail: dates as «Mar 22 dic ’26» and «21 dic 2026, 18:44», the app's own date picker, «21h» and «3 p. m.» are read
+    and an impossible hour is said, a link without «https://» is completed, names on one edge and values on another, and undo
+    leaves it open.
+  - Deleting a series says how many events went; dropping an event where it was leaves nothing to undo; proposals are not chosen
+    with the rest; an external calendar taken away comes back with «Deshacer»; a setting is kept as soon as it changes.
+  - The small month is one Tab stop with arrows; the sidebar folds by itself in a narrow window; Settings and «Propiedades»
+    share one look, with short texts; the light theme is light from the first moment.
+  - The phone: «+N», the notices and the corner of the hours are for a finger, «Abrir como ventana» goes back to the sheet, and
+    the help tells the gestures.
+  - The description of a Google event is read as clean text. English: «1 week», «Del», «1 Dec».
+- Boni: durations in tables read «45min», «1h», «1h 15min», as in the calendar; several English texts.
+- 83 more small problems of the test campaign no longer happen in Boni: the sidebar and getting around, «Buscar»,
+  «Automatizaciones», «Ajustes», the conversation, the Bandeja, the phone, the light theme, dates and speed (task 225).
+  - **The sidebar**: its right edge is dragged (double click puts it back), what is folded stays folded after a reload,
+    «Buscar» and Boni's places stay in sight, and every row has one edge and one size. A reload comes back to the screen
+    you were in. The browser's tab says the page's name.
+  - **«Buscar»**: a reader says the marked result, notes of one name say how they begin, and a title made only of signs is
+    found.
+  - **«Automatizaciones»**: Ctrl+A takes every step, arrows and Enter work in «Buscar un paso», a step nothing leads to
+    says so, and one deleted in another tab offers «Restaurar». «Ejecuciones» says what each run did, when and how it
+    ended, and a click opens it.
+  - **«Ajustes»**: one look in every tab, all of them in sight on the phone, no opening paragraphs; taking a model off has
+    «Deshacer»; the user's name may be typed with any capitals.
+  - **The conversation and the Bandeja**: a model has its name («Claude Opus 5.5»); `Ctrl+Z` takes back the last decision
+    and the focus goes to the next card; the panels of the right are one size; «Señalar» works in «Mis datos».
+  - **The phone**: 48 px for a finger; «+» and back with nothing written leaves nothing; a notice covers neither the box
+    nor an open sheet, and a deletion says what was deleted.
+  - **With no connection** everything says «Sin conexión», for as long as it lasts, and nothing says it is empty.
+  - **Dates** are «Hoy, 21:40» or «21 dic, 21:40» everywhere, and the small texts and hints have more contrast.
+  - **Speed**: the first load sends 0.6 MB and no longer 2.8, and a long note sends only what changed in it.
+  - The names of files show hidden characters, and those of the export are ones Windows takes.
+- In the light theme the edge of every field and a switch that is off are seen clearly: the empty «Comercio» of «Apuntar
+  gasto», «Buscar un paso», the box you write to Boni in. The dark theme stays as it was (task 225).
+- An automation that came from the former format says «Volver al formato anterior», and its notices say the same: «flujo»
+  is no longer read anywhere in the app.
+- «Ajustes → Servidor»: the server's version, the newest published one, and installing it from there, also on the phone, with
+  the owner's one-time code; it says each step and, if the new one does not start well, that the one before is back with
+  the data of before (task 230). Until the piece that installs is set up beside the server, it says that the server is
+  updated by hand.
+- The server can also be updated by asking an assistant for it («actualiza el servidor»), with the owner's one-time code: Boni's
+  MCP has `server_status` (what runs, what is published, how the last update ended) and `server_update` (task 233). Without a
+  good code nothing is installed, whatever the assistant has read, and the code is kept nowhere.
+- «Ajustes → Escritorio → Las apps de este ordenador»: when the server is newer than Boni or Boni Calendar on this
+  computer, a notice says it and «Actualizar» downloads both, asks for the system's password once, installs them and opens
+  them again (task 232). Both apps of this release are installed by hand one last time: the button is in Boni, and only
+  this Boni Calendar knows how to start again when asked.
+- From this release on, each release publishes both desktop packages on GitHub by itself (`.github/workflows/desktop.yml`).
+- A mail that «Leer correo» could not finish reading is no longer lost: when the day's 150 calls ran out halfway, when 20
+  questions were already waiting for an answer, or when the model answered badly, Boni reads it again by itself.
+  - The mails that failed this way in the 30 days before the update are read too, a few each day, after the new ones.
+  - The cap of the day (150) and the 20 questions stay as they were. A mail that fails three times stays in «Fallos».
+- «Reintentar» works on a run that started with a mail; it was always refused.
+- The last dates that went by another day than the owner's no longer do, just past midnight and on the days the clocks
+  change (task 227):
+  - What the models have spent this month, its days and its budget start at the owner's midnight on the 1st, not one or
+    two hours later; a budget that was spent opens again then. On the day of the update the month's figure can move by
+    the calls of those hours.
+  - «Ayer» in «Ejecuciones», «Papelera» and an automation's versions, and in the notice of the mails an automation did
+    not take, is always the day before.
+  - The export's file name and the date inside it are today's past midnight.
+  - The rules that close records to the AI by date use the server's time zone wherever the apps and the assistants read;
+    in Madrid nothing changes.
+  - Boni Calendar's palette puts an all-day event in its place when it orders what it finds by nearness.
+- Boni with the keyboard alone or a screen reader (task 228): a page's number says its name and its value, and Enter on
+  it opens the rows it counts, as a click does; in «Recortar», Tab goes to each corner of the box, the arrows resize it
+  from there (with Shift, faster) and its size is said. Nothing looks different, except the words that explain the crop.
+
 ## 2026-12-23 (fifty-fifth) — server 0.8.131 · Boni desktop 0.4.96 · Boni Calendar desktop 0.8.28 · Boni Android · Boni Calendar Android
 
 What it brings to the apps is, above all, the fixes of the testing campaign of December: its critical problems, its
