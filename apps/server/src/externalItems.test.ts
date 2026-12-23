@@ -74,6 +74,10 @@ describe("an account's external calendars by day, for the inbox's cards (task 51
       "Hasta la madrugada",
     ]);
     expect(ext.items(1, CAMPUS, ["ayer"])).toEqual([]);
+    // A day that does not exist has nothing: the 49th of August is not 18 September, nor 31 February 3 March (task 234).
+    expect(ext.items(1, CAMPUS, ["2025-08-49"])).toEqual([]);
+    expect(dayOf("2026-02-31")).toBeNull();
+    expect(dayOf("2028-02-29")).not.toBeNull();
     expect(ext.items(1, [], ["2025-09-18"])).toEqual([]);
     // The copy is parsed once per download, not per request.
     expect(downloads).toBe(1);

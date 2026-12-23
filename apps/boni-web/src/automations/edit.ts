@@ -30,8 +30,7 @@ import {
   type ParamSpec,
   type ParamValue,
   PERMISSION,
-  REPLY_PARAMS,
-  REPLY_TYPE,
+  paramsOf,
   type ReadLimits,
   renameStep,
   SETTINGS_DEFAULTS,
@@ -503,18 +502,24 @@ export function setParam(
 ): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before) return draft;
-  const params = chartFieldsKept({ ...before.params, [key]: value }, before.type);
-  return followed(draft, before, { ...before, params }, names);
+  const after = withoutLeftovers({ ...before, params: { ...before.params, [key]: value } });
+  return followed(draft, before, after, names);
 }
 
 /**
- * «Etiqueta» and «Valor» go with «Gráfica» (AU-222): with any other «Se ve como» they are not parameters of the step, and
- * validation refuses a step that holds one.
+ * The step without what hangs from another parameter that no longer holds its value: «Etiqueta» and «Valor» go with
+ * «Gráfica» (AU-222), the options of «Preguntar» with «Una opción» and «Varias opciones» (task 234). They are not parameters
+ * of the step as it is, nothing shows them, and validation refuses a step that holds one (AU-126).
  */
-function chartFieldsKept(params: Step["params"], type: string): Step["params"] {
-  if (type !== REPLY_TYPE || params[REPLY_PARAMS.as] === "chart") return params;
-  const { [REPLY_PARAMS.label]: _label, [REPLY_PARAMS.value]: _value, ...rest } = params;
-  return rest;
+function withoutLeftovers(step: Step): Step {
+  const declared = [...(specOf(step.type)?.params ?? []), ...(actionOf(step)?.params ?? [])];
+  const shown = new Set(paramsOf(step).map((p) => p.key));
+  const left = (key: string) => !shown.has(key) && declared.some((p) => p.key === key && p.when);
+  if (!Object.keys(step.params).some(left)) return step;
+  return {
+    ...step,
+    params: Object.fromEntries(Object.entries(step.params).filter(([key]) => !left(key))),
+  };
 }
 
 /**
@@ -559,9 +564,9 @@ function renamed(draft: Automation, step: string, name: string): Automation {
 export function removeOption(draft: Automation, step: string, key: string): Automation {
   const before = draft.steps.find((s) => s.id === step);
   if (!before || !(key in before.params)) return draft;
-  const { [key]: _gone, ...left } = before.params;
-  const params = chartFieldsKept(left, before.type);
-  return { ...draft, steps: draft.steps.map((s) => (s.id === step ? { ...s, params } : s)) };
+  const { [key]: _gone, ...params } = before.params;
+  const after = withoutLeftovers({ ...before, params });
+  return { ...draft, steps: draft.steps.map((s) => (s.id === step ? after : s)) };
 }
 
 /** One of the six settings (AU-78); set to its default, it leaves `step.settings`. */

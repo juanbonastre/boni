@@ -387,6 +387,39 @@ describe("a step's parameters and its name", () => {
     });
     expect(kept(removeOption(draft, "s_r", "as"))).toEqual({ text: "Por año" });
   });
+  it("AU-126 · the options of «Preguntar» go when its answer stops being «Una opción», and its collection when it stops being «Una fila de…»: nothing is left that validation refuses", () => {
+    const params = {
+      question: "¿Dónde?",
+      answer: "one",
+      options: ["Casa", "Oficina"],
+      waitDays: 7,
+    };
+    const draft = automation([step("s_p", "ask", "Preguntar", params)]);
+    const kept = (d: Automation) => d.steps[0]?.params;
+    const { options: _options, ...rest } = params;
+    expect(kept(setParam(draft, "s_p", "answer", "text", names))).toEqual({
+      ...rest,
+      answer: "text",
+    });
+    // Both kinds with options share them, and any other change leaves them.
+    expect(kept(setParam(draft, "s_p", "answer", "several", names))).toEqual({
+      ...params,
+      answer: "several",
+    });
+    expect(kept(setParam(draft, "s_p", "waitDays", 3, names))).toEqual({ ...params, waitDays: 3 });
+    const row = setParam(
+      setParam(draft, "s_p", "answer", "row", names),
+      "s_p",
+      "collection",
+      "gastos",
+      names,
+    );
+    expect(kept(row)).toEqual({ ...rest, answer: "row", collection: "gastos" });
+    expect(kept(setParam(row, "s_p", "answer", "yesNo", names))).toEqual({
+      ...rest,
+      answer: "yesNo",
+    });
+  });
   it("AU-82 · changing the action keeps the parameters the two share and names the ones that go, in the panel's order: only those that had a value the owner wrote", () => {
     const written = automation([
       step("s_buscar", "collection", "Buscar filas en Gastos", {

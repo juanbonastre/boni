@@ -10,6 +10,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { ensureSystemTypes } from "@boni/agent";
+import { dayToIso, todayIn } from "@boni/calendar";
 import { exportChunks, importExport, openZipFile, releaseSent } from "@boni/export";
 import {
   devicesOf,
@@ -82,6 +83,10 @@ import { V1Store } from "./v1/store.ts";
 const [cmd, ...args] = process.argv.slice(2);
 const paths = databasePaths();
 const { db } = openServerDb(paths);
+
+/** The server's zone, and the civil day there: what the server gives to what these commands check, never the UTC day. */
+const zone = process.env.BONI_TZ ?? "Europe/Madrid";
+const today = () => dayToIso(todayIn(zone));
 
 async function ask(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
@@ -170,7 +175,7 @@ try {
     const users = join(dirname(paths.system), "users");
     mkdirSync(users, { recursive: true, mode: 0o700 });
     const store = openUserStore(join(users, `${user.id}.db`), {
-      zone: process.env.BONI_TZ ?? "Europe/Madrid",
+      zone,
     });
     ensureSystemTypes(store);
     try {
@@ -339,7 +344,7 @@ try {
     try {
       const lines = await diagnose(store, {
         now: Date.now(),
-        tz: process.env.BONI_TZ ?? "Europe/Madrid",
+        tz: zone,
         usdToEur: 0.92,
       });
       for (const line of lines) console.log(line);
@@ -396,7 +401,7 @@ try {
       hash: codeHash(code),
       fn: "prueba",
       input: { n: 100_000 },
-      day: new Date().toISOString().slice(0, 10),
+      day: today(),
       seed: 1,
     });
     if (!r.ok) throw new Error(`La caja (${sandboxSocket()}): ${r.error} · ${r.message}`);
@@ -422,10 +427,10 @@ try {
     } finally {
       live.close();
     }
-    const store = openUserStore(copy);
+    const store = openUserStore(copy, { zone });
     try {
       const r = await checkConciliacion(store, storeFiles(store), {
-        today: new Date().toISOString().slice(0, 10),
+        today: today(),
         month,
         detail: args.includes("--detalle"),
       });

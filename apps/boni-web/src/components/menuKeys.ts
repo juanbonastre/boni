@@ -1,11 +1,12 @@
 /**
  * The arrows of an open menu or list of options (task 219): ↓ and ↑ go through its rows, round at the ends, Inicio and Fin
  * to the first and the last, from the button that opened it or its search box too. A field that uses those keys (lines
- * of text, a number, a date, a list of the browser's) keeps them.
+ * of text, a number, a date, a list of the browser's) keeps them. The phone's menu from the bottom moves the same way
+ * (task 234), its «Cancelar» included.
  */
 import { type RefObject, useEffect } from "react";
 
-const ROWS = ".menu-item:not(:disabled), .db-layout-tile";
+const ROWS = ".menu-item:not(:disabled), .db-layout-tile, .m-action";
 const OWN_ARROWS =
   "textarea, select, [contenteditable='true'], input:not([type='text'], [type='search'], [type='checkbox'], :not([type]))";
 
@@ -33,7 +34,7 @@ export function useMenuKeys(
       const rows = [...el.querySelectorAll<HTMLElement>(ROWS)].filter((r) => r.offsetParent);
       const i = rows.indexOf(at.closest<HTMLElement>(ROWS) as HTMLElement);
       // Inicio and Fin move the caret of a box being typed in.
-      if (!rows.length || (i < 0 && !down && !up)) return;
+      if (!rows.length || (i < 0 && at !== el && !down && !up)) return;
       e.preventDefault();
       const next = down ? i + 1 : up ? (i < 0 ? -1 : i - 1) : end ? -1 : 0;
       rows.at(next % rows.length)?.focus();

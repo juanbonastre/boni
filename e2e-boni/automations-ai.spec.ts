@@ -975,6 +975,15 @@ test.describe("the steps that talk to him (F15, P2)", () => {
         return last?.steps.find((x) => x.id === ASK_ID)?.params.options;
       })
       .toEqual(["Pendiente"]);
+    // Changed to «Texto», the options go with it: left in the draft, it could not be published (AU-126, task 234).
+    await param(page, "answer").getByRole("combobox").selectOption({ label: "Texto" });
+    await expect(options).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const last = (await drafts(page, a.id)).at(-1);
+        return last?.steps.find((x) => x.id === ASK_ID)?.params;
+      })
+      .toEqual({ question: "¿Archivo los leídos?", answer: "text" });
   });
 
   test("AU-222 · «Se ve como: Gráfica» asks under it for «Etiqueta» and «Valor» among the fields that arrive, by name; not chosen they say «Primer texto» and «Primer número», and they go with «Gráfica»", async ({

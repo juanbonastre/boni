@@ -1,4 +1,5 @@
 import { join, type Label } from "@boni/entities";
+import { addDays, isDay } from "@boni/views";
 import {
   asKey,
   codeLabel,
@@ -46,7 +47,6 @@ const fieldOf = (v: Val, k: string): Val | null => (v.t === "rec" ? (v.fields[k]
 const present = (v: Val): boolean =>
   !(v.t === "v" && (v.value === null || v.value === "")) && !(v.t === "list" && !v.items.length);
 const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
-const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** `today` is the turn's civil day in the owner's zone (the code gives it, the model cannot choose it). */
 export function callFn(name: string, args: Val[], today: string): Val {
@@ -175,12 +175,12 @@ export function callFn(name: string, args: Val[], today: string): Val {
     case "today":
       return out(today);
     case "add_days": {
-      const m = DAY.exec(text(a));
-      if (!m) throw new FnError("not-a-date");
+      const day = text(a);
+      // One that does not exist (31 February) is not counted from as the day it would roll over to.
+      if (!isDay(day)) throw new FnError("not-a-date");
       const n = num(b);
       if (!Number.isInteger(n) || Math.abs(n) > 3660) throw new FnError("bad-days");
-      const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + n * 86_400_000;
-      return out(new Date(t).toISOString().slice(0, 10));
+      return out(addDays(day, n));
     }
     default:
       throw new FnError("unknown-function");

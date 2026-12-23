@@ -800,6 +800,14 @@ describe("readers and functions", () => {
     expect(
       callFn("add_days", [leaf("2026-10-30", user), leaf(3, model)], "2026-10-20"),
     ).toMatchObject({ value: "2026-11-02" });
+    // A day that does not exist is none: 31 February is never counted from as 3 March (task 234).
+    for (const day of ["2026-02-31", "2026-04-31", "2026-13-01", "2026-05-00"])
+      expect(() => callFn("add_days", [leaf(day, user), leaf(1, model)], "2026-10-20")).toThrow(
+        "not-a-date",
+      );
+    expect(
+      callFn("add_days", [leaf("2028-02-29", user), leaf(1, model)], "2026-10-20"),
+    ).toMatchObject({ value: "2028-03-01" });
   });
   it("a key through a list takes it from every item, one level flat, with the labels that decided its length", () => {
     // Two reads with "each": the first found one task, the second (a mail from outside) none.

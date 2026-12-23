@@ -93,6 +93,7 @@ import {
   deleteBlocks,
   editingDoc,
   inDoc,
+  isNote,
   loadDataTypes,
   loadTrashedPages,
   nameCollection,
@@ -838,13 +839,11 @@ export function Blocks({ page }: { page: Page }) {
     </BlockRow>
   );
   // The page's text, a run of blocks one after another as one document (TextRun.tsx), and the menus its blocks open.
-  const parts = useMemo(
-    () => (page.id.startsWith("row:") ? partsOf(blocks) : null),
-    [blocks, page.id],
-  );
+  const parts = useMemo(() => (isNote(page.id) ? partsOf(blocks) : null), [blocks, page.id]);
   const menus: RunMenus = {
     add: (b, close) => (
       <AddMenu
+        note={isNote(page.id)}
         onPick={(choice) => {
           close();
           addAfter(choice, b, blocks);
@@ -870,6 +869,7 @@ export function Blocks({ page }: { page: Page }) {
     slash: (b, query, onClose, keys) => (
       <SlashMenu
         query={query}
+        note={isNote(page.id)}
         onClose={onClose}
         onPick={(choice) => pick(choice, b, blocks, blocks.indexOf(b))}
         keys={keys}
@@ -1334,6 +1334,7 @@ function BlockRow({
         >
           {(close) => (
             <AddMenu
+              note={isNote(page.id)}
               onPick={(choice) => {
                 close();
                 addAfter(choice, block, blocks);
@@ -1915,8 +1916,11 @@ interface SlashItem {
   choice: Choice;
 }
 
-/** Every block that can go here, in groups, filtered by a query (the "/" menu and the "+" menu share it). */
-function useBlockItems(query: string): SlashItem[] {
+/**
+ * Every block that can go here, in groups, filtered by a query (the "/" menu and the "+" menu share it). `note`: in a
+ * row's note, which has no page's chat.
+ */
+function useBlockItems(query: string, note: boolean): SlashItem[] {
   const t = useStore((s) => s.t);
   const specs = useVisibleCharts();
   const home = useStore((s) => s.home);
@@ -1953,7 +1957,16 @@ function useBlockItems(query: string): SlashItem[] {
           choice: { kind: "data", type: k.type },
         }),
       ),
-      { group: "Boni", icon: "chat", label: t("block.chat"), choice: { kind: "chat" } },
+      ...(note
+        ? []
+        : [
+            {
+              group: "Boni",
+              icon: "chat",
+              label: t("block.chat"),
+              choice: { kind: "chat" as const },
+            },
+          ]),
       {
         group: "Boni",
         icon: "ai",
@@ -2008,7 +2021,7 @@ function useBlockItems(query: string): SlashItem[] {
       ),
     ];
     return blocksFor(all, query);
-  }, [query, specs, home, shortcuts, dataTypes, t]);
+  }, [query, note, specs, home, shortcuts, dataTypes, t]);
   return items;
 }
 
@@ -2085,18 +2098,21 @@ function overKeyboard(): CSSProperties {
 /** The "/" menu: every block that can go here, filtered by what is typed after the "/". */
 function SlashMenu({
   query,
+  note,
   onPick,
   onClose,
   keys,
 }: {
   query: string;
+  /** In a row's note. */
+  note: boolean;
   onPick: (c: Choice) => void;
   onClose: () => void;
   /** Where the keys are typed (the text's editor): the menu follows them. */
   keys: HTMLElement;
 }) {
   const t = useStore((s) => s.t);
-  const items = useBlockItems(query);
+  const items = useBlockItems(query, note);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const phone = keys.closest(".m-app");
@@ -2225,10 +2241,10 @@ function SlashMenu({
 /**
  * The "+" menu (decided 2026-10-24: no "/" to type): the same blocks as the "/" menu, with a box to filter them.
  */
-function AddMenu({ onPick }: { onPick: (c: Choice) => void }) {
+function AddMenu({ note, onPick }: { note: boolean; onPick: (c: Choice) => void }) {
   const t = useStore((s) => s.t);
   const [q, setQ] = useState("");
-  const items = useBlockItems(q);
+  const items = useBlockItems(q, note);
   const [active, setActive] = useState(0);
   const id = useId();
   const search = useRef<HTMLInputElement>(null);

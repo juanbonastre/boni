@@ -466,7 +466,8 @@ describe("a page's saves in the app's windows (task 209)", () => {
     expect(tab.page()?.title).toBe("Viaje");
     expect(await ends(store.newSubpageBlock(tab.page()?.spec.blocks[0]?.id as string))).toBe(true);
     expect(tab.page()?.parent).toBe(B);
-    expect(server.pages.get(B)?.spec.blocks).toMatchObject([{ type: "page" }]);
+    // The line had a text: the link goes after it, never in its place (task 234).
+    expect(server.pages.get(B)?.spec.blocks).toMatchObject([{ text: "Lisboa" }, { type: "page" }]);
     expect(await ends(store.newPage())).toBe(true);
     expect(tab.page()?.title).toBe("");
     expect(await ends(store.duplicatePage(B))).toBe(true);
