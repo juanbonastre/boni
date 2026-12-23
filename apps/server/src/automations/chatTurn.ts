@@ -252,17 +252,24 @@ export function replyOf(e: Execution | null): HistoryTurn["replies"] {
     }
     case "chart": {
       const rows = r.rows ?? [];
-      const first = rows[0] ?? {};
-      const keys = Object.keys(first);
       const chosen = r.chart ?? {};
-      const name =
-        chosen.label ?? keys.find((k) => k !== chosen.value && typeof first[k]?.value === "string");
-      const figure =
-        chosen.value ?? keys.find((k) => k !== chosen.label && typeof first[k]?.value === "number");
+      // The first field that holds such a value: in the first row, as a chart that names none was always drawn; when
+      // its other field is named, in the first row that has one.
+      const firstOf = (type: "string" | "number", other: string | undefined) => {
+        for (const row of other === undefined ? rows.slice(0, 1) : rows) {
+          const k = Object.keys(row).find((x) => x !== other && typeof row[x]?.value === type);
+          if (k) return k;
+        }
+        return undefined;
+      };
+      const name = chosen.label ?? firstOf("string", chosen.value);
+      const figure = chosen.value ?? firstOf("number", chosen.label);
       if (!name || !figure) return [{ component: "text", data: plainText(r) }];
       const points = rows.filter(
         (x) =>
-          ["string", "number"].includes(typeof x[name]?.value) &&
+          // A number is a label only when he chose that field as «Etiqueta».
+          (typeof x[name]?.value === "string" ||
+            (chosen.label !== undefined && typeof x[name]?.value === "number")) &&
           typeof x[figure]?.value === "number",
       );
       if (!points.length) return [{ component: "text", data: plainText(r) }];

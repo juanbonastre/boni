@@ -976,30 +976,44 @@ test("a turn in the owner's words: each step says what it does, on what and what
   await page.screenshot({ path: `${SHOTS}/agent-words-chart.png` });
 });
 
+/** A page chat's answer drawn as a chart of two years, its label a number (AU-222). */
+const YEARS_REPLY = () => {
+  const own = (value: unknown) => ({ t: "v", value, integrity: "own" });
+  const list = (values: number[]) => ({ t: "list", integrity: "own", items: values.map(own) });
+  const data = {
+    caption: own("Gasto por año"),
+    labels: list([2024, 2025]),
+    values: list([12000, 9000.5]),
+  };
+  return { ...CHART_REPLY, replies: [{ component: "chart", data }] };
+};
 test("AU-222 · a chart whose label is a number writes the year as it is and its amounts as amounts", async ({
   page,
 }) => {
-  const list = (values: number[]) => ({
-    t: "list",
-    integrity: "own",
-    items: values.map((value) => ({ t: "v", value, integrity: "own" })),
-  });
-  const chart = {
-    component: "chart",
-    data: {
-      caption: { t: "v", value: "Gasto por año", integrity: "own" },
-      labels: list([2024, 2025]),
-      values: list([12000, 9000.5]),
-    },
-  };
-  await openApp(page, "/?still", {
-    agent: { "POST api/agent/turn": [{ ...CHART_REPLY, replies: [chart] }] },
-  });
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [YEARS_REPLY()] } });
   await ask(page, "¿cuánto gasté cada año?");
   await expect(page.locator(".turn-answer .reply-bars li")).toHaveText([
     "202412.000",
     "20259000,5",
   ]);
+});
+test("AU-222 · the same on the phone and in English: the amounts as English writes them, the bars within the screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", {
+    agent: { "POST api/agent/turn": [YEARS_REPLY()] },
+    language: "en",
+  });
+  await page.locator(".m-tabs").getByRole("button", { name: /^Boni/ }).click();
+  const box = page.getByRole("textbox", { name: "Write to Boni…" });
+  await box.fill("how much did I spend each year?");
+  await box.press("Enter");
+  const bars = page.locator(".turn-answer .reply-bars li");
+  await expect(bars).toHaveText(["202412,000", "20259,000.5"]);
+  const at = await bars.first().boundingBox();
+  expect(at?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect((at?.x ?? 0) + (at?.width ?? 999)).toBeLessThanOrEqual(390);
 });
 
 test("a slow look at a turn still going never shows its steps twice", async ({ page }) => {

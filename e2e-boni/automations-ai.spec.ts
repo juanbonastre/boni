@@ -1006,6 +1006,13 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await expect
       .poll(saved)
       .toEqual({ text: "Por año", as: "chart", label: "f_01janio", value: "f_01jimporte" });
+    // Esc leaves the field and the next closes the step; opened again, both are there.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(view(page)).toHaveCount(0);
+    await openStep(page, REPLY_ID);
+    await expect(label).toHaveValue("f_01janio");
+    await expect(value).toHaveValue("f_01jimporte");
     await as.selectOption({ label: "Tabla" });
     await expect(label).toHaveCount(0);
     await expect.poll(saved).toEqual({ text: "Por año", as: "table" });
@@ -1015,6 +1022,30 @@ test.describe("the steps that talk to him (F15, P2)", () => {
     await expect
       .poll(saved)
       .toEqual({ text: "Por año", as: "chart", label: "f_01janio", value: "f_01jimporte" });
+  });
+
+  test("AU-222 · where the draft does not know the fields that arrive, «Etiqueta» and «Valor» take a field's key in a line that says «Primer texto» and «Primer número» while empty", async ({
+    page,
+  }) => {
+    const a = yearly();
+    a.steps[0] = step("s_inicio", "Disparado por el usuario", "manual");
+    a.steps[1] = step(REPLY_ID, "Responder", "reply", { text: "Por año", as: "chart" });
+    await openApp(page, "/?still", { automations: [a as never], agent: BEFORE() });
+    await openCanvas(page, "Gasto por año", 2);
+    await openStep(page, REPLY_ID);
+    const label = view(page).getByRole("textbox", { name: "Etiqueta" });
+    await expect(label).toHaveAttribute("placeholder", "Primer texto");
+    await expect(view(page).getByRole("textbox", { name: "Valor" })).toHaveAttribute(
+      "placeholder",
+      "Primer número",
+    );
+    await label.pressSequentially("anio", { delay: 30 });
+    await expect
+      .poll(async () => {
+        const last = (await drafts(page, a.id)).at(-1);
+        return last?.steps.find((x) => x.id === REPLY_ID)?.params;
+      })
+      .toEqual({ text: "Por año", as: "chart", label: "anio" });
   });
 
   test("AU-203 · a card of a cancelled run says «Pregunta cancelada» when answered, an expired one «Pregunta caducada», and either leaves the list", async ({

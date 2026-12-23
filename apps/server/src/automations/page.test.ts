@@ -1395,8 +1395,21 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     expect(drawn({ label: "anio", value: "importe" })).toEqual(byYear);
     expect(drawn({ label: "anio" })).toEqual(byYear);
     expect(drawn({ value: "importe" })).toEqual(["chart", ["Uno", "Dos", "Tres"], [1200, 900, 50]]);
-    // As before: the first text against the first number, which here is the year.
+    // As before: the first text against the first number, which here is the year; a label that is no text is left out.
     expect(drawn()).toEqual(["chart", ["Uno", "Dos"], [2024, 2025]]);
+    const sizes = [
+      { talla: cell("M"), n: cell(3) },
+      { talla: cell(42), n: cell(5) },
+    ];
+    expect(drawn(undefined, sizes)).toEqual(["chart", ["M"], [3]]);
+    expect(drawn({ label: "talla" }, sizes)).toEqual(["chart", ["M", 42], [3, 5]]);
+    // With one named, a gap in the first row does not hide the other field; a caption alone with no rows.
+    expect(drawn({ label: "anio" }, [{ ...rows[0], importe: cell(null) }, rows[1]])).toEqual([
+      "chart",
+      [2025],
+      [900],
+    ]);
+    expect(drawn({ label: "anio" }, [])[0]).toBe("text");
     // The first row's gap hides nothing; a field that no row has is the answer's words, never another field.
     expect(drawn({ label: "anio", value: "importe" }, [...rows].reverse())).toEqual([
       "chart",

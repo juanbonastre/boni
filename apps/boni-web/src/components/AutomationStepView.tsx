@@ -288,6 +288,7 @@ function FixedValue({
       aria-label={label}
       aria-invalid={marked || undefined}
       type={expr ? "text" : (INPUT_OF[of] ?? "text")}
+      placeholder={param.unset ? v.t(KEY.unset(v.step.type, param.key)) : undefined}
       value={text}
       onFocus={() => {
         run.current = ++entered;
