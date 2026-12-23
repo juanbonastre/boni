@@ -246,6 +246,25 @@ test("a list for a thumb: a swipe shows delete (with Undo), a long press its men
   await expect(below(page)).toHaveCount(0);
 });
 
+test("task 228 · without a swipe or a long press, a record is deleted from its own «Más», with the keyboard alone", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  await tab(page, "Páginas");
+  await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+  await page.locator(".m-swipe-row", { hasText: "Pedro Páramo" }).locator(".m-item-main").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".row-doc")).toBeVisible();
+  await page.getByRole("button", { name: "Más", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("menuitem", { name: "Mover a la papelera" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".m-swipe-row")).toHaveCount(2);
+  expect(await sent(page, "DELETE api/data/rows/r3")).toHaveLength(1);
+});
+
 test("a note on the phone: its properties as chips, all in a sheet; «…»; a bar over the keyboard", async ({
   page,
 }) => {

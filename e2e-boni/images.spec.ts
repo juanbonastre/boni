@@ -1,6 +1,6 @@
 import { CLOCK_CAP, clock, under } from "@boni/pace";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { type Options, openApp, recorded } from "./fixtures.ts";
+import { emit, fault, type Options, openApp, recorded } from "./fixtures.ts";
 
 /**
  * The images of a note's text (task 2h): grown or shrunk by a corner, shown large with a click and passed with the
@@ -263,6 +263,114 @@ test("an image cropped: its file untouched, the crop in its link; changed back t
   await expect(viewer).toHaveCount(0);
 });
 
+test("task 228 · an image is cropped with the keyboard alone: each corner is a stop of Tab with its name and the box's size, and the arrows move it", async ({
+  page,
+}) => {
+  await openNote(page, "Antes.\n\n![foto-01.png](boni:i1)\n", {
+    count: 1,
+    width: 400,
+    height: 400,
+  });
+  const frame = frames(page).first();
+  await drawn(frame.locator("img"));
+  await text(page).first().click();
+  await frame.hover();
+  await frame.getByRole("button", { name: "Recortar: foto-01.png" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recortar «foto-01.png»" });
+  const corner = (name: string) => dialog.getByRole("slider", { name });
+  // Esc on a corner lets the new size go: nothing is written until «Hecho».
+  await corner("Esquina inferior derecha").focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(corner("Esquina inferior derecha")).toHaveAttribute(
+    "aria-valuetext",
+    /^90 % de ancho/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(await writes(page)).toHaveLength(0);
+  await frame.hover();
+  await frame.getByRole("button", { name: "Recortar: foto-01.png" }).click();
+  await expect(dialog.getByRole("button", { name: "Hecho" })).toBeFocused();
+  // Tab goes through the four, and round to the dialog's first button.
+  for (const name of [
+    "Esquina superior izquierda",
+    "Esquina superior derecha",
+    "Esquina inferior izquierda",
+    "Esquina inferior derecha",
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(corner(name)).toBeFocused();
+    await expect(corner(name)).toHaveAttribute("aria-valuetext", "100 % de ancho y 100 % de alto");
+  }
+  // The lower right one, up and to the left: 60 × 50, and 1 % without Shift.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowLeft");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  const size = "61 % de ancho y 50 % de alto";
+  await expect(corner("Esquina inferior derecha")).toHaveAttribute("aria-valuetext", size);
+  await page.screenshot({ path: "e2e-boni/screenshots/crop-corner-focus.png" });
+  // The upper left one brings the box in from its side; never past the least it can be.
+  await corner("Esquina superior izquierda").focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  for (let i = 0; i < 9; i++) await page.keyboard.press("Shift+ArrowDown");
+  await expect(corner("Esquina superior izquierda")).toHaveAttribute(
+    "aria-valuetext",
+    "51 % de ancho y 5 % de alto",
+  );
+  await page.keyboard.press("Shift+ArrowUp");
+  // Off the corners the arrows move the whole box, as before.
+  await dialog.getByRole("button", { name: "Hecho" }).focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => lastSent(page)).toMatch(/crop=20,35,51,15\]/);
+  await expect.poll(async () => (await writes(page)).length).toBe(1);
+  // One step of Undo: the whole image again.
+  await text(page).first().click();
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(() => lastSent(page), { timeout: 3000 })
+    .toContain(sent("![foto-01.png](boni:i1)"));
+});
+
+test("task 228 · a crop the server fails to take, or with no connection, stays on the screen, said, and goes once it can", async ({
+  page,
+}) => {
+  await openNote(page, "Antes.\n\n![foto-01.png](boni:i1)\n", {
+    count: 1,
+    width: 400,
+    height: 400,
+  });
+  const frame = frames(page).first();
+  const img = frame.locator("img");
+  await drawn(img);
+  await text(page).first().click();
+  const PUT = "PUT api/data/rows/r1";
+  let width = 100;
+  for (const way of [{ status: 500, error: "disk" }, {}]) {
+    // The notice of the round before has gone.
+    await expect(page.locator(".toast")).toHaveCount(0, { timeout: 15_000 });
+    await fault(page, { on: PUT, ...way });
+    await frame.hover();
+    await frame.getByRole("button", { name: "Recortar: foto-01.png" }).click();
+    const dialog = page.getByRole("dialog", { name: "Recortar «foto-01.png»" });
+    await dialog.getByRole("slider", { name: "Esquina inferior derecha" }).focus();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Enter");
+    width -= 10;
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".toast")).toContainText(
+      "Sin conexión: lo escrito queda en este equipo",
+    );
+    const cut = new RegExp(`inset\\(0%? ${100 - width}%`);
+    await expect(img).toHaveCSS("object-view-box", cut);
+    await fault(page, null);
+    await emit(page, { type: "tick", minute: 1 });
+    await expect.poll(() => lastSent(page)).toContain(`crop=0,0,${width},100]`);
+    await expect(img).toHaveCSS("object-view-box", cut);
+  }
+});
+
 test("a note with images of every kind, opened, its images looked at and hovered, then left, is not written (D-66)", async ({
   page,
 }) => {
@@ -448,5 +556,72 @@ test.describe("on a phone, with a finger", () => {
     await expect
       .poll(() => lastSent(page), { timeout: 1000 })
       .toMatch(/!\[foto-01\.png\|\d{2,3}\]\(boni:i1\) !\[foto-02\.png\]\(boni:i2\)/);
+  });
+
+  test("task 228 · a finger drags a crop's corner to where it goes, and the slider under it does not jump", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      rayuelaBody: "![foto-01.png](boni:i1)\n",
+      images: { count: 1, width: 320, height: 240 },
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Páginas/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+    await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+    await drawn(frames(page).first().locator("img"));
+    await frames(page).first().locator("img").tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Recortar" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Recortar «foto-01.png»" });
+    const corner = dialog.getByRole("slider", { name: "Esquina inferior derecha" });
+    const said = () => corner.getAttribute("aria-valuetext");
+    const stage = await centre(dialog.locator(".image-crop-stage"));
+    const at = await centre(corner);
+    const f = await finger(page);
+    // Pressed off its middle, where a slider would take the finger's place as its value.
+    const x = at.x - 9;
+    await f.press(x, at.y);
+    await page.waitForTimeout(100);
+    expect(await said()).toBe("100 % de ancho y 100 % de alto");
+    await f.move(x, at.y, x - stage.b.width / 2, at.y - stage.b.height / 4, 8);
+    await f.lift();
+    await expect.poll(said).toBe("50 % de ancho y 75 % de alto");
+    // Touched and let go, it stays.
+    const now = await centre(corner);
+    await f.press(now.x + 9, now.y);
+    await f.lift();
+    await page.waitForTimeout(100);
+    expect(await said()).toBe("50 % de ancho y 75 % de alto");
+    await dialog.getByRole("button", { name: "Hecho" }).tap();
+    await expect.poll(() => lastSent(page)).toMatch(/crop=0,0,50,75\]/);
+  });
+
+  test("task 228 · the crop's corners by a screen reader's gesture, in English", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      language: "en",
+      rayuelaBody: "![foto-01.png](boni:i1)\n",
+      images: { count: 1, width: 320, height: 240 },
+    });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Libros" }).tap();
+    await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();
+    await drawn(frames(page).first().locator("img"));
+    await frames(page).first().locator("img").tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Crop" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Crop “foto-01.png”" });
+    const corner = dialog.getByRole("slider", { name: "Top left corner" });
+    // «Less» and «more» of a slider change its value and send no key: the box shrinks towards the opposite corner.
+    await corner.fill("80");
+    await expect(corner).toHaveAttribute("aria-valuetext", "80% wide and 80% high");
+    await page.screenshot({ path: "e2e-boni/screenshots/phone-crop.png" });
+    await dialog.getByRole("button", { name: "Done" }).tap();
+    await expect.poll(() => lastSent(page)).toMatch(/crop=20,20,80,80\]/);
   });
 });

@@ -88,6 +88,30 @@ test("right click on a calendar: only this, properties and colour", async ({ pag
   await expect(page.locator(".cal-row.off")).toHaveCount(0);
 });
 
+test("task 228 · a calendar's colour from the keyboard: each swatch says its name, and which one it has", async ({
+  page,
+}) => {
+  await open(page);
+  const row = page.locator(".cal-row", { hasText: "Docencia" });
+  await row.getByRole("button").first().focus();
+  await page.keyboard.press("Shift+F10");
+  const swatches = page.locator(".ctx-colors").getByRole("button");
+  const names = await swatches.evaluateAll((all) => all.map((e) => e.ariaLabel ?? ""));
+  expect(new Set(names).size).toBe(names.length);
+  for (const name of names) expect(name).toMatch(/^\p{L}[\p{L} ]+$/u);
+  const on = page.locator('.ctx-colors [aria-pressed="true"]');
+  await expect(on).toHaveCount(1);
+  const other = page.locator('.ctx-colors [aria-pressed="false"]').first();
+  const chosen = (await other.getAttribute("aria-label")) ?? "";
+  for (let i = 0; i < 30 && !(await other.evaluate((e) => e === document.activeElement)); i++)
+    await page.keyboard.press("ArrowDown");
+  await expect(other).toBeFocused();
+  await page.keyboard.press("Enter");
+  await row.getByRole("button").first().focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(on).toHaveAttribute("aria-label", chosen);
+});
+
 test("right click in month view on a chip and on a day", async ({ page }) => {
   await open(page);
   await page.keyboard.press("m");
