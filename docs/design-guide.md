@@ -521,7 +521,7 @@ the language, with no reload. A day is «7 ene 2027», an instant «7 ene 2027, 
 never ISO); a list of what happened leaves out this year's year («21 dic, 18:11»), and only today's heading says the
 day in full («Lunes, 21 de diciembre»; task 223). Only a plain number in a cell that can be typed in has no thousands, so it reads back the
 same (task 219); in Boni's own tables, which nobody types in, it has them. Amounts shown together (a bar list, a
-chart's values, a legend's percentages) have the same decimals, a duration is said in hours and minutes («36 h»), and a
+chart's values, a legend's percentages) have the same decimals, a duration is said in hours and minutes, as in a cell («36h», «1h 30min»), and a
 value axis uses the language's short form («2,5 mil», «1 M»; «2.5K», «1M» in English) (task 223). **Boni's own names** (its pages, collections, columns, options, blocks and automations)
 are said in the app's language by the app (`core/ownNames.ts`, texts «own.…»), never rewritten in the store; what the
 user named or renamed keeps his name, and a block made in English is born with its English name (task 225). A **moment**

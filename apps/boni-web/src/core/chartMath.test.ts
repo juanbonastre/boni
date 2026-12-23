@@ -18,8 +18,8 @@ describe("an axis' labels", () => {
 
   it("problem 406 · of a time go by whole hours", () => {
     const written = (max: number) => M.axisTicks(max, 4, "min").map((v) => M.compact(v, "min"));
-    expect(written(2160)).toEqual(["0 min", "10 h", "20 h", "30 h", "40 h"]);
-    expect(written(45)).toEqual(["0 min", "20 min", "40 min", "1 h"]);
+    expect(written(2160)).toEqual(["0min", "10h", "20h", "30h", "40h"]);
+    expect(written(45)).toEqual(["0min", "20min", "40min", "1h"]);
   });
 });
 
@@ -42,12 +42,12 @@ describe("values shown together", () => {
 
   it("problem 406 · of a time are hours and minutes, never bare minutes", () => {
     expect(all([2160, 90, 45, 0, -90, 62.4], "min")).toEqual([
-      "36 h",
-      "1 h 30 min",
-      "45 min",
-      "0 min",
-      "-1 h 30 min",
-      "1 h 2 min",
+      "36h",
+      "1h 30min",
+      "45min",
+      "0min",
+      "-1h 30min",
+      "1h 2min",
     ]);
   });
 });

@@ -1,4 +1,4 @@
-import { durationWords } from "./answers.ts";
+import { durationText } from "./answers.ts";
 import * as F from "./format.ts";
 
 /** Pure helpers for axes and number formats, in the app's language (`core/format.ts`). */
@@ -26,10 +26,10 @@ export const eurosAuto = (value: number) => euros(value, Math.abs(value) < 100);
 /** Plain number, with one decimal at most: 1.234 or 2,5; "1,234" or "2.5" in English. */
 export const number = (value: number): string => F.number(value, 1);
 
-/** Minutes as they are said, below zero too: «36 h», «-1 h 30 min». */
+/** Minutes as a cell writes them, below zero too: «36h», «-1h 30min» (task 224). */
 const minutes = (value: number) => {
   const whole = Math.round(Math.abs(value));
-  return `${value < 0 && whole ? "-" : ""}${durationWords(whole)}`;
+  return `${value < 0 && whole ? "-" : ""}${durationText(whole)}`;
 };
 
 /** A value in the chart's unit: money ("EUR"), a time in minutes ("min") or a plain count (""). */
@@ -75,13 +75,13 @@ export const percent = (value: number) => `${value > 0 ? "+" : ""}${share(value)
 export const labelStep = (count: number, maxLabels: number) =>
   maxLabels <= 0 || count <= maxLabels ? 1 : Math.ceil(count / maxLabels);
 
-/** An axis' ticks in its unit: a time's go by whole hours once it has them (0, 10 h, 20 h), never 1.000 minutes. */
+/** An axis' ticks in its unit: a time's go by whole hours once it has them (0, 10h, 20h), never 1.000 minutes. */
 export const axisTicks = (max: number, count: number, unit = "") =>
   unit === "min" && max >= 120 ? ticks(max / 60, count).map((h) => h * 60) : ticks(max, count);
 
-/** An axis tick, short, as the language does: «2,5 mil», «1 M»; «2.5K», «1M»; a time, «10 h». */
+/** An axis tick, short, as the language does: «2,5 mil», «1 M»; «2.5K», «1M»; a time, «10h». */
 export function compact(value: number, unit = ""): string {
-  if (unit === "min") return value >= 60 ? `${F.number(value / 60, 2)} h` : `${value} min`;
+  if (unit === "min") return value >= 60 ? `${F.number(value / 60, 2)}h` : `${value}min`;
   const en = F.formatLanguage() === "en";
   if (Math.abs(value) >= 1_000_000) return `${F.number(value / 1_000_000, 2)}${en ? "M" : " M"}`;
   if (Math.abs(value) >= 1000) return `${F.number(value / 1000, 2)}${en ? "K" : " mil"}`;
