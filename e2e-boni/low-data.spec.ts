@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { FLOWS_WITH_SUMMARY } from "./agent-scenarios.ts";
 import { fault, type Options, openApp, openInTree, setLayout } from "./fixtures.ts";
 
 /**
@@ -257,6 +258,28 @@ test.describe("on a computer", () => {
         all.filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent),
       );
     expect(cut).toEqual([]);
+  });
+
+  test("problem 486 · an option only read is cut inside its cell when it does not fit, never by the cell's edge", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { agent: { "GET api/agent/flows": [FLOWS_WITH_SUMMARY] } });
+    await sidebar(page).getByRole("button", { name: "Automatizaciones" }).click();
+    const pills = page.locator(".db-table td .db-ro .db-pill");
+    await expect(pills.first()).toBeVisible();
+    const over = await pills.evaluateAll((all) =>
+      all
+        .filter((x) => {
+          const cell = (x.closest("td") as HTMLElement).getBoundingClientRect();
+          return x.getBoundingClientRect().right > cell.right;
+        })
+        .map((x) => x.textContent),
+    );
+    expect(over).toEqual([]);
+    // One is longer than its column: it is the case that is looked at.
+    expect(await pills.evaluateAll((all) => all.some((x) => x.scrollWidth > x.clientWidth))).toBe(
+      true,
+    );
   });
 
   test("problem 532 · Esc over the «Papelera» closes only it: «Mis datos» stays", async ({

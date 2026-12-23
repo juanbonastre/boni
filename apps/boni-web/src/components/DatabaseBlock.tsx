@@ -1724,7 +1724,7 @@ const WIDTH_OF: Partial<Record<string, number>> = {
 const widthOf = (f: DataField, title: boolean) => (title ? 280 : (WIDTH_OF[f.type] ?? 200));
 /** A table's column: never narrower than its own name, up to what a text's is (problem 486: «En la …»). */
 const columnWidth = (f: DataField, title: boolean) =>
-  Math.max(widthOf(f, title), Math.min(200, f.name.length * 7 + 16));
+  Math.max(widthOf(f, title), Math.min(200, f.name.length * 8 + 20));
 const SEL = 36;
 const TOOLS = 44;
 

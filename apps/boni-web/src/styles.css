@@ -6298,6 +6298,11 @@ textarea.db-input {
   gap: 4px;
   min-width: 0;
 }
+/* Only read, they are cut inside their cell too, as in one that is changed. */
+.db-ro > .db-pills {
+  max-width: 100%;
+  vertical-align: top;
+}
 .db-pill {
   display: inline-block;
   max-width: 100%;
