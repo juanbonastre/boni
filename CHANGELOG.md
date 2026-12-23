@@ -7,6 +7,332 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-23 (fifty-fifth) — server 0.8.131 · Boni desktop 0.4.96 · Boni Calendar desktop 0.8.28 · Boni Android · Boni Calendar Android
+
+What it brings to the apps is, above all, the fixes of the testing campaign of December: its critical problems, its
+high ones and its medium ones. It is the first release that goes out from the public repository. The fifty-fourth
+(0.8.130) was prepared and never deployed: this one replaces it, and nothing of it is lost.
+
+Needs:
+- Everything of this release on the same day, in this order: the server, the two desktop apps, the two Android apps. An
+  app of this release with the server before does not save what is changed in «Propiedades del calendario», does not
+  open «Papelera», does not bring back a deleted chart nor keep the colour of a list's value, and is refused a note of
+  more than 200,000 characters. An app of before with this server shows empty a page with a table whose columns were
+  moved or that is sorted by two fields, and a phone that sends with the app closed can write over a page changed
+  meanwhile elsewhere.
+- Until everything is updated: no change of a repeated event with «Todos los eventos» or «Este y los siguientes» (the
+  apps of before can change other series), and none in «Propiedades del calendario» from an app already updated.
+- The server, 0.8.131, first; it replaces 0.8.129. No store migration since 0.8.127 and none in `system.db`: the first
+  start does nothing long. The day's sealed copy is enough to go out; a copy by hand of the account's store, with the
+  server stopped, is worth its minute because so much of what writes the data changes.
+- Boni desktop 0.4.96 (`release/boni_0.4.96_amd64.deb`), after the server; it replaces 0.4.94 or 0.4.95.
+- Boni Calendar desktop 0.8.28 (`release/boni-calendar-desktop_0.8.28_amd64.deb` and the AppImage), after the server;
+  it replaces 0.8.26 or 0.8.27.
+- Boni Android 0.2.518 and Boni Calendar Android 0.1.160, from main, through Obtainium, last. Each merge publishes its
+  APK by itself, so Obtainium has been offering them since before this release: they wait for the server.
+- Going back: the server's 0.8.129 opens the data this release leaves, with nothing to put back (checked with both
+  versions, one after the other, on one invented account of 400 rows). Two things it does not understand: a page whose
+  table uses what this release adds (sorted by two fields, columns moved, grouped by weeks or months, the new filters
+  by date) shows empty, and must not be written in until this release is back, when it shows whole again; and a
+  collection with a «Lista» column that has no values takes no new columns. The apps go back with the server.
+- An evaluation of a model kept as «0 de 23» by mistake is put right by evaluating that model again.
+
+For him to look at, because it changes his data:
+- **A repeated event** changed with «Todos los eventos» and with «Este y los siguientes» in Boni Calendar: only the
+  events of that series change.
+- **«Propiedades del calendario»** saves in the account now: a new property becomes a column in Boni once an event has a
+  value in it.
+- **A column that changes kind** converts its values, and asks first only when some would be left empty.
+- **«Papelera»** keeps everything deleted, in one place, with «Restaurar».
+
+Not verified: the apps on a real phone; the server's image, built only where it is deployed; this release on an account
+of his size.
+
+What it brings:
+- The eight critical problems of the test campaign's report, each with its regression test:
+  - Boni Calendar: changing a repeated event with «Todos los eventos» or «Este y los siguientes» changes only the
+    events of that series, never another series or a loose event.
+  - Boni Calendar: a change the server refuses no longer takes the other waiting changes with it: only the refused
+    one is dropped and said, the rest are sent in order. Removing an event another device already removed is no
+    longer a conflict, a deletion undone never ends in the trash, and a later change of the same event never writes
+    over what another device changed.
+  - Boni Calendar: a title or a place over 10,000 characters is not saved and the field says «Máximo 10.000
+    caracteres»; Esc, the phone's back or a click elsewhere keep the text there until it is shortened (the cross
+    leaves it). The palette and «Duplicar» keep to the limit too. The server answers such a request as refused with
+    its reason, not as an error. A new event without a title but with something else written in it is kept.
+  - Boni Calendar: «Cerrar sesión» removes the external calendars and their copies from the device, and the next
+    account that signs in starts with its own. Another open tab never brings them back, the device's own calendars
+    that no account got stay, and a device that signed out with an earlier version forgets them when the app opens.
+  - Boni, pages: a page over a limit (a text, a heading, a code block, a button, the name, the number of blocks)
+    keeps what was typed, says «Sin guardar» with the limit it passes, and is saved once it is back within it; the
+    saved copy is never opened over text that is not saved.
+  - Boni, pages: the same page changed in two tabs or devices keeps both changes: the page is saved with the version
+    it started from, and when the server has a newer one both are joined block by block («Página combinada con otros
+    cambios»). Ctrl+Z after that never takes out what was written in the other one.
+  - Boni, tables: changing a column's type to one that would empty values says first how many («¿Vaciar N valores?
+    Pulsa otra vez»), says afterwards how many it emptied with «Deshacer» (refused if a value of
+    the column was written since, also for what Boni or an assistant did), and the table shows the values as they are.
+    Boni's assistant and an assistant by the MCP are refused such a change with how many, and do it only with
+    that number.
+  - Boni, tables: a date with an hour opens in its cell with the hour the cell shows, and saving it keeps that hour; one
+    left half written keeps the date it had.
+- Left for the queue: after a failure of the network, Boni Calendar's waiting changes are sent again only at the next
+  change or sync, with no retry of their own; a column's change of type whose answer never came is said without
+  «Deshacer»; two browsers of one account are one device for the calendar's conflicts; dates in a table are written in
+  Spanish with the app in English.
+- What was typed or deleted in Boni no longer goes or changes in silence in 18 cases the test campaign found. Not
+  covered yet: the text of one note written in two tabs at once, where the last one saved still wins.
+  - **«Papelera» keeps everything deleted**: pages, rows, notes, files and conversations, with where each was and when
+    it went, and «Restaurar». Deleting a conversation has «Deshacer», and a file that pages show asks first. A page
+    comes back with its subpages under it.
+  - **Cells**: what does not read («doce» in a number, 29/02/2027) is said and the value before stays; «2.500» is two
+    thousand five hundred in Spanish, «Apuntar gasto» included; «1h30» is an hour and a half; «24/12/26» is 2026;
+    «ejemplo.com» gets its https://; a text over 10,000 characters stays in its field.
+  - **Two tabs or devices**: writing in a page or a row deleted elsewhere offers «Restaurar» with what was typed; an open
+    table shows within seconds what changed elsewhere, and a cell or an automation changed elsewhere is never written
+    over without asking.
+  - **Nothing typed goes with a failure**: an expired session or a busy server keeps it on the device and sends it later;
+    one value the server refuses goes back alone, not the rest typed with it; what one account typed is never sent as
+    another's.
+  - **Leaving a field**: closing a sheet, Back or opening another place saves the value; one that does not read is said
+    and is still there. A text with lines keeps them.
+  - **The editor**: Ctrl+Z after a block's menu, or after deleting the first line, undoes that and never takes letters
+    from the page's name; Ctrl+Retroceso on a line's first word deletes only the word.
+  - **Tables**: starting to edit a cell lets go of the chosen rows, so Retroceso no longer deletes them.
+  - **«Bandeja»**: a proposal whose start is corrected keeps its duration, and none ends before it starts;
+    «Aceptar» waits while a correction does not read.
+  - **The phone's browser**: Back closes what is on top, asking before a half-written expense goes, and leaves Boni only
+    from Inicio.
+- What is written, pasted or changed in Boni no longer goes or changes in silence in 22 more cases of the test campaign.
+  - **Limits**: a note takes 1,000,000 characters (it stopped saving at 200,000); a long message to Boni is not cut, it
+    says how long it is and goes once it fits; a paste cut by any other field says so; names are never cut by the
+    server, and «Categorias» is the same name as «Categorías».
+  - **The page's text**: a picture reached with the arrows is seen chosen, and typing goes in a line after it instead of
+    replacing it; pasted lines are a block each; Ctrl+Z after deleting a word gives back that word, not the page
+    without the sentence; files that could not be kept are named with why, and «Reintentar» when it was the connection.
+  - **Tables**: after «Nuevo» you write the new row's name straight away; a view added in another tab stays; what was
+    typed in a column deleted elsewhere is kept and «Restaurar» brings the column back with it.
+  - **Controls**: what a page's «Control» was set to in another tab stays when this one writes in the page.
+  - **Charts**: trying «Cifra» and going back to bars leaves the months, the detail and the reference line as they were.
+  - **«Modelos»**: a budget of «1.500» is read as such, and one that does not read or is out of its limits says why.
+  - **Conversations and «Bandeja»**: a conversation's new name is saved by leaving it; a proposal being corrected waits as
+    you left it when you go elsewhere; «Deshacer lo que hizo» in the Registro brings the proposal back, as the notice's
+    «Deshacer» did.
+  - **Automations**: an expression cut and pasted keeps its citations, and a click on one no longer replaces it.
+  - **A narrower window**: under 640 px, and wide again, Boni stays on the same page or conversation, with the text and
+    the caret where they were.
+- The rest of the high problems of the testing campaign, 24 of them, in Boni and Boni Calendar (task 213).
+- Tables: a collection of more than 2,000 rows is read whole, in parts, up to 10,000 («Cargar el resto» brings more), and
+  while some are missing the table, its search and its filters say so; a «Lista» or «Lista múltiple» column can be made
+  with no values and takes its first from the cell; a deleted column waits in «Papelera» with its values; the cell with
+  the keyboard's focus is marked; a collection of files takes files with «Nuevo», with the phone's «+» or dropped on it.
+- Dates: «Hoy» changes at the person's midnight, and a date with its time is on its own day and hour in the calendar
+  view, the filters, the order, the groups, the figures and the automations.
+- Charts: «Desde siempre» counts every row and says how many have no date; a chart on its own is drawn; a «Control» of a
+  period keeps inside its box; a page's figures follow what is edited in a table.
+- Automations: a condition on a field or an option that is gone is marked and named, and
+  «Probar» and «Publicar» say it (what was published goes on running); the box of «Probar» opens beside its button; steps
+  and arrows work from the keyboard and are named.
+- Pages, inbox and phone: Esc twice and Tab leave a page's text; «Bandeja» works from the keyboard; the line being
+  written stays over the phone's bar; «Historial» is a sheet on the phone; «Conversación» fits beside «Bandeja»;
+  «Cerrar sesión» in the browser ends the session on the server too.
+- Boni Calendar: an event chosen in the search or moved out of sight is brought into view; the second time zone sits on
+  the lines of the first; events are reached, named and opened from the keyboard; dialogs take the focus and give it back.
+- Not changed: a freeze of 8 to 18 seconds reported in tables of 900 rows came from the campaign's own test driver.
+- The automation editor's header fits a narrow window (problem 32 of the testing campaign, task 213): what goes at the
+  right takes a second line, the name keeps room to be read, and the canvas ends inside the window.
+- Tables, a row's page, charts and «Mis datos» behave as expected in 48 more cases of the test campaign; the names of
+  the campaign's columns, invented data, were left as they are.
+  - **Tables by the keyboard**: the arrows go from cell to cell, a letter starts writing, F2 renames, and the focus stays
+    where you were; a screen reader hears the column and the value.
+  - **Ctrl+Z** undoes a cell, a row, a view, a column, what «Mis datos» changed or a deleted chart, also once its notice
+    is gone; Ctrl+Shift+Z does it again.
+  - **«Nuevo» under a filter** makes a row the filter shows. «Seleccionar todas» chooses every row. «Buscar» finds
+    «Núñez» with «nunez», and looks in all of a row's values, not only its name.
+  - **Views**: put in order by dragging, with «Deshacer» when one is deleted, and sorted by several fields. **Columns**:
+    moved by dragging their name, in «Propiedades» or from their menu. The names of the columns and the sideways scroll
+    bar stay in sight in a long table.
+  - **A column's kind** changes with its values: a text's «12,5» becomes a number, its words a list's values. It asks
+    first only when some would be left empty. **A list's values** have colours and an order, and one in use can be taken
+    out, with «Deshacer».
+  - **Numbers** are written with a decimal comma and the same decimals in the whole column, and «1.234,56» is read as such.
+  - **Charts**: their values by the keyboard and with a screen reader; the editor says what is wrong beside each field,
+    in your language; one deleted leaves no empty box; amounts below zero have their bar in a list of
+    bars; «Lo que cuenta» shows names
+    and dates, never codes.
+  - **«Mis datos»**: a deleted collection comes back with Ctrl+Z, «Padre» offers only what is possible, and Esc in the
+    diagram closes the card's panel.
+  - **On the phone**: «Propiedades» with values that fit and are easy to touch, where Back closes only what is on top;
+    «Llamar», «Escribir un correo» and «Abrir la web»; a file shows its picture; a new record opens on its name; a
+    chart taken off Inicio waits under «Fuera de Inicio».
+- 46 more problems of the test campaign no longer happen in Boni: the page editor, images, the trash, working without a connection, dates and limits.
+  - **Writing in a page**: Ctrl+Z and Ctrl+Shift+Z put the cursor where the change was; the arrows go from the page's
+    name to its text and back; Tab indents in a block of code; a Markdown table is seen as a table; `\*` keeps an
+    asterisk as it is; a block dragged into a «Desplegable» falls inside; a «Cifra» pasted goes where the cursor is.
+  - **The «/» menu**: «/Gráfica» puts a «Gráfica»; it opens where it fits whole; it has «Imagen» and «Archivo», which
+    open the system's file chooser. On the phone it is a sheet, closing it leaves nothing behind, and the bar has
+    indent, take out and redo.
+  - **Images**: the part of an image that a row shows can be chosen; a small one opens large with a click and is cropped
+    enlarged; a file that is no image is shown as a file. They are asked for as they come near the screen, and once.
+  - **Deleting**: Ctrl+Z brings back a page or a row just deleted; a row open as a page has «…» with «Borrar»;
+    «Historial» puts back a value or the text of before; «Auditoría» shows the changes made by hand.
+  - **Without a connection**: the top bar says «Sin conexión» in the browser too; what could not load says why, offers
+    «Reintentar» and loads by itself; «Buscar» and «Ajustes» no longer give another cause. A tab takes in what was
+    done in another one when you come back to it.
+  - **Dates**: filters by this week, this month, the next or last 7 days and between two dates; rows with no date go
+    last; a table groups by day, week or month; the «Calendario» view shows an event on each of its days.
+  - **Refused saves** say why: the limit passed or what does not fit.
+  - Not in this change: deleting for good from «Papelera», opening Boni in the browser with no connection, and pasting
+    with format, which need a decision.
+- 51 more problems of the test campaign no longer happen in Boni: the sidebar and getting around, «Buscar», «Ajustes», signing out, English, the phone and the light theme.
+  - **Back** returns to the screen you came from, in the browser and on the phone, and a list is where you left it.
+    Deleting the page or the collection you are looking at opens the one above it or beside it.
+  - **Pages**: «Mover a…» in a page's menu, also on the phone; «Duplicar» copies its subpages too; both have
+    «Deshacer». Each deletion keeps its own «Deshacer», and the notice waits while the pointer is on it.
+  - **The keyboard**: the arrows go through «Páginas» and through every right-button menu, F2 renames, Supr deletes; the
+    windows and sheets keep Tab inside and give the focus back; «Saltar al contenido» is the first stop.
+  - **On the phone** each record says what tells it from another (an expense: its amount, what it was and its day). A
+    list has its search, its saved views and «Filtrar»; the one with days opens at today. A collection inside a page is
+    that same list. «Papelera» is in «Páginas». Held sideways, it is still the phone.
+  - **«Buscar»** finds collections and Boni's screens too, the best first, each with its day.
+  - **Signing out** takes the account's names off the screen and off the browser, also when it was done in another tab;
+    what was half written is kept for that account.
+  - **In English** Boni's own pages, collections, columns, dates and amounts are in English, with one way to write them,
+    and nothing shows an internal code.
+  - **«Ajustes»**: every box of «Modelos» with the same margins; an evaluation that could not connect is no longer «0 de
+    23»; in a browser the server's address is not asked for; «Correo» starts empty and keeps what you type.
+  - **The light theme** is there from the first instant, and a chart's colours have a tone of their own in it. What is
+    chosen is a tint; what has the keyboard's focus, a frame.
+- Boni, the medium problems of the testing campaign in the automations, the Bandeja, the conversation, the Registro and
+  what goes through both apps (task 222):
+  - The conversation: while Boni answers, the list of conversations is used as ever and what is sent waits its turn, each
+    message its own, also in a new conversation. A message that failed has «Reintentar», which never sends twice what
+    arrived. The «Recorrido» of one that stopped says at which step and
+    why, and goes back to the conversation. The list is searched without accents. «Señalar» works with `Tab` and `Enter`.
+  - The Bandeja: `Esc` closes it wherever the focus is. The card follows what is being corrected: its title, its hours,
+    what it overlaps. On the phone «Aceptar» at the bottom edge takes the first tap. «Corregir» groups each collection
+    where it belongs.
+  - No event ends before it starts: a start that moves takes its end with it in tables, in its page and in the calendar
+    of Boni too, and an end before the start is not taken and says why.
+  - «Automatizaciones»: the list keeps its order, offers «Ejecutar» and «Cambiar nombre» only where they work, and on the
+    phone is a list that fits. What a step gave is read in words (titles, Sí or No, days). A value has the width of its row.
+    The switch on the phone has «Deshacer».
+  - «Registro» also has what was refused, and «Auditoría» what each person changed by hand: records, with «Deshacer», and pages and collections; it says who
+    accepted a proposal and why something failed, in words.
+  - Tables: a day is typed in words («mañana», «el viernes»), «/» has «Tabla nueva», a filter by a related record says its
+    title after a reload, and a table of hundreds of rows answers at once.
+  - An expense noted from a phone's payment is named by its concept, with no amount in its title, and says what was kept.
+    Those already kept keep their title.
+  - `Ctrl+Z` in the text of an open record no longer goes on to take back its title once the text is all undone.
+  - The export has the pages, in `paginas/`.
+  - Not changed, to be decided: Tareas and Agenda as one, the two meanings of «Tipo», what Boni opens with, and a
+    project's page with its expenses.
+- Boni Calendar, changes that were lost or saved wrongly without a word (task 210):
+  - «Propiedades del calendario» saves in the account: the name, the properties and the link to external events. A
+    change the server refuses goes back, with a toast. What the collection has is changed in Boni: a property with a
+    column there is shown with its name, its type and its options, and can only be added to the calendar or taken out of
+    it (the column and its values stay). A new one is named, typed and given options here until an event has a value in
+    it; then it is a column in Boni, called like it. The day, the times and the tasks are shown but not changed.
+  - «Descripción» shows only in the calendars that can keep it: in the others what was written was lost.
+  - Esc in a field of an event discards what was typed, and a change made on another device no longer replaces what is
+    being typed: saving over it says «También cambió en otro sitio», with «Deshacer». Text typed in one event no longer
+    shows in the next, and closing the window with a text being typed keeps it.
+  - «Deshacer» takes back only what was changed here: before, it also took back what another device or Boni had changed
+    since, and removed the events made there. Deleting an event and undoing it at once brings it back.
+  - An event moved to another calendar keeps the text of its note.
+  - One value that cannot be saved, or an option changed in Boni, no longer makes other waiting changes fail.
+  - An end time typed by mistake no longer leaves the event a day longer once it is corrected.
+  - Quick create no longer turns a date that does not exist («31/02») into another day: it stays in the title. In
+    English, «12/31» is 31 December. The preview says the year when it is not this one.
+- Boni Calendar, more changes that were lost without a word (task 216):
+  - A delete key pressed once too often after typing in an event's detail no longer deletes the event. With the event
+    chosen by a click, `Supr` deletes it as before.
+  - «Evento eliminado · Deshacer» goes away when `Ctrl+Z` has already brought the event back: pressing it then made
+    the event disappear.
+  - «Todo el día» ticked and unticked gives the event back the hours it had (until the app is closed).
+  - An event deleted on another device while it is open here says so, with «Conservar» to keep it with what was being
+    typed.
+  - The «Avisos» menu shows whole, also on the phone.
+  - An event at the hour that March's clock change skips keeps its length, also in a series: it was left at 0 minutes.
+  - An external calendar over the account's limits (50 calendars, names of 200 characters, addresses of 2000) is not
+    added, and the form says why. It used to stay on one device only, without a word.
+  - Without a server, «Ejemplo: no se guarda» under the month says that the sample keeps nothing. On the phone the month
+    no longer pushes the arrows off the bar.
+- Boni Calendar, the medium problems of the testing campaign that lost no data (task 218):
+  - Quick create reads «21h», «mediodía», «a las 5 de la tarde», «9 de la mañana», «en 3 días», «ayer», «3 mar»,
+    «viernes 13», a date's year, a length («2h»), «22:30-01:00» over midnight, «24:00» and «todos los lunes». It makes
+    exactly what its preview says, and says when a «#calendario» does not exist.
+  - The end of an event with hours has its own day in the detail. A proposal's detail has «Abrir en la Bandeja de Boni».
+  - The keyboard: menus go with the arrows and `Shift+F10` opens an event's; the focus stays on what was used; the
+    detail closes with a change of week and `Supr` deletes only what is on screen; a notice with «Deshacer» waits while the
+    pointer or the focus is on it. A screen reader says the name of every field of the detail and of Settings.
+  - The grid: titles that can be read when several events coincide or began before the days in view; every press of an
+    arrow counts; an event is dragged on to the next week from the edge; fewer days in a narrow window, never buttons
+    squeezed; at midnight today moves in every view. The month keeps hundreds of whole-day events in their week, and a double
+    click on an empty day makes one.
+  - The light theme: the hours, the done events and «Eliminar» can be read.
+  - The phone: the bar fits, the detail is a sheet with large controls that is pulled down to close it and leaves its event in
+    sight, several events are selected with taps («Seleccionar» in the long press), and Settings goes by tabs.
+    The tap that opens an event no longer presses what the detail puts under the finger («Todo el día», for one).
+  - Settings: a server's address without «https://» is completed; what went wrong with a server or an external calendar is
+    said in words, also with a warning in the list. «Quitar calendario» has «Deshacer», and a calendar added again keeps its
+    colour. «Añadir calendario» names the collections without a date. A calendar split by a field shows its proposals under
+    «Sin …» and no calendar named «[[…]]».
+  - A whole series changed to «Todo el día» (or back) from a repetition that is not the first keeps the earlier ones: they
+    disappeared.
+  - Not changed, to be decided: an event's own time zone, and how the week shows on a phone.
+- A scheduled automation now starts in the first second of its minute: the server looks at what is due on each minute
+  of the clock. Before, it looked every 60 seconds counted from its own start, so «at 8:00» began at any second of
+  8:00.
+- Tests: the unit tests of every package run at once instead of in the order of their dependencies, the two longest
+  tests of the server's «Código» do the same checks in a third of the time, the three groups of the desktop's
+  «Publicar» file run at the same time outside CI, and three tests no longer wait out the six seconds of «Deshacer».
+- The way of working: `make check` runs the lint, the types and the unit tests that run at once; the tests that
+  bound a time and the whole e2e suites run in CI on every pull request, each on machines of its own (Boni's suite in
+  eight parts, the desktop's in three, the calendar's and the timed tests in two), and both are required to merge. A change of documents
+  only runs the lint and the tests that read documents, here and in CI (T-25). Nothing in the apps changes.
+- CI: every GitHub action the workflows use is pinned to a fixed commit instead of a tag that can move, and each
+  workflow's token can only read the code; the Android releases are published by a job of their own, the only one
+  allowed to write to the repository. Nothing changes in the apps; nothing to install.
+- The repository is a new one: a single commit with the files of the earlier repository as they were at the
+  fifty-fourth release. The earlier repository, with its history, pull requests and releases, is kept as a private
+  archive, and this one starts its pull requests again at #1. Android updates go on over the installed apps.
+  Nothing changes in the apps; nothing to install.
+- Nothing in the apps changes. The repository can be worked on from a Claude project: `CLAUDE.md` loads `AGENTS.md`
+  and says what a thread must know, and `docs/agents/project.md` holds the project's instructions, its settings and
+  its cloud environment, to paste from there. Threads run in the cloud by default, code included; one on the owner's
+  computer is only for work that needs it (tasks 205 and 212).
+- Nothing in the apps changes. The five largest documents of `docs/` (`automatizaciones.md`, `design-guide.md`,
+  `principios.md`, `sistema.md` and `nucleo.md`) open with an index, one line per section, so a reader opens one
+  section and not the whole file (task 205).
+- Tests: the volume test of a note with sixty large images now bounds how long the note takes to open, by the machine's
+  load, instead of giving up after a fixed five seconds; the test of the «Mapa» with 200 automations waits as long as
+  its bound allows; and the test that Boni's own records read one run, not the year of runs, no longer depends on
+  which test ran before it. Nothing changes in the apps; nothing to install.
+- Tests: the test that the box serves the next call after one it ended no longer fails on a loaded machine: a call of
+  which only the answer is checked asks for the most time a call may have, not the default second. And two tests of
+  «Revisar instrucciones» no longer fail in the last hour of the day of a machine on UTC: their mail reader gets the
+  zone the tests read the day of a spend in. Nothing changes in the apps; nothing to install.
+- The server's documents describe the deployment in which the server has its own network namespace: each entry on
+  its own internal Docker network behind its node's sidecar, both sidecars named in `BONI_TRUSTED_PROXIES`
+  (`docs/nucleo.md` 11, `docs/servidor.md`). Nothing in the apps or in the server's code changes.
+- Way of working: every design, and each phase of one, now says «Cuando falla»: what the person sees and what
+  happens to the data at the limits, on errors, on a conflict, when empty and on the phone. Every pull request that
+  changes a screen carries a table of eight things that can go wrong (the server refuses it, over a limit, no network,
+  another tab changed it, reloaded halfway, Esc and Tab, Undo, mobile and English), each with the test that covers it
+  or why it cannot happen, and the independent review checks each row. The check also counts new breaks of three
+  accessibility rules and hand-made date arithmetic, and refuses any new one. Nothing changes in the apps; nothing to
+  install.
+- Way of working: the documents say how a cloud thread works now (every task by default, up to four at a time, with the
+  owner's notes within reach), which model and effort each role uses (Opus 5.6 at medium effort for nearly everything),
+  and that a session checks once, keeps to what was asked and is briefed with a goal instead of steps. The server's
+  document explains how an assistant outside gets in over the private network with keys that open only Boni. Nothing
+  changes in the apps; nothing to install.
+- The method's audit of this release (`docs/method.md`): 31 done, 9 partly (M-05, M-06, M-10, M-11, M-13, M-28, M-31,
+  M-33, M-40), together in the queue as task 226. Most of it is that the work moved to cloud threads and the method's
+  text did not. The ten lines of this repository's way of working not yet sent to the method wait for a session that can
+  write there.
+
 ## 2026-12-04 (fifty-fourth) — server 0.8.130 · Boni desktop 0.4.95 · Boni Calendar desktop 0.8.27 · Boni Android
 
 The last release of the repository as it was: the public repository starts from this release's tree, in one commit
