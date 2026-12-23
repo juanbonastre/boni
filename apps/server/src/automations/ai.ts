@@ -4,7 +4,8 @@
  *
  * - **Which model.** The step's «Modelo» is the id of a choice it kept, or null for «El de la cuenta»
  *   (`AccountModels.stepProvider`): the four readers spend the use «Lector» (`reader`), an «Agente» the use «Agente»
- *   (`planner`). A model whose key is gone, or that is no model, is refused with a key (`no-key`, `no-model`) and the
+ *   (`planner`). When its provider refuses the account, another model he admitted answers that call (A-54, standby.ts:
+ *   the provider that «Modelos» gives does it), and the reply says which and why. A model whose key is gone, or that is no model, is refused with a key (`no-key`, `no-model`) and the
  *   step fails saying so through its «Si falla» (`ai.refused`).
  * - **The month's budget.** Asked before every call, a retry and every round of an «Agente» included, for a run of
  *   any origin (PR 490, choice 7); a «Probar» asks it too (`dry`, so it starts no notice) and spends from it (AU-199).
@@ -37,6 +38,7 @@ import {
   extractSchema,
   fieldsForReader,
   fillSchema,
+  type Instead,
   labelEachSchema,
   type ModelProvider,
   type ModelRequest,
@@ -48,7 +50,9 @@ import {
   readMessageSchema,
   roundArgNames,
   runRounds,
+  type StoodIn,
   shortenInput,
+  stoodIn,
   summarizeEachSchema,
   weekdayOf,
 } from "@boni/agent";
@@ -89,7 +93,9 @@ export interface AiFor {
   cap?: () => boolean;
 }
 
-type Called = { json: unknown; model: string } | { refused: string; transient?: true };
+type Called =
+  | { json: unknown; model: string; instead?: Instead }
+  | { refused: string; transient?: true; by?: StoodIn };
 
 /**
  * A refusal the step's «Reintentar si el modelo falla» may retry (decision 28 of §10): the call timed out, or the
@@ -273,7 +279,8 @@ export function serverAi(o: AiFor): AiPort {
   const over = () => o.models.overBudget(o.account, { dry: o.test });
   /**
    * Each «Modelo» resolved once (AU-239): every row, round and retry of the run's steps that name it go with the
-   * model it gave first, whatever the list does meanwhile. A failed call fails its step: no other model is tried.
+   * model it gave first, whatever the list does meanwhile. A failed call fails its step and no other model is tried,
+   * but when the provider refuses the account (A-54): then that call goes, once, to another model he admitted.
    */
   const resolved = new Map<string, ReturnType<AiModels["stepProvider"]>>();
   const providerOf = (kind: "agent" | "reading" | "decision", value: string | null) => {
@@ -286,6 +293,18 @@ export function serverAi(o: AiFor): AiPort {
   };
   /** The model as «Lo que hizo» says it: with the tag it came by (AU-239). */
   const said = (model: string, tag: string | null) => (tag ? `${model} · ${tag}` : model);
+  type Provided = { model: string; tag: string | null; key: KeySource };
+  /** Which model answered, for the step's record: the step's own, or the one in its place and why (A-54). */
+  const answered = (p: Provided, got: { model: string; instead?: Instead }) =>
+    got.instead
+      ? { model: got.model, instead: { of: said(p.model, p.tag), why: got.instead.why } }
+      : { model: said(got.model, p.tag) };
+  /** The same for a call that was not answered: whose key it was, and who failed. */
+  const notAnswered = (p: Provided, got: { refused: string; transient?: true; by?: StoodIn }) => ({
+    refused: whoseKey(got.refused, p.key),
+    ...(got.by ? answered(p, got.by) : { model: said(p.model, p.tag) }),
+    ...(got.transient ? { transient: true as const } : {}),
+  });
 
   /** One call, timed out, kept in the journal when it came back or was charged. Never retried here. */
   async function complete(
@@ -299,33 +318,44 @@ export function serverAi(o: AiFor): AiPort {
       res = await provider.complete(req, { signal });
     } catch (e) {
       const why = errorKey(e, signal.aborted);
+      const by = stoodIn(e);
       const usage = (e as { usage?: { input?: unknown; output?: unknown } } | null)?.usage;
       if (usage && Number.isFinite(usage.input) && Number.isFinite(usage.output))
         o.store.journal.modelCall({
           run: o.run,
           role: req.role,
-          provider: provider.id,
-          model: provider.id,
+          provider: by?.provider ?? provider.id,
+          model: by?.model ?? provider.id,
+          instead: by?.instead ?? null,
           promptHash,
           request: req,
           response: { error: why },
           usage,
           at: now(),
         });
-      return isTransient(why) ? { refused: why, transient: true } : { refused: why };
+      return {
+        refused: why,
+        ...(isTransient(why) ? { transient: true } : {}),
+        ...(by ? { by } : {}),
+      };
     }
     o.store.journal.modelCall({
       run: o.run,
       role: req.role,
-      provider: provider.id,
+      provider: res.by ?? provider.id,
       model: res.model,
+      instead: res.instead ?? null,
       promptHash,
       request: req,
       response: res.json,
       usage: res.usage,
       at: now(),
     });
-    return { json: res.json, model: res.model };
+    return {
+      json: res.json,
+      model: res.model,
+      ...(res.instead ? { instead: res.instead } : {}),
+    };
   }
 
   return {
@@ -341,13 +371,7 @@ export function serverAi(o: AiFor): AiPort {
         READER_HASHES.set(req.system, hash);
       }
       const got = await complete(p.provider, req, hash);
-      return "refused" in got
-        ? {
-            refused: whoseKey(got.refused, p.key),
-            model: said(p.model, p.tag),
-            ...(got.transient ? { transient: true } : {}),
-          }
-        : { answer: got.json, model: said(got.model, p.tag) };
+      return "refused" in got ? notAnswered(p, got) : { answer: got.json, ...answered(p, got) };
     },
     /**
      * A piece's reader (AU-249, AU-255): the «Decisora» on the account's decision model («Modelos», the kind
@@ -363,24 +387,16 @@ export function serverAi(o: AiFor): AiPort {
       if ("refused" in p) return { refused: p.refused };
       const hash = hashOf(req.role === "decider" ? JSON.stringify(req.input) : req.system);
       const got = await complete(p.provider, req, hash);
-      if ("refused" in got)
-        return {
-          refused: whoseKey(got.refused, p.key),
-          model: said(p.model, p.tag),
-          ...(got.transient ? { transient: true } : {}),
-        };
+      if ("refused" in got) return notAnswered(p, got);
       if (req.role === "decider") {
         // The decision model's answers checked again here: one choice among the options asked, and its confidence.
         const asked = (req.input as { questions: Record<string, DecisionQuestion> }).questions;
         const a = checkAnswers(got.json, asked)?.c;
         return a?.type === "choice"
-          ? {
-              answer: { choice: a.choice, confidence: a.confidence },
-              model: said(got.model, p.tag),
-            }
-          : { refused: "model-bad-answer", model: said(got.model, p.tag) };
+          ? { answer: { choice: a.choice, confidence: a.confidence }, ...answered(p, got) }
+          : { refused: "model-bad-answer", ...answered(p, got) };
       }
-      return { answer: got.json, model: said(got.model, p.tag) };
+      return { answer: got.json, ...answered(p, got) };
     },
     async agent(call: AgentCall): Promise<AgentReply> {
       // `AgentCall` of packages/automations mirrors the rounds' one field by field (A-02: it imports nothing of
@@ -404,13 +420,7 @@ export function serverAi(o: AiFor): AiPort {
           },
           AGENT_HASH,
         );
-        return "refused" in got
-          ? {
-              refused: whoseKey(got.refused, p.key),
-              model: said(p.model, p.tag),
-              ...(got.transient ? { transient: true } : {}),
-            }
-          : { plan: got.json, model: said(got.model, p.tag) };
+        return "refused" in got ? notAnswered(p, got) : { plan: got.json, ...answered(p, got) };
       });
       return reply as unknown as AgentReply;
     },

@@ -2707,6 +2707,7 @@ function mergeResult(prev: TurnResult | null, next: TurnResult): TurnResult {
     replies: next.replies.length ? next.replies : prev.replies,
     proposals: next.proposals.length ? next.proposals : prev.proposals,
     notices: next.notices.length ? next.notices : prev.notices,
+    ...(next.instead || prev.instead ? { instead: next.instead ?? prev.instead } : {}),
   };
 }
 /** What a live event changes in the turn as it runs. */
@@ -3713,6 +3714,7 @@ async function loadTurns(id: string, quiet = false) {
             pending: x.pending,
             proposals: x.proposals,
             notices: x.notices,
+            ...(x.instead ? { instead: x.instead } : {}),
             error: x.error,
             // Whether its «Deshacer» has something left (a corrected turn's has not).
             ...(x.changed !== undefined ? { changed: x.changed } : {}),

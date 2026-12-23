@@ -218,8 +218,8 @@ describe("the store", () => {
     }
   });
 
-  /** The migration that remakes them: the last one that is code. */
-  const REMAKE = MIGRATIONS.findLastIndex((m) => typeof m !== "string");
+  /** The migration that remakes them, by the table it makes. */
+  const REMAKE = MIGRATIONS.findLastIndex((m) => String(m).includes("ops_lean"));
   it("A-49 · remakes the records and their history with the long values last, keeping every row, its place and the log's counter (task 173)", () => {
     const dir = mkdtempSync(join(tmpdir(), "boni-store-"));
     dirs.push(dir);

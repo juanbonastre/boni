@@ -20,6 +20,16 @@ export const modelName = (model: string) => {
   return name === model ? model.replace(/^(?:[a-z0-9._-]+\/)+/i, "") : name;
 };
 
+/**
+ * A model that answered in place of another (task 133), both as they are shown. The same model through two connections
+ * has one name: then the one through OpenRouter, whose ids are the only ones with their maker before them, says so.
+ */
+export function standInNames(model: string, of: string, name = modelName): [string, string] {
+  const [a, b] = [name(model), name(of)];
+  const via = (id: string) => (id.includes("/") ? " (OpenRouter)" : "");
+  return a === b ? [a + via(model), b + via(of)] : [a, b];
+}
+
 /** The model of an id (`connection:model[:zdr]`), as `modelName` says it. */
 export function nameOfId(id: string): string {
   const i = id.indexOf(":");

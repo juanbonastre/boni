@@ -30,7 +30,7 @@ import { useBackLayer } from "../core/back.ts";
 import { deviceZone } from "../core/clock.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
 import { calledModel, markParts, modelName, moved, nameOfId, used } from "../core/modelChoices.ts";
-import { evalFailText } from "../core/runText.ts";
+import { evalFailText, refusedWhy } from "../core/runText.ts";
 import { agentApi, errorText, loadModelChoices, toast, useStore } from "../store.ts";
 import { MenuButton } from "./Menu.tsx";
 
@@ -238,6 +238,16 @@ export function AccountRows({
           ) : (
             <>
               <span className="models-account-value">{rowText(t, list, r)}</span>
+              {/* Its provider refuses the account: who answers meanwhile (task 133), under the row. */}
+              {r.instead && (
+                <span className="muted small models-account-instead">
+                  {t("models.instead", {
+                    model: nameOfId(r.instead.id),
+                    provider: t(`models.conn.${r.instead.connection}`),
+                    why: refusedWhy(t, r.instead.why),
+                  })}
+                </span>
+              )}
               {!readOnly && (
                 <button
                   type="button"

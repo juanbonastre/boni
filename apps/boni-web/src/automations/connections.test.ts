@@ -416,6 +416,17 @@ describe("an «Agente»'s connections", () => {
         "es-ES",
       ),
     ).toBe("1 llamada al modelo · ejemplo/lector · 0,8 s");
+    // One that answered in place of the step's own says which that was and why (task 133).
+    const other = {
+      calls: 2,
+      models: ["lector-a · Barato", "lector-b"],
+      ms: 800,
+      cut: 0,
+      instead: [{ model: "lector-b", of: "lector-a · Barato", why: "no-credit" }],
+    };
+    expect(readerDid(t, { ai: other, ms: 900 }, "es-ES")).toBe(
+      "2 llamadas al modelo · lector-a · Barato, lector-b (en lugar de lector-a · Barato: la cuenta del proveedor no tiene saldo) · 0,8 s",
+    );
     expect(readerDid(t, { ms: 10 }, "es-ES")).toBeNull();
     expect(readerDid(en, { ai: { calls: 1, models: [], ms: 800, cut: 1 }, ms: 900 }, "en")).toBe(
       "1 call to the model · 0.8 s · cut 1 text",

@@ -110,6 +110,8 @@ export interface ModelCallRow {
   at: number;
   /** The step of the run it answered in (a reader, the decider of a fill or a choice); none for the planner. */
   step?: string | null;
+  /** It answered in place of the model chosen, whose provider refused the account (task 133): that one, and the code. */
+  instead?: { of: string; why: string } | null;
 }
 export interface ProposalRow {
   id: string;
@@ -276,6 +278,8 @@ export interface Journal extends AutomationsJournal, AutomationRunsJournal, Conv
   /** Keeps a model call; gives its number (the audit's action refers to it). */
   modelCall(r: ModelCallRow): number;
   modelCalls(run: string): ModelCallRow[];
+  /** The models that answered in a run in place of the chosen ones (`ModelCallRow.instead`), each once, at most eight. */
+  standIns(run: string): { model: string; of: string; why: string }[];
   /** One model call by its number (the audit's action names it). */
   modelCallById(id: number): ModelCallRow | null;
   addProposal(p: Omit<ProposalRow, "status" | "decided" | "edits" | "before">): void;
@@ -792,7 +796,7 @@ export function openJournal(db: DatabaseSync): Journal {
       Number(
         db
           .prepare(
-            "INSERT INTO model_calls (run, role, provider, model, prompt_hash, request, response, usage, at, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO model_calls (run, role, provider, model, prompt_hash, request, response, usage, at, step, instead) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             r.run,
@@ -805,8 +809,20 @@ export function openJournal(db: DatabaseSync): Journal {
             j(r.usage),
             r.at,
             r.step ?? null,
+            r.instead ? j(r.instead) : null,
           ).lastInsertRowid,
       ),
+    standIns: (run) =>
+      db
+        .prepare(
+          `SELECT DISTINCT model, instead FROM model_calls INDEXED BY model_calls_instead
+           WHERE run = ? AND instead IS NOT NULL ORDER BY model, instead LIMIT 8`,
+        )
+        .all(run)
+        .map((r) => ({
+          model: r.model as string,
+          ...(p(r.instead) as NonNullable<ModelCallRow["instead"]>),
+        })),
     modelCalls: (run) =>
       db
         .prepare("SELECT * FROM model_calls WHERE run = ? ORDER BY rowid")
@@ -822,6 +838,7 @@ export function openJournal(db: DatabaseSync): Journal {
           usage: p(r.usage),
           at: r.at as number,
           step: (r.step as string | null) ?? null,
+          ...(r.instead ? { instead: p(r.instead) as ModelCallRow["instead"] } : {}),
         })),
     modelCallById: (id) => {
       const r = db.prepare("SELECT * FROM model_calls WHERE rowid = ?").get(id);
@@ -836,6 +853,7 @@ export function openJournal(db: DatabaseSync): Journal {
             response: p(r.response),
             usage: p(r.usage),
             at: r.at as number,
+            ...(r.instead ? { instead: p(r.instead) as ModelCallRow["instead"] } : {}),
           }
         : null;
     },

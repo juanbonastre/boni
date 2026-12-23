@@ -571,6 +571,18 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   `CREATE INDEX IF NOT EXISTS ops_erased ON ops(at) WHERE kind = 'delete';
    CREATE INDEX IF NOT EXISTS actions_failed ON actions(at)
      WHERE tool >= 'model.' AND tool < 'model/' AND json_extract(result, '$.error') IS NOT NULL;`,
+  // A call answered by another model than the one chosen, whose provider refused the account (task 133): which one it
+  // was and why, `{ of, why }`. None in the calls of before. Made only if it is not there: a test rewinds the version.
+  (db) => {
+    const has = (db.prepare("PRAGMA table_info(model_calls)").all() as { name: string }[]).some(
+      (c) => c.name === "instead",
+    );
+    if (!has) db.exec("ALTER TABLE model_calls ADD COLUMN instead TEXT");
+    // What a conversation reads of each of its turns when it opens: from here, never the calls with their texts (A-15).
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS model_calls_instead ON model_calls(run, model, instead) WHERE instead IS NOT NULL",
+    );
+  },
 ];
 
 export function migrate(db: DatabaseSync): void {
