@@ -580,7 +580,11 @@ describe("a failure that started alone (F14d)", () => {
     const host = new AgentHost({ dataDir: dir, providers: null });
     try {
       const pushed: string[] = [];
-      host.pushNotice = (_account, text) => pushed.push(text);
+      const mores: unknown[] = [];
+      host.pushNotice = (_account, text, more) => {
+        pushed.push(text);
+        mores.push(more);
+      };
       const events: { event: string; data: unknown }[] = [];
       host.subscribe(1, (event, data) => events.push({ event, data }));
       const s = host.store(1);
@@ -591,7 +595,7 @@ describe("a failure that started alone (F14d)", () => {
       expect(r).toMatchObject({ state: "failed", startedBy: "schedule" });
       const text = "Revisar pedidos falló en «Calcular»: el código falló.";
       expect(r.notice).toEqual({ kind: "failed", text });
-      // To the app (the stream's «notify», with the run it opens) and to the phone, once.
+      // To the app (the stream's «notify») and to the phone, each with the run it opens, once.
       expect(events.filter((e) => e.event === "notify")).toEqual([
         {
           event: "notify",
@@ -599,6 +603,7 @@ describe("a failure that started alone (F14d)", () => {
         },
       ]);
       expect(pushed).toEqual([text]);
+      expect(mores).toEqual([{ about: { automation: h.a.id, run: r.id } }]);
       // By hand it fails on its screen: no notice, and nothing to the phone. Nor does its retry tell.
       const byHand = await ran(s, h.a.id, h.a.step("A su hora"), { date: at(11) }, { box: h.box });
       expect(byHand).toMatchObject({ state: "failed", startedBy: "user", notice: null });

@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { fakePlanner } from "@boni/agent";
 import { fromLocal, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
+import { setTrust } from "@boni/identity";
 import type { UserStore } from "@boni/store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
+import { made, ok, ran, START } from "./automations/run.test-util.ts";
+import { settled } from "./automations/runs.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
@@ -308,6 +311,82 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
     expect(raw.find((r) => r.url.startsWith("/upCal1"))?.body.toString()).toBe("reminders");
     await new Promise((r) => setTimeout(r, 120));
     expect(raw.some((r) => r.url.startsWith("/upBoni1"))).toBe(false);
+  });
+
+  it("AU-247 · a «Preguntar»'s notice carries the run it opens and its buttons, only for a device its step lets answer; one answered on the notice goes on, and a second touch finds it gone (task 148)", async () => {
+    const phone = deviceKeys();
+    const tablet = deviceKeys();
+    const url = (topic: string) => `http://${distributorHost}/${topic}?up=1`;
+    const mine = await session("elena", "pixel-pregunta");
+    const kitchen = await session("elena", "tableta-cocina");
+    const shared = db.prepare("SELECT id FROM devices WHERE name = 'tableta-cocina'").get();
+    setTrust(db, (shared as { id: string }).id, "shared", { admin: true });
+    for (const [token, topic, keys] of [
+      [mine, "upPregunta", phone.keys],
+      [kitchen, "upCocina", tablet.keys],
+    ] as const)
+      await call(token, "PUT", "/api/push", { endpoint: url(topic), for: "notices", keys });
+    raw.length = 0;
+    const asks = (more: Record<string, unknown>) => {
+      const a = made(store, [START, ["Preguntar", "ask", { question: "¿Sigo?", ...more }]]);
+      ok(a.publish());
+      return a;
+    };
+    const a = asks({ answer: "one", options: ["Casa", "Trabajo"] });
+    const w = await ran(store, a.id, a.step("Inicio"), {});
+    expect(w.state).toBe("waiting");
+    await expect.poll(() => raw.filter((r) => r.url.startsWith("/upCocina")).length).toBe(1);
+    const about = { automation: a.id, run: w.id };
+    const ask = { step: a.step("Preguntar"), i: 0, options: ["Casa", "Trabajo"] };
+    const [notice] = opened("upPregunta", phone);
+    expect(notice).toMatchObject({ kind: "notice", text: "¿Sigo?", about, ask });
+    expect(opened("upCocina", tablet)[0]).toMatchObject({ about, ask });
+    // What the phone's button sends (NoticesTest.kt, `aButtonAnswersItsQuestion`), by the session's own route.
+    const path = `/api/agent/automations/${a.id}/runs/${w.id}/answer`;
+    const body = { step: notice.ask.step, i: notice.ask.i, answer: { choice: 1 } };
+    const first = await call(mine, "POST", path, body);
+    expect([first.status, await first.json()]).toEqual([200, { run: w.id }]);
+    await settled(store);
+    expect(store.journal.automationRun(w.id)?.state).toBe("done");
+    const second = await call(mine, "POST", path, body);
+    expect([second.status, await second.json()]).toEqual([200, { gone: true }]);
+
+    // «Solo desde un dispositivo personal»: the shared one gets the notice, which opens the run, and no buttons.
+    raw.length = 0;
+    const p = asks({ answer: "yesNo", personal: true });
+    const v = await ran(store, p.id, p.step("Inicio"), {});
+    await expect.poll(() => raw.filter((r) => r.url.startsWith("/upCocina")).length).toBe(1);
+    const at = { automation: p.id, run: v.id };
+    const buttons = opened("upPregunta", phone)[0];
+    expect(buttons).toMatchObject({ about: at, ask: { step: p.step("Preguntar"), i: 0 } });
+    expect(Object.keys(buttons.ask).sort()).toEqual(["from", "i", "step"]);
+    const without = opened("upCocina", tablet)[0];
+    expect(without).toMatchObject({ text: "¿Sigo?", about: at });
+    expect(without.ask).toBeUndefined();
+    const refused = await call(
+      kitchen,
+      "POST",
+      `/api/agent/automations/${p.id}/runs/${v.id}/answer`,
+      {
+        step: p.step("Preguntar"),
+        i: 0,
+        answer: { yes: true },
+      },
+    );
+    expect([refused.status, await refused.json()]).toEqual([
+      403,
+      { error: "personal-device-only" },
+    ]);
+    // Its automation deleted, the phone reads this answer as a closed question (NoticesTest.kt).
+    expect((await call(mine, "DELETE", `/api/agent/automations/${p.id}`)).status).toBe(200);
+    const left = { step: p.step("Preguntar"), i: 0, answer: { yes: true } };
+    const none = await call(
+      mine,
+      "POST",
+      `/api/agent/automations/${p.id}/runs/${v.id}/answer`,
+      left,
+    );
+    expect([none.status, await none.json()]).toEqual([404, { error: "not-found" }]);
   });
 
   it("only to the account's own devices, cut as `notify` cuts it, and at most ten an hour", async () => {

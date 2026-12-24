@@ -10,6 +10,7 @@ import {
 } from "@boni/calendar";
 import { type Notice, noticesFor } from "@boni/calendar-web/src/notifications.ts";
 import type { Account } from "./account.ts";
+import { mayAnswer, type NoticeMore } from "./automations/waits.ts";
 import type { CalendarSource } from "./calendarStore.ts";
 import type { Db } from "./db.ts";
 import type { Feeds } from "./feeds.ts";
@@ -158,13 +159,16 @@ export class Push {
   private rows(userId: number, kind: PushKind) {
     return this.db
       .prepare(
-        "SELECT token_hash, endpoint, p256dh, auth FROM push WHERE account_id = ? AND kind = ?",
+        `SELECT p.token_hash, p.endpoint, p.p256dh, p.auth, d.trust FROM push p
+         JOIN sessions s ON s.token_hash = p.token_hash JOIN devices d ON d.id = s.device_id
+         WHERE p.account_id = ? AND p.kind = ?`,
       )
       .all(userId, kind) as {
       token_hash: string;
       endpoint: string;
       p256dh: string | null;
       auth: string | null;
+      trust: "personal" | "shared" | "ambient";
     }[];
   }
 
@@ -214,9 +218,10 @@ export class Push {
   /**
    * A notice of Boni's for the account's devices that show them (Boni's app), now: its text (cut at 500, as
    * `notify` cuts it), sealed for each device with its own keys. Returns how many devices it was sent to; none
-   * past the hourly cap (said in the log).
+   * past the hourly cap (said in the log). `more`: the run a tap opens, and the question its buttons answer, for a
+   * device that may (AU-102, AU-247); an app from before shows the text alone.
    */
-  async notice(userId: number, text: string): Promise<number> {
+  async notice(userId: number, text: string, more: NoticeMore = {}): Promise<number> {
     const rows = this.rows(userId, "notices");
     if (!rows.length) return 0;
     const now = this.opts.now?.() ?? Date.now();
@@ -227,9 +232,14 @@ export class Push {
     }
     recent.push(now);
     this.sentAt.set(userId, recent);
-    const payload = Buffer.from(
-      JSON.stringify({ kind: "notice", id: randomUUID(), text: text.slice(0, 500), at: now }),
-    );
+    const said = { kind: "notice", id: randomUUID(), text: text.slice(0, 500), at: now };
+    const { about, ask } = more;
+    const payload = (trust: (typeof rows)[number]["trust"]) => {
+      if (!about) return Buffer.from(JSON.stringify(said));
+      if (!ask || !mayAnswer(ask, trust)) return Buffer.from(JSON.stringify({ ...said, about }));
+      const { personal: _, ...buttons } = ask;
+      return Buffer.from(JSON.stringify({ ...said, about, ask: buttons }));
+    };
     const sent = await Promise.all(
       rows.map((r) => {
         const keys = { p256dh: r.p256dh ?? "", auth: r.auth ?? "" };
@@ -239,7 +249,7 @@ export class Push {
         }
         let body: Buffer;
         try {
-          body = encrypt(payload, keys);
+          body = encrypt(payload(r.trust), keys);
         } catch {
           // Keys that are not a point of the curve: that address can never be told anything.
           this.unregister(r.token_hash);

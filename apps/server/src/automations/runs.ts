@@ -707,7 +707,10 @@ function wait(
 ): void {
   // A run a chat started asks in that chat, as a card of its turn (AU-222): never in the Bandeja, nor notified.
   const inChat = startedInChat(store, run, e);
-  if (!inChat) notifyAsks(store, id, run, e, automationLabel(id));
+  if (!inChat) {
+    const r = store.journal.automationRun(run);
+    notifyAsks(store, id, run, e, automationLabel(id), (r && docOf(store, r)?.name) || "");
+  }
   store.journal.waitAutomationRun(run, {
     ms,
     line: JSON.stringify(lineOf(store, run, askedOfRun(e), e)),

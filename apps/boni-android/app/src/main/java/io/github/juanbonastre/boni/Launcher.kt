@@ -27,6 +27,12 @@ object Launcher {
     /** A target the page may ask for (the launcher hands it back to the app as is). */
     fun valid(target: String): Boolean = target == CHAT || TARGET.matches(target)
 
+    /** What a notice of a run opens (Notices.kt): the page's `run:<automation>:<run>` (AU-102). Never a launcher's entry. */
+    private val RUN = Regex("^run:[A-Za-z0-9_-]{1,80}:[A-Za-z0-9_-]{1,80}$")
+
+    /** What an intent may ask the page to open. */
+    fun opens(target: String): Boolean = valid(target) || RUN.matches(target)
+
     /** The launcher's id of an entry, and back. */
     fun idOf(target: String) = PREFIX + target
     fun targetOf(id: String): String? = id.removePrefix(PREFIX).takeIf { id.startsWith(PREFIX) && valid(it) }

@@ -359,9 +359,9 @@ export function makeApp(opts: ServerOptions): App {
       (await calendarOf({ id: account })?.ensureLinkField(typeId, device)) ?? null;
     // Task 62: a notice of Boni's also goes by UnifiedPush to the account's devices with Boni closed.
     if (push)
-      agentHost.pushNotice = (account, text) =>
+      agentHost.pushNotice = (account, text, more) =>
         push
-          .notice(account, text)
+          .notice(account, text, more)
           .then((n) => n > 0 || !push.shows(account))
           .catch((e) => {
             console.warn("push notice failed", e instanceof Error ? e.message : e);
