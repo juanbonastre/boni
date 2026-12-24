@@ -8,39 +8,44 @@
 
 import {
   Agent,
-  type AskAnswer,
   type AskView,
   codeLabel,
+  ensureSystemTypes,
   fakePlanner,
-  type LiveEvent,
+  guideValue,
   leaf,
-  type Origin,
   type Plan,
   rec,
-  ScriptedProvider,
   type TurnEngine,
   turnBySteps,
   turnLimits,
-  type Val,
 } from "@boni/agent";
 import { type BoniCall, CannotRun, validate } from "@boni/automations";
-import { type Label, label } from "@boni/entities";
+import { label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
-import { jsBox } from "../../../../packages/agent/test/convert.test-util.ts";
 import { serverRegistry } from "../actions.ts";
-import { typeId } from "../seed.test-util.ts";
-import { folder, OUTSIDE, ZONE } from "./run.test-util.ts";
+import { folder, OUTSIDE, PEDIDO, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
+import { type Case, fixedResults, lived as livedOver, TURN } from "./turnLived.test-util.ts";
 
 /** What a page's button says: its page's words, his. */
 const PAGE = label("user", "personal", [{ kind: "user-edit", id: "page:p_ejemplo" }]);
 
 const files = folder("turn-steps");
-afterAll(() => files.done());
+const fixed = fixedResults("turnSteps");
+afterAll(() => {
+  files.done();
+  fixed.done();
+});
 
-const PEDIDO = typeId("pedido");
-const TURN: Origin = { kind: "turn", trust: "personal", device: "d_portatil" };
+/** One engine's turn of `c` over a store of its own, his «Dos» with a note from outside. */
+const lived = (c: Case, onNew: boolean) => {
+  const store = files.store();
+  prepared(store);
+  return livedOver(store, c, onNew);
+};
+
 const lit = (v: unknown) => ({ lit: v });
 const ref = (r: string) => ({ ref: r });
 const fn = (name: string, ...args: unknown[]) => ({ fn: name, args });
@@ -70,6 +75,13 @@ const create = (id: string, title: unknown, more = {}) =>
   );
 const said = (id: string, a: unknown, more = {}) =>
   reply(id, "text", { template: lit("Dice {a}"), a }, more);
+const rehearse = (more = {}) => ({
+  id: "k",
+  op: "ask",
+  control: "rehearsal",
+  prompt: lit("¿Lo guardo?"),
+  ...more,
+});
 
 /** His «Dos» with a note that came by mail, and «Pedido» with a state of two options. */
 function prepared(s: UserStore): void {
@@ -100,34 +112,6 @@ const many = (n: number) => (s: UserStore) => {
   for (let i = 0; i < n; i++)
     s.create(PEDIDO, { f_title: { value: `Lote ${i}`, label: OUTSIDE } }, { actor: "user" });
 };
-
-interface Case {
-  name: string;
-  /** Why it runs step by step (`TURN_STEPS`). */
-  why: string;
-  /** How many of its acts wait in the Bandeja (P4), on both. */
-  proposes?: number;
-  plan: Plan;
-  text?: string;
-  prepare?: (s: UserStore) => void;
-  limits?: ConstructorParameters<typeof Agent>[0]["limits"];
-  /** His answers, in order: to a question, or `yes` to a card. */
-  answers?: (AskAnswer | "yes")[];
-  /** How it ends, on both. */
-  ends?: string;
-  /** He presses «Parar» as this step is written. */
-  stopAt?: string;
-  /** The file his answer to a question gives. */
-  file?: Val;
-  /** A page's button he pressed, with what it binds. */
-  button?: (s: UserStore) => { plan: Plan; bind: Record<string, Val>; lit: Label };
-  /** What he has on screen as he writes. */
-  screen?: Val;
-  /** The port has no box, so the engine refuses a document with an expression. */
-  boxless?: true;
-  /** The decider is not sure, so a `classify` with `ask` asks him. */
-  unsure?: true;
-}
 
 const CASES: Case[] = [
   // The shapes the measure found (AU-256), then the rest of the language.
@@ -325,7 +309,7 @@ const CASES: Case[] = [
     why: "flow",
     plan: plan(
       Q,
-      said("a", lit("uno")),
+      reply("a", "text", { template: lit("Son estos") }),
       said("r", ref("$item.title"), { each: ref("$q"), when: lit(true) }),
     ),
   },
@@ -510,8 +494,13 @@ const CASES: Case[] = [
   {
     name: "a plan the translator says and the engine refuses before anything runs",
     why: "invalid",
+    proposes: 1,
     boxless: true,
-    plan: plan(Q, create("a", lit("Antes")), said("r", fn("count", ref("$q")))),
+    plan: plan(
+      Q,
+      create("a", lit("Antes")),
+      create("b", fn("concat", lit("De "), fn("count", ref("$q")))),
+    ),
   },
   {
     name: "a page's button whose value came from outside, cited by parts",
@@ -534,149 +523,230 @@ const CASES: Case[] = [
   },
   {
     name: "a function given what it cannot take stops the turn",
-    why: "invalid",
-    boxless: true,
+    why: "translation",
     plan: plan(Q, create("a", lit("Antes")), said("r", fn("add_days", ref("$q"), lit(1)))),
     ends: "*",
   },
-];
-
-const HOURS = new Set(["at", "ms", "seq", "expires", "created", "decided"]);
-/** The mark a card carries of what it shows (`AskView.seen`), its ids among it. */
-const MARK = /^[0-9a-f]{32}$/;
-/** `x` with every id each store made for itself said by its place, in the order they come, and without hours. */
-function plainly(x: unknown): unknown {
-  const names = new Map<string, string>();
-  const named = (id: string) => {
-    const had = names.get(id);
-    if (had) return had;
-    const n = `<${names.size}>`;
-    names.set(id, n);
-    return n;
-  };
-  const text = JSON.stringify(x, (k, v) =>
-    (HOURS.has(k) && typeof v !== "object") || (k === "seen" && MARK.test(v)) ? undefined : v,
-  );
-  const id = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[a-z]_[0-9a-z]{26}\b/g;
-  return JSON.parse(text.replace(id, (found) => named(found)));
-}
-
-/** One engine's turn of `c` with his answers, and everything it left. */
-async function lived(c: Case, onNew: boolean) {
-  const store = files.store();
-  prepared(store);
-  c.prepare?.(store);
-  const were = store.list(PEDIDO).map((e) => e.entity.id);
-  const decided: unknown[] = [];
-  const took: [string, string | null][] = [];
-  const events: LiveEvent[] = [];
-  const reads: string[] = [];
-  const reader = new ScriptedProvider("lector", (req) => {
-    const i = (req.input ?? {}) as { marker?: string; content?: string; options?: string[] };
-    const text = String(i.content ?? "")
-      .split(`<<${i.marker}>>`)
-      .join("")
-      .trim();
-    reads.push(`${req.kind}: ${text}`);
-    return req.kind === "classify"
-      ? { choice: i.options?.[0] }
-      : { text: `Leídas ${[...text].length} letras` };
-  });
-  const agent: Agent = new Agent({
-    ...(c.limits ? { limits: c.limits } : {}),
-    store,
-    registry: serverRegistry(),
-    planner: fakePlanner([c.plan]),
-    reader,
-    ...(c.unsure
-      ? {
-          decider: new ScriptedProvider("decisor", (req) => {
-            const { questions } = req.input as {
-              questions: Record<string, { criteria: Record<string, string> }>;
-            };
-            return Object.fromEntries(
-              Object.entries(questions).map(([k, q]) => [
-                k,
-                { choice: Object.keys(q.criteria)[0], confidence: 0.4 },
-              ]),
-            );
-          }),
-        }
-      : {}),
-    now: () => Date.now(),
-    tz: ZONE,
-    fileOf: () => c.file ?? null,
-    onDecide: ({ run, step, request, origin, decision }) => {
-      if (c.stopAt && step === c.stopAt) agent.stop(run);
-      decided.push({
-        step,
-        tool: request.tool?.name ?? null,
-        args: request.args,
-        control: request.control,
-        rows: request.rows ?? null,
-        origin,
-        decision,
-      });
-    },
-    ...(onNew
-      ? {
-          turnEngine: turnEngineFor(store, { zone: ZONE, ...(c.boxless ? {} : { box: jsBox() }) }),
-          onTurnEngine: (_run: string, e: string, why: string | null) => took.push([e, why]),
-        }
-      : {}),
-  });
-  const live = (e: LiveEvent) => events.push(e);
-  let r = await agent.turn({
-    text: c.text ?? "Hazlo",
-    origin: TURN,
-    live,
-    ...(c.screen ? { screen: c.screen } : {}),
-    ...(c.button ? { button: c.button(store) } : {}),
-  });
-  const cards: unknown[] = [];
-  for (const a of c.answers ?? []) {
-    cards.push(r.pending);
-    const id = (r.pending as { id?: string } | null)?.id ?? "";
-    r =
-      a === "yes"
-        ? await agent.confirm(r.run, id, "personal", live)
-        : await agent.answer(r.run, (r.pending as AskView | null)?.id ?? "", a, undefined, live);
-  }
-  const journal = store.journal;
-  const actions = store.audit.actions({ run: r.run });
-  const order = [...were, ...store.list(PEDIDO).map((e) => e.entity.id)];
-  const at = (id: string) => order.indexOf(id);
-  const seen = store.audit.accessOf(actions.map((a) => a.seq));
-  return {
-    took,
-    r,
-    all: plainly({
-      // First, so a row has the same name in all that follows: the audit gives the rows it saw by their ids.
-      were,
-      rows: store.list(PEDIDO).map((e) => e.entity),
-      result: r,
-      cards,
-      decided,
-      events,
-      reads,
-      proposals: r.proposals.map((id) => {
-        const p = journal.proposal(id);
-        // Its origins come in the order of the rows' ids, which each store makes for itself.
-        const args = p?.args as { origins?: { e: string }[] } | undefined;
-        args?.origins?.sort((x, y) => at(x.e) - at(y.e));
-        return p;
+  // A rehearsal (AU-261): what comes after it runs dry, then he saves it or not.
+  {
+    name: "a rehearsal of writes: a reader's answer, each row changed, one from outside proposed; «Guardar» does what it showed",
+    why: "op",
+    proposes: 1,
+    plan: plan(
+      Q,
+      create("a", lit("Antes")),
+      rehearse(),
+      { id: "s", op: "read", reader: "summarize", input: ref("$q[1].title") },
+      { id: "e", op: "read", reader: "summarize", each: ref("$q"), input: ref("$item.title") },
+      create("c", ref("$s.text")),
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("title"), ref("$item.nota")) },
+        { each: ref("$q") },
+      ),
+      said("t", ref("$item.text"), { each: ref("$e") }),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal of an answer that cites a field of a row not made yet stops the turn, as a dry step gives nothing",
+    why: "op",
+    plan: plan(rehearse(), create("c", lit("Nunca")), said("r", ref("$c.title"))),
+    ends: "bad-ref",
+  },
+  {
+    name: "a rehearsal he discards: nothing it showed is done, and what was written before it stays",
+    why: "op",
+    plan: plan(create("a", lit("Antes")), rehearse(), create("c", lit("Nunca"))),
+    answers: [{ save: false }],
+    ends: "not-saved",
+  },
+  {
+    name: "a rehearsal with nothing to write shows no card, and one that ends the plan neither",
+    why: "op",
+    plan: plan(Q, rehearse(), said("r", fn("count", ref("$q")))),
+  },
+  { name: "a rehearsal that ends the plan", why: "op", plan: plan(Q, rehearse()) },
+  {
+    name: "a rehearsal under a condition from outside, with a condition, a list and a value of a step not run after it",
+    why: "op",
+    proposes: 1,
+    plan: plan(
+      Q,
+      rehearse({ when: fn("eq", ref("$q[0].nota"), lit("urgente")) }),
+      create("n", lit("Nunca"), { when: fn("gt", fn("count", ref("$q")), lit(9)) }),
+      create("c", ref("$q[0].nota"), { when: ref("$k") }),
+      create("d", lit("Después")),
+      said("r", ref("$n")),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal under a condition that does not hold is skipped, and what follows is done",
+    why: "op",
+    plan: plan(Q, rehearse({ when: lit(false) }), create("c", lit("Nuevo"))),
+  },
+  {
+    name: "a rehearsal of a row put in the trash: it says it will ask, and after «Guardar» it asks",
+    why: "op",
+    plan: plan(
+      Q,
+      rehearse(),
+      create("c", lit("Nuevo")),
+      call("d", "entities.delete", { id: ref("$q[1].id") }),
+      said("r", lit("Hecho")),
+    ),
+    answers: [{ save: true }, "yes"],
+  },
+  {
+    name: "a rehearsal ends at a later question, whose answer comes after «Guardar»",
+    why: "op",
+    plan: plan(
+      rehearse(),
+      create("c", lit("Nuevo")),
+      { id: "t", op: "ask", control: "text", prompt: lit("¿Qué título?") },
+      create("d", ref("$t")),
+    ),
+    answers: [{ save: true }, { text: "Mesas" }],
+  },
+  {
+    name: "a rehearsal with a reader in doubt takes its first answer, and after «Guardar» does not ask",
+    why: "op",
+    unsure: true,
+    plan: plan(
+      rehearse(),
+      {
+        id: "o",
+        op: "read",
+        reader: "classify",
+        input: quote("las sillas"),
+        params: { options: fn("list", lit("compra"), lit("venta")), ask: lit("¿Qué es?") },
+      },
+      create("c", ref("$o.choice")),
+    ),
+    text: "Clasifica las sillas",
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal whose data changed since: the card comes back as it is now, and «Guardar» does that",
+    why: "op",
+    plan: plan(
+      rehearse(),
+      Q,
+      { id: "s", op: "read", reader: "summarize", input: ref("$q[1].title") },
+      create("c", ref("$s.text")),
+      create("d", ref("$item.title"), { each: ref("$q") }),
+    ),
+    answers: [
+      (s) => {
+        const uno = s.list(PEDIDO).find((x) => x.entity.values.f_title === "Uno");
+        const own = label("user", "personal", [{ kind: "user-edit", id: "cambio" }]);
+        s.update(
+          uno?.entity.id ?? "",
+          { f_title: { value: "Uno y medio", label: own } },
+          { actor: "user" },
+        );
+      },
+      { save: true },
+      { save: true },
+    ],
+  },
+  {
+    name: "a rehearsal whose reading guide changed since: the reader is asked again, and the card comes back",
+    why: "op",
+    proposes: 1,
+    guide: (s) =>
+      guideValue({
+        instructions: String(
+          s.list(PEDIDO).find((e) => e.entity.values.f_nota === "primero")?.entity.values.f_title,
+        ),
+        examples: [],
       }),
-      journal: journal.steps(r.run),
-      audit: actions.map((a) => [
-        a.tool,
-        a.decision,
-        a.rule,
-        a.result,
-        (seen.get(a.seq) ?? []).sort((x, y) => at(x.entity) - at(y.entity)),
-      ]),
-    }) as Record<string, unknown>,
-  };
-}
+    plan: plan(
+      Q,
+      rehearse(),
+      { id: "s", op: "read", reader: "extract_tasks", input: ref("$q[0].nota") },
+      create("c", ref("$s.tasks[0].title")),
+    ),
+    answers: [
+      (s) => {
+        const uno = s.list(PEDIDO).find((e) => e.entity.values.f_nota === "primero");
+        s.update(
+          uno?.entity.id ?? "",
+          { f_title: { value: "Como tarea", label: label("user", "public", []) } },
+          { actor: "user" },
+        );
+      },
+      { save: true },
+      { save: true },
+    ],
+  },
+  {
+    name: "a rehearsal of what the policy refuses stops the turn there, before any card",
+    why: "op",
+    prepare: ensureSystemTypes,
+    plan: plan(
+      Q,
+      create("a", lit("Antes")),
+      rehearse(),
+      call("m", "memory.save", { text: ref("$q[0].nota") }),
+    ),
+    ends: "*",
+  },
+  {
+    name: "a rehearsal of a step that fails stops the turn there, and what was written before is undone",
+    why: "op",
+    plan: plan(
+      create("a", lit("Antes")),
+      rehearse(),
+      create("c", lit("Nunca")),
+      call("g", "entities.get", { id: lit("e_ya_no_esta") }),
+    ),
+    ends: "tool-not-found",
+  },
+  {
+    name: "a rehearsal of a list too long stops the turn",
+    why: "op",
+    prepare: many(60),
+    plan: plan(
+      call("q", "entities.query", { type: lit("pedido"), limit: lit(100) }),
+      rehearse(),
+      create("c", ref("$item.title"), { each: ref("$q") }),
+    ),
+    ends: "too-many-items",
+  },
+  {
+    name: "a rehearsal past the steps a turn may run stops it",
+    why: "op",
+    limits: { maxStepRuns: 3 },
+    plan: plan(Q, rehearse(), create("c", ref("$item.title"), { each: ref("$q") })),
+    ends: "P12-steps",
+  },
+  {
+    name: "«Parar» in the middle of a rehearsal's dry pass",
+    why: "op",
+    stopAt: "c",
+    plan: plan(rehearse(), create("c", lit("Nunca")), create("d", lit("Tampoco"))),
+    ends: "stopped-by-owner",
+  },
+  {
+    name: "a rehearsal among 2,000 rows: fifty of them copied, a count and an answer that says it",
+    why: "tool",
+    prepare: many(2000),
+    limits: { maxWrites: 60, maxStepRuns: 200 },
+    proposes: 48,
+    plan: plan(
+      Q,
+      call("n", "entities.aggregate", { type: lit("pedido"), op: lit("count") }),
+      rehearse(),
+      create("c", ref("$item.title"), { each: ref("$q") }),
+      create("d", fn("concat", lit("Copias de "), ref("$n"))),
+      said("r", ref("$n")),
+    ),
+    answers: [{ save: true }],
+  },
+];
 
 describe("a turn step by step on the new engine (F16, task 184)", () => {
   /** Each of these turns leaves the same on both engines: how it ends, what waits in the Bandeja and all the rest. */
@@ -689,12 +759,19 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       if (c.ends === "*") expect(was.r.status, c.name).toBe("stopped");
       else expect(got, c.name).toBe(c.ends ?? "done");
       for (const x of [was, now]) expect(x.r.proposals.length, c.name).toBe(c.proposes ?? 0);
-      for (const k of Object.keys(was.all))
-        expect(now.all[k], `${c.name}: ${k}`).toEqual(was.all[k]);
+      // Both leave what is kept in the file, which stays when the old engine goes (AU-265).
+      const kept = fixed.of(c.name, was.all);
+      expect(Object.keys(kept), c.name).toEqual(Object.keys(was.all));
+      for (const k of Object.keys(kept)) {
+        expect(was.all[k], `${c.name}: ${k}, on the old engine`).toEqual(kept[k]);
+        expect(now.all[k], `${c.name}: ${k}`).toEqual(kept[k]);
+      }
     }
   };
+  const rehearses = (c: Case) =>
+    c.plan.steps.some((x) => x.op === "ask" && x.control === "rehearsal");
   const by = (why: string, f: (c: Case) => boolean = () => true) =>
-    CASES.filter((c) => c.why === why && f(c));
+    CASES.filter((c) => c.why === why && !rehearses(c) && f(c));
 
   it("AU-267 · AU-258 · a condition on a row by its place, a yes of his or a step that did not run leaves the same on both engines, labels and all", () =>
     same(by("condition")));
@@ -704,6 +781,22 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     same(by("tool")));
   it("AU-267 · AU-261 · a question by a property, by a file or with computed or repeated options leaves the same on both engines, labels and all", () =>
     same(by("op", (c) => !c.unsure)));
+  it("AU-261 · a rehearsal on the new engine runs the rest dry there, writes nothing, shows what it would do and calls no reader twice: the same as on the old one, labels and all", async () => {
+    await same(CASES.filter(rehearses));
+    // Said here too, whatever both engines do: at its card only what was before it is done, and what is read is read once.
+    const c = CASES.find((x) => x.name.startsWith("a rehearsal of writes")) as Case;
+    for (const on of [false, true]) {
+      const { all, reads } = await lived(c, on);
+      const [[card, then]] = all.cards as [[AskView, { rows: { values: { f_title: string } }[] }]];
+      expect(then.rows.map((x) => x.values.f_title)).toEqual(["Antes"]);
+      expect(card.would?.map((w) => w.decision)).toEqual(["allow", "propose", "allow"]);
+      const now = all.rows as { rows: { values: { f_title: string } }[] };
+      expect(now.rows.map((x) => x.values.f_title).sort()).toEqual(
+        ["Antes", "Leídas 3 letras", "primero"].sort(),
+      );
+      expect(reads).toEqual(["summarize: Uno", "summarize: Dos", "summarize: Uno"]);
+    }
+  });
   it("AU-267 · AU-262 · a classify in doubt asks him the same on both engines, and his choice is its answer", () =>
     same(by("op", (c) => !!c.unsure)));
   it("AU-267 · AU-263 · what a button binds and what he has on screen leaves the same on both engines, labels and all", () =>
@@ -711,7 +804,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
   it("AU-267 · AU-264 · what the translator does not say, or the engine refuses of it, leaves the same on both engines, labels and all", () =>
     same([...by("translation", (c) => !c.button && !c.screen), ...by("invalid")]));
 
-  it("AU-267 · a document the engine refuses leaves the turn to the old one, with nothing done twice; a request that is not the plan's step stops the turn", async () => {
+  it("AU-267 · AU-264 · a document the engine refuses stops the turn with nothing done, as there is no other engine to go to; a request that is not the plan's step stops the turn", async () => {
     const turnOn = async (turnEngine: TurnEngine) => {
       const store = files.store();
       const took: [string, string | null][] = [];
@@ -727,13 +820,20 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       });
       const r = await agent.turn({ text: "Hazlo", origin: TURN });
       const made = store.list(PEDIDO).filter((e) => e.entity.values.f_title === "Antes").length;
-      return { took, made, status: r.status, error: r.error };
+      const kept = store.journal.run(r.run)?.status;
+      return { took, made, status: r.status, error: r.error, kept };
     };
     expect(
       await turnOn(async () => {
         throw new CannotRun("no");
       }),
-    ).toEqual({ took: [["before", "invalid"]], made: 1, status: "done", error: null });
+    ).toEqual({
+      took: [["new", "refused"]],
+      made: 0,
+      status: "stopped",
+      error: "engine-invalid",
+      kept: "stopped:engine-invalid",
+    });
 
     // Another step's name, a step the plan does not have, and an answer asked for as an item of a list.
     const asks = (over: Partial<BoniCall>): TurnEngine => {
@@ -746,6 +846,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         made: 0,
         status: "stopped",
         error: "turn-not-the-step",
+        kept: "stopped:turn-not-the-step",
       });
   });
 
@@ -753,7 +854,7 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     const stopped = (c: Case) => ({ ...c, stopAt: "a", ends: "stopped-by-owner" });
     const cases = [
       { why: null, last: create("c", lit("Después")) },
-      { why: null, last: said("c", lit("Hecho")) },
+      { why: null, last: reply("c", "text", { template: lit("Hecho") }) },
       { why: "translation", last: said("c", ref("$a.title")) },
       // The steps the engine does by itself: a question, and one its condition skips.
       { why: null, last: { id: "c", op: "ask", control: "yesno", prompt: lit("¿Otro?") } },
@@ -783,6 +884,9 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
     expect(now.took).toEqual([["new", null]]);
     expect([was.r.error, now.r.error]).toEqual([last.ends, last.ends]);
   });
+
+  it("AU-265 · the file of what the old engine left keeps each of these turns and no other", () =>
+    fixed.only(CASES.map((c) => c.name)));
 
   it("AU-267 · the engine's document of a turn step by step holds the plan's ids and nothing else of it, and is one it accepts", () => {
     const secret = plan(

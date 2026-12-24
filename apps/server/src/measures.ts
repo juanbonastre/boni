@@ -133,9 +133,9 @@ export interface TurnEngines {
   onNew: number;
   /** Of those, the ones that run step by step (AU-267), by why the translator's document would not do (`TURN_STEPS`). */
   bySteps: Record<string, number>;
-  /** Those it keeps on the old one, by reason (`TURN_BEFORE`). */
+  /** Those kept on the old one, by reason: none, since no plan of a turn is (AU-264); kept for the apps that show it. */
   before: Record<string, number>;
-  /** Within each reason of both that says one (`op`, `tool`, `translation`), by what it was: `<reason> <code>`. */
+  /** Within each reason that says one (`op`, `tool`, `translation`), by what it was: `<reason> <code>`. */
   detail: Record<string, number>;
   /**
    * A page's buttons with «Hace: Acción»: counted apart. A pressed one goes through `turnRoute` with what it binds
@@ -190,9 +190,9 @@ export function turnEngines(
         rowCollection,
         turnField,
       );
-      if (r.engine === "new") out.onNew++;
-      if (r.engine === "new" && r.by === "translation") continue;
-      add(r.engine === "new" ? out.bySteps : out.before, r.reason);
+      out.onNew++;
+      if (r.by === "translation") continue;
+      add(out.bySteps, r.reason);
       // A code again, whatever the plan said: this leaves the server (an assistant reads it).
       for (const d of r.detail ?? []) add(out.detail, `${r.reason} ${turnDetail(d)}`);
     } catch {

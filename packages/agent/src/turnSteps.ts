@@ -39,11 +39,13 @@ export interface TurnBySteps {
  * The document of `plan`, with the turn's limits. Each plan step is one «Acción de Boni»; before it, with `when`, one
  * that says whether it runs and a «Si», and with `each`, one that gives a row per item. What follows hangs from the
  * step and from the last one that always gives a row (`anchor`), so it runs once whatever the branch or the list did.
+ * `from`: the plan step it starts at (a rehearsal runs dry only what comes after it, AU-261).
  */
 export function turnBySteps(
   plan: Plan,
   id: string,
   limits: NonNullable<Automation["settings"]>["limits"],
+  from = 0,
 ): TurnBySteps {
   const steps: Automation["steps"] = [
     { id: "trigger", name: "Disparado por el usuario", type: "manual", params: { fields: [] } },
@@ -60,13 +62,13 @@ export function turnBySteps(
     name: string,
     type: string,
     params: Record<string, ParamValue>,
-    from: readonly Arrow["from"][],
+    feeds: readonly Arrow["from"][],
   ): Arrow["from"] => {
     steps.push({ id: step, name, type, params, settings });
-    for (const f of from) arrows.push({ from: f, to: { step, input: MAIN } });
+    for (const f of feeds) arrows.push({ from: f, to: { step, input: MAIN } });
     return { step, output: MAIN };
   };
-  const ask = (at: number, step: string, name: string, part: TurnPart, from: Arrow["from"][]) => {
+  const ask = (at: number, step: string, name: string, part: TurnPart, feeds: Arrow["from"][]) => {
     parts.set(step, { at, part });
     // One unit per item where the rows that reach it are items.
     const perRow = part === TURN_PART.run && plan.steps[at]?.each !== undefined;
@@ -75,10 +77,11 @@ export function turnBySteps(
       name,
       BONI_ACTION_TYPE,
       { [BONI_PARAMS.action]: part, ...(perRow ? { [BONI_PARAMS.mode]: "perRow" } : {}) },
-      from,
+      feeds,
     );
   };
   for (const [at, s] of plan.steps.entries()) {
+    if (at < from) continue;
     const own = `p-${s.id}`;
     let feed = tail;
     if (s.when !== undefined) {

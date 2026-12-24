@@ -25,6 +25,11 @@ export const READERS = [
 ] as const;
 export type ReaderKind = (typeof READERS)[number];
 /**
+ * The readers whose parameters only code binds: Boni's own work with the mail and its guide. They are no turn's
+ * (docs/automatizaciones.md AU-262): the planner is not offered them, and a plan of a turn that has one is refused.
+ */
+export const CODE_READERS: readonly ReaderKind[] = ["fill", "read_message", "review_reading"];
+/**
  * The controls of a question (docs/conversacion.md §3.4): choose one or several, words, a number, a civil day, a file,
  * yes or no, and the rehearsal (what the rest of the plan would do, saved or not with one button). Background work
  * asks only with the first two (its card in the Bandeja, `FLOW_ASKS`): the others are the conversation's.
@@ -160,6 +165,8 @@ export interface PlanCatalog {
   args(
     tool: string,
   ): { names: readonly string[]; required: readonly string[]; objects?: readonly string[] } | null;
+  /** The plan is a turn's (the planner's, a button's): `CODE_READERS` are refused. */
+  turn?: boolean;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -444,6 +451,8 @@ export function validatePlan(
           errors.push(`${where}: unknown-key`);
         if (!(READERS as readonly unknown[]).includes(s.reader))
           errors.push(`${where}: unknown-reader`);
+        else if (catalog.turn && CODE_READERS.includes(s.reader as ReaderKind))
+          errors.push(`${where}: reader-not-in-a-turn`);
         else {
           checkExpr(`${where}.input`, s.input, inEach);
           const names = READER_PARAMS[s.reader as ReaderKind];
@@ -577,7 +586,7 @@ export function planSchema(argNames: readonly string[]) {
             },
             tool: { type: "string" },
             args: exprMap(argNames),
-            reader: { type: "string", enum: [...READERS] },
+            reader: { type: "string", enum: READERS.filter((r) => !CODE_READERS.includes(r)) },
             input: EXPR_SCHEMA,
             params: exprMap(Object.values(READER_PARAMS).flat()),
             control: { type: "string", enum: [...ASK_CONTROLS] },

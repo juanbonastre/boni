@@ -15,6 +15,7 @@
       "!**/playwright-report",
       "!apps/sandbox/test/cases",
       "!apps/server/src/money/conciliacion.gen.js",
+      "!apps/server/src/automations/*.fixed.json",
       "!pnpm-lock.yaml"
     ]
   },
