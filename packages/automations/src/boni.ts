@@ -286,8 +286,9 @@ export type BoniAnswer =
   | { value: Cell; label: Label }
   | { rows: { output?: string; json: Record<string, Cell> }[]; label: Label }
   /**
-   * In a turn (`RunDeps.confirms`), the policy confirms what the action does (P5, `alwaysConfirm`, P11): Boni's code
-   * made the owner's card, and the step waits on it, giving nothing; his «Sí» runs the step again (AU-260).
+   * In a turn (`RunDeps.confirms`), the policy confirms what the action does (P5, `alwaysConfirm`, P11), or a step asks
+   * him something (AU-267): Boni's code made the owner's card, and the step waits on it, giving nothing; his «Sí» or
+   * his answer runs the step again (AU-260).
    */
   | { waits: true; label: Label };
 

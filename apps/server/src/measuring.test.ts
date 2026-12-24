@@ -134,7 +134,13 @@ describe("A-56 · the server says its own measures", () => {
         s.runs.bytes +
         s.rest,
     ).toBe(s.total);
-    expect(v.turns).toMatchObject({ days: 90, turns: 2, onNew: 1, before: { invalid: 1 } });
+    expect(v.turns).toMatchObject({
+      days: 90,
+      turns: 2,
+      onNew: 2,
+      bySteps: { tool: 1 },
+      before: {},
+    });
     expect(v.slow?.days).toMatchObject([
       {
         work: [{ name: "commit", count: 3, max: 731 }],

@@ -260,25 +260,17 @@
     {
       "file": "apps/server/src/automations/turn.test.ts",
       "kind": "todo",
-      "title": "AU-259 · a list in a turn is rows, each with its own label: a step walks a query's rows anywhere, an action's results and a reader's answer, asks and confirms per item, and stops with the old codes over 50 items or with two lengths",
+      "title": "AU-261 · a rehearsal on the new engine runs the rest dry, writes nothing, shows the rows it would change and calls no reader twice",
       "task": 184,
-      "since": "2026-12-04",
+      "since": "2026-12-24",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {
       "file": "apps/server/src/automations/turn.test.ts",
       "kind": "todo",
-      "title": "AU-261 · the questions left are «Preguntar»: a property's options, options that are rows with their labels, a file, and the rehearsal, which runs the rest dry, writes nothing and calls no reader twice",
+      "title": "AU-262 · `checkPlan` refuses in a turn the readers only code binds (fill, read_message, review_reading)",
       "task": 184,
-      "since": "2026-12-04",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "apps/server/src/automations/turn.test.ts",
-      "kind": "todo",
-      "title": "AU-262 · a classify that may ask is its reader and a «Preguntar» for its doubt, and one that chooses a collection gets their names from the turn's port; the readers only code binds are refused in a turn",
-      "task": 184,
-      "since": "2026-12-04",
+      "since": "2026-12-24",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {

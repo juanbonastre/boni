@@ -117,9 +117,9 @@ export async function diagnose(
   // Which engine each turn of the last 90 days would take today (AU-256): counts and codes only.
   const onBefore = Object.values(engines.before).reduce((n, k) => n + k, 0);
   out.push(
-    `turnos de ${TURN_MEASURE_DAYS} días: ${engines.turns} con plan; motor nuevo ${engines.onNew}; motor de antes ${onBefore} (${tally(engines.before)}); botones ${engines.buttons} (aparte); ilegibles ${engines.unreadable}; en ${took.turns} ms`,
+    `turnos de ${TURN_MEASURE_DAYS} días: ${engines.turns} con plan; motor nuevo ${engines.onNew} (paso a paso: ${tally(engines.bySteps)}); motor de antes ${onBefore} (${tally(engines.before)}); botones ${engines.buttons} (aparte); ilegibles ${engines.unreadable}; en ${took.turns} ms`,
   );
-  out.push(`  motor de antes, por cosa: ${tally(engines.detail)}`);
+  out.push(`  paso a paso y motor de antes, por cosa: ${tally(engines.detail)}`);
   // ---- how long the heavy reads take
   const [cals, cold] = time(() => calendarDefs(store));
   const [, warm] = time(() => calendarDefs(store));

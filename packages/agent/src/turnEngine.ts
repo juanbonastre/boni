@@ -12,9 +12,10 @@
  * count: the engine waits inside the turn on the old engine's card), also for each item of a list walked, and lists
  * walked: the rows of a query just before, each its own unit with its own labels, by writes and by an answer said once
  * per item. A collection's rows are the old engine's records there (`plannerCollections`, AU-257), so a reader, a
- * question or an answer over them reads and paints what it did. Anything else (another list walked, one of Boni's
- * actions that changes, confirms or goes outside) keeps the old engine for that turn, and the reason is one of a closed
- * list (`TURN_BEFORE`), never a text of the plan.
+ * question or an answer over them reads and paints what it did. Any other plan (a list made of something else walked, a
+ * condition on a row by its place, a count, an answer the translator does not say) runs there step by step
+ * (`turnBySteps`, AU-267), and the reason is one of a closed list (`TURN_STEPS`), never a text of the plan. Only a
+ * rehearsal keeps the old engine (`TURN_BEFORE`).
  */
 import {
   type Answers,
@@ -32,6 +33,7 @@ import { planToAutomation, TURN_READER_INPUT, TURN_READERS } from "./convert.ts"
 import { type AskControl, type Expr, MAX_EACH, type Plan, type Step } from "./plan.ts";
 import type { Call, Decision, Limits, Origin, RunCounters } from "./policy.ts";
 import { fieldByName, readStore, type ToolRegistry, typeByKey } from "./tools.ts";
+import { type TurnBySteps, turnBySteps } from "./turnSteps.ts";
 import { deepLabel, type Val } from "./values.ts";
 
 const WRITE_TOOLS = new Set(["entities.create", "entities.update", "entities.delete"]);
@@ -82,13 +84,16 @@ const QUERY_LIMIT = 50;
 /** The most options a question's card shows (the old engine's limit). */
 const ASK_OPTIONS_MAX = 20;
 
-/** Why a turn's plan keeps the old engine: a closed list, said in the journal, never the plan's words. */
-export const TURN_BEFORE = [
+/**
+ * Why a turn's plan runs on the new engine step by step (`turnBySteps`, AU-267) and not as the translator says it: what
+ * the translator's document would not do with the same labels or the same end. A closed list, said in the server's log
+ * and its measures, never the plan's words.
+ */
+export const TURN_STEPS = [
   /**
    * A step that is not a call, a reply, a reader the agent runs inside the turn (`TURN_READERS`) or a question the
    * engine asks as before (`TURN_ASKS`): a reader whose parameters only code binds, a `classify` that may ask him when
-   * the decider is unsure, a choice among a property's options, a file, a rehearsal, or options that are not a fixed
-   * list of texts; also a question of background work (it waits in the journal for days).
+   * the decider is unsure, a choice among a property's options, a file, or options that are not a fixed list of texts.
    */
   "op",
   /**
@@ -123,17 +128,31 @@ export const TURN_BEFORE = [
    * T3 found it).
    */
   "tool",
-  /** The translator could not say all of it (`Conversion.complete`). */
+  /** The translator could not say all of it (`Conversion.complete`), or what a page's button binds (`turnBound`). */
   "translation",
-  /** The engine refused it before anything ran (`CannotRun`). */
+  /** The engine refused the translator's document before anything ran (`CannotRun`). */
+  "invalid",
+] as const;
+export type TurnSteps = (typeof TURN_STEPS)[number];
+
+/** Why a turn's plan keeps the old engine: a closed list, said in the journal, never the plan's words. */
+export const TURN_BEFORE = [
+  /**
+   * A rehearsal (`ask:rehearsal`): what it shows is the rest of the plan run dry, which only the old engine does. And a
+   * question of background work (`ask:background`), which waits in the journal for days; the server starts no such turn.
+   */
+  "op",
+  /** The engine refused it before anything ran (`CannotRun`), also step by step. */
   "invalid",
 ] as const;
 export type TurnBefore = (typeof TURN_BEFORE)[number];
 
-/** What `turnRoute` says: the automation the engine runs, or why the turn keeps the old engine. */
+/** What `turnRoute` says: how the new engine runs the turn, or why it keeps the old one. */
 export type TurnRoute =
+  /** The translator's document: its collections' steps are «Colección», its answers «Responder». */
   | {
       engine: "new";
+      by: "translation";
       automation: Automation;
       /** The owner's words the plan quoted, each a field of the trigger's row, by its name. */
       quotes: Record<string, string>;
@@ -142,22 +161,27 @@ export type TurnRoute =
       /** The plan steps that walk the rows of a query, each with that query's plan step (`walked`). */
       walks: Readonly<Record<string, string>>;
     }
+  /** Step by step (`turnBySteps`), and why the translator's document would not do. */
+  | ({ engine: "new"; by: "steps"; reason: TurnSteps; detail?: string[] } & TurnBySteps)
   | {
       engine: "before";
       reason: TurnBefore;
       /**
        * Within `op`, `tool` and `translation`, what it was, as codes of Boni's own code (AU-256): the question's control
-       * or the reader (`ask:field`, `read:classify-ask`), the action's name (`memory.save`), or what the translator
+       * or the reader (`ask:field`, `read:classify-ask`), the action's name (`files.read`), or what the translator
        * could not say (`Untranslated.what`, as `turnDetail` keeps it). Never a text of the plan.
        */
       detail?: string[];
     };
 
+/** The translator's document for a turn, or why it would not do. */
+type Translated =
+  | Extract<TurnRoute, { by: "translation" }>
+  | { engine: null; reason: TurnSteps; detail?: string[] };
+
 /**
- * Whether `plan` (already checked by `validatePlan`) runs on the new engine, and as what. Its quotes become fields of
- * the trigger's row (`quote_0`…), so each keeps the label of the owner's words in the engine, as a quote does in the old
- * one; its literals stay literals, with the label the engine gives them (`RunDeps.own`, the model's). Its limits are
- * the turn's (`turnLimits`), not an automation's.
+ * How `plan` (already checked by `validatePlan`) runs on the new engine: as the translator says it when that does the
+ * same with the same labels, else step by step, which says any plan. Only a rehearsal keeps the old engine.
  */
 export function turnRoute(
   plan: Plan,
@@ -167,6 +191,44 @@ export function turnRoute(
   rowCollection?: (id: string) => string | null,
   turnField?: (collection: string, name: string) => boolean,
 ): TurnRoute {
+  if (plan.steps.some((s) => s.op === "ask" && s.control === "rehearsal"))
+    return { engine: "before", reason: "op", detail: ["ask:rehearsal"] };
+  const t = translated(plan, registry, limits, id, rowCollection, turnField);
+  return t.engine === "new" ? t : stepsRoute(plan, limits, id, t.reason, t.detail);
+}
+
+/** `plan` step by step on the new engine, and why. The agent counts the turn's step runs (P12), so the engine's own cap is its ceiling. */
+export function stepsRoute(
+  plan: Plan,
+  limits: Pick<TurnLimits, "maxStepRuns" | "maxModelCalls">,
+  id: string,
+  reason: TurnSteps,
+  detail?: string[],
+): Extract<TurnRoute, { by: "steps" }> {
+  const l = { ...turnLimits(limits), steps: AUTOMATION_LIMITS.steps.ceiling };
+  return {
+    engine: "new",
+    by: "steps",
+    reason,
+    ...(detail ? { detail } : {}),
+    ...turnBySteps(plan, id, l),
+  };
+}
+
+/**
+ * `plan` as the translator says it for a turn, when the engine then does what the old one did. Its quotes become fields of
+ * the trigger's row (`quote_0`…), so each keeps the label of the owner's words in the engine, as a quote does in the old
+ * one; its literals stay literals, with the label the engine gives them (`RunDeps.own`, the model's). Its limits are
+ * the turn's (`turnLimits`), not an automation's.
+ */
+function translated(
+  plan: Plan,
+  registry: ToolRegistry,
+  limits: Pick<TurnLimits, "maxWrites" | "maxStepRuns" | "maxModelCalls">,
+  id: string,
+  rowCollection?: (id: string) => string | null,
+  turnField?: (collection: string, name: string) => boolean,
+): Translated {
   // Whether a call before reads rows: a condition after it that cites a row by its place would be labelled with all
   // of them (`condition`).
   let readRows = false;
@@ -181,56 +243,56 @@ export function turnRoute(
   for (const s of plan.steps) {
     // A field of what a step under a condition gave, cited outside a condition: the old engine stops the turn when
     // that step did not run (`bad-ref`, a path into its null), where the new one reads null.
-    if (valuesOf(s).some((e) => intoBranch(e, branched))) return before("condition");
+    if (valuesOf(s).some((e) => intoBranch(e, branched))) return not("condition");
     // A list that a step under a condition gave, walked: when it did not run, the old engine stops the turn
     // (`each-not-a-list`) and the new one walks one empty row.
     if ([s.each, s.zip].some((w) => w && "ref" in w && branched.has(w.ref.slice(1))))
-      return before("condition");
+      return not("condition");
     if (s.when !== undefined) branched.add(s.id);
     // What decided a condition stays in its branch, as on the old engine (AU-258: the translator's «Fin de rama»).
     // A list walked under one would give each item the label of the whole list (AU-259).
     if (s.when !== undefined && readRows) {
-      if (s.each || s.zip) return before("flow");
+      if (s.each || s.zip) return not("flow");
       // A yes or no he answered, as the condition whole: the new engine labels it the automation's (AU-125), the old
       // his, so a write under it would be proposed where it went alone (`$a == true` is labelled alike on both).
-      if ("ref" in s.when && yesNo.has(s.when.ref.slice(1))) return before("condition");
+      if ("ref" in s.when && yesNo.has(s.when.ref.slice(1))) return not("condition");
       conditioned.push(s);
     }
     if (s.op === "ask" && s.control === "yesno") yesNo.add(s.id);
     if (s.op === "ask") {
-      if (s.each || s.zip) return before("flow");
-      if (s.field !== undefined) return before("op", "ask:field");
-      if (!TURN_ASKS.includes(s.control)) return before("op", `ask:${s.control}`);
-      if (!fixedOptions(s)) return before("op", "ask:options");
+      if (s.each || s.zip) return not("flow");
+      if (s.field !== undefined) return not("op", "ask:field");
+      if (!TURN_ASKS.includes(s.control)) return not("op", `ask:${s.control}`);
+      if (!fixedOptions(s)) return not("op", "ask:options");
       continue;
     }
     if (s.op === "read") {
-      if (s.each || s.zip) return before("flow");
-      if (!TURN_READERS.includes(s.reader)) return before("op", `read:${s.reader}`);
+      if (s.each || s.zip) return not("flow");
+      if (!TURN_READERS.includes(s.reader)) return not("op", `read:${s.reader}`);
       if (s.reader === "classify" && s.params?.ask !== undefined)
-        return before("op", "read:classify-ask");
-      if (s.params?.[TURN_READER_INPUT] !== undefined) return before("op", "read:input");
+        return not("op", "read:classify-ask");
+      if (s.params?.[TURN_READER_INPUT] !== undefined) return not("op", "read:input");
       continue;
     }
-    if (s.op !== "call" && s.op !== "reply") return before("op", `op:${(s as { op: string }).op}`);
+    if (s.op !== "call" && s.op !== "reply") return not("op", `op:${(s as { op: string }).op}`);
     // A list walked: only the rows of a query just before, at most as many as the old engine walked (`walked`), each
     // with its own labels; any other list gives each item the label of the whole list (AU-230 found it).
-    if (s.zip) return before("flow");
+    if (s.zip) return not("flow");
     if (s.each) {
       const q = walked(plan, s);
-      if (q === null) return before("flow");
+      if (q === null) return not("flow");
       each.set(s.id, q);
     }
     // Every answer reaches the conversation as the engine says it (`TurnOnNew.replied`), in the plan's order, and one
     // said once per item, once per row walked (`REPLY_PARAMS.mode`); a list, a table or a chart paints the turn's rows.
     if (s.op === "reply") continue;
     // Every action of the list runs in a turn (AU-260): a collection's as «Colección», any other as an «Acción de
-    // Boni» the agent runs inside the turn and decides as here. A tool the registry does not have is a plan that
-    // cannot run.
+    // Boni» the agent runs inside the turn and decides as here. One the registry does not have is refused by the
+    // policy where the plan reaches it (P0).
     const tool = registry.get(s.tool);
-    if (!tool) return before("invalid", "tool:unknown");
+    if (!tool) return not("tool", "tool:unknown");
     if (tool.effect === "screen" || tool.sees || tool.name === "entities.aggregate")
-      return before("tool", turnDetail(tool.name));
+      return not("tool", turnDetail(tool.name));
     if (!WRITE_TOOLS.has(tool.name)) readRows = true;
   }
   const ids = new Set(plan.steps.map((s) => s.id));
@@ -279,11 +341,11 @@ export function turnRoute(
     ...(rowCollection ? { rowCollection } : {}),
   });
   if (!c.complete || c.untranslated.length)
-    return before("translation", [...new Set(c.untranslated.map((u) => turnDetail(u.what)))]);
+    return not("translation", [...new Set(c.untranslated.map((u) => turnDetail(u.what)))]);
   // Each list walked row by row (the translator's `walks`, or an update or delete of each row by its id): one made of
   // the rows («lista», then «separar») would give each the label of the whole list.
   if ([...each.keys()].some((id) => c.automation.steps.some((a) => a.id === `p-${id}-items`)))
-    return before("flow");
+    return not("flow");
   // A condition after rows were read cites a row by its place only as a field of the first row a query found, which
   // the translator copies onto the condition's own row with its label (`Conversion.cited`), and only a field the
   // planner sees.
@@ -292,11 +354,11 @@ export function turnRoute(
     const ok = fields.length
       ? !!turnField && fields.every((f) => turnField(f.collection, f.field))
       : !byPlace(s.when as Expr);
-    if (!ok) return before("condition");
+    if (!ok) return not("condition");
   }
   // The old engine counts each item a step run (P12): within the turn's, as no turn on the new engine stops there.
   const runs = plan.steps.reduce((n, s) => n + (each.get(s.id)?.most ?? 1), 0);
-  if (runs > limits.maxStepRuns) return before("flow");
+  if (runs > limits.maxStepRuns) return not("flow");
   const walks = Object.fromEntries([...each].map(([id, w]) => [id, w.query]));
   const automation: Automation = {
     ...c.automation,
@@ -315,11 +377,11 @@ export function turnRoute(
   const byLength = [...ids].sort((a, b) => b.length - a.length);
   const planStep = (step: string): string | null =>
     byLength.find((p) => step === `p-${p}` || step.startsWith(`p-${p}-`)) ?? null;
-  return { engine: "new", automation, quotes, planStep, walks };
+  return { engine: "new", by: "translation", automation, quotes, planStep, walks };
 }
 
-const before = (reason: TurnBefore, detail?: string | string[]): TurnRoute => ({
-  engine: "before",
+const not = (reason: TurnSteps, detail?: string | string[]): Translated => ({
+  engine: null,
   reason,
   ...(detail === undefined ? {} : { detail: typeof detail === "string" ? [detail] : detail }),
 });
@@ -473,7 +535,7 @@ export interface TurnOnNew {
   limits: Limits;
   /**
    * Every call of the policy, told before it is acted on, with the plan step it is for: the agent logs it in the
-   * turn's journal. It cannot change the answer.
+   * turn's journal. It cannot change the answer; it throws when he pressed «Parar» before that step, and the turn stops.
    */
   decided(d: TurnDecided): void;
   /**
@@ -520,7 +582,7 @@ export type TurnEngine = (t: TurnOnNew) => Promise<Execution>;
  * A page's button with «Hace: Acción» on the new engine (AU-263): its plan with what it binds (`$record`, `$values`,
  * `actionTurn` in the server's buttons.ts) written into it as literals. A literal of the button's plan carries the
  * page's label (`lit`), and so does each value it binds, so a literal says the same thing with the same label, and the
- * translator traces the collection of a written id as for any turn. Null, and the button keeps the old engine, when a
+ * translator traces the collection of a written id as for any turn. Null, and the button runs step by step, when a
  * value carries another label or is derived, or when a step cites a part of one (`$values.title`).
  */
 export function turnBound(

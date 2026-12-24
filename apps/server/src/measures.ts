@@ -131,9 +131,11 @@ export interface TurnEngines {
   turns: number;
   /** Those `turnRoute` sends to the new engine. */
   onNew: number;
+  /** Of those, the ones that run step by step (AU-267), by why the translator's document would not do (`TURN_STEPS`). */
+  bySteps: Record<string, number>;
   /** Those it keeps on the old one, by reason (`TURN_BEFORE`). */
   before: Record<string, number>;
-  /** Within each reason that says one (`op`, `tool`, `translation`), by what it was: `<reason> <code>`. */
+  /** Within each reason of both that says one (`op`, `tool`, `translation`), by what it was: `<reason> <code>`. */
   detail: Record<string, number>;
   /**
    * A page's buttons with «Hace: Acción»: counted apart. A pressed one goes through `turnRoute` with what it binds
@@ -147,8 +149,8 @@ export interface TurnEngines {
 /**
  * AU-256: how many of the conversation's real turns would run on each engine today, without reading any of them: each
  * turn's saved plan (`runs.plan`) goes through `turnRoute` again with today's actions, one at a time, and only counts
- * and the codes of Boni's code come out (no text, no collection's or field's name: D-14). `invalid` is counted only
- * when routing says it (an action the list lacks); a plan the new engine refuses at its start is said only by running it. A page's button is told apart by its one call over what it binds (`$record`,
+ * and the codes of Boni's code come out (no text, no collection's or field's name: D-14). A plan the new engine refuses
+ * at its start (`invalid`) is said only by running it. A page's button is told apart by its one call over what it binds (`$record`,
  * `$values`), as `buttons.ts` writes it; a page's chat and a flow by hand have a flow and are not read.
  */
 export function turnEngines(
@@ -160,6 +162,7 @@ export function turnEngines(
   const out: TurnEngines = {
     turns: 0,
     onNew: 0,
+    bySteps: {},
     before: {},
     detail: {},
     buttons: 0,
@@ -188,11 +191,10 @@ export function turnEngines(
         turnField,
       );
       if (r.engine === "new") out.onNew++;
-      else {
-        add(out.before, r.reason);
-        // A code again, whatever the plan said: this leaves the server (an assistant reads it).
-        for (const d of r.detail ?? []) add(out.detail, `${r.reason} ${turnDetail(d)}`);
-      }
+      if (r.engine === "new" && r.by === "translation") continue;
+      add(r.engine === "new" ? out.bySteps : out.before, r.reason);
+      // A code again, whatever the plan said: this leaves the server (an assistant reads it).
+      for (const d of r.detail ?? []) add(out.detail, `${r.reason} ${turnDetail(d)}`);
     } catch {
       out.unreadable++;
     }
