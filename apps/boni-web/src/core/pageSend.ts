@@ -19,6 +19,7 @@ import {
   baseOf,
   blankBase,
   creating,
+  goneMarks,
   merged,
   type PageBase,
   type PagePatch,
@@ -127,7 +128,7 @@ export function pageSender(d: PageSendDeps): PageSender {
     const r = mergePages(from, here, theirs, d.newId);
     const patch = { title: r.page.title.trim(), icon: r.page.icon, spec: r.page.spec };
     // Newer than any save of it in flight, whose answer says nothing of what was joined.
-    const gone = entry(id)?.gone ? { gone: true as const } : {};
+    const gone = goneMarks(entry(id));
     d.put(merged(d.list(), { ...pageWrite(id, patch, d.now()), base: onto, sent, ...gone }));
     d.merged(id, r.page, r.merged);
     limited(id);

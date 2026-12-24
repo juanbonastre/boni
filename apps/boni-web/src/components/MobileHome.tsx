@@ -18,7 +18,6 @@ import { toneOf } from "../core/palette.ts";
 import {
   changeChart,
   configured,
-  dismissRejected,
   inPages,
   loadInbox,
   openCollection,
@@ -35,6 +34,7 @@ import {
 } from "../store.ts";
 import { useChartData } from "./ChartCard.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
+import { RejectedList } from "./Rejected.tsx";
 import { SignedOut } from "./SignedOut.tsx";
 import { CalendarLink, dayWords, useToday } from "./TodayView.tsx";
 
@@ -58,7 +58,7 @@ export function MobileHome() {
     (s) => s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length,
   );
   const recent = useStore((s) => s.recent);
-  const rejected = useStore((s) => s.rejected);
+  const rejected = useStore((s) => s.rejected.length > 0);
   // The day it is, for the date on top and for its list.
   const { day, items: today } = useToday();
   const all = useVisibleCharts();
@@ -111,24 +111,10 @@ export function MobileHome() {
           <ChevronRight size={18} strokeWidth={1.8} />
         </button>
       )}
-      {rejected.length > 0 && (
+      {rejected && (
         <div className="m-card rejected">
           <h3>{t("queue.rejected")}</h3>
-          {rejected.map((item) => (
-            <div key={item.request.client_id} className="m-row-line">
-              <span className="m-row-text">
-                {String(item.request.values.concept ?? "")}{" "}
-                {String(item.request.values.amount ?? "")}: {item.error}
-              </span>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => void dismissRejected(item.request.client_id)}
-              >
-                {t("queue.dismiss")}
-              </button>
-            </div>
-          ))}
+          <RejectedList />
         </div>
       )}
       {waiting > 0 && (

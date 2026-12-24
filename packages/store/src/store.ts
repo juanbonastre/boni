@@ -704,8 +704,16 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     return out;
   }
 
-  /** Checks `writes` against the type and returns what they change, or throws without writing. */
-  function prepare(def: TypeDef, writes: Writes, meta: OpMeta) {
+  /**
+   * Checks `writes` against the type and returns what they change, or throws without writing. `had`: the record's
+   * values as they are: a record its relation names already may be in the trash or gone for good (task 244).
+   */
+  function prepare(
+    def: TypeDef,
+    writes: Writes,
+    meta: OpMeta,
+    had: Readonly<Record<string, Value>> = {},
+  ) {
     if (def.system && meta.actor !== "system")
       throw new StoreError("invalid", `"${def.id}" is one of Boni's own types`);
     if (def.archived) throw new StoreError("invalid", `"${def.id}" is archived`);
@@ -729,7 +737,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         const ids = Array.isArray(checked.value) ? checked.value : [checked.value as string];
         // A relation to a mother takes any record of her branch, as a reference to a class takes its subclasses.
         const kinds = branch(schema, field.relation?.target ?? "");
+        const old = had[fid];
+        const before = Array.isArray(old) ? old : [old];
         for (const target of ids) {
+          if (before.includes(target)) continue;
           const t = readEntity(target, false);
           if (!t || t.entity.deleted !== undefined || !kinds.includes(t.entity.type))
             throw new StoreError(
@@ -875,7 +886,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         writes[f] = { value: v, label: state.labels[f] as Label };
       if (state.body !== undefined)
         writes[BODY] = { value: state.body, label: state.labels[BODY] as Label };
-      const p = prepare(def, writes, meta);
+      const p = prepare(def, writes, meta, cur.entity.values);
       values = p.values;
       labels = p.labels;
       body = p.body;
@@ -1124,6 +1135,14 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
     return null;
   }
+
+  /** Whether an operation was on a record since deleted for good (`purge`): there is nothing of it to put back. */
+  const onPurged = (seq: number): boolean =>
+    db
+      .prepare(
+        "SELECT 1 FROM ops o WHERE o.seq = ? AND o.kind <> 'schema' AND NOT EXISTS (SELECT 1 FROM entities e WHERE e.id = o.target)",
+      )
+      .get(seq) !== undefined;
 
   function undoOne(seq: number, meta: OpMeta): number {
     const op = db
@@ -1459,7 +1478,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         const done: number[] = [];
         for (const s of seqs) {
           const tip = inPlace(s);
-          if (tip !== null) done.push(undoOne(tip, meta)); // any conflict rolls all of it back
+          // Any conflict rolls all of it back. A record deleted for good is not one: the rest is undone without it.
+          if (tip !== null && !onPurged(tip)) done.push(undoOne(tip, meta));
         }
         if (!done.length) throw new StoreError("undo", `nothing to undo in run "${run}"`);
         return done;
@@ -1468,7 +1488,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     runUndoable: (run) =>
       db
         .prepare(
-          "SELECT 1 FROM ops o WHERE o.run = ? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq) LIMIT 1",
+          `SELECT 1 FROM ops o WHERE o.run = ? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undoes = o.seq)
+           AND (o.kind = 'schema' OR EXISTS (SELECT 1 FROM entities e WHERE e.id = o.target)) LIMIT 1`,
         )
         .get(run) !== undefined ||
       (
@@ -1477,7 +1498,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
             "SELECT o.seq FROM ops o JOIN ops u ON u.undoes = o.seq JOIN ops r ON r.undoes = u.seq WHERE o.run = ?",
           )
           .all(run) as { seq: number }[]
-      ).some((r) => active(Number(r.seq))),
+      ).some((r) => active(Number(r.seq)) && !onPurged(Number(r.seq))),
     // Prepared once: Boni's «Ejecuciones» asks it for every run of the year (thousands; task 35).
     runOps: (run) => {
       if (!runOpsStatement)

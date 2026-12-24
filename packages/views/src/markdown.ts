@@ -20,12 +20,47 @@ const indentOf = (spaces: string): Indent | undefined => {
   return level ? level : undefined;
 };
 
-/** A heading's words without the marks that may close it («# Title #»). */
-const unclosed = (s: string): string =>
+/**
+ * A heading's words as they are after its `#`s: without the marks that may close it, which are apart from its last word
+ * («# Title #»; «# C#» keeps its own), and with those that `headingLine` escaped back («# Vecino \#»). Every reader of
+ * a note's headings uses it.
+ */
+export const headingWords = (s: string): string =>
   s
     .trim()
-    .replace(/(?<!#)#+$/, "")
-    .trimEnd();
+    .replace(/(^|[ \t])#+$/, "$1")
+    .trimEnd()
+    .replace(/((?:^|[ \t])\\*)\\(#+)$/, "$1$2");
+/** A heading's words as they are written after its `#`s, read back the same: a last word of only `#` is escaped. */
+const headingText = (text: string): string => text.replace(/((?:^|[ \t])\\*)(#+[ \t]*)$/, "$1\\$2");
+/** A heading as its line of Markdown. */
+export const headingLine = (level: number, text: string): string =>
+  `${"#".repeat(level)} ${headingText(text)}`;
+
+/** A paragraph's line that starts as a numbered item does («1936. Empieza») is written escaped, and read back as it was. */
+const numberEscaped = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/^(\s*\d+\\*)([.)]\s)/, "$1\\$2"))
+    .join("\n");
+const numberSaid = (line: string): string => line.replace(/^(\s*\d+\\*)\\([.)]\s)/, "$1$2");
+
+/**
+ * Boni's Markdown as another program is given it when it is copied: without the marks that only keep a number or a
+ * heading's last `#` from being read as something else («1936\. Empieza»), which there would be a stray backslash.
+ */
+export function markdownSaid(md: string): string {
+  let fenced = false;
+  return md
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) fenced = !fenced;
+      if (fenced) return line;
+      const h = /^#{1,3}\s/.exec(line);
+      return h ? line.replace(/([ \t]\\*)\\(#+)$/, "$1$2") : numberSaid(line);
+    })
+    .join("\n");
+}
 
 /** The note's first-level heading when it opens the text: the note's real title (its file had a slug). */
 export function leadingTitle(md: string): { title: string; rest: string } | null {
@@ -34,7 +69,7 @@ export function leadingTitle(md: string): { title: string; rest: string } | null
   const line = m[1] as string;
   return {
     // Only marks after the first one: they are its words.
-    title: unclosed(line) || (line[0] as string),
+    title: headingWords(line) || (line[0] as string),
     rest: md.slice(m[0].length).replace(/^\s*\n/, ""),
   };
 }
@@ -171,7 +206,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       out.push({
         id: id(),
         type: "heading",
-        text: unclosed(h[2] as string),
+        text: headingWords(h[2] as string),
         level: (h[1] as string).length as 1 | 2 | 3,
       });
       continue;
@@ -243,7 +278,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     }
     // Anything else is a paragraph's line, kept as written (tables, images, links, deeper headings...).
     if (!para.length) paraAt = i;
-    para.push(line);
+    para.push(numberSaid(line));
   }
   flush();
   const spans = new Map<string, { from: number; to: number; index: number; key: string }>();
@@ -343,7 +378,7 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
     let text: string;
     switch (b.type) {
       case "heading":
-        text = `${"#".repeat(b.level ?? 1)} ${b.text}`;
+        text = headingLine(b.level ?? 1, b.text);
         break;
       case "bullet":
         text = `${pad}- ${b.text}`;
@@ -382,10 +417,10 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
         break;
       case "toggle":
       case "callout":
-        text = `${pad}${b.text}`;
+        text = numberEscaped(`${pad}${b.text}`);
         break;
       case "text":
-        text = b.text;
+        text = numberEscaped(b.text);
         break;
       default: {
         // A block Markdown cannot say (a chart, a number, a database, a button) travels as a fenced block
@@ -453,7 +488,9 @@ function textEdited(written: string, key: string, b: Block): string | null {
   if (!written.startsWith(was.text, marker.length)) return null;
   const after = written.slice(marker.length + was.text.length);
   if (!/^[ \t#]*$/.test(after)) return null;
-  return `${marker}${b.text}${after}`;
+  const text =
+    b.type === "heading" ? headingText(b.text) : b.type === "text" ? numberEscaped(b.text) : b.text;
+  return `${marker}${text}${after}`;
 }
 
 /**

@@ -1592,6 +1592,44 @@ select.input {
 .rejected {
   padding: 14px 16px;
 }
+.rejected-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+.menu-list .rejected-item {
+  padding: 8px 10px;
+}
+.rejected-item + .rejected-item {
+  border-top: 1px solid var(--line);
+}
+.rejected-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rejected-text span {
+  color: var(--muted);
+}
+.rejected-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.refused {
+  color: var(--bad);
+}
+.m-app .rejected-text,
+.m-app .rejected-actions .btn {
+  font-size: 15px;
+}
+.m-app .rejected-actions .btn,
+.m-app button.refused {
+  min-height: 44px;
+}
 .rejected h3 {
   color: var(--bad);
   font-size: 13px;
@@ -3894,8 +3932,12 @@ span.page-icon {
   flex: none;
   color: var(--now);
 }
-.stale-notice > button {
+.stale-actions {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 .stale-text {
   flex: 1;
@@ -3906,9 +3948,14 @@ span.page-icon {
   user-select: text;
 }
 .m-app .stale-notice {
+  flex-wrap: wrap;
   font-size: 15px;
 }
-.m-app .stale-notice > button {
+/* Long buttons go together under what the notice says. */
+.m-app .stale-text {
+  flex-basis: 120px;
+}
+.m-app .stale-actions > button {
   min-height: 44px;
   min-width: 44px;
 }

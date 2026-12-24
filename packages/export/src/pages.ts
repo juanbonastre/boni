@@ -2,7 +2,7 @@ import { neutralize } from "@boni/agent";
 import type { PropValue } from "@boni/calendar";
 import type { Schema } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
-import { blocksToMarkdown, type PageBlock, withoutRetired } from "@boni/views";
+import { blocksToMarkdown, headingLine, type PageBlock, withoutRetired } from "@boni/views";
 import { ID_KEY, INTEGRITY_KEY, notDevice, safeName } from "./markdown.ts";
 
 /**
@@ -78,7 +78,7 @@ export function pageNote(
     },
   );
   const title = text(v.f_title).trim() || "Sin título";
-  const body = `# ${[text(v.f_icon), title].filter(Boolean).join(" ")}\n\n${written}`;
+  const body = `${headingLine(1, [text(v.f_icon), title].filter(Boolean).join(" "))}\n\n${written}`;
   const parent = nameIn(paths.get(text(v.f_parent)));
   return {
     props: {

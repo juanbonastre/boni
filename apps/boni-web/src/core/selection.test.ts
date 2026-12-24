@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "./agent.ts";
 import {
+  countedAbove,
   dropped,
   duplicated,
   indented,
@@ -121,6 +122,70 @@ describe("blocks selected as a whole (Notion's)", () => {
       { id: "e", type: "heading", text: "Título", level: 2 },
       { id: expect.any(String), type: "text", text: "Párrafo" },
     ]);
+  });
+
+  it("pasted at the end of a closed toggle, what it holds stays in it (t02-09)", () => {
+    const toggle = (open?: true) =>
+      ({ id: "t", type: "toggle", text: "Plan", ...(open ? { open } : {}) }) as Block;
+    const inside = { ...text("i", "dentro"), indent: 1 } as Block;
+    const said = (r: ReturnType<typeof pastedInto>) =>
+      r?.blocks.map((b) => {
+        const { indent = 0, text: words } = b as { indent?: number; text: string };
+        return "  ".repeat(indent) + words;
+      });
+    const lines = [text("x", " uno"), text("y", "dos")];
+    const end = { id: "t", start: 4, end: 4 };
+    for (const t of [toggle(), toggle(true)]) {
+      const r = pastedInto([t, inside, text("z", "fuera")], end, lines, newId);
+      expect(said(r)).toEqual(["Plan uno", "  dentro", "dos", "fuera"]);
+      expect(r?.focus).toEqual({ block: r?.blocks[2]?.id, at: 3 });
+    }
+    // Its name cut in two: what it holds stays in it, and is not in sight.
+    expect(
+      said(pastedInto([toggle(), inside], { id: "t", start: 2, end: 2 }, lines, newId)),
+    ).toEqual(["Pl uno", "  dentro", "dosan"]);
+    // A heading or a list pasted there comes after it too.
+    const list = [
+      { id: "p", type: "bullet", text: "a" },
+      { id: "q", type: "bullet", text: "b", indent: 1 },
+    ] as Block[];
+    expect(said(pastedInto([toggle(), inside], end, list, newId))).toEqual([
+      "Plan",
+      "  dentro",
+      "a",
+      "  b",
+    ]);
+    // What is pasted under it deeper would be hidden as it comes: it opens.
+    const deep = pastedInto(
+      [toggle(), inside],
+      end,
+      [text("x", " uno"), { ...text("y", "dos"), indent: 1 } as Block],
+      newId,
+    );
+    expect(said(deep)).toEqual(["Plan uno", "  dentro", "  dos"]);
+    expect(deep?.blocks[0]).toMatchObject({ open: true });
+  });
+
+  it("pasted at the end of an item, its nested ones stay under it; in its middle, they go with its end, as with Enter", () => {
+    const list = [
+      { id: "a", type: "bullet", text: "uno" },
+      { id: "b", type: "bullet", text: "suyo", indent: 1 },
+      { id: "c", type: "bullet", text: "dos" },
+    ] as Block[];
+    const more = [text("x", "!"), { id: "y", type: "bullet", text: "nuevo" } as Block];
+    const said = (at: number) =>
+      pastedInto(list, { id: "a", start: at, end: at }, more, newId)?.blocks.map((b) =>
+        "text" in b ? b.text : "",
+      );
+    expect(said(3)).toEqual(["uno!", "suyo", "nuevo", "dos"]);
+    expect(said(1)).toEqual(["u!", "nuevono", "suyo", "dos"]);
+  });
+
+  it("an item's number where it lands counts the ones right above it, of its depth", () => {
+    const item = (id: string, indent = 0) =>
+      ({ id, type: "numbered", text: id, ...(indent ? { indent } : {}) }) as Block;
+    const list = [text("a", ""), item("b"), item("c", 1), item("d"), item("e"), text("f", "")];
+    expect(list.map((_, i) => countedAbove(list, i))).toEqual([0, 0, 0, 1, 2, 3]);
   });
 
   it("pasting over selected blocks puts the new ones in their place", () => {

@@ -55,6 +55,13 @@ describe("who wrote each block of a record's page", () => {
     });
   });
 
+  it("finds a line whose number or last # is escaped (task 244)", () => {
+    const written = ["## Vecino \\#", "", "1936\\. Empieza", "", "# C#"];
+    const own = markdownToBlocks(written.join("\n"));
+    const got = alignBlame(own, blamed(written.map((l, i) => [l, `user:${i}`, i + 1])));
+    expect(own.map((b) => got[b.id]?.by)).toEqual(["user:0", "user:2", "user:4"]);
+  });
+
   it("a block the blame does not have (written since it was read) has no one", () => {
     const more = [...blocks, ...markdownToBlocks("Algo escrito ahora mismo.")];
     const again = alignBlame(more, blamed([["Un fin de semana", "import", 1]]));

@@ -26,7 +26,12 @@ export function fieldMarks(d: RowHistory): Record<string, HistoryMark> {
 
 /** A line's text without what makes it a list, a to-do, a heading or a quote. */
 const MARKER = /^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+|#{1,6}\s+|>\s?)/;
-const bare = (s: string) => s.replace(MARKER, "").trim();
+/** With no `\` before a number's dot or a `#`: a note writes them so where they are words (`writeMarkdown`). */
+const bare = (s: string) =>
+  s
+    .replace(/\\([.)#])/g, "$1")
+    .replace(MARKER, "")
+    .trim();
 
 /**
  * Each block of the text with who wrote it last: its lines found in order among the blamed lines of the text (by

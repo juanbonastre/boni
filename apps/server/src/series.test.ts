@@ -50,6 +50,25 @@ describe("series on the server", () => {
     }
   });
 
+  it("an entry deleted in Boni at the end of a series stays in the trash, also after a restart", async () => {
+    const last = () =>
+      entries()
+        .sort((a, b) =>
+          String(a.entity.values.f_date).localeCompare(String(b.entity.values.f_date)),
+        )
+        .at(-1);
+    const id = last()?.entity.id as string;
+    const n = entries().length;
+    store.remove(id, { actor: "user", device: "boni" });
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    try {
+      expect(await cal.topUpSeries()).toBe(0);
+      expect(entries()).toHaveLength(n - 1);
+    } finally {
+      cal.close();
+    }
+  });
+
   it("a read-only server never writes", async () => {
     const ro = new StoreCalendar(store, { pollMs: 60_000 });
     expect(await ro.topUpSeries()).toBe(0);

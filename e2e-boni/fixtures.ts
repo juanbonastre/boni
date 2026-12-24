@@ -301,6 +301,11 @@ export interface Options {
   filesInTree?: boolean;
   /** A server of before task 238: its trash deletes nothing for good, and does not say that it could. */
   noPurge?: boolean;
+  /**
+   * A server of before task 244 (0.8.134): what was deleted for good is «not-found» like what never was, but to a
+   * «Restaurar», and a relation that names it takes no change.
+   */
+  purgeUnsaid?: boolean;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
   /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
@@ -943,7 +948,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       };
       /** The books' titles by id, for what points to them. */
       const titlesOf = () =>
-        Object.fromEntries(rows.map((r) => [r.id, String(r.values.f_titulo ?? "")]));
+        // One in the trash has its title still, as `asShown` (apps/server/src/data.ts) gives it.
+        Object.fromEntries([...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]));
       let rowSeq = 0;
       // The tree (apps/server/src/data.ts `treeOf`): each collection's mother and whether its notes show in the
       // sidebar (a folder of notes by default), and the records with a note. Collections made here are empty.
@@ -3349,6 +3355,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (target && (method === "DELETE" || target[3])) {
           const id = target[2]!;
           if (target[3] && purged.has(id)) return [404, '{"error":"purged"}'];
+          if (!target[3] && purged.has(id)) return [404, '{"error":"not-found"}'];
           const back = !!target[3];
           if (!back) deletedAt[id] = Date.now() + Object.keys(deletedAt).length;
           if (target[1] === "agent/conversations") {
@@ -3367,6 +3374,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           return null;
         }
+        if (target && target[1] !== "agent/conversations" && purged.has(target[2]!))
+          return [
+            404,
+            JSON.stringify({ error: "not-found", ...(opts.purgeUnsaid ? {} : { purged: true }) }),
+          ];
         if (p === "api/agent/conversations" && method === "GET" && goneChats.size + purged.size)
           return [
             200,
@@ -3489,6 +3501,14 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           collections: [...shown.values()] as unknown as Held["collections"],
           pages: pageList as unknown as Held["pages"],
           kindOf: (id) => kinds.get(id) ?? moneyKind(id),
+          ...(opts.purgeUnsaid
+            ? {}
+            : {
+                valueOf: (id: string, field: string) =>
+                  rows.find((r) => r.id === id)?.values[
+                    field as keyof (typeof rows)[number]["values"]
+                  ],
+              }),
           used: (type, field) =>
             valued(type).some((r) => {
               const v = r.values[field] ?? "";
@@ -3762,6 +3782,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (p.endsWith("/screens/capture-expense")) return ok("screen-capture-expense.json");
         // As the server gives a source's options: those that match `q`, `limit` at most (service.ts `options`).
         const source = /\/options\/([^/]+)$/.exec(p)?.[1];
+        // What a source answers from now on (`window.__options`, by its name): something made meanwhile elsewhere.
+        const made = (w.__options as Record<string, unknown[]> | undefined)?.[source ?? ""];
+        if (made) return [200, JSON.stringify({ options: made })];
         if (source) {
           const given = JSON.parse(
             examples[`options-${decodeURIComponent(source)}.json`] ??
@@ -3821,6 +3844,16 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         if (p.endsWith("/actions")) {
           if (opts.action === "offline") return null;
+          // What the server says of a value that is not in its list (apps/server/src/v1/capture.ts).
+          if (w.__refuseCapture)
+            return [
+              200,
+              JSON.stringify({
+                status: "invalid",
+                message: "Revisa los campos marcados",
+                field_errors: w.__refuseCapture,
+              }),
+            ];
           return ok(
             opts.action === "invalid" ? "action-result-invalid.json" : "action-result-ok.json",
           );

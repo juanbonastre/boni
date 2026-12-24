@@ -131,6 +131,29 @@ describe("writing through the server", () => {
     expect(values(lessonId).f_location).toBe("Aula 3");
   });
 
+  it("D-75 · tells two browsers apart, though both are «navegador»: what waited in one never writes over the other's change", async () => {
+    const [one, two] = [await session("navegador"), await session("navegador")];
+    const snap = await snapshot(one);
+    const row = snap.rows.find((r) => r.id === lessonId) as Row;
+    const as = (change: object) => [
+      { op: "upsert" as const, row: { ...row, values: { ...row.values, ...change } } },
+    ];
+    expect((await apply(two, snap.version, as({ location: "Sala nueva" }))).status).toBe(200);
+    const late = await apply(one, snap.version, as({ title: "Sin red" }));
+    expect(late.status).toBe(409);
+    expect(late.body.conflict).toEqual([lessonId]);
+    expect(values(lessonId).f_location).toBe("Sala nueva");
+    // Nor over what Boni itself, in a browser, wrote meanwhile.
+    const now = await snapshot(one);
+    store.update(
+      lessonId,
+      { f_location: { value: "Aula 3", label: label("user", "personal", []) } },
+      { actor: "user", device: "navegador" },
+    );
+    expect((await apply(one, now.version, as({ title: "Sin red" }))).status).toBe(409);
+    expect(values(lessonId).f_location).toBe("Aula 3");
+  });
+
   it("refuses to write over an entry changed elsewhere after the device's version", async () => {
     const token = await session();
     const other = await session("otro"); // another device of the same account

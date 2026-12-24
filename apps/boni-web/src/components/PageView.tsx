@@ -6,6 +6,7 @@ import {
   kindOf as catalogueKind,
   controlsOf,
   controlsOfBlock,
+  markdownSaid,
   newBlock,
   PAGE_LIMITS,
   partsOf,
@@ -48,6 +49,7 @@ import { catalogueOf, isDataBlock } from "../core/blocks.ts";
 import { focusAtEnd, leavesDown } from "../core/caret.ts";
 import { isCategoryKind, newSpec } from "../core/chartBuilder.ts";
 import { emptyState } from "../core/charts.ts";
+import { copyText } from "../core/copyText.ts";
 import { inRun, isText, type TextBlock } from "../core/docModel.ts";
 import { fileName } from "../core/fileName.ts";
 import { fold as plain } from "../core/formLogic.ts";
@@ -61,9 +63,11 @@ import {
   type Where,
 } from "../core/grid.ts";
 import { PALETTE, toneOf } from "../core/palette.ts";
+import { pasteClean, titleLine } from "../core/pasteLine.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { type KeyedRun, keyRuns } from "../core/runKeys.ts";
 import {
+  countedAbove,
   dropped,
   duplicated,
   indented,
@@ -498,6 +502,7 @@ function PageTitle({ page }: { page: Page }) {
       placeholder={t("page.untitled")}
       aria-label={t("page.name")}
       onChange={(e) => setPageTitle(e.target.value)}
+      onPaste={(e) => pasteClean(e, titleLine)}
       onKeyDown={(e) => {
         if (leavesDown(e.nativeEvent, e.currentTarget)) {
           e.preventDefault();
@@ -652,7 +657,7 @@ export function Blocks({ page }: { page: Page }) {
       // Held down from the text beside it, it stops at a block that is not text (TextRun.tsx `choose`).
       if (!e.repeat) removeSelected(whole);
     } else if (mod && (k === "c" || k === "x")) {
-      copyText(blocksToMarkdown(blocks.filter((b) => whole.includes(b.id))));
+      copyBlocks(blocksToMarkdown(blocks.filter((b) => whole.includes(b.id))));
       if (k === "x") removeSelected(whole);
     } else if (mod && k === "d") {
       const d = duplicated(blocks, whole, blockId);
@@ -740,9 +745,12 @@ export function Blocks({ page }: { page: Page }) {
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
+  // Taken before the text's editor sees it: with words still selected in the text, the browser sends it there (t02-01).
+  // What the keys go to says whose it is.
   const onBoxPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const s = selectedBlocks(beside);
-    if (!s || e.target !== box.current) return;
+    if (!s || !box.current || document.activeElement !== box.current) return;
+    e.stopPropagation();
     const chosen = rangeIds(blocks, s.anchor, s.focus);
     const files = filesPasted(e.clipboardData);
     e.preventDefault();
@@ -750,7 +758,8 @@ export function Blocks({ page }: { page: Page }) {
       void addFilesToPage(files, chosen[chosen.length - 1] ?? null);
       return;
     }
-    const incoming = blocksPasted(e.clipboardData);
+    const first = blocks.findIndex((b) => b.id === chosen[0]);
+    const incoming = blocksPasted(e.clipboardData, first < 0 ? 0 : countedAbove(blocks, first));
     if (!incoming.length) return;
     clearBlockSel();
     setPageBlocks(replacedBy(blocks, withFolded(blocks, chosen), incoming, blockId));
@@ -981,7 +990,7 @@ export function Blocks({ page }: { page: Page }) {
         if (e.target === box.current) letGo.current = [];
       }}
       onMouseDown={onBoxMouseDown}
-      onPaste={onBoxPaste}
+      onPasteCapture={onBoxPaste}
       onDragOver={(e) => {
         if (!drag && e.dataTransfer.types.includes("Files")) e.preventDefault();
       }}
@@ -1015,18 +1024,8 @@ function leaveText(box: HTMLElement, ids: string[], back: boolean) {
   edge.focus({ preventScroll: true });
 }
 
-/** Copies text as the user's own copy would (Ctrl+C), from code: the page's selected blocks as Markdown. */
-function copyText(text: string) {
-  const put = (e: ClipboardEvent) => {
-    e.clipboardData?.setData("text/plain", text);
-    e.clipboardData?.setData(OWN_BLOCKS, "1");
-    e.preventDefault();
-  };
-  document.addEventListener("copy", put);
-  const done = document.execCommand("copy");
-  document.removeEventListener("copy", put);
-  if (!done) void navigator.clipboard?.writeText(text).catch(() => {});
-}
+/** The page's selected blocks as Markdown, copied from code as Ctrl+C would. */
+const copyBlocks = (md: string) => void copyText(markdownSaid(md), { type: OWN_BLOCKS, data: md });
 
 /**
  * Where files pasted, dropped or chosen go, asked once when the account has several collections of files. The phone asks

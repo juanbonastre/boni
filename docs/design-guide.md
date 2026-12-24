@@ -281,10 +281,13 @@ slate `#94a3b8`.
 - **Series:** repeating an event creates one entry per occurrence (up to 12 months ahead; the server tops up open-ended
   series). The same "this / this and
   following / all" question applies; "all" on a deletion keeps the past notes (the dialog says so); marking a task done only
-  changes that note; changing the repetition rule replaces the later notes with the ones the new rule makes.
+  changes that note; changing the repetition rule replaces the later notes with the ones the new rule makes. The server
+  makes each note of a series once: the last ones deleted, in Boni too, or moved to an earlier day are not made again,
+  and «This and following events» moved to another calendar ends the series in the one they leave (task 244).
 - **Recurrence:** editing, moving or deleting an occurrence asks "Only this event / This and following events / All
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
-  went when a series is deleted (one with no end has no number). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
+  went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
+  their series» move it once, by the earliest (task 244). A repetition cannot end before its event starts (task 224). Changing the repetition rule itself applies to the whole series.
 - **Tasks:** an event can be switched to Task in the detail or the context menu; tasks show a checkbox in the card,
   also a task of the whole day (its bar in the week's all-day row and in the month) and a month chip, where the box
   takes the place of the colour dot; a click on the box marks it done or not (task 44). A
@@ -480,7 +483,10 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     from the trash with what was typed in it), and «Cambiado en otro sitio · Páginas: 612» with «Sobrescribir»; the cell
     shows its new value and its editor opens with what was typed. A column deleted meanwhile says «Columna borrada ·
     Páginas: 612» with «Restaurar»: the column comes back with its values and what was typed (task 217). «Descartar»
-    («×») lets go of it. An open table shows
+    («×») lets go of it; of a page or a row with something typed, pressed twice («¿Perder lo escrito? Pulsa otra vez»).
+    **Deleted for good** (task 244), it says «Página borrada para siempre» or «Fila borrada para siempre», with no
+    «Restaurar»: «Guardar como página nueva», and of a row «Copiar lo escrito» (each property by its name, then its
+    text). «Restaurar» in «Papelera» saves what was typed meanwhile too. An open table shows
     what changes elsewhere within 4 s (and as the window comes back), never while a cell is being written in.
     **The rest is learnt as the window comes back to the front** (task 220): one question says whether anything changed
     since, and only then the names of pages and collections, what is new or deleted, «Recientes», «Papelera» and the
@@ -610,7 +616,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     name, as the people's. **A list with more options than it shows says so** (200 at once; task 242): under them, always in
     sight, «Hay más de 200: escribe para buscar». Of one with 500 or more, what is typed is asked of the server, once it
     rests 200 ms, which looks in all of them («Buscando…»); without it, «Solo se ha buscado en las 500 primeras». An expense that waited without connection while its project or its column went is not saved
-    without it: it says so and stays in «sin enviar». A chart's «Proyecto o evento» filters by them (task 236).
+    without it: a notice says so wherever one is, and it stays in «1 sin enviar» (then in `--bad`: pressed, it lists each
+    one refused and why, as Inicio and the foot of a page do) with «Corregir» (its form, filled in and what is wrong
+    marked), «Reintentar» and «Descartar», which has «Deshacer» (task 244). A chart's «Proyecto o evento» filters by them (task 236),
+    each by its record: renamed or in the trash, it is still that one. In a list, Enter with a name typed that was not
+    taken never sends the form, and one taken leaves the box empty (task 244).
   - **Large titles:** a place's screen starts with its title (32 px, 700) in its content; the top bar is slim (48 px)
     and only there when it has something to do: Back and «…» deeper in a place, the collection's name over a record,
     the conversations and a new one in Boni. The settings are the account's initial (a 40 px `--accent-soft` circle)
@@ -752,7 +762,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
   rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
-  was; fifty at a time, with «Cargar más». **«Borrar para siempre»** (a bin at each row's end) and **«Vaciar»** (by the
+  was (its collection with it, when that was deleted too, and the notice says so; task 244); fifty at a time, with
+  «Cargar más». **«Borrar para siempre»** (a bin at each row's end) and **«Vaciar»** (by the
   cross) have no «Deshacer» (task 238, D-73), so each is pressed twice: the first press turns the button, in its place,
   into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row; a double click
   and Enter held down are one press; leaving it (Tab, a press elsewhere) takes the question back. They are not there on
@@ -968,7 +979,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   hairline grid, each cell edited where it is (text and numbers as a field, Enter or leaving saves, Esc does not;
   a date left half written keeps the one it had, one emptied is emptied;
   selects as Notion's coloured pills from a menu; checkboxes at once; relations from a picker: the target's rows by
-  title, filtered as one types, one with «Ninguno» or several with a click each; decided 2026-11-02: every property
+  title, filtered as one types, one with «Ninguno» or several with a click each, the ones it names that are gone first,
+  ticked, to be taken off («Ana (en la papelera)», «Borrado para siempre»; task 244); decided 2026-11-02: every property
   but the system's is editable, D-21; Boni Calendar shows the same relation by the same title, without the vault's
   brackets), delete on hover with Undo. **Several days** in a cell (task 223) read «16 oct 2026, 23 oct 2026»; a click
   opens a box with a field for each, its cross and «Añadir un día», saved as one change when it closes. A value too
@@ -1178,7 +1190,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   where they are pasted, side by side as they were, or in the column they are pasted in: task 220). **What is copied
   elsewhere keeps its format** (task 238, D-67; `core/pasteHtml.ts`): headings, lists with their nesting, boxes to tick,
   quotes, code, tables and lines come in as blocks, and bold, italics, struck words, code and links as Markdown; its
-  colours, fonts and pictures do not. One Ctrl+Z takes it all back. **Ctrl+Mayús+V** pastes the text alone, as do a
+  colours, fonts and pictures do not (an emoji drawn as a picture is its emoji). A number or label its list would not
+  show here («1936.», «Artículo 1.», «1.2.3.») stays in its line as text, and in a heading. Pasted in a table's cell it
+  is one line of that cell; at the end of a closed toggle it goes after what the toggle holds (task 244). One Ctrl+Z
+  takes it all back, in a title too. **Ctrl+Mayús+V** pastes the text alone, as do a
   code block and the inside of a format. A picture
   or a file pasted or dropped is kept in Boni (where the account keeps such files: asked once when there are several
   collections of files) and shown where it fell. Those that could not be kept are named in one notice, each with its

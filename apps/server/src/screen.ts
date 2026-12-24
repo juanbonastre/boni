@@ -700,7 +700,11 @@ function screenReader(
           ...(r.values && !held()
             ? {
                 values: list(
-                  r.values.map((x) => leaf(x, by)),
+                  r.values.map((x) => {
+                    // A record by its title, which has its own label: it may be words of a mail.
+                    const title = money.title(String(x));
+                    return title === null ? leaf(x, by) : leaf(title, joined(by, [label()]));
+                  }),
                   by,
                 ),
               }

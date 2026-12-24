@@ -6,6 +6,9 @@ import {
   defsToModel,
   diffRows,
   extendSeries,
+  formatInstant,
+  fromLocal,
+  isoToDay,
   isProposalId,
   makeModel,
   PALETTE,
@@ -15,6 +18,8 @@ import {
   type RowChange,
   reconcileRows,
   rowToEvent,
+  type SeriesMade,
+  seriesMade,
   todayIn,
   withMovedRowProperties,
   withNewRowProperties,
@@ -191,6 +196,8 @@ function boundFields(store: UserStore): Bound {
 }
 /** The ids devices gave to rows they made, with the record each became (`madeFrom`). */
 const MADE_FROM = "calendar/made";
+/** The setting with what the server already made of each series (`SeriesMade`). */
+const SERIES_MADE = "calendar/series";
 function madeRows(store: UserStore): Map<string, string> {
   try {
     const v: unknown = JSON.parse(store.setting(MADE_FROM) ?? "[]");
@@ -1950,6 +1957,28 @@ export class StoreCalendar implements CalendarSource {
     return writes;
   }
 
+  /**
+   * A row whose whole days go in a «Fecha y hora» field, which keeps no day alone: from the first one's 0:00 to the
+   * 0:00 after the last. The device sends days, and refused there the event would lose them and leave the calendar.
+   */
+  private wholeDays(p: Placed, row: Row): Row {
+    const w = p.def.mapping.when;
+    if (w.kind !== "range") return row;
+    const values = { ...row.values };
+    const fields = this.fieldsOf(p, p.type);
+    for (const [prop, more] of [
+      [w.start, 0],
+      [w.end, 1],
+    ] as const) {
+      const v = prop ? values[prop] : null;
+      const day = typeof v === "string" && v.trim().length === 10 ? isoToDay(v) : null;
+      if (!prop || day === null) continue;
+      if (fields.find((x) => x.prop === prop)?.field.type !== "datetime") continue;
+      values[prop] = formatInstant(fromLocal(day + more, 0, this.store.zone));
+    }
+    return { ...row, values };
+  }
+
   /** Whether a row is a task: its calendar's task column holds a value (done or not). */
   private isTask(p: Placed, values: Row["values"]): boolean {
     const col = p.def.mapping.task?.column;
@@ -1976,6 +2005,10 @@ export class StoreCalendar implements CalendarSource {
     }
   }
 
+  /**
+   * A device's changes, made on version `base`. `who` is its session, what tells it from the others: `device` is only
+   * its name in the log, and every browser has the same one.
+   */
   async apply(
     base: number,
     changes: readonly RowChange[],
@@ -2014,7 +2047,7 @@ export class StoreCalendar implements CalendarSource {
     const batch = [...last.values()].filter((c) => !gone(c));
     const conflict = batch.map(idOf).filter((id) => {
       const c = this.changedAt.get(id);
-      return !!c && c.version > base && c.by !== device;
+      return !!c && c.version > base && c.by !== who;
     });
     if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
@@ -2033,12 +2066,11 @@ export class StoreCalendar implements CalendarSource {
       throw e;
     }
     this.madeFrom = made;
+    const before = this.version;
     this.poll();
-    // What this device just wrote is not a conflict for its next write.
-    for (const id of touched) {
-      const c = this.changedAt.get(id);
-      if (c) c.by = device;
-    }
+    // What this device just wrote is not a conflict for its next write: these rows, and any that its change changed.
+    for (const [id, c] of this.changedAt)
+      if (c.version > before || touched.includes(id)) c.by = who;
     return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
   }
 
@@ -2083,7 +2115,8 @@ export class StoreCalendar implements CalendarSource {
       const leave = (prop: string) => {
         if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
       };
-      const row = id === c.row.id ? c.row : { ...c.row, id };
+      const sent = this.wholeDays(p, c.row);
+      const row = id === c.row.id ? sent : { ...sent, id };
       let eid = this.entityOf.get(id);
       let before = eid ? (this.rows.get(id) ?? null) : null;
       const trashed = eid ? undefined : this.store.get(id)?.entity;
@@ -2238,16 +2271,26 @@ export class StoreCalendar implements CalendarSource {
       if (ev) events.push(ev);
     }
     const now = Date.now();
-    const more = extendSeries(events, {
+    const ctx = {
       newId: () => `ev-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       now,
       today: todayIn(tz, now),
-    });
-    if (more.length === 0) return 0;
+    };
+    const kept = this.store.setting(SERIES_MADE);
+    const more = extendSeries(events, ctx, JSON.parse(kept ?? "{}") as SeriesMade);
+    const made = JSON.stringify(seriesMade(events, ctx));
+    const keep = () => {
+      if (made !== kept && (kept || made !== "{}")) this.store.setSetting(SERIES_MADE, made);
+    };
+    if (more.length === 0) {
+      keep();
+      return 0;
+    }
     const rows = reconcileRows(model, snap.rows, events, [...events, ...more]);
     const r = await this.apply(this.version, diffRows(snap.rows, rows), "server", "server");
     // A value the store refuses is said (and logged by the caller), as when it surfaced as the store's own error.
     if (!r.ok && "invalid" in r) throw new StoreError("invalid", r.invalid);
+    if (r.ok) keep();
     return more.length;
   }
 

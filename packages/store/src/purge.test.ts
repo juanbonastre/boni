@@ -269,4 +269,41 @@ describe("D-73 · what is deleted for good is gone, from its history too, and th
     expect(s.audit.verify().ok).toBe(false);
     expect(s.changesSince(0).entities).toEqual([]);
   });
+
+  it("t01-05 · a relation that names one deleted for good, or in the trash, is changed without it or with it; no other gone one enters", () => {
+    const { s } = fresh();
+    const task = type("t_tarea", "Tareas");
+    task.fields.push({
+      id: "f_notas",
+      key: "notas",
+      name: "Notas",
+      type: "relation",
+      relation: { target: "t_nota", many: true },
+      label: OWNER,
+    });
+    s.applySchema({ op: "create_type", type: task }, { actor: "system" });
+    const note = (title: string) => s.create("t_nota", { f_titulo: w(title) }, me).entity.id;
+    const [gone, binned, here, other] = ["Ida", "Tirada", "Aquí", "Otra"].map(note) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const rel = (...ids: string[]) => ({ f_notas: { value: ids, label: OWNER } });
+    const id = s.create("t_tarea", { f_titulo: w("Una"), ...rel(gone, binned) }, me).entity.id;
+    s.remove(gone, me);
+    s.remove(binned, me);
+    s.purge([gone], me);
+    expect(s.update(id, rel(gone, binned, here), me).entity.values.f_notas).toEqual([
+      gone,
+      binned,
+      here,
+    ]);
+    // Taken out, it is one more that is not there: it does not come back in.
+    expect(s.update(id, rel(binned, here), me).entity.values.f_notas).toEqual([binned, here]);
+    expect(() => s.update(id, rel(gone, here), me)).toThrow();
+    s.remove(other, me);
+    expect(() => s.update(id, rel(binned, here, other), me)).toThrow();
+    expect(() => s.create("t_tarea", { f_titulo: w("Dos"), ...rel(binned) }, me)).toThrow();
+  });
 });

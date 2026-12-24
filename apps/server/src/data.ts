@@ -261,6 +261,10 @@ export const inTrash = (store: UserStore, id: string) =>
 export const userTypes = (store: UserStore) =>
   Object.values(store.schema().types).filter((t) => !t.system && !t.archived);
 
+/** The collections whose rows «Papelera» has: the user's, and those he deleted, whose rows in it stay there. */
+export const trashTypes = (store: UserStore) =>
+  Object.values(store.schema().types).filter((t) => !t.system);
+
 const fieldsOf = (t: TypeDef): DataField[] =>
   t.fields
     .filter((f) => !f.hidden && !f.archived)
@@ -962,11 +966,39 @@ export function removeRow(store: UserStore, id: string, device?: string) {
   store.remove(id, meta(device));
 }
 
-export function restoreRow(store: UserStore, id: string, device?: string) {
+/**
+ * A row back from the trash. Of a collection deleted since, the collection comes back with it (and those it was in),
+ * as there is nowhere else to put it: answered by its name, which gets a number when another has taken it (task 244).
+ */
+export function restoreRow(store: UserStore, id: string, device?: string): { collection?: string } {
   const e = store.get(id);
-  if (!e || e.entity.deleted === undefined || !userTypes(store).some((t) => t.id === e.entity.type))
-    throw new DataError("not-found");
-  store.restore(id, meta(device));
+  const def = trashTypes(store).find((t) => t.id === e?.entity.type);
+  if (e?.entity.deleted === undefined || !def) throw new DataError("not-found");
+  return store.batch(() => {
+    const back = def.archived === true;
+    if (back) bringBack(store, def, device);
+    store.restore(id, meta(device));
+    const name = store.schema().types[def.id]?.name ?? def.name;
+    return back ? { collection: name } : {};
+  });
+}
+
+/** A deleted collection back with its mothers that were deleted after it. */
+function bringBack(store: UserStore, def: TypeDef, device?: string): void {
+  for (let t: TypeDef | undefined = def; t; t = store.schema().types[t.parent ?? ""]) {
+    if (!t.archived) continue;
+    const { id, key, name } = t;
+    const others = userTypes(store);
+    const taken = (n: string) => others.some((x) => sameName(x.name, n));
+    let free = name;
+    for (let n = 2; taken(free); n++) free = nameWith(name, ` ${n}`);
+    store.applySchema({ op: "archive_type", type: id, archived: false }, meta(device));
+    if (free !== name)
+      store.applySchema(
+        { op: "rename_type", type: id, key, name: free, label: editLabel(device, t.sensitivity) },
+        meta(device),
+      );
+  }
 }
 
 // ------------------------------------------------------------------ the tree (docs/clases.md §2.7)

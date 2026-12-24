@@ -70,7 +70,8 @@ function daysAfter(
   horizon: CivilDay,
 ): CivilDay[] {
   const master: CalEvent = { ...first, recurrence: rule, exdates: undefined, series: undefined };
-  return occurrenceDays(master, after + 1, horizon);
+  // Those that begin after it: one that lasts into the next day touches that day too, and would be made again.
+  return occurrenceDays(master, after + 1, horizon).filter((d) => d > after);
 }
 
 /** `base` and the notes that follow it, up to the horizon (and the rule's own end). Returns them, base first. */
@@ -87,17 +88,57 @@ export function makeSeries(
 }
 
 /**
- * The notes that open-ended series are missing up to the horizon. Only the stretch after the last
- * note is filled: a gap in the middle is a note somebody deleted, not one that was never made.
+ * What was already made of each series, by its id: up to what day, with what rule, and where some of its notes began
+ * then (its first, middle and last), which say by how much the whole series moved since.
  */
-export function extendSeries(events: readonly CalEvent[], ctx: SeriesContext): CalEvent[] {
+export type SeriesMade = Readonly<
+  Record<string, readonly [day: CivilDay, rule: string, at: Readonly<Record<string, CivilDay>>]>
+>;
+
+/** By how many days a series was moved whole: every note it is told by moved the same. One moved alone says nothing. */
+function movedBy(list: readonly CalEvent[], at: Readonly<Record<string, CivilDay>>): number {
+  const by = new Set(
+    list.flatMap((e) => (at[e.id] === undefined ? [] : [startDay(e) - (at[e.id] as CivilDay)])),
+  );
+  return by.size === 1 ? ([...by][0] as number) : 0;
+}
+
+/** What `extendSeries` leaves made: every series with a rule, up to the horizon. */
+export function seriesMade(events: readonly CalEvent[], ctx: SeriesContext): SeriesMade {
+  const horizon = seriesHorizon(ctx.today);
+  return Object.fromEntries(
+    [...seriesGroups(events)].flatMap(([id, list]) => {
+      const rule = list.at(-1)?.series?.rule;
+      if (!rule) return [];
+      const told = [list[0], list[list.length >> 1], list.at(-1)].flatMap((e) => (e ? [e] : []));
+      const at = Object.fromEntries(told.map((e) => [e.id, startDay(e)]));
+      return [[id, [horizon, JSON.stringify(rule), at] as const]];
+    }),
+  );
+}
+
+/**
+ * The notes that open-ended series are missing up to the horizon. Only the stretch after the last
+ * note is filled: a gap in the middle is a note somebody deleted, not one that was never made. With `made`, what was
+ * made once is not made again either: the last note moved to an earlier day or deleted in Boni leaves such a gap at the end.
+ */
+export function extendSeries(
+  events: readonly CalEvent[],
+  ctx: SeriesContext,
+  made: SeriesMade = {},
+): CalEvent[] {
   const out: CalEvent[] = [];
   for (const list of seriesGroups(events).values()) {
     const first = list[0];
     const last = list[list.length - 1];
     const rule = last?.series?.rule;
     if (!first || !last || !rule) continue;
-    for (const d of daysAfter(first, rule, startDay(last), seriesHorizon(ctx.today))) {
+    const [until, by, at] = made[last.series?.id ?? ""] ?? [];
+    const from =
+      until !== undefined && by === JSON.stringify(rule)
+        ? Math.max(startDay(last), until + movedBy(list, at ?? {}))
+        : startDay(last);
+    for (const d of daysAfter(first, rule, from, seriesHorizon(ctx.today))) {
       out.push(copyOf(last, d, last.series as NonNullable<CalEvent["series"]>, ctx));
     }
   }
@@ -157,8 +198,11 @@ export function editSeries(
     ? Object.keys(target.props).filter((k) => !(k in (rest.props ?? {})))
     : [];
   const dayDelta = newWhen ? whenStartDay(newWhen) - day : 0;
+  // Moved to another calendar from this one on: the notes left behind end here, or more would be made after them.
+  const leaves =
+    scope === "following" && !!rest.calendarId && rest.calendarId !== target.calendarId;
   return events.map((e) => {
-    if (!inScope(e)) return e;
+    if (!inScope(e)) return leaves && e.series?.id === sid ? withEnd(e, day - 1) : e;
     const { props: _p, ...generic } = rest;
     const next: CalEvent = { ...e, ...generic, updated: ctx.now };
     if (newWhen) next.when = e === target ? newWhen : moveSeriesWhen(e.when, target.when, newWhen);

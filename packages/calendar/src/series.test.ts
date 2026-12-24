@@ -11,7 +11,9 @@ import {
   type Recurrence,
   type SeriesContext,
   seriesGroups,
+  seriesMade,
   setSeriesRule,
+  shiftWhenByDays,
   toLocal,
   whenStartDay,
 } from "./index.ts";
@@ -126,6 +128,73 @@ describe("extendSeries", () => {
     expect(extendSeries([base()], ctx())).toEqual([]);
   });
 
+  it("an event into the next day, or of several days, is made once each time, and nothing more is ever due", () => {
+    const night = {
+      kind: "timed" as const,
+      start: fromLocal(monday, 23 * 60 + 30, tz),
+      end: fromLocal(monday + 1, 30, tz),
+      tz,
+    };
+    const weekend = { kind: "allday" as const, startDay: monday, endDay: monday + 2 };
+    for (const when of [night, weekend]) {
+      const events = makeSeries(base({ when }), weekly, "s1", ctx());
+      expect(days(events)).toEqual(events.map((_, i) => monday + 7 * i));
+      expect(extendSeries(events, ctx())).toEqual([]);
+      expect(days(extendSeries(events, ctx({ today: today + 7 })))).toEqual([
+        monday + 7 * events.length,
+      ]);
+    }
+  });
+
+  it("does not make again what it made once: the last one moved earlier, or the last ones deleted elsewhere", () => {
+    const events = makeSeries(base(), { ...weekly, count: 5 }, "s1", ctx());
+    const made = seriesMade(events, ctx());
+    const last = events.at(-1) as CalEvent;
+    const moved = editSeries(
+      events,
+      last.id,
+      "this",
+      { patch: { when: shiftWhenByDays(last.when, -1) } },
+      ctx(),
+    );
+    expect(extendSeries(moved, ctx(), made)).toEqual([]);
+    expect(extendSeries(events.slice(0, 2), ctx(), made)).toEqual([]);
+    // An open one goes on as time passes, from where it was, and another rule is made from its last note.
+    const open = makeSeries(base(), weekly, "s2", ctx());
+    const until = seriesMade(open, ctx());
+    const later = extendSeries(open.slice(0, -3), ctx({ today: today + 14 }), until);
+    expect(days(later)).toEqual([
+      dayOf(open.at(-1) as CalEvent) + 7,
+      dayOf(open.at(-1) as CalEvent) + 14,
+    ]);
+    const ruled = open
+      .slice(0, 2)
+      .map((e) => ({ ...e, series: { id: "s2", rule: { ...weekly, count: 4 } } }));
+    expect(extendSeries(ruled, ctx(), until)).toHaveLength(2);
+  });
+
+  it("goes on without a gap after the whole series is moved to an earlier or a later day", () => {
+    const moves = [
+      [{ freq: "daily", interval: 1 }, -1, 1],
+      [{ freq: "daily", interval: 1 }, 3, 1],
+      [{ freq: "weekly", interval: 1 }, -6, 7],
+      [{ freq: "monthly", interval: 1 }, -20, 31],
+    ] as const;
+    for (const [rule, by, most] of moves) {
+      const open = makeSeries(base({ when: shiftWhenByDays(base().when, 21) }), rule, "s", ctx());
+      const made = seriesMade(open, ctx());
+      const first = open[0] as CalEvent;
+      const patch = { when: shiftWhenByDays(first.when, by) };
+      const moved = editSeries(open, first.id, "all", { patch }, ctx());
+      const more = extendSeries(moved, ctx({ today: today + 70 }), made);
+      const all = days([...moved, ...more]).sort((a, b) => a - b);
+      expect(new Set(all).size).toBe(all.length);
+      expect(Math.max(...all.slice(1).map((d, i) => d - (all[i] as number)))).toBeLessThanOrEqual(
+        most,
+      );
+    }
+  });
+
   it("respects a count that reaches beyond the horizon", () => {
     const long = makeSeries(
       base(),
@@ -208,6 +277,21 @@ describe("editSeries: changes", () => {
       ctx(),
     );
     expect(days(out)).toEqual([monday, monday + 7, monday + 15, monday + 22, monday + 29]);
+  });
+
+  it("following, to another calendar: the notes left behind end there, and none is made again after them", () => {
+    const events = makeSeries(base(), weekly, "s1", ctx());
+    const out = editSeries(
+      events,
+      third(events).id,
+      "following",
+      { patch: { calendarId: "otro" } },
+      ctx(),
+    );
+    // The other calendar keeps no series: what it holds are loose events.
+    const kept = out.map((e) => (e.calendarId === "otro" ? { ...e, series: undefined } : e));
+    expect(kept.filter((e) => e.series)).toHaveLength(2);
+    expect(extendSeries(kept, ctx({ today: today + 30 }))).toEqual([]);
   });
 
   it("changes only the properties that changed, and done stays on the note itself", () => {

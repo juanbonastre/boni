@@ -21,6 +21,7 @@ const NOTES = {
   "registros/finanzas/movimientos/2026/10/m2.md":
     '---\ndate: 2026-10-06\namount: -300\ncategory: "[[ocio]]"\nstatus: pendiente\n---\n\n# Otra cosa\n',
 };
+const LABEL = { integrity: "user", confidentiality: "private", sources: [] } as never;
 let store: UserStore;
 let v1: V1Service;
 let ids: Map<string, string>;
@@ -136,7 +137,52 @@ describe("problem 307 · «Apuntar gasto» asks for the relations of the movemen
     expect(spent([{ field: "related", op: "in", values: ["Huerto comunitario"] }])).toBe(12.5);
     expect(spent([])).toBe(57.5 + 300 + 12.5 + 12.5);
     // And it is offered where the chart's filter is chosen.
-    expect(v1.options(CALLER, "related").map((o) => o.value)).toEqual(["Huerto comunitario"]);
+    expect(v1.options(CALLER, "related")).toEqual([
+      { value: huerto(), label: "Huerto comunitario", hint: null },
+    ]);
+  });
+
+  /** The month's spending with a filter, as a chart not saved yet. */
+  const month = (field: string, values: string[], op = "in") =>
+    v1.compute(CALLER, {
+      ...(v1.store.charts(CALLER.account)[0] as object),
+      kind: "number",
+      measure: "spending",
+      x: null,
+      split: null,
+      period: { preset: "this_month" },
+      filters: [{ field, op, values }],
+    } as never).total;
+
+  it("a chart filtered by a project follows it when it is renamed or goes to the trash, and by who was there counts it (task 244)", () => {
+    giveProject();
+    const lucia = ids.get("registros/personas/lucia-ferri.md") as string;
+    expect(capture({ f_del_proyecto: huerto(), people: [lucia] }).status).toBe("ok");
+    // «Con quién» offers people by their record: the chart finds them by it.
+    expect(v1.options(CALLER, "people").map((o) => o.value)).toContain(lucia);
+    expect(month("people", [lucia])).toBe(12.5);
+    expect(month("people", ["Lucia Ferri"])).toBe(12.5);
+    expect(month("people", [lucia], "not_in")).toBe(57.5 + 300);
+    // Kept by its title (an app of before), a chart keeps the project itself.
+    const spec = v1.store.charts(CALLER.account)[0] as object;
+    const saved = v1.createChart(CALLER, {
+      ...spec,
+      id: "",
+      filters: [{ field: "related", op: "in", values: ["Huerto comunitario"] }],
+    } as never);
+    expect(saved.filters).toEqual([{ field: "related", op: "in", values: [huerto()] }]);
+    const by = { actor: "user", device: "prueba" } as const;
+    const title = store.schema().types.t_proyecto?.titleField as string;
+    store.update(huerto(), { [title]: { value: "Huerto-vecinal", label: LABEL } }, by);
+    expect(month("related", [huerto()])).toBe(12.5);
+    // In the trash it keeps its name; deleted for good, no id is shown for one.
+    store.remove(huerto(), by);
+    expect(v1.options(CALLER, "related")).toEqual([
+      { value: huerto(), label: "Huerto-vecinal", hint: null },
+    ]);
+    expect(month("related", [huerto()])).toBe(12.5);
+    store.purge([huerto()], by);
+    expect(v1.options(CALLER, "related")).toEqual([]);
   });
 
   it("several, when the relation takes several", () => {

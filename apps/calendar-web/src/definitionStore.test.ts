@@ -31,6 +31,8 @@ const row = (id: string, title: string): Row => ({
 let snap: RemoteSnapshot;
 let sent: RowChange[][];
 let hold: Promise<void> | null;
+/** The server refuses the snapshot: the only calendar has no date (`no-calendar`). */
+let refused: boolean;
 let push: (event: unknown) => void;
 /** The server's definitions changed: a new version, and every device told to take a snapshot. */
 const define = (change: (c: Collection, s: RemoteSnapshot) => void) => {
@@ -45,6 +47,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   sent = [];
   hold = null;
+  refused = false;
   snap = {
     accounts: [{ id: "acc-boni", name: "Boni", email: "Boni" }],
     collections: [
@@ -79,6 +82,7 @@ beforeEach(async () => {
       case "/api/login":
         return json({ token: "t" });
       case "/api/snapshot":
+        if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
         return json(snap);
       case "/api/account":
         return json({ prefs: {}, externals: [], updated: 1 });
@@ -129,6 +133,20 @@ afterEach(async () => {
 
 const schema = () => app().data.calendars[0]?.schema ?? [];
 const pending = () => app().edits.map((e) => e.edit);
+
+describe("the only calendar loses its date column and gets it back (task 244)", () => {
+  it("is live again with the snapshot that comes after, not offline until it is reloaded", async () => {
+    expect(app().remote.status).toBe("live");
+    refused = true;
+    define(() => {});
+    await settle();
+    expect(app().remote.status).toBe("offline");
+    refused = false;
+    define(() => {});
+    await settle();
+    expect(app().remote.status).toBe("live");
+  });
+});
 
 describe("a change of a definition with a server", () => {
   it("is only in the properties screen until a snapshot has it, and holds back no event's write", async () => {

@@ -742,23 +742,58 @@ describe("a chart of the first pages pointed at (F9, task 85)", () => {
         ],
       },
     });
+    const said = (block: string) =>
+      screenOf(
+        store,
+        {
+          open: { kind: "page", id: page.id },
+          inbox: [],
+          chosen: [],
+          pointed: [{ kind: "block", page: page.id, block }],
+        },
+        { mailAccount: null, today: "2026-10-19", chart },
+      ) as Val;
     const pointed = (block = "b3") =>
-      (
-        plain(
-          screenOf(
-            store,
-            {
-              open: { kind: "page", id: page.id },
-              inbox: [],
-              chosen: [],
-              pointed: [{ kind: "block", page: page.id, block }],
-            },
-            { mailAccount: null, today: "2026-10-19", chart },
-          ) as Val,
-        ) as { pointed: Record<string, unknown>[] }
-      ).pointed[0];
-    return { store, svc, pointed, page };
+      (plain(said(block)) as { pointed: Record<string, unknown>[] }).pointed[0];
+    return { store, svc, pointed, page, said };
   }
+
+  it("A-01 · names a record of its filter by its title, with the title's own label, never as Boni's words (task 244)", () => {
+    const { store, svc, pointed, said } = money();
+    try {
+      const ocio = store
+        .entities("t_categoria")
+        .find((e) => Object.values(e.values).includes("ocio"));
+      const field = store.schema().types.t_categoria?.titleField as string;
+      const mail = {
+        integrity: "external",
+        sensitivity: "sensitive",
+        thirdParty: false,
+        sources: [{ kind: "mail", id: "m1" }],
+      } as never;
+      store.update(
+        ocio?.id as string,
+        { [field]: { value: "Fiesta de otro", label: mail } },
+        { actor: "user", device: "portatil" },
+      );
+      const caller = { account: 1, device: "portatil" };
+      svc.updateChart(caller, "eating-out", {
+        ...(svc.savedChart(1, "eating-out") as object),
+        filters: [{ field: "people", op: "in", values: [ocio?.id] }],
+      } as never);
+      expect(pointed("b5")).toMatchObject({
+        filter: [{ field: "people", op: "in", values: ["Fiesta de otro"] }],
+      });
+      const labels: { integrity: string; sensitivity: string }[] = [];
+      JSON.stringify(said("b5"), (_k, v) => {
+        if (v && typeof v === "object" && v.value === "Fiesta de otro") labels.push(v.label);
+        return v;
+      });
+      expect(labels).toMatchObject([{ integrity: "external", sensitivity: "sensitive" }]);
+    } finally {
+      store.close();
+    }
+  });
 
   it("is the chart the owner sees: its name, what it counts and the same numbers", () => {
     const { store, svc, pointed, page } = money();

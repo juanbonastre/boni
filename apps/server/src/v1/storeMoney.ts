@@ -1,7 +1,7 @@
 import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import type { CategoryKind, Debt, Movement } from "@boni/views";
-import { CATEGORIES, type MoneyReads, storeNotes, titleOf } from "../money/book.ts";
+import { CATEGORIES, type MoneyReads, storeNotes } from "../money/book.ts";
 import { categoryRows } from "../money/collections.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
 
@@ -28,6 +28,8 @@ export interface MoneySource {
   /** The other relations of a movement, in the collection's order; and the records one of them may name. */
   links?(): MoneyLink[];
   linked?(field: string): Person[];
+  /** The title of a record a movement names, by its id: null when there is none. */
+  title?(id: string): string | null;
   fingerprint(): string;
 }
 
@@ -56,6 +58,14 @@ const byDate = <T extends { title: string; id: string; fm: Record<string, unknow
           : 1,
   );
 };
+const ENTITY = /^e_[0-9a-z]{26}$/;
+const UNTITLED = "Sin título";
+interface Named {
+  name: string;
+  id: string | null;
+}
+const names = (list: Named[]) => [...new Set(list.map((x) => x.name))];
+const idsIn = (list: Named[]) => [...new Set(list.flatMap((x) => x.id ?? []))];
 /** "[[name|alias]]" → "name": a value written before people were a relation, until the reshape converts it. */
 const oldLink = (s: string) => /^\[\[([^\]|#]+)/.exec(s)?.[1]?.trim() ?? s;
 
@@ -76,13 +86,29 @@ export class StoreMoney implements MoneySource {
     return Object.values(this.store.schema().types).find((t) => t.key === key)?.id ?? null;
   }
 
-  /** What a list names, by name: a record by its title, anything else as it was written. */
-  private named(v: unknown): string[] {
+  /**
+   * A record's title: null when there is none by that id. One in the trash has it too, for the owner: what names it
+   * goes on naming it. To the models it is not said.
+   */
+  title(id: string): string | null {
+    const e = this.store.get(id, { body: false })?.entity;
+    const def = e && this.store.schema().types[e.type];
+    if (!e || !def || (e.deleted !== undefined && !this.store.stamp)) return null;
+    return String(e.values[def.titleField] ?? "").trim() || UNTITLED;
+  }
+
+  /** What a list names: a record by its title, with its id, anything else as it was written. */
+  private named(v: unknown): Named[] {
     const list = v === null || v === undefined || v === "" ? [] : Array.isArray(v) ? v : [v];
     return list
       .map((x) => String(x).trim())
       .filter(Boolean)
-      .map((x) => titleOf(this.store, x) || oldLink(x));
+      .flatMap((x): Named[] => {
+        const title = this.title(x);
+        if (title !== null) return [{ name: title, id: x }];
+        // One deleted for good names nothing any more. Of what the models may see, it may be one kept from them.
+        return this.store.stamp && ENTITY.test(x) ? [] : [{ name: oldLink(x), id: null }];
+      });
   }
 
   /** The movements' relations to the owner's other collections; files are kept with a movement, not chosen in a form. */
@@ -134,19 +160,26 @@ export class StoreMoney implements MoneySource {
   movements(): Movement[] {
     const links = this.linkFields().filter((f) => f.name !== "related");
     return byDate(storeNotes(this.store)(MOVEMENTS))
-      .map((n) =>
-        parseMovement({
+      .map((n): Movement | null => {
+        const people = this.named(n.fm.people);
+        const invited = this.named(n.fm.invited);
+        const related = [n.fm.related, ...links.map((f) => n.fm[f.name])].flatMap((v) =>
+          this.named(v),
+        );
+        const m = parseMovement({
           ...n.fm,
           id: n.id,
-          people: this.named(n.fm.people),
-          invited: this.named(n.fm.invited),
-          related: [
-            ...new Set(
-              [n.fm.related, ...links.map((f) => n.fm[f.name])].flatMap((v) => this.named(v)),
-            ),
-          ],
-        }),
-      )
+          people: names(people),
+          invited: names(invited),
+          related: names(related),
+        });
+        return (
+          m && {
+            ...m,
+            ids: { people: idsIn(people), invited: idsIn(invited), related: idsIn(related) },
+          }
+        );
+      })
       .filter((m): m is Movement => m !== null);
   }
 

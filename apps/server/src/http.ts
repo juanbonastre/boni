@@ -129,7 +129,7 @@ import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
-import { emptyTrash, fileUses, purged, purgeOne, trashOf } from "./trash.ts";
+import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
@@ -1190,8 +1190,7 @@ export function makeApp(opts: ServerOptions): App {
         }
         if (route === "POST /api/data/rows/:id/restore") {
           if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
-          restoreRow(store, params.id ?? "", s.device);
-          return send(res, 200, {});
+          return send(res, 200, restoreRow(store, params.id ?? "", s.device));
         }
         if (route === "PUT /api/data/types/:type/row-ui") {
           const r = setRowUi(store, params.type ?? "", await bodyOf(req));
@@ -1256,6 +1255,12 @@ export function makeApp(opts: ServerOptions): App {
       } catch (e) {
         if (e instanceof RowChanged)
           return send(res, 409, { error: e.code, fields: e.fields, row: e.row });
+        if (
+          e instanceof DataError &&
+          e.code === "not-found" &&
+          (route === "GET /api/data/rows/:id" || route === "PUT /api/data/rows/:id")
+        )
+          return send(res, 404, missing(store, params.id ?? ""));
         if (e instanceof DataError)
           return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
             error: e.code,
@@ -1301,7 +1306,7 @@ export function makeApp(opts: ServerOptions): App {
       }
       if (route === "GET /api/pages/:id") {
         const p = getPage(store, id);
-        return p ? send(res, 200, { page: p }) : send(res, 404, { error: "not-found" });
+        return p ? send(res, 200, { page: p }) : send(res, 404, missing(store, id));
       }
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       if (route === "DELETE /api/pages-trash" || route === "DELETE /api/pages-trash/:id") {
@@ -1340,6 +1345,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {});
         }
       } catch (e) {
+        if (e instanceof PageError && e.code === "not-found" && route === "PUT /api/pages/:id")
+          return send(res, 404, missing(store, id));
         if (e instanceof PageError)
           return send(res, e.code === "not-found" ? 404 : CONFLICTS.has(e.code) ? 409 : 400, {
             error: e.code,

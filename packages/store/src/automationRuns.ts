@@ -290,8 +290,11 @@ export interface AutomationRunsJournal {
   /** A waiting run goes on: `running` again, its wait kept until it ends or waits again. */
   resumeAutomationRun(id: string): void;
   automationWait(run: string): AutomationWaitRow | null;
-  /** The answers given so far to a waiting run's questions (JSON, `AutomationWaitRow.answers`). */
-  setAutomationWaitAnswers(run: string, answers: string): void;
+  /**
+   * The answers given so far to a waiting run's questions (JSON, `AutomationWaitRow.answers`). `due`: a step has all of
+   * its own, so its wait is over now: the scheduler goes on with it should its turn be lost to a restart.
+   */
+  setAutomationWaitAnswers(run: string, answers: string, due?: boolean): void;
   dropAutomationWait(run: string): void;
   /** The waiting runs whose earliest limit is at or before `now`, oldest limit first: what the scheduler goes on with. */
   automationWaitsDue(now: number, limit: number): string[];
@@ -734,10 +737,12 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
           }
         : null;
     },
-    setAutomationWaitAnswers: (run, answers) =>
+    setAutomationWaitAnswers: (run, answers, due = false) =>
       void db
-        .prepare("UPDATE automation_run_waits SET answers = ? WHERE run = ?")
-        .run(answers, run),
+        .prepare(
+          "UPDATE automation_run_waits SET answers = ?, until = CASE WHEN ? THEN 0 ELSE until END WHERE run = ?",
+        )
+        .run(answers, due ? 1 : 0, run),
     dropAutomationWait: (run) =>
       void db.prepare("DELETE FROM automation_run_waits WHERE run = ?").run(run),
     automationWaitsDue: (now, limit) =>
