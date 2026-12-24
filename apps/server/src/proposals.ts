@@ -6,6 +6,7 @@
  * runs and its code); the version it replaces is kept, and going back to it is one click.
  */
 
+import { readWhole } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label, type TypeDef } from "@boni/entities";
 import {
@@ -119,9 +120,12 @@ export async function propose(
   const fromModel = label("model", "personal", [{ kind: "model", id: by }]);
   const day = dayToIso(todayIn(opts.zone ?? "Europe/Madrid", (opts.now ?? Date.now)()));
   const dryRuns: ProposalReport["dryRuns"] = [];
+  // Whoever proposes it wrote the code and is told what it answers, so it is tried on what the models read whole: a
+  // value of a collection they only know to exist would come back in a question of the function's (A-04, task 266).
+  const seen = readWhole(store, opts.now, opts.zone);
   for (const f of manifest.functions ?? []) {
     const data = opts.data?.[f.name];
-    const r = await callFunction(store, manifest, f.name, {
+    const r = await callFunction(seen, manifest, f.name, {
       run,
       day,
       ...(data !== undefined ? { data: { value: data, label: fromModel } } : {}),
