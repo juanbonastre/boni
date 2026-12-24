@@ -209,7 +209,9 @@ test("a double click: the note in the calendar's own window, logged in once; a c
   });
   expect(where).toEqual({ onTop: false, parentIsCalendar: true });
   // Going to another window keeps it; a click in the calendar puts it away at once.
-  await main.mouse.click(600, 400);
+  // On the month's name, not on the grid: hiding the peek under a pressed mouse can bring the machine's own pointer in as
+  // a move, and over an event (which one is there depends on the day) that is a drag, whose question then holds A-52.
+  await main.getByRole("heading", { level: 1 }).click();
   const t0 = clock();
   await expect.poll(peekVisible).toBe(false);
   under(clock() - t0, 1000, "clock", "the peek put away");
