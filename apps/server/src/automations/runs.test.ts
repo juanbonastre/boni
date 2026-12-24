@@ -707,9 +707,11 @@ describe("the record of a run (F14d)", () => {
     async () => {
       const { first, year } = yearOfRuns();
       const F = SYS.flows;
-      const t = clock();
-      const list = flowsCollection(store).rows;
-      under(clock() - t, 60, "clock");
+      // Settled first (`measure`): the setup's garbage was collected inside this read now and then, 137 of its 150 ms
+      // here, 132 against 60 in CI (2026-12-24); the read alone takes about 15.
+      const read = measure(() => flowsCollection(store).rows, { on: "clock" });
+      under(read, 60, "the list of 200 automations and a year of runs");
+      const list = read.value;
       const row = list.find((r) => r.id === `${F.automation}${first.id}`);
       expect(row?.values[F.runs]).toBe(year);
       expect(row?.values[F.last]).toBe(new Date(NOW - HOUR).toISOString());
