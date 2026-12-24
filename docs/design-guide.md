@@ -1751,7 +1751,12 @@ AU-222). Who answers it or puts it away is what the server
   disabled until earned, with one line that says when it is, read with the switch («Solo» se activa con 20 juzgadas y un
   acierto del 95 %, the numbers from the server), and its decisions counted as the Registro does (task 225); when Boni
   turned it off itself, «Apagado por Boni el 3 nov 2026». Only a
-  personal device turns it. **Modelos**: below.
+  personal device turns it. Last, under the small heading «Automatizaciones» (`LearnedCells.tsx`, AU-209, task 129), one
+  row per cell of an automation with its count from 5 decisions on, its pause or an answer to undo: the cell as the
+  Bandeja's card titles it («Ordenar tareas: Analista en Tareas»), under it, muted, the action and the count as in its
+  step («Crear · 19 de 20 aceptadas», «Crear · Sí · en pausa») and its last answer («Sugerencia rechazada el 12 dic
+  2026»); at the right one button that is «Quitar pausa» or «Deshacer» (it changes its word in place and keeps the
+  focus, which goes to «Abrir» when nothing is left to undo; none on a shared device) and «Abrir», which closes Settings on that cell. **Modelos**: below.
 
   An extension with a version before the active one has «Volver a la versión N» under it: one click, both ways.
   **Privacidad** (what the AI sees): one row per collection with a select, whose tooltip says what its level means.
@@ -2192,7 +2197,10 @@ AU-222). Who answers it or puts it away is what the server
   published one's. In the Bandeja, after the questions, a card per suggestion or pause: its kind on top with the
   lightbulb («Sugerencia», «En pausa»), the cell as its title («Ordenar tareas: Analista en Tareas»), one line with
   the number («19 de 20 aceptadas», «3 seguidas deshechas, rechazadas o corregidas»), and its buttons: a suggestion
-  [Abrir] (primary) [No], a pause [Quitar pausa] (primary) [Abrir]. «Abrir» opens the automation. On a device that
+  [Abrir] (primary) [No], a pause [Quitar pausa] (primary) [Abrir]. «Abrir» opens the step on that cell: scrolled to
+  the middle, lit as what Boni points at (`data-boni-lit`), the focus in its select; on the phone too, there to read
+  (task 129). «No» and «Quitar pausa» leave a notice with «Deshacer» («Sugerencia rechazada», «Pausa quitada»), and
+  Ctrl+Z does the same; undone, the card is back. On a device that
   may not decide (the server's `mayDecide`) no buttons, and «Solo desde un dispositivo personal» in `--muted`. Never a
   button that sets «Sí»; every name on the card is plain text. The Bandeja's count counts these cards too.
 - **What «Revisar instrucciones» suggests** (F16 E2, `InstructionsCard.tsx`; AU-211): in the Bandeja, before the
@@ -2673,6 +2681,8 @@ AU-222). Who answers it or puts it away is what the server
   colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
   aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
   («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
+  Boni's pause of an automation's cell and his answers to it («Quitó una pausa», «Rechazó una sugerencia» and their
+  «Deshacer») say the cell: «Ordenar tareas · Analista · Tareas» (task 129).
   Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
   title, its collection and fields, «con la nota» in amber or «sin la nota» in `--good`, the fields seen only as their
   shape), «Lo que escribió» (a model's own answer as plain text, or the records it changed), «Argumentos», whether it

@@ -230,6 +230,8 @@ export interface Options {
   conversionClosed?: number;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
+  /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
+  learnsNoUndo?: boolean;
   /** Answers of the agent's API (and the mailbox's, "GET api/mail"), in order, by "METHOD path" ("POST
    * api/agent/turn"); the last one repeats. */
   agent?: Record<string, unknown[]>;
@@ -451,6 +453,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             }
           | undefined
       )?.learning;
+      /** Those his hand took out, which «Deshacer» puts back (task 129), by the word that does. */
+      const answeredCells = new Map<string, NonNullable<typeof learned>[number]>();
       // What «Revisar instrucciones» suggests (AU-211): «Aceptar» or «No» takes it out.
       let suggested = (
         opts.agent?.["GET api/agent/requests"]?.[0] as
@@ -1809,16 +1813,26 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             suggested = suggested?.filter((x) => x.id !== req.suggestion);
             return [200, '{"done":true}'];
           }
-          learned = learned?.filter(
+          const at = (undo: unknown) => [undo, id, req.step, req.collection, req.action].join(" ");
+          const taken = learned?.find(
             (x) =>
-              !(
-                x.automation === id &&
-                x.step === req.step &&
-                x.collection === req.collection &&
-                x.action === req.action
-              ),
+              x.automation === id &&
+              x.step === req.step &&
+              x.collection === req.collection &&
+              x.action === req.action,
           );
-          return [200, '{"done":true}'];
+          if (req.do === "undecline" || req.do === "repause") {
+            if (opts.learnsNoUndo) return bad;
+            const back = answeredCells.get(at(req.do));
+            if (!back) return [200, '{"refused":"nothing"}'];
+            answeredCells.delete(at(req.do));
+            learned = [back, ...(learned ?? [])];
+            return [200, '{"done":true,"undo":null}'];
+          }
+          const undo = req.do === "decline" ? "undecline" : "repause";
+          if (taken) answeredCells.set(at(undo), taken);
+          learned = learned?.filter((x) => x !== taken);
+          return [200, JSON.stringify({ done: true, ...(opts.learnsNoUndo ? {} : { undo }) })];
         }
         if (rest === "/enabled" && method === "PUT") {
           const req = (body ?? {}) as { enabled?: unknown };

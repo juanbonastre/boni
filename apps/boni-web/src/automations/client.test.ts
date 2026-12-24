@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAsk } from "../core/agent.ts";
+import { parseAsk, parseDecisions } from "../core/agent.ts";
 import {
   automationsClient,
   conversionListOf,
@@ -298,5 +298,34 @@ describe("a flow off because it cannot be converted (AU-150)", () => {
       [{ what: "tool:entities.update", reason: "noCollection" }],
       null,
     ]);
+  });
+});
+
+describe("his answers to a cell (AU-209, AU-210)", () => {
+  const cell = { step: "s_uno", collection: "tareas", action: "create" };
+  const answering = (r: unknown) => automationsClient({ automations: async () => r } as never);
+
+  it("AU-209 · «Deshacer» only with a server that says what takes the answer back: up to 0.8.133 none does", async () => {
+    const learn = (r: unknown) => answering(r).learn("a_uno", "decline", cell as never);
+    expect(await learn({ done: true, undo: "undecline" })).toEqual({
+      done: true,
+      undo: "undecline",
+    });
+    expect(await learn({ done: true })).toEqual({ done: true, undo: null });
+    expect(await learn({ done: true, undo: "yes" })).toEqual({ done: true, undo: null });
+  });
+
+  it("AU-209 · the decisions of a server of before have no cells, and a cell that cannot be read is left out", () => {
+    expect(parseDecisions({ areas: [], learning: true })).toMatchObject({
+      cells: [],
+      mayDecide: false,
+    });
+    const read = { automation: "a_uno", ...cell, mode: "ask", decided: 6, right: 5 };
+    const { cells } = parseDecisions({
+      cells: [read, { ...read, step: 3 }, null],
+      mayDecide: true,
+    });
+    expect(cells).toHaveLength(1);
+    expect(cells[0]).toMatchObject({ step: "s_uno", decided: 6, right: 5, undo: null });
   });
 });

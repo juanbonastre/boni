@@ -1,39 +1,25 @@
 /**
  * The Bandeja's card of a pause or a suggestion of an automation's cell (AU-209, AU-210, F15 P2): painted by the
  * app's code from the server's fields, the names as plain text. A suggestion has «Abrir», which opens the automation
- * for his own «Sí» and «Publicar» (both from a personal device), and «No»; a pause has «Quitar pausa» and «Abrir».
+ * on that very cell for his own «Sí» and «Publicar» (both from a personal device), and «No»; a pause has «Quitar
+ * pausa» and «Abrir». «No» and «Quitar pausa» are undone from their notice (automations/learned.ts).
  * Boni never sets a «Sí». On a device that may not decide (the server's `mayDecide`), the card is read-only.
  */
 import { Lightbulb } from "lucide-react";
 import { useState } from "react";
-import { automationsClient, isRefused } from "../automations/client.ts";
-import { runRefusedWords } from "../automations/runWords.ts";
+import { answerCell, cellOf } from "../automations/learned.ts";
 import type { LearningCard as Card } from "../core/agent.ts";
-import { agentApi, dropLearning, errorText, showAutomation, toast, useStore } from "../store.ts";
-
-const client = automationsClient(agentApi);
+import { showAutomation, useStore } from "../store.ts";
 
 export function LearningCard({ c }: { c: Card }) {
   const t = useStore((s) => s.t);
   const [busy, setBusy] = useState(false);
   const decide = async (what: "unpause" | "decline") => {
     setBusy(true);
-    try {
-      const r = await client.learn(c.automation, what, {
-        step: c.step,
-        collection: c.collection,
-        action: c.action,
-      });
-      // «nothing»: already lifted or answered elsewhere; the card goes all the same.
-      if (isRefused(r) && r.refused !== "nothing") return toast(runRefusedWords(t, r));
-      dropLearning(c);
-    } catch (e) {
-      toast(errorText(t, e));
-    } finally {
-      setBusy(false);
-    }
+    await answerCell(c, what);
+    setBusy(false);
   };
-  const open = () => showAutomation(c.automation);
+  const open = () => showAutomation(c.automation, undefined, cellOf(c));
   const wrong = c.decided - c.right;
   const line =
     c.kind === "suggested"
