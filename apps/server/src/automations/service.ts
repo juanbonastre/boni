@@ -21,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { TRIGGER_NAMES, type Trust } from "@boni/agent";
+import { readWhole, TRIGGER_NAMES, type Trust } from "@boni/agent";
 import {
   type AskAnswer,
   type AskRecord,
@@ -119,6 +119,8 @@ export const ROWS_PAGE = 50;
 export interface Hand {
   device: string;
   now: number;
+  /** A test a model asked for (`tryOnly`): its steps read only the records the models read whole (`readWhole`). */
+  whole?: true;
 }
 
 /** One output of a step in its last test: how many rows, never the rows (they are asked by page: `testRows`). */
@@ -775,10 +777,12 @@ export function runDeps(
   const cap = run && doc ? mailCapOf(store, id, run, doc, hand.zone) : null;
   const ai = aiFor(store, run ?? `test:${id}`, !run, cap ?? undefined);
   // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
-  const boni = boniPortFor(store, id, doc);
+  const boni = boniPortFor(store, id, doc, hand.whole);
+  // What a test for a model finds of his data: no row kept from the models, whose number would say what it holds.
+  const seen = hand.whole ? readWhole(store, undefined, hand.zone) : store;
   // «Esta página» (AU-137): the page the version's «Mensaje de chat» names, for its port and for the policy's P26.
   const paged = pageOfRun(
-    store,
+    seen,
     doc,
     { actor: "user", device: hand.device, ...(run ? { run } : {}) },
     hand.zone,
@@ -791,8 +795,8 @@ export function runDeps(
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
-    pages: pagesPort(store, id, run ?? null, doc, hand.device),
-    collections: storeCollections(store, {
+    pages: pagesPort(seen, id, run ?? null, doc, hand.device),
+    collections: storeCollections(seen, {
       actor: "user",
       device: hand.device,
       zone: hand.zone,
@@ -948,7 +952,8 @@ export interface Tried {
  * The MCP's `automations_test` (AU-144) and the dry run of a proposal (AU-140): «Probar» of one of the owner's
  * automations, its draft, as the editor runs it, or of a document not saved anywhere (`{ automation }`: a proposal
  * before it is kept), with `fields` labelled as whoever gave them (`said`: a model's), and nothing kept: no test
- * record, no run, no row written (a test writes in no collection, AU-90). It answers facts, never a row or a text.
+ * record, no run, no row written (a test writes in no collection, AU-90). It answers facts, never a row or a text, and
+ * the rows the owner keeps from the models are not there for it (`Hand.whole`): how many a step finds says what they hold.
  */
 export async function tryOnly(
   store: UserStore,
@@ -962,6 +967,7 @@ export async function tryOnly(
   const a = unsaved ?? open(store, target as string)?.automation;
   if (!a) return NOT_FOUND;
   const id = a.id;
+  const whole = { ...hand, whole: true as const };
   const given = request.fields ?? {};
   if (!given || typeof given !== "object" || Array.isArray(given)) return BAD;
   const trigger =
@@ -974,7 +980,7 @@ export async function tryOnly(
   const boniRow: TestInput["fields"] | null =
     (unsaved ? null : boniTestRow(store, id, triggerType, given)) ??
     failureTestRow(store, a, trigger, hand.now) ??
-    changeTestRow(store, a, trigger, given, hand.zone);
+    changeTestRow(readWhole(store, undefined, hand.zone), a, trigger, given, hand.zone);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined
@@ -990,7 +996,7 @@ export async function tryOnly(
   };
   let execution: TestExecution;
   try {
-    execution = await runTest(input, testDeps(store, id, hand, box, unsaved).deps);
+    execution = await runTest(input, testDeps(store, id, whole, box, unsaved).deps);
   } catch (e) {
     if (e instanceof CannotRun)
       return {

@@ -6,6 +6,7 @@ import {
   plain,
   proposeFlow,
   readStore,
+  readWhole,
   type ToolDef,
   ToolError,
   type ToolRegistry,
@@ -176,6 +177,8 @@ const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
 
 function view(c: Ctx) {
   const ro = readStore(c.store, c.now, c.tz);
+  /** Only the notes a model reads whole: what a call that names their contents looks in. */
+  const whole = readWhole(c.store, c.now, c.tz);
   // The entries a call names again and again (a query's every note points to one of a few projects): each read once
   // in the call (task 43: a query of 2,805 tasks read their project 2,805 times, 1.9 s with the NAS held).
   const got = new Map<string, StoredEntity | null>();
@@ -301,7 +304,7 @@ function view(c: Ctx) {
       const t = typeNamed(String(ref.collection));
       const want = title.trim().toLowerCase();
       // Their values alone: only the one found is read with its text (A-49).
-      const hits = ro.list(t.id, { deep: true, body: false }).filter(
+      const hits = whole.list(t.id, { deep: true, body: false }).filter(
         (x) =>
           String(x.entity.values[t.titleField] ?? "")
             .trim()
@@ -319,7 +322,20 @@ function view(c: Ctx) {
   /** The name of the collection a collection is inside (its mother), when the model may see her. */
   const mother = (t: TypeDef) =>
     t.parent ? types().find((m) => m.id === t.parent)?.name : undefined;
-  return { ro, types, level, typeNamed, fields, shown, asNote, asNamed, find, description, mother };
+  return {
+    ro,
+    whole,
+    types,
+    level,
+    typeNamed,
+    fields,
+    shown,
+    asNote,
+    asNamed,
+    find,
+    description,
+    mother,
+  };
 }
 
 /**
@@ -516,9 +532,8 @@ function writer(c: Ctx) {
     );
     return id;
   };
-  // A relation names a note of its target's branch by id or title; never one of a collection kept from the models.
-  const levels = c.store.aiAccess();
-  const seen = (type: string) => !closedToAi(levels[type]) && levels[type] !== "opaque";
+  // A relation names a note of its target's branch by id or title; never one kept from the models.
+  const open = readWhole(c.store, c.now, c.tz);
   /** Properties by their names into the type's fields (an unknown name is an error, never a new field). */
   const writes = (t: TypeDef, props: Args): Writes => {
     const out: Writes = {};
@@ -537,7 +552,7 @@ function writer(c: Ctx) {
             v = (Array.isArray(raw) ? raw : [raw]).map((x) => option(t.id, f, String(x)));
             break;
           case "relation": {
-            const targets = relationTargets(c.store, f.relation?.target ?? "", seen);
+            const targets = relationTargets(open, f.relation?.target ?? "");
             const ids = (Array.isArray(raw) ? raw : [raw]).map((x) => {
               const id = relationId(targets, x);
               if (!id) throw new ToolFail(`${name}: no "${x}" to point to`);
@@ -1065,7 +1080,8 @@ const TOOLS: Tool[] = [
         .filter(Boolean)
         .map((w) => `"${w.replace(/"/g, "")}"`)
         .join(" ");
-      return v.ro
+      // One the models only know to exist is not found by its words: which words find it says what it holds.
+      return v.whole
         .search(q, { ...(type ? { type } : {}), limit })
         .map((id) => v.ro.get(id))
         .filter((s): s is StoredEntity => !!s)
@@ -1140,7 +1156,9 @@ const TOOLS: Tool[] = [
         (x): FilterItem =>
           isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
       );
-      return v.ro
+      // Without a filter, the ones the models only know to exist are listed too, as that; a filter does not find them,
+      // since which one finds a note says what it holds.
+      return (items.length ? v.whole : v.ro)
         .list(t.id, { deep: true, body: false })
         .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, on))
         .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
