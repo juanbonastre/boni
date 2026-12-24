@@ -176,7 +176,7 @@ describe("a tab that is behind (task 211)", () => {
     expect((await call("GET", "data/changes?types=t_tarea")).status).toBe(400);
   });
 
-  it("A-62 · a figure and its rows say what they were made of, and the question says what changed since, without sending it", async () => {
+  it("A-63 · a figure and its rows say what they were made of, and the question says what changed since, without sending it", async () => {
     await newRow({ f_titulo: "Uno", f_minutos: 5 });
     const block = {
       id: "b_n",
@@ -221,7 +221,7 @@ describe("a tab that is behind (task 211)", () => {
   });
 
   it(
-    "A-15 · A-62 · what changed in the 2,000 last operations, with 3,000 records, is said in little time",
+    "A-15 · A-63 · what changed in the 2,000 last operations, with 3,000 records, is said in little time",
     TIMED,
     async () => {
       const store = host.store(1);

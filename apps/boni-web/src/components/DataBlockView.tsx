@@ -205,7 +205,9 @@ export function DataBlockView({
     (monthRef !== null && heldValue(controls.find((c) => c.id === monthRef)) === undefined);
   // Over time, the rows without a date have no place: how many they are is said.
   const undated = data?.undated ? ` · ${t("chart.undated", { n: data.undated })}` : "";
-  const sub = all ? catText(t, "Desde siempre") + undated : (data?.subtitle ?? undefined);
+  // So are the ones in another currency than what it adds up (task 277).
+  const foreign = data?.foreign ? ` · ${t("chart.foreign", { n: data.foreign })}` : "";
+  const sub = all ? catText(t, "Desde siempre") + undated + foreign : (data?.subtitle ?? undefined);
   if (block.type === "number")
     return (
       <Kpi
@@ -232,7 +234,7 @@ export function DataBlockView({
             {title}
           </button>
         </h2>
-        {note && <p className="muted small">{note}</p>}
+        {(note ?? (foreign ? sub : null)) && <p className="muted small">{note ?? sub}</p>}
         <BarList
           rows={points.map((p) => ({ key: p.key, label: p.label, values: [p.value] }))}
           series={[{ name: title, color: "var(--accent)" }]}

@@ -183,6 +183,17 @@ describe("importing statements", () => {
     expect(res.created.some((t) => /vpn/i.test(t))).toBe(false);
   });
 
+  it("a movement of a statement in another currency is called by it (task 277)", () => {
+    const book = new RecordsBook();
+    const head = REVOLUT_EN.split("\n")[0];
+    const line =
+      "CARD_PAYMENT,Current,2026-09-12 10:00:00,2026-09-12 10:00:00,Tokyo Metro,-1500,0.00,JPY,COMPLETED,0.00";
+    run(book, [csv("viaje.csv", `${head}\n${line}\n`)]);
+    const id = book.byBank("Tokyo Metro");
+    expect(book.records.get(id)?.title).toBe("Tokyo Metro 1500,00 JPY");
+    expect(book.fm(id).currency).toBe("JPY");
+  });
+
   it("is idempotent: the same lines in an overlapping statement change nothing", () => {
     const book = new RecordsBook();
     run(book, [csv("2026-09-revolut.csv", REVOLUT_EN)]);

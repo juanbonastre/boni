@@ -1,3 +1,5 @@
+import { currencyOf } from "./currency.ts";
+
 /**
  * What tells one record from another in a list (task 221): its amount, then a word of it (its category, a choice, what
  * it points to, or a text) and its day. Chosen by the fields' roles and types, never by names (D-14), as values that
@@ -7,6 +9,7 @@ export interface SaysType {
   titleField: string;
   fields: readonly {
     id: string;
+    key?: string;
     type: string;
     options?: readonly { id: string; name: string }[];
     archived?: boolean;
@@ -21,8 +24,6 @@ export interface RecordSays {
   date?: string;
 }
 
-/** A plain number that plays the amount's part is in the currency the charts count in. */
-const CURRENCY = "EUR";
 const MAX_WORDS = 80;
 /** Of what points to many records, these are named: each title is read apart. */
 const MAX_NAMED = 3;
@@ -48,12 +49,9 @@ export function recordSays(
 
   const money = fields.find((f) => f.id === roles.amount) ?? fields.find((f) => f.type === "money");
   const v = money && values[money.id];
-  if (typeof v === "number") out.amount = { amount: v, currency: CURRENCY };
-  else if (v && typeof v === "object" && "amount" in v && typeof v.amount === "number")
-    out.amount = {
-      amount: v.amount,
-      currency: "currency" in v && typeof v.currency === "string" ? v.currency : CURRENCY,
-    };
+  const n = v && typeof v === "object" && "amount" in v ? v.amount : v;
+  if (typeof n === "number")
+    out.amount = { amount: n, currency: currencyOf(def.fields, values, v) };
 
   const day =
     fields.find((f) => f.id === (roles.date ?? roles.start)) ??
