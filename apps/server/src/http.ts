@@ -128,7 +128,7 @@ import type { SecretKey } from "./secret.ts";
 import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
-import { fileUses, trashOf } from "./trash.ts";
+import { emptyTrash, fileUses, purged, purgeOne, trashOf } from "./trash.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
@@ -1177,6 +1177,7 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 200, {});
         }
         if (route === "POST /api/data/rows/:id/restore") {
+          if (purged(store, params.id ?? "")) return send(res, 404, { error: "purged" });
           restoreRow(store, params.id ?? "", s.device);
           return send(res, 200, {});
         }
@@ -1275,7 +1276,12 @@ export function makeApp(opts: ServerOptions): App {
       if (route === "GET /api/pages-trash/all") {
         try {
           const before = url.searchParams.get("before");
-          return send(res, 200, trashOf(store, { rows: s.trust === "personal", before }));
+          const mine = s.trust === "personal";
+          // `purge`: this server deletes for good (D-73). The app offers it only where it is said.
+          return send(res, 200, {
+            ...trashOf(store, { rows: mine, before }),
+            ...(mine && !s.scope ? { purge: true } : {}),
+          });
         } catch (e) {
           if (e instanceof DataError) return send(res, 400, { error: e.code });
           throw e;
@@ -1286,6 +1292,22 @@ export function makeApp(opts: ServerOptions): App {
         return p ? send(res, 200, { page: p }) : send(res, 404, { error: "not-found" });
       }
       if (s.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (route === "DELETE /api/pages-trash" || route === "DELETE /api/pages-trash/:id") {
+        // A token given to an assistant for some of its tools is no hand of the user's.
+        if (s.scope) return send(res, 403, { error: "personal-device-only" });
+        try {
+          if (route === "DELETE /api/pages-trash/:id") {
+            purgeOne(store, id, s.device);
+            return send(res, 200, { purged: 1 });
+          }
+          const until = url.searchParams.get("until");
+          return send(res, 200, { purged: await emptyTrash(store, until, s.device) });
+        } catch (e) {
+          if (!(e instanceof DataError)) throw e;
+          const status = e.code === "not-found" ? 404 : e.code === "conflict" ? 409 : 400;
+          return send(res, status, { error: e.code });
+        }
+      }
       try {
         if (route === "POST /api/pages") {
           const b = await bodyOf(req);
@@ -1295,6 +1317,8 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, 410, { error: "deleted" });
         if (route === "PUT /api/pages/:id")
           return send(res, 200, { page: updatePage(store, id, await bodyOf(req), s.device) });
+        if (route === "POST /api/pages/:id/restore" && purged(store, id))
+          return send(res, 404, { error: "purged" });
         if (route === "POST /api/pages/:id/restore")
           return send(res, 200, { page: restorePage(store, id, s.device) });
         if (route === "POST /api/pages/:id/copy")

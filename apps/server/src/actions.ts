@@ -512,6 +512,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
     "una versión de una extensión se acepta viendo su código, en Ajustes (P16)",
   "POST /api/agent/extensions/:id/revert":
     "una versión de una extensión se acepta viendo su código, en Ajustes (P16)",
+  "DELETE /api/pages-trash": "vacía la papelera para siempre, sin Deshacer (D-73)",
+  "DELETE /api/pages-trash/:id": "borra algo para siempre, sin Deshacer (D-73)",
   "DELETE /api/agent/conversations/:id": "lo que dijo en una conversación lo borra él",
   "POST /api/agent/conversations/:id/restore": "lo que dijo en una conversación lo recupera él",
 };

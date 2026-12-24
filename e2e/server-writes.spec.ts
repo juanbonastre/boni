@@ -741,6 +741,8 @@ test("a server that fails: the change it refuses goes back and is said, in one e
   await page.route(/\/api\/(account\/externals|logout)$/, (r) =>
     r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
   );
+  // What waited goes out as the page starts, before main.tsx gives the hook.
+  await page.waitForFunction(() => "__app" in window);
   await page.evaluate(() =>
     // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
     (window as any).__app.getState().addExternal({

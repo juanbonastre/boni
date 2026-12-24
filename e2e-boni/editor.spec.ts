@@ -32,14 +32,20 @@ async function pageWith(page: Page, texts: string[]) {
 }
 
 /** What a paste of this text in the focused place does (the app reads the event's own data). */
-const paste = (page: Page, text: string) =>
-  page.evaluate((t) => {
-    const data = new DataTransfer();
-    data.setData("text/plain", t);
-    (document.activeElement ?? document.body).dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-    );
-  }, text);
+const paste = (page: Page, text: string) => pasteHtml(page, "", text);
+/** A paste of what another program copied: its HTML and its plain text. */
+const pasteHtml = (page: Page, html: string, text: string) =>
+  page.evaluate(
+    ([h, t]) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", t as string);
+      if (h) data.setData("text/html", h);
+      (document.activeElement ?? document.body).dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    },
+    [html, text],
+  );
 
 test("whole blocks selected as Notion's: Esc and Shift+arrows; duplicated, moved, deleted, Ctrl+Z", async ({
   page,
@@ -436,19 +442,19 @@ test("links (task 2f): Ctrl+K on words, an address pasted over them; the caret i
   await expect(page.locator(".find-box")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".find-box")).toHaveCount(0);
-  // HTML from another app comes in as its plain text, never painted.
+  // What another app copied with format comes in as its Markdown, and its HTML is never painted (task 238).
   await line.click();
   await page.keyboard.press("End");
-  await page.evaluate(() => {
-    const data = new DataTransfer();
-    data.setData("text/html", '<b>negrita</b> <a href="https://example.com">enlace</a>');
-    data.setData("text/plain", " negrita enlace");
-    (document.activeElement ?? document.body).dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-    );
-  });
-  await expect.poll(() => values(page)).toEqual(["Mira esta web hoy negrita enlace"]);
-  await expect(line.locator("b, a")).toHaveCount(0);
+  await pasteHtml(
+    page,
+    '<b>negrita</b> <a href="https://example.com">enlace</a><img src="x" onerror="window.__ran = 1">',
+    " negrita enlace",
+  );
+  await expect
+    .poll(() => values(page))
+    .toEqual(["Mira esta web hoy **negrita** [enlace](https://example.com)"]);
+  await expect(line.locator("b, a, img")).toHaveCount(0);
+  expect(await page.evaluate(() => "__ran" in window)).toBe(false);
 });
 
 test("a note with every format, opened, clicked, selected and left, is not written (D-66); a format put on writes the same bytes with its marks", async ({

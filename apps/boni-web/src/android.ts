@@ -102,10 +102,12 @@ export function androidHost(native: AndroidNative): Host {
       return chosen.map((c) => ({
         name: c.name,
         size: c.size,
-        async send(progress, place) {
+        async send(progress, place, name) {
           sending.set(c.key, (sent) => progress(sent, c.size));
           try {
-            return await call<UploadAnswer>("uploadFile", c.key, ...(place ? [place] : []));
+            // The name only when it is not the file's own.
+            const as = name && name !== c.name ? [place ?? "", name] : place ? [place] : [];
+            return await call<UploadAnswer>("uploadFile", c.key, ...as);
           } catch {
             return { error: "offline" as const };
           } finally {

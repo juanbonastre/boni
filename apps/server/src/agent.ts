@@ -141,6 +141,7 @@ import {
   screenOf,
   screenRefs,
 } from "./screen.ts";
+import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
 
 /**
@@ -1369,7 +1370,7 @@ async function serveConversations(
       return send(res, 200, {});
     case "POST /api/agent/conversations/:id/restore":
       if (!restoreConversation(store, id, who.device))
-        return send(res, 404, { error: "not-found" });
+        return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {
       const after = Number(new URL(req.url ?? "", "http://x").searchParams.get("after") ?? 0) || 0;

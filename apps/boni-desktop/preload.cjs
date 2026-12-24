@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
   openFile: (sha, name) => ipcRenderer.invoke("file:open", sha, name),
   openUrl: (url) => ipcRenderer.invoke("url:open", url),
   // A file the user dropped (A-24): its place on disk is read here, never from the page; the main process sends it.
-  uploadFile: async (file, onProgress, place) => {
+  uploadFile: async (file, onProgress, place, name) => {
     const at = webUtils.getPathForFile(file);
     if (!at) return { error: "unreadable" };
     const id = `u${++uploads}`;
@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld("boniDesktop", {
     };
     ipcRenderer.on("file:upload-progress", listener);
     try {
-      return await ipcRenderer.invoke("file:upload", id, at, file.name, place);
+      return await ipcRenderer.invoke("file:upload", id, at, name ?? file.name, place);
     } finally {
       ipcRenderer.removeListener("file:upload-progress", listener);
     }

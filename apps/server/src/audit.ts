@@ -341,7 +341,7 @@ function handChanges(
  * a page's from the page, which has its own Undo.
  */
 const undoableHand = (o: { kind: string; next: number | null }, type: string | undefined) =>
-  o.next === null && o.kind !== "schema" && type !== "page";
+  o.next === null && o.kind !== "schema" && o.kind !== "purge" && type !== "page";
 
 /**
  * A person's own change taken back from «Auditoría»: its operations, newest first. Only by hand and only while nothing

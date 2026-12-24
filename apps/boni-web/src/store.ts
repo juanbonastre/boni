@@ -654,6 +654,8 @@ export interface State {
   /** What is in the trash, as far as it was read, while its list is open; `trashNext`: where the rest starts. */
   trash: TrashItem[] | null;
   trashNext: string | null;
+  /** Whether what is in the trash can be deleted for good from here: the server does it, and this device may. */
+  trashPurge: boolean;
   /** The pages in the trash, once a link to one of them is on the screen. */
   trashedPages: PageInfo[] | null;
   /** The deleted columns, while the trash is open (null until they come). */
@@ -903,6 +905,7 @@ export const useStore = create<State>(() => ({
   findOpen: false,
   trash: null,
   trashNext: null,
+  trashPurge: false,
   trashedPages: null,
   fileUse: null,
   trashColumns: null,
@@ -2955,23 +2958,30 @@ export const canAttach = () => !!hostRef.uploadFile || !!hostRef.chooseFiles;
 /** Whether «Adjuntar» opens the host's own picker (the phone) instead of the page's file input. */
 export const hostPicks = () => !!hostRef.chooseFiles;
 let uploadKeys = 0;
-/** A file about to go up: its name and size, and how its host sends it (`place`: to a collection, `uploadPlace`). */
+/**
+ * A file about to go up: its name and size, and how its host sends it (`place`: to a collection, `uploadPlace`;
+ * `name`: the one it goes with).
+ */
 export interface Outgoing {
   name: string;
   size: number;
-  send(progress: (sent: number, size: number) => void, place?: string): Promise<UploadAnswer>;
+  send(
+    progress: (sent: number, size: number) => void,
+    place?: string,
+    name?: string,
+  ): Promise<UploadAnswer>;
 }
+/** The name a file goes up with, everywhere the same: one the server would refuse is adapted (task 238). */
+const nameToSend = (file: Outgoing): string => acceptedName(file.name, get().t("db.file"));
 /**
  * Files dropped on Boni's window, or chosen with «Adjuntar» (docs/sistema.md §4.7, A-24): each goes up now, to his
  * files, whether or not the message is sent; once there it is a chip of this conversation's draft, as anything
  * pointed at.
  */
 export function dropFiles(files: readonly File[]) {
-  const up = hostRef.uploadFile;
-  if (!up) return;
   sendFiles(
     get().conversationId,
-    files.map((f) => ({ name: f.name, size: f.size, send: (progress) => up(f, progress) })),
+    files.flatMap((f) => outgoing(f) ?? []),
   );
 }
 /** «Adjuntar» on the phone (task 114): its own picker, and each file chosen goes up as a dropped one does. */
@@ -2994,13 +3004,17 @@ function sendFiles(conversation: string | null, files: readonly Outgoing[]) {
     if (u.state !== "uploading") continue;
     let shown = 0;
     void file
-      .send((sent) => {
-        // A redraw a few times a second is enough for a bar.
-        const now = Date.now();
-        if (now - shown < 120) return;
-        shown = now;
-        change(u.key, (x) => ({ ...x, sent }));
-      })
+      .send(
+        (sent) => {
+          // A redraw a few times a second is enough for a bar.
+          const now = Date.now();
+          if (now - shown < 120) return;
+          shown = now;
+          change(u.key, (x) => ({ ...x, sent }));
+        },
+        "",
+        nameToSend(file),
+      )
       .then((answer) => {
         const end = uploadEnd(answer);
         if ("state" in end) return change(u.key, (x) => ({ ...x, state: end.state }));
@@ -3579,7 +3593,7 @@ export function outgoing(file: File): Outgoing | null {
     ? {
         name: file.name,
         size: file.size,
-        send: (progress, place) => up(file, progress, place),
+        send: (progress, place, name) => up(file, progress, place, name),
       }
     : null;
 }
@@ -3601,7 +3615,7 @@ export async function answerWithFile(
   const first = dropped(`a${++uploadKeys}`, file);
   if (first.state === "failed") return "failed";
   if (first.state === "too-big") return "too-big";
-  const end = uploadEnd(await file.send(progress));
+  const end = uploadEnd(await file.send(progress, "", nameToSend(file)));
   if ("state" in end) return end.state;
   const ref = end.chip.ref;
   if (ref.kind !== "row") return "failed";
@@ -5329,7 +5343,7 @@ export const askMovePage = (movingPage: string | null) => set({ movingPage });
 export async function loadTrash() {
   try {
     const r = await agent.trash();
-    set({ trash: r.items, trashNext: r.next });
+    set({ trash: r.items, trashNext: r.next, trashPurge: r.purge });
   } catch {
     toast(orOffline("page.loadError"));
   }
@@ -5392,6 +5406,43 @@ export async function restoreFromTrash(item: Pick<TrashItem, "kind" | "id"> & Pa
   } catch (e) {
     toast(whyNot(e, item.kind === "page" ? "page" : "row"));
   }
+}
+
+/** Why nothing was deleted for good; with no answer or a server that failed, that trying again may work. */
+const purgeError = (e: unknown) =>
+  isOffline(get()) || (e instanceof ApiError && e.status < 500)
+    ? whyNot(e, "row")
+    : get().t("trash.failed");
+/** «Borrar para siempre», pressed twice: gone with its history, and no «Deshacer» (D-73). */
+export async function purgeFromTrash(item: Pick<TrashItem, "kind" | "id">) {
+  const t = get().t;
+  try {
+    // Gone already, from another tab: it is what was asked.
+    await broughtBack(agent.purge(item.id));
+    set((s) => ({ trash: s.trash?.filter((x) => x.id !== item.id) ?? null }));
+    toast(t("trash.purgedNow"));
+    if (item.kind === "page" && get().trashedPages) void loadTrashedPages();
+  } catch (e) {
+    // Restored meanwhile: the list as it is now.
+    if (e instanceof ApiError && e.status === 409) {
+      toast(t("trash.back"));
+      if (get().trash) await loadTrash();
+    } else toast(purgeError(e));
+  }
+}
+/** «Vaciar», pressed twice: all that was there when the list was read, also what it has not shown yet. */
+export async function emptyTrash() {
+  const latest = get().trash?.[0];
+  if (!latest) return;
+  try {
+    await agent.emptyTrash(latest.deleted);
+    toast(get().t("trash.emptied"));
+    if (get().trashedPages) void loadTrashedPages();
+  } catch (e) {
+    toast(purgeError(e));
+  }
+  // What went in it since, or what is left of it.
+  if (get().trash) await loadTrash();
 }
 
 /** A collection's rows read again wherever they are shown now: in its own table and in its mothers'. */
@@ -7352,12 +7403,16 @@ export async function addFilesTo(
     let shown = 0;
     const end = addedEnd(
       await file
-        .send((sent) => {
-          const now = Date.now();
-          if (now - shown < 120) return;
-          shown = now;
-          put(u.key, { sent });
-        }, place)
+        .send(
+          (sent) => {
+            const now = Date.now();
+            if (now - shown < 120) return;
+            shown = now;
+            put(u.key, { sent });
+          },
+          place,
+          nameToSend(file),
+        )
         .catch(() => ({ error: "offline" as const })),
     );
     if ("why" in end) {
