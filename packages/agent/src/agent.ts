@@ -44,6 +44,7 @@ import {
   readFields,
 } from "./filling.ts";
 import { callFn, FnError } from "./fns.ts";
+import { memoriesOf } from "./memories.ts";
 import {
   type AskControl,
   type Expr,
@@ -2175,7 +2176,7 @@ export class Agent {
       tools,
       schema: schemaView(readStore(this.o.store).schema()),
       history: past,
-      memories: this.memories(),
+      memories: this.memories().map((m) => m.text),
       ...(flows.length ? { flows } : {}),
       ...(screen ? { screen: toPlannerView(screen, "$screen") } : {}),
       ...(st.chat
@@ -2209,20 +2210,9 @@ export class Agent {
   }
 
   /** Memories the planner may read: the owner's, Boni's and imported; never a model's own until the owner
-   * confirms it (A11), never external (P9 keeps those out). */
-  private memories(): Json[] {
-    const def = this.o.store.schema().types.memory;
-    if (!def) return [];
-    const f = def.fields.find((x) => x.key === "text");
-    return this.o.store
-      .list(def.id)
-      .filter((s) => {
-        const l = f ? s.labels[f.id] : undefined;
-        return (
-          !!l && (l.integrity === "user" || l.integrity === "own" || l.integrity === "imported")
-        );
-      })
-      .map((s) => (f ? (s.entity.values[f.id] as Json) : null));
+   * confirms it (A11), never external (P9 keeps those out), never what he keeps from the models (memories.ts). */
+  private memories() {
+    return memoriesOf(this.o.store).filter((m) => m.state === "used");
   }
 
   /** What of the owner's entities the planner gets (the audit): the history as it sees it, and the memories. */
@@ -2234,22 +2224,16 @@ export class Agent {
     const screen = st.env.get("screen");
     if (screen) vals.push(screen);
     const seen = exposure(vals, "planner", (e) => this.o.store.get(e)?.entity.type);
-    const def = this.o.store.schema().types.memory;
-    const f = def?.fields.find((x) => x.key === "text");
-    if (def && f)
-      for (const s of this.o.store.list(def.id)) {
-        const l = s.labels[f.id];
-        if (l && (l.integrity === "user" || l.integrity === "own" || l.integrity === "imported"))
-          seen.push({
-            entity: s.entity.id,
-            type: def.id,
-            version: s.entity.version,
-            fields: [f.id],
-            shapes: [],
-            body: null,
-            files: [],
-          });
-      }
+    for (const m of this.memories())
+      seen.push({
+        entity: m.id,
+        type: "memory",
+        version: m.version,
+        fields: [m.field],
+        shapes: [],
+        body: null,
+        files: [],
+      });
     return seen;
   }
 
@@ -4670,7 +4654,8 @@ export class Agent {
       const l = deepLabel(args.text);
       const was = plain(args.text);
       if (typeof text === "string" && text !== was) {
-        args.text = leaf(text, mine);
+        // Written over what the models may not have, it stays from them: a word changed does not open it.
+        args.text = leaf(text, l.noModel ? { ...mine, noModel: true } : mine);
         changed = { values: { text: { from: was as Json, to: text } } };
       } else if (l.integrity !== "external")
         // From outside it stays as it came, and the policy refuses it (P9).

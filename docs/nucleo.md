@@ -920,6 +920,10 @@ interface ModelProvider {
   guardan sus palabras en vez de las del modelo; con «No», nada, y las mismas palabras no se vuelven a preguntar. Así un
   plan malicioso no deja instrucciones persistentes para los siguientes. Las que se guardaron sin preguntar antes del
   2026-12-23 siguen fuera del contexto del planificador.
+- **Lo que el dueño no deja ver a los modelos sigue sin verse al recordarlo** (2026-12-24, tarea 241). Un recuerdo
+  sacado de una colección opaca se guarda con su «Sí», pero no llega al planificador, tampoco corregido en la tarjeta; y
+  si la colección se cierra después, deja de llegar desde ese momento (`memories.ts`). Mientras espera el «Sí», ningún
+  modelo lee sus palabras y un asistente de fuera no lo ve en la Bandeja.
 
 ### 7.14 Interfaz generada
 Los componentes salen del catálogo cerrado (sección 8). Sin HTML, sin enlaces que se abran solos y sin imágenes con URL:

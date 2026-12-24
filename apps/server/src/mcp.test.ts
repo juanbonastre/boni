@@ -4,9 +4,9 @@ import type { Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ToolRegistry } from "@boni/agent";
+import { pendingVal, readStore, ToolRegistry } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
-import { label } from "@boni/entities";
+import { type Label, label, modelMaySee } from "@boni/entities";
 import { issueSession } from "@boni/identity";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ACTIONS } from "./actions.ts";
@@ -19,6 +19,7 @@ import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { TIME_AREA } from "./inboxCard.ts";
 import { LoginGuard } from "./limits.ts";
+import { pendingFacts } from "./origin.ts";
 import { getPage } from "./pages.ts";
 import { seed } from "./seed.test-util.ts";
 
@@ -795,5 +796,43 @@ describe("the inbox through Boni's MCP", () => {
     // Reading the inbox decides nothing: no time decision was recorded for it.
     expect(store.journal.decisions(TIME_AREA)).toEqual([]);
     store.journal.setProposal("p-ayer", "rejected", Date.now(), null);
+  });
+
+  it("a «¿Lo recuerdo?» with what the owner keeps from the models is not there for an assistant, and gives no model its words (A-11)", async () => {
+    const store = host.store(1);
+    const ask = (id: string, text: string, l: Label) => {
+      store.journal.startRun({
+        id: `run-${id}`,
+        turn: "x",
+        origin: "turn",
+        device: null,
+        started: 1,
+      });
+      store.journal.addProposal({
+        id,
+        run: `run-${id}`,
+        tool: "memory.save",
+        args: { values: { text: { t: "v", value: text, label: l, derived: false } }, origins: [] },
+        view: { tool: "memory.save", title: "Recordar", rows: [{ arg: "text", value: text }] },
+        sources: [],
+        created: Date.now(),
+      });
+    };
+    const L = label("model", "personal", []);
+    ask("p-abierto", "Prefiere el té de ejemplo", L);
+    ask("p-cerrado", "Cobra 1.234 de ejemplo", { ...L, noModel: true });
+    const r = (await tool("inbox", { text: "de ejemplo" })) as { json: { id: string }[] };
+    expect(r.json.map((x) => x.id)).toEqual(["p-abierto"]);
+    // For Boni's own models it waits there, its words not for them.
+    const mayRead = Object.fromEntries(
+      pendingFacts(store, { mailAccount: null }).map((p) => {
+        const v = pendingVal(p, readStore(store));
+        const title = v?.t === "rec" ? v.fields.title : undefined;
+        return [p.id, title && modelMaySee(title.label)];
+      }),
+    );
+    expect(mayRead).toMatchObject({ "p-abierto": true, "p-cerrado": false });
+    for (const id of ["p-abierto", "p-cerrado"])
+      store.journal.setProposal(id, "rejected", Date.now(), null);
   });
 });
