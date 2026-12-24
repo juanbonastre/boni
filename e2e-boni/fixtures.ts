@@ -267,6 +267,11 @@ export interface Options {
       flows?: Record<number, number>;
     };
   }[];
+  /**
+   * His saved functions (AU-147), as `GET automations/functions` lists them; null: a server from before them. What
+   * «Probar» answers of each is `window.__functionResults`, since no code runs here.
+   */
+  functions?: { id: string; rev?: number; fn: unknown; usedBy?: unknown[] }[] | null;
   /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
   conversionClosed?: number;
   /** A server from before phase F17 (up to 0.8.136): it knows nothing of pages that start automations. */
@@ -1483,6 +1488,50 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         boni: a.boni,
         conversion: a.conversion ? { ...a.conversion } : undefined,
       }));
+      const functions = (opts.functions ?? []).map((f) => ({
+        id: f.id,
+        rev: f.rev ?? 1,
+        fn: f.fn as { name: string },
+        usedBy: f.usedBy ?? [],
+        deleted: false,
+      }));
+      /** «Funciones» (apps/server/src/automations/functions.ts); what is no function was refused before (T-28). */
+      const functionAnswer = (
+        method: string,
+        id: string,
+        back: boolean,
+        body: unknown,
+      ): [number, string] => {
+        record("__automations", `${method} functions${id && `/${id}`}${back ? "/restore" : ""}`);
+        if (w.__automationsDown) return [503, '{"error":"unavailable"}'];
+        const no: [number, string] = [404, '{"error":"not-found"}'];
+        if (opts.functions === null) return no;
+        const alive = functions.filter((f) => !f.deleted);
+        const taken = (name: string) => alive.some((f) => f.fn.name === name && f.id !== id);
+        if (method === "GET") return [200, JSON.stringify({ functions: alive })];
+        if (opts.sharedDevice) return [200, '{"refused":"not-personal"}'];
+        const b = (body ?? {}) as { fn: { name: string }; rev?: number };
+        if (id === "test") return [200, JSON.stringify({ results: w.__functionResults ?? [] })];
+        const f = functions.find((x) => x.id === id);
+        if (id && !f) return no;
+        if (!f) {
+          if (taken(b.fn.name)) return [200, '{"refused":"taken"}'];
+          if (alive.length >= 200) return [200, '{"refused":"full","max":200}'];
+          const made = `n_01jejemplo${String(functions.length + 1).padStart(4, "0")}`;
+          functions.push({ id: made, rev: 1, fn: b.fn, usedBy: [], deleted: false });
+          return [200, JSON.stringify({ id: made, rev: 1 })];
+        }
+        if (method === "PUT") {
+          if (taken(b.fn.name)) return [200, '{"refused":"taken"}'];
+          if (f.deleted || b.rev !== f.rev) return [200, '{"refused":"stale"}'];
+          f.fn = b.fn;
+          f.rev++;
+          return [200, JSON.stringify({ id, rev: f.rev })];
+        }
+        if (back && taken(f.fn.name)) return [200, '{"refused":"taken"}'];
+        f.deleted = !back;
+        return [200, '{"ok":true}'];
+      };
       let conversionClosed = opts.conversionClosed ?? null;
       for (const [i, a] of autos.entries()) {
         const p = opts.automations?.[i]?.published;
@@ -4146,6 +4195,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
         if (started) return started;
+        const saved = /^api\/agent\/automations\/functions(?:\/([^/]+))?(\/restore)?$/.exec(p);
+        if (saved) return functionAnswer(method, saved[1] ?? "", !!saved[2], body);
         const automation =
           /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
             p,

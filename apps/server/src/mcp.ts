@@ -71,6 +71,7 @@ import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } fr
 import { originFacts, pendingFacts } from "./origin.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
+import type { McpRead } from "./reads.ts";
 import { undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
@@ -125,7 +126,15 @@ interface Ctx {
   update?: ServerUpdate;
   /** This server's own measures (measuring.ts); none: there is no store on disk to measure. */
   measures?: McpMeasures;
+  /** Another thread's reading of a tool that is `aside`; null, or none: it is read here (readThreads.ts). */
+  aside?: AsideRead;
 }
+/** Asks another thread for a tool's answer; null when it is not there. */
+export type AsideRead = (
+  tool: string,
+  args: Record<string, unknown>,
+  now: number,
+) => Promise<McpRead | null>;
 /** The account's measures and what was slow these days, as measuring.ts gives them. */
 export interface McpMeasures {
   store: () => Promise<StoreMeasures>;
@@ -269,7 +278,8 @@ function view(c: Ctx) {
     else if (title && ref.collection) {
       const t = typeNamed(String(ref.collection));
       const want = title.trim().toLowerCase();
-      const hits = ro.list(t.id, { deep: true }).filter(
+      // Their values alone: only the one found is read with its text (A-49).
+      const hits = ro.list(t.id, { deep: true, body: false }).filter(
         (x) =>
           String(x.entity.values[t.titleField] ?? "")
             .trim()
@@ -277,7 +287,7 @@ function view(c: Ctx) {
       );
       if (hits.length > 1)
         throw new ToolFail(`${hits.length} notes of ${t.name} have that title: use the id`);
-      s = hits[0] ?? null;
+      s = hits[0] ? ro.get(hits[0].entity.id) : null;
     } else throw new ToolFail("give the id, or the collection and the title");
     if (!s || s.entity.deleted !== undefined) throw new ToolFail("not found (or not for a model)");
     return s;
@@ -471,6 +481,8 @@ interface Tool {
   argsOf?(c: Ctx, a: Args): Record<string, Val>;
   /** The only arguments the audit may keep, for a tool that is given a secret: under any name, or in another's place. */
   audited?(a: Args): Args;
+  /** Whether this call reads for long: another thread does it where there is one (DT-36). It writes nothing. */
+  aside?(a: Args): boolean;
   call(c: Ctx, a: Args): unknown | Promise<unknown>;
 }
 /** The scope each tool needs (docs/extensiones.md §11, E3): reading, writing, or proposing extensions. */
@@ -923,6 +935,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "search",
+    aside: () => true,
     actions: ["entities.search"],
     description:
       "Full-text search over the notes (titles, properties, text); optionally in one collection.",
@@ -953,6 +966,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "query",
+    aside: () => true,
     actions: ["entities.query", "entities.aggregate"],
     description:
       "The notes of a collection, the collections inside it included (each note says its own), that match Notion-style filters on its properties as notes show them: options and related notes by their names ({property, op, value}; ops: is, is_not, contains, not_contains, empty, not_empty, checked, unchecked, before, after, on_or_before, on_or_after, gt, lt; a date's value is a day, two ('YYYY-MM-DD/YYYY-MM-DD'), 'today', 'this_week', 'this_month', 'next_7_days' or 'last_7_days'; all must hold, and {or: [rules]} or {and: [rules]} is a group of rules, one of which or all of which must hold), newest first.",
@@ -1019,7 +1033,7 @@ const TOOLS: Tool[] = [
           isFilterGroup(x) ? { ...x, rules: x.rules.map(seenRule) } : seenRule(x),
       );
       return v.ro
-        .list(t.id, { deep: true })
+        .list(t.id, { deep: true, body: false })
         .filter((s) => matchesFilters(seen(s.entity.values), typeOf, asSeen, on))
         .sort((x, y) => y.entity.updated - x.entity.updated || (x.entity.id < y.entity.id ? -1 : 1))
         .slice(Math.max(0, Math.floor(Number(a.offset) || 0)))
@@ -1029,6 +1043,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: "read",
+    // By its title the collection is read; by its id, one record.
+    aside: (a) => !a.id,
     actions: ["entities.get"],
     description: `One note with its properties and text (a long one in parts: its outline and start first, then a section or a range): by id, or by collection and exact title. A text over ${PART} characters comes without \`body\`: its \`outline\` (each heading with its level, where it starts and its size in characters, subsections included), its start in \`text\` and \`next\`; ask for the rest with \`section\` (a heading of the outline: it comes whole with its subsections, or its own outline and start when it is over ${PART} itself) or with \`offset\` and \`length\` (characters, at most ${PART}; \`next\` is where to go on). A short note comes whole, as always.`,
     inputSchema: obj({
@@ -2007,6 +2023,51 @@ interface Rpc {
   params?: Args;
 }
 
+const written = (out: unknown) => ({ text: JSON.stringify(out, null, 1) });
+const refusal = (e: unknown) => ({ refused: e instanceof Error ? e.message : String(e) });
+
+/** A tool's answer as its text, or the words of its refusal. */
+async function answered(tool: Tool, c: Ctx, args: Args) {
+  try {
+    return written(await tool.call(c, args));
+  } catch (e) {
+    return refusal(e);
+  }
+}
+
+/**
+ * A tool that only reads (`aside`), called by the thread that reads for the server (reads.ts): the policy decided and
+ * the audit records on the server's side, with what this says it saw.
+ */
+export function mcpRead(
+  store: UserStore,
+  name: string,
+  args: Args,
+  now: number,
+  tz: string,
+): McpRead {
+  const tool = TOOLS.find((t) => t.name === name && t.aside);
+  if (!tool) throw new Error(`${name} is not read aside`);
+  const seen: Seen[] = [];
+  const c: Ctx = {
+    store,
+    device: "",
+    mailAccount: null,
+    now: () => now,
+    scope: null,
+    run: "",
+    seen,
+    tz,
+  };
+  try {
+    return { ...written(tool.call(c, args)), seen };
+  } catch (e) {
+    // Only what the tool refuses is its answer: a fault of the thread's own is not, and the server reads it itself.
+    if (e instanceof ToolFail) return { ...refusal(e), seen };
+    throw e;
+  }
+}
+
 async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
   const fail = (code: number, message: string) => ({
@@ -2077,18 +2138,21 @@ async function answer(c: Ctx, m: Rpc): Promise<unknown | null> {
         });
         return reply({ content: [{ type: "text", text: why }], isError: true });
       }
+      let said: Awaited<ReturnType<typeof answered>>;
       try {
-        const out = await tool.call(c, args);
-        record(null);
-        return reply({
-          content: [{ type: "text", text: JSON.stringify(out, null, 1) }],
-          isError: false,
-        });
+        const aside = tool.aside?.(args) ? await c.aside?.(tool.name, args, c.now()) : null;
+        if (aside) c.seen = aside.seen;
+        said = aside ?? (await answered(tool, c, args));
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        record({ error: msg.slice(0, 200) });
-        return reply({ content: [{ type: "text", text: msg }], isError: true });
+        // Too large for the thread (`TooHeavy`): said and audited as any other refusal, and not tried here.
+        said = refusal(e);
       }
+      if ("text" in said) {
+        record(null);
+        return reply({ content: [{ type: "text", text: said.text }], isError: false });
+      }
+      record({ error: said.refused.slice(0, 200) });
+      return reply({ content: [{ type: "text", text: said.refused }], isError: true });
     }
     default:
       return fail(-32601, `no method ${String(m.method)}`);
@@ -2109,6 +2173,7 @@ export async function mcpAnswer(
   actions?: ToolRegistry,
   update?: ServerUpdate,
   measures?: McpMeasures,
+  aside?: AsideRead,
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),
@@ -2124,6 +2189,7 @@ export async function mcpAnswer(
     ...(tryFlow ? { tryFlow } : {}),
     ...(update ? { update } : {}),
     ...(measures ? { measures } : {}),
+    ...(aside ? { aside } : {}),
   };
   if (Array.isArray(body)) {
     const out: unknown[] = [];

@@ -58,15 +58,15 @@ const named = (name: string) => Object.entries(NAMES).find(([, n]) => n === name
 
 describe("«Guardado» and the version that runs", () => {
   it("AU-95 · says nothing until the versions arrive, «sin publicar» never published, and whether the draft is the version that runs", () => {
-    expect(publishWord(WRITING, null)).toBeNull();
-    expect(publishWord(WRITING, { running: null, enabled: false, doc: null })).toBe("never");
+    expect(publishWord(WRITING, null, [])).toBeNull();
+    expect(publishWord(WRITING, { running: null, enabled: false, doc: null }, [])).toBe("never");
     // Published, its document not read yet: nothing rather than a guess.
-    expect(publishWord(WRITING, { running: 2, enabled: true, doc: null })).toBeNull();
-    expect(publishWord(WRITING, { running: 2, enabled: true, doc: WRITING })).toBe("running");
-    expect(publishWord(WRITING, { running: 2, enabled: true, doc: READING })).toBe("changes");
+    expect(publishWord(WRITING, { running: 2, enabled: true, doc: null }, [])).toBeNull();
+    expect(publishWord(WRITING, { running: 2, enabled: true, doc: WRITING }, [])).toBe("running");
+    expect(publishWord(WRITING, { running: 2, enabled: true, doc: READING }, [])).toBe("changes");
     // Moving a box or saving the steps in another order is no change (AU-05).
     const reordered = { ...WRITING, steps: [...WRITING.steps].reverse() };
-    expect(publishWord(reordered, { running: 2, enabled: true, doc: WRITING })).toBe("running");
+    expect(publishWord(reordered, { running: 2, enabled: true, doc: WRITING }, [])).toBe("running");
     expect(t("auto.pub.running", { n: 2 })).toBe("publicada la versión 2");
   });
 });

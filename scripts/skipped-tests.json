@@ -138,6 +138,30 @@
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {
+      "file": "packages/automations/src/templates.test.ts",
+      "kind": "todo",
+      "title": "AU-39: «Escribir con IA» proposes a code or an expression from what he asks for, and he accepts it",
+      "task": 89,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/templates.test.ts",
+      "kind": "todo",
+      "title": "AU-141: «Pedir a Boni» in the editor proposes a change of the draft, accepted step by step",
+      "task": 89,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "packages/automations/src/templates.test.ts",
+      "kind": "todo",
+      "title": "AU-145: a package brings automations not published, and templates of its own (AU-146)",
+      "task": 89,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
       "file": "packages/automations/src/writes.test.ts",
       "kind": "todo",
       "title": "AU-174 · every operation of the step carries the run, so undoing the run undoes all of them and nothing else",

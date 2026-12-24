@@ -15,7 +15,14 @@ import {
   type CodeMode,
   type ConsoleLine,
   codeProblems,
+  FORMAT,
+  functionNameProblem,
+  functionProblems,
   type KeptNames,
+  type NameProblem,
+  newConnection,
+  SAVED_TOOL,
+  type SavedFunction,
   type Step,
 } from "@boni/automations";
 import type { FieldType } from "@boni/entities";
@@ -40,7 +47,7 @@ export const sourceOf = (step: Step): string => {
  * `collectionNamed`), and the fields a step's last test gave, by key with their names (AU-36). A step not tested, or
  * whose fields are not known, gives none: nothing is marked of it. `kept`: the names the version that runs kept
  * (AU-192), as the server's «Publicar» reads them: a citation by a name its collection no longer has is
- * `code.collectionRenamed`, with today's name.
+ * `code.collectionRenamed`, with today's name. `library`: his saved functions (AU-147), null while they are not known.
  */
 export function codeContextOf(
   collections: readonly DataType[],
@@ -48,6 +55,7 @@ export function codeContextOf(
   tests: Readonly<Record<string, StepTest>>,
   fieldsOut: (step: string) => readonly ConditionField[],
   kept?: KeptNames | null,
+  library?: readonly SavedFunction[] | null,
 ): CodeContext {
   const byKey = new Map<string, DataType>();
   for (const c of collections) if (c.key) byKey.set(c.key, c);
@@ -71,6 +79,7 @@ export function codeContextOf(
     },
     collectionName: (key) => byKey.get(key)?.name,
     ...(kept ? { keptKey: (step: string, name: string) => kept[step]?.[name] } : {}),
+    ...(library ? { savedFunctions: () => library } : {}),
     testedFields: (name) => {
       const step = draft.steps.find((s) => s.name === name);
       const test = step ? tests[step.id] : undefined;
@@ -102,7 +111,46 @@ export interface Source {
   mode: CodeMode | "step";
   /** A code tool's inputs, what its `$json` holds; absent for the others. */
   inputs?: { key: string }[];
+  /** A saved function's own code (AU-147), which is read by itself (`functionProblems`) and not as a step's. */
+  saved?: Pick<SavedFunction, "name" | "inputs">;
 }
+
+/** The step a function's code is completed in: one that reads every collection, since who calls it connects them. */
+const FUNCTION_STEP: Omit<Step, "connections"> = {
+  id: "s_fn",
+  name: "",
+  type: CODE_TYPE,
+  params: {},
+};
+/** «Funciones» has no automation around the code it writes. */
+export const NO_DRAFT: Automation = {
+  format: FORMAT,
+  id: "",
+  version: 0,
+  name: "",
+  steps: [],
+  arrows: [],
+  settings: {},
+};
+export const functionSource = (
+  fn: Pick<SavedFunction, "name" | "inputs" | "code">,
+  collections: readonly DataType[],
+): Source => ({
+  step: {
+    ...FUNCTION_STEP,
+    connections: collections.flatMap((c) => (c.key ? [newConnection(c.key)] : [])),
+  },
+  param: "",
+  text: fn.code,
+  mode: "step",
+  inputs: fn.inputs.filter((i) => i.name).map((i) => ({ key: i.name })),
+  saved: { name: fn.name, inputs: fn.inputs },
+});
+/** What completes a function's code: not what `functionProblems` would then mark. */
+const NOT_A_FUNCTIONS: readonly string[] = ["$input", "$", "$fn", "$page"];
+export const completesIn = (source: Source, o: { insert: string; kind: string }): boolean =>
+  !source.saved ||
+  (o.kind !== "step" && o.kind !== "function" && !NOT_A_FUNCTIONS.includes(o.insert));
 
 export const codeSource = (step: Step): Source => ({
   step,
@@ -126,6 +174,8 @@ export interface ToolDraft {
   name: string;
   inputs: { name: string; type: string }[];
   code: string;
+  /** One of «Funciones» (AU-147): shown, and changed only there. */
+  saved?: true;
 }
 export const toolDrafts = (step: Step): ToolDraft[] => {
   const list = step.params[AGENT_PARAMS.tools];
@@ -138,6 +188,7 @@ export const toolDrafts = (step: Step): ToolDraft[] => {
         return { name: textIn(n.name), type: textIn(n.type) || AGENT_TOOLS.types[0] };
       }),
       code: textIn(o.code),
+      ...(o[SAVED_TOOL] === true ? { saved: true as const } : {}),
     };
   });
 };
@@ -149,7 +200,13 @@ export const toolDrafts = (step: Step): ToolDraft[] => {
 export const toolSource = (step: Step, tool: ToolDraft): Source => ({
   step: {
     ...step,
-    params: { [AGENT_PARAMS.tools]: [{ name: "herramienta", inputs: [], code: tool.code }] },
+    params: {
+      [AGENT_PARAMS.tools]: [
+        tool.saved
+          ? { name: tool.name, inputs: [], code: tool.code, [SAVED_TOOL]: true }
+          : { name: "herramienta", inputs: [], code: tool.code },
+      ],
+    },
   },
   param: `${AGENT_PARAMS.tools}.0.code`,
   text: tool.code,
@@ -158,16 +215,11 @@ export const toolSource = (step: Step, tool: ToolDraft): Source => ({
 });
 
 /** What is wrong with a name of a code tool or of one of its inputs (AU-58), as validation takes them, or null. */
-export function toolNameProblem(
+export const toolNameProblem = (
   name: string,
   others: readonly string[],
   tool: boolean,
-): "empty" | "shape" | "taken" | "repeated" | null {
-  if (!name) return "empty";
-  if (!AGENT_TOOLS.name.test(name)) return "shape";
-  if (tool && (AGENT_TOOLS.taken as readonly string[]).includes(name)) return "taken";
-  return others.includes(name) ? "repeated" : null;
-}
+): NameProblem | null => functionNameProblem(name, others, tool ? "function" : "input");
 
 /**
  * What is wrong with a piece of code, as validation says it (`codeProblems`, the server's own function): the ones
@@ -190,8 +242,12 @@ export function sourceProblems(
   const notConnected: string[] = [];
   const renamed: { name: string; now: string }[] = [];
   const length = source.text.length;
-  for (const p of codeProblems(source.step, draft, context)) {
-    if (p.param !== source.param) continue;
+  const found = source.saved
+    ? functionProblems({ ...source.saved, code: source.text }, context.collectionNamed)
+    : codeProblems(source.step, draft, context).filter((p) => p.param === source.param);
+  for (const p of found) {
+    // While his functions are not known (still asked, a server before them) none is said not to exist.
+    if (p.code === "code.unknownFunction" && !context.savedFunctions) continue;
     const detail = (p.detail ?? {}) as Record<string, string | number>;
     const placed = typeof detail.from === "number" && typeof detail.to === "number";
     const one: SourceProblem = {

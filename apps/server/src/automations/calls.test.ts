@@ -449,7 +449,6 @@ describe("one automation calls another (AU-112)", () => {
     expect((await ran(s, one.id, one.step("Empieza"))).state).toBe("failed");
     expect(notes(s).filter((x) => x === "una vez")).toHaveLength(1);
     const proposes = made(s, [OPEN, CREATE("propuesta", "ask"), FAIL], {
-      // «Falla» after «Crear» too: of two steps ready at once the first is the one whose id, random here, sorts first.
       arrows: [
         ["Inicio", "Crear"],
         ["Inicio", "Falla"],

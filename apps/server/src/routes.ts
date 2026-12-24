@@ -140,6 +140,13 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/agent/automations/pages": "tailnet",
   "POST /api/agent/automations/conversion": "tailnet",
   "POST /api/agent/automations/:id/conversion": "tailnet",
+  // «Funciones» (automations.read's part, automations.function, automations.test; automations/functions.ts, F19).
+  "GET /api/agent/automations/functions": "tailnet",
+  "POST /api/agent/automations/functions": "tailnet",
+  "POST /api/agent/automations/functions/test": "tailnet",
+  "PUT /api/agent/automations/functions/:fn": "tailnet",
+  "DELETE /api/agent/automations/functions/:fn": "tailnet",
+  "POST /api/agent/automations/functions/:fn/restore": "tailnet",
   "GET /api/agent/models": "tailnet",
   "GET /api/agent/models/catalogue": "tailnet",
   "PUT /api/agent/models/roles/:role": "tailnet",

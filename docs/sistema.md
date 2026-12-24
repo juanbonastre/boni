@@ -797,7 +797,8 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
   «Función» elige entre ellas y enseña su código y los nombres de sus pruebas, para leerlos.
 - El MCP (`flows_describe`) dice qué funciones activas puede nombrar un paso y cómo.
 - Falta:
-  - la colección «Funciones» (siguen en el manifiesto de su extensión);
+  - la colección «Funciones» (siguen en el manifiesto de su extensión). En las automatizaciones el código guardado con
+    nombre es otra cosa desde la tarea 89: «Funciones», en su lista (`docs/automatizaciones.md`, AU-147);
   - correr sus pruebas desde el panel (las nombra; pasaron al activarla y pasan en cada versión);
   - contestar las preguntas de una función (la tarjeta las dice; no se aplican);
   - la tarjeta en seco al subir un extracto (§11.1 de `extensiones.md`: hace falta el disparador «al subir un

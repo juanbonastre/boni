@@ -204,6 +204,40 @@ export const CONVERSION_ROUTES: Readonly<Record<string, { action: string; runs: 
   },
 };
 
+/**
+ * «Funciones»'s touch (functions.ts, AU-147, F19): kept, deleted and brought back, from a personal device only. What
+ * the screen reads is `automations.read`'s part `functions`, and its tests are `automations.test`'s.
+ */
+export const FUNCTION_ACTIONS: Readonly<Record<string, AutomationAction>> = {
+  "automations.function": {
+    effect: "touch",
+    undo: "«Deshacer» in the notice of «Eliminar» (do restore); a change, by saving again; what is published keeps its copy of before",
+    control: "«Guardar» and «Eliminar» in «Funciones», and its notice's «Deshacer»",
+  },
+};
+
+/** Its routes, each with its action and the function of functions.ts it runs. */
+export const FUNCTION_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
+  "GET /api/agent/automations/functions": { action: "automations.read", runs: "functionsView" },
+  "POST /api/agent/automations/functions": { action: "automations.function", runs: "keepFunction" },
+  "POST /api/agent/automations/functions/test": {
+    action: "automations.test",
+    runs: "testFunction",
+  },
+  "PUT /api/agent/automations/functions/:fn": {
+    action: "automations.function",
+    runs: "keepFunction",
+  },
+  "DELETE /api/agent/automations/functions/:fn": {
+    action: "automations.function",
+    runs: "setFunctionDeleted",
+  },
+  "POST /api/agent/automations/functions/:fn/restore": {
+    action: "automations.function",
+    runs: "setFunctionDeleted",
+  },
+};
+
 /** The routes P1 adds with the controls, each with its action and the function of publish.ts it runs. */
 export const PUBLISH_ROUTES: Readonly<Record<string, { action: string; runs: string }>> = {
   "POST /api/agent/automations/:id/publish": { action: "automations.publish", runs: "publish" },

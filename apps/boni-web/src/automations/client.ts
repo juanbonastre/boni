@@ -24,6 +24,7 @@ import type {
   CodeFailure,
   ConsoleLine,
   ControlSetRecord,
+  FunctionDoc,
   KeptNames,
   Look,
   NoticeRecord,
@@ -52,6 +53,7 @@ import {
 } from "../core/agent.ts";
 import { forgetStarts, startOnce } from "../core/once.ts";
 import { type PageButton, pageButtonOf } from "../core/pageLinks.ts";
+import { type FunctionView, functionListOf } from "./functions.ts";
 
 /** Where a step's box is on the canvas, in the canvas's own units (AU-05). */
 export interface Place {
@@ -671,6 +673,24 @@ export interface AutomationsClient {
   ): Promise<{ state: ConversionState; enabled: boolean } | Refused>;
   /** `POST automations/conversion`: «Cerrar» on the band, for every device. */
   closeBand(): Promise<{ closed: number } | Refused>;
+  /** `GET automations/functions` (AU-147): his saved functions, each with who calls it. */
+  functions(): Promise<FunctionView[]>;
+  /** `POST automations/functions`, or `PUT` over the `rev` its screen read. */
+  keepFunction(
+    fn: FunctionDoc,
+    over?: { id: string; rev: number },
+  ): Promise<{ id: string; rev: number } | Refused>;
+  removeFunction(id: string): Promise<{ done: true } | Refused>;
+  restoreFunction(id: string): Promise<{ done: true } | Refused>;
+  /** `POST automations/functions/test`: the function as the screen has it, with its own tests; nothing is kept. */
+  testFunction(fn: FunctionDoc): Promise<{ results: FunctionResult[] } | Refused>;
+}
+
+/** How one test of a function went: what it gave, or why it did not end. */
+export interface FunctionResult {
+  ok: boolean;
+  got?: Cell;
+  error?: StepError;
 }
 
 /**
@@ -1046,6 +1066,40 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       const r = await api.automations("POST", "conversion", {});
       if (isRefused(r)) return r;
       return { closed: isObj(r) && typeof r.closed === "number" ? r.closed : Date.now() };
+    },
+    functions: async () => functionListOf(await api.automations("GET", "functions")),
+    keepFunction: async (fn, over) => {
+      const r = over
+        ? await api.automations("PUT", path("functions", `/${encodeURIComponent(over.id)}`), {
+            fn,
+            rev: over.rev,
+          })
+        : await api.automations("POST", "functions", { fn });
+      if (isRefused(r)) return r;
+      if (!isObj(r) || typeof r.id !== "string" || typeof r.rev !== "number")
+        throw new Error("automations: not a function kept");
+      return { id: r.id, rev: r.rev };
+    },
+    removeFunction: async (id) => {
+      const r = await api.automations("DELETE", path("functions", `/${encodeURIComponent(id)}`));
+      return isRefused(r) ? r : { done: true };
+    },
+    restoreFunction: async (id) => {
+      const at = path("functions", `/${encodeURIComponent(id)}/restore`);
+      const r = await api.automations("POST", at, {});
+      return isRefused(r) ? r : { done: true };
+    },
+    testFunction: async (fn) => {
+      const r = await api.automations("POST", "functions/test", { fn });
+      if (isRefused(r)) return r;
+      const results = isObj(r) && Array.isArray(r.results) ? r.results.filter(isObj) : [];
+      return {
+        results: results.map((x) => ({
+          ok: x.ok === true,
+          ...(x.got !== undefined ? { got: x.got as Cell } : {}),
+          ...(isObj(x.error) ? { error: x.error as unknown as StepError } : {}),
+        })),
+      };
     },
   };
 }

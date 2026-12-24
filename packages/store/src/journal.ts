@@ -5,6 +5,7 @@ import { type AutomationRunsJournal, automationRunsJournal } from "./automationR
 import { type AutomationsJournal, automationsJournal } from "./automations.ts";
 import { type ConversionsJournal, conversionsJournal, NOT_CONVERTED_SQL } from "./conversions.ts";
 import { type PageShownJournal, pageShownJournal } from "./pageShown.ts";
+import { type SavedFunctionsJournal, savedFunctionsJournal } from "./savedFunctions.ts";
 
 /**
  * The agent's journal in the user's database (docs/nucleo.md, 7.6 and 7.7): runs and what each step
@@ -223,6 +224,7 @@ export interface Journal
   extends AutomationsJournal,
     AutomationRunsJournal,
     PageShownJournal,
+    SavedFunctionsJournal,
     ConversionsJournal {
   startRun(
     r: Omit<
@@ -539,6 +541,7 @@ export function openJournal(db: DatabaseSync): Journal {
     ...automationsJournal(db),
     ...automationRunsJournal(db),
     ...pageShownJournal(db),
+    ...savedFunctionsJournal(db),
     ...conversionsJournal(db),
     addDecision: (d) =>
       void db

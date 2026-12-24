@@ -6,7 +6,7 @@
  * Contracts of phase F14a: the types are final, the functions marked «not built» are the builder's.
  */
 import type { FILTER_OPS } from "@boni/views";
-import { AGENT_PARAMS } from "./agent.ts";
+import { AGENT_PARAMS, AGENT_TOOLS, type AgentCodeTool } from "./agent.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { type Connection, parseConnection } from "./connections.ts";
 import { renameInText } from "./expression.ts";
@@ -29,6 +29,19 @@ export interface Automation {
   steps: Step[];
   arrows: Arrow[];
   settings: AutomationSettings;
+  /**
+   * The saved functions its code calls, as they were when it was published (AU-147, savedFunctions.ts): a version runs
+   * with its own copy, so changing one in «Funciones» changes nothing that runs until it is published again. The server
+   * puts them (`withFunctions`), never the editor; absent when it calls none.
+   */
+  functions?: SavedFunction[];
+}
+
+/** A function of «Funciones» as an automation runs it (AU-147): its inputs are what its code reads as `$json`. */
+export interface SavedFunction {
+  name: string;
+  inputs: AgentCodeTool["inputs"];
+  code: string;
 }
 
 /**
@@ -247,7 +260,12 @@ export function parseAutomation(
     if (!m) throw new FormatError("format", `no migration from ${at}`);
     obj = record(m.apply(structuredClone(obj)), "");
   }
-  closed(obj, "", ["format", "id", "version", "name", "steps", "arrows", "settings"], []);
+  closed(
+    obj,
+    "",
+    ["format", "id", "version", "name", "steps", "arrows", "settings"],
+    ["functions"],
+  );
   const version = obj.version;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 0)
     throw new FormatError("version", "not a version");
@@ -259,6 +277,31 @@ export function parseAutomation(
     steps: list(obj.steps, "steps").map((s, i) => parseStep(s, `steps.${i}`)),
     arrows: list(obj.arrows, "arrows").map((a, i) => parseArrow(a, `arrows.${i}`)),
     settings: parseSettings(obj.settings, "settings"),
+    ...(obj.functions === undefined
+      ? {}
+      : {
+          functions: list(obj.functions, "functions").map((f, i) =>
+            parseSavedFunction(f, `functions.${i}`),
+          ),
+        }),
+  };
+}
+
+/** A saved function as a version carries it: its closed shape. Whether it is one that runs is `functionProblems`'. */
+export function parseSavedFunction(v: unknown, path: string): SavedFunction {
+  const f = record(v, path);
+  closed(f, path, ["name", "inputs", "code"], []);
+  return {
+    name: text(f.name, at(path, "name")),
+    inputs: list(f.inputs, at(path, "inputs")).map((x, i) => {
+      const where = at(at(path, "inputs"), i);
+      const input = record(x, where);
+      closed(input, where, ["name", "type"], []);
+      const type = AGENT_TOOLS.types.find((k) => k === input.type);
+      if (!type) throw new FormatError(at(where, "type"), "not a type of input");
+      return { name: text(input.name, at(where, "name")), type };
+    }),
+    code: text(f.code, at(path, "code")),
   };
 }
 

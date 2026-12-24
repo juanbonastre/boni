@@ -6,6 +6,7 @@
 import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
 import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
 import { DRAFT_MAX } from "../packages/automations/src/format.ts";
+import { FUNCTION_LIMITS } from "../packages/automations/src/savedFunctions.ts";
 import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
 import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
 
@@ -574,6 +575,36 @@ export function limitCases(automation: string): LimitCase[] {
     "a copy with no name",
     { name: " " },
     no("bad-request"),
+  );
+  const fn = (more: object = {}) => ({
+    fn: { name: "iva", inputs: [], code: "return 1;", about: "", tests: [], ...more },
+  });
+  const inputs = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ name: `e${i}`, type: "number" }));
+  const blocked = (code: string): LimitCase["refused"] => [
+    200,
+    { refused: "blocked", problems: [{ code }] },
+  ];
+  add("POST", "agent/automations/functions")("a function", fn())(
+    "a second function of that name",
+    fn(),
+    [200, { refused: "taken" }],
+  )("a function with a name of Boni's", fn({ name: "find" }), no("bad-request"))(
+    "a function with more inputs than one takes",
+    fn({ name: "otra", inputs: inputs(FUNCTION_LIMITS.inputs + 1) }),
+    no("bad-request"),
+  )(
+    "a function whose purpose is over its limit",
+    fn({ name: "otra", about: x(FUNCTION_LIMITS.aboutChars + 1) }),
+    no("bad-request"),
+  )(
+    "a function that is not JavaScript",
+    fn({ name: "otra", code: "return (" }),
+    blocked("code.syntax"),
+  )(
+    "a function that reads the rows of its step",
+    fn({ name: "otra", code: "return $input.all();" }),
+    blocked("code.functionScope"),
   );
 
   // ------------------------------------------------------------------ the conversation

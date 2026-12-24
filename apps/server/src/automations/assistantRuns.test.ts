@@ -113,7 +113,7 @@ describe("AU-142 · the assistant runs an automation that lets it", () => {
     expect(theirs?.fields.nota?.label.integrity).toBe("model");
   });
 
-  it("AU-142 · D-87 · what cannot run is refused before any card, each with its code: not open to it, off, never published, gone, a field that is not its own, already under way; and only his hand picks the trigger, retries or undoes", async () => {
+  it("AU-142 · D-89 · what cannot run is refused before any card, each with its code: not open to it, off, never published, gone, a field that is not its own, already under way; and only his hand picks the trigger, retries or undoes", async () => {
     const open = his([OPEN([{ key: "n", name: "Número", type: "number" }]), CREATE("uno")]);
     const closed = his([START, CREATE("dos")]);
     const off = his([OPEN(), CREATE("tres")]);

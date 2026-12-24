@@ -44,7 +44,15 @@ import {
 } from "@boni/automations";
 import { type FilterItem, isFilterGroup } from "@boni/views";
 import { Trash2, X } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { capOf } from "../automations/boni.ts";
 import { citedName } from "../automations/cite.ts";
 import { automationsClient, type CellCount, type Sample } from "../automations/client.ts";
@@ -77,6 +85,8 @@ import {
   setWriteLimits,
   showIn,
 } from "../automations/edit.ts";
+import { wholeDraft } from "../automations/functions.ts";
+import { useLibrary } from "../automations/library.ts";
 import { lostField, lostNames, optionName } from "../automations/lost.ts";
 import { chosenAmong, chosenRows } from "../automations/mail.ts";
 import { loadPageLinks } from "../automations/pagePress.ts";
@@ -1249,6 +1259,9 @@ export function AutomationStepView({
   /** The names the version that runs kept (AU-192), for a «Código»'s context. */
   const kept = useContext(KeptContext);
   const boniOwn = useContext(BoniOwnContext);
+  // His saved functions (AU-147), and the draft with those it calls: what its code is read with.
+  const library = useLibrary();
+  const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
   const callable = useCallable();
   // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
@@ -1407,6 +1420,7 @@ export function AutomationStepView({
         state.tests,
         (id) => fieldsOut(state.draft, id, fieldsOf),
         kept,
+        library,
       )
     : null;
   // An «Agente»'s connections read collections by the same context (AU-41); it cites none by name in a source.
@@ -1419,10 +1433,11 @@ export function AutomationStepView({
         state.tests,
         (id) => fieldsOut(state.draft, id, fieldsOf),
         kept,
+        library,
       )
     : null;
   const tableContext = codeContext ?? agentContext;
-  const blocked = tableContext ? codeBlocked(step, state.draft, tableContext) : null;
+  const blocked = tableContext ? codeBlocked(step, whole, tableContext) : null;
   // A step of Boni's own (AU-249): its rules, its instructions and its examples have their own panels.
   const piece = boniPiece(step.type) !== undefined;
   // What its code caps is said; a panel with nothing at all says that, never a blank one (AU-127).
@@ -1725,7 +1740,7 @@ export function AutomationStepView({
             isAgent && agentContext
               ? {
                   t,
-                  draft: state.draft,
+                  draft: whole,
                   context: agentContext,
                   locale: cite.locale,
                   names: cite.said ?? {},
@@ -1849,7 +1864,7 @@ export function AutomationStepView({
           <CodeParams
             t={t}
             step={step}
-            draft={state.draft}
+            draft={whole}
             context={codeContext}
             locale={cite.locale}
             names={cite.said ?? {}}

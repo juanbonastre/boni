@@ -81,6 +81,7 @@ import {
   type TestInput,
   type WriteAction,
   type WriteRecord,
+  withoutFunctions,
 } from "@boni/automations";
 import { type Label, label, newId } from "@boni/entities";
 import type { AutomationPlace, AutomationTestRow, UserStore } from "@boni/store";
@@ -96,6 +97,7 @@ import { collectionNamed, reachStore, storeCollections } from "./collections.ts"
 import { serverDates } from "./dates.ts";
 import { failureTestRow } from "./failures.ts";
 import { pruneRuns } from "./keep.ts";
+import { attached } from "./library.ts";
 import { mailCapOf } from "./mailCap.ts";
 import { pageOfRun } from "./page.ts";
 import { inHisWords, pagesPort } from "./pages.ts";
@@ -266,7 +268,8 @@ function draftOf(doc: unknown, id: string, give: boolean): Automation | ServiceE
     if (e instanceof FormatError) return BAD;
     throw e;
   }
-  return a.id === id ? a : BAD;
+  // The functions it calls are the store's (`open`), never a copy that comes with the document (AU-147).
+  return a.id === id ? withoutFunctions(a) : BAD;
 }
 
 /**
@@ -277,12 +280,18 @@ function draftOf(doc: unknown, id: string, give: boolean): Automation | ServiceE
  */
 const typedLabel = (hand: Hand & { trust: Trust }): Label => handLabel(hand.device);
 
-/** The automation, if there is one and it is not deleted, with its draft parsed. */
+/**
+ * The automation, if there is one and it is not deleted, with its draft parsed and the saved functions it calls as
+ * they are now (AU-147): what it is tested, compared and published as.
+ */
 export function open(store: UserStore, id: string) {
   const row = store.journal.automation(id);
   const draft = row && !row.deleted ? store.journal.automationDraft(id) : null;
   if (!draft) return null;
-  return { draft, automation: parseAutomation(JSON.parse(draft.doc)) };
+  return {
+    draft,
+    automation: attached(store, parseAutomation(JSON.parse(draft.doc)), draft.doc),
+  };
 }
 
 export const isError = (x: unknown): x is ServiceError =>
@@ -455,7 +464,8 @@ export function automationView(store: UserStore, id: string): AutomationView | S
   return {
     id,
     rev: o.draft.rev,
-    automation: o.automation,
+    // Without the copy of the functions: the editor has «Funciones» whole (functions.ts).
+    automation: withoutFunctions(o.automation),
     places: store.journal.automationLayout(id),
     tests: views(kept, prints, sayer(store, o.automation)),
     tested,
@@ -495,7 +505,7 @@ export function keepDraft(
   });
   // The steps the draft no longer has lost their test with the save; the rest are compared by their prints.
   const kept = keptTests(store, id);
-  const prints = stepPrints(a, testedFields(store, a, kept), sha256);
+  const prints = stepPrints(attached(store, a), testedFields(store, a, kept), sha256);
   return { rev, stale: staleSteps(prints, printsOf(kept)) };
 }
 
@@ -984,6 +994,28 @@ export async function tryOnly(
     ...(execution.error ? { failedAt: execution.error.step } : {}),
   };
 }
+
+/**
+ * A document kept nowhere, tried whole from one of its triggers as `tryOnly` tries it, with its rows: what «Funciones»
+ * reads the result of a function's test from (functions.ts).
+ */
+export const tryDocument = (
+  store: UserStore,
+  automation: Automation,
+  trigger: string,
+  hand: Hand & { trust: Trust; zone: string },
+  box: Box,
+): Promise<TestExecution> =>
+  runTest(
+    {
+      automation,
+      trigger,
+      fields: { json: {}, label: typedLabel(hand) },
+      startedBy: startedInTest("manual"),
+      prints: stepPrints(automation, {}, sha256),
+    },
+    testDeps(store, automation.id, hand, box, automation).deps,
+  );
 
 /** A test's deps: the run's, with the saved rows a write reads kept to say what it would leave (AU-168). */
 function testDeps(
