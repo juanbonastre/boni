@@ -1,4 +1,4 @@
-import { ensureSystemTypes } from "@boni/agent";
+import { createConversation, ensureSystemTypes, recordTurn } from "@boni/agent";
 import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
@@ -147,6 +147,27 @@ describe("an image in a note's text", () => {
     });
     expect(fileInline(store, sha("adjuntos/rubrica.pdf"))).toBeNull();
     expect(fileInline(store, "../../etc")).toBeNull();
+  });
+
+  it("paints an image whose bytes first came under a name that did not say what they are, or from a mail that called them something else (task 274)", () => {
+    const { store } = fresh();
+    const images: Record<string, string> = {
+      "image/png": "\x89PNG\r\n\x1a\n1",
+      "image/jpeg": "\xff\xd8\xff\xe01",
+      "image/gif": "GIF89a1",
+      "image/webp": "RIFF1234WEBPVP8 ",
+      "image/avif": "\0\0\0\x1cftypavif1",
+    };
+    for (const [mime, bytes] of Object.entries(images))
+      for (const came of ["application/octet-stream", "image/jpg", "application/pdf"]) {
+        const data = Buffer.from(`${bytes}${came}`, "latin1");
+        expect(fileInline(store, store.putFile(data, came)), `${mime} ${came}`).toEqual({
+          mime,
+          data: data.toString("base64"),
+        });
+      }
+    for (const other of ["%PDF-1.7", "RIFF1234WAVE", "<svg onload='x'>", "G"])
+      expect(fileInline(store, store.putFile(Buffer.from(other), "text/plain"))).toBeNull();
   });
 });
 
@@ -389,6 +410,33 @@ describe("what «Buscar» (Ctrl+K) finds among the records and pages (task 169)"
       expect(() => foundRows(store, q), q).not.toThrow();
     expect(foundRows(store, "  ").rows).toEqual([]);
     expect(() => foundRows(store, "x".repeat(201))).toThrow(DataError);
+  });
+
+  it("D-93 · a word said in ninety turns of the conversation still finds the note that has it (task 274)", () => {
+    const { store } = fresh();
+    ensureSystemTypes(store);
+    const conversation = createConversation(store, { title: "Viaje", now: 1 });
+    for (let i = 0; i < 90; i++)
+      recordTurn(store, {
+        id: null,
+        conversation,
+        request: "Albarracín, Albarracín",
+        run: `r${i}`,
+        status: "done",
+        replies: [],
+        pending: null,
+        error: null,
+        at: i,
+      });
+    const page = createPage(
+      store,
+      {
+        title: "Verano",
+        spec: { version: 1, blocks: [{ id: "a", type: "text", text: "Tres días\nAlbarracín" }] },
+      },
+      "portatil",
+    );
+    expect(foundRows(store, "albarracin").rows.map((r) => r.id)).toEqual([page.id]);
   });
 
   it("says of each record what tells it from another: its amount, a word of it and its day (task 221, 279)", () => {

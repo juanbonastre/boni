@@ -6,13 +6,15 @@ import type { StoredEntity } from "@boni/store";
 /**
  * An entity as the properties and text of a Markdown note, for the export's `<type>/<title>.md` (Obsidian and any
  * editor open them). What Markdown cannot hold is left out and named in `boni_omitted` (attachments travel apart,
- * in files/). Text whose integrity is `model` or `external` is written with its remote resources neutralized (P17):
+ * in files/, where `boni_files` says). Text whose integrity is `model` or `external` is written with its remote resources neutralized (P17):
  * an editor loads `![](https://…)` by itself, and other programs read these notes. `boni_integrity` tells them how
  * far to trust the note. Hidden fields (where a note came from) are not written.
  */
 export const ID_KEY = "boni_id";
 export const INTEGRITY_KEY = "boni_integrity";
 export const OMITTED_KEY = "boni_omitted";
+/** Where in the zip each attachment it omits is, in the same order. */
+export const FILES_KEY = "boni_files";
 
 const ORDER: Integrity[] = ["external", "model", "ambient", "imported", "own", "user"];
 const lower = (a: Integrity, b: Integrity) => (ORDER.indexOf(b) < ORDER.indexOf(a) ? b : a);
@@ -21,7 +23,16 @@ const low = (l: Label | undefined) => l?.integrity === "model" || l?.integrity =
 export interface Links {
   /** The note name a related entity is linked by (`[[name]]`). */
   nameOf(entity: string): string | null;
+  /** The content (sha256) of the file a row holds, which a text shows by the row's id; null when the zip has none. */
+  fileOf(entity: string): string | null;
 }
+
+/** A text of Boni's with what it shows of the user's files leading to where the zip has them (`files/<sha256>`). */
+export const withFiles = (text: string, fileOf: Links["fileOf"]): string =>
+  text.replace(/\]\(boni:([a-z0-9][a-z0-9_-]{0,63})\)/gi, (whole, id: string) => {
+    const sha = fileOf(id);
+    return sha ? `](../files/${sha})` : whole;
+  });
 
 /** What Windows keeps for its devices, with any extension («con.md»). */
 const DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
@@ -55,7 +66,7 @@ export const safeName = (title: string): string => {
 
 /** The fields a note shows, each with the property it is written as (its name; its key too when two share it). */
 function noteFields(type: TypeDef): { field: FieldDef; prop: string }[] {
-  const used = new Set<string>([ID_KEY, INTEGRITY_KEY, OMITTED_KEY]);
+  const used = new Set<string>([ID_KEY, INTEGRITY_KEY, OMITTED_KEY, FILES_KEY]);
   const out: { field: FieldDef; prop: string }[] = [];
   for (const f of type.fields) {
     if (f.archived || f.hidden || f.type === "file") continue;
@@ -101,8 +112,12 @@ export function render(
   const props: Record<string, PropValue> = {};
   let integrity: Integrity = "user";
   const omitted: string[] = [];
+  const files: string[] = [];
   for (const f of type.fields)
-    if (f.type === "file" && !f.archived && e.values[f.id] != null) omitted.push(f.key);
+    if (f.type === "file" && !f.archived && e.values[f.id] != null) {
+      omitted.push(f.key);
+      files.push(`files/${e.values[f.id]}`);
+    }
   for (const { field: f, prop } of noteFields(type)) {
     const v = e.values[f.id] ?? null;
     const l = s.labels[f.id];
@@ -111,11 +126,14 @@ export function render(
     props[prop] = low(l) ? clean(p) : p;
   }
   const bodyLabel = s.labels.$body;
-  let body = e.body ?? "";
+  let body = withFiles(e.body ?? "", links.fileOf);
   if (body && bodyLabel) integrity = lower(integrity, bodyLabel.integrity);
   if (low(bodyLabel)) body = neutralize(body);
   props[ID_KEY] = e.id;
   props[INTEGRITY_KEY] = integrity;
-  if (omitted.length) props[OMITTED_KEY] = omitted;
+  if (omitted.length) {
+    props[OMITTED_KEY] = omitted;
+    props[FILES_KEY] = files;
+  }
   return { props, body };
 }
