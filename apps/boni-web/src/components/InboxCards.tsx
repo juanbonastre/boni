@@ -85,6 +85,7 @@ import {
   toggleInbox,
   useStore,
 } from "../store.ts";
+import { AskFile } from "./AskFile.tsx";
 import { CallRows, functionRowName, Marks, ValueText } from "./Chat.tsx";
 import { whoName } from "./Dash.tsx";
 import { Cell } from "./DatabaseBlock.tsx";
@@ -1412,8 +1413,8 @@ function QuestionCard({ r }: { r: InboxRequest }) {
       {!answers ? (
         <p className="inbox-source muted">{t("inbox.ask.personalOnly")}</p>
       ) : r.ask.control === "file" ? (
-        // «Un archivo» (AU-222) came here as its conversation was deleted: it is answered there, once it is restored.
-        <p className="inbox-source muted">{t("auto.ask.fileInChat")}</p>
+        // «Un archivo» (AU-222), here since its conversation was deleted, maybe for good.
+        <AskFile busy={off} answer={(file) => answerRequest(r.id, { file })} />
       ) : r.ask.control === "yesno" ? (
         // An automation's «Sí o no» (AU-125): the words are the app's, neither is the first.
         <div className="ask-options even">

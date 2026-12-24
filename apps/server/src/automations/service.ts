@@ -250,6 +250,13 @@ export const BAD: ServiceError = { error: "bad-request" };
 
 /** An automation's id: a ULID like any of the account's, with its own prefix. */
 export const automationId = () => `a_${newId("e").slice(2)}`;
+/**
+ * The id the app's word (`once`) gives the automation its first draft makes (AU-61, task 275): sent again, because its
+ * answer was lost or its window was reloaded halfway, it is found by it, after a restart of the server too. Null with no
+ * word, or one that is no id of the app's.
+ */
+export const automationOf = (once: string | undefined): string | null =>
+  once && /^e_[0-9a-hjkmnp-tv-z]{26}$/.test(once) ? `a_${once.slice(2)}` : null;
 
 /** The label of what the owner wrote in an automation: its fixed values and the collection keys its steps name. */
 export const automationLabel = (id: string): Label =>
@@ -351,15 +358,15 @@ export const PAGE_BY = "page:";
 /** Which package an automation came in (AU-145), in its `by`: this and the package's id. */
 export const PACKAGE_BY = "package:";
 
-/** The first step added to a new canvas: the automation and its first draft. The id is made here, but a package's. */
+/** The first step added to a new canvas: the automation and its first draft. The id is made here, unless `of` says it. */
 export function createAutomation(
   store: UserStore,
   doc: unknown,
   hand: Hand,
   /** The page of his it is made from (AU-133): what «De» says. */
   page?: string,
-  /** The package it comes in (AU-145), which names its automations before it makes them. */
-  of?: { package: string; id: string },
+  /** The id it is given: by the package it comes in (AU-145), or by the app's word (`automationOf`). */
+  of?: { id: string; package?: string },
 ): AutomationView | ServiceError {
   const id = of?.id ?? automationId();
   const a = draftOf(doc, id, true);
@@ -367,7 +374,7 @@ export function createAutomation(
   store.journal.createAutomation(
     {
       id,
-      by: of
+      by: of?.package
         ? `${PACKAGE_BY}${of.package}`
         : page && getPage(store, page)
           ? `${PAGE_BY}${page}`

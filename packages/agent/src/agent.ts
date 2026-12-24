@@ -790,6 +790,11 @@ interface RunState {
   pending: PendingState | null;
   /** A confirmation the owner gave, by hash: used once, for those exact values. */
   granted: string | null;
+  /**
+   * The word each proposal's card had when this run's own card asked his yes to it: accepting checks it again, as the
+   * Bandeja's own button does (task 258). The run's, since two cards that wait may name one proposal (task 275).
+   */
+  wordsSeen?: Map<string, ProposalWord | null>;
   /** The part of Memoria the owner chose as he said «Sí» (`acceptProposal`). */
   memoryPart?: MemoryPart;
   answers: Map<string, Val>;
@@ -1943,6 +1948,7 @@ export class Agent {
               this.viewOf(card.tool, card.args, st.id, st),
               card.tool,
               card.args,
+              st,
             );
             this.o.store.journal.addConfirmation({
               id,
@@ -3328,7 +3334,7 @@ export class Agent {
         tool: tool.name,
         args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, paint(v)])),
         ...(st.rehearsing
-          ? { view: this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args) }
+          ? { view: this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args, st) }
           : {}),
       });
       st.would?.set(step.id, list);
@@ -3385,7 +3391,7 @@ export class Agent {
         if (st.counters.confirmations > this.limits.maxConfirmations)
           throw new Stop("P5-too-many-confirmations");
         const id = randomUUID();
-        const view = this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args);
+        const view = this.flowNamed(this.viewOf(tool, args, st.id, st), tool, args, st);
         this.o.store.journal.addConfirmation({
           id,
           run: st.id,
@@ -3596,7 +3602,7 @@ export class Agent {
           }
         : {}),
       ...(tool.effect === "read" && origin ? { origin } : {}),
-      ...(tool.effect === "touch" ? { inbox: this.inboxDecider() } : {}),
+      ...(tool.effect === "touch" ? { inbox: this.inboxDecider(st) } : {}),
     });
     const capFor = caps[tool.effect] as Caps[typeof tool.effect];
     // The proposals the turn it takes back has waiting in the Bandeja: they come back too if this run stops after.
@@ -3715,6 +3721,7 @@ export class Agent {
     view: ConfirmView,
     tool: ToolDef,
     args: Readonly<Record<string, Val>>,
+    st: RunState,
   ): ConfirmView {
     const called =
       tool.effect === "flow" && tool.name !== "flows.run"
@@ -3753,7 +3760,8 @@ export class Agent {
         const def = p?.type ? types[p.type] : undefined;
         if (!p) return { ...r, arg: `${r.arg}.${i}`, value: String(id), marks: [] };
         const word = words?.get(p.id) ?? null;
-        this.wordsSeen.set(p.id, word);
+        st.wordsSeen ??= new Map();
+        st.wordsSeen.set(p.id, word);
         return {
           arg: `${r.arg}.${i}`,
           role: r.role,
@@ -3778,22 +3786,15 @@ export class Agent {
     return { ...view, rows: [...rows, ...left] };
   }
 
-  /**
-   * The word each proposal's card had when a card of a turn last asked his yes to it: accepting checks it again, as the
-   * Bandeja's own button does (task 258).
-   */
-  private readonly wordsSeen = new Map<string, ProposalWord | null>();
-
   /** The owner's touch on the Bandeja (`inbox.accept`, `inbox.reject`): the same as its buttons, on his device. */
-  private inboxDecider(): InboxDecider {
+  private inboxDecider(st: RunState): InboxDecider {
     const code = codeLabel("inbox");
     return {
       accept: async (id) => {
-        const seen = this.wordsSeen.get(id) ?? null;
+        const seen = st.wordsSeen?.get(id) ?? null;
         const waits = this.o.store.journal.proposal(id)?.status === "pending";
         if (waits && (this.o.origin?.wordsOf?.([id]).get(id) ?? null) !== seen)
           return leaf({ proposal: id, run: null, error: "changed" satisfies Undecided }, code);
-        this.wordsSeen.delete(id);
         const r = await this.acceptProposal(id, "personal");
         // It asks for one more yes (a deletion), and this turn cannot show a second card for it: it waits again in the
         // Bandeja, where its own «Aceptar» asks it, instead of being lost as accepted.

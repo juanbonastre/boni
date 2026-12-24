@@ -17,7 +17,7 @@ a11y apps/boni-web/src/components/AutomationStepView.tsx 5 8260fd28
 a11y apps/boni-web/src/components/AutomationTest.tsx 1 e2baab79
 a11y apps/boni-web/src/components/BlockPanel.tsx 2 4e9933de
 a11y apps/boni-web/src/components/CardControls.tsx 1 8a894e3d
-a11y apps/boni-web/src/components/Chat.tsx 2 0e423762
+a11y apps/boni-web/src/components/Chat.tsx 1 469addab
 a11y apps/boni-web/src/components/CollectionTree.tsx 2 673c1e81
 a11y apps/boni-web/src/components/DatabaseBlock.tsx 5 da4d9907
 a11y apps/boni-web/src/components/DatabaseHead.tsx 1 8363bf08

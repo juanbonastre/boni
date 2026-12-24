@@ -640,10 +640,11 @@ export function makeApp(opts: ServerOptions): App {
         }
         case "POST /api/agent/automations": {
           const b = await bodyOf(req);
-          return automation("automations.create", {
-            automation: b.automation,
-            ...(typeof b.page === "string" ? { page: b.page } : {}),
-          });
+          return automation(
+            "automations.create",
+            { automation: b.automation, ...(typeof b.page === "string" ? { page: b.page } : {}) },
+            startWord(b.once),
+          );
         }
         case "PUT /api/agent/automations/:id/draft": {
           const b = await bodyOf(req);

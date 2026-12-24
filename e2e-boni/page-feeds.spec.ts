@@ -7,7 +7,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { arrow, step } from "./automation-data.ts";
 import { BEFORE } from "./automations-kit.ts";
-import { elsewhere, type FakePage, fault, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, emit, type FakePage, fault, openApp, recorded } from "./fixtures.ts";
 import { F, MOV } from "./money-records.ts";
 
 /** The market of today, among the first the table shows. */
@@ -575,6 +575,42 @@ test("AU-134 · AU-203 · an automation that asks first and opens a page at the 
   await expect(toast).toContainText("Página preparada: «Detalle»");
   await toast.getByRole("button", { name: "Abrir" }).click();
   await expect(page.locator(".doc")).toContainText("Lo del mes");
+});
+
+test("AU-134 · AU-203 · reloaded while it waits for his answer, the page is used as before, its question is in «Ejecuciones» and answering it ends the run; its page is not opened by itself (task 275)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const one = asking();
+  // As the server keeps it for the window that opens again: the stand-in forgets what was started in the last one.
+  const kept = { id: "r_01jantes", at: Date.now(), startedBy: "page", ...one.run.gives };
+  await open(page, {
+    pages: [spending(button), detail],
+    automations: [total(), { ...one, runs: [kept] }],
+  });
+  const go = page.getByRole("button", { name: "Ver detalle" });
+  await go.click();
+  await expect(page.locator(".toast")).toContainText("Ver detalle: ");
+  await page.reload();
+  await expect(go).toBeEnabled();
+  await expect(go).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.locator(".sidebar").getByText("Automatizaciones", { exact: true }).click();
+  await page.getByText("Ir al detalle", { exact: true }).first().click();
+  await page.getByRole("tab", { name: "Ejecuciones" }).click();
+  await expect(page.locator(".auto-runs-item")).toHaveCount(1);
+  const asks = page.locator(".auto-run-asks");
+  await asks.getByRole("button", { name: "Sí", exact: true }).click();
+  await asks.getByRole("button", { name: "Enviar" }).click();
+  await expect.poll(() => noted(page, "__autoAnswer")).toHaveLength(1);
+  await page.waitForTimeout(700);
+  await emit(page, { type: "run", automation: GO, run: kept.id, state: "done" });
+  await expect(asks).toHaveCount(0);
+  await expect(page.locator(".auto-runs-item")).not.toContainText("Esperando");
+  await page.waitForTimeout(1_200);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  // Reloading started nothing again.
+  expect((await noted(page, "__pressed")) ?? []).toEqual([]);
 });
 
 /** One that waits as `waits` says before it opens the page: for an hour, or for one it calls. */
