@@ -211,6 +211,7 @@ export async function serveV1(
     if (!s) return err(res, 401, "unauthorized", "La sesión ha terminado: vuelve a entrar");
     const c: Caller = { account: s.user.id, device: s.device };
     const id = params.id ?? "";
+    svc.chartsById(c);
     switch (route) {
       case "GET /api/v1/me":
         return send(res, 200, { user: s.user.name, device: s.device });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type CalEvent,
   type CollectionDef,
@@ -196,6 +197,26 @@ function boundFields(store: UserStore): Bound {
 }
 /** The ids devices gave to rows they made, with the record each became (`madeFrom`). */
 const MADE_FROM = "calendar/made";
+/**
+ * What tells a conflict from before the server's last start (task 245): which operation of the store each start's
+ * versions count from (`[version, operation]`, the last hundred), and which window wrote each row last
+ * (`[row, operation, windows]`, the last 200). A device may have a change waiting from a version of an earlier run.
+ */
+const VERSIONS = "calendar/versions";
+const WRITERS = "calendar/writers";
+const VERSIONS_KEPT = 100;
+const WRITERS_KEPT = 200;
+type Anchor = readonly [version: number, seq: number];
+type Writer = readonly [id: string, seq: number, by: readonly string[]];
+/** A list this server keeps in the store's settings; none when it is not one. */
+function keptList<T>(store: UserStore, key: string): T[] {
+  try {
+    const v: unknown = JSON.parse(store.setting(key) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
 /** The setting with what the server already made of each series (`SeriesMade`). */
 const SERIES_MADE = "calendar/series";
 function madeRows(store: UserStore): Map<string, string> {
@@ -1202,6 +1223,17 @@ export function saveCalendarDefs(
   );
 }
 
+/**
+ * Who a request's changes are of (`apply`): each window that made some, within its session, which goes by a digest (it
+ * is kept in the account's store); one that does not say (an app from before task 245), its session.
+ */
+export function windowsOf(token: string, by: unknown): string[] {
+  const session = createHash("sha256").update(token).digest("base64url").slice(0, 16);
+  const said = Array.isArray(by) && by.length > 0 && by.length <= 1000 ? by : [""];
+  const names = said.map((w) => (typeof w === "string" && /^[\w-]{1,40}$/.test(w) ? w : ""));
+  return [...new Set(names)].map((w) => (w ? `${session}:${w}` : session));
+}
+
 /** What the server serves as an account's calendar (its store: `StoreCalendar`). */
 export interface CalendarSource {
   readonly writable: boolean;
@@ -1211,7 +1243,7 @@ export interface CalendarSource {
   apply(
     base: number,
     changes: readonly RowChange[],
-    who: string,
+    who: string | readonly string[],
     device?: string,
   ): Promise<ApplyResult>;
   setReminders(
@@ -1273,8 +1305,18 @@ export class StoreCalendar implements CalendarSource {
   /** Row id -> entity id. */
   private entityOf = new Map<string, string>();
   private rowIdOf = new Map<string, string>();
-  private changedAt = new Map<string, { version: number; by: string | null }>();
-  private log: { version: number; upserts: Row[]; removes: string[]; full: boolean }[] = [];
+  private changedAt = new Map<string, { version: number; by: readonly string[] }>();
+  /** Each change told to the devices, `from` the version before it. */
+  private log: {
+    from: number;
+    version: number;
+    upserts: Row[];
+    removes: string[];
+    full: boolean;
+  }[] = [];
+  /** The first version of this run, and what versions count from, this run's last (`VERSIONS`). */
+  private started = 0;
+  private anchors: Anchor[] = [];
   private listeners = new Set<(c: Changes) => void>();
   private ghostKey = "";
   /**
@@ -1562,21 +1604,74 @@ export class StoreCalendar implements CalendarSource {
     if (!changed) return;
     // Versions start from the clock: a device that had an earlier run's version takes a new snapshot, never
     // stuck "ahead".
-    this.version = first ? Math.max(Date.now(), this.version + 1) : this.version + 1;
+    const from = this.version;
+    this.version = this.nextVersion(first, storeVersion);
     if (first) return;
     // New definitions change every row but those; a schema change alone only the ones that came out different.
     for (const r of redefined ? this.rows.values() : upserts)
       if (!asBefore.has(r.id))
-        this.changedAt.set(r.id, { version: this.version, by: who.get(r.id) ?? null });
+        this.changedAt.set(r.id, { version: this.version, by: [who.get(r.id) ?? []].flat() });
     for (const id of removes)
-      if (!this.rows.has(id)) this.changedAt.set(id, { version: this.version, by: null });
-    this.log.push({ version: this.version, upserts, removes, full: redefined });
+      if (!this.rows.has(id)) this.changedAt.set(id, { version: this.version, by: [] });
+    this.log.push({ from, version: this.version, upserts, removes, full: redefined });
     if (this.log.length > KEEP) this.log.shift();
     const c: Changes = redefined
       ? { version: this.version, full: true, upserts: [], removes: [] }
       : { version: this.version, upserts, removes };
     for (const l of this.listeners) l(c);
     if (this.writable) this.scheduleTopUp();
+  }
+
+  /**
+   * The version of what the store has at operation `seq`: it goes on with the operations, so that a version of an
+   * earlier run says how far a device had read then (`seqAt`). A change with no operation (a proposal's row) takes the
+   * next one, and versions count from there.
+   */
+  private nextVersion(first: boolean, seq: number): number {
+    if (first) this.anchors = keptList<Anchor>(this.store, VERSIONS);
+    const last = this.anchors.at(-1);
+    const next = last ? last[0] + Math.max(0, seq - last[1]) : 0;
+    if (!first && next > this.version) return next;
+    const version = first ? Math.max(Date.now(), next + 1) : this.version + 1;
+    if (first) this.started = version;
+    this.anchors = [...this.anchors, [version, seq] as const].slice(-VERSIONS_KEPT);
+    if (this.writable) this.store.setSetting(VERSIONS, JSON.stringify(this.anchors));
+    return version;
+  }
+
+  /** The store's last operation in `version`, of an earlier run; null when it is not known. */
+  private seqAt(version: number): number | null {
+    const i = this.anchors.findLastIndex((a) => a[0] <= version);
+    const at = this.anchors[i];
+    if (!at) return null;
+    return Math.min(at[1] + version - at[0], this.anchors[i + 1]?.[1] ?? Number.POSITIVE_INFINITY);
+  }
+
+  /**
+   * Whether row `id` was changed after version `base`, and not by one of `who`. This run knows it row by row; of one
+   * from before its start, the store's last operation on it says it (task 245: a server that started again took what
+   * waited on a device over what another had written meanwhile).
+   */
+  private changedSince(id: string, base: number, who: readonly string[]): boolean {
+    const c = this.changedAt.get(id);
+    if (c) return c.version > base && !c.by.some((w) => who.includes(w));
+    const seq = base < this.started ? this.seqAt(base) : null;
+    const last = seq === null ? null : this.store.lastChange(this.entityOf.get(id) ?? id);
+    if (seq === null || !last || last.seq <= seq) return false;
+    const by = keptList<Writer>(this.store, WRITERS).find((w) => w[0] === id && w[1] === last.seq);
+    return !by?.[2].some((w) => who.includes(w));
+  }
+
+  /** Keeps which windows wrote these rows, in the transaction that writes them (`WRITERS`). */
+  private keepWriters(ids: readonly string[], who: readonly string[], since: number): void {
+    const fresh = ids.flatMap((id): Writer[] => {
+      const last = this.store.lastChange(id);
+      return last && last.seq > since ? [[id, last.seq, who]] : [];
+    });
+    if (!fresh.length) return;
+    const now = new Set(fresh.map((w) => w[0]));
+    const kept = keptList<Writer>(this.store, WRITERS).filter((w) => !now.has(w[0]));
+    this.store.setSetting(WRITERS, JSON.stringify([...kept, ...fresh].slice(-WRITERS_KEPT)));
   }
 
   async snapshot(): Promise<Snapshot> {
@@ -1602,7 +1697,7 @@ export class StoreCalendar implements CalendarSource {
     if (
       since > this.version ||
       after.length === 0 ||
-      after[0]?.version !== since + 1 ||
+      (after[0]?.from ?? 0) > since ||
       after.some((c) => c.full)
     )
       return { version: this.version, full: true, upserts: [], removes: [] };
@@ -2006,15 +2101,17 @@ export class StoreCalendar implements CalendarSource {
   }
 
   /**
-   * A device's changes, made on version `base`. `who` is its session, what tells it from the others: `device` is only
-   * its name in the log, and every browser has the same one.
+   * A device's changes, made on version `base`. `who` made them, what tells it from the others: the window, or each of
+   * those whose changes go together (two tabs are two, task 245). `device` is only its name in the log, and every
+   * browser has the same one.
    */
   async apply(
     base: number,
     changes: readonly RowChange[],
-    who: string,
-    device = who,
+    who: string | readonly string[],
+    device = [who].flat()[0] ?? "",
   ): Promise<ApplyResult> {
+    const makers = [who].flat();
     if (!this.writable) throw new Error("This server does not write (BONI_WRITE)");
     this.poll();
     const aliases: Record<string, string> = {};
@@ -2045,10 +2142,7 @@ export class StoreCalendar implements CalendarSource {
       return !e || e.deleted !== undefined;
     };
     const batch = [...last.values()].filter((c) => !gone(c));
-    const conflict = batch.map(idOf).filter((id) => {
-      const c = this.changedAt.get(id);
-      return !!c && c.version > base && c.by !== who;
-    });
+    const conflict = batch.map(idOf).filter((id) => this.changedSince(id, base, makers));
     if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
     // written before it, and the device is told why (a client error, never a server failure).
@@ -2057,8 +2151,10 @@ export class StoreCalendar implements CalendarSource {
     let made = this.madeFrom;
     try {
       touched = this.store.batch(() => {
+        const since = this.store.version();
         const written = this.write(batch, idOf, aliases, device, left);
         made = this.keepMade(aliases);
+        this.keepWriters(written, makers, since);
         return written;
       });
     } catch (e) {
@@ -2070,7 +2166,8 @@ export class StoreCalendar implements CalendarSource {
     this.poll();
     // What this device just wrote is not a conflict for its next write: these rows, and any that its change changed.
     for (const [id, c] of this.changedAt)
-      if (c.version > before || touched.includes(id)) c.by = who;
+      if (c.version > before) c.by = makers;
+      else if (touched.includes(id)) c.by = [...new Set([...c.by, ...makers])];
     return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
   }
 

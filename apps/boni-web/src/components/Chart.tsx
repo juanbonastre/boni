@@ -166,25 +166,59 @@ const height = (r: Rect) => r.bottom - r.top;
 /** The highest a chart's value axis has to reach: its tallest column (or stack), its highest point, its average. */
 const highest = (series: ChartSeries[], average: number | null, stacked: boolean): number =>
   Math.max(
+    0,
     average ?? 0,
     ...(stacked
       ? (series[0]?.points ?? []).map((_, i) => stackOf(series, i))
       : series.flatMap((s) => s.points.map((p) => p.value))),
   );
-/** What a stack adds up to: what is below zero is not in it. */
-const stackOf = (series: ChartSeries[], i: number) =>
-  series.reduce((sum, s) => sum + Math.max(s.points[i]?.value ?? 0, 0), 0);
+/** The lowest it has to reach: 0, or what is under it (task 245: a chart of negative values drew nothing). */
+const lowest = (series: ChartSeries[], average: number | null, stacked: boolean): number =>
+  Math.min(
+    0,
+    average ?? 0,
+    ...(stacked
+      ? (series[0]?.points ?? []).map((_, i) => stackOf(series, i, -1))
+      : series.flatMap((s) => s.points.map((p) => p.value))),
+  );
+/** How far a stack goes over zero, or (`side` -1) under it: what is negative is stacked downwards. */
+const stackOf = (series: ChartSeries[], i: number, side: 1 | -1 = 1) =>
+  series.reduce((sum, s) => sum + side * Math.max(side * (s.points[i]?.value ?? 0), 0), 0);
+
+/** The ticks of a chart's value axis: from its lowest value, or 0, to its highest. */
+const axisOf = (
+  series: ChartSeries[],
+  average: number | null,
+  stacked: boolean,
+  compact: boolean,
+  unit: string,
+) =>
+  M.axisTicks(
+    highest(series, average, stacked),
+    compact ? 3 : 4,
+    unit,
+    lowest(series, average, stacked),
+  );
+
+/** Where each value goes in the plot. Under zero, the lowest leaves room for its own label over the axis' names. */
+function valueScale(plot: Rect, ticks: number[]): (v: number) => number {
+  const low = ticks[0]!;
+  const top = ticks[ticks.length - 1]!;
+  const bottom = plot.bottom - (low < 0 ? 14 : 0);
+  return (v) => bottom - ((v - low) / (top - low)) * (bottom - plot.top);
+}
 
 /** The width the value axis' labels take: «2,5 mil» needs more than «50». */
 function axisRoom(data: ChartData, look: Look, compact: boolean): number {
   if (!TIME_KINDS.has(data.kind)) return 0;
-  const max = highest(
+  const unit = data.unit ?? "EUR";
+  const labels = axisOf(
     data.series,
     look.reference ? (data.average ?? null) : null,
     data.kind === "stacked_bar",
-  );
-  const unit = data.unit ?? "EUR";
-  const labels = M.axisTicks(max, compact ? 3 : 4, unit).map((v) => M.compact(v, unit));
+    compact,
+    unit,
+  ).map((v) => M.compact(v, unit));
   return Math.ceil(Math.max(...labels.map((l) => textWidth(l, compact ? 10 : 11)))) + 10;
 }
 
@@ -227,17 +261,21 @@ function geometry(
   return { plot, band, indexAt };
 }
 
-/** Rounded at the data end, square at the baseline. */
+/** Rounded at the data end (`to`: where the bar grows from its baseline), square at the baseline. */
 function barPath(
   x: number,
   y: number,
   w: number,
   h: number,
   radius: number,
-  horizontal: boolean,
+  to: "up" | "down" | "right" | "left",
 ): string {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));
-  if (horizontal) {
+  if (to === "down")
+    return `M${x},${y}V${y + h - r}A${r},${r} 0 0 0 ${x + r},${y + h}H${x + w - r}A${r},${r} 0 0 0 ${x + w},${y + h - r}V${y}Z`;
+  if (to === "left")
+    return `M${x + w},${y}H${x + r}A${r},${r} 0 0 0 ${x},${y + r}V${y + h - r}A${r},${r} 0 0 0 ${x + r},${y + h}H${x + w}Z`;
+  if (to === "right") {
     return `M${x},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h - r}A${r},${r} 0 0 1 ${x + w - r},${y + h}H${x}Z`;
   }
   return `M${x},${y + h}V${y + r}A${r},${r} 0 0 1 ${x + r},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h}Z`;
@@ -753,7 +791,7 @@ const textBox = (x: number, base: number, w: number, size: number): Box => ({
   bottom: base + 2,
 });
 
-/** A value and its mark: the top of its column, or its point. */
+/** A value and its mark: the end of its column (its top, or its foot under zero), or its point. */
 interface Marked {
   x: number;
   y: number;
@@ -762,7 +800,7 @@ interface Marked {
 
 /**
  * The texts of a chart over an axis, each where it fits (`placeLabels`): the last value first (it is what is new),
- * then the average's name, then the others from the highest. The average's line goes across the plot.
+ * then the average's name, then the others from the furthest from zero. The average's line goes across the plot.
  */
 function PlotTexts({
   c,
@@ -786,7 +824,7 @@ function PlotTexts({
   /** The values give way to what the pointer says; the average's name stays where it was. */
   hidden: boolean;
 }) {
-  const shown = average != null && average > 0;
+  const shown = average != null && average !== 0;
   const ay = shown ? Math.round(y(average)) + 0.5 : 0;
   const size = valueSize(c) - 1;
   const nameSize = axisSize(c);
@@ -819,15 +857,22 @@ function PlotTexts({
               spot(v.x + aside, under - 3, w),
               spot(v.x - aside, under - 3, w),
             ]
-          : [
-              spot(v.x, over, w),
-              // The average's line would go through it: just over the line.
-              ...(shown && ay < v.y && v.y - ay < size + 10 ? [spot(v.x, ay - 4, w)] : []),
-            ],
+          : v.value < 0
+            ? [
+                spot(v.x, v.y + 4 + size * 0.8, w),
+                ...(shown && ay > v.y && ay - v.y < size + 10
+                  ? [spot(v.x, ay + 4 + size * 0.8, w)]
+                  : []),
+              ]
+            : [
+                spot(v.x, over, w),
+                // The average's line would go through it: just over the line (under it, below zero).
+                ...(shown && ay < v.y && v.y - ay < size + 10 ? [spot(v.x, ay - 4, w)] : []),
+              ],
       });
     });
   const newest = String(last);
-  const height = (w: Wanted) => values[Number(w.id)]?.value ?? 0;
+  const height = (w: Wanted) => Math.abs(values[Number(w.id)]?.value ?? 0);
   wanted.sort((a, b) =>
     a.id === newest ? -1 : b.id === newest ? 1 : height(b) - height(a) || +b.id - +a.id,
   );
@@ -901,9 +946,9 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
   const n = main.length;
   if (n === 0) return { svg: <Empty c={c} />, tip: null };
   const g = geometry("bar", c.w, c.h, n, c.compact, c.look);
-  const ticks = M.axisTicks(highest(series, average, stacked), c.compact ? 3 : 4, c.unit);
-  const top = ticks[ticks.length - 1]!;
-  const y = (v: number) => g.plot.bottom - (v / top) * height(g.plot);
+  const ticks = axisOf(series, average, stacked, c.compact, c.unit);
+  const y = valueScale(g.plot, ticks);
+  const zero = y(0);
   const hi = c.hover ? g.indexAt(c.hover.x, c.hover.y) : null;
   const groups = stacked ? 1 : series.length;
   const groupW = Math.min(groups === 1 ? 24 : 12 * groups, g.band * 0.72);
@@ -919,8 +964,8 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
           key={`nd${i}`}
           x1={cx - groupW / 4}
           x2={cx + groupW / 4}
-          y1={g.plot.bottom - 4}
-          y2={g.plot.bottom - 4}
+          y1={zero - 4}
+          y2={zero - 4}
           className="no-data"
         />,
       );
@@ -928,58 +973,64 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
     }
     const alpha = p0.partial ? 0.55 : 1;
     if (stacked) {
-      let base = 0;
-      const visible = series
-        .map((_, si) => si)
-        .filter((si) => (series[si]!.points[i]?.value ?? 0) > 0);
-      visible.forEach((si, k) => {
-        const v = series[si]!.points[i]!.value;
-        const yTop = y((base + v) * c.entry);
-        const yBottom = y(base * c.entry) - (k === 0 ? 1 : 0);
-        const hgt = yBottom - yTop;
-        if (hgt > 0.5) {
-          const x = cx - barW / 2;
-          marks.push(
-            k === visible.length - 1 ? (
-              <path
-                key={`s${i}-${si}`}
-                d={barPath(x, yTop, barW, hgt, 4, false)}
-                fill={c.colors[si]}
-                opacity={alpha}
-              />
-            ) : (
-              <rect
-                key={`s${i}-${si}`}
-                x={x}
-                y={yTop}
-                width={barW}
-                height={hgt}
-                fill={c.colors[si]}
-                opacity={alpha}
-              />
-            ),
-          );
-          if (k > 0)
+      // What is negative is stacked under zero, each side from the baseline outwards.
+      for (const side of [1, -1] as const) {
+        let base = 0;
+        const visible = series
+          .map((_, si) => si)
+          .filter((si) => side * (series[si]!.points[i]?.value ?? 0) > 0);
+        visible.forEach((si, k) => {
+          const v = series[si]!.points[i]!.value;
+          const near = y(base * c.entry) - (k === 0 ? side : 0);
+          const far = y((base + v) * c.entry);
+          const yTop = Math.min(near, far);
+          const hgt = side * (near - far);
+          if (hgt > 0.5) {
+            const x = cx - barW / 2;
             marks.push(
-              <line
-                key={`sep${i}-${si}`}
-                x1={x}
-                x2={x + barW}
-                y1={yBottom}
-                y2={yBottom}
-                className="seg-sep"
-              />,
+              k === visible.length - 1 ? (
+                <path
+                  key={`s${i}-${si}`}
+                  d={barPath(x, yTop, barW, hgt, 4, side > 0 ? "up" : "down")}
+                  fill={c.colors[si]}
+                  opacity={alpha}
+                />
+              ) : (
+                <rect
+                  key={`s${i}-${si}`}
+                  x={x}
+                  y={yTop}
+                  width={barW}
+                  height={hgt}
+                  fill={c.colors[si]}
+                  opacity={alpha}
+                />
+              ),
             );
-        }
-        base += v;
-      });
+            if (k > 0)
+              marks.push(
+                <line
+                  key={`sep${i}-${si}`}
+                  x1={x}
+                  x2={x + barW}
+                  y1={near}
+                  y2={near}
+                  className="seg-sep"
+                />,
+              );
+          }
+          base += v;
+        });
+      }
     } else {
       series.forEach((s, si) => {
         const p = s.points[i];
         if (!p) return;
         const left = cx - groupW / 2 + si * (barW + gap);
-        const yTop = y(Math.max(p.value, 0) * c.entry);
-        const hgt = g.plot.bottom - 1 - yTop;
+        const end = y(p.value * c.entry);
+        const side = p.value < 0 ? -1 : 1;
+        const near = zero - side;
+        const hgt = side * (near - end);
         if (hgt > 0.5) {
           const fill =
             c.look.colorful && series.length === 1
@@ -988,7 +1039,14 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
           marks.push(
             <path
               key={`b${i}-${si}`}
-              d={barPath(left, yTop, barW, hgt, Math.min(4, barW / 2), false)}
+              d={barPath(
+                left,
+                Math.min(near, end),
+                barW,
+                hgt,
+                Math.min(4, barW / 2),
+                side > 0 ? "up" : "down",
+              )}
               fill={fill}
               opacity={alpha}
             />,
@@ -997,21 +1055,20 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
       });
     }
   }
-  // The value over each column (over the stack, or over the tallest of a group).
-  const tops = main.map((p, i) =>
-    p.no_data
-      ? null
-      : stacked
-        ? stackOf(series, i)
-        : Math.max(...series.map((ser) => Math.max(ser.points[i]?.value ?? 0, 0))),
-  );
+  // The value over each column, or under one that goes down (a stack's: all it adds up to, as its tooltip says).
+  const ends = main.map((p, i) => {
+    if (p.no_data) return null;
+    if (!stacked) return { value: p.value, from: p.value };
+    const value = series.reduce((sum, s) => sum + (s.points[i]?.value ?? 0), 0);
+    return { value, from: stackOf(series, i, value < 0 ? -1 : 1) };
+  });
   const middle = (i: number) => g.plot.left + g.band * (i + 0.5);
   let tip: Tip | null = null;
   if (hi != null) {
     const cx = g.plot.left + g.band * (hi + 0.5);
     const stackTop = stacked
       ? stackOf(series, hi)
-      : Math.max(...series.map((ser) => Math.max(ser.points[hi]?.value ?? 0, 0)));
+      : Math.max(0, ...series.map((ser) => ser.points[hi]?.value ?? 0));
     tip = {
       x: cx,
       y: y(stackTop),
@@ -1031,22 +1088,26 @@ function drawColumns(c: DrawCtx, series: ChartSeries[], average: number | null, 
           <PlotTexts
             c={c}
             plot={g.plot}
-            values={tops.map((v, i) => (v == null ? null : { x: middle(i), y: y(v), value: v }))}
+            values={ends.map((v, i) =>
+              v == null ? null : { x: middle(i), y: y(v.from), value: v.value },
+            )}
             average={series.length === 1 ? average : null}
             y={y}
             marks={{
-              boxes: tops.flatMap((v, i) =>
-                v
-                  ? [
+              boxes: main.flatMap((p, i) => {
+                const up = stacked ? stackOf(series, i) : Math.max(p.value, 0);
+                const down = stacked ? stackOf(series, i, -1) : Math.min(p.value, 0);
+                return p.no_data || up === down
+                  ? []
+                  : [
                       {
                         left: middle(i) - groupW / 2,
                         right: middle(i) + groupW / 2,
-                        top: y(v),
-                        bottom: g.plot.bottom,
+                        top: y(up),
+                        bottom: y(down),
                       },
-                    ]
-                  : [],
-              ),
+                    ];
+              }),
             }}
             points={false}
             hidden={false}
@@ -1093,7 +1154,11 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
   if (!main.length) return { svg: <Empty c={c} />, tip: null };
   const rows = hbarRows(main, cmp?.points, c.w, c.h, c.compact, c.look);
   const g = geometry("hbar", c.w, c.h, rows.length, c.compact, c.look);
-  const top = Math.max(1, ...rows.map(([p, q]) => Math.max(p.value, q?.value ?? 0)));
+  // Zero is at the left, further in when something goes under it, at the right when all does.
+  const low = Math.min(0, ...rows.map(([p, q]) => Math.min(p.value, q?.value ?? 0)));
+  const high = Math.max(low < 0 ? 0 : 1, ...rows.map(([p, q]) => Math.max(p.value, q?.value ?? 0)));
+  const x = (v: number) => g.plot.left + ((v - low) / (high - low)) * width(g.plot);
+  const zero = x(0);
   const written = M.alike(
     rows.map(([p]) => p.value),
     c.unit,
@@ -1109,8 +1174,8 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
       <g>
         <HoverBand plot={g.plot} band={g.band} i={hi} horizontal />
         <line
-          x1={g.plot.left + 0.5}
-          x2={g.plot.left + 0.5}
+          x1={zero + 0.5}
+          x2={zero + 0.5}
           y1={g.plot.top}
           y2={g.plot.bottom}
           className="baseline"
@@ -1118,11 +1183,10 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
         {rows.map(([p, prev], i) => {
           const cy = g.plot.top + g.band * (i + 0.5);
           const alpha = 1;
-          const bw = (Math.max(p.value, 0) / top) * width(g.plot) * c.entry;
-          const px = prev
-            ? g.plot.left + 1 + (Math.max(prev.value, 0) / top) * width(g.plot)
-            : null;
-          const end = Math.max(g.plot.left + 1 + bw, px ?? 0);
+          const bw = Math.abs(x(p.value) - zero) * c.entry;
+          const px = prev ? x(prev.value) + 1 : null;
+          // A value is written at the right of its bar, or of the baseline when the bar goes to the left.
+          const end = Math.max(zero + 1 + (p.value > 0 ? bw : 0), px ?? 0);
           return (
             <g key={p.key} opacity={alpha}>
               <text
@@ -1137,7 +1201,14 @@ function drawHBars(c: DrawCtx, series: ChartSeries[]) {
               </text>
               {bw > 0.5 && (
                 <path
-                  d={barPath(g.plot.left + 1, cy - barH / 2, bw, barH, 4, true)}
+                  d={barPath(
+                    p.value < 0 ? zero - bw : zero + 1,
+                    cy - barH / 2,
+                    bw,
+                    barH,
+                    4,
+                    p.value < 0 ? "left" : "right",
+                  )}
                   fill={
                     p.key === REST
                       ? "var(--muted)"
@@ -1196,9 +1267,9 @@ function drawLines(c: DrawCtx, series: ChartSeries[], average: number | null, fi
   const n = main.length;
   if (n === 0) return { svg: <Empty c={c} />, tip: null };
   const g = geometry("line", c.w, c.h, n, c.compact, c.look);
-  const ticks = M.axisTicks(highest(series, average, false), c.compact ? 3 : 4, c.unit);
-  const top = ticks[ticks.length - 1]!;
-  const y = (v: number) => g.plot.bottom - (Math.max(v, 0) / top) * height(g.plot);
+  const ticks = axisOf(series, average, false, c.compact, c.unit);
+  const y = valueScale(g.plot, ticks);
+  const zero = y(0);
   const x = (i: number) => g.plot.left + g.band * (i + 0.5);
   const drawn = series.filter((s) => s.role !== "compare").length;
   // The compared period first (behind); then the series from last to first, so the largest one is on top.
@@ -1230,12 +1301,14 @@ function drawLines(c: DrawCtx, series: ChartSeries[], average: number | null, fi
     });
     runs.forEach((run, r) => {
       const line = run.map((i, k) => `${k ? "L" : "M"}${x(i)},${y(pts[i]!.value)}`).join("");
-      const area = `M${x(run[0]!)},${g.plot.bottom}${run.map((i) => `L${x(i)},${y(pts[i]!.value)}`).join("")}L${x(run[run.length - 1]!)},${g.plot.bottom}Z`;
+      const area = `M${x(run[0]!)},${zero}${run.map((i) => `L${x(i)},${y(pts[i]!.value)}`).join("")}L${x(run[run.length - 1]!)},${zero}Z`;
+      // The tint is strongest by the line and goes out at the baseline: upside down when all is under zero.
+      const under = run.every((i) => pts[i]!.value <= 0) && run.some((i) => pts[i]!.value < 0);
       if (fill === 1)
         paths.push(
           <g key={`a${si}-${r}`}>
             <defs>
-              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={gradId} x1="0" y1={under ? 1 : 0} x2="0" y2={under ? 0 : 1}>
                 <stop offset="0" stopColor={color} stopOpacity={0.22} />
                 <stop offset="1" stopColor={color} stopOpacity={0} />
               </linearGradient>
@@ -1344,7 +1417,9 @@ function drawLines(c: DrawCtx, series: ChartSeries[], average: number | null, fi
       </g>
     );
     const anchor = Math.max(
-      ...series.map((s) => (s.points[hi] && !s.points[hi]!.no_data ? s.points[hi]!.value : 0)),
+      ...series.flatMap((s) =>
+        s.points[hi] && !s.points[hi]!.no_data ? [s.points[hi]!.value] : [],
+      ),
     );
     tip = {
       x: x(hi),

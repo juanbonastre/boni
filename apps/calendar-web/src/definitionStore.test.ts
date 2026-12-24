@@ -87,6 +87,7 @@ beforeEach(async () => {
       case "/api/account":
         return json({ prefs: {}, externals: [], updated: 1 });
       case "/api/stream":
+        if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
         return new Response(
           new ReadableStream({
             start(c) {
@@ -98,6 +99,7 @@ beforeEach(async () => {
           }),
         );
       case "/api/apply":
+        if (refused) return new Response('{"error":"no-calendar"}', { status: 403 });
         sent.push(body.changes);
         return json({ version: snap.version, aliases: {} });
       case "/api/collections/definition":
@@ -140,11 +142,39 @@ describe("the only calendar loses its date column and gets it back (task 244)", 
     refused = true;
     define(() => {});
     await settle();
-    expect(app().remote.status).toBe("offline");
+    // Said as what it is, not as «Sin conexión» over its last copy (task 245).
+    expect(app().remote).toEqual({ status: "undated" });
+    expect([app().collections, app().views, app().data.events]).toEqual([[], [], []]);
     refused = false;
     define(() => {});
     await settle();
     expect(app().remote.status).toBe("live");
+    expect(app().data.events.map((e) => e.title)).toEqual(["A", "B"]);
+  });
+
+  it("a device that opens without a calendar says so too, and shows it when its date is back", async () => {
+    await app().disconnectServer();
+    refused = true;
+    await app().connectServer("https://boni.example.com", "elena", "x");
+    await settle();
+    expect(app().remote).toEqual({ status: "undated" });
+    refused = false;
+    // The stream, refused for the same, tries again by itself.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(app().remote.status).toBe("live");
+    expect(app().data.events.map((e) => e.title)).toEqual(["A", "B"]);
+  });
+
+  it("what was changed before is kept to be sent, not dropped as refused", async () => {
+    refused = true;
+    app().updateEvent("e_a", { title: "A nueva" });
+    await settle();
+    expect(sent).toEqual([]);
+    expect(app().unsent).toBe(1);
+    refused = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sent.flat()).toMatchObject([{ op: "upsert", row: { values: { title: "A nueva" } } }]);
+    expect(app().unsent).toBe(0);
   });
 });
 

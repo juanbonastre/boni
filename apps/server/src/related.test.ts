@@ -3,7 +3,7 @@ import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
 import { createByName } from "./byName.ts";
-import { addFile, DataError, FILES_INTO, fileInline, rowUiOf, setRowUi } from "./data.ts";
+import { addFile, DataError, FILES_INTO, fileInline, listRows, rowUiOf, setRowUi } from "./data.ts";
 import { createPage } from "./pages.ts";
 import { foundRows, relatedTo, titledRows } from "./related.ts";
 import { seed, type TypeSpec, typeId } from "./seed.test-util.ts";
@@ -72,6 +72,23 @@ describe("what points to a record («Relacionado»)", () => {
       [id("personas/ana.md")]: "Ana Ejemplo",
       [id("finanzas/deudas/d.md")]: "Deuda de Ana",
     });
+  });
+
+  it("one deleted for good is told from one with no title; one in the trash keeps its name (task 245)", () => {
+    const { store, id } = fresh();
+    const by = { actor: "user", device: "prueba" } as const;
+    const [ana, movement] = [id("personas/ana.md"), id("finanzas/movimientos/m.md")];
+    expect(relatedTo(store, movement)).not.toHaveProperty("purged");
+    store.remove(ana, by);
+    expect(relatedTo(store, movement).titles[ana]).toBe("Ana Ejemplo");
+    store.purge([ana], by);
+    const r = relatedTo(store, movement);
+    expect(r).toMatchObject({ purged: [ana] });
+    // Its title stays empty, which is all an app from before reads.
+    expect(r.titles[ana]).toBe("");
+    // The table's rows say it the same way.
+    const type = store.get(movement)?.entity.type as string;
+    expect(listRows(store, type)).toMatchObject({ purged: [ana] });
   });
 
   it("a relation to a mother counts for the records of her branch (D-18); an archived one does not", () => {

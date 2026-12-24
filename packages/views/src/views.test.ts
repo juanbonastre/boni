@@ -92,6 +92,25 @@ describe("charts of any type", () => {
     expect(d.unit).toBe("");
   });
 
+  it("a relation to one deleted for good says so, never its id (task 245)", () => {
+    const of = (title: string | null) =>
+      entityProfile(LIBRO, { zone: "Europe/Madrid", dateField: "f_fin", titleOf: () => title });
+    const spec = {
+      title: "Autores",
+      kind: "hbar" as const,
+      measure: "count",
+      x: { field: "f_autor" },
+      period: { kind: "all" as const },
+    };
+    const label = (title: string | null, more: object = {}) =>
+      computeChart(of(title), spec, BOOKS, { ...opts, ...more }).series[0]?.points.map(
+        (q) => q.label,
+      );
+    expect(label(null)).toContain("Borrado para siempre");
+    expect(label(null, { lang: "en" })).toContain("Deleted forever");
+    expect(label("Ana Ejemplo")).toContain("Ana Ejemplo");
+  });
+
   it("counts by month, averages a number by a select, labels relations by their titles", () => {
     const byMonth = computeChart(
       p,

@@ -41,6 +41,7 @@ import {
   StoreCalendar,
   storedCalendarDefs,
   taskDoneField,
+  windowsOf,
 } from "./calendarStore.ts";
 import {
   addColumn,
@@ -293,6 +294,7 @@ const CONFLICTS = new Set([
   "would-empty",
   "changed",
   "body-changed",
+  "text-changed",
   "stale",
 ]);
 
@@ -865,7 +867,7 @@ export function makeApp(opts: ServerOptions): App {
             200,
             calendar
               ? await todayOf(store, calendar, { tz, now: now(), device: s.device })
-              : { day: null, items: [] },
+              : { day: null, items: [], total: 0 },
           );
         }
         // The app's language: what Boni writes on its own is in it (packages/store language.ts).
@@ -1181,7 +1183,16 @@ export function makeApp(opts: ServerOptions): App {
           const b = await bodyOf(req);
           const id = params.id ?? "";
           if (inTrash(store, id)) return send(res, 410, { error: "deleted" });
-          const row = updateRow(store, id, b.values, s.device, b.body, b.was, b.bodyPart);
+          const row = updateRow(
+            store,
+            id,
+            b.values,
+            s.device,
+            b.body,
+            b.was,
+            b.bodyPart,
+            b.bodyWas,
+          );
           return send(res, 200, { row });
         }
         if (route === "DELETE /api/data/rows/:id") {
@@ -1591,7 +1602,7 @@ export function makeApp(opts: ServerOptions): App {
         const r = await calendar.apply(
           base,
           b.changes as RowChange[],
-          tokenOf(req) ?? "",
+          windowsOf(tokenOf(req) ?? "", b.by),
           sessionUser(db, tokenOf(req))?.device,
         );
         if (r.ok) return send(res, 200, r);

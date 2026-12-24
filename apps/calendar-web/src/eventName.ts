@@ -5,11 +5,13 @@ import {
   civilFromDays,
   formatMinute,
   type Locale,
+  MS_DAY,
   monthNames,
   toLocal,
   weekday,
   weekdayNames,
 } from "@boni/calendar";
+import { dayText } from "./dateText.ts";
 import { t } from "./i18n.ts";
 
 /** «lunes, 22 de diciembre», "Monday, December 22". */
@@ -56,4 +58,33 @@ export function eventHours(ev: CalEvent, h24: boolean, locale: Locale): string {
   const { start, end, tz } = ev.when;
   const at = (ms: number) => formatMinute(toLocal(ms, tz).minute, h24, locale);
   return `${at(start)}–${at(end)}`;
+}
+
+/**
+ * An event's hours in a list of days, or «Todo el día»: one that lasts a day or more also says the days it begins and
+ * ends on («Mar 16 10:00–Jue 18 12:00»), as its hours alone would be of the day they are read under.
+ */
+export function eventSpan(ev: CalEvent, h24: boolean, locale: Locale): string {
+  const w = ev.when;
+  const allDay = w.kind === "allday" ? t("grid.allDay", undefined, locale) : "";
+  if (w.kind === "allday" ? w.endDay <= w.startDay : w.end - w.start < MS_DAY)
+    return allDay || eventHours(ev, h24, locale);
+  const [from, to]: { day: CivilDay; minute?: number }[] =
+    w.kind === "allday"
+      ? [{ day: w.startDay }, { day: w.endDay }]
+      : [toLocal(w.start, w.tz), toLocal(w.end, w.tz)];
+  if (!from || !to) return allDay;
+  const [a, b] = [civilFromDays(from.day), civilFromDays(to.day)];
+  const text = (at: { day: CivilDay; minute?: number }) =>
+    [
+      // In one month the day of the week tells more than the month's name.
+      a.y === b.y && a.m === b.m
+        ? `${weekdayNames(locale, "short")[weekday(at.day)]}\u00a0${civilFromDays(at.day).d}`
+        : dayText(at.day, locale, a.y, { bare: true, name: false }),
+      at.minute === undefined ? "" : formatMinute(at.minute, h24, locale),
+    ]
+      .filter(Boolean)
+      .join("\u00a0");
+  const span = `${text(from)}–${text(to)}`;
+  return allDay ? `${allDay}, ${span}` : span;
 }

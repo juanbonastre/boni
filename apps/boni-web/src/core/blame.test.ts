@@ -62,6 +62,13 @@ describe("who wrote each block of a record's page", () => {
     expect(own.map((b) => got[b.id]?.by)).toEqual(["user:0", "user:2", "user:4"]);
   });
 
+  it("finds a toggle, a callout and a line written escaped (task 245)", () => {
+    const written = ["- ▾ Viaje", "", "> [!callout|💡] Ojo", "", "\\- 3 grados"];
+    const own = markdownToBlocks(written.join("\n"));
+    const marks = alignBlame(own, blamed(written.map((l, i) => [l, `w${i}`, i])));
+    expect(own.map((b) => marks[b.id]?.by)).toEqual(["w0", "w2", "w4"]);
+  });
+
   it("a block the blame does not have (written since it was read) has no one", () => {
     const more = [...blocks, ...markdownToBlocks("Algo escrito ahora mismo.")];
     const again = alignBlame(more, blamed([["Un fin de semana", "import", 1]]));

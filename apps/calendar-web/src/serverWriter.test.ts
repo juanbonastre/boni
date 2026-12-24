@@ -1,6 +1,6 @@
 import type { Row, RowChange } from "@boni/calendar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Outbox, type Remote, RemoteError } from "./remote.ts";
+import { type Outbox, type Remote, RemoteError, WINDOW } from "./remote.ts";
 import {
   ANSWER_MS,
   aliases,
@@ -59,6 +59,28 @@ describe("ServerWriter", () => {
     expect(sent).toEqual([{ base: 7, changes: [up(row("a.md", "Uno"))] }]);
     expect(w.outbox).toEqual([]);
     expect(saved.at(-1)).toEqual([]);
+  });
+
+  it("says which windows made what it sends: this one, and those of a queue left by another (task 245)", async () => {
+    const { remote } = fakeServer(() => ({ version: 8, aliases: {} }));
+    const hooks: WriterHooks = {
+      remote: () => remote,
+      version: () => 7,
+      save: async () => {},
+      sent: () => {},
+      rejected: () => {},
+    };
+    const change = (title: string) => [up(row("a.md", title))];
+    const w = new ServerWriter(hooks, [
+      { base: 5, changes: change("De antes") },
+      { base: 6, changes: change("De otra"), by: "otra" },
+    ]);
+    await w.apply(change("De esta"));
+    await w.flush();
+    expect(vi.mocked(remote.apply).mock.calls.map((c) => [c[0], c[3]])).toEqual([
+      [5, ["", "otra", WINDOW]],
+    ]);
+    expect(WINDOW).toMatch(/^\w{3,40}$/);
   });
 
   it("keeps the queue without a connection, shows it over the server's rows, and sends it later", async () => {

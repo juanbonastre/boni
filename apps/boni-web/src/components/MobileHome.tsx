@@ -36,7 +36,7 @@ import { useChartData } from "./ChartCard.tsx";
 import { LargeTitle, Tick } from "./MobileParts.tsx";
 import { RejectedList } from "./Rejected.tsx";
 import { SignedOut } from "./SignedOut.tsx";
-import { CalendarLink, dayWords, useToday } from "./TodayView.tsx";
+import { CalendarLink, dayWords, TodayLeft, useToday } from "./TodayView.tsx";
 
 const initials = (user: string) =>
   user
@@ -186,6 +186,7 @@ export function MobileHome() {
           ) : (
             <p className="m-hint">{t("home.todayNone")}</p>
           )}
+          <TodayLeft className="m-hint" />
           <CalendarLink className="m-off-home" />
         </section>
       )}

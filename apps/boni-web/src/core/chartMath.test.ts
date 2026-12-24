@@ -21,6 +21,14 @@ describe("an axis' labels", () => {
     expect(written(2160)).toEqual(["0min", "10h", "20h", "30h", "40h"]);
     expect(written(45)).toEqual(["0min", "20min", "40min", "1h"]);
   });
+
+  it("task 245 · go under zero as far as the values do, and zero is one of them", () => {
+    expect(M.ticks(0, 4, -870)).toEqual([-1000, -750, -500, -250, 0]);
+    expect(M.ticks(870, 4, -719)).toEqual([-1000, -500, 0, 500, 1000]);
+    expect(M.ticks(3, 4, -100)).toEqual([-100, -50, 0, 50]);
+    const time = M.axisTicks(60, 4, "min", -300);
+    expect(time.map((v) => M.compact(v, "min"))).toEqual(["-6h", "-4h", "-2h", "0min", "2h"]);
+  });
 });
 
 describe("values shown together", () => {

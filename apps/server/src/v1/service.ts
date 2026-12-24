@@ -426,6 +426,31 @@ export class V1Service {
       ),
     };
   }
+  /** The accounts whose charts were looked at since the server started (`chartsById`). */
+  private readonly looked = new Set<number>();
+  /**
+   * The charts kept by a project's title, from before task 244, by its id from now on: once in each run of the server,
+   * before anything reads them, so that a rename no longer empties one nobody saved again (task 245).
+   */
+  chartsById(c: Caller): void {
+    if (this.looked.has(c.account)) return;
+    try {
+      this.fin(c);
+    } catch {
+      return; // no money in Boni yet: looked at when there is
+    }
+    this.looked.add(c.account);
+    for (const spec of this.store.charts(c.account)) {
+      if (!spec.filters?.some((f) => f.field === "related")) continue;
+      try {
+        const kept = this.kept(c, spec);
+        if (JSON.stringify(kept.filters) !== JSON.stringify(spec.filters))
+          this.store.updateChart(c.account, spec.id, { ...spec, filters: kept.filters });
+      } catch (e) {
+        if (!(e instanceof Invalid)) throw e; // one its catalogue no longer takes: left as it is
+      }
+    }
+  }
   private checked(spec: V1ChartSpec): V1ChartSpec {
     try {
       validate(moneyProfile, spec);

@@ -3,15 +3,18 @@ import * as F from "./format.ts";
 
 /** Pure helpers for axes and number formats, in the app's language (`core/format.ts`). */
 
-/** Clean axis ticks from 0 up to at least `max`: 0, 50, 100, 150 ... about `count` steps. */
-export function ticks(max: number, count = 4): number[] {
-  if (!(max > 0)) return [0, 1];
-  const raw = max / count;
+/** Clean axis ticks from 0 (from `min` or below, when it is under 0) up to at least `max`: 0, 50, 100, 150 ... about
+ * `count` steps; 0 is always one of them. */
+export function ticks(max: number, count = 4, min = 0): number[] {
+  const [low, high] = [Math.min(min, 0), Math.max(max, 0)];
+  if (!(high > low)) return [0, 1];
+  const raw = (high - low) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
-  const n = Math.max(1, Math.ceil(max / step - 1e-9));
+  const first = -Math.ceil(-low / step - 1e-9);
+  const n = Math.max(1, Math.ceil(high / step - 1e-9) - first);
   // Rounded: 3 × 0.1 is 0.30000000000000004 in floating point, and an axis must read 0,3.
-  return Array.from({ length: n + 1 }, (_, i) => Number((i * step).toPrecision(12)));
+  return Array.from({ length: n + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
 }
 
 /** Money: "1.234,56 €", "€1,234.56"; or without decimals ("1.235 €") when `decimals` is false. */
@@ -76,12 +79,14 @@ export const labelStep = (count: number, maxLabels: number) =>
   maxLabels <= 0 || count <= maxLabels ? 1 : Math.ceil(count / maxLabels);
 
 /** An axis' ticks in its unit: a time's go by whole hours once it has them (0, 10h, 20h), never 1.000 minutes. */
-export const axisTicks = (max: number, count: number, unit = "") =>
-  unit === "min" && max >= 120 ? ticks(max / 60, count).map((h) => h * 60) : ticks(max, count);
+export const axisTicks = (max: number, count: number, unit = "", min = 0) =>
+  unit === "min" && Math.max(max, -min) >= 120
+    ? ticks(max / 60, count, min / 60).map((h) => h * 60)
+    : ticks(max, count, min);
 
 /** An axis tick, short, as the language does: «2,5 mil», «1 M»; «2.5K», «1M»; a time, «10h». */
 export function compact(value: number, unit = ""): string {
-  if (unit === "min") return value >= 60 ? `${F.number(value / 60, 2)}h` : `${value}min`;
+  if (unit === "min") return Math.abs(value) >= 60 ? `${F.number(value / 60, 2)}h` : `${value}min`;
   const en = F.formatLanguage() === "en";
   if (Math.abs(value) >= 1_000_000) return `${F.number(value / 1_000_000, 2)}${en ? "M" : " M"}`;
   if (Math.abs(value) >= 1000) return `${F.number(value / 1000, 2)}${en ? "K" : " mil"}`;

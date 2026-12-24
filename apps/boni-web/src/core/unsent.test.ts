@@ -1,8 +1,9 @@
 import { measure, TIMED, under } from "@boni/pace";
-import { emptyPage, PAGE_LIMITS } from "@boni/views";
+import { emptyPage, PAGE_LIMITS, textMark } from "@boni/views";
 import { describe, expect, it } from "vitest";
 import type { DataRow, Page } from "./agent.ts";
 import {
+  alsoSent,
   answered,
   baseOf,
   blankBase,
@@ -383,5 +384,36 @@ describe("a write the server refuses (task 211)", () => {
     const got = ofAccount(list, "ejemplo.uno");
     expect(got.mine).toEqual([mine, newPageWrite("e_01", null, 5)]);
     expect(got.others).toEqual([theirs]);
+  });
+});
+
+describe("what a note's kept text was made on (task 245)", () => {
+  const made = { base: "Cero", was: [textMark("Cero")] };
+  const text = (body: string | undefined, at: number, m: typeof made | null = made) =>
+    rowWrite("r_01", body === undefined ? { a: "1" } : {}, body, at, undefined, m ?? undefined);
+  const madeIn = (list: readonly UnsentWrite[]) =>
+    list[0]?.kind === "row" ? list[0].bodyMade : null;
+
+  it("typed again, it is still made on the first, over any sent from here", () => {
+    const list = merged(merged([], text("Uno", 1)), text("Dos", 2, alsoSent(made, "Uno")));
+    expect(madeIn(list)).toEqual({ base: "Cero", was: [textMark("Cero"), textMark("Uno")] });
+    // A cell's write leaves it; one written over anything (an app from before) stays so.
+    expect(madeIn(merged(list, text(undefined, 3)))).toEqual(madeIn(list));
+    expect(madeIn(merged(list, text("Tres", 3, null)))).toBeUndefined();
+  });
+
+  it("goes with the text, and comes back from the device only as it should be", () => {
+    const both = merged(merged([], text(undefined, 1)), text("Uno", 2))[0] as UnsentWrite;
+    expect(partsOf(both).map((p) => "bodyMade" in p)).toEqual([false, true]);
+    expect(parseUnsent(JSON.stringify([both]))).toEqual([both]);
+    for (const bad of [null, 3, { base: 1, was: [] }, { base: "", was: [2] }, { base: "" }])
+      expect(madeIn(parseUnsent(JSON.stringify([{ ...both, bodyMade: bad }])))).toBeUndefined();
+  });
+
+  it("knows the last twenty texts sent, no more", () => {
+    let m = made;
+    for (let i = 0; i < 30; i++) m = alsoSent(m, `Texto ${i}`);
+    expect(m.was).toHaveLength(20);
+    expect(m.was.at(-1)).toBe(textMark("Texto 29"));
   });
 });

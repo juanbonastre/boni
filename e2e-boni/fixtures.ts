@@ -282,6 +282,8 @@ export interface Options {
   live?: { events: unknown[]; ms: number };
   /** Inicio's «Hoy» (`/api/data/today`): today's items of the calendars; null: a server without it. */
   today?: unknown[] | null;
+  /** How many things there are today, the ones «Hoy» leaves out too (task 245); without it, the answer does not say. */
+  todayTotal?: number;
   /**
    * «Memoria» (`/api/data/memories`): what Boni remembers, as the server's `MemoryView`s, kept here as it keeps them
    * (its versions, its 409 «changed», its «Deshacer»); null: a server without it (0.8.133). Default: nothing.
@@ -452,7 +454,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, kept } =
+      const { refusal, sameName, nameWith, kept, textMark } =
         w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -950,6 +952,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const titlesOf = () =>
         // One in the trash has its title still, as `asShown` (apps/server/src/data.ts) gives it.
         Object.fromEntries([...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]));
+      /** What was deleted for good, for what points to it (`asShown`). */
+      const purgedIds = () => (purged.size && !opts.purgeUnsaid ? { purged: [...purged] } : {});
       let rowSeq = 0;
       // The tree (apps/server/src/data.ts `treeOf`): each collection's mother and whether its notes show in the
       // sidebar (a folder of notes by default), and the records with a note. Collections made here are empty.
@@ -2725,6 +2729,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
                     opts.today ??
                     [],
+                  ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
                 }),
               ];
         if (p === "api/data/types")
@@ -3227,6 +3232,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                   ? Object.fromEntries(fileRows.map((r) => [r.id, r.values.f_title]))
                   : {}),
               },
+              ...purgedIds(),
             }),
           ];
         if (p === "api/data/types/t_libro/rows" && method === "GET") {
@@ -3241,6 +3247,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             JSON.stringify({
               rows: part,
               titles: titlesOf(),
+              ...purgedIds(),
               total: all.length,
               next: last && from + 2000 < all.length ? `${last.updated},${last.id}` : null,
               ghosts: id ? [] : ghosts,
@@ -3312,10 +3319,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const changed = changedSince(rows[i]!, body);
         if (changed.length)
           return [409, JSON.stringify({ error: "changed", fields: changed, row: rows[i] })];
+        const bb = (body ?? {}) as { body?: string; bodyWas?: string[] };
+        const text = (rows[i] as { body?: string }).body ?? "";
+        if (
+          bb.body !== undefined &&
+          bb.body !== text &&
+          bb.bodyWas?.includes(textMark(text)) === false
+        )
+          return [409, JSON.stringify({ error: "text-changed", text })];
         rowLog.push(m[1]!);
         const values = { ...rows[i]!.values, ...(b.values ?? {}) };
         for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
-        const bb = (body ?? {}) as { body?: string };
         rows[i] = {
           ...rows[i]!,
           values,
@@ -3620,6 +3634,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             rows: rows.filter((r) => ids.includes(r.id)),
             gone: ids.filter((id) => !rows.some((r) => r.id === id)),
             titles: titlesOf(),
+            ...purgedIds(),
             columns: {},
           };
           return [

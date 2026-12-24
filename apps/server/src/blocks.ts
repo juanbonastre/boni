@@ -59,8 +59,9 @@ function sources(store: UserStore, blocks: readonly unknown[], getSys: Sys | und
   };
   const titleOf = (id: string) => {
     const e = store.get(id)?.entity;
-    const def = e ? types[e.type] : undefined;
-    return e && def ? String(e.values[def.titleField] ?? "") : "";
+    if (!e) return null;
+    const def = types[e.type];
+    return def ? String(e.values[def.titleField] ?? "") : "";
   };
   return { types, rowsOf, titleOf };
 }
@@ -192,7 +193,7 @@ export function listedRows(
   fields: readonly string[],
   o: { device: string; now: number },
 ) {
-  const { rows, titles } = asShown(store, def, entities.slice(0, ROWS_LIMIT));
+  const { rows, ...named } = asShown(store, def, entities.slice(0, ROWS_LIMIT));
   if (!isSystemCollection(def.id))
     recordUserRead(
       store,
@@ -208,7 +209,7 @@ export function listedRows(
     type: def.id,
     rows,
     total: entities.length,
-    titles,
+    ...named,
     columns: isSystemCollection(def.id)
       ? {}
       : systemColumns(
@@ -245,7 +246,7 @@ function tableRowsOf(
     controls,
   });
   const latest = picked.sort((x, y) => y.updated - x.updated).slice(0, ROWS_LIMIT);
-  const { rows, titles } = asShown(store, def, latest);
+  const { rows, ...named } = asShown(store, def, latest);
   const ids = rows.map((r) => r.id);
   recordUserRead(store, o.device, "data.rows", def.id, ids, false, o.now);
   return {
@@ -253,7 +254,7 @@ function tableRowsOf(
     rows,
     total: picked.length,
     truncated: picked.length > rows.length,
-    titles,
+    ...named,
     ghosts: ghostRows(store, source),
     columns: systemColumns(store, ids),
   };

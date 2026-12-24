@@ -16,6 +16,7 @@ export * from "./quick.ts";
 export * from "./recurrence.ts";
 export * from "./recurrenceEdit.ts";
 export * from "./reminders.ts";
+export * from "./rule.ts";
 export * from "./sample.ts";
 export * from "./sampleCollections.ts";
 export * from "./seen.ts";

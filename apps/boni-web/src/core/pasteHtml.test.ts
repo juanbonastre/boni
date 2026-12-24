@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { inlineSpans, plainText } from "./inline.ts";
 import { inCell, tableOf } from "./mdTable.ts";
-import { blocksOfHtml, blocksOfText, inCellText } from "./pasteHtml.ts";
+import { blocksOfHtml, blocksOfText, copiedHere, inCellText } from "./pasteHtml.ts";
 
 /** What is copied elsewhere, as blocks (task 238, D-67): the shapes real programs put on the clipboard. */
 let n = 0;
@@ -13,6 +13,56 @@ const text = (html: string) => {
   expect(b).toHaveLength(1);
   return (b as { text: string }[])[0]?.text ?? "";
 };
+
+describe("task 245 · what is pasted from sheets, other editors and pages with buttons", () => {
+  it("a sheet's hidden rows and columns stay out, however it hides them", () => {
+    const table = (rows: string, cols = "") => blocks(`<table>${cols}${rows}</table>`);
+    const said = [{ type: "text", text: "| a | c |\n| --- | --- |\n| 1 | 3 |" }];
+    const row = (cells: string[], style = "") =>
+      `<tr style="${style}">${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+    const all = row(["a", "b", "c"]) + row(["x", "y", "z"], "display:none") + row(["1", "2", "3"]);
+    expect(table(all, '<colgroup><col><col style="display:none"><col></colgroup>')).toEqual(said);
+    expect(table(all, '<colgroup><col><col style="visibility: collapse"></colgroup>')).toEqual(
+      said,
+    );
+    // A sheet that says it twice: on the column and on each of its cells.
+    const twice = (x: string[]) =>
+      `<tr><td>${x[0]}</td><td style="display:none">${x[1]}</td><td>${x[2]}</td></tr>`;
+    const cells = twice(["a", "b", "c"]) + twice(["1", "2", "3"]);
+    expect(table(cells, '<colgroup><col><col style="display:none"><col></colgroup>')).toEqual(said);
+    expect(table(cells)).toEqual(said);
+    // A cell of several columns, the first of them hidden, keeps its words.
+    expect(
+      table(
+        `<tr><td colspan="2">a</td><td>c</td></tr>${row(["0", "1", "3"])}`,
+        '<colgroup><col style="display:none"><col><col></colgroup>',
+      ),
+    ).toEqual(said);
+  });
+
+  it("a button's words are the text's; the «Copy» of a block of code is not", () => {
+    expect(text("<p>Pulsa <button>Guardar</button><button>Enviar</button>, y <b>ya</b></p>")).toBe(
+      "Pulsa Guardar Enviar, y **ya**",
+    );
+    expect(blocks("<pre><button>Copy</button><code>a();</code></pre>")).toEqual([
+      { type: "code", text: "a();" },
+    ]);
+  });
+
+  it("only Boni's own copy is read as Boni's Markdown: another editor with the same engine keeps its format", () => {
+    expect(
+      copiedHere('<meta charset="utf-8"><div data-pm-slice="0 0 []">- a</div><div></div>'),
+    ).toBe(true);
+    const other =
+      '<p data-pm-slice="1 1 []">Hola <strong>tú</strong></p><ul><li><p>x</p></li></ul>';
+    expect(copiedHere(other)).toBe(false);
+    expect(copiedHere("<div>a</div>")).toBe(false);
+    expect(blocks(other)).toEqual([
+      { type: "text", text: "Hola **tú**" },
+      { type: "bullet", text: "x" },
+    ]);
+  });
+});
 
 describe("D-67 · what is pasted keeps its format as blocks and Markdown", () => {
   it("a web page: headings, words with format, links, lists inside lists, a quote, code and a rule", () => {

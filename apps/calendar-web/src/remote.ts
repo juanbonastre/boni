@@ -54,6 +54,10 @@ export class RemoteError extends Error {
   ) {
     super(message);
   }
+  /** The account's calendars have no date column left (one deleted in Boni): there is nothing to show, nor a fault. */
+  get undated(): boolean {
+    return this.reason === "no-calendar";
+  }
   /** Whether trying again later makes sense: no connection, a server on its way, too many at once. */
   get transient(): boolean {
     return (
@@ -82,6 +86,12 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
     end();
   }
 }
+/** The server says why when it can (e.g. an external calendar it could not download). */
+async function refused(r: Response): Promise<RemoteError> {
+  const why = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
+  return new RemoteError("server", why.message ?? `HTTP ${r.status}`, r.status, why.error);
+}
+
 async function answer<T>(url: string, init: RequestInit = {}): Promise<T> {
   let r: Response;
   try {
@@ -98,11 +108,7 @@ async function answer<T>(url: string, init: RequestInit = {}): Promise<T> {
       ((await r.json().catch(() => ({}))) as { conflict?: string[] }).conflict?.join(", ") ??
         "conflict",
     );
-  if (!r.ok) {
-    // The server says why when it can (e.g. an external calendar it could not download).
-    const why = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
-    throw new RemoteError("server", why.message ?? `HTTP ${r.status}`, r.status, why.error);
-  }
+  if (!r.ok) throw await refused(r);
   // Cut half-way it is no answer; one that is not JSON is not Boni's.
   const text = await r.text().catch((e: unknown) => {
     throw new RemoteError("network", e instanceof Error ? e.message : String(e));
@@ -168,14 +174,16 @@ export class Remote {
 
   /**
    * Writes row changes; `base` is the version this device had. New rows come back with their path, and what the server
-   * could not keep of a row it took comes in `left` (a server before task 215 does not say).
+   * could not keep of a row it took comes in `left` (a server before task 215 does not say). `by`: the windows that made
+   * them; to a server before task 245, every window of the session is the same one.
    */
   apply(
     base: number,
     changes: readonly RowChange[],
     signal?: AbortSignal,
+    by: readonly string[] = [WINDOW],
   ): Promise<{ version: number; aliases: Record<string, string>; left?: LeftOut[] }> {
-    const body = JSON.stringify({ base, changes });
+    const body = JSON.stringify({ base, changes, by });
     const sent = request<Awaited<ReturnType<Remote["apply"]>>>(`${this.url}/api/apply`, {
       method: "POST",
       headers: { ...this.auth(), "content-type": "application/json" },
@@ -310,6 +318,8 @@ export class Remote {
             onState(false, new RemoteError("unauthorized", "unauthorized"));
             return;
           }
+          const why = r.status === 403 ? await refused(r) : null;
+          if (why?.undated) throw why;
           if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
           onState(true);
           wait = 1000;
@@ -337,7 +347,12 @@ export class Remote {
           }
         } catch (e) {
           if (stopped) return;
-          onState(false, new RemoteError("network", e instanceof Error ? e.message : String(e)));
+          onState(
+            false,
+            e instanceof RemoteError
+              ? e
+              : new RemoteError("network", e instanceof Error ? e.message : String(e)),
+          );
         }
         if (stopped) return;
         onState(false);
@@ -376,7 +391,30 @@ export const forgetSnapshot = (key: string) => saved.delete(key);
 export interface Outbox {
   base: number;
   changes: RowChange[];
+  /** The window that made them (`WINDOW`); none in a queue from before task 245. */
+  by?: string;
 }
+const WINDOW_KEY = "boni-calendar:window";
+/**
+ * This window, as the server tells it from the session's others (task 245: one tab wrote over another's change). The
+ * same after a reload: what it sent just before may be newer than the copy it opens with. It is written down only as
+ * the window goes, so a tab duplicated from this one, which takes its session storage, is another.
+ */
+export const WINDOW = (() => {
+  const fresh = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36));
+  let id = fresh.join("");
+  if (typeof window === "undefined") return id;
+  const forget = () => sessionStorage.removeItem(WINDOW_KEY);
+  try {
+    id = sessionStorage.getItem(WINDOW_KEY) || id;
+    forget();
+    window.addEventListener("pagehide", () => sessionStorage.setItem(WINDOW_KEY, id));
+    window.addEventListener("pageshow", forget);
+  } catch {
+    // No storage: another window after each reload.
+  }
+  return id;
+})();
 const outboxes = kvStore<Outbox[]>("boni-calendar-server-outbox", "outbox");
 /**
  * The queue is also written at once, in localStorage (synchronous): IndexedDB writes it only after its database

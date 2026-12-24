@@ -78,7 +78,8 @@ export function relatedTo(
   groups.sort(
     (a, b) => a.collection.localeCompare(b.collection) || a.fieldName.localeCompare(b.fieldName),
   );
-  return { groups, titles: asShown(store, own, [e.entity]).titles };
+  const { rows: _, ...named } = asShown(store, own, [e.entity]);
+  return { groups, ...named };
 }
 
 export interface TitledRow {

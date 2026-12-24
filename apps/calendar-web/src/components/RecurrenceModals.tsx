@@ -2,7 +2,7 @@
  * Dialogs for repeated events: which ones a change touches (this, this and the following, all) and the custom
  * repetition.
  */
-import { civilFromDays, type Recurrence, weekdayNames } from "@boni/calendar";
+import { civilFromDays, type Recurrence, weekdayNames, withOffset } from "@boni/calendar";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { dayText } from "../dateText.ts";
@@ -111,7 +111,14 @@ export function RecurrenceModal({
     if (freq === "weekly") rule.byWeekday = days.length ? [...days].sort() : [startWd];
     if (end === "date") rule.until = until;
     if (end === "count") rule.count = Math.max(1, Math.floor(count) || 1);
-    onSave(rule);
+    // Only its end changed: its days are the ones it had, also when another clock counts them.
+    const pattern = (r: Recurrence) =>
+      `${r.freq} ${r.interval} ${[...(r.byWeekday ?? [])].sort().join()}`;
+    onSave(
+      initial?.offset && pattern(initial) === pattern(rule)
+        ? withOffset(rule, initial.offset)
+        : rule,
+    );
   };
 
   return (

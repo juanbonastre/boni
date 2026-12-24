@@ -52,6 +52,14 @@ export function useToday(): {
   return { day, items, failed, again };
 }
 
+/** «Se muestran 30 de 42», under a list that leaves some of today out (task 245). */
+export function TodayLeft({ className }: { className: string }) {
+  const t = useStore((s) => s.t);
+  const n = useStore((s) => s.today?.length ?? 0);
+  const all = useStore((s) => s.todayTotal);
+  return n > 0 && all > n ? <p className={className}>{t("db.left", { n, all })}</p> : null;
+}
+
 /** «jueves, 24 de diciembre». */
 export const dayWords = (day: string, lang: Lang) =>
   new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", {
@@ -86,35 +94,38 @@ export function TodayView() {
         <p className="today-day">{dayWords(day, lang)}</p>
         {items ? (
           items.length ? (
-            <ul className="today-list" aria-label={t("home.today")}>
-              {items.map((x) => (
-                <li key={x.id} className="today-item">
-                  <span className="today-time">{x.start ?? t("home.allDay")}</span>
-                  <span className="today-box">
-                    {x.doneField && (
-                      <input
-                        type="checkbox"
-                        className="blk-check"
-                        checked={x.done}
-                        aria-label={`${t("list.done")}: ${x.title || t("page.untitled")}`}
-                        onChange={() => void tickToday(x)}
-                      />
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="today-main"
-                    data-boni-action="screen.open"
-                    onClick={() => void openRowHere(x.type, x.id)}
-                  >
-                    <span className={`today-title${x.done ? " done" : ""}`}>
-                      {x.title || t("page.untitled")}
+            <>
+              <ul className="today-list" aria-label={t("home.today")}>
+                {items.map((x) => (
+                  <li key={x.id} className="today-item">
+                    <span className="today-time">{x.start ?? t("home.allDay")}</span>
+                    <span className="today-box">
+                      {x.doneField && (
+                        <input
+                          type="checkbox"
+                          className="blk-check"
+                          checked={x.done}
+                          aria-label={`${t("list.done")}: ${x.title || t("page.untitled")}`}
+                          onChange={() => void tickToday(x)}
+                        />
+                      )}
                     </span>
-                    <span className="today-of">{x.collection}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    <button
+                      type="button"
+                      className="today-main"
+                      data-boni-action="screen.open"
+                      onClick={() => void openRowHere(x.type, x.id)}
+                    >
+                      <span className={`today-title${x.done ? " done" : ""}`}>
+                        {x.title || t("page.untitled")}
+                      </span>
+                      <span className="today-of">{x.collection}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <TodayLeft className="today-none" />
+            </>
           ) : (
             <p className="today-none">{t("home.todayNone")}</p>
           )

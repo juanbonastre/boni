@@ -62,7 +62,9 @@ export function CollectionView() {
           {type.zone && <span className="muted small">· {t(`db.zone.${type.zone}`)}</span>}
           {!type.system && <RolesTags type={type} mother={mother} />}
         </div>
+        {/* Of its own for each collection: what was searched or chosen in one is not of the next (task 245). */}
         <DatabaseBlock
+          key={type.id}
           source={type.id}
           view={views.view}
           named={false}

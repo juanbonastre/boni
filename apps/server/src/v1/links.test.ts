@@ -185,6 +185,41 @@ describe("problem 307 · «Apuntar gasto» asks for the relations of the movemen
     expect(v1.options(CALLER, "related")).toEqual([]);
   });
 
+  it("a chart kept by a project's title from before is kept by its id at the server's next start, and follows its rename (task 245)", () => {
+    giveProject();
+    expect(capture({ f_del_proyecto: huerto() }).status).toBe("ok");
+    const old = (id: string, value: string, op = "in") =>
+      v1.store.createChart(CALLER.account, {
+        ...(v1.store.charts(CALLER.account)[0] as object),
+        id,
+        kind: "number",
+        measure: "spending",
+        x: null,
+        split: null,
+        period: { kind: "this_month" },
+        filters: [{ field: "related", op, values: [value] }],
+      } as never).id;
+    const [named, none] = [old("viejo", "Huerto comunitario"), old("nadie", "No existe")];
+    const filterOf = (id: string) => v1.store.chart(CALLER.account, id)?.filters?.[0]?.values;
+    v1.chartsById(CALLER);
+    expect(filterOf(named)).toEqual([huerto()]);
+    expect(filterOf(none)).toEqual(["No existe"]);
+    const title = store.schema().types.t_proyecto?.titleField as string;
+    store.update(
+      huerto(),
+      { [title]: { value: "Huerto-vecinal", label: LABEL } },
+      { actor: "user", device: "prueba" },
+    );
+    expect(v1.chartData(CALLER, named, null).total).toBe(12.5);
+    // Once in each run: nothing is looked at again.
+    v1.store.updateChart(CALLER.account, named, {
+      ...(v1.store.chart(CALLER.account, named) as object),
+      filters: [{ field: "related", op: "in", values: ["Huerto-vecinal"] }],
+    } as never);
+    v1.chartsById(CALLER);
+    expect(filterOf(named)).toEqual(["Huerto-vecinal"]);
+  });
+
   it("several, when the relation takes several", () => {
     giveProject(true);
     const both = [huerto(), ids.get("registros/proyectos/boda.md") as string];

@@ -839,6 +839,7 @@ export function Blocks({ page }: { page: Page }) {
         <ActionButton block={b} page={page.id} controls={controls} />
       ) : b.type === "database" ? (
         <DatabaseBlock
+          key={b.source}
           source={b.source}
           view={b.view}
           controls={controls}

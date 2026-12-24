@@ -44,7 +44,7 @@ import { fileName } from "../core/fileName.ts";
 import type { Where } from "../core/grid.ts";
 import { inlineSpans, plainText } from "../core/inline.ts";
 import { inCell, tableOf } from "../core/mdTable.ts";
-import { blocksOfHtml, blocksOfText, inCellText } from "../core/pasteHtml.ts";
+import { blocksOfHtml, blocksOfText, copiedHere, inCellText } from "../core/pasteHtml.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { countedAbove, fresh, indented, linesApart, pastedInto } from "../core/selection.ts";
 import {
@@ -1107,11 +1107,10 @@ class RunCore {
       if (last) setPageFocus({ block: last.id, at: "end" });
       return true;
     }
-    if (!view.state.selection.empty) view.dispatch(view.state.tr.deleteSelection());
-    const at = this.caret();
+    // What is selected goes and what is pasted comes in at once: one step of Undo (task 245).
+    const at = this.cleared();
     const r =
-      at &&
-      pastedInto(blocksNow(), { id: at.block.id, start: at.off, end: at.off }, incoming, blockId);
+      at && pastedInto(at.blocks, { id: at.id, start: at.off, end: at.off }, incoming, blockId);
     if (!r) {
       view.dispatch(view.state.tr.insertText(text).setMeta(PASTED, true).scrollIntoView());
       return true;
@@ -1119,6 +1118,22 @@ class RunCore {
     setPageBlocks(r.blocks);
     setPageFocus(r.focus);
     return true;
+  }
+
+  /** The page's blocks without what is selected, and where the caret is left in them; nothing is written yet. */
+  private cleared(): { blocks: Block[]; id: string; off: number } | null {
+    const tr = this.view.state.tr.deleteSelection();
+    const $at = tr.selection.$from;
+    if ($at.depth < 1 || !$at.parent.isTextblock) return null;
+    const full = blocksNow();
+    const blocks = tr.docChanged
+      ? spliceRun(
+          full,
+          this.emitted.map((b) => b.id),
+          blocksOfDoc(tr.doc),
+        )
+      : full;
+    return { blocks, id: String($at.node(1).attrs.id), off: $at.parentOffset };
   }
 
   /**
@@ -1235,7 +1250,7 @@ function pastedText(data: DataTransfer): string {
 export const OWN_BLOCKS = "text/x-boni-blocks";
 /** Whether what is on the clipboard was copied in Boni: its text is its Markdown. */
 const ownCopy = (data: DataTransfer) =>
-  data.types.includes(OWN_BLOCKS) || data.getData("text/html").includes("data-pm-slice");
+  data.types.includes(OWN_BLOCKS) || copiedHere(data.getData("text/html"));
 /** What was copied elsewhere with its format, as blocks, while the page takes them; null when it is only text. */
 function richPasted(data: DataTransfer, above = 0): Block[] | null {
   if (ownCopy(data)) return null;

@@ -46,8 +46,9 @@ import {
   savedViewsOf,
 } from "../packages/views/src/page.ts";
 import { SYS } from "../packages/views/src/templates.ts";
+import { textMark } from "../packages/views/src/textMark.ts";
 
-export { nameWith, sameName };
+export { nameWith, sameName, textMark };
 
 /** An answer of the server: its status and its body, as text. */
 export type Answer = [number, string];

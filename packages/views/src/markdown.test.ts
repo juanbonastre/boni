@@ -355,6 +355,159 @@ describe("a note's text does not change by being read, nor where it was not edit
   });
 });
 
+describe("what a note's Markdown says of a toggle, a callout and a line's first marks (task 245)", () => {
+  const plain = (blocks: readonly PageBlock[]) => blocks.map(({ id: _id, ...b }) => b);
+  const round = (blocks: object[]) => {
+    const own = blocks.map((b, i) => ({ id: `x${i}`, ...b }) as PageBlock);
+    const md = blocksToMarkdown(own);
+    expect(plain(markdownToBlocks(md)), md).toEqual(blocks);
+    // Read, it is the text it was, and an edit elsewhere leaves it so.
+    const { blocks: read, source } = readMarkdown(md);
+    expect(writeMarkdown(read, source)).toBe(md);
+    expect(blocksToMarkdown(read)).toBe(md);
+    return md;
+  };
+
+  it("a toggle is a bullet with its triangle, open or closed, with what it folds under it", () => {
+    expect(
+      round([
+        { type: "toggle", text: "Viaje", open: true },
+        { type: "text", text: "Un párrafo\nde dos líneas", indent: 1 },
+        { type: "heading", text: "Billetes", level: 2, indent: 1 },
+        { type: "bullet", text: "Tren", indent: 1 },
+        { type: "quote", text: "a\nb", indent: 2 },
+        { type: "toggle", text: "Hotel", indent: 1 },
+        { type: "text", text: "- 3 noches", indent: 2 },
+        { type: "callout", text: "Ojo\n\ncon esto", icon: "⚠️", indent: 1 },
+        { type: "text", text: "Fuera" },
+        { type: "toggle", text: "Dos\nlíneas" },
+      ]),
+    ).toBe(
+      [
+        "- ▾ Viaje",
+        "  Un párrafo\n  de dos líneas",
+        "  ## Billetes",
+        "  - Tren",
+        "    > a\n    > b",
+        "  - ▸ Hotel",
+        "    \\- 3 noches",
+        "  > [!callout|⚠️] Ojo\n  >\n  > con esto",
+        "Fuera",
+        "- ▸ Dos\n  líneas\n",
+      ].join("\n\n"),
+    );
+  });
+
+  it("a callout is a quote that says so with its emoji; Obsidian's own stay as they were written", () => {
+    expect(round([{ type: "callout", text: "Cierra a las 9", icon: "💡" }])).toBe(
+      "> [!callout|💡] Cierra a las 9\n",
+    );
+    round([{ type: "callout", text: "💡 sin icono" }]);
+    round([
+      { type: "callout", text: "" },
+      { type: "quote", text: "otra" },
+    ]);
+    round([{ type: "text", text: "> [!note] De Obsidian" }]);
+  });
+
+  it("a line that starts as another block does is still a paragraph once the note is read again", () => {
+    for (const text of [
+      "- 3 grados",
+      "Hoy\n* no es lista\n+ ni esto",
+      "# no es un título",
+      "> mayor que",
+      ">sin espacio",
+      "---",
+      "```",
+      "~~~ js",
+      "\\- ya escapado",
+      "  - con espacios",
+      "- ▸ x",
+      "> [!callout|💡] x",
+      "3) tres",
+    ])
+      round([{ type: "text", text }]);
+    round([{ type: "bullet", text: "▸ x" }]);
+    round([{ type: "bullet", text: "[ ] x" }]);
+    // Nothing is escaped that does not need it.
+    for (const text of [
+      "-3 grados",
+      "#etiqueta",
+      "a - b",
+      "*negrita*",
+      "#### Cuarto",
+      "→ -",
+      "**a** b",
+    ])
+      expect(blocksToMarkdown([{ id: "x", type: "text", text }])).toBe(`${text}\n`);
+  });
+
+  it("a quote inside a list is one, however many lines it has; outside, two spaces are only spaces", () => {
+    expect(plain(markdownToBlocks("- uno\n  > a\n  > b\n- dos\n"))).toEqual([
+      { type: "bullet", text: "uno" },
+      { type: "quote", text: "a\nb", indent: 1 },
+      { type: "bullet", text: "dos" },
+    ]);
+    expect(plain(markdownToBlocks("Texto\n\n  con espacios\n"))).toEqual([
+      { type: "text", text: "Texto" },
+      { type: "text", text: "  con espacios" },
+    ]);
+  });
+
+  it("any blocks come back the same, whatever their words and depths", () => {
+    let seed = 7;
+    const pick = <T>(of: readonly T[]): T => {
+      seed = (seed * 48271) % 2147483647;
+      return of[seed % of.length] as T;
+    };
+    const TEXTS = [
+      "Hola",
+      "- a",
+      "# b",
+      "> c",
+      "1. d\n2) e",
+      "▸ f",
+      "[x] g",
+      "---",
+      "\\> h",
+      "i\n- j",
+    ];
+    for (let k = 0; k < 400; k++) {
+      const blocks: Record<string, unknown>[] = [];
+      let deepest = 0;
+      let inToggle: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const indent = pick([0, 1, 2, 3].slice(0, deepest + 1));
+        inToggle = inToggle.filter((x) => x < indent);
+        const type = pick(["text", "bullet", "todo", "toggle", "quote", "callout", "heading"]);
+        const held = indent === 0 || inToggle.length > 0 || !/text|quote|heading/.test(type);
+        const at = held ? indent : 0;
+        if (!held) inToggle = [];
+        // A list's item and a heading have one line in Markdown.
+        const text = pick(
+          TEXTS.filter((x) => !/bullet|todo|heading/.test(type) || !x.includes("\n")),
+        );
+        blocks.push({
+          type,
+          text,
+          ...(type === "heading" ? { level: 2 } : {}),
+          ...(type === "toggle" && pick([true, false]) ? { open: true } : {}),
+          ...(at ? { indent: at } : {}),
+        });
+        if (type === "toggle") inToggle.push(at);
+        deepest = Math.min(3, at + 1);
+      }
+      round(blocks);
+    }
+  });
+
+  it("copied for another program, a toggle is an item and a callout a quote, without Boni's marks", () => {
+    const md =
+      "- ▾ Viaje\n\n  \\- 3 noches\n\n> [!callout|💡] Ojo\n> más\n\n> [!callout] Y\n\n\\# x\n";
+    expect(markdownSaid(md)).toBe("- Viaje\n\n  - 3 noches\n\n> 💡 Ojo\n> más\n\n> Y\n\n# x\n");
+  });
+});
+
 describe("what is written in a note reads back the same (task 244)", () => {
   it("copied for another program, it has no escapes of Boni's; what the user wrote keeps its own", () => {
     const md = "# Vecino \\#\n\n1936\\. Empieza\n\n1. uno\n\n```\n1936\\. x\n```\n\na \\. b\n";

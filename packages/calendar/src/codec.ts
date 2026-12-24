@@ -1,4 +1,5 @@
 import type { Freq, Recurrence } from "./model.ts";
+import { withOffset } from "./rule.ts";
 import {
   type CivilDay,
   civilFromDays,
@@ -95,6 +96,11 @@ export function formatRule(r: Recurrence): string {
   }
   if (r.count != null) parts.push(`COUNT=${r.count}`);
   if (r.until != null) parts.push(`UNTIL=${dayToIso(r.until)}`);
+  // Of the weeks, what is not counted is only the day they begin on, which RRULE has a name for.
+  if (r.offset)
+    parts.push(
+      r.freq === "weekly" ? `WKST=${DAY_CODES[(r.offset + 8) % 7]}` : `X-OFFSET=${r.offset}`,
+    );
   return parts.join(";");
 }
 
@@ -139,5 +145,7 @@ export function parseRule(s: unknown): Recurrence | null {
     if (day === null) return null;
     out.until = day;
   }
-  return out;
+  const first = DAY_CODES.indexOf(kv.get("WKST")?.toUpperCase() ?? "");
+  const offset = freq === "weekly" ? (first < 0 ? 0 : first - 1) : Number(kv.get("X-OFFSET") ?? 0);
+  return Number.isInteger(offset) && Math.abs(offset) < 7 ? withOffset(out, offset) : out;
 }

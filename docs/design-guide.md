@@ -239,7 +239,8 @@ slate `#94a3b8`.
 - **The week on a phone is a list of its days** (task 235; `WeekList.tsx`): seven columns there leave a letter per event. The
   date is at the left, in sight while its events pass; at its right, the whole-day events first and then by hour, each a
   card in its calendar's colour of at least 48 px, with its title at 16 px in up to two lines and under it its hours and its
-  place. An event of several days is in each, with the bent arrow where it goes on; a day with none says «Sin eventos». It
+  place. An event of several days is in each, with the bent arrow where it goes on, and one of a day or more says the days it
+  begins and ends on («Mar 16 10:00–Jue 18 12:00», task 245); a day with none says «Sin eventos». It
   opens on today when today is in that week, and an event opened stays in sight over its sheet. A finger up and down
   scrolls, sideways goes to another week; a tap on the date opens that day with its hours; a long press on a day offers
   «Nuevo evento aquí», at 09:00. Nothing is dragged there: the day and the hour are changed in the detail. Turned wide it is
@@ -1193,7 +1194,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   colours, fonts and pictures do not (an emoji drawn as a picture is its emoji). A number or label its list would not
   show here («1936.», «Artículo 1.», «1.2.3.») stays in its line as text, and in a heading. Pasted in a table's cell it
   is one line of that cell; at the end of a closed toggle it goes after what the toggle holds (task 244). One Ctrl+Z
-  takes it all back, in a title too. **Ctrl+Mayús+V** pastes the text alone, as do a
+  takes it all back, over several lines selected and in a title too. What another editor made with Boni's engine copies
+  keeps its format as any other's; a sheet's hidden rows and columns stay out, and a button's words come in (task 245). **Ctrl+Mayús+V** pastes the text alone, as do a
   code block and the inside of a format. A picture
   or a file pasted or dropped is kept in Boni (where the account keeps such files: asked once when there are several
   collections of files) and shown where it fell. Those that could not be kept are named in one notice, each with its
@@ -1322,7 +1324,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   each, up to 4), Shift+Tab takes it out; an empty nested list item comes out with Enter before it ends the list; a
   block moves, is dragged and deleted with what is nested under it; blocks selected whole take with a closed toggle all it
   folds (copied, cut, moved, duplicated, deleted; typed over, what is typed goes after it). A done to-do turned into another kind comes back done (task 223).
-  Markdown also "1. ", "> " (toggle), `" ` (quote) and "```" (code). **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's
+  Markdown also "1. ", "> " (toggle), `" ` (quote) and "```" (code). **In a note's text** (Markdown; task 245) a toggle is
+  a bullet with its triangle («- ▸ », open «- ▾ »), what it folds two spaces in under it, and a callout «> [!callout|💡] …»:
+  any other program shows an item of a list and a quote, and copied to one they go without those marks. A paragraph's line
+  that starts as another block does («- 3 grados», «# x») is written with a `\` before it and read back without. **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's
   changes (typing in one block for a moment is one step, deleting there another, and a paste one of its own), wherever
   the focus is but in a field with its own undo (the title, a field, the chat's box), a table, a
   row's properties or a dialog; the browser's never reaches the title from outside it. The caret goes with them (task 220):
@@ -1344,6 +1349,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   being read (the app opening on the device's copy, a reconnection), and what a closed tab of the browser left unsent,
   are merged the same way (an open tab sends its own). «Duplicar» of a page not saved makes no copy and says «Sin
   guardar». A save with no answer never holds up opening, making, duplicating or deleting another page.
+  **A note's text** (a row's) changed in another window, device or by the assistant while it was being written here is
+  joined the same way, by its blocks, with a toast «Texto combinado con otros cambios» (task 245): neither side's words
+  go, a paragraph both changed is there twice, this window's first, and the caret stays where it was.
   **Ctrl+K** (and "Buscar" at the top of the sidebar; in the text, with words selected or the caret in a
   link, it is the link's address instead) opens Notion's search: a box over the window, arrows and Enter. It finds
   the pages (at once, from the device: every word typed somewhere in the title, accents and case aside, with their
@@ -1382,7 +1390,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **Charts look as Notion's** (studied in the owner's Notion, 2026-10-21): on a page a chart has no card around it (its
   title, period and total over it), a dotted grid, the value over each column or point ("Data labels") only where it
   fits (never over another, a neighbour's column or a line: the newest first, then the average's name, then from the
-  highest; `core/chartLabels.ts`, task 223), a band behind
+  highest; `core/chartLabels.ts`, task 223), what is negative drawn from the zero line down (to the left in horizontal
+  bars, with its value at the line's right; stacked under it in a stack, whose value is all it adds up to; task 245), a band behind
   the column under the pointer (no dimming of the rest), a 1.75 px line with a soft gradient under it, a thin donut
   ring with the total big in its centre. Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
   only when it differs from the defaults): height S/M/L/XL (240/340/440/560 px), grid lines (horizontal, vertical,

@@ -223,6 +223,22 @@ class UnsentLogicTest {
     }
 
     @Test
+    fun task245ANotesTextGoesWithWhatItWasMadeOn() {
+        fun text(at: Long, body: String, made: String?) = row("r1", at, JSONObject()).put("body", body)
+            .also { if (made != null) it.put("bodyMade", JSONObject(made)) }
+        val both = UnsentLogic.joined(
+            text(10, "Uno", """{"base":"Cero","was":["m0"]}"""),
+            text(20, "Dos", """{"base":"Uno","was":["m0","m1"]}"""),
+        )
+        assertBody("""{"base":"Cero","was":["m0","m1"]}""", both.getJSONObject("bodyMade"))
+        assertBody("""{"values":{},"body":"Dos","bodyWas":["m0","m1"]}""", UnsentLogic.requestOf(both)!!.body)
+        // One written over anything stays so, and it goes with its text.
+        assertFalse(UnsentLogic.joined(both, text(30, "Tres", null)).has("bodyMade"))
+        val left = UnsentLogic.without(both.put("values", JSONObject().put("a", "1")), listOf("body"))!!
+        assertFalse(left.has("body") || left.has("bodyMade"))
+    }
+
+    @Test
     fun problem10TheLaterWriteSaysWhetherItIsInTheTrash() {
         val gone = page("p1", 10, "Uno").put("gone", true)
         assertFalse(UnsentLogic.joined(gone, page("p1", 20, "Dos")).has("gone"))

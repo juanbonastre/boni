@@ -24,7 +24,7 @@ import {
 } from "react";
 import { monthWord } from "../dateText.ts";
 import type { DayIndex } from "../engine/dayIndex.ts";
-import { dayName, eventHours, eventName } from "../eventName.ts";
+import { dayName, eventName, eventSpan } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useToday } from "../hooks.ts";
 import { appRect } from "../host.ts";
 import { t } from "../i18n.ts";
@@ -343,7 +343,7 @@ function Row(p: {
         <span className="wl-title">{ev.title || (p.draft ? "" : t("event.untitled"))}</span>
         <span className="wl-when">
           {goesOn && <CornerDownRight size={13} className="goes-on" />}
-          {seg ? eventHours(ev, p.h24, p.locale) : t("grid.allDay")}
+          {eventSpan(ev, p.h24, p.locale)}
           {ev.location && ` · ${ev.location}`}
         </span>
       </span>

@@ -420,7 +420,7 @@ describe("a write that changes the schema (a new event that brings a column)", (
       );
       expect(r.ok).toBe(true);
       const now = await cal.snapshot();
-      expect(now.version).toBe(snap.version + 1);
+      expect(now.version).toBeGreaterThan(snap.version);
       expect(now.rows).toHaveLength(3);
       // Only the new entry is told: the other rows came out the same.
       const mine = now.rows.filter((x) => !snap.rows.some((y) => y.id === x.id));

@@ -18,6 +18,7 @@ import {
   calendarDefs,
   daysAround,
   diffRows,
+  type EventChange,
   editOccurrence,
   editSeries,
   eventsInDays,
@@ -68,6 +69,7 @@ import {
   supportsTasks,
   systemTimeZone,
   todayIn,
+  turnedBy,
   validateModel,
   type When,
   whenStartDay,
@@ -161,8 +163,11 @@ export interface LoadState {
 }
 
 export interface RemoteState {
-  /** "login": the session ended (or was revoked) and the device must log in again. */
-  status: "off" | "connecting" | "live" | "offline" | "login";
+  /**
+   * "login": the session ended (or was revoked) and the device must log in again. "undated": no calendar has a date
+   * column any more (deleted in Boni), and there is nothing to show until one has it (task 245).
+   */
+  status: "off" | "connecting" | "live" | "offline" | "login" | "undated";
   /** Why it is offline, in words. */
   message?: string;
 }
@@ -671,7 +676,7 @@ function keepHours(prev: readonly CalEvent[], next: readonly CalEvent[], id: str
 /** Applies a list of per-event changes (patches or removals) in one pass, honouring recurrence scope. */
 function applyEdits(
   events: CalEvent[],
-  items: { id: string; change: { patch?: Partial<CalEvent>; remove?: boolean } }[],
+  items: { id: string; change: EventChange }[],
   scope: Scope,
   now: number,
   today: CivilDay,
@@ -698,14 +703,16 @@ function applyEdits(
     // Changed as the screen shows it, kept in the event's own zone.
     const was = change.patch ? resolveOccurrence(prev, id) : null;
     const zone = was ? (hoursOf(was)?.tz ?? keptZone(screen.model, was.calendarId)) : undefined;
-    const it =
+    const it: { id: string; change: EventChange } =
       was && change.patch
         ? { id, change: { ...change, patch: patchFrom(was, change.patch, screen.tz, zone) } }
         : { id, change };
+    const to = it.change.patch?.when;
+    const turned = was && to ? turnedBy(was.when, to, screen.tz) : 0;
     // A note of a series kept as separate notes is a plain event with a `series`; anything else may be an occurrence.
     out = out.find((e) => e.id === it.id)?.series
-      ? editSeries(out, it.id, scope, it.change, ctx)
-      : editOccurrence(out, it.id, scope, it.change, ctx);
+      ? editSeries(out, it.id, scope, { ...it.change, turned }, ctx)
+      : editOccurrence(out, it.id, scope, { ...it.change, turned }, ctx);
     if (it.change.patch?.when?.kind === "allday") keepHours(prev, out, it.id);
   }
   return out;
@@ -2521,13 +2528,16 @@ export const useApp = create<AppState>((set, get) => {
           sent: () => {
             count();
             // It answers again: the stream need not wait for its next try.
-            if (get().remote.status === "offline") server.stream?.again();
+            const { status } = get().remote;
+            if (status === "offline") server.stream?.again();
+            if (status === "undated") void server.refresh?.();
             if (server.snap) show(server.snap);
           },
           held: (e, first) => {
             if (!following(remote)) return;
             if (e.kind === "unauthorized") return fail(e);
             count();
+            if (e.undated) return fail(e);
             // The stream may look open over a connection that is gone: it finds out now, and Settings says so.
             if (first && e.kind === "network") server.stream?.again();
           },
@@ -2609,13 +2619,28 @@ export const useApp = create<AppState>((set, get) => {
         show(snap);
         void saveSnapshot(key, snap);
         // Answered with the stream open: a refusal before it (its only calendar without a date) is over.
-        if (followed && get().remote.status === "offline") set({ remote: { status: "live" } });
+        const { status } = get().remote;
+        if (followed && (status === "offline" || status === "undated"))
+          set({ remote: { status: "live" } });
       };
       const fail = (e: unknown) => {
         if (!following(remote)) return;
         if (e instanceof RemoteError && e.kind === "unauthorized") {
           stopFollowing();
           set({ remote: { status: "login" } });
+        } else if (e instanceof RemoteError && e.undated) {
+          // As when one of several loses its date: it goes, with its events, and comes back with it. The device's copy stays.
+          if (server.snap?.collections.length !== 0)
+            show({
+              accounts: server.snap?.accounts ?? [],
+              collections: [],
+              views: [],
+              rows: [],
+              version: server.version,
+              ignored: [],
+              problems: [],
+            });
+          set({ remote: { status: "undated" } });
         } else {
           set({ remote: { status: "offline", message: serverProblem(e, cfg.url) } });
         }
@@ -2666,17 +2691,20 @@ export const useApp = create<AppState>((set, get) => {
         },
         (live, error) => {
           if (!following(remote)) return;
-          if (error?.kind === "unauthorized") return fail(error);
+          if (error?.kind === "unauthorized" || error?.undated) return fail(error);
           followed = live;
           if (live) {
+            // Its calendar is back: read whole, as what was here went.
+            const back = get().remote.status === "undated";
             set({ remote: { status: "live" } });
             void writer.flush();
-            if (behind) {
+            if (back) void server.refresh?.();
+            else if (behind) {
               void remote.changes(server.version).then(apply).catch(fail);
               void syncAccount(remote, key).catch((e) => console.warn("account", e));
             }
             behind = false;
-          } else {
+          } else if (error || get().remote.status !== "undated") {
             behind = true;
             const message = error && serverProblem(error, cfg.url);
             set({ remote: { status: "offline", message } });

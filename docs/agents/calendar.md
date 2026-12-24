@@ -17,6 +17,8 @@ tests guard most of them.
   takes away while its detail is open is kept in `lost`, with what its field held, until the user answers.
 - **Two times on a clock become an event through `timedSpan`** (`packages/calendar/src/shift.ts`), never through two
   `fromLocal`: each end alone moves out of the hour March skips, and the event would be left with no length.
+  A time that October's clock says twice is the first of the two (`fromLocal`, as RFC 5545 reads it, task 245); a record
+  with its day and hours apart cannot say the second one.
 - **A calendar is a view of a collection with a date** (`docs/clases.md`): nothing in the code names a user's
   collections or fields. Which collections show is the user's choice (D-23): the server offers every collection with
   a day and no calendar yet (`GET /api/collections/candidates`), «+ Añadir calendario» adds one
@@ -50,6 +52,9 @@ tests guard most of them.
     with hysteresis). Edits and deletions go through `editOccurrence` with a scope (`this` / `following` / `all`) via
     the store (`editEvents`, `removeEvents`, `finishDrag`), which ask the user. Never write to `data.events` with an
     occurrence id; keep occurrence objects stable (`OccurrenceCache`): segments and layouts are cached on identity.
+  - A rule chosen by one zone's clock and kept in another's says how many days apart the two are (`Recurrence.offset`,
+    `rule.ts`; in the text `WKST` for the weeks, `X-OFFSET` for months and years, task 245): «every month on the 1st» in
+    Tokyo is, in Madrid, the day before each 1st, never the 28th it began on. An app from before reads the rule without it.
   - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`). Repeating creates rows up to 12 months
     ahead (`makeSeries`); open-ended series are topped up after their last row (`extendSeries`, never refilling gaps);
     `editSeries` takes the same scopes; marking one done touches only that row; deleting «all» removes only the rows

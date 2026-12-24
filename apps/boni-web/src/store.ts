@@ -21,6 +21,7 @@ import {
   SYS,
   tableRules,
   templatePage,
+  textMark,
   withPassed,
   writeMarkdown,
 } from "@boni/views";
@@ -82,6 +83,7 @@ import {
   type TrashItem,
   type Tree,
   type TurnResult,
+  textChangedIn,
 } from "./core/agent.ts";
 import { inAppLanguage } from "./core/agentWords.ts";
 import {
@@ -150,6 +152,7 @@ import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
+import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
 import { same, same as samePage, side as sideOf } from "./core/pageMerge.ts";
@@ -205,7 +208,9 @@ import {
 } from "./core/undoStep.ts";
 import { hasUnread } from "./core/unreadTyping.ts";
 import {
+  alsoSent,
   answered,
+  type BodyMade,
   carries,
   creating,
   type Failing,
@@ -223,6 +228,7 @@ import {
   pageWrite,
   parseUnsent,
   partsOf,
+  type RowWrite,
   refused,
   refusedPage,
   renamed,
@@ -584,6 +590,8 @@ export interface State {
   chatList: boolean;
   /** Inicio's «Hoy» on the phone: today in the owner's calendars; null until loaded, or from a server without it. */
   today: TodayItem[] | null;
+  /** How many there are today, also those the server leaves out of the list. */
+  todayTotal: number;
   /** The device's day that list is of. */
   todayDay: string | null;
   /**
@@ -921,6 +929,7 @@ export const useStore = create<State>(() => ({
   modelChoices: {},
   chatList: false,
   today: null,
+  todayTotal: 0,
   todayDay: null,
   memories: null,
   rowHistory: false,
@@ -1169,6 +1178,14 @@ function applySettings(settings: ClientSettings) {
   );
 }
 
+/** Titles read in another language, with what was deleted for good said in this one. */
+function purgedIn(t: T, titles: Record<string, string>): Record<string, string> {
+  const words = (["es", "en"] as const).map((l) => translator(l)("db.rel.purged"));
+  return Object.fromEntries(
+    Object.entries(titles).map(([id, x]) => [id, words.includes(x) ? t("db.rel.purged") : x]),
+  );
+}
+
 /**
  * Another language: Boni's own names on the screen are said in it at once (ownNames.ts), and what the server words (a
  * chart's months) is asked again. The server is told too, for what it writes on its own.
@@ -1188,7 +1205,11 @@ function languageChanged() {
     rows: Object.fromEntries(
       Object.entries(rows).map(([type, r]) => [
         type,
-        isOwnType(type) ? { ...r, rows: rowsIn(t, type, r.rows) } : r,
+        {
+          ...r,
+          ...(isOwnType(type) ? { rows: rowsIn(t, type, r.rows) } : {}),
+          titles: purgedIn(t, r.titles),
+        },
       ]),
     ),
     recent: recent.map((r) => ({ ...r, title: own.get(r.id) ?? r.title })),
@@ -1255,7 +1276,7 @@ export async function init(kind: "main" | "widget" | "peek", h: Host = defaultHo
   unsentKept = left.length > 0;
   // One past a limit waits for its change, and one in the trash for «Restaurar», not for the server.
   unreachable = unsent.some((w) => !w.gone && !pageOver(w).length);
-  if (unsent.length < left.length) keepUnsent();
+  if (unsent.length + leftNotes.length < left.length) keepUnsent();
   showGone();
   // Before anything kept is sent: what arrives takes its cell out of the notice (`notHeld`).
   if (kind !== "widget") keepHeld(role === "main", cells);
@@ -8066,6 +8087,13 @@ export async function readRow(type: string, id: string, known?: DataRow, before?
     if (late()) return;
     const long = get().longNotes[id];
     const row = got && { ...overRow(got, unsent), ...(long !== undefined ? { body: long } : {}) };
+    // What shows is not always the server's text: one too long to be sent goes on being what it was made on, until it
+    // fits, and one kept here to be sent too: the text the server has now is joined with it as it goes.
+    const waiting = unsent.find((w): w is RowWrite => w.kind === "row" && w.id === id);
+    if (long === undefined || !noteMade.has(id)) {
+      if (waiting?.body !== undefined && waiting.bodyMade) noteMade.set(id, waiting.bodyMade);
+      else if (got) noteIs(id, got.body ?? "");
+    }
     if (got) void backAgain(id);
     const v = get().view;
     const { side } = get();
@@ -8258,8 +8286,13 @@ function openRowBack(id: string, field: string, value: DataValue, was: DataValue
 function rowDocOf(row: DataRow): Page {
   const { blocks, source } = readMarkdown(row.body ?? "");
   const id = `row:${row.id}`;
+  // Not the one being opened again: what it is made on was just read.
   for (const old of rowSources.keys())
-    if (docSlot(old) === null && !bodiesPending.has(old.slice(4))) rowSources.delete(old);
+    if (old !== id && docSlot(old) === null && !bodiesPending.has(old.slice(4))) {
+      rowSources.delete(old);
+      // One too long to be sent goes on being what it was made on, until it fits.
+      if (!(old.slice(4) in get().longNotes)) noteMade.delete(old.slice(4));
+    }
   rowSources.set(id, source);
   return {
     id,
@@ -8272,6 +8305,10 @@ function rowDocOf(row: DataRow): Page {
 }
 /** The text of each open row as it was read, by its document's id: what its blocks are written over. */
 const rowSources = new Map<string, MarkdownSource>();
+/** The server's text that each open row's is made on, and the marks of those sent from here since (task 245). */
+const noteMade = new Map<string, BodyMade>();
+const noteIs = (id: string, text: string) =>
+  noteMade.set(id, { base: text, was: [textMark(text)] });
 
 /**
  * What the open row held before change `seq` of its history, put back (task 220): a property (`field`) or its whole
@@ -8306,16 +8343,22 @@ export async function putBack(
   if (field === null) {
     if (was?.body === undefined || !rowDoc) return notBack();
     const text = row.body ?? "";
-    const { blocks } = rowDoc.spec;
     setPageBlocks(readMarkdown(was.body).blocks);
+    const source = rowSources.get(rowDoc.id) ?? null;
+    const now = get().rowDoc?.spec.blocks ?? [];
+    const put = writeMarkdown(withoutPut([...now]), source);
     // Refused, it stays on the screen as what is typed does, and nothing says that it was put back.
     if (!(await flushRowBody())) return false;
     toast(t("history.putBackDone"), {
       label: t("toast.undo"),
       run: () => {
-        if (here()) return setPageBlocks(blocks);
+        // Only what this put back is undone: what was written here or elsewhere since stays (task 245).
+        const there = here() ? get().row?.body : undefined;
+        if (there !== undefined)
+          return setPageBlocks(mergeNote(put, readMarkdown(text).blocks, there, blockId).blocks);
         // Elsewhere by now: the row's text alone, never the open page's.
-        void sendWrite(rowWrite(id, {}, text, Date.now())).catch((e) => {
+        const made = { base: put, was: [textMark(put)] };
+        void sendWrite(rowWrite(id, {}, text, Date.now(), undefined, made)).catch((e) => {
           if (!unreached(e) && !isGone(e)) toast(whyNot(e, "row"));
         });
       },
@@ -8428,15 +8471,23 @@ async function sendBody(pending: { id: string; blocks: readonly Block[] }): Prom
     return false;
   }
   if (long !== undefined) set({ longNotes: rest });
+  // What was kept to be joined again is in it, and what it takes out is out.
+  if (longJoined.delete(pending.id))
+    unsent = unsent.flatMap((w) => {
+      if (w.kind !== "row" || w.id !== pending.id) return [w];
+      const rest = rowWrite(w.id, w.values, undefined, w.at, w.was);
+      return Object.keys(w.values).length ? [rest] : [];
+    });
   const p = { id: pending.id, body };
   try {
-    await sendWrite(rowWrite(p.id, {}, p.body, Date.now()));
+    await sendWrite(rowWrite(p.id, {}, p.body, Date.now(), undefined, noteMade.get(p.id)));
   } catch (e) {
     if (unreached(e)) return true;
     if (!isGone(e)) toast(whyNot(e, "row"));
     return false;
   }
-  return true;
+  // Joined with what was written elsewhere, it may be too long to go.
+  return get().longNotes[p.id] === undefined;
 }
 
 // ---------- what was typed and has no answer yet (task 100, D-65, core/unsent.ts) ----------
@@ -8456,6 +8507,11 @@ let unreachable = false;
 /** The account `unsent` was typed in (the last one signed in here), and what other accounts left on this device. */
 let account = "";
 let others: KeptWrite[] = [];
+/**
+ * Texts other windows left on the device (a tab closed before its answer) of notes this one has open or with something
+ * of its own waiting: sent apart, as that window would have (`sendLeft`), never over this one's nor it over them.
+ */
+let leftNotes: RowWrite[] = [];
 
 /** The device's list: this account's, the others' put apart. */
 function fromDevice(text: string | null): UnsentWrite[] {
@@ -8465,7 +8521,10 @@ function fromDevice(text: string | null): UnsentWrite[] {
 }
 /** The whole list, each write with its account. */
 const forDevice = (): KeptWrite[] => [
-  ...unsent.map((w) => (account ? { ...w, by: account } : w)),
+  // The desktop's main process has what other windows left already, and joins what it is given by its path.
+  ...[...unsent, ...(hostRef.desktop ? [] : leftNotes)].map((w) =>
+    account ? { ...w, by: account } : w,
+  ),
   ...others,
 ];
 
@@ -8478,7 +8537,9 @@ function accountIs(user: string) {
   const all = forDevice();
   account = user;
   const list = ofAccount(all, account);
-  unsent = list.mine;
+  unsent = [];
+  leftNotes = [];
+  takeUnsent(list.mine);
   others = list.others;
   failing.clear();
   readVersions.clear();
@@ -8496,7 +8557,7 @@ function keepUnsent() {
   if (hostRef.keepUnsent) hostRef.keepUnsent(text);
   else if (list.length) void store.write(UNSENT_FILE, text).catch(() => undefined);
   else void store.remove(UNSENT_FILE).catch(() => undefined);
-  unsentKept = unsent.length > 0;
+  unsentKept = unsent.length + leftNotes.length > 0;
   keptAt = Date.now();
   keptThen = unsent;
   for (const w of unsent) seen.add(keyOf(w));
@@ -8504,10 +8565,55 @@ function keepUnsent() {
 
 /** What the device holds and this window does not have: its own from now on (a page's joined with what it has). */
 function takeUnsent(list: readonly UnsentWrite[]) {
-  for (const w of list) {
+  for (let w of list) {
     seen.add(keyOf(w));
+    if (w.kind === "row" && w.body !== undefined && w.bodyMade && !w.gone) {
+      const { path, id, at, body, bodyMade } = w;
+      if (openNote(id) || unsent.some((x) => x.path === path)) {
+        leftNotes.push(rowWrite(id, {}, body, at, undefined, bodyMade));
+        w = rowWrite(id, w.values, undefined, at, w.was);
+        if (!Object.keys(w.values).length) continue;
+      }
+    }
     if (w.kind === "page") pageSends.adopt(w);
     else if (!unsent.some((x) => x.path === w.path && x.at >= w.at)) unsent = merged(unsent, w);
+  }
+}
+
+/** A text another window left, sent as that window would: joined with what the server has if it changed since. */
+async function sendLeft(w: RowWrite): Promise<boolean> {
+  let { body = "", bodyMade: made } = w;
+  for (let i = 0; made && i < JOIN_TRIES && body.length <= MAX_LONGTEXT; i++)
+    try {
+      await agent.updateRow(w.id, {}, body, undefined, made.was);
+      return true;
+    } catch (e) {
+      const theirs = textChangedIn(e);
+      if (theirs === null) throw e;
+      body = mergeNote(made.base, readMarkdown(body).blocks, theirs, blockId).text;
+      made = { base: theirs, was: [textMark(theirs)] };
+    }
+  return false;
+}
+
+/** What other windows left goes, before this one's own; what is open shows it once the server has it. */
+async function sendLeftNotes() {
+  for (const w of [...leftNotes]) {
+    let sent = false;
+    let no: unknown = null;
+    try {
+      sent = await sendLeft(w);
+    } catch (e) {
+      no = e;
+    }
+    // Refused for good (the note is in the trash): as a write of this window, which says so.
+    const own = no !== null && !unreached(no) && !unsent.some((x) => x.path === w.path);
+    if (!sent && !own) continue;
+    leftNotes = leftNotes.filter((x) => x !== w);
+    if (own) unsent = merged(unsent, w);
+    else letGo([w], w.at);
+    keepUnsent();
+    if (sent) void catchUp();
   }
 }
 
@@ -8640,14 +8746,121 @@ const lastSent = new Map<string, number>();
 let turns = 0;
 function leaving(w: UnsentWrite): number {
   turns++;
-  if (w.kind === "row")
-    for (const f of Object.keys(w.values)) lastSent.set(`${w.path} ${f}`, turns);
+  if (w.kind !== "row") return turns;
+  for (const f of Object.keys(w.values)) lastSent.set(`${w.path} ${f}`, turns);
+  // The server may have this text from now on, whether or not its answer comes.
+  if (w.body !== undefined && w.bodyMade) {
+    const { body } = w;
+    lastSent.set(`${w.path} body`, turns);
+    madeOn(w.id, (made) => alsoSent(made, body));
+  }
   return turns;
+}
+
+/** What the text of note `id` is made on, here and in its kept write, once something is learnt of it. */
+function madeOn(id: string, next: (made: BodyMade) => BodyMade) {
+  const known = noteMade.get(id);
+  if (known) noteMade.set(id, next(known));
+  unsent = unsent.map((x) =>
+    x.kind === "row" && x.id === id && x.bodyMade ? { ...x, bodyMade: next(x.bodyMade) } : x,
+  );
+}
+
+/** The server took the text of `w`, sent in `turn`: what is written from now on is made on it. */
+function bodyTaken(w: UnsentWrite, turn: number) {
+  joinTries.delete(w.id);
+  if (w.kind !== "row" || w.body === undefined || lastSent.get(`${w.path} body`) !== turn) return;
+  const base = w.body;
+  madeOn(w.id, (made) => ({ ...made, base }));
+}
+
+/** The notes whose text, joined, does not fit: what is kept of them is not sent until the person makes it fit. */
+const longJoined = new Set<string>();
+/** How many times in a row each note's text was joined and refused again. */
+const joinTries = new Map<string, number>();
+const JOIN_TRIES = 5;
+
+/** What is open of note `id`, in the main area or beside it. */
+function openNote(id: string) {
+  const slot = docSlot(`row:${id}`);
+  const s = get();
+  const doc = slot === null ? null : slot ? (s.side?.doc ?? null) : s.rowDoc;
+  return doc && { beside: !!slot, doc };
+}
+
+/** A note's blocks as they are written here: on the screen, waiting for their pause, or `body`, its kept text. */
+function noteHere(id: string, body: string): readonly Block[] {
+  const open = openNote(id);
+  const mine =
+    (open && withoutPut([...open.doc.spec.blocks])) ??
+    bodiesPending.get(id) ??
+    readMarkdown(body).blocks;
+  // What waited for its pause is in it: sent with it, never again over it.
+  bodiesPending.delete(id);
+  return mine;
+}
+
+/** The joined text of note `id` where it is open, and said. */
+function showJoined(id: string, r: NoteMerged) {
+  const open = openNote(id);
+  if (open) {
+    rowSources.set(`row:${id}`, r.source);
+    // Undo would bring back a version without the other text: its steps start again here.
+    if (r.merged) forgetHistory(`row:${id}`);
+    const doc = { ...open.doc, spec: { ...open.doc.spec, blocks: r.blocks } };
+    if (open.beside) set((now) => (now.side ? { side: { ...now.side, doc } } : {}));
+    else set({ rowDoc: doc });
+    patchOpenRow(id, (row) => ({ ...row, body: r.text }));
+  }
+  if (r.merged) toast(get().t("note.merged"));
+}
+
+/**
+ * The server refused a note's text because it changed elsewhere since it was read (task 245; the last one to save won,
+ * in silence): `theirs`, the text it has, and what is written here are joined (core/noteMerge.ts), shown, said and sent.
+ * Too long together for a note, the text stays here, said on the note, until it fits (`longNotes`), and what was written
+ * here stays on the device, to be joined again if this window goes (`"held"`, `longJoined`). Null when there is nothing to join (it was already), or when it was
+ * refused time after time.
+ */
+function joinNote(id: string, theirs: string): UnsentWrite | "held" | null {
+  const w = unsent.find((x): x is RowWrite => x.kind === "row" && x.id === id);
+  if (w?.body === undefined || !w.bodyMade) return null;
+  // Answered to a request older than one that joined it.
+  if (w.bodyMade.was.includes(textMark(theirs))) return null;
+  const tries = (joinTries.get(id) ?? 0) + 1;
+  joinTries.set(id, tries);
+  if (tries > JOIN_TRIES) return null;
+  const r = mergeNote(w.bodyMade.base, noteHere(id, w.body), theirs, blockId);
+  noteIs(id, theirs);
+  const long = r.text.length > MAX_LONGTEXT;
+  const made = rowWrite(id, w.values, r.text, Date.now(), w.was, noteMade.get(id));
+  if (long) {
+    longJoined.add(id);
+    set({ longNotes: { ...get().longNotes, [id]: r.text } });
+    keepUnsent();
+  } else {
+    unsent = unsent.map((x) => (x === w ? made : x));
+    if (unsentKept) keepUnsent();
+  }
+  const closed = !openNote(id);
+  if (closed && !long) noteMade.delete(id);
+  showJoined(id, r);
+  // Nothing on the screen says it otherwise.
+  if (closed && long)
+    toast(
+      get().t("note.tooLong", {
+        n: countText(r.text.length),
+        max: countText(MAX_LONGTEXT),
+      }),
+    );
+  return long ? "held" : made;
 }
 
 /** A row's write to the server (a page's goes through its sender, `pageSends`). */
 const put = (w: UnsentWrite): Promise<unknown> =>
-  w.kind === "row" ? agent.updateRow(w.id, w.values, w.body, w.was) : Promise.resolve(null);
+  w.kind === "row"
+    ? agent.updateRow(w.id, w.values, w.body, w.was, w.bodyMade?.was)
+    : Promise.resolve(null);
 
 /**
  * Sends a write of what was typed, kept in `unsent` until the server answers it. What goes is the page's or row's
@@ -8659,7 +8872,11 @@ const put = (w: UnsentWrite): Promise<unknown> =>
 async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<unknown> {
   if (merge) pageSends.add(w);
   // A page the server has not made yet: what was typed in it waits, kept, and goes once it is (sendNewPage).
-  const all = unsent.find((x) => x.path === w.path) ?? w;
+  const kept = unsent.find((x) => x.path === w.path) ?? w;
+  // Its text waits to be made to fit: only its values go.
+  const held = kept.kind === "row" && kept.body !== undefined && longJoined.has(kept.id);
+  const all = held ? rowWrite(kept.id, kept.values, undefined, kept.at, kept.was) : kept;
+  if (held && !Object.keys(kept.values).length) return null;
   if (creating(unsent, w.id) || all.kind === "new-page") {
     // The device holds the list already (no connection): this goes into it at once, not only as the window goes.
     if (unsentKept) keepUnsent();
@@ -8682,7 +8899,8 @@ async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<u
     }
     const r = await put(all);
     unreachable = false;
-    settleUnsent(w.path, sent);
+    bodyTaken(all, turn);
+    settleUnsent(w.path, sent, held ? all : undefined);
     notHeld(all);
     if (all.kind === "row" && Object.keys(all.values).length) rowsChanged(typeOfRow(all.id));
     return r;
@@ -8700,6 +8918,20 @@ async function sendWrite(w: UnsentWrite, fresh = true, merge = fresh): Promise<u
     }
     const changed = changedIn(e);
     if (changed) return holdChanged(all, changed, sent, turn);
+    const theirs = textChangedIn(e);
+    if (theirs !== null) {
+      const joined = joinNote(all.id, theirs);
+      if (joined === "held") {
+        failing.delete(w.path);
+        return sendWrite(w, false);
+      }
+      if (joined) return sendWrite(joined, false);
+      // Joined already, and on its way.
+      if (!joinTries.has(all.id) || (joinTries.get(all.id) ?? 0) <= JOIN_TRIES) return null;
+      joinTries.delete(all.id);
+      keptLater(all, e, fresh);
+      throw e;
+    }
     const parts = partsOf(all);
     if (parts.length > 1) return sendParts(parts, w, sent, fresh);
     letGo([all], sent);
@@ -8781,12 +9013,18 @@ async function sendParts(
     const turn = leaving(part);
     try {
       last = await put(part);
+      bodyTaken(part, turn);
       settleUnsent(part.path, sent, part);
       notHeld(part);
       if (part.kind === "row" && Object.keys(part.values).length) rowsChanged(typeOfRow(part.id));
     } catch (e) {
       const changed = part.kind === "row" ? changedIn(e) : null;
-      if (changed) {
+      const theirs = textChangedIn(e);
+      if (theirs !== null) {
+        // The text goes joined, with whatever else is still kept of the row.
+        const joined = joinNote(part.id, theirs);
+        if (joined && joined !== "held") last = await sendWrite(joined, false);
+      } else if (changed) {
         showChanged(part, changed, sent, turn);
         last = changed.row;
       } else if (isGone(e) && holdGone(part, e)) {
@@ -9496,6 +9734,8 @@ async function rowAgain(type: string, id: string) {
   const writing = bodiesPending.has(id) || id in get().longNotes || unsent.some((w) => w.id === id);
   const body = !writing && (got.body ?? "") !== (row.body ?? "");
   if (body) forgetHistory(`row:${id}`);
+  // What is typed from now on is made on this one.
+  if (!writing) noteIs(id, got.body ?? "");
   const now = { ...overRow(got, unsent), body: body ? got.body : row.body };
   const doc = body ? rowDocOf(got) : null;
   const { side } = get();
@@ -9591,6 +9831,8 @@ async function sendUnsent() {
       ...unsent.filter((w) => w.kind === "new-page"),
       ...unsent.filter((w) => w.kind !== "new-page"),
     ].map((w) => w.path);
+    // After the list is made: what is typed meanwhile sends itself.
+    if (leftNotes.length) await sendLeftNotes();
     for (const path of paths) {
       const w = unsent.find((x) => x.path === path);
       if (!w || w.gone || (failing.get(path)?.next ?? 0) > Date.now()) continue;
@@ -9624,9 +9866,10 @@ export async function loadToday(): Promise<NotLoaded | null> {
   if (!configured(get().settings)) return null;
   const day = today();
   try {
-    const items = await agent.today(deviceZone());
+    const got = await agent.today(deviceZone());
     // Asked before midnight and answered after: that list is yesterday's, and another is on its way.
-    if (day === today()) set({ today: items, todayDay: day });
+    if (day === today())
+      set({ today: got?.items ?? null, todayTotal: got?.total ?? 0, todayDay: day });
     return null;
   } catch (e) {
     // Offline or a server that failed: the last list stays.

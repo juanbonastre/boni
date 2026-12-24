@@ -430,6 +430,29 @@ test("problem 312 · «Historial» puts back the text of before, with «Deshacer
   await expect.poll(async () => (await book(page)).body).toContain("Texto de ahora");
 });
 
+for (const away of [false, true])
+  test(`task 245 · «Deshacer» of a text put back leaves what another window wrote since, ${away ? "from another note" : "on the note"}`, async ({
+    page,
+  }) => {
+    await openRayuela(page, BACK({ values: {}, body: "Texto de antes\n\nCon dos párrafos" }));
+    await history(page);
+    await page.getByRole("button", { name: "Recuperar: Texto", exact: true }).click();
+    await expect.poll(async () => (await book(page)).body).toContain("Con dos párrafos");
+    await toast(page).hover();
+    const now = (await book(page)).body as string;
+    await elsewhere(page, "PUT", "api/data/rows/r1", { body: `${now.trimEnd()}\n\nDe allí.\n` });
+    if (away)
+      await page.locator(".sidebar").getByRole("button", { name: "Hoy", exact: true }).click();
+    else {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.getByText("De allí.")).toBeVisible();
+    }
+    await toast(page).getByRole("button", { name: "Deshacer" }).click();
+    await expect.poll(async () => (await book(page)).body).toContain("Texto de ahora");
+    expect((await book(page)).body).toContain("De allí.");
+    expect((await book(page)).body).not.toContain("Con dos párrafos");
+  });
+
 test("problem 312 · a value the server refuses, or one changed in another tab, is not put back, and it says so", async ({
   page,
 }) => {

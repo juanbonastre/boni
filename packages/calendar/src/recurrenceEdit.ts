@@ -4,11 +4,18 @@
  */
 import type { CalEvent, When } from "./model.ts";
 import { makeOccurrence, occurrencesBefore, parseOccurrenceId } from "./recurrence.ts";
-import { shiftRule } from "./seen.ts";
+import { shiftRule } from "./rule.ts";
 import { whenStartDay } from "./shift.ts";
 import { type CivilDay, fromLocal, toLocal } from "./time.ts";
 
 export type Scope = "this" | "following" | "all";
+
+export interface EventChange {
+  patch?: Partial<CalEvent>;
+  remove?: boolean;
+  /** Of the days its new `when` moves it in its own zone, those that whoever moved it did not see (`turnedBy`). */
+  turned?: number;
+}
 
 export interface EditContext {
   newId: () => string;
@@ -56,7 +63,7 @@ export function editOccurrence(
   events: readonly CalEvent[],
   id: string,
   scope: Scope,
-  change: { patch?: Partial<CalEvent>; remove?: boolean },
+  change: EventChange,
   ctx: EditContext,
 ): CalEvent[] {
   const p = parseOccurrenceId(id);
@@ -85,7 +92,10 @@ export function editOccurrence(
             ...e,
             ...rest,
             when: newWhen ? moveSeriesWhen(e.when, occ.when, newWhen) : e.when,
-            recurrence: "recurrence" in rest ? (rest.recurrence ?? null) : shiftRule(r, dayDelta),
+            recurrence:
+              "recurrence" in rest
+                ? (rest.recurrence ?? null)
+                : shiftRule(r, dayDelta, change.turned),
             // The days taken out of it go with it, or they would come back.
             ...(e.exdates ? { exdates: e.exdates.map((d) => d + dayDelta) } : {}),
             updated: ctx.now,
@@ -129,7 +139,7 @@ export function editOccurrence(
     ...rest,
     id: ctx.newId(),
     when: target,
-    recurrence: shiftRule({ ...r, count: remaining }, dayDelta),
+    recurrence: shiftRule({ ...r, count: remaining }, dayDelta, change.turned),
     exdates: (master.exdates ?? []).filter((d) => d >= day).map((d) => d + dayDelta),
     created: ctx.now,
     updated: ctx.now,

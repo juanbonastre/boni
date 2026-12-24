@@ -4,20 +4,9 @@
  * tells every hour in the zone the person chose, so an event seen from another one keeps its real moment (task 239).
  */
 import type { CalEvent, Recurrence, When } from "./model.ts";
+import { shiftRule } from "./rule.ts";
 import { whenStartDay } from "./shift.ts";
 import type { CivilDay } from "./time.ts";
-
-/** A repetition whose start moved `days`: its weekdays and its last day with it. */
-export const shiftRule = (r: Recurrence, days: number): Recurrence =>
-  days
-    ? {
-        ...r,
-        ...(r.byWeekday?.length
-          ? { byWeekday: r.byWeekday.map((w) => (((w + days) % 7) + 7) % 7) }
-          : {}),
-        ...(r.until != null ? { until: r.until + days } : {}),
-      }
-    : r;
 
 /** The moment told by the clock of `tz`; days stay as they are. */
 const whenIn = (when: When, tz: string): When =>
@@ -26,6 +15,10 @@ const whenIn = (when: When, tz: string): When =>
 /** How many days later the event starts by the clock of `tz` than by its own (-1, 0 or 1). */
 const daysApart = (when: When, tz: string): number =>
   when.kind === "timed" && when.tz !== tz ? whenStartDay(whenIn(when, tz)) - whenStartDay(when) : 0;
+
+/** Of the days a series moves in its own zone, from `was` to `now`, those that are not a move as `tz` shows it. */
+export const turnedBy = (was: When, now: When, tz: string): number =>
+  daysApart(was, tz) - daysApart(now, tz);
 
 let seenTz = "";
 /** The events seen from `seenTz`: the same object each time, as whoever paints them caches on it. */
@@ -45,9 +38,9 @@ export function seenIn(ev: CalEvent, tz: string): CalEvent {
   if (!out) {
     const days = daysApart(ev.when, tz);
     out = { ...ev, when: whenIn(ev.when, tz) };
-    if (days && ev.recurrence) out.recurrence = shiftRule(ev.recurrence, days);
+    if (days && ev.recurrence) out.recurrence = shiftRule(ev.recurrence, days, days);
     if (days && ev.series?.rule)
-      out.series = { ...ev.series, rule: shiftRule(ev.series.rule, days) };
+      out.series = { ...ev.series, rule: shiftRule(ev.series.rule, days, days) };
     seen.set(ev, out);
   }
   return out;
@@ -60,8 +53,10 @@ export const daysAround = (from: CivilDay, to: CivilDay): [CivilDay, CivilDay] =
 ];
 
 /** A repetition chosen for an event as `tz` shows it, in the days of the event's own zone. */
-export const ruleFrom = (ev: Pick<CalEvent, "when">, rule: Recurrence, tz: string): Recurrence =>
-  shiftRule(rule, -daysApart(ev.when, tz));
+export const ruleFrom = (ev: Pick<CalEvent, "when">, rule: Recurrence, tz: string): Recurrence => {
+  const days = -daysApart(ev.when, tz);
+  return shiftRule(rule, days, days);
+};
 
 /**
  * A change made to an event as `tz` shows it, as it is kept: the hours in the zone the event had, or in `zone` (its
@@ -89,9 +84,9 @@ export function keptIn(ev: CalEvent, zone: string | undefined): CalEvent {
   if (!zone || ev.when.kind !== "timed" || ev.when.tz === zone) return ev;
   const kept = { ...ev, when: whenIn(ev.when, zone) };
   const days = ev.linked ? 0 : daysApart(ev.when, zone);
-  if (days && ev.recurrence) kept.recurrence = shiftRule(ev.recurrence, days);
+  if (days && ev.recurrence) kept.recurrence = shiftRule(ev.recurrence, days, days);
   if (days && ev.exdates) kept.exdates = ev.exdates.map((d) => d + days);
   if (days && ev.series?.rule)
-    kept.series = { ...ev.series, rule: shiftRule(ev.series.rule, days) };
+    kept.series = { ...ev.series, rule: shiftRule(ev.series.rule, days, days) };
   return kept;
 }
