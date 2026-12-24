@@ -2005,7 +2005,8 @@ AU-222). Who answers it or puts it away is what the server
   respuesta (model-http-418)», «Este paso falló (boni.no-mailbox)»; a page chat whose run stopped so says
   «La automatización de este chat no ha terminado.» and the same reason), «Deshecha hoy, 10:20» once undone, and what the run told, as the server wrote it and painted as plain text
   («Avisó: …»: a streak of failures, or a run that saved alone; decision 17: nothing pops up for what a «Programada»
-  saved, it is said here, «Deshacer lo que hizo» beside it); then «Ver cada paso», «Deshacer lo que hizo» (only when it wrote and is
+  saved, it is said here, «Deshacer lo que hizo» beside it), its «Responder»'s reply before it, whole and plain, which
+  scrolls past 30 % of the window's height (AU-202); then «Ver cada paso», «Deshacer lo que hizo» (only when it wrote and is
   not undone), «Reintentar» (not for a test), «Cambiar el límite» (stopped at a limit: the editor's «Ajustes» on that
   number) and «Abrir en el editor con estos datos» (the editor, its trigger open with that run's output pinned).
   Under the bar the run's canvas: the editor's own over the document it ran, each step with its pill and its rows on
@@ -2269,9 +2270,12 @@ AU-222). Who answers it or puts it away is what the server
   AU-208 to AU-210): under a published cell of an «Agente»'s connections table, after «lo usa», its count from 5
   decisions on, in the same 12 px `--muted`: «18 de 20 aceptadas» with «Preguntar», «12 de 12 sin deshacer» with
   «Sí»; a paused one says «Sí · en pausa». Nothing under a cell whose mode the draft changed: the count is the
-  published one's. In the Bandeja, after the questions, a card per suggestion or pause: its kind on top with the
-  lightbulb («Sugerencia», «En pausa»), the cell as its title («Ordenar tareas: Analista en Tareas»), one line with
-  the number («19 de 20 aceptadas», «3 seguidas deshechas, rechazadas o corregidas»), and its buttons: a suggestion
+  published one's. The same count stands beside «Permiso» of a «Colección» («Crear o modificar» says each action's), and
+  on a run's proposal, above its buttons, one 12 px `--muted` line per step: «Has aceptado 18 de las últimas 20 de
+  «Analista» en Tareas» (on a card of one row, once opened). In the Bandeja, after the questions, a card per suggestion or pause: its kind on top with the
+  lightbulb («Sugerencia», «En pausa»), the cell as its title («Ordenar tareas: Analista en Tareas»), one line («Has
+  aceptado 19 de 20 propuestas de «Analista» en Tareas. ¿Quieres que guarde sin preguntar?», «3 seguidas deshechas,
+  rechazadas o corregidas»), and its buttons: a suggestion
   [Abrir] (primary) [No], a pause [Quitar pausa] (primary) [Abrir]. «Abrir» opens the step on that cell: scrolled to
   the middle, lit as what Boni points at (`data-boni-lit`), the focus in its select; on the phone too, there to read
   (task 129). «No» and «Quitar pausa» leave a notice with «Deshacer» («Sugerencia rechazada», «Pausa quitada»), and
@@ -2368,23 +2372,33 @@ AU-222). Who answers it or puts it away is what the server
 - **«Agente»** (F15 P1, `AutomationStepView.tsx`, `AutomationConnections.tsx`, `automations/connections.ts`; AU-41,
   AU-48, AU-50, AU-52, AU-54, AU-166, AU-196, AU-199, AU-200): in «Añadir paso» under «Usar IA» with the `Bot` icon.
   Its view shows six rows in this order: «Instrucciones», «Modelo», «Conexiones», «Lecturas», «Respuesta», «Se
-  ejecuta»; «Las hace este código» adds «Código» under «Lecturas», a plain monospace text box for now. Nothing about
-  a model's keys or settings. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
+  ejecuta»; «Las hace este código» adds «Código» under «Lecturas», the editor of a «Código» (its marks, what it
+  completes, «Ln», the button that connects what it cites); empty or wrong, «Probar paso» waits. Nothing about a
+  model's keys or settings. «Respuesta» as «Campos» asks each field's «Nombre», «Tipo» and «Para qué es», and
+  «Opciones», one input per option, only for the type «Opciones». «Herramientas de código» (`AutomationTools.tsx`,
+  AU-58) is behind «Añadir opción»: a list of `<details>`, each summed up by its name and its inputs in `--muted`
+  («contar_tareas · 1 entrada», «Herramienta sin nombre · sin entradas»), opened over «Nombre» (what is wrong with it
+  under it in `--bad`), one row per input (name, type, a remove icon button), «Añadir entrada», its code in the same
+  editor and «Borrar»; «Añadir herramienta» under the list, up to 8. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
   step's kind of call (§5.16, AU-238): first «El de la cuenta · claude-…» (the account's row of that kind, by the
   model's name without the provider), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
   «Sin modelo» or «Caducada», AU-241) and an optgroup «Modelos» (the models offered for that kind); a choice no
   longer offered reads «… · no disponible». «Conexiones» is the «Código»'s table with «Leer» a select «No / Sí», each cell's limits under
   its select in 12 px `--muted` («hasta 20», «1 campo · hasta 5»), and «Conectar» (ghost, small, a menu of the
   collections a model may read and the step does not hold: never a private one) under the table. A write cell taken out
-  of «No» is born «hasta 20». Each `<details>` «Límites de «Tareas»» has one section per action that is not «No», its
+  of «No» is born «hasta 20» and with every field of the collection («5 campos · hasta 20»); one that may write none says
+  «ningún campo». Each `<details>` «Límites de «Tareas»» has one section per action that is not «No», its
   name as a small heading: «Leer» with the three of reading, «Crear» with the fields, «Modificar» with «Solo estas
   filas» and the fields, «Eliminar» with «Solo estas filas», and each write with a number «Como mucho». The fields are a
-  list, one per row: the field's name and a select «No lo escribe / Decidido por un modelo / Fijo», a «Fijo» followed by its
-  value painted by the field's type. The chip on the canvas says «decidido por un modelo» on what it may write («Lee y
+  list, one per row: the field's name and a select «No lo escribe / Decidido por un modelo / Expresión / Fijo»; a «Fijo»
+  is followed by its value painted by the field's type, an «Expresión» by the expression's box with its value at the
+  tested row under it, and one the model decides by a line «Para qué es». What was written
+  stays from «Fijo» to «Expresión». Each is under its field and select, with the whole width. The chip on the canvas says «decidido por un modelo» on what it may write («Lee y
   crea · pregunta antes · decidido por un modelo»); the sentence says what it reads and, per mode, what it may write
   («Puede leer Gastos (con filtro) y Autores, y proponer filas nuevas en Notas (como mucho 20), lo que decida la IA.
   No puede modificar ni eliminar nada.»: a «Sí» cell says «crear filas en», a «Preguntar» one «proponer filas nuevas
-  / cambios / eliminaciones en», AU-200). Under «Se ejecuta»'s select, one line in 12 px `--muted`: the rows of the
+  / cambios / eliminaciones en», AU-200); who decides what it reads when that is not the same («Lee lo que hace su código
+  en Tareas.», or «Lee lo que decida la IA en Tareas.» of one that writes nothing); and the fields with a fixed value («Valor fijo en Tareas: Día y Hecha.»). Under «Se ejecuta»'s select, one line in 12 px `--muted`: the rows of the
   last test and the run's cap of model calls («Llegaron 41 filas en la última prueba · hasta 20 llamadas a modelos por
   ejecución»; before a test, the cap alone), `--bad` when «Una vez por fila» needs more calls than the cap (AU-55,
   AU-206). In SALIDA, «Lo que hizo» above the answer: a small heading, its cost in `--muted` («2 rondas · 3 llamadas
@@ -2392,14 +2406,19 @@ AU-222). Who answers it or puts it away is what the server
   AU-57; a model that answered for the step's own has «(en lugar de …: why)» after its name, A-54),
   then each unit (with «Una vez por fila», «Fila 3» as a 13 px heading) with its lines as a list; at most 20 units,
   then «y 4980 filas más». Every line is plain text. In «Publicar», «Lo que podrá hacer» adds «· decidido por un modelo · como
-  mucho 20» to the line. On the phone everything is disabled and there is no «Conectar» (AU-74).
+  mucho 20» to the line. On the phone everything is disabled and there is no «Conectar» (AU-74);
+  the code and the tools open to read.
+- **The four that read a text** (AU-57): «Extraer datos» (`TextSearch`), «Clasificar» (`Tags`), «Resumir» (`AlignLeft`)
+  and «Escribir texto» (`PenLine`), under «Usar IA» after «Agente». Each shows only its own: «Texto» or «Instrucciones»,
+  «Modelo», and «Campos» (as an «Agente»'s) or «Opciones» (one input each); «Largo» of «Resumir» and «Reintentar si el
+  modelo falla» are behind «Añadir opción». No connections.
 - **«Leer correo»'s steps** (F16 E2, `AutomationMail.tsx`, `automations/mail.ts`; AU-249, AU-250, AU-253, AU-197):
   Boni's pieces show only their table's parameters; «Argumentos» and «Por qué» are rows only when they hold a value,
   and «Se ejecuta» is never a row, an option nor a label on their cards. Icons: `Mail` for «Llega un correo», `UserCheck`
   «Regla del remitente», `CalendarPlus` «Leer invitación», `ScanText` «Lectora», `FoldVertical` «Plegar hilo», `Scale`
   «Decisora», `TextCursorInput` «Rellenadora», `Link` «Buscar relaciones», `FilePlus` «Crear en la elegida».
   «Llega un correo» says «Tope» first, one line in `--muted`: «150 llamadas al día · 20 por remitente · 500 en cola»,
-  with nothing to change (it is in the code). «Reglas» is a table «Remitente | Qué hacer | Colección», a text box, a
+  with nothing to change (it is in the code); in one of his own, without the queue, which only «Leer correo» has. «Reglas» is a table «Remitente | Qué hacer | Colección», a text box, a
   select «No leer / A una colección» and a select of the «Decisora»'s collections (disabled under «No leer», «—» when
   none); a row is born «No leer»; «Borrar» at the row's end and «Añadir» under the table, up to 500; «Sin reglas» when
   empty. «Indicaciones» is a text box (72 px high, it grows by hand). «Ejemplos» (an option) is a list of pairs: «Correo» with the

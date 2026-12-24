@@ -309,6 +309,43 @@ describe("«Parámetros»", () => {
     const control = where("filter");
     expect(control.control).toBe("conditions");
   });
+  it("AU-53 · AU-57 · what an AI step answers is offered to the steps after it before any test: «Texto» as `texto`, «Campos» by its names and types, beside the rows' own fields only where it works row by row", () => {
+    const campos: ParamValue[] = [
+      { key: " total ", type: "number", line: "" },
+      { key: "clase", type: "options", line: "", options: ["Casa", "Viaje"] },
+      { key: "pagado", type: "boolean", line: "" },
+      { key: "", type: "text", line: "" },
+    ];
+    const answered = [
+      { key: "total", name: "total", type: "number" },
+      { key: "clase", name: "clase", type: "text" },
+      { key: "pagado", name: "pagado", type: "checkbox" },
+    ];
+    const own = { key: "nota", name: "Nota", type: "text" };
+    const out = (type: string, params: Step["params"]) => {
+      const draft = {
+        steps: [
+          { id: "s_inicio", name: "Inicio", type: "manual", params: { fields: [own] } },
+          { id: "s_ia", name: "IA", type, params },
+        ],
+        arrows: [
+          { from: { step: "s_inicio", output: "main" }, to: { step: "s_ia", input: "main" } },
+        ],
+      } as unknown as Automation;
+      return fieldsOut(draft, "s_ia", () => undefined);
+    };
+    const texto = { key: "texto", name: "texto", type: "text" };
+    expect(out("agent", {})).toEqual([texto]);
+    expect(out("agent", { answer: "fields", fields: campos })).toEqual(answered);
+    expect(out("agent", { answer: "fields", fields: campos, mode: "perRow" })).toEqual([
+      own,
+      ...answered,
+    ]);
+    expect(out("extract", { fields: campos })).toEqual([own, ...answered]);
+    expect(out("classify", {}).map((f) => f.key)).toEqual(["nota", "clase"]);
+    expect(out("summarize", {}).map((f) => f.key)).toEqual(["nota", "resumen"]);
+    expect(out("write", {}).map((f) => f.key)).toEqual(["nota", "texto"]);
+  });
   it("AU-80 · each control of the catalogue is painted by one component, chosen by the parameter's control alone: no component of the step's view is chosen by a step's type", () => {
     const view = readFileSync(
       join(import.meta.dirname, "..", "components", "AutomationStepView.tsx"),

@@ -958,6 +958,44 @@ describe("what «Código» did, kept with the test", () => {
       error: "bad-request",
     });
   }, 60_000);
+
+  it("AU-52 · AU-27 · a fixed value of an «Agente»'s connection has its line too: what is being typed there is worth the same as in a parameter, over the real box and before the «Agente» ever ran; a place it does not have is a bad request", async () => {
+    const a = chain([
+      START(),
+      code("return [1, 2, 3].map((n) => ({ n }))", "all"),
+      [
+        "Analista",
+        "agent",
+        { mode: "perRow", instructions: "Mira cada pedido" },
+        {
+          connections: [
+            reads(TIENDA, { create: { mode: "ask", limit: 20, fixed: { nombre: "" } } }),
+          ],
+        },
+      ],
+    ]);
+    await tested(a.id, { trigger: a.step("Inicio"), fields: {}, step: a.step("Código") });
+    const line = (param: string) =>
+      previewExpression(
+        store,
+        a.id,
+        { step: a.step("Analista"), param, row: 1, expr: "{{ 'Tienda ' + $json.n * 10 }}" },
+        OWNER,
+        box(),
+      );
+    expect(ok(await line("connections.0.create.fixed.nombre"))).toEqual({
+      state: "value",
+      value: "Tienda 20",
+      row: 1,
+      of: 3,
+    });
+    for (const param of [
+      "connections.0.create.fixed.otro",
+      "connections.0.update.fixed.nombre",
+      "connections.0.collection",
+    ])
+      expect(await line(param), param).toEqual({ error: "bad-request" });
+  }, 60_000);
 });
 
 describe("the box's limits over the real box (AU-35, AU-175)", () => {

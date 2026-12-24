@@ -72,6 +72,23 @@ export interface Connection {
   remove: false | { mode: "ask" | "yes"; where?: FilterItem[]; limit?: number };
 }
 
+/**
+ * An «Agente»'s fixed values of create and modify (AU-52), each with its path in the step as `Problem.param` writes
+ * one («connections.0.create.fixed.nota»). Only an «Agente»'s may be an expression, so any other step gives none:
+ * whoever goes through a step's expressions (validation, the box, a rename, the line under one) goes through these too.
+ */
+export function agentFixed(step: Pick<Step, "type" | "connections">): [string, ParamValue][] {
+  if (step.type !== AGENT_TYPE) return [];
+  return (step.connections ?? []).flatMap((c, i) =>
+    (["create", "update"] as const).flatMap((a) =>
+      Object.entries((c[a] || {}).fixed ?? {}).map(([field, v]): [string, ParamValue] => [
+        `connections.${i}.${a}.fixed.${field}`,
+        v,
+      ]),
+    ),
+  );
+}
+
 /** A fixed value as the format holds it that is a plain value, not an expression (an «Agente»'s may be one, AU-52). */
 export function literalCell(v: ParamValue): v is Cell {
   if (isExpr(v)) return false;

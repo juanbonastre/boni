@@ -1,7 +1,27 @@
 import { clock, under } from "@boni/pace";
 import { expect, type Page, test } from "@playwright/test";
-import { FLOW_CATALOG, FLOW_CHECK, FLOW_DETAIL, FLOWS, MAP, MODELS } from "./agent-scenarios.ts";
 import { ALL_DONE, arrow, step, TESTED, testOf, withRuns } from "./automation-data.ts";
+import {
+  AGENT,
+  AGENT_ID,
+  BEFORE,
+  card,
+  cellOf,
+  drafts,
+  FIVE_MIN,
+  lastAgent,
+  lastConnection,
+  limitsOf,
+  openAgent,
+  openCanvas,
+  openStep,
+  ordering,
+  param,
+  salida,
+  TAREAS,
+  table,
+  view,
+} from "./automations-agent-kit.ts";
 import { emit, fault, openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -15,144 +35,6 @@ import { emit, fault, openApp, recorded } from "./fixtures.ts";
  * (`StepRecord.agent` and `ai`). No model is called: the step's test is the server's answer, given. AU-125 and AU-208
  * are P2's.
  */
-
-/** What the flows of before need to be listed and opened (agent-scenarios.ts). */
-const BEFORE = () => ({
-  "GET api/agent/models": [MODELS],
-  "GET api/agent/map": [MAP],
-  "GET api/agent/flows": [FLOWS],
-  "GET api/agent/flows/:id": [{ ...FLOW_DETAIL, enabled: true }],
-  "GET api/agent/flows/catalog": [FLOW_CATALOG],
-  "POST api/agent/flows/check": [FLOW_CHECK],
-  "PUT api/agent/flows/:id/enabled": [{ ...FLOW_DETAIL, enabled: false }],
-});
-/**
- * «Modelo»'s choices for an «Agente» (`GET api/agent/models/choices?kind=agent`, §5.16): the account's, his tags each
- * with the model it would take (one without a model, one expired), then the models offered for its kind.
- */
-const GRANDE = "anthropic:claude-ejemplo-grande";
-const RAPIDO = "anthropic:claude-ejemplo-rapido";
-const ABIERTO = "openrouter:ejemplo/modelo-abierto:zdr";
-const choiceOf = (id: string, model: string, connection: string, zdr = false) => ({
-  id,
-  model,
-  connection,
-  zdr,
-  privacy: zdr ? "keeps-nothing" : "deletes-in-30-days",
-  server: false,
-});
-const CHOICES = {
-  kind: "agent",
-  account: { value: null, answers: GRANDE },
-  tags: [
-    { id: "tag:rapido0000000001", name: "Rápido", answers: RAPIDO, state: "ok" },
-    { id: "tag:vacia000000000001", name: "Para revisar", answers: null, state: "no-model" },
-    { id: "tag:vieja000000000001", name: "De antes", answers: GRANDE, state: "expired" },
-  ],
-  models: [
-    choiceOf(GRANDE, "claude-ejemplo-grande", "anthropic"),
-    choiceOf(RAPIDO, "claude-ejemplo-rapido", "anthropic"),
-    choiceOf(ABIERTO, "ejemplo/modelo-abierto", "openrouter", true),
-  ],
-  personal: true,
-};
-const AGENT = () => ({ ...BEFORE(), "GET api/agent/models/choices": [CHOICES] });
-const FIVE_MIN = 5 * 60_000;
-const AGENT_ID = "s_01janalista";
-/** «Tareas» read and its creations asked, «Como mucho 20» as a hand takes it out of «No» (AU-196). */
-const TAREAS = (more: Record<string, unknown> = {}) => ({
-  collection: "tareas",
-  read: {},
-  create: { mode: "ask", limit: 20 },
-  update: false,
-  remove: false,
-  ...more,
-});
-/** «Ordenar tareas»: the trigger and an «Agente» «Analista» with `connections` and `params`. */
-const ordering = (
-  id: string,
-  connections: unknown[] = [TAREAS()],
-  params: Record<string, unknown> = {},
-) => ({
-  id,
-  name: "Ordenar tareas",
-  updated: 1761990000000,
-  steps: [
-    TESTED.steps[0],
-    {
-      id: AGENT_ID,
-      name: "Analista",
-      type: "agent",
-      params: { instructions: "Ordena las tareas abiertas por día", ...params },
-      ...(connections.length ? { connections } : {}),
-    },
-  ],
-  arrows: [{ from: { step: "s_inicio", output: "main" }, to: { step: AGENT_ID, input: "main" } }],
-  places: [
-    { step: "s_inicio", x: 0, y: 0 },
-    { step: AGENT_ID, x: 300, y: 0 },
-  ],
-});
-
-const card = (page: Page, id: string) => page.locator(`.auto-card[data-step="${id}"]`);
-const view = (page: Page) => page.locator(".auto-view");
-const param = (page: Page, key: string) => view(page).locator(`.auto-param[data-param="${key}"]`);
-const table = (page: Page) => param(page, "connections");
-const rowOf = (page: Page, key: string) => table(page).locator(`tr[data-collection="${key}"]`);
-const cellOf = (page: Page, key: string, action: string) =>
-  rowOf(page, key).locator(`.auto-conn-cell[data-action="${action}"]`);
-const limitsOf = (page: Page, key: string) =>
-  table(page).locator(`.auto-conn-limits[data-collection="${key}"]`);
-const salida = (page: Page) => view(page).getByRole("region", { name: "Salida" });
-/** The list of «Automatizaciones», opened from the sidebar, and `name` opened from it with its `steps` boxes. */
-async function openCanvas(page: Page, name: string, steps: number) {
-  await page
-    .locator(".sidebar")
-    .getByRole("button", { name: "Automatizaciones", exact: true })
-    .click();
-  await page.locator(".db-table tbody tr").getByText(name, { exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Nombre de la automatización" })).toHaveValue(
-    name,
-  );
-  await expect(page.locator(".auto-card")).toHaveCount(steps);
-}
-async function openStep(page: Page, id: string) {
-  await card(page, id).dblclick();
-  await expect(view(page)).toHaveAttribute("data-step", id);
-}
-/** «Ordenar tareas» opened, with its «Agente» open; the agenda's collections are there. */
-async function openAgent(page: Page, automation: unknown) {
-  await openApp(page, "/?still", {
-    automations: [automation as never],
-    agent: AGENT(),
-    agenda: true,
-  });
-  await openCanvas(page, "Ordenar tareas", 2);
-  await openStep(page, AGENT_ID);
-}
-/** The drafts the app saved of `id`, as the mock received them. */
-const drafts = (page: Page, id: string) =>
-  page.evaluate(
-    (st) =>
-      ((window as unknown as { __bodies?: string[] }).__bodies ?? [])
-        .filter((b) => b.startsWith(st))
-        .map(
-          (b) =>
-            JSON.parse(b.slice(st.length)).automation as {
-              steps: {
-                id: string;
-                params: Record<string, unknown>;
-                connections?: Record<string, unknown>[];
-              }[];
-            },
-        ),
-    `PUT api/agent/automations/${id}/draft `,
-  );
-const lastAgent = async (page: Page, id: string) =>
-  (await drafts(page, id)).at(-1)?.steps.find((s) => s.id === AGENT_ID) ?? null;
-const lastConnection = async (page: Page, id: string, key: string) =>
-  (await lastAgent(page, id))?.connections?.find((c) => c.collection === key) ?? null;
-
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
@@ -293,10 +175,13 @@ test.describe("an «Agente»'s connections (F15)", () => {
     const a = ordering("a_01jx8x0t2v4x6z8b0d2f4h6a04");
     await openAgent(page, a);
     await page.getByRole("combobox", { name: "Modificar · Tareas" }).selectOption("ask");
-    await expect(cellOf(page, "tareas", "update").locator(".auto-conn-use")).toHaveText("hasta 20");
+    await expect(cellOf(page, "tareas", "update").locator(".auto-conn-use")).toHaveText(
+      "5 campos · hasta 20",
+    );
+    const every = ["titulo", "dia", "inicio", "fin", "hecha"];
     await expect
       .poll(async () => (await lastConnection(page, a.id, "tareas"))?.update)
-      .toEqual({ mode: "ask", limit: 20 });
+      .toEqual({ mode: "ask", limit: 20, fields: every });
     const sentence = table(page).locator(".auto-conn-sentence");
     await expect(sentence).toHaveText(
       "Puede leer Tareas, y proponer filas nuevas y cambios en Tareas (como mucho 20), lo que decida la IA. No puede eliminar nada.",
@@ -313,11 +198,11 @@ test.describe("an «Agente»'s connections (F15)", () => {
     await expect(update.locator('[data-limit="where"]')).toBeVisible();
     const create = limits.locator('.auto-conn-action[data-action="create"]');
     await expect(create.locator('[data-limit="where"]')).toHaveCount(0);
-    // «Como mucho» of «Modificar» to 5, and «Hecha» the only field the AI writes; «Día» fixed is P2's expression.
+    // «Como mucho» of «Modificar» to 5, and «Hecha» the only field the AI writes; «Día» as an expression: automations-agent.spec.ts.
     await update.getByRole("spinbutton", { name: "Como mucho" }).fill("5");
     await expect
       .poll(async () => (await lastConnection(page, a.id, "tareas"))?.update)
-      .toEqual({ mode: "ask", limit: 5 });
+      .toEqual({ mode: "ask", limit: 5, fields: every });
     for (const f of ["Título", "Día", "Inicio", "Fin"])
       await update.getByRole("combobox", { name: `Modificar · ${f}` }).selectOption("none");
     await expect
@@ -1812,8 +1697,11 @@ test.describe("the AI steps of an automation (F15, P2)", () => {
     let cards = await openInbox(page);
     await expect(cards).toHaveCount(2);
     await expect(cards.first().locator(".inbox-kind")).toHaveText("Sugerencia");
-    await expect(cards.first().locator("h3")).toHaveText("Ordenar tareas: Analista en Tareas");
-    await expect(cards.first()).toContainText("19 de 20 aceptadas");
+    // It asks in plain words, and says under them whose cell it is.
+    await expect(cards.first().locator("h3")).toHaveText(
+      "Has aceptado 19 de 20 propuestas de «Analista» en Tareas. ¿Quieres que guarde sin preguntar?",
+    );
+    await expect(cards.first().locator(".inbox-what")).toHaveText("Ordenar tareas · Crear");
     await expect(cards.nth(1).locator(".inbox-kind")).toHaveText("En pausa");
     await expect(cards.nth(1)).toContainText("3 seguidas deshechas, rechazadas o corregidas");
     // «Abrir» opens the automation; the cards wait in the Bandeja.

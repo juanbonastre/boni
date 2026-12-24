@@ -102,7 +102,8 @@ const IDENT = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u;
  * step's mode lets cite. «Una vez por fila» (`perRow`) has a current row, so it is the expression's own citation
  * (`$json.precio`, `$('Paso').item.precio`, `$('Paso').first().precio`). «Una vez con todas las filas» (`all`) has
  * none (`expr.noCurrentRow`): the input's first row or the step's (`$input.first().precio`,
- * `$('Paso').first().precio`). `before`: the code just before the drop; right after a dot (`fila.`) the key alone
+ * `$('Paso').first().precio`). A code tool's `$input` is its own inputs (AU-58), so there a field is cited by its step's
+ * name always (`step`). `before`: the code just before the drop; right after a dot (`fila.`) the key alone
  * goes there, so a row the code already holds is read by its key (one that is not a name, as `["nombre completo"]`).
  */
 export function codeCitation(
@@ -110,7 +111,7 @@ export function codeCitation(
   into: string,
   from: string,
   path: readonly string[],
-  mode: "all" | "perRow",
+  mode: "all" | "perRow" | "step",
   before = "",
 ): string {
   const [first, ...rest] = path;
@@ -122,6 +123,10 @@ export function codeCitation(
       : printCitation({ step: null, pick: "item", path: [...path] }).slice("$json".length);
   const cite = citationFor(draft, into, from, path);
   if (mode === "perRow") return printCitation(cite);
+  if (mode === "step") {
+    const name = cite.step ?? draft.steps.find((s) => s.id === from)?.name ?? null;
+    return printCitation({ ...cite, step: name, pick: "first" });
+  }
   if (cite.step === null) return `$input.first()${printCitation(cite).slice("$json".length)}`;
   return printCitation({ ...cite, pick: cite.pick === "item" ? "first" : cite.pick });
 }

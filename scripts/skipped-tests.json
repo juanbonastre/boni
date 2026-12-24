@@ -82,14 +82,6 @@
       "why": "By hand only: the measurements of large runs (BONI_MEASURE), never in CI"
     },
     {
-      "file": "e2e-boni-desktop/automations-ai.spec.ts",
-      "kind": "fixme",
-      "title": "AU-198 · an «Agente» reads two collections and proposes a row; with reading one of them set to «No» it answers that it cannot, and each read shows in the run",
-      "task": 129,
-      "since": "2026-11-17",
-      "why": "A pending e2e test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
       "file": "e2e-boni-desktop/automations-before.spec.ts",
       "kind": "fixme",
       "title": "AU-127 AU-150 · the mail automation opens in the new canvas with its pieces as steps; an invented mail that arrives is read and proposed as before, its run shows in «Ejecuciones», and nothing in the app says «Formato anterior»",

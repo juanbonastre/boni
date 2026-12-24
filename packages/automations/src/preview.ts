@@ -8,6 +8,7 @@ import type { Label } from "@boni/entities";
 import { type Box, type EvaluateInput, evaluate, seedOf } from "./box.ts";
 import { actionOf, inputsOf, isTrigger, outputsOf } from "./catalogue.ts";
 import { type CodeFailure, CodeFault } from "./code.ts";
+import { agentFixed } from "./connections.ts";
 import { CLOSED } from "./engine.ts";
 import { type Citation, CiteError, codeParts, resolve, type Scope } from "./expression.ts";
 import { type StepFailure, StepFault } from "./failures.ts";
@@ -64,7 +65,7 @@ export async function preview(input: PreviewInput, box: Box): Promise<Preview> {
   const byName = new Map(automation.steps.map((s) => [s.name, s]));
   const step = byId.get(input.step);
   if (!step) throw new Error(`no step has the id ${input.step}`);
-  const value = valueAt(step.params, input.param);
+  const value = valueAt(step, input.param);
   if (value === undefined) throw new Error(`${input.step} has no parameter ${input.param}`);
 
   // What it needs kept: every step before it, by arrows or by citation, and what those hang from in turn.
@@ -222,9 +223,11 @@ export async function preview(input: PreviewInput, box: Box): Promise<Preview> {
   }
 }
 
-/** The value at a path written as `Problem.param` writes one («where.0.value»). */
-function valueAt(params: Step["params"], path: string): ParamValue | undefined {
-  let v: ParamValue | undefined = params as ParamValue;
+/** The value at a path written as `Problem.param` writes one («where.0.value», or a fixed value's, `agentFixed`). */
+function valueAt(step: Step, path: string): ParamValue | undefined {
+  const fixed = agentFixed(step).find(([at]) => at === path);
+  if (fixed) return fixed[1];
+  let v: ParamValue | undefined = step.params as ParamValue;
   for (const k of path.split(".")) {
     if (Array.isArray(v)) v = v[Number(k)];
     else if (typeof v === "object" && v !== null && !isExpr(v) && Object.hasOwn(v, k))

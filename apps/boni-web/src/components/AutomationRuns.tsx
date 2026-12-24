@@ -475,8 +475,10 @@ function RunDetail({
             {did ? ` · ${did}` : ""}
           </span>
           {why && <span className={bad(r) ? "auto-run-why bad" : "auto-run-why"}>{why}</span>}
-          {/* Its «Responder»'s reply (AU-202): its first 200 characters, painted as plain text. */}
-          {r.line?.reply && <span className="auto-run-reply">{r.line.reply}</span>}
+          {/* Its «Responder»'s reply (AU-202), whole, as plain text; its first 200 characters from a server of before. */}
+          {(view.reply?.text || r.line?.reply) && (
+            <span className="auto-run-reply">{view.reply?.text || r.line?.reply}</span>
+          )}
           {/* What it told when it ended (AU-102, AU-167): the server's words, painted as text. */}
           {/* Of mail that waits, what it told is what is said just above. */}
           {r.notice && !r.held && (

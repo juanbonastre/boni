@@ -1,5 +1,5 @@
 export type { AgentCall, AgentLine, AgentRecord, AgentReply, AgentUnit } from "./agent.ts";
-export { AGENT_MEMORY, AGENT_PARAMS, CITE_SLOTS } from "./agent.ts";
+export { AGENT_MEMORY, AGENT_PARAMS, AGENT_TOOLS, CITE_SLOTS } from "./agent.ts";
 export * from "./ai.ts";
 export * from "./boni.ts";
 export * from "./box.ts";

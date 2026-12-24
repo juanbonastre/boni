@@ -427,6 +427,8 @@ export interface RunView {
   proposal: { id: string; status: ProposalStatus } | null;
   /** The questions it waits for (AU-247), each «Preguntar» with its own; empty when it waits for none. */
   asks: RunAsk[];
+  /** Its «Responder»'s reply, whole and plain (AU-202). Null when it gave none, or from a server of before. */
+  reply: { step: string; text: string } | null;
 }
 
 /**
@@ -748,6 +750,10 @@ export function runViewOf(x: unknown): RunView {
           }
         : null,
     asks: runAsksOf(o.asks),
+    reply:
+      isObj(o.reply) && typeof o.reply.step === "string" && typeof o.reply.text === "string"
+        ? { step: o.reply.step, text: o.reply.text }
+        : null,
   };
 }
 

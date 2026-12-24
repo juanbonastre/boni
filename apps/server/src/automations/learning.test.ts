@@ -21,6 +21,8 @@ import { auditActions } from "../audit.ts";
 import { DAY, lastSuggested, markSuggested, setLearning } from "../learning.ts";
 import { withAutomationActions, withPublishActions, withRunActions } from "./actions.ts";
 import {
+  type AcceptedLine,
+  acceptedReader,
   CELL_AREA,
   type CellKey,
   cellArea,
@@ -120,6 +122,12 @@ function hosted() {
       (await ask("GET /api/agent/requests", "", trust)).json.learning as (LearningNotice & {
         mayDecide: boolean;
       })[],
+    /** What the Bandeja's proposals count of his answers (AU-208), by proposal. */
+    accepted: async () => {
+      const { json } = await ask("GET /api/agent/proposals", "");
+      const all = json.proposals as { id: string; accepted?: AcceptedLine[] }[];
+      return Object.fromEntries(all.map((p) => [p.id, p.accepted]));
+    },
     /** What Settings › Decisiones reads. */
     decisions: async (trust?: "personal" | "shared") => {
       // Settings › Decisiones is the agent's: served only where there are models, and none is called.
@@ -855,6 +863,51 @@ describe("what Boni learns from the answers to an automation (F15)", () => {
     expect((await h.decisions("shared")).mayDecide).toBe(false);
   });
 
+  it("AU-208 · the Bandeja gives each proposal of a run the count of its steps in «Preguntar»: of the version that ran, by the step as it was; none for a «Sí» that asked, for a first proposal, or for a step that changed; one kept without its cells counts by the changes it shows", async () => {
+    const h = hosted();
+    const steps = (nota: string): StepSpec[] => [START, CREATE(nota, "ask", "Analista")];
+    const a = made(h.s, steps("pedida"));
+    ok(a.publish());
+    const go = async () =>
+      (await ran(h.s, a.id, a.step("Inicio"), { nota: "x" })).proposal as string;
+    const line = { stepName: "Analista", collection: "pedido", collectionName: "Pedido" };
+    const first = await go();
+    expect(await h.accepted()).toEqual({ [first]: undefined });
+    expect((await h.accept(first)).status).toBe(200);
+    for (let i = 0; i < 5; i++)
+      expect((await (i === 2 ? h.reject : h.accept)(await go())).status).toBe(200);
+    const [one, two] = [await go(), await go()];
+    const counted = [{ ...line, step: a.step("Analista"), action: "create", decided: 6, right: 5 }];
+    expect(await h.accepted()).toEqual({ [one]: counted, [two]: counted });
+    // A run of a new version whose step says another thing starts from nothing; the ones that wait keep theirs.
+    a.edit(steps("otra"));
+    ok(a.publish());
+    const changed = await go();
+    expect(await h.accepted()).toEqual({ [one]: counted, [two]: counted, [changed]: undefined });
+    // A proposal an earlier server kept has no cells: they are read from the changes it shows.
+    const kept = h.s.journal.proposal(one)?.view as { run: { cells?: unknown; first: unknown[] } };
+    expect(kept.run.cells).toEqual([
+      { step: a.step("Analista"), collection: "pedido", action: "create" },
+    ]);
+    const { cells: _cells, ...before } = kept.run;
+    const read = acceptedReader(h.s);
+    expect(read({ tool: "automations.accept_run", view: { ...kept, run: before } })).toEqual(
+      counted,
+    );
+    // Another tool's proposal, or a view it cannot read, has no count.
+    expect(read({ tool: "entities.create", view: kept })).toEqual([]);
+    expect(read({ tool: "automations.accept_run", view: null })).toEqual([]);
+    // A «Sí» that asked all the same (Boni paused it) counts what it saved, not what was accepted: no line.
+    const b = made(h.s, [START, CREATE("sola", "yes")]);
+    ok(b.publish());
+    judged(h.s, cellOf(h.s, b.id), [true, true, true, false, false, false], NOW - DAY);
+    const paused = { ...kept.run, automation: b.id, version: publishedOf(h.s, b.id)?.n };
+    const cells = [{ step: b.step("Crear"), collection: "pedido", action: "create" }];
+    expect(
+      read({ tool: "automations.accept_run", view: { ...kept, run: { ...paused, cells } } }),
+    ).toEqual([]);
+  });
+
   /** 200 published automations, half paused and half suggested, with a year of hourly answers among their cells. */
   function bandejaYear(): UserStore {
     const { s } = moving();
@@ -935,6 +988,30 @@ describe("what Boni learns from the answers to an automation (F15)", () => {
         50,
         "the cells of 200 automations for Settings, asked again",
       );
+    },
+  );
+
+  it(
+    "AU-208 · A-15 · with the same 200 automations, a year of hourly answers and 400 proposals that wait, the counts of the Bandeja's cards asked again stay within a frame",
+    TIMED,
+    async () => {
+      const s = bandejaYear();
+      const waiting = s.journal.automations().flatMap(({ id }) => {
+        const pub = publishedOf(s, id);
+        const step = pub?.automation.steps.find((x) => x.name === "Crear")?.id;
+        const cells = [{ step, collection: "pedido", action: "create" }];
+        const run = { automation: id, version: pub?.n, cells, first: [] };
+        const p = { tool: "automations.accept_run", view: { run } };
+        return [p, p];
+      });
+      expect(waiting).toHaveLength(400);
+      const all = () => {
+        const read = acceptedReader(s);
+        return waiting.flatMap(read);
+      };
+      // Half of the cells are in «Sí»: only the ones that ask have a count.
+      expect(all()).toHaveLength(200);
+      under(measure(all, { on: "cpu" }), 50, "the counts of 400 proposals that wait, asked again");
     },
   );
 

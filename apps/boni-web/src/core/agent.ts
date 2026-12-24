@@ -324,7 +324,31 @@ export interface RunProposal {
   count: number;
   counts: { collection: string; name: string | null; action: AskedRow["action"]; n: number }[];
   first: AskedRow[];
+  /** Of each step that asks, how many of his last answers were a «Sí» (AU-208); none from an older server. */
+  accepted: AcceptedLine[];
 }
+/** His last answers to what one step asks of one collection (AU-208), with the names as they are now. */
+export interface AcceptedLine extends CellName {
+  stepName: string;
+  collectionName: string;
+  decided: number;
+  right: number;
+}
+const acceptedLines = (v: unknown): AcceptedLine[] =>
+  (Array.isArray(v) ? v : []).slice(0, 50).flatMap((x) => {
+    const cell = cellNameOf(x);
+    return cell && isObj(x)
+      ? [
+          {
+            ...cell,
+            stepName: plainName(x.stepName),
+            collectionName: plainName(x.collectionName),
+            decided: counted(x.decided),
+            right: counted(x.right),
+          },
+        ]
+      : [];
+  });
 const ASKED_ACTIONS = ["create", "update", "trash"] as const;
 const askedAction = (v: unknown): AskedRow["action"] | null =>
   (ASKED_ACTIONS as readonly unknown[]).includes(v) ? (v as AskedRow["action"]) : null;
@@ -377,7 +401,7 @@ export function parseAskedRow(v: unknown): AskedRow | null {
   };
 }
 /** The proposal of a run, or undefined when its view does not carry one. */
-export function parseRunProposal(v: unknown): RunProposal | undefined {
+export function parseRunProposal(v: unknown, accepted?: unknown): RunProposal | undefined {
   const r = isObj(v) && isObj(v.run) ? v.run : null;
   if (!r) return undefined;
   const automation = str(r.automation, 80);
@@ -401,11 +425,16 @@ export function parseRunProposal(v: unknown): RunProposal | undefined {
       .slice(0, 200)
       .map(parseAskedRow)
       .filter((x): x is AskedRow => x !== null),
+    accepted: acceptedLines(accepted),
   };
 }
 /** A run's proposal is the summary card, or one card per row painted as a proposal to create (AU-251). */
-function runCard(tool: unknown, view: unknown): Pick<Proposal, "runAsked" | "runRow"> {
-  const r = tool === ACCEPT_RUN ? parseRunProposal(view) : undefined;
+function runCard(
+  tool: unknown,
+  view: unknown,
+  accepted: unknown,
+): Pick<Proposal, "runAsked" | "runRow"> {
+  const r = tool === ACCEPT_RUN ? parseRunProposal(view, accepted) : undefined;
   return !r ? {} : r.row === null ? { runAsked: r } : { runRow: r };
 }
 /** Who reads or writes a collection (F6, apps/server/src/usage.ts): a flow, or who did in the period. */
@@ -4063,7 +4092,7 @@ export class AgentApi {
           ...(parseAutomationProposal(p.automation)
             ? { automation: parseAutomationProposal(p.automation) }
             : {}),
-          ...runCard(p.tool, p.view),
+          ...runCard(p.tool, p.view, p.accepted),
           ...(p.tool === "memory.save" && isObj(p.memory)
             ? { memory: { closed: p.memory.closed === true } }
             : {}),

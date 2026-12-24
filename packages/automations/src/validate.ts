@@ -55,7 +55,7 @@ import {
   CODE_WARNINGS,
   type CodeProblem,
 } from "./code.ts";
-import { connectionProblems } from "./connections.ts";
+import { agentFixed, connectionProblems } from "./connections.ts";
 import type { CollectionShape, FieldShape } from "./effects.ts";
 import { type Citation, codeParts, parseExpression, printCitation } from "./expression.ts";
 import {
@@ -668,6 +668,8 @@ class StepCheck {
     );
     for (const k of Object.keys(this.step.params).sort(byCodeUnit))
       if (!known.has(k)) this.problem("param.unknown", k);
+    // The expressions of an «Agente»'s fixed values (AU-52): they cite as a parameter's do.
+    for (const [at, v] of agentFixed(this.step)) this.nested(v, at);
     this.results();
   }
 
@@ -985,7 +987,7 @@ function piecesOf(step: Step): Piece[] {
     else if (typeof v === "object" && v !== null)
       for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
   };
-  for (const [k, v] of Object.entries(step.params)) walk(v, k);
+  for (const [k, v] of [...Object.entries(step.params), ...agentFixed(step)]) walk(v, k);
   if (step.type === AGENT_TYPE) {
     const code = step.params[AGENT_PARAMS.code];
     if (typeof code === "string" && step.params[AGENT_PARAMS.reads] === "code")

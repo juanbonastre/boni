@@ -64,14 +64,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("«Leer correo»'s panels (F16 E2)", () => {
-  test("AU-253 · «Llega un correo» says its cap in its panel, with nothing to change", async ({
+  test("AU-253 · «Llega un correo» says its cap in its panel, with nothing to change; the queue, only in Boni's «Leer correo»", async ({
     page,
   }) => {
-    await openMail(page, readMail("a_01jx8x0t2v4x6z8b0d2f4m0a01"), "trigger");
+    const id = "a_01jx8x0t2v4x6z8b0d2f4m0a01";
+    await openMail(page, { ...readMail(id), boni: true }, "trigger");
     await expect(param(page, "cap")).toContainText(
       "150 llamadas al día · 20 por remitente · 500 en cola",
     );
     await expect(param(page, "cap").locator("input, select, textarea")).toHaveCount(0);
+    // One of his own that starts with a mail: past its cap the mail waits in no queue.
+    await openMail(page, readMail(id), "trigger");
+    await expect(param(page, "cap").locator(".auto-boni-said")).toHaveText(
+      "150 llamadas al día · 20 por remitente",
+    );
   });
 
   test("AU-249 · «Regla del remitente» is a table: a rule added is born «No leer», «Colección» only names the «Decisora»'s and only for «A una colección», and the draft keeps what his hand typed", async ({

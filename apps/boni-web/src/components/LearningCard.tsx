@@ -7,6 +7,7 @@
  */
 import { Lightbulb } from "lucide-react";
 import { useState } from "react";
+import { columnWord } from "../automations/connections.ts";
 import { answerCell, cellOf } from "../automations/learned.ts";
 import type { LearningCard as Card } from "../core/agent.ts";
 import { showAutomation, useStore } from "../store.ts";
@@ -21,9 +22,12 @@ export function LearningCard({ c }: { c: Card }) {
   };
   const open = () => showAutomation(c.automation, undefined, cellOf(c));
   const wrong = c.decided - c.right;
+  const name = c.name || t("inbox.run.unnamed");
+  const cell = { step: c.stepName || t("auto.value.empty"), collection: c.collectionName };
+  // A suggestion asks in words (AU-209); under it, whose cell it is: the automation and what it does there.
   const line =
     c.kind === "suggested"
-      ? t("inbox.learn.right", { right: c.right, n: c.decided })
+      ? `${name} · ${columnWord(t, c.action)}`
       : c.why === "inARow"
         ? t("inbox.learn.inARow", { n: wrong })
         : t("inbox.learn.share", { wrong, n: c.decided });
@@ -35,11 +39,9 @@ export function LearningCard({ c }: { c: Card }) {
       </p>
       <header className="inbox-card-head">
         <h3>
-          {t("inbox.learn.title", {
-            name: c.name || t("inbox.run.unnamed"),
-            step: c.stepName || t("auto.value.empty"),
-            collection: c.collectionName,
-          })}
+          {c.kind === "suggested"
+            ? t("inbox.learn.suggest", { right: c.right, n: c.decided, ...cell })
+            : t("inbox.learn.title", { name, ...cell })}
         </h3>
       </header>
       <p className="inbox-what muted">{line}</p>

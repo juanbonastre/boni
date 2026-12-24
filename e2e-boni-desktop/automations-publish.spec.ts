@@ -4,17 +4,21 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clock, under } from "@boni/pace";
-import {
-  type ElectronApplication,
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { seed } from "../apps/server/src/seed.test-util.ts";
 import { FORMAT } from "../packages/automations/src/format.ts";
 import { label } from "../packages/entities/src/index.ts";
 import { openUserStore } from "../packages/store/src/index.ts";
+import {
+  ask,
+  head,
+  launch,
+  openAutomation,
+  PASSWORD,
+  ROOT,
+  runBar,
+  runItems,
+} from "./automations-kit.ts";
 import { type Server, startServer } from "./server.ts";
 
 /**
@@ -140,73 +144,13 @@ test.describe("the criterion of F14d in the desktop app", () => {
 
 test.fixme("AU-97 AU-17 · in the desktop app over the real server, «Ejecutar» on a published automation that modifies 3,000 rows stops at the default limit saying which; with the limit raised and published it saves them, the window answers meanwhile, and the run is undone from «Ejecuciones»", async () => {});
 
-const ROOT = join(import.meta.dirname, "..");
-const PASSWORD = "una contraseña larga de ejemplo";
-/** The server's answer through the app's own door (its device's token), asked again while it is not configured. */
-async function ask(w: Page, method: string, path: string, body?: unknown) {
-  const through = () =>
-    w.evaluate(
-      ([m, p, b]) =>
-        (
-          window as unknown as {
-            boniDesktop: {
-              request(
-                m: string,
-                p: string,
-                b?: unknown,
-              ): Promise<{ status?: number; body?: string; notConfigured?: boolean }>;
-            };
-          }
-        ).boniDesktop.request(m as string, p as string, b),
-      [method, path, body] as const,
-    );
-  let r = await through();
-  for (let i = 0; i < 60 && r.notConfigured; i++) {
-    await w.waitForTimeout(500);
-    r = await through();
-  }
-  expect(r.status, `${method} ${path}: ${JSON.stringify(r).slice(0, 300)}`).toBe(200);
-  return JSON.parse(r.body ?? "null");
-}
 const tareas = async (w: Page) =>
   ((await ask(w, "GET", "api/data/types")).types as { key?: string; count: number }[]).find(
     (t) => t.key === "tarea",
   )?.count;
-const head = (w: Page) => w.locator(".auto-head");
-const runItems = (w: Page) => w.locator(".auto-runs-item");
-const runBar = (w: Page) => w.locator(".auto-run-bar");
 const runCard = (w: Page, id: string) =>
   w.locator(`.auto-run-canvas .auto-card[data-step="${id}"]`);
 const salida = (w: Page) => w.locator(".auto-view").getByRole("region", { name: "Salida" });
-/** The desktop app over `url`, a profile of its own under `dir`, signed in as «ejemplo». */
-async function launch(dir: string, url: string, password: string) {
-  mkdirSync(join(dir, "tmp"));
-  const app = await electron.launch({
-    cwd: join(ROOT, "apps", "boni-desktop"),
-    ...(process.env.BONI_DESKTOP_BIN ? { executablePath: process.env.BONI_DESKTOP_BIN } : {}),
-    args: [
-      ...(process.env.BONI_DESKTOP_BIN ? [] : ["."]),
-      `--user-data-dir=${join(dir, "electron")}`,
-    ],
-    env: {
-      ...process.env,
-      XDG_CONFIG_HOME: join(dir, "config"),
-      XDG_DATA_HOME: join(dir, "data"),
-      TMPDIR: join(dir, "tmp"),
-    },
-  });
-  const w = await app.firstWindow();
-  await w.setViewportSize({ width: 1440, height: 900 });
-  await w.getByRole("button", { name: "Configurar servidor" }).click();
-  await w.getByPlaceholder("https://boni.example.ts.net").fill(url);
-  const form = w.locator(".server-form");
-  await form.locator("input").nth(1).fill("ejemplo");
-  await form.locator('input[type="password"]').fill(password);
-  await form.locator("input").nth(3).fill("portatil-ejemplo");
-  await w.getByRole("button", { name: "Entrar" }).click();
-  await w.keyboard.press("Escape");
-  return app;
-}
 /** A store with «Tareas» (seed.test-util.ts) and `n` rows in it, under `dir`, its account «ejemplo». */
 function tasks(dir: string, env: NodeJS.ProcessEnv, n: number) {
   execFileSync("node", ["apps/server/src/cli.ts", "add-user", "ejemplo"], { cwd: ROOT, env });
@@ -228,15 +172,6 @@ function tasks(dir: string, env: NodeJS.ProcessEnv, n: number) {
       );
   });
   store.close();
-}
-/** Opens the automation named `name` from the list of the sidebar. */
-async function openAutomation(w: Page, name: string, cards: number) {
-  await w
-    .locator(".sidebar")
-    .getByRole("button", { name: "Automatizaciones", exact: true })
-    .click();
-  await w.locator(".db-table tbody tr").getByText(name, { exact: true }).click();
-  await expect(w.locator(".auto-card")).toHaveCount(cards);
 }
 /** «Publicar» from its header, saying what stops it if something does: a disabled button alone says nothing. */
 async function publish(w: Page) {

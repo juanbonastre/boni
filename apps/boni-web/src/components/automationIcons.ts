@@ -3,6 +3,7 @@
  * ids and no drawings (`@boni/automations` depends on no app).
  */
 import {
+  AlignLeft,
   ArrowUpDown,
   Bell,
   Bot,
@@ -27,12 +28,15 @@ import {
   MousePointerClick,
   OctagonX,
   PencilLine,
+  PenLine,
   Reply,
   Scale,
   ScanText,
   Signpost,
   Split,
+  Tags,
   TextCursorInput,
+  TextSearch,
   UserCheck,
   Workflow,
 } from "lucide-react";
@@ -55,6 +59,10 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   stop: OctagonX,
   code: Braces,
   agent: Bot,
+  extract: TextSearch,
+  classify: Tags,
+  summarize: AlignLeft,
+  write: PenLine,
   ask: MessageCircleQuestion,
   notify: Bell,
   reply: Reply,

@@ -12,6 +12,7 @@ import { learningCardOf } from "../core/agent.ts";
 import { translator } from "../i18n.ts";
 import type { CodeWould } from "./client.ts";
 import {
+  acceptedWords,
   agentConnectable,
   changeMark,
   chipWords,
@@ -20,6 +21,7 @@ import {
   DID_UNITS,
   didLines,
   learnedWords,
+  permissionWords,
   readerDid,
   runCost,
   wouldLines,
@@ -31,6 +33,7 @@ import {
   disconnectCollection,
   fieldFills,
   setCell,
+  setFieldLine,
   setFixedValue,
   setRead,
   setReadLimits,
@@ -270,11 +273,16 @@ describe("an «Agente»'s connections", () => {
   const first = (d: ReturnType<typeof draftWith>) => d.steps[0]?.connections?.[0];
   it("AU-196 · a write cell of an «Agente» is born with «Como mucho 20» when the hand takes it out of «No», and says it in its cell («hasta 20»); a «Código»'s is born with none; set again it keeps its limit", () => {
     let d = draftWith([conn("notas")]);
-    d = setCell(d, "s_analista", "notas", "create", "ask");
-    expect(first(d)?.create).toEqual({ mode: "ask", limit: 20 });
-    expect(writeLimitsOf(t, first(d) as Connection, "create", "es-ES")).toEqual(["hasta 20"]);
-    d = setCell(d, "s_analista", "notas", "create", "yes");
-    expect(first(d)?.create).toEqual({ mode: "yes", limit: 20 });
+    const keys = ["titulo", "tema"];
+    d = setCell(d, "s_analista", "notas", "create", "ask", keys);
+    // Every field is marked for the model: the engine writes no other (AU-52).
+    expect(first(d)?.create).toEqual({ mode: "ask", limit: 20, fields: keys });
+    expect(writeLimitsOf(t, first(d) as Connection, "create", "es-ES", true)).toEqual([
+      "2 campos",
+      "hasta 20",
+    ]);
+    d = setCell(d, "s_analista", "notas", "create", "yes", keys);
+    expect(first(d)?.create).toEqual({ mode: "yes", limit: 20, fields: keys });
     const code = {
       ...draftWith([]),
       steps: [codeStep("return []", [conn("notas")])],
@@ -284,9 +292,13 @@ describe("an «Agente»'s connections", () => {
     );
     // «Como mucho» is changed or taken away in the open row; it is never 0 or over 5.000 (the field's bounds).
     d = setWriteLimits(d, "s_analista", "notas", "create", { limit: 5 });
-    expect(first(d)?.create).toEqual({ mode: "yes", limit: 5 });
+    expect(first(d)?.create).toEqual({ mode: "yes", limit: 5, fields: keys });
     d = setWriteLimits(d, "s_analista", "notas", "create", { limit: undefined });
-    expect(first(d)?.create).toEqual({ mode: "yes" });
+    expect(first(d)?.create).toEqual({ mode: "yes", fields: keys });
+    // One saved before with none marked lets the model write nothing, and its cell says so.
+    const none = conn("notas", { create: { mode: "ask", limit: 20 } });
+    expect(writeLimitsOf(t, none, "create", "es-ES", true)).toEqual(["ningún campo", "hasta 20"]);
+    expect(writeLimitsOf(t, none, "create", "es-ES")).toEqual(["hasta 20"]);
   });
   it("AU-48 · each write action keeps its own limits: «Solo estas filas» for modify and remove, the fields for create and modify, «Como mucho» for the three; a key that is not the action's is not saved, nor an empty one; the cell says them («Preguntar · con filtro · hasta 20»)", () => {
     let d = draftWith([conn("gastos", { update: { mode: "ask", limit: 20 } })]);
@@ -303,7 +315,7 @@ describe("an «Agente»'s connections", () => {
     // Create has no filter, remove no fields; a cell at «No» is left as it is.
     d = setCell(d, "s_analista", "gastos", "create", "ask");
     d = setWriteLimits(d, "s_analista", "gastos", "create", { where });
-    expect(first(d)?.create).toEqual({ mode: "ask", limit: 20 });
+    expect(first(d)?.create).toEqual({ mode: "ask", limit: 20, fields: [] });
     d = setCell(d, "s_analista", "gastos", "remove", "ask");
     d = setWriteLimits(d, "s_analista", "gastos", "remove", { fields: ["x"], where });
     expect(first(d)?.remove).toEqual({ mode: "ask", limit: 20, where });
@@ -316,9 +328,14 @@ describe("an «Agente»'s connections", () => {
     d = setRead(d, "s_analista", "gastos", true);
     expect(first(d)?.read).toEqual({});
   });
-  it("AU-52 · each field under «Crear» and «Modificar» is «No lo escribe», «Decidido por un modelo» or «Fijo» with its value: `fields` are the AI's and `fixed` the fixed ones, never both; all the AI's saves no list; a field that leaves the AI loses its line", () => {
+  it("AU-52 · each field under «Crear» and «Modificar» is «No lo escribe», «Decidido por un modelo» or «Fijo» with its value: `fields` are the AI's and `fixed` the fixed ones, never both; one in neither is not written, as the engine holds it; a field that leaves the AI loses its line", () => {
     const keys = ["titulo", "importe", "categoria"];
-    let d = draftWith([conn("notas", { create: { mode: "ask", limit: 20 } })]);
+    expect(fieldFills({ mode: "ask" }, keys)).toEqual({
+      titulo: "none",
+      importe: "none",
+      categoria: "none",
+    });
+    let d = draftWith([conn("notas", { create: { mode: "ask", limit: 20, fields: keys } })]);
     const cell = () => first(d)?.create as Exclude<Connection["create"], false>;
     expect(fieldFills(cell(), keys)).toEqual({ titulo: "ai", importe: "ai", categoria: "ai" });
     d = setWriteField(d, "s_analista", "notas", "create", keys, "categoria", "fixed", "Revisar");
@@ -344,11 +361,11 @@ describe("an «Agente»'s connections", () => {
     });
     d = setWriteField(d, "s_analista", "notas", "create", keys, "titulo", "none");
     expect(cell().lines).toBeUndefined();
-    // Back to all the AI's: no list, no fixed values.
+    // Back to all the AI's: every one is marked, with no fixed values.
     for (const k of keys) d = setWriteField(d, "s_analista", "notas", "create", keys, k, "ai");
-    expect(cell()).toEqual({ mode: "ask", limit: 20 });
+    expect(cell()).toEqual({ mode: "ask", limit: 20, fields: keys });
   });
-  it("AU-200 · the chip of an «Agente» says «decidido por un modelo» on what it may write; its sentence says what it reads, what it proposes and what it does, each write's «Como mucho», and «lo que decida la IA»; one that only reads says nothing of it", () => {
+  it("AU-200 · the chip of an «Agente» says «decidido por un modelo» on what it may write; its sentence says what it reads, what it proposes and what it does, each write's «Como mucho», and «lo que decida la IA»; one that only reads says who decides what it reads", () => {
     const notas = conn("notas", { create: { mode: "ask", limit: 20 } });
     expect(chipWords(t, notas, "es-ES", AGENT_TYPE)).toBe(
       "Lee y crea · pregunta antes · decidido por un modelo",
@@ -382,8 +399,111 @@ describe("an «Agente»'s connections", () => {
       "It may read Gastos and Notas, and propose new rows in Notas (at most 20), as the AI decides. It cannot update or delete anything.",
     );
     expect(connectionsSentence(t, [conn("gastos")], nameOf, AGENT_TYPE, "es-ES")).toBe(
+      "Lee lo que decida la IA en Gastos. No puede crear, modificar ni eliminar nada.",
+    );
+  });
+  it("AU-51 AU-48 · with «Las hace este código» the sentence says its code reads and the AI only writes; the fields with a fixed value are said by their names, once for create and modify", () => {
+    const notas = conn("notas", {
+      read: false,
+      create: { mode: "ask", limit: 20, fields: ["titulo"], fixed: { estado: "nueva" } },
+      update: { mode: "ask", fixed: { estado: "vista", fecha: { expr: "{{ $json.dia }}" } } },
+    });
+    const says = {
+      code: true,
+      fieldName: (_: string, f: string) => ({ estado: "Estado", fecha: "Fecha" })[f] ?? f,
+    };
+    const all = [conn("gastos"), conn("autores"), notas];
+    expect(connectionsSentence(t, all, nameOf, AGENT_TYPE, "es-ES", says)).toBe(
+      "Lee lo que hace su código en Gastos y Autores. Puede proponer filas nuevas y cambios en Notas (como mucho 20), lo que decida la IA. No puede eliminar nada. Valor fijo en Notas: Estado y Fecha.",
+    );
+    expect(
+      connectionsSentence(en, [conn("gastos")], nameOf, AGENT_TYPE, "en", { code: true }),
+    ).toBe(
+      "It reads what its code asks for in Gastos. It cannot create, update or delete anything.",
+    );
+    // A «Código» never says it: its sentence is the table's.
+    expect(connectionsSentence(t, [conn("gastos")], nameOf, undefined, "es-ES", says)).toBe(
       "Puede leer Gastos. No puede crear, modificar ni eliminar nada.",
     );
+  });
+  it("AU-52 · «Expresión» is a fixed value the code works out: «Fijo» turned into it keeps what was written, back to «Fijo» leaves it empty, and it never goes with the AI's fields; what an AI's field is for is kept as its line", () => {
+    const keys = ["titulo", "importe", "categoria"];
+    let d = draftWith([conn("notas", { create: { mode: "ask", limit: 20, fields: keys } })]);
+    const cell = () => first(d)?.create as Exclude<Connection["create"], false>;
+    const fill = (field: string, how: Parameters<typeof setWriteField>[6], value?: string) => {
+      d = setWriteField(d, "s_analista", "notas", "create", keys, field, how, value);
+    };
+    fill("categoria", "fixed", "Revisar");
+    fill("categoria", "expr");
+    expect(cell().fixed).toEqual({ categoria: { expr: "Revisar" } });
+    expect(cell().fields).toEqual(["titulo", "importe"]);
+    expect(fieldFills(cell(), keys).categoria).toBe("expr");
+    // Another field changed leaves the expression as it is.
+    fill("importe", "none");
+    expect(cell().fixed).toEqual({ categoria: { expr: "Revisar" } });
+    fill("categoria", "fixed");
+    expect(cell().fixed).toEqual({ categoria: null });
+    fill("categoria", "ai");
+    fill("importe", "ai");
+    expect(cell()).toEqual({ mode: "ask", limit: 20, fields: keys });
+    const line = (field: string, x: string) => {
+      d = setFieldLine(d, "s_analista", "notas", "create", field, x);
+    };
+    line("titulo", "Un título corto");
+    expect(cell()).toEqual({
+      mode: "ask",
+      limit: 20,
+      fields: keys,
+      lines: { titulo: "Un título corto" },
+    });
+    line("titulo", " ");
+    expect(cell()).toEqual({ mode: "ask", limit: 20, fields: keys });
+    // Only a field the AI decides has one.
+    fill("importe", "fixed", "3");
+    const before = d;
+    line("importe", "x");
+    expect(d).toBe(before);
+  });
+  it("AU-208 · «Permiso» of a «Colección» says his answers as a cell does, from 5 on and in the mode published; «Crear o modificar» says each action's; a proposal's card says one line a step, and which action when a step asks for two in one collection", () => {
+    const step = (action: string, permission: string) =>
+      ({
+        id: "s_guardar",
+        name: "Guardar",
+        type: "collection",
+        params: { collection: "notas", action, permission },
+      }) as unknown as Step;
+    const count = (action: "create" | "update", decided: number, right: number) => ({
+      step: "s_guardar",
+      collection: "notas",
+      action,
+      mode: "ask" as const,
+      decided,
+      right,
+      paused: false,
+    });
+    const both = [count("create", 20, 18), count("update", 6, 6)];
+    expect(permissionWords(t, step("create", "ask"), both)).toEqual(["18 de 20 aceptadas"]);
+    expect(permissionWords(t, step("upsert", "ask"), both)).toEqual([
+      "Crear: 18 de 20 aceptadas",
+      "Modificar: 6 de 6 aceptadas",
+    ]);
+    expect(permissionWords(t, step("create", "yes"), both)).toEqual([]);
+    expect(permissionWords(t, step("create", "ask"), [count("create", 4, 4)])).toEqual([]);
+    const line = (action: "create" | "update", step = "s_a") => ({
+      ...count(action, 20, 18),
+      step,
+      stepName: "Analista",
+      collectionName: "Notas",
+    });
+    expect(acceptedWords(t, [line("create")])).toEqual([
+      "Has aceptado 18 de las últimas 20 de «Analista» en Notas",
+    ]);
+    expect(acceptedWords(t, [line("create"), line("update"), line("create", "s_b")])).toEqual([
+      "Has aceptado 18 de las últimas 20 de «Analista» en Notas · Crear",
+      "Has aceptado 18 de las últimas 20 de «Analista» en Notas · Modificar",
+      "Has aceptado 18 de las últimas 20 de «Analista» en Notas",
+    ]);
+    expect(acceptedWords(t, [{ ...line("create"), decided: 4 }])).toEqual([]);
   });
   it("AU-55 AU-206 · beside «Se ejecuta» an «Agente» says the rows of its last test and the run's limit of calls, red when «Una vez por fila» cannot reach those rows; before any test, only the limit", () => {
     expect(runCost(t, 41, 20, true, "es-ES")).toEqual({
@@ -630,6 +750,22 @@ describe("an «Agente»'s connections", () => {
       nameOf,
     );
     expect(twice?.head).toBe("2 rondas · 3 llamadas al modelo · 2 reintentos · 3,6 s");
+  });
+  it("AU-54 · AU-198 · a read its connection does not allow says so; with «Las hace este código», that it does not read on its own", () => {
+    const step = agentStep([conn("notas", { read: false })]);
+    const lines = [{ op: "refused", tool: "find", collection: "notas", why: "read-off" }];
+    const said = (s: Step) =>
+      didLines(
+        t,
+        { ms: 1, agent: { units: [{ rounds: 1, lines, seen: [] }] } } as never,
+        s,
+        "es-ES",
+        nameOf,
+      )?.units[0]?.lines;
+    expect(said(step)).toEqual(["Quiso buscar en Notas · su conexión no lo deja"]);
+    expect(said({ ...step, params: { ...step.params, reads: "code" } })).toEqual([
+      "Quiso buscar en Notas · no lee por su cuenta",
+    ]);
   });
   it(
     "AU-54 · A-15 · «Una vez por fila» over 5.000 rows, each unit with its 50 lines: «Lo que hizo» words the first 20 units and counts the rest, within a frame",

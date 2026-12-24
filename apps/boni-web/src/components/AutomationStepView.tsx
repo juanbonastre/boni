@@ -32,6 +32,7 @@ import {
   PERMISSION,
   type Problem,
   paramsOf,
+  READER_PARAMS,
   type Step,
   type StepSettings,
 } from "@boni/automations";
@@ -40,11 +41,12 @@ import { Trash2, X } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { citedName } from "../automations/cite.ts";
 import { automationsClient, type CellCount, type Sample } from "../automations/client.ts";
-import { codeBlocked, codeContextOf, isCode } from "../automations/code.ts";
+import { codeBlocked, codeContextOf, isCode, readsSource } from "../automations/code.ts";
 import {
   agentConnectable,
   type AgentDid as Did,
   didLines,
+  permissionWords,
   readerDid,
   runCost,
 } from "../automations/connections.ts";
@@ -57,6 +59,7 @@ import {
   rename,
   setCell,
   setChosenCell,
+  setFieldLine,
   setFixedValue,
   setParam,
   setRead,
@@ -100,7 +103,7 @@ import type { DataType as AppType, DataField, ModelChoices } from "../core/agent
 import { modelOptions } from "../core/modelChoices.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, loadModelChoices, toast, useStore } from "../store.ts";
-import { CodeConsole, CodeParams, CodeWould } from "./AutomationCode.tsx";
+import { CodeConsole, CodeParams, CodeWould, SourceBox } from "./AutomationCode.tsx";
 import { type AgentConnections, ConnectionsTable } from "./AutomationConnections.tsx";
 import { CiteContext, type CiteView, citeNames, ValueBox } from "./AutomationExpr.tsx";
 import {
@@ -112,6 +115,7 @@ import {
 } from "./AutomationMail.tsx";
 import { PeopleOut } from "./AutomationPeople.tsx";
 import {
+  BoniOwnContext,
   CellAimContext,
   KeptContext,
   StepInput,
@@ -124,6 +128,7 @@ import {
   useStill,
   useTester,
 } from "./AutomationTest.tsx";
+import { AgentTools } from "./AutomationTools.tsx";
 import { iconOf } from "./automationIcons.ts";
 import { FilterItemsEditor, type FilterValueSlot, RecordValue } from "./DatabaseBlock.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
@@ -205,15 +210,13 @@ function ValueControl(p: ControlProps) {
 }
 
 /**
- * «Opciones» of a «Preguntar» (AU-125): fixed, a list of texts, one input each with «Borrar» and «Añadir» under them;
- * with «{ }», an expression that gives the list (each row its own). Its texts are the step's own, painted as text.
+ * «Opciones» of a «Preguntar» (AU-125) and of a «Clasificar» (AU-57): fixed, a list of texts; with «{ }», an expression
+ * that gives the list (each row its own).
  */
-function AskOptionsControl(p: ControlProps) {
+function OptionsControl(p: ControlProps) {
   const v = useView();
   const run = useRef(0);
   const { value, set, path, label, marked } = p;
-  const list = Array.isArray(value) ? value.map((x) => (typeof x === "string" ? x : "")) : [];
-  const optionName = (i: number) => v.t("auto.option.n", { n: i + 1 });
   return (
     <ValueBox
       value={value}
@@ -226,47 +229,61 @@ function AskOptionsControl(p: ControlProps) {
         run.current = ++entered;
       }}
     >
-      <div className="auto-ask-options" role="group" aria-label={label}>
-        {list.map((o, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: an option is its place in the list.
-          <div key={i} className="auto-ask-option">
-            <input
-              className="input auto-input"
-              aria-label={optionName(i)}
-              aria-invalid={(marked && o.trim() === "") || undefined}
-              value={o}
-              onFocus={() => {
-                run.current = ++entered;
-              }}
-              onChange={(e) =>
-                set(
-                  list.map((x, j) => (j === i ? e.target.value : x)),
-                  v.typing(`${path}.${i}`, run.current),
-                )
-              }
-              onKeyDown={enterEnds}
-            />
-            <button
-              type="button"
-              className="btn ghost small"
-              data-boni-action="automations.edit"
-              aria-label={`${v.t(DO.eraseRow)}: ${optionName(i)}`}
-              onClick={() => set(list.filter((_, j) => j !== i))}
-            >
-              {v.t(DO.eraseRow)}
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="btn ghost small auto-ask-option-add"
-          data-boni-action="automations.edit"
-          onClick={() => set([...list, ""])}
-        >
-          {v.t(DO.addRow)}
-        </button>
-      </div>
+      <OptionTexts {...p} />
     </ValueBox>
+  );
+}
+
+/**
+ * A list of texts, one input each with «Borrar» and «Añadir» under them: fixed «Opciones», also those of a field of
+ * «Campos» (AU-53), which take no expression. Its texts are the step's own, painted as text.
+ */
+function OptionTexts({ value, set, path, label, marked }: ControlProps) {
+  const v = useView();
+  const run = useRef(0);
+  const list = Array.isArray(value) ? value.map((x) => (typeof x === "string" ? x : "")) : [];
+  const optionName = (i: number) => v.t("auto.option.n", { n: i + 1 });
+  return (
+    <div className="auto-ask-options" role="group" aria-label={label}>
+      {list.map((o, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: an option is its place in the list.
+        <div key={i} className="auto-ask-option">
+          <input
+            className="input auto-input"
+            aria-label={optionName(i)}
+            aria-invalid={(marked && o.trim() === "") || undefined}
+            value={o}
+            onFocus={() => {
+              run.current = ++entered;
+            }}
+            onChange={(e) =>
+              set(
+                list.map((x, j) => (j === i ? e.target.value : x)),
+                v.typing(`${path}.${i}`, run.current),
+              )
+            }
+            onKeyDown={enterEnds}
+          />
+          <button
+            type="button"
+            className="btn ghost small"
+            data-boni-action="automations.edit"
+            aria-label={`${v.t(DO.eraseRow)}: ${optionName(i)}`}
+            onClick={() => set(list.filter((_, j) => j !== i))}
+          >
+            {v.t(DO.eraseRow)}
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn ghost small auto-ask-option-add"
+        data-boni-action="automations.edit"
+        onClick={() => set([...list, ""])}
+      >
+        {v.t(DO.addRow)}
+      </button>
+    </div>
   );
 }
 
@@ -487,7 +504,11 @@ function ListControl({ param, value, set, path, label }: ControlProps) {
           {open === i && (
             <div className="auto-entry-body">
               {shown(r).map((c) => {
-                const Painted = PARAM_CONTROLS[c.control];
+                // «Opciones» of a field of «Campos» (AU-53): a list of texts, as the ones of a «Clasificar».
+                const Painted =
+                  param.key === READER_PARAMS.fields && c.key === "options"
+                    ? OptionTexts
+                    : PARAM_CONTROLS[c.control];
                 const name = v.t(KEY.param(v.step.type, c.key));
                 return (
                   <div key={c.key} className="auto-entry-field">
@@ -507,17 +528,20 @@ function ListControl({ param, value, set, path, label }: ControlProps) {
           )}
         </div>
       ))}
-      <button
-        type="button"
-        className="btn ghost small"
-        data-boni-action="automations.edit"
-        onClick={() => {
-          set([...rows, newEntry(param.columns)]);
-          setOpen(rows.length);
-        }}
-      >
-        {v.t(DO.addRow)}
-      </button>
+      {/* At its most, there is nothing to add: validation would refuse one more. */}
+      {rows.length < (param.max ?? Number.POSITIVE_INFINITY) && (
+        <button
+          type="button"
+          className="btn ghost small"
+          data-boni-action="automations.edit"
+          onClick={() => {
+            set([...rows, newEntry(param.columns)]);
+            setOpen(rows.length);
+          }}
+        >
+          {v.t(DO.addRow)}
+        </button>
+      )}
     </div>
   );
 }
@@ -640,33 +664,6 @@ function FieldValue({
         run={run}
       />
     </ValueBox>
-  );
-}
-
-/** A fixed value under an «Agente»'s «Crear» or «Modificar» (AU-52): the field's own control, a plain value in P1. */
-function ConnFixedValue({
-  field,
-  value,
-  label,
-  set,
-  typing,
-}: {
-  field: ConditionField;
-  value: ParamValue | undefined;
-  label: string;
-  set: (x: ParamValue, typing?: string) => void;
-  typing: (entered: number) => string;
-}) {
-  const run = useRef(0);
-  return (
-    <FixedFieldValue
-      field={field}
-      value={value}
-      set={set}
-      label={label}
-      typing={typing}
-      run={run}
-    />
   );
 }
 
@@ -1066,7 +1063,10 @@ export function AutomationStepView({
   const box = useRef<HTMLDivElement>(null);
   const step = state.draft.steps.find((s) => s.id === state.open);
   const stepId = step?.id;
-  const counts = useCellCounts(state.id, step?.connections?.length ? stepId : undefined);
+  const counts = useCellCounts(
+    state.id,
+    step?.connections?.length || step?.params[PERMISSION] !== undefined ? stepId : undefined,
+  );
   // Opened, the view takes the keys: Esc closes it and nothing typed reaches the canvas behind.
   useEffect(() => {
     box.current?.focus();
@@ -1129,6 +1129,7 @@ export function AutomationStepView({
   );
   /** The names the version that runs kept (AU-192), for a «Código»'s context. */
   const kept = useContext(KeptContext);
+  const boniOwn = useContext(BoniOwnContext);
   // «Modelo» of an AI step (AU-238): the choices of its kind of call, asked when one opens, never on a key.
   const kind = callKindOf(step?.type);
   const choices = useStore((s) => (kind ? s.modelChoices[kind] : undefined));
@@ -1275,7 +1276,6 @@ export function AutomationStepView({
         kept,
       )
     : null;
-  const blocked = codeContext ? codeBlocked(step, state.draft, codeContext) : null;
   // An «Agente»'s connections read collections by the same context (AU-41); it cites none by name in a source.
   const isAgent = step.type === AGENT_TYPE;
   const isAsk = step.type === ASK_TYPE;
@@ -1289,6 +1289,7 @@ export function AutomationStepView({
       )
     : null;
   const tableContext = codeContext ?? agentContext;
+  const blocked = tableContext ? codeBlocked(step, state.draft, tableContext) : null;
   // A step of Boni's own (AU-249): its rules, its instructions and its examples have their own panels.
   const piece = boniPiece(step.type) !== undefined;
   const collectionList = piece
@@ -1304,11 +1305,19 @@ export function AutomationStepView({
           edit((d) => setWriteLimits(d, step.id, key, action, limits)),
         setWriteField: (key, action, keys, field, fill) =>
           edit((d) => setWriteField(d, step.id, key, action, keys, field, fill)),
+        setFieldLine: (key, action, field, line) =>
+          edit(
+            (d) => setFieldLine(d, step.id, key, action, field, line),
+            `${step.id}.connections.${key}.${action}.${field}.line`,
+          ),
+        readsByCode: step.params[AGENT_PARAMS.reads] === "code",
         fixedValue: (key, action, field, value) => (
-          <ConnFixedValue
+          <FieldValue
             field={field}
             value={value}
             label={field.name}
+            // Its place in the step, as `agentFixed` gives it: what its line is asked for (AU-23).
+            param={`connections.${(step.connections ?? []).findIndex((c) => c.collection === key)}.${action}.fixed.${field.key}`}
             typing={(n) => view.typing(`connections.${key}.${action}.${field.key}`, n)}
             set={(x, typing) =>
               edit((d) => setFixedValue(d, step.id, key, action, field.key, x), typing)
@@ -1405,7 +1414,7 @@ export function AutomationStepView({
           lang={lang === "en" ? "en" : "es"}
           step={step}
           test={state.tests[step.id]}
-          reply={state.last?.reply}
+          reply={state.last?.reply ?? state.reply}
           locale={cite.locale}
         />
       )}
@@ -1417,12 +1426,12 @@ export function AutomationStepView({
         fields={fieldsOut(state.draft, step.id, fieldsOf)}
         goToParam={goToParam}
       />
-      {codeContext && (
+      {tableContext && (
         <CodeWould
           t={t}
           test={state.tests[step.id]}
           locale={cite.locale}
-          nameOf={(key) => codeContext.collectionName?.(key) ?? key}
+          nameOf={(key) => tableContext.collectionName?.(key) ?? key}
           fieldNames={(key) =>
             Object.fromEntries((fieldsOf(key) ?? []).map((f) => [f.key, f.name]))
           }
@@ -1444,7 +1453,18 @@ export function AutomationStepView({
       filterEditor={(fields, items, set) => (
         <FilterItemsEditor type={asType(fields)} items={items} onChange={(next) => set(next)} />
       )}
-      setCell={(key, action, cell) => edit((d) => setCell(d, step.id, key, action, cell))}
+      setCell={(key, action, cell) =>
+        edit((d) =>
+          setCell(
+            d,
+            step.id,
+            key,
+            action,
+            cell,
+            fieldsOf(key)?.map((f) => f.key),
+          ),
+        )
+      }
       allow={(key, action) => edit((d) => allowAction(d, step.id, key, action))}
       disconnect={(key) => edit((d) => disconnectCollection(d, step.id, key))}
       setLimits={(key, limits) => edit((d) => setReadLimits(d, step.id, key, limits))}
@@ -1465,7 +1485,7 @@ export function AutomationStepView({
             </button>
           </div>
         )}
-        {step.type === BONI_TRIGGERS.mail && <MailCap t={t} />}
+        {step.type === BONI_TRIGGERS.mail && <MailCap t={t} own={boniOwn} />}
         {step.type === CREATE_CHOSEN && (
           <ChosenCells
             t={t}
@@ -1504,19 +1524,10 @@ export function AutomationStepView({
                     }
                   />
                 )
-              : isAgent && param.key === AGENT_PARAMS.code
-                ? (p) => (
-                    <textarea
-                      className="input auto-input auto-agent-code"
-                      aria-label={p.label}
-                      spellCheck={false}
-                      value={typeof p.value === "string" ? p.value : ""}
-                      onChange={(e) => p.set(e.target.value, `${step.id}.${param.key}`)}
-                    />
-                  )
-                : isAsk && param.key === ASK_PARAMS.options
-                  ? AskOptionsControl
-                  : PARAM_CONTROLS[row.param.control];
+              : (isAsk && param.key === ASK_PARAMS.options) ||
+                  (isReaderType(step.type) && param.key === READER_PARAMS.options)
+                ? OptionsControl
+                : PARAM_CONTROLS[row.param.control];
           const name = paramName(param.key);
           const gone = lost.filter((p) => p.param?.split(".")[0] === param.key);
           const isMarked = marked.has(param.key) || gone.length > 0;
@@ -1538,10 +1549,27 @@ export function AutomationStepView({
                 typing: view.typing,
               }
             : null;
+          // The code an «Agente» holds (AU-51, AU-58): the editor of a «Código», with this step's own context.
+          const code =
+            isAgent && agentContext
+              ? {
+                  t,
+                  draft: state.draft,
+                  context: agentContext,
+                  locale: cite.locale,
+                  names: cite.said ?? {},
+                  readOnly: still,
+                  connect: (key: string) => edit((d) => connectCollection(d, step.id, key)),
+                }
+              : null;
           const shown = (
             <div
               key={param.key}
-              className={`auto-param${isMarked ? " marked" : ""}`}
+              className={`auto-param${isMarked ? " marked" : ""}${
+                code && (param.key === AGENT_PARAMS.code || param.key === AGENT_PARAMS.tools)
+                  ? " auto-param-code"
+                  : ""
+              }`}
               data-param={param.key}
               onFocus={(e) => {
                 if (param.required) watch(e.currentTarget, param.key);
@@ -1558,6 +1586,17 @@ export function AutomationStepView({
                   <MailInstructions {...mail} />
                 ) : mail && param.key === BONI_PARAMS.examples ? (
                   <MailExamples {...mail} />
+                ) : code && param.key === AGENT_PARAMS.code ? (
+                  <SourceBox
+                    {...code}
+                    source={readsSource(step)}
+                    label={name}
+                    setSource={(s) => setValue(s, `${step.id}.${param.key}`)}
+                    // A failure of an expression of another parameter has its line too: only this code's is marked.
+                    {...(codeFailure?.param === AGENT_PARAMS.code ? { failure: codeFailure } : {})}
+                  />
+                ) : code && param.key === AGENT_PARAMS.tools ? (
+                  <AgentTools {...code} step={step} label={name} set={setValue} />
                 ) : (
                   <Painted
                     param={param}
@@ -1575,6 +1614,12 @@ export function AutomationStepView({
                     {words}
                   </p>
                 ))}
+                {param.key === PERMISSION &&
+                  permissionWords(t, step, counts).map((words) => (
+                    <p key={words} className="auto-param-cost" data-learned="">
+                      {words}
+                    </p>
+                  ))}
                 {cost && param.key === AGENT_PARAMS.mode && (
                   <p className={`auto-param-cost${cost.over ? " over" : ""}`}>{cost.text}</p>
                 )}
@@ -1630,7 +1675,13 @@ export function AutomationStepView({
                     onClick={() => {
                       done();
                       const start: ParamValue =
-                        o.default !== undefined ? (o.control === "toggle" ? true : o.default) : "";
+                        o.default !== undefined
+                          ? o.control === "toggle"
+                            ? true
+                            : o.default
+                          : o.control === "list"
+                            ? []
+                            : "";
                       edit((d) => setParam(d, step.id, o.key, start, names));
                     }}
                   />

@@ -83,6 +83,8 @@ export interface EditorState extends Snapshot {
   testing: { step: string | null } | null;
   /** The last «Probar» or «Probar paso» answered here, for «Registro». */
   last: (TestAnswer & { at: number }) | null;
+  /** Of a run looked at in «Ejecuciones»: its «Responder»'s reply, whole (AU-202). */
+  reply?: { step: string; text: string };
   /** A test was asked since the editor opened: every required parameter left empty is marked (AU-83). */
   asked: boolean;
   /** The steps added since that test: theirs are marked as before it, once he leaves each (AU-83). */

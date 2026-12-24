@@ -56,7 +56,12 @@ import {
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
-import { learnAnswer, learnedCells, learningNotices } from "./automations/learning.ts";
+import {
+  acceptedReader,
+  learnAnswer,
+  learnedCells,
+  learningNotices,
+} from "./automations/learning.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
@@ -1662,6 +1667,7 @@ async function answerAgent(
         tz: host.tz,
       });
       const mailAccount = host.mailAccountOf?.(who.account) ?? null;
+      const acceptedOf = acceptedReader(store);
       return send(res, 200, {
         proposals: store.journal
           .proposals("pending")
@@ -1684,6 +1690,7 @@ async function answerAgent(
                       Object.values(store.schema().types).find((t) => t.key === key)?.name ?? null,
                   )
                 : null;
+            const accepted = acceptedOf(p);
             return {
               id: p.id,
               tool: p.tool,
@@ -1695,6 +1702,8 @@ async function answerAgent(
               madeBy: store.journal.run(p.run)?.flow ?? null,
               card,
               ...(flow ? { flow } : {}),
+              // Of a run's proposal: how many of his last answers to each step that asks were a «Sí» (AU-208).
+              ...(accepted.length ? { accepted } : {}),
               // «¿Lo recuerdo?»: the part it goes to unless he picks the other, and whether no model will have it.
               ...(p.tool === "memory.save"
                 ? { memory: { part: "fact", closed: closedToModels(p, store) } }

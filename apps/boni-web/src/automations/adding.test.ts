@@ -17,7 +17,7 @@ const say = (e: PanelEntry) => entryNames(t, e);
 
 describe("the panel «Añadir un paso»", () => {
   it("AU-69 · every category of the catalogue is a category of the panel or the triggers', and the catalogue has a step of each", () => {
-    // «Usar IA» (AU-50) has the «Agente», and «Preguntar o avisar» the three that talk to the owner (AU-125, AU-201,
+    // «Usar IA» has the «Agente» (AU-50) and the four that read a text (AU-57), and «Preguntar o avisar» the three that talk to the owner (AU-125, AU-201,
     // AU-202), beside the catalogue as «Código» is.
     expect([...PANEL_CATEGORIES, "trigger"].sort()).toEqual(
       [...CATEGORIES, AI_CATEGORY, PEOPLE_CATEGORY].sort(),
@@ -72,22 +72,28 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», «Agente» and the three of «Preguntar o avisar» beside the
+    // Empty, it is the whole list, with «Código», the five of «Usar IA» and the three of «Preguntar o avisar» beside the
     // catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        5,
+        9,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);
     expect(searchPanel("agente", "steps", say)).toEqual([{ type: "agent" }]);
     const list = panelList("steps");
     if (list.kind !== "steps") throw new Error("steps");
+    // The «Agente» and, after it, the four that read a text (AU-57).
     expect(list.sections.find((s) => s.category === AI_CATEGORY)?.entries).toEqual([
       { type: "agent" },
+      { type: "extract" },
+      { type: "classify" },
+      { type: "summarize" },
+      { type: "write" },
     ]);
+    expect(searchPanel("extraer", "steps", say)).toEqual([{ type: "extract" }]);
     expect(list.sections.find((s) => s.category === PEOPLE_CATEGORY)?.entries).toEqual([
       { type: "ask" },
       { type: "notify" },

@@ -83,6 +83,7 @@ import {
 } from "./publish.ts";
 import {
   ASKED_STEP,
+  type KeptReply,
   keepAsked,
   keepStep,
   newRunId,
@@ -90,6 +91,7 @@ import {
   pinsView,
   type RunRecord,
   type RunStepView,
+  replyKept,
   triggerOutput,
   triggerPrint,
 } from "./record.ts";
@@ -751,7 +753,7 @@ function finish(
   const state = result.state === "failed" ? "failed" : "done";
   // What it asked of rows and of its chat's page (AU-137), kept together.
   const asked = askedOfRun(result);
-  keepAsked(store, run, asked);
+  keepAsked(store, run, asked, result.reply);
   // What it asked is one proposal in the inbox, for the owner to accept or reject (AU-193).
   if (asked.length) proposeRun(store, id, run, asked);
   store.journal.endAutomationRun(run, {
@@ -1397,12 +1399,15 @@ export function runView(
       published: number | null;
       /** Its proposal's state in the inbox (AU-193): waiting, accepted, rejected or no longer valid. */
       proposal: { id: string; status: string } | null;
+      /** Its «Responder»'s reply, whole (AU-202). Absent when it gave none. */
+      reply?: KeptReply;
     }
   | ServiceError {
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
   const ended = r.state !== "queued" && r.state !== "running";
   const undoable = !r.test && ended && r.undone === null && store.runUndoable(r.id);
+  const reply = replyKept(store, r.id);
   return {
     run: summaryOf(r, heldOf(store, [r])),
     automation: docOf(store, r),
@@ -1415,6 +1420,7 @@ export function runView(
     proposal: r.proposal
       ? { id: r.proposal, status: store.journal.proposal(r.proposal)?.status ?? "stale" }
       : null,
+    ...(reply ? { reply } : {}),
   };
 }
 

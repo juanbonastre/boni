@@ -9,7 +9,7 @@
 import { agentSources } from "./agent.ts";
 import { actionOf, isTrigger } from "./catalogue.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
-import { permissions } from "./connections.ts";
+import { agentFixed, permissions } from "./connections.ts";
 import { citationsIn, codeParts } from "./expression.ts";
 import {
   type Arrow,
@@ -435,7 +435,7 @@ function citedSteps(step: Step): Set<string> {
     if (Array.isArray(v)) for (const x of v) walk(x);
     else if (typeof v === "object") for (const x of Object.values(v)) walk(x as ParamValue);
   };
-  for (const [k, v] of Object.entries(step.params)) {
+  for (const [k, v] of [...Object.entries(step.params), ...agentFixed(step)]) {
     if (step.type === CODE_TYPE && k === CODE_PARAMS.source && typeof v === "string") {
       for (const s of readCode(v, "code").steps) out.add(s.name);
       continue;

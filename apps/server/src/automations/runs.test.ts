@@ -1217,6 +1217,23 @@ describe("what is kept of old runs (F14d)", () => {
     for (const r of young.slice(10)) expect(whole(r), r).toBe(true);
   });
 
+  it("AU-202 · a run gives its «Responder»'s reply whole while its steps are kept, and its line the first 200 characters", async () => {
+    const text = `<b>${"é".repeat(300)}`;
+    const a = made([START, ["Responder", "reply", { text }]]);
+    a.publish();
+    const r = await ran(a.id, a.step("Inicio"), {});
+    const seen = ok(runView(store, a.id, r.id));
+    expect(seen.reply).toEqual({ step: a.step("Responder"), text });
+    expect([...(seen.run.line?.reply ?? "")]).toHaveLength(200);
+    // What the run keeps beside its steps is none of them, and it asked nothing.
+    expect(Object.keys(seen.steps).sort()).toEqual([a.step("Inicio"), a.step("Responder")].sort());
+    expect(seen.proposal).toBeNull();
+    const quiet = made([START]);
+    quiet.publish();
+    const none = await ran(quiet.id, quiet.step("Inicio"), {});
+    expect(ok(runView(store, quiet.id, none.id))).not.toHaveProperty("reply");
+  });
+
   it("AU-103 · a run whose proposal waits in the inbox stays whole until it is answered: what it asked is read when it is accepted", async () => {
     const asks = made([START, ["Crear", "collection", { ...CREATE()[2], permission: "ask" }]]);
     asks.publish();

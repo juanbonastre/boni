@@ -16,13 +16,15 @@ import {
 import type { T } from "../i18n.ts";
 import type { WriteCell } from "./connections.ts";
 
-/** The cap of «Llega un correo» (AU-253), in its panel: in the code, never a parameter, so only said. */
-export const capWords = (t: T): string =>
-  t("auto.boni.capLine", {
-    perDay: MAIL_CAP.perDay,
-    perSender: MAIL_CAP.perSender,
-    queue: MAIL_CAP.queue,
-  });
+/**
+ * The cap of «Llega un correo» (AU-253), in its panel: in the code, never a parameter, so only said. The queue is only
+ * «Leer correo»'s (`own`): past the cap of one of his, a mail does not go through it nor waits for another day.
+ */
+export const capWords = (t: T, own: boolean): string => {
+  const { perDay, perSender, queue } = MAIL_CAP;
+  const cap = t("auto.boni.capLine", { perDay, perSender });
+  return own ? `${cap} · ${t("auto.boni.capQueue", { queue })}` : cap;
+};
 
 /** A row of «Regla del remitente»'s table (AU-249): the sender, what to do, and the collection «A una colección» names. */
 export type RuleRow = Readonly<Record<string, ParamValue>>;

@@ -77,6 +77,7 @@ const view = (over: Partial<RunView> = {}): RunView => ({
   published: 3,
   proposal: null,
   asks: [],
+  reply: null,
   ...over,
 });
 
@@ -360,6 +361,11 @@ describe("what «Ejecuciones» says of a run", () => {
     expect(
       runSummaryOf({ id: "r_1", line: { writes: [], asked: [], reply: 7 } }).line?.reply,
     ).toBeNull();
+  });
+  it("AU-202 · a run looked at keeps its reply whole for its bar and its «Responder»'s SALIDA; a server of before gives none", () => {
+    const reply = { step: "s_01jbuscar", text: "<b>".concat("é".repeat(300)) };
+    expect(runEditor(view({ reply }), {})?.reply).toEqual(reply);
+    expect(runEditor(view(), {})?.reply).toBeUndefined();
   });
   it("AU-18 · S2's refusals in words: a shared device in the app's own, and a later run that stands by the row's title", () => {
     expect(runRefusedWords(es, { refused: "not-personal" })).toBe(

@@ -12,6 +12,7 @@
  */
 import {
   ACTION,
+  AGENT_TYPE,
   type Arrow,
   ASK_PARAMS,
   ASK_TYPE,
@@ -22,6 +23,7 @@ import {
   bornParams,
   type Connection,
   inputsOf,
+  isExpr,
   isTrigger,
   NO_ANSWER,
   NOTIFY_PARAMS,
@@ -43,6 +45,7 @@ import {
   wouldCycle,
 } from "@boni/automations";
 import type { FilterItem } from "@boni/views";
+import { toExpression, toFixed } from "./cite.ts";
 import { isEmpty, PEOPLE_ACTIONS, rowsOf } from "./panel.ts";
 import type { AddAt } from "./state.ts";
 import { type Namer, uniqueName } from "./words.ts";
@@ -268,7 +271,7 @@ function withConnection(
 
 /**
  * A write cell of a connection's row (AU-41, AU-176): «No», «Preguntar» or «Sí», each on its own. Only the person's
- * hand sets a «Sí» (AU-188): this is the table's, never a fix's.
+ * hand sets a «Sí» (AU-188): this is the table's, never a fix's. `keys`: the collection's fields.
  */
 export function setCell(
   draft: Automation,
@@ -276,13 +279,20 @@ export function setCell(
   collection: string,
   action: WriteAction,
   cell: false | WriteMode,
+  keys: readonly string[] = [],
 ): Automation {
   // Out of «No» it is born as the core says (AU-196): an «Agente»'s with «Como mucho 20», a «Código»'s with none.
   const type = draft.steps.find((s) => s.id === step)?.type ?? "";
+  // An «Agente» writes only the fields marked for it (AU-52), so its create and modify are born with all of them marked.
+  const marked = type === AGENT_TYPE && action !== "remove" ? { fields: [...keys] } : {};
   return withConnection(draft, step, collection, (c) => ({
     ...c,
     [action]:
-      cell === false ? false : c[action] ? { ...c[action], mode: cell } : bornCell(type, cell),
+      cell === false
+        ? false
+        : c[action]
+          ? { ...c[action], mode: cell }
+          : { ...bornCell(type, cell), ...marked },
   }));
 }
 
@@ -373,12 +383,15 @@ export function setWriteLimits(
   });
 }
 
-/** How a field of a write action is filled (AU-52): not written, chosen by the AI, or a fixed value. */
-export type FieldFill = "none" | "ai" | "fixed";
+/**
+ * How a field of a write action is filled (AU-52): not written, chosen by the AI, a fixed value, or an expression the
+ * code works out for each row. The last two are one thing in the connection (`fixed`), told apart by the value.
+ */
+export type FieldFill = "none" | "ai" | "expr" | "fixed";
 
 /**
- * How each field of a create or modify cell is filled, from `fields` and `fixed` (AU-52): no `fields` is every field
- * decided by a model, but for the fixed ones.
+ * How each field of an «Agente»'s create or modify cell is filled, from `fields` and `fixed` (AU-52): one in neither is
+ * not written, and so is every one of a cell with no `fields`, as the engine holds it (`agentConnections`).
  */
 export function fieldFills(
   cell: Exclude<Connection["create" | "update"], false>,
@@ -387,14 +400,20 @@ export function fieldFills(
   const fixed = cell.fixed ?? {};
   const out: Record<string, FieldFill> = {};
   for (const k of keys)
-    out[k] = k in fixed ? "fixed" : !cell.fields || cell.fields.includes(k) ? "ai" : "none";
+    out[k] = isExpr(fixed[k])
+      ? "expr"
+      : k in fixed
+        ? "fixed"
+        : cell.fields?.includes(k)
+          ? "ai"
+          : "none";
   return out;
 }
 
 /**
- * One field of a create or modify cell set to «No lo escribe», «Decidido por un modelo» or «Fijo» with `value` (AU-52). A
- * field is in `fields` or in `fixed`, never both (AU-48); a field that leaves the AI loses its line. `fields` stays
- * out only while every field is the AI's, with no fixed value and no line: then the connection says «every field».
+ * One field of a create or modify cell set to «No lo escribe», «Decidido por un modelo», «Expresión» or «Fijo» with
+ * `value` (AU-52). From one of the last two to the other its value goes on as «{ }» does it (`toExpression`, `toFixed`). A
+ * field is in `fields` or in `fixed`, never both (AU-48); a field that leaves the AI loses its line.
  */
 export function setWriteField(
   draft: Automation,
@@ -412,19 +431,37 @@ export function setWriteField(
   if (!cell) return draft;
   const fills = { ...fieldFills(cell, keys), [field]: fill };
   const fixed: Record<string, ParamValue> = {};
-  for (const k of keys)
-    if (fills[k] === "fixed")
-      fixed[k] = k === field && value !== "" ? value : (cell.fixed?.[k] ?? value);
+  for (const k of keys) {
+    if (fills[k] !== "fixed" && fills[k] !== "expr") continue;
+    const now = k === field && value !== "" ? value : (cell.fixed?.[k] ?? value);
+    fixed[k] =
+      fills[k] === "expr" ? toExpression(now) : k === field && isExpr(now) ? toFixed(now) : now;
+  }
   const ai = keys.filter((k) => fills[k] === "ai");
   const lines = Object.fromEntries(
     Object.entries(cell.lines ?? {}).filter(([k]) => fills[k] === "ai"),
   );
-  const every = ai.length === keys.length && Object.keys(lines).length === 0;
-  return setWriteLimits(draft, step, collection, action, {
-    fields: every ? undefined : ai,
-    fixed,
-    lines,
-  });
+  return setWriteLimits(draft, step, collection, action, { fields: ai, fixed, lines });
+}
+
+/**
+ * What a field the AI decides is for (AU-52), the line its schema carries; emptied, it has none.
+ */
+export function setFieldLine(
+  draft: Automation,
+  step: string,
+  collection: string,
+  action: "create" | "update",
+  field: string,
+  line: string,
+): Automation {
+  const cell = draft.steps
+    .find((s) => s.id === step)
+    ?.connections?.find((c) => c.collection === collection)?.[action];
+  if (!cell || !cell.fields?.includes(field)) return draft;
+  const { [field]: _was, ...rest } = cell.lines ?? {};
+  const lines = line.trim() ? { ...rest, [field]: line } : rest;
+  return setWriteLimits(draft, step, collection, action, { lines });
 }
 
 /** A fixed field's value under «Crear» or «Modificar» (AU-48, AU-52): the AI does not choose it. */

@@ -38,11 +38,11 @@ import {
   writeCells,
 } from "@boni/automations";
 import type { AutomationRunRow, DecisionRow, LogRow, UserStore } from "@boni/store";
-import { mailDecisionsOf } from "../autoAccept.ts";
+import { mailDecisions } from "../autoAccept.ts";
 import { CELL_AREA, DAY, learningOn, markSuggested, maySuggest } from "../learning.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import type { AutomationNotice } from "./notices.ts";
-import { ACCEPT_RUN, askedCells } from "./proposal.ts";
+import { ACCEPT_RUN, type AskedCell, askedCells, type RunProposalView } from "./proposal.ts";
 import { publishedOf, sha256 } from "./service.ts";
 
 export { CELL_AREA };
@@ -556,7 +556,14 @@ export interface CellLearning extends CellKey {
 export function learningOf(store: UserStore, automation: string): CellLearning[] {
   const pub = publishedOf(store, automation);
   if (!pub) return [];
-  return countedCells(store, automation, pub.automation, printer(pub.automation), stateOf(store));
+  return countedCells(
+    store,
+    automation,
+    pub.automation,
+    printer(pub.automation),
+    stateOf(store),
+    mailDecisions(store),
+  );
 }
 
 function countedCells(
@@ -565,9 +572,11 @@ function countedCells(
   doc: Automation,
   print: (step: string) => string,
   state: LearningState,
+  before: (collection: string) => boolean[],
+  only: (c: { step: string; collection: string; action: WriteAction }) => boolean = () => true,
 ): CellLearning[] {
   return writeCells(doc).flatMap((c) => {
-    if (c.mode !== "yes" && c.mode !== "ask") return [];
+    if ((c.mode !== "yes" && c.mode !== "ask") || !only(c)) return [];
     const key: CellKey = {
       automation,
       step: c.step,
@@ -577,11 +586,11 @@ function countedCells(
     };
     const area = cellArea(key);
     // «Crear en la elegida» (AU-250): his decisions on the mail's proposals of before count under its cell too.
-    const before =
+    const old =
       c.action === "create" && doc.steps.find((x) => x.id === c.step)?.type === CREATE_CHOSEN
-        ? mailDecisionsOf(store, c.collection)
+        ? before(c.collection)
         : [];
-    const results = [...before, ...resultsOf(store, area)].slice(-LAST);
+    const results = [...old, ...resultsOf(store, area)].slice(-LAST);
     const s = state[area];
     return [
       {
@@ -800,6 +809,7 @@ export interface LearnedCell {
 export function learnedCells(store: UserStore): LearnedCell[] {
   const pubOf = publishedReader(store);
   const state = stateOf(store);
+  const before = mailDecisions(store);
   const types = Object.values(store.schema().types);
   const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
   return store.journal
@@ -810,7 +820,7 @@ export function learnedCells(store: UserStore): LearnedCell[] {
     })
     .sort((x, y) => x.pub.a.name.localeCompare(y.pub.a.name, "es"))
     .flatMap(({ id, pub }) =>
-      countedCells(store, id, pub.a, pub.print, state)
+      countedCells(store, id, pub.a, pub.print, state, before)
         // A pause is of a «Sí»: turned to «Preguntar» since, the cell asks because he said so.
         .map((c) => ({ ...c, paused: c.mode === "yes" ? c.paused : null }))
         .filter((c) => c.decided || c.paused || c.undo)
@@ -831,6 +841,105 @@ export function learnedCells(store: UserStore): LearnedCell[] {
           undo: c.undo,
         })),
     );
+}
+
+/** One line of a run's proposal (AU-208): how many of his last answers to that step there were a «Sí». */
+export interface AcceptedLine extends AskedCell {
+  stepName: string;
+  collectionName: string;
+  decided: number;
+  right: number;
+}
+
+/**
+ * What the card of a run's proposal counts (AU-208), for the list of the Bandeja: each of its cells in «Preguntar» with
+ * its answers, by the version that ran (its print is what its next answer adds to). A cell in «Sí» that asked all the
+ * same (a pause, the policy) gives none: its count is of what it saved, not of what he accepted. Each version is read
+ * once and each cell counted once per call of this, however many proposals wait (A-15).
+ */
+export function acceptedReader(
+  store: UserStore,
+): (p: { tool: string; view: unknown }) => AcceptedLine[] {
+  const types = Object.values(store.schema().types);
+  const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
+  const pubOf = publishedReader(store);
+  const state = stateOf(store);
+  const before = mailDecisions(store);
+  const versions = new Map<string, Kept | null>();
+  const versionOf = (id: string, n: number): Kept | null => {
+    const pub = pubOf(id);
+    if (pub?.n === n) return pub;
+    const k = `${id}\u0000${n}`;
+    let was = versions.get(k);
+    if (was === undefined) {
+      was = null;
+      const row = store.journal.automationVersion(id, n);
+      try {
+        const a = row ? parseAutomation(JSON.parse(row.doc)) : null;
+        if (a) was = { n, a, print: printer(a) };
+      } catch {
+        // a version that does not read counts nothing
+      }
+      versions.set(k, was);
+    }
+    return was;
+  };
+  const lines = new Map<string, AcceptedLine | null>();
+  return (p) => {
+    const run = p.tool === ACCEPT_RUN ? (p.view as Partial<RunProposalView> | null)?.run : null;
+    if (!run || run.version === null) return [];
+    const { automation, version } = run;
+    const seen = new Set<string>();
+    // One kept before its cells were: the cells of the changes it shows.
+    const cells =
+      run.cells ??
+      run.first
+        .filter((a) => a.collection)
+        .map(
+          (a): AskedCell => ({
+            step: a.step,
+            collection: a.collection,
+            action: a.action === "trash" ? "remove" : a.action,
+          }),
+        );
+    return cells.flatMap((cell) => {
+      const k = JSON.stringify([automation, version, cell.step, cell.collection, cell.action]);
+      if (seen.has(k)) return [];
+      seen.add(k);
+      let line = lines.get(k);
+      if (line === undefined) {
+        const kept = versionOf(automation, version);
+        const [c] = kept
+          ? countedCells(
+              store,
+              automation,
+              kept.a,
+              kept.print,
+              state,
+              before,
+              (x) =>
+                x.step === cell.step &&
+                x.collection === cell.collection &&
+                x.action === cell.action,
+            )
+          : [];
+        line =
+          kept && c?.mode === "ask" && c.decided
+            ? {
+                step: cell.step,
+                collection: cell.collection,
+                action: cell.action,
+                stepName: stepName(kept.a, cell.step),
+                collectionName: nameOf(cell.collection),
+                decided: c.decided,
+                right: c.right,
+              }
+            : null;
+        lines.set(k, line);
+      }
+      return line ? [line] : [];
+    });
+  };
 }
 
 /** The cell a line of the audit is about, in words: «Ordenar tareas · Analista · Tareas», with the names that are left. */

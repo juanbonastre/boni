@@ -69,7 +69,11 @@ export interface FakeRun {
     writes: { collection: string; name: string | null; action: string; n: number }[];
     asked: { collection: string; name: string | null; action: string; n: number }[];
     outside: boolean;
+    /** Its «Responder»'s first 200 characters (AU-202). */
+    reply?: string;
   } | null;
+  /** That reply whole, as its view gives it. Left out: a server of before. */
+  reply?: { step: string; text: string };
   retryOf?: string | null;
   undone?: number | null;
   trigger?: string;
@@ -1663,6 +1667,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           wrote: runWrote(r),
           published: a.versions.at(-1)?.n ?? null,
           proposal: r.proposal ?? null,
+          ...(r.reply ? { reply: r.reply } : {}),
           asks: r.asks ?? [],
         };
       };

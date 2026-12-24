@@ -6,6 +6,8 @@
  */
 import {
   ACTION,
+  AGENT_PARAMS,
+  AGENT_TYPE,
   type AiFailure,
   ASK_TYPE,
   type Automation,
@@ -23,6 +25,8 @@ import {
   type PeopleFailure,
   paramsOf,
   paramValue,
+  READER_PARAMS,
+  READER_TYPES,
   resultName,
   SETTINGS_DEFAULTS,
   type Step,
@@ -482,12 +486,44 @@ function fieldWalk(
       }
       case "combine":
         return unique([...into(s.id, "a"), ...into(s.id, "b")]);
+      case "extract":
+        return unique([...into(s.id, MAIN), ...askedFields(p[READER_PARAMS.fields])]);
+      case "classify":
+      case "summarize":
+      case "write":
+        return unique([...into(s.id, MAIN), answerField(READER_TYPES[s.type].out)]);
+      case AGENT_TYPE: {
+        // Its answer (AU-53): the only row it gives, or beside each row's own fields with «Una vez por fila».
+        const answer =
+          p[AGENT_PARAMS.answer] === "fields"
+            ? askedFields(p[AGENT_PARAMS.fields])
+            : [answerField(READER_TYPES.write.out)];
+        return p[AGENT_PARAMS.mode] === "perRow"
+          ? unique([...into(s.id, MAIN), ...answer])
+          : answer;
+      }
       default:
         return [];
     }
   };
   return { into, outOf };
 }
+
+/** The type a field of «Campos» has for the conditions after it: an option is read as its text. */
+const ANSWERED: Readonly<Record<string, string>> = {
+  number: "number",
+  date: "date",
+  boolean: "checkbox",
+};
+/** A text a model answers, by the key the engine leaves it in. */
+const answerField = (key: string): ConditionField => ({ key, name: key, type: "text" });
+/** «Campos» of an «Extraer datos» or an «Agente» (AU-53): what the owner asked for, by the names they wrote. */
+const askedFields = (v: ParamValue | undefined): ConditionField[] =>
+  entries(v).flatMap((f) =>
+    typeof f.key === "string" && f.key.trim()
+      ? [{ ...answerField(f.key.trim()), type: ANSWERED[String(f.type)] ?? "text" }]
+      : [],
+  );
 
 /** A result's field: keyed as the engine writes it, named by its measure and its field's name. */
 function resultField(

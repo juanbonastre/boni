@@ -108,6 +108,8 @@ export const useLook = () => useContext(LookContext);
  * still cites a renamed collection by its name of before says so, with a button. None before it is published.
  */
 export const KeptContext = createContext<KeptNames | null>(null);
+/** Whether the automation is one of Boni's own (AU-221): what holds only for «Leer correo» is said only there (AU-253). */
+export const BoniOwnContext = createContext(false);
 
 /** The cell the editor was opened on («Abrir» of a suggestion or a pause, AU-209): gone to once, by the step's view. */
 export interface CellAim {
