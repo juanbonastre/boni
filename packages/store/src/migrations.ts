@@ -600,8 +600,11 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
 const versionOf = (db: DatabaseSync): number =>
   (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 
-/** Whether the database is at this code's version: neither older nor newer. */
-export const migrated = (db: DatabaseSync): boolean => versionOf(db) === MIGRATIONS.length;
+/**
+ * Whether a connection opened only to read, which migrates nothing, can read the database: at this code's version or a
+ * newer one, which is what an earlier server finds after going back to it. The server itself opens that one the same.
+ */
+export const migrated = (db: DatabaseSync): boolean => versionOf(db) >= MIGRATIONS.length;
 
 export function migrate(db: DatabaseSync): void {
   const version = versionOf(db);
