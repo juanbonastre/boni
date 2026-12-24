@@ -3829,14 +3829,19 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   (AU-146), y el archivo se lleva lo que necesitan: las que llaman, las páginas donde muestran algo, las colecciones que
   nombran con sus columnas y opciones, y sus funciones. Se lleva el borrador, como «Duplicar». Nunca una fila, una
   ejecución, una prueba ni un dato fijado; el identificador de una fila escrito en un paso o en un bloque se quita. Lo
-  escrito en los pasos sí va, y la pantalla lo dice. Antes de guardar el archivo se ve su contenido, lo que no se incluye y
+  escrito en los pasos sí va, y la pantalla lo dice. Las pruebas de una función, y los remitentes y los correos de ejemplo
+  de una copia de «Leer correo», se quedan fuera y se nombran (tarea 268). Antes de guardar el archivo se ve su contenido, lo que no se incluye y
   lo que cambia.
   **Instalar** (`apps/server/src/automations/packages.ts`): primero se mira, y nada se hace. Se ve cada automatización con lo que podrá hacer,
   cada colección, página y función. Una colección suya con ese nombre se usa si tiene las columnas y opciones que el
   paquete usa, y no se le añade ni cambia nada; si no las tiene, o si él lo prefiere, se crea otra al lado con un nombre
   libre. Una función que hace lo mismo es la suya; otra del mismo nombre llega con otro. Lo que las cita se reescribe a
   los nombres e identificadores de aquí. Lo que vio va firmado (`seen`): si algo cambió entretanto no se instala y vuelve a
-  mirarlo, así que una respuesta perdida no instala dos veces. Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
+  mirarlo, así que una respuesta perdida no instala dos veces. Un archivo solo llega a lo que dice (tarea 268): si un paso,
+  una función o una página suya nombra una colección o una automatización que no trae, se rechaza como dañado, porque ese
+  nombre podría ser el de una del dueño; las de los registros de Boni, que están en toda cuenta, sí las enseña una
+  página. Tampoco vale con nombres que esconden caracteres de control o dan la vuelta al texto, ni con listas anidadas sin fin. Antes
+  de aceptar se ve también qué cambian los botones de cada página y si una automatización usa una «Acción de Boni». Se instala entero o nada, cada «Sí» llega bajado (AU-188) y
   ninguna página que trae inicia una automatización sin su palabra (AU-116). Los textos del paquete llevan la etiqueta
   de fuera, y una colección que crea es tan privada como una hecha a mano, o más: el archivo no puede pedir menos.
   **Quitar** se lleva lo que trajo: las automatizaciones a «Eliminadas» y las páginas a la papelera, con lo que él les
@@ -3854,7 +3859,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
   `automations-packages.spec.ts` (`e2e-boni` y, con el servidor de verdad y el archivo guardado por la app,
   `e2e-boni-desktop`).
   Cuando falla (AU-145):
-  - **Límites**: 3.000.000 de caracteres el archivo, 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
+  - **Límites**: 1.000.000 de caracteres el archivo (su código se lee varias veces mientras espera), 50 automatizaciones, 50 colecciones de 200 columnas y 500 opciones,
     50 funciones y 20 páginas (`PACKAGE_LIMITS`). Uno mayor se rechaza con el límite que pasa, y no se crea uno que no se
     podría instalar. Con «Funciones» llena (200) no se instala nada.
   - **Errores**: un archivo que no es un paquete, de una versión más nueva o dañado lo dice y ofrece elegir otro. Sin red o

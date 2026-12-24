@@ -525,6 +525,128 @@ describe("AU-145: installing", () => {
   });
 });
 
+describe("AU-145 · D-91 · what a file from outside cannot do", () => {
+  const bare = (over: Partial<AutomationPackage>) =>
+    JSON.stringify({
+      ...pkgOf(file),
+      automations: [],
+      functions: [],
+      pages: [],
+      collections: [],
+      ...over,
+    });
+  const nuevo = (id: string, key: string, name: string) => ({
+    id,
+    key,
+    name,
+    fields: [{ id: "f_t", key: "title", name: "Título", type: "text" as const }],
+    titleField: "f_t",
+    sensitivity: "personal" as const,
+  });
+
+  it("AU-145 · D-91 · one that names a collection of his without saying it is refused, in a step and in a page, and nothing of it stays", () => {
+    const b = receiver("all");
+    const before = b.version();
+    const pkg = pkgOf(file);
+    const [doc] = pkg.automations as [AutomationPackage["automations"][0]];
+    const steps = doc.doc.steps.map((s) =>
+      s.name === "Buscar" ? { ...s, params: { ...s.params, collection: "compras" } } : s,
+    );
+    const table = {
+      id: "b1",
+      type: "database",
+      source: "t_p7",
+      view: { layout: "table" },
+    } as const;
+    const [page] = pkg.pages as [AutomationPackage["pages"][0]];
+    for (const [over, where] of [
+      [
+        {
+          ...pkg,
+          automations: [{ ...doc, doc: { ...doc.doc, steps } }, ...pkg.automations.slice(1)],
+        },
+        "automations.0",
+      ],
+      [{ pages: [{ ...page, spec: { version: 1, blocks: [table] } }] }, "pages.0"],
+    ] as const) {
+      const text = bare(over as never);
+      const no = { refused: "package", problem: { why: "broken", where } };
+      expect(previewPackage(b, { text }, OWNER)).toEqual(no);
+      expect(installPackage(b, { text, seen: "" }, OWNER)).toEqual(no);
+    }
+    expect(b.version()).toBe(before);
+  });
+
+  it("AU-145 · D-91 · before he accepts it says what a page's buttons change, and that an automation uses a Boni action", () => {
+    const b = account();
+    const action = made(a, [
+      ["Inicio", "manual"],
+      ["Acción", "boni.action", { action: "entities.create", args: [], why: "" }],
+    ]);
+    const page = createPage(a, { title: "Botones" }, "d_portatil").id;
+    const button = { type: "action", does: "action", collection: "t_pedido", label: "Ver" };
+    const blocks = [
+      { ...button, id: "b1", action: "entities.create", set: { f_nota: "x" } },
+      { ...button, id: "b2", action: "entities.create", set: { f_nota: "y" } },
+    ];
+    updatePage(a, page, { spec: { version: 1, blocks } }, "d_portatil");
+    const m = packed(a, { automations: [{ id: action.id }, { id: mine.called }], pages: [page] });
+    const plan = seen(b, m.text);
+    expect(plan.pages[0]?.can).toEqual([
+      { collection: "pedido", name: "Pedido", action: "create" },
+    ]);
+    expect(plan.automations.map((x) => x.boni)).toEqual([true, undefined]);
+  });
+
+  it("AU-145: «Quitar» takes away a collection he put inside another of the same package, and «Deshacer» brings both back", () => {
+    const b = account();
+    const text = bare({
+      collections: [nuevo("t_madre", "madre", "Madre"), nuevo("t_hija", "hija", "Hija")],
+    });
+    const p = installed(b, text);
+    b.applySchema({ op: "set_parent", type: "t_hija", parent: "t_madre" }, { actor: "user" });
+    expect(removePackage(b, p.id, OWNER)).toEqual({ stays: [] });
+    expect(userTypes(b)).toEqual([]);
+    expect(ok(restorePackage(b, p.id, OWNER)).collections).toHaveLength(2);
+    expect(b.schema().types.t_hija?.parent).toBe("t_madre");
+  });
+
+  it("AU-145 · D-91 · the tests of a function, the senders and the mails of a copy of «Leer correo» stay behind, and it says so", () => {
+    const tests = [{ name: "la de Ana", inputs: { importe: 4321 }, gives: 2160.5 }];
+    ok(keepFunction(a, { fn: { ...vat(), name: "nomina", tests } }, OWNER));
+    const id = made(a, [
+      ["Inicio", "manual"],
+      ["Regla", "boni.mailRule", { rules: [{ sender: "ejemplo.ana@example.com", do: "skip" }] }],
+      ["Lectora", "boni.mailReader", { examples: [{ mail: "correo de ejemplo", want: "[]" }] }],
+      ["Avisar", "notify", { text: cite("$fn('nomina', { importe: 1 })") }],
+    ]).id;
+    const m = packed(a, { automations: [{ id }] });
+    for (const never of ["4321", "la de Ana", "example.com", "correo de ejemplo"])
+      expect(m.text).not.toContain(never);
+    expect(m.left).toEqual([
+      { what: "mail", name: "Revisar pedidos" },
+      { what: "tests", name: "nomina" },
+    ]);
+  });
+
+  it("AU-145 · D-91 · a collection that is no more leaves its step to choose and its block behind: the file names nothing it does not bring", () => {
+    const b = account();
+    createCollection(b, { name: "Vieja" }, "d_portatil");
+    const old = userTypes(b)[0] as { id: string; key: string };
+    const step = made(b, [
+      ["Inicio", "manual"],
+      ["Buscar", "collection", { collection: old.key, action: "find", where: [] }],
+    ]);
+    const page = createPage(b, { title: "P" }, "d_portatil").id;
+    const table = { id: "b1", type: "database", source: old.id, view: { layout: "table" } };
+    updatePage(b, page, { spec: { version: 1, blocks: [table] } }, "d_portatil");
+    b.applySchema({ op: "archive_type", type: old.id, archived: true }, { actor: "user" });
+    const m = packed(b, { automations: [{ id: step.id }], pages: [page] });
+    expect(pkgOf(m).automations[0]?.doc.steps[1]?.params.collection).toBe("");
+    expect(m.left).toEqual([{ what: "blocks", name: "P", n: 1 }]);
+  });
+});
+
 describe("AU-145: what is installed", () => {
   it("AU-145 · AU-61 · the list's «De» says the package, and the map draws together what came in it", () => {
     const b = account();

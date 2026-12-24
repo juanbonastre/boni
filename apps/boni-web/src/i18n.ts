@@ -1867,6 +1867,10 @@ const es = {
   "auto.pack.left.blocks": "{n} bloques de «{name}»",
   "auto.pack.left.blocks.one": "1 bloque de «{name}»",
   "auto.pack.left.boni": "«{name}»: viene con Boni",
+  "auto.pack.left.tests": "Las pruebas de «{name}»",
+  "auto.pack.left.mail": "Los remitentes y los correos de ejemplo de «{name}»",
+  "auto.pack.button": "Con un botón: {does}",
+  "auto.pack.boniAction": "Usa una «Acción de Boni»: su paso dice cuál",
   "auto.pack.left.column":
     "La columna «{name}» de «{of}»: enlaza con una colección que no se incluye",
   "auto.pack.left.inside": "«{name}» deja de estar dentro de «{of}»",
@@ -6763,6 +6767,10 @@ const en: Record<Key, string> = {
   "auto.pack.left.blocks": "{n} blocks of “{name}”",
   "auto.pack.left.blocks.one": "1 block of “{name}”",
   "auto.pack.left.boni": "“{name}”: it comes with Boni",
+  "auto.pack.left.tests": "The tests of “{name}”",
+  "auto.pack.left.mail": "The senders and the sample mails of “{name}”",
+  "auto.pack.button": "With a button: {does}",
+  "auto.pack.boniAction": "Uses a “Boni action”: its step says which one",
   "auto.pack.left.column":
     "The column “{name}” of “{of}”: it links to a collection that is not included",
   "auto.pack.left.inside": "“{name}” is no longer inside “{of}”",

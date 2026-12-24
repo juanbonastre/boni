@@ -60,6 +60,7 @@ export {
   MAX_OPTIONS,
   MAX_TEXT,
   nameWith,
+  plainName,
   sameName,
   type ValueResult,
 } from "./values.ts";

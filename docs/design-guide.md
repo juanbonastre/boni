@@ -2092,7 +2092,8 @@ AU-222). Who answers it or puts it away is what the server
     system's own way to keep a file.
   - **«Instalar «…»»**: all it will do, before anything is done: the automations with what starts each and «Lo que podrá
     hacer», under «Llegan sin publicar…»; the templates; each collection with «Usar la mía» / «Crear otra» when his would
-    do, or why it will not; the pages; the functions. A choice asks the server again, and «Instalar» waits for it. What is
+    do, or why it will not; the pages, each with what its buttons change («Con un botón: Crea filas en …»); the functions.
+    An automation with a «Acción de Boni» says so under what it could do. A choice asks the server again, and «Instalar» waits for it. What is
     wrong is said in the foot in `--bad`: with «Reintentar» when nobody answered, with «Elegir otro archivo» when the file is no good.
 
   **«De Boni»** (docs/extensiones.md; Ajustes → Extensiones until task 89): per one, its name (14 px, 600) and what it does in one line with its
