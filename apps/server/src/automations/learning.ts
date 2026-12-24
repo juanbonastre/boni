@@ -380,16 +380,21 @@ export function judgeCells(
   let judged = 0;
   const notices: AutomationNotice[] = [];
   for (const [run, ds] of byRun) {
-    const saved = savedOf(store, run);
     const hand = handOn(run);
+    // A run he did not touch, as nearly all are, needs nothing more read (A-15).
+    const saved = hand.size ? savedOf(store, run) : new Map<string, Saved>();
     // A card's decision is of the row it made; the others, what a «Sí» saved, of the rest.
-    const cards = new Set(store.journal.decisionsOf(run).map((d) => detailOf(d).made));
+    let cards: Set<string | undefined> | null = null;
+    const ofCard = (row: string) => {
+      cards ??= new Set(store.journal.decisionsOf(run).map((d) => detailOf(d).made));
+      return cards.has(row);
+    };
     for (const d of ds) {
       const key = cellOfArea(d.area);
       if (!key) continue;
       const s = saved.get(cellOf(key.collection, key.action));
       const { made } = detailOf(d);
-      const ofIt = (row: string) => (made ? row === made : !cards.has(row));
+      const ofIt = (row: string) => (made ? row === made : !ofCard(row));
       const until = Math.min(d.at + CORRECTED_WITHIN, now);
       const hit = s ? corrected(s, hand, d.at, until, ofIt) : null;
       if (hit !== null) {
