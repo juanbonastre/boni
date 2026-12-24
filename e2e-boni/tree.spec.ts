@@ -761,9 +761,14 @@ test("the diagram gives control (task 77): an arrow left anywhere on a collectio
   await expect(page.locator(".my-data")).toBeVisible();
   const db = page.locator(".my-data .db");
   await setLayout(page, db, "Diagrama");
-  // A collection with notes is not deleted from here: «Borrar» waits until it is empty.
+  // A collection with notes is not deleted from here either: «Borrar» says why, as in the sidebar (task 238).
   await card("Libros").locator(".dg-name").click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Borrar" })).toBeDisabled();
+  await page.getByRole("menuitem", { name: "Borrar" }).click();
+  await expect(page.locator(".toast")).toHaveText(
+    /Solo se borra una colección vacía: mueve o borra antes lo que tiene\./,
+  );
+  await expect(card("Libros")).toHaveCount(1);
+  await card("Libros").locator(".dg-name").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Nueva colección dentro" }).click();
   const made = page.getByRole("textbox", { name: "Nombre de la colección" });
   await made.fill("Préstamos");

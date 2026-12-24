@@ -485,7 +485,8 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
    *No se tomó*: vaciar solo cuando él lo diga. Se reabre si una comprobación deja dudas: entonces se le pregunta.
 3. **Cuánto historial se guarda** (D2). **Decidido: la recomendada.** Todo, para siempre. Ejemplo, el plan de Boni,
    editado cuarenta veces hoy: en 2028 ve y deshace cada una de las cuarenta (su historial entero son hoy unos 20 MB,
-   estimado).
+   estimado). **Salvo lo que él borra para siempre** (2026-12-24, tarea 238; D-73): de lo que quita de la papelera se
+   van también los valores de sus cambios, y queda solo que ocurrieron, cuándo y de quién.
    *No se tomó*: pasado un año, una versión por día. Se reabre si el historial medido pesa mucho más que lo estimado.
 4. **Qué parte de la máquina es para Boni** (§5). **Sin contestar; lo que hay: el tope del servidor es de 2 GiB desde
    el 2026-12-01**, en su despliegue. «Un cuarto de la máquina» sigue siendo la recomendación del documento, no una

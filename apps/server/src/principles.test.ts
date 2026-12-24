@@ -117,7 +117,7 @@ describe("principles (docs/principios.md)", () => {
     ]);
   });
 
-  it("A-28: the history, the audit and the models' calls only grow: nothing deletes their rows (the storage figures count each row once)", () => {
+  it("A-28: the history, the audit and the models' calls only grow: nothing deletes their rows, and only what is deleted for good empties them (the storage figures count each row once)", () => {
     const root = join(import.meta.dirname, "..", "..", "..");
     const sources = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -145,7 +145,13 @@ describe("principles (docs/principios.md)", () => {
           ) ||
           /\bUPDATE\s+(ops|actions|access|model_calls)\s+SET\s+(?!hash\s*=\s*\?\s+WHERE)/i.test(
             text,
-          ))(readFileSync(f, "utf8")),
+          ))(
+          // «Borrar para siempre» (D-73) empties its record's operations, and takes them out of the sum: purge.test.ts.
+          readFileSync(f, "utf8").replace(
+            /UPDATE ops SET (before = NULL, after = NULL, label = NULL WHERE target|before = \? WHERE seq) = \?/g,
+            "",
+          ),
+        ),
       )
       .map((f) => f.slice(root.length + 1));
     // Removing them (the advice «model-texts» or «history», if the owner ever says so) must take their kept sums down too.

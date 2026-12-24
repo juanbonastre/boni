@@ -28,7 +28,8 @@ sobre todo, pero también el MCP, las extensiones, Boni y las personas) y qué d
   en tablas internas que solo se añaden, y en la app se verá como una colección de solo lectura («Auditoría»). La
   relación con cada registro es un índice inverso, no un campo: leer un registro no lo modifica.
 - **Verificable**: cada fila del historial y cada acción llevan el hash de la anterior (dos cadenas). Borrar o cambiar
-  una fila a mano rompe la cadena (`verify`). La copia diaria cifrada guarda las tablas con sus hashes.
+  una fila a mano rompe la cadena (`verify`). Lo que el dueño borra para siempre (D-73) vacía sus cambios sin romperla:
+  la fila que lo dice guarda el hash de lo que quedó, y una fila vacía sin ella se nota. La copia diaria cifrada guarda las tablas con sus hashes.
 - **Exacto en el borde**: se registra donde los datos llegan al modelo (cada llamada) o salen hacia él (cada respuesta
   del MCP). Cada valor del agente sabe de qué campo de qué registro viene (`from`, y `refs` para lo que el código
   junta, como las opciones de colecciones con ejemplos de títulos).

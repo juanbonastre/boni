@@ -87,6 +87,37 @@ test("«Nuevo» in a collection of files opens the chooser: closed, it makes not
   await expect(lines).toHaveCount(2);
 });
 
+test("files with a dot before, a slash or a very long name go into a table and a conversation under one the server takes, as in a page (task 238)", async ({
+  page,
+}) => {
+  await openApp(page, "/?still", { archive: true, uploadMs: 60 });
+  await openInTree(page, "Archivos");
+  await expect(titles(page)).toHaveCount(3);
+  const long = `${"n".repeat(210)}.pdf`;
+  await (await drag(page, ".db", [{ name: ".oculto.pdf" }, { name: "a/b.pdf" }, { name: long }]))();
+  await expect(titles(page)).toHaveCount(6);
+  await expect(page.locator(".db-upload")).toHaveCount(0);
+  await expect(titles(page).nth(2)).toContainText("oculto.pdf");
+  const short = `${"n".repeat(176)}.pdf`;
+  // A File's own name already has «:» for «/» in a browser: it goes as it is.
+  expect((await uploads(page)).map((c) => c.replace(/ 1 &into=t_archivo$/, ""))).toEqual([
+    "upload oculto.pdf",
+    expect.stringMatching(/^upload a[-:]b\.pdf$/),
+    `upload ${short}`,
+  ]);
+  // The conversation, in its window over the same table.
+  await page.keyboard.press("Control+e");
+  const win = page.getByRole("dialog", { name: "Boni" });
+  await expect(win.getByRole("textbox", { name: "Escribe a Boni…" })).toBeFocused();
+  const chooser = page.waitForEvent("filechooser");
+  await win.getByRole("button", { name: "Adjuntar" }).click();
+  await (await chooser).setFiles([file(".factura.pdf")]);
+  await expect(win.locator('.chat-chip:has([data-boni-action="files.read"])')).toHaveText(
+    "factura.pdf",
+  );
+  expect((await uploads(page)).at(-1)).toMatch(/^upload factura\.pdf \d+$/);
+});
+
 test("files dropped on the table of a collection of files: it says where they go, over 1 GB is refused with its limit and the rest are its rows; on a page, the table takes them and the page does not", async ({
   page,
 }) => {

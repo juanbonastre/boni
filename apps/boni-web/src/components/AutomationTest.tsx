@@ -49,6 +49,7 @@ import {
   stepIn,
   stepName,
 } from "../automations/words.ts";
+import type { CellName } from "../core/agent.ts";
 import type { T } from "../i18n.ts";
 import { useStore } from "../store.ts";
 import { ConsoleLines } from "./AutomationCode.tsx";
@@ -107,6 +108,13 @@ export const useLook = () => useContext(LookContext);
  * still cites a renamed collection by its name of before says so, with a button. None before it is published.
  */
 export const KeptContext = createContext<KeptNames | null>(null);
+
+/** The cell the editor was opened on («Abrir» of a suggestion or a pause, AU-209): gone to once, by the step's view. */
+export interface CellAim {
+  cell: CellName;
+  reached: boolean;
+}
+export const CellAimContext = createContext<CellAim | null>(null);
 /** Nothing is changed here: the phone (AU-74), or a run's canvas (AU-99). */
 export function useStill(): boolean {
   const phone = useContext(PhoneContext);

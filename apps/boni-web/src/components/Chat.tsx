@@ -27,6 +27,7 @@ import {
   type AreaAccuracy,
   type AskPending,
   type ConfirmView,
+  changeWords,
   type DataType,
   fillTemplate,
   isProposal,
@@ -2746,9 +2747,7 @@ function runResult(t: T, r: RunSummary): string {
       if (p[k] > 0) parts.push(t(`log.result.${k}`, { n: p[k] }));
   const changes = r.changes ?? [];
   for (const c of changes)
-    parts.push(
-      `${t(`log.change.${c.action}`, { title: c.title, collection: c.collection })}${c.undone ? ` ${t("log.change.undone")}` : ""}`,
-    );
+    parts.push(`${changeWords(t, c)}${c.undone ? ` ${t("log.change.undone")}` : ""}`);
   if ((r.changed ?? 0) > changes.length)
     parts.push(t("log.change.more", { n: (r.changed ?? 0) - changes.length }));
   if (r.what && quiet(r)) parts.push(t("log.result.nothing"));

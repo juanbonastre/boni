@@ -161,6 +161,14 @@ test("problems 242 and 243 · «Auditoría» says who accepted, what failed in w
       result: { error: "model-network" },
     }),
     action({ seq: 6, wrote: [{ kind: "create", target: "e_01jborrado" }] }),
+    // His answer to an automation's cell (AU-209): said in words, with the cell's.
+    action({
+      seq: 5,
+      by: "user:d1",
+      tool: "automations.learn.undecline",
+      target: { automation: "a_01jorden", step: "s_01jpaso" },
+      on: "Ordenar tareas · Analista · Tareas",
+    }),
   ];
   await openApp(page, "/?still", {
     agent: {
@@ -170,7 +178,9 @@ test("problems 242 and 243 · «Auditoría» says who accepted, what failed in w
   });
   await toAudit(page);
   const rows = page.locator(".audit-tr:not(.audit-th)");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(4)).toContainText("Deshizo el «No» a una sugerencia");
+  await expect(rows.nth(4)).toContainText("Ordenar tareas · Analista · Tareas");
   await expect(rows.nth(0)).toContainText("aceptado por ti");
   await expect(rows.nth(1)).toContainText("aceptado por Boni solo");
   await expect(rows.nth(2)).toContainText(/falló, .+/);

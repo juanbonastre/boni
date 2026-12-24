@@ -29,6 +29,8 @@ export interface AuditAction {
   wrote: { kind: string; target: string }[];
   /** It took a proposal: he accepted it, or Boni did it alone («Solo»). */
   accepted?: "person" | "alone";
+  /** The automation's cell an answer or a pause was about, in words (AU-209, AU-210). */
+  on?: string;
 }
 /** What a person changed by hand: the saves of one sitting in a record are one (apps/server/src/audit.ts). */
 export interface HandChange {
@@ -161,6 +163,7 @@ export const parseAction = (a: Record<string, unknown>): AuditAction => ({
     .slice(0, 200)
     .map((w) => ({ kind: str(w.kind, 20), target: str(w.target, 80) })),
   ...(a.accepted === "person" || a.accepted === "alone" ? { accepted: a.accepted } : {}),
+  ...(typeof a.on === "string" && a.on ? { on: a.on.slice(0, 600) } : {}),
 });
 export function parseSummary(b: unknown): AuditSummary {
   const o = isObj(b) ? b : {};

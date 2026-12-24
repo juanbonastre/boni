@@ -20,7 +20,14 @@ import {
 import type { Cell } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { closeBand, conversionList, convertAgain } from "./conversion.ts";
-import { declineSuggestion, learningKey, learningOf, unpause } from "./learning.ts";
+import {
+  declineSuggestion,
+  learningKey,
+  learningOf,
+  repause,
+  undecline,
+  unpause,
+} from "./learning.ts";
 import { publish, publishView, setEnabled, versionOf, versionsOf } from "./publish.ts";
 import { dropInstructions, pendingSuggestion, takeInstructions } from "./review.ts";
 import { AUTOMATION_ACTIONS, CONVERSION_ACTIONS, PUBLISH_ACTIONS, RUN_ACTIONS } from "./routes.ts";
@@ -517,6 +524,15 @@ export function withConversionActions(r: ToolRegistry): ToolRegistry {
   return r;
 }
 
+/** His answers to a pause or a suggestion of a cell (AU-209, AU-210), each with what takes it back. */
+const CELL_ACTS = {
+  unpause: { run: unpause, undo: "repause" },
+  decline: { run: declineSuggestion, undo: "undecline" },
+  repause: { run: repause, undo: null },
+  undecline: { run: undecline, undo: null },
+} as const;
+type CellAct = keyof typeof CELL_ACTS;
+
 /** The hand of a run's touch: his device's trust, which `runAction` gives, and his zone. */
 const runHand = (s: HandService) => {
   if (!s.trust) throw new ToolError("not-available");
@@ -621,13 +637,17 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
     undo: undoOf("automations.learn"),
     title: "Quitar la pausa de una celda de una automatización o decir «No» a su sugerencia",
     describe:
-      "Lift the pause of one cell of an automation's published version (do unpause), or say «No» to its suggestion (do decline): the step, the collection and the action name the cell. Or answer what «Revisar instrucciones» suggests for the automation (AU-211): do take puts the change into its draft for him to publish, do drop turns it down for a week (suggestion: its id). It never sets a «Sí»",
+      "Lift the pause of one cell of an automation's published version (do unpause), or say «No» to its suggestion (do decline), or take either back (do repause, do undecline): the step, the collection and the action name the cell. Or answer what «Revisar instrucciones» suggests for the automation (AU-211): do take puts the change into its draft for him to publish, do drop turns it down for a week (suggestion: its id). It never sets a «Sí»",
     args: {
       id,
-      do: { role: "option", required: true, describe: "unpause, decline, take or drop" },
-      step: { role: "option", describe: "the step's id (unpause, decline)" },
-      collection: { role: "option", describe: "the collection's key (unpause, decline)" },
-      action: { role: "option", describe: "create, update or remove (unpause, decline)" },
+      do: {
+        role: "option",
+        required: true,
+        describe: "unpause, decline, repause, undecline, take or drop",
+      },
+      step: { role: "option", describe: "the step's id (a cell's)" },
+      collection: { role: "option", describe: "the collection's key (a cell's)" },
+      action: { role: "option", describe: "create, update or remove (a cell's)" },
       suggestion: { role: "option", describe: "the suggestion's id (take, drop)" },
     },
     run(c, a) {
@@ -644,7 +664,8 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
             : dropInstructions(s.store, suggestion, h);
         return leaf(answer(r ?? { done: true }) as never, code);
       }
-      if (what !== "unpause" && what !== "decline") throw new ToolError("bad-argument");
+      const act = what && Object.hasOwn(CELL_ACTS, what) ? CELL_ACTS[what as CellAct] : null;
+      if (!act) throw new ToolError("bad-argument");
       // The print is the published version's (learningKey): the screen only names the cell.
       const key = learningKey(s.store, idOf(a.id), {
         step: idOf(a.step),
@@ -652,8 +673,11 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
         action: idOf(a.action),
       });
       if (!key) throw new ToolError("not-found");
-      const refused = (what === "unpause" ? unpause : declineSuggestion)(s.store, key, h);
-      return leaf(answer(refused ?? { done: true }) as never, code);
+      // `undo`: what takes it back, for the app's «Deshacer»; a server from before says none.
+      return leaf(
+        answer(act.run(s.store, key, h) ?? { done: true, undo: act.undo }) as never,
+        code,
+      );
     },
   });
   r.register({

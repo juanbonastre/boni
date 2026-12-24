@@ -1,6 +1,7 @@
 import { checkValue, type TypeDef } from "@boni/entities";
 import { type AiLevel, BODY, blame, entityLabel, type Seen, type UserStore } from "@boni/store";
 import { aloneRuns } from "./autoAccept.ts";
+import { cellWords, LEARN_TOOL } from "./automations/learning.ts";
 import { userTypes } from "./data.ts";
 
 /**
@@ -340,7 +341,7 @@ function handChanges(
  * a page's from the page, which has its own Undo.
  */
 const undoableHand = (o: { kind: string; next: number | null }, type: string | undefined) =>
-  o.next === null && o.kind !== "schema" && type !== "page";
+  o.next === null && o.kind !== "schema" && o.kind !== "purge" && type !== "page";
 
 /**
  * A person's own change taken back from «Auditoría»: its operations, newest first. Only by hand and only while nothing
@@ -386,6 +387,10 @@ function acceptedBy(store: UserStore, runs: (string | null)[]): Map<string, "per
   }
   return out;
 }
+
+/** An answer to an automation's cell, or Boni's pause of it (AU-209, AU-210): the cell in words, `on`. */
+const onCell = (store: UserStore, a: { tool: string; target: unknown }) =>
+  a.tool.startsWith(LEARN_TOOL) ? { on: cellWords(store, a.target) } : {};
 
 /** What `names` reads of a record: its collection and its title. */
 const named = (store: UserStore, targets: readonly string[]): Seen[] =>
@@ -468,6 +473,7 @@ export function auditActions(store: UserStore, url: URL) {
       ...a,
       seen: seen.get(a.seq) ?? [],
       wrote: changed[i] ?? [],
+      ...onCell(store, a),
       ...(a.run && accepted.has(a.run) ? { accepted: accepted.get(a.run) } : {}),
     })),
     changes,
@@ -510,7 +516,7 @@ export function auditAction(store: UserStore, seq: number) {
   );
   const saw = names(store, seen);
   return {
-    action: { ...a, seen, ...(accepted ? { accepted } : {}) },
+    action: { ...a, seen, ...onCell(store, a), ...(accepted ? { accepted } : {}) },
     names: {
       types: { ...wrote.types, ...saw.types },
       fields: saw.fields,
