@@ -134,6 +134,8 @@ export interface CalendarCandidate {
   name: string;
   icon: string;
   count: number;
+  /** It has tasks, so it is offered by itself (a server before task 236 does not say). */
+  tasks?: boolean;
 }
 
 export interface CalendarCandidates {

@@ -70,6 +70,13 @@ test.beforeAll(async () => {
           people: { type: "relation", to: "persona", many: true },
         },
       },
+      // His tasks, with a day no one has chosen for the calendar yet (problem 61).
+      {
+        key: "tareas",
+        name: "Tareas",
+        folder: "tareas/",
+        fields: { dia: "date", hecha: "checkbox" },
+      },
       { key: "nota", name: "Nota", folder: "" },
     ],
     {
@@ -85,6 +92,7 @@ test.beforeAll(async () => {
         "---\nnombre: comida/restaurante\n---\n\n# comida/restaurante\n",
       "registros/finanzas/categorias/bebida-cafe.md":
         "---\nnombre: bebida/cafe\n---\n\n# bebida/cafe\n",
+      "tareas/pilas.md": "---\ndia: 2025-09-18\nhecha: false\n---\n\n# Comprar pilas\n",
       "registros/personas/lucia-ferri.md":
         "---\ntype: person\nsummary: Amiga inventada\n---\n\n# Lucia Ferri\n",
       "registros/finanzas/movimientos/2026/10/2026-10-02-cafe.md":
@@ -94,6 +102,7 @@ test.beforeAll(async () => {
   // Two proposals waiting in the inbox (as a mail read in the background leaves them: values by field key).
   // Movimiento gets its day's role (as `roles --apply` does): a calendar candidate, not a calendar yet.
   setRoles(dir, 1, "movimiento", { date: "date" });
+  setRoles(dir, 1, "tareas", { done: "hecha" });
   // Docencia's, as the owner's Agenda has them: an account with roles goes by them alone (D-64).
   setRoles(dir, 1, "docencia", {
     date: "date",
@@ -436,6 +445,97 @@ test("«Calendarios»: a dated collection is offered under «Añadir calendario�
   await remove();
   const h = { authorization: `Bearer ${await token()}` };
   expect((await rowsOf("t_movimiento", h)).rows.length).toBeGreaterThan(0);
+});
+
+test("problem 61 · a collection of tasks that is no calendar is offered under the calendars: its day first, then «Añadir», and «Ahora no» puts it away", async ({
+  page,
+}) => {
+  await connect(page);
+  const offer = page.locator(".cal-list .task-offer");
+  await expect(offer).toContainText("«Tareas» no está en el calendario: elige su fecha en Boni");
+  await expect(offer.getByRole("button", { name: "Añadir" })).toHaveCount(0);
+  // Nothing was added by itself.
+  await expect(page.locator(".bar", { hasText: "Comprar pilas" })).toHaveCount(0);
+  // Its day is chosen in Boni; back in this window, it can be added.
+  const h = { authorization: `Bearer ${await token()}` };
+  const types = (await (await fetch(`${url}/api/data/types`, { headers: h })).json()) as {
+    types: { id: string; fields: { id: string; name: string }[] }[];
+  };
+  const day = types.types.find((x) => x.id === "t_tareas")?.fields.find((f) => f.name === "dia");
+  const set = await fetch(`${url}/api/data/types/t_tareas/roles`, {
+    method: "PUT",
+    headers: { ...h, "content-type": "application/json" },
+    body: JSON.stringify({ roles: { date: day?.id } }),
+  });
+  expect(set.status).toBe(200);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(offer).toHaveText("«Tareas» no está en el calendario Añadir", {
+    useInnerText: true,
+  });
+  await page.screenshot({ path: "e2e/screenshots/task-offer.png" });
+  // Refused, or with no connection: it says so, and the offer is still there.
+  for (const broken of [500, null]) {
+    await page.route("**/api/collections/add", (r) =>
+      broken ? r.fulfill({ status: broken, body: "{}" }) : r.abort(),
+    );
+    await offer.getByRole("button", { name: "Añadir" }).click();
+    await expect(page.locator(".toast")).toBeVisible();
+    await expect(offer).toHaveCount(1);
+    await page.unroute("**/api/collections/add");
+  }
+  // A list that cannot be read when coming back takes nothing away.
+  await page.route("**/api/collections/candidates", (r) => r.abort());
+  const lost = page.waitForEvent("requestfailed");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await lost;
+  await expect(offer).toHaveCount(1);
+  await page.unroute("**/api/collections/candidates");
+  // Another tab has the same offer, and sees it go when it is added here.
+  const other = await page.context().newPage();
+  await other.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await expect(other.locator(".task-offer")).toBeVisible();
+  await page.bringToFront();
+  await offer.getByRole("button", { name: "Añadir" }).press("Enter");
+  await expect(page.locator(".cal-list .cal-name", { hasText: "Tareas" })).toBeVisible();
+  await expect(page.locator(".bar.task", { hasText: "Comprar pilas" })).toHaveCount(1);
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator(".add-calendar > button")).toBeFocused();
+  await expect(other.locator(".cal-list .cal-name", { hasText: "Tareas" })).toBeVisible();
+  await expect(other.locator(".task-offer")).toHaveCount(0);
+  await other.close();
+  // Taken out by hand, it is not offered again.
+  await page.locator(".cal-list .cal-row", { hasText: "Tareas" }).locator(".gear").click();
+  await page.locator(".modal").getByRole("button", { name: "Quitar calendario" }).click();
+  await expect(page.locator(".cal-list .cal-name", { hasText: "Tareas" })).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+  // Another device is asked, once: «Ahora no» stays after opening it again.
+  await page.evaluate(() => localStorage.clear());
+  await connect(page);
+  // On a phone, in English, whole and in reach of a thumb.
+  const speak = (locale: string) =>
+    // biome-ignore lint/suspicious/noExplicitAny: test hook
+    page.evaluate((l) => (window as any).__app.getState().setSettings({ locale: l }), locale);
+  const size = page.viewportSize();
+  await speak("en");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await page.locator(".topbar .icon-btn").first().click();
+  await expect(offer).toHaveText("“Tareas” is not in the calendar Add", { useInnerText: true });
+  const box = await offer.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  await page.screenshot({ path: "e2e/screenshots/task-offer-phone.png" });
+  const saved = page.waitForResponse((r) => r.url().includes("/api/account/prefs"));
+  await speak("es");
+  await saved;
+  if (size) await page.setViewportSize(size);
+  await expect(offer).toBeVisible();
+  await offer.getByRole("button", { name: "Ahora no: Tareas" }).click();
+  await expect(offer).toHaveCount(0);
+  const asked = page.waitForResponse("**/api/collections/candidates");
+  await page.reload();
+  await asked;
+  await expect(page.locator(".cal-list .cal-name").first()).toBeVisible();
+  await expect(offer).toHaveCount(0);
 });
 
 test("«Separar por»: a calendar split by a field is a folded group with one calendar per value, their colours kept; whole again", async ({

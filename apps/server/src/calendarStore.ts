@@ -901,7 +901,13 @@ export interface CalendarCandidate {
   name: string;
   icon: string;
   count: number;
+  /** Its records are tasks, and it has some: Boni Calendar offers it by itself (task 236, problem 61). */
+  tasks: boolean;
 }
+
+/** Whether a collection has something to do in it: the box of its tasks chosen, and a record. */
+const hasTasks = (store: UserStore, schema: Schema, type: string) =>
+  !!rolesOf(schema, type).done && store.count(type) > 0;
 
 /**
  * The collections that could be calendars (decided 2026-11-02, D-23: everything dated is a candidate, and he picks
@@ -921,14 +927,18 @@ export function calendarCandidates(store: UserStore): CalendarCandidate[] {
       const r = rolesOf(schema, t.id);
       return !!(r.date || r.start);
     })
-    .map((t) => ({ type: t.id, name: t.name, icon: t.icon ?? "", count: store.count(t.id) }))
+    .map((t) => ({
+      type: t.id,
+      name: t.name,
+      icon: t.icon ?? "",
+      count: store.count(t.id),
+      tasks: hasTasks(store, schema, t.id),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The user's collections with a field for a day and none chosen as its day: they could be calendars once it is. */
-export function undatedCollections(
-  store: UserStore,
-): { type: string; name: string; icon: string }[] {
+export function undatedCollections(store: UserStore): Omit<CalendarCandidate, "count">[] {
   const schema = store.schema();
   const taken = new Set(storedCalendarDefs(store).map((s) => s.type));
   return Object.values(schema.types)
@@ -938,7 +948,12 @@ export function undatedCollections(
         (f) => !f.archived && !f.hidden && (f.type === "date" || f.type === "datetime"),
       ),
     )
-    .map((t) => ({ type: t.id, name: t.name, icon: t.icon ?? "" }))
+    .map((t) => ({
+      type: t.id,
+      name: t.name,
+      icon: t.icon ?? "",
+      tasks: hasTasks(store, schema, t.id),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -1201,7 +1216,7 @@ export interface CalendarSource {
   /** The collections that could be calendars, and adding or taking away one (docs/clases.md §6, step 4). */
   candidates(): Promise<{
     candidates: CalendarCandidate[];
-    undated: { type: string; name: string; icon: string }[];
+    undated: Omit<CalendarCandidate, "count">[];
   }>;
   addCalendar(type: string): Promise<{ id: string } | null>;
   removeCalendar(calendarId: string): Promise<boolean>;

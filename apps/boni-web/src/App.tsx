@@ -41,6 +41,7 @@ import {
   useSidebarOver,
   useSidebarShown,
 } from "./components/sidebarOver.ts";
+import { TodayView } from "./components/TodayView.tsx";
 import { useTitleInView } from "./components/titleInView.tsx";
 import { WaitLine } from "./components/WaitLine.tsx";
 import { useWindowTitle } from "./components/windowTitle.ts";
@@ -77,6 +78,7 @@ import {
   showChat,
   showLog,
   showStart,
+  showToday,
   toggleBoniWindow,
   togglePointing,
   useStore,
@@ -356,6 +358,7 @@ function useShortcuts(mobile: boolean) {
         // A run's «Recorrido» goes back to where it was asked from (task 222, problem 238).
         else if (s.view.kind === "flows" && s.view.map?.back) leaveRun();
         else if (s.view.kind === "row" && s.view.from === "allPages") showAllPages();
+        else if (s.view.kind === "row" && s.view.from === "today") showToday();
         else if (s.view.kind === "row" && s.view.from === "page" && s.page)
           void openPage(s.page.id);
         // A note still loading from a link has no collection yet: Esc waits for it.
@@ -454,6 +457,8 @@ function TopBar() {
           </span>
         ) : view.kind === "allPages" ? (
           t("nav.notes")
+        ) : view.kind === "today" ? (
+          t("home.today")
         ) : view.kind === "flows" ? (
           t("nav.flows")
         ) : view.kind === "audit" ? (
@@ -607,6 +612,14 @@ function RowCrumbs() {
           <span className="crumb-sep">/</span>
         </span>
       )}
+      {from === "today" && (
+        <span className="crumb-part">
+          <button type="button" className="crumb" onClick={showToday}>
+            {t("home.today")}
+          </button>
+          <span className="crumb-sep">/</span>
+        </span>
+      )}
       {chain.map((c) => (
         <span key={c.id} className="crumb-part">
           <button type="button" className="crumb" onClick={() => openCollection(c.id)}>
@@ -726,6 +739,7 @@ function Content() {
   if (view.kind === "row") return <RowView />;
   if (view.kind === "proposal") return <ProposalPage key={view.id} id={view.id} />;
   if (view.kind === "allPages") return <AllPagesView />;
+  if (view.kind === "today") return <TodayView />;
   if (view.kind === "flows") return <FlowsView />;
   if (view.kind === "collection") return <CollectionView />;
   return <Welcome error={pages?.length ? null : loadError} after={<QueueNotes />} />;
