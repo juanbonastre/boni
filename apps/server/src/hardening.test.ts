@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { label } from "@boni/entities";
 import { wrappedKeysIn } from "@boni/identity";
-import { openUserStore, restoreBackup, wrappedKeyProvider } from "@boni/store";
+import { checkBackup, openUserStore, restoreBackup, wrappedKeyProvider } from "@boni/store";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser, SESSION_IDLE_MS } from "./auth.ts";
@@ -24,6 +25,7 @@ import {
   backupStoresNow,
   backupsKept,
   type CheckCopy,
+  CopiesSeen,
   type StoreBackups,
   startBackups,
 } from "./backups.ts";
@@ -405,6 +407,60 @@ describe("backups", () => {
         expect(await c.round()).toBeNull();
         expect(c.back()).toEqual({ files: 1, missing: [] });
       }
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · A-56 · every copy kept is opened once and said, the older ones too, without another made for them or a notice", async () => {
+    const c = copying();
+    try {
+      await c.round();
+      const at = (name: string) => join(c.out, `user-1-${name}.db.sealed`);
+      for (const name of ["2026-01-02", "2026-01-03", "before-d2-2026-01-03"]) {
+        copyFileSync(c.names.sealed, at(name));
+        copyFileSync(`${c.names.sealed}.files`, `${at(name)}.files`);
+      }
+      truncateSync(at("2026-01-02"), 100);
+      const seen = new CopiesSeen(c.out);
+      expect(seen.of(1).map((x) => x.state)).toEqual([null, null, null, null]);
+      const codes: (string | null)[] = [];
+      const opened: string[] = [];
+      const check: CheckCopy = async (file, key, files, tmp) => {
+        opened.push(file);
+        return checkBackup(file, key, files, tmp);
+      };
+      const stop = startBackups(c.sys, c.out, 14, c.o, (x) => codes.push(x), check, seen);
+      await vi.waitFor(() => expect(seen.left(1)).toEqual([]));
+      stop();
+      expect(codes).toEqual([null]);
+      expect(opened).toEqual([
+        c.names.sealed,
+        at("before-d2-2026-01-03"),
+        at("2026-01-03"),
+        at("2026-01-02"),
+      ]);
+      expect(seen.of(1).slice(1)).toEqual([
+        { day: "2026-01-03", before: false, state: "whole", lost: 0 },
+        { day: "2026-01-03", before: true, state: "whole", lost: 0 },
+        { day: "2026-01-02", before: false, state: "damaged", lost: 0 },
+      ]);
+      // One made again over it is another copy; a disk with no room to open it calls it nothing.
+      copyFileSync(at("2026-01-03"), at("2026-01-02"));
+      const full: CheckCopy = async (file, key, files, tmp) => {
+        if (file === at("2026-01-02")) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+        return checkBackup(file, key, files, tmp);
+      };
+      const again: (string | null)[] = [];
+      const end = startBackups(c.sys, c.out, 14, c.o, (x) => again.push(x), full, seen);
+      await vi.waitFor(() => expect(again).toEqual([null]));
+      await new Promise((r) => setImmediate(r));
+      end();
+      expect(seen.left(1)).toEqual(["user-1-2026-01-02.db.sealed"]);
+      // One that went is not said.
+      rmSync(at("before-d2-2026-01-03"));
+      expect(seen.of(1).map((x) => x.state)).toEqual(["whole", "whole", null]);
+      expect(seen.of(2)).toEqual([]);
     } finally {
       c.close();
     }

@@ -163,63 +163,76 @@ it("A-58 · from nothing but the copies and secret.key, the steps of docs/servid
     writeFileSync(`${at(now)}-wal`, "x");
     expect((await restore(now)).said).toContain("1.db-wal exists");
 
-    // A damaged file: the rest comes back, and it is said, with a code of failure; before a restore, too.
-    const hurt = fresh("hurt");
-    copyFileSync(join(hurt, "backups", system), join(hurt, "system.db"));
-    const folder = join(hurt, "backups", "user-1-files");
-    const one = join(folder, readdirSync(folder)[0] as string);
-    const b = readFileSync(one);
-    b[5000] = (b[5000] as number) ^ 1;
-    writeFileSync(one, b);
-    expect(await run(hurt, "check-backups")).toMatchObject({
-      code: 1,
-      said: expect.stringMatching(/BAD user-1-.*1 of them would not come back/),
-    });
-    expect(await restore(hurt)).toMatchObject({
-      code: 1,
-      said: expect.stringMatching(/restored, 1 files[\s\S]*1 files did not come back/),
-    });
-    // An account whose copies stopped weeks ago, or that has none, is said however good the rest are.
-    const old = fresh("old");
-    for (const n of [sealed, `${sealed}.files`])
-      renameSync(
-        join(old, "backups", n),
-        join(old, "backups", n.replace(/\d{4}-\d{2}-\d{2}/, "2026-01-02")),
-      );
-    expect(await run(old, "check-backups")).toMatchObject({
-      code: 1,
-      said: expect.stringMatching(/BAD account 1: its newest whole copy is of 2026-01-02/),
-    });
-    for (const n of readdirSync(join(old, "backups")))
-      if (n.startsWith("user-1-2026")) rmSync(join(old, "backups", n));
-    expect(await run(old, "check-backups")).toMatchObject({
-      code: 1,
-      said: expect.stringContaining("BAD account 1: no whole copy"),
-    });
-    // The folder of copies alone, on another machine with the key: looked at, and nothing made.
-    const alone = join(root, "alone");
-    mkdirSync(alone);
-    copyFileSync(join(was, "secret.key"), join(alone, "secret.key"));
-    expect((await run(alone, "check-backups", backups)).code).toBe(0);
-    expect(readdirSync(alone)).toEqual(["secret.key"]);
-    // Its folder forgotten, a copy cut short, no key: each says what it is.
-    const none = fresh("none");
-    copyFileSync(join(none, "backups", system), join(none, "system.db"));
-    rmSync(join(none, "backups", "user-1-files"), { recursive: true });
-    expect(await restore(none)).toMatchObject({
-      code: 1,
-      said: expect.stringContaining("2 files did not come back"),
-    });
-    const cut = fresh("cut");
-    copyFileSync(join(cut, "backups", system), join(cut, "system.db"));
-    truncateSync(join(cut, "backups", sealed), 5000);
-    expect(await restore(cut)).toMatchObject({
-      code: 1,
-      said: expect.stringContaining("damaged or cut short"),
-    });
-    rmSync(join(cut, "secret.key"));
-    expect((await restore(cut)).said).toContain("put back the one the copies were made with");
-    expect(existsSync(join(cut, "secret.key"))).toBe(false);
+    // Each on a machine of its own, all at once: every command starts a process, about a second each.
+    await Promise.all([
+      (async () => {
+        // A damaged file: the rest comes back, and it is said, with a code of failure; before a restore, too.
+        const hurt = fresh("hurt");
+        copyFileSync(join(hurt, "backups", system), join(hurt, "system.db"));
+        const folder = join(hurt, "backups", "user-1-files");
+        const one = join(folder, readdirSync(folder)[0] as string);
+        const b = readFileSync(one);
+        b[5000] = (b[5000] as number) ^ 1;
+        writeFileSync(one, b);
+        expect(await run(hurt, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/BAD user-1-.*1 of them would not come back/),
+        });
+        expect(await restore(hurt)).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/restored, 1 files[\s\S]*1 files did not come back/),
+        });
+      })(),
+      (async () => {
+        // An account whose copies stopped weeks ago, or that has none, is said however good the rest are.
+        const old = fresh("old");
+        for (const n of [sealed, `${sealed}.files`])
+          renameSync(
+            join(old, "backups", n),
+            join(old, "backups", n.replace(/\d{4}-\d{2}-\d{2}/, "2026-01-02")),
+          );
+        expect(await run(old, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringMatching(/BAD account 1: its newest whole copy is of 2026-01-02/),
+        });
+        for (const n of readdirSync(join(old, "backups")))
+          if (n.startsWith("user-1-2026")) rmSync(join(old, "backups", n));
+        expect(await run(old, "check-backups")).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("BAD account 1: no whole copy"),
+        });
+      })(),
+      (async () => {
+        // The folder of copies alone, on another machine with the key: looked at, and nothing made.
+        const alone = join(root, "alone");
+        mkdirSync(alone);
+        copyFileSync(join(was, "secret.key"), join(alone, "secret.key"));
+        expect((await run(alone, "check-backups", backups)).code).toBe(0);
+        expect(readdirSync(alone)).toEqual(["secret.key"]);
+      })(),
+      (async () => {
+        // Its folder forgotten, a copy cut short, no key: each says what it is.
+        const none = fresh("none");
+        copyFileSync(join(none, "backups", system), join(none, "system.db"));
+        rmSync(join(none, "backups", "user-1-files"), { recursive: true });
+        expect(await restore(none)).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("2 files did not come back"),
+        });
+      })(),
+      (async () => {
+        const cut = fresh("cut");
+        copyFileSync(join(cut, "backups", system), join(cut, "system.db"));
+        truncateSync(join(cut, "backups", sealed), 5000);
+        expect(await restore(cut)).toMatchObject({
+          code: 1,
+          said: expect.stringContaining("damaged or cut short"),
+        });
+        rmSync(join(cut, "secret.key"));
+        expect((await restore(cut)).said).toContain("put back the one the copies were made with");
+        expect(existsSync(join(cut, "secret.key"))).toBe(false);
+      })(),
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

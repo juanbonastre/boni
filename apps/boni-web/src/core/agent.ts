@@ -3083,6 +3083,18 @@ export interface ServerMeasuresView {
   };
   /** Null where the server does not keep what was slow. */
   slow: { since: number; days: { day: string; work: SlowLine[]; held: SlowLine[] }[] } | null;
+  /**
+   * The copies the server keeps and how each came out when it was opened as a recovery would (A-58), the newest first;
+   * `state` null: not opened yet. Null where it makes none; not there on a server from before.
+   */
+  copies?:
+    | {
+        day: string;
+        before: boolean;
+        state: "whole" | "incomplete" | "damaged" | null;
+        lost: number;
+      }[]
+    | null;
 }
 export interface AppVersions {
   boni: string;

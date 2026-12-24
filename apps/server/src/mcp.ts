@@ -56,6 +56,7 @@ import {
   runsForMcp,
   testForMcp,
 } from "./automations/mcpTools.ts";
+import type { KeptCopy } from "./backups.ts";
 import { relationId, relationTargets } from "./byName.ts";
 import { calendarDefs } from "./calendarStore.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
@@ -138,6 +139,8 @@ export type AsideRead = (
 export interface McpMeasures {
   store: () => Promise<StoreMeasures>;
   slow: () => SlowView | null;
+  /** The account's copies (A-58). */
+  copies: () => KeptCopy[] | null;
 }
 /** Tries a saved flow dry with its form's values (`said`: whose they are); the route's status and answer. */
 export type FlowTry = (
@@ -1899,7 +1902,7 @@ const TOOLS: Tool[] = [
     notAction:
       "this server's own measures (A-56): counts, sizes and codes of its code, none of the owner's texts, and of a collection only what a model may see whole",
     description:
-      "How this Boni server is doing, measured now without stopping it (it may take some seconds): `size`, what takes the space, in bytes (each collection open to models with its records and their history, the models' calls, the audit, the runs' plans, and `rest`: files, indexes, the search, free pages and any collection that is not listed); `turns`, how many of the conversation's turns of the last days would run on the new engine (`bySteps`: of those, the ones it runs step by step, by reason) and how many on the old one (`before`: none, no turn goes there any more; `buttons` are counted apart); `slow`, what went over its time on each of the last days since `since` (a day that is not there had nothing slow): `work`, requests by route over 1000 ms, a commit over 250 ms, the daily copy over 1000 ms (it keeps everyone waiting for as long as it takes) and `wal checkpoint` over 250 ms (`beside`: on another thread, nobody waits), and `held`, the server's code that kept everyone waiting over 500 ms in a minute (`unknown`: not known by what), each with how often, the worst time in ms and the last instant; null: this server does not keep it; `history`, how far the log of changes is from being kept as facts, a field's change each (`phase`, in order: `ops`, `converting`, `checking`, `both`, the two forms kept since `since` (epoch ms), `emptying`, `compact`, waiting for a restart, `facts`, done; `bad` over 0 or `stopped`: something did not agree and nothing was deleted). `took`: how long measuring took, in ms.",
+      "How this Boni server is doing, measured now without stopping it (it may take some seconds): `size`, what takes the space, in bytes (each collection open to models with its records and their history, the models' calls, the audit, the runs' plans, and `rest`: files, indexes, the search, free pages and any collection that is not listed); `turns`, how many of the conversation's turns of the last days would run on the new engine (`bySteps`: of those, the ones it runs step by step, by reason) and how many on the old one (`before`: none, no turn goes there any more; `buttons` are counted apart); `slow`, what went over its time on each of the last days since `since` (a day that is not there had nothing slow): `work`, requests by route over 1000 ms, a commit over 250 ms, the daily copy over 1000 ms (it keeps everyone waiting for as long as it takes) and `wal checkpoint` over 250 ms (`beside`: on another thread, nobody waits), and `held`, the server's code that kept everyone waiting over 500 ms in a minute (`unknown`: not known by what), each with how often, the worst time in ms and the last instant; null: this server does not keep it; `history`, how far the log of changes is from being kept as facts, a field's change each (`phase`, in order: `ops`, `converting`, `checking`, `both`, the two forms kept since `since` (epoch ms), `emptying`, `compact`, waiting for a restart, `facts`, done; `bad` over 0 or `stopped`: something did not agree and nothing was deleted); `copies`, the copies this server keeps of the account, the newest first (`before`: made before a move of the data and kept 30 days, the others are daily), each opened as a recovery would (`state`: `whole`, it would come back whole; `incomplete`, without some file; `damaged`, it does not open; null, not opened yet since the server started, a few minutes ago); null: this server makes none. `took`: how long measuring took, in ms.",
     inputSchema: obj({}),
     async call(c) {
       if (!c.measures) throw new ToolFail("this server keeps no store on disk to measure");
@@ -1911,7 +1914,12 @@ const TOOLS: Tool[] = [
           .filter((t) => view(c).level(t.id) === "visible")
           .map((t) => [t.id, t.name]),
       );
-      const v = modelMeasures(m, c.measures.slow(), (t) => seen.get(t) ?? null);
+      const v = modelMeasures(
+        m,
+        c.measures.slow(),
+        c.measures.copies(),
+        (t) => seen.get(t) ?? null,
+      );
       const said = ({ last, ...s }: Slow) => ({ ...s, last: new Date(last).toISOString() });
       return {
         ...v,

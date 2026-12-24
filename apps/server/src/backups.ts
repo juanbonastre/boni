@@ -32,7 +32,7 @@ import { noteBeside } from "./perf.ts";
 
 /** A day's copy of system.db, and a sealed copy of an account's store: the daily ones and those kept apart (`before-…`). */
 const SYSTEM = /^boni-calendar-\d{4}-\d{2}-\d{2}\.db$/;
-const SEALED = /^user-(\d+)-(?:[a-z0-9-]+-)?\d{4}-\d{2}-\d{2}\.db\.sealed$/;
+const SEALED = /^user-(\d+)-(?:[a-z0-9-]+-)?(\d{4}-\d{2}-\d{2})\.db\.sealed$/;
 
 /** The accounts whose data key a system.db holds, wrapped. */
 const keysHeld = (db: Pick<DatabaseSync, "prepare">): number[] =>
@@ -199,6 +199,8 @@ const AGAIN_MS = 65 * 60_000;
 const CHECK_MS = 30 * 60_000;
 /** And the one that makes it: the first one seals every file, gigabytes on a slow disk. */
 const COPY_MS = 3 * 60 * 60_000;
+/** After this long opening older copies, the rest wait for the next round. */
+const OLDER_MS = 60 * 60_000;
 
 /** Why a copy failed, as a fixed code. */
 export const backupCode = (e: unknown): string => {
@@ -209,6 +211,65 @@ export const backupCode = (e: unknown): string => {
 
 /** What a round says when more than one thing went wrong, the first of these: what the owner has to mend sooner. */
 const WORST = ["store-gone", "disk-full", "failed", "damaged", "incomplete"];
+
+/** How a kept copy came out when it was opened as a restore would; null: not opened yet since the server started. */
+export type CopyState = "whole" | "incomplete" | "damaged" | null;
+
+/** One of an account's sealed copies as «Medidas» says it (A-56): the day, never what is in it. */
+export interface KeptCopy {
+  day: string;
+  /** Made before a move of the data and kept 30 days, not one of the daily ones. */
+  before: boolean;
+  state: CopyState;
+  /** Files it names that would not come back. */
+  lost: number;
+}
+
+/** What the server found on opening each copy it keeps, for whoever asks without its console. */
+export class CopiesSeen {
+  private seen = new Map<string, { made: number; state: CopyState; lost: number }>();
+  readonly dir: string;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  /** A copy as it was opened: one made again over it is another one. */
+  put(name: string, state: CopyState, lost = 0): void {
+    const at = statSync(join(this.dir, name), { throwIfNoEntry: false });
+    if (at) this.seen.set(name, { made: at.mtimeMs, state, lost });
+  }
+
+  /** The account's copies on disk now, the newest first. */
+  of(account: number): KeptCopy[] {
+    if (!existsSync(this.dir)) return [];
+    return copiesOf(this.dir, account, true)
+      .map((n) => {
+        const was = this.seen.get(n);
+        const made = statSync(join(this.dir, n), { throwIfNoEntry: false })?.mtimeMs;
+        const known = was && was.made === made ? was : null;
+        return {
+          day: SEALED.exec(n)?.[2] as string,
+          before: n.includes("-before-"),
+          state: known?.state ?? null,
+          lost: known?.lost ?? 0,
+        };
+      })
+      .sort((a, b) =>
+        a.day < b.day ? 1 : a.day > b.day ? -1 : Number(a.before) - Number(b.before),
+      );
+  }
+
+  /** Those of the account still to be opened, the newest first. */
+  left(account: number): string[] {
+    return copiesOf(this.dir, account, true)
+      .filter((n) => {
+        const at = statSync(join(this.dir, n), { throwIfNoEntry: false });
+        return at && this.seen.get(n)?.made !== at.mtimeMs;
+      })
+      .reverse();
+  }
+}
 
 /** How the server opens a copy to check it, at `tmp` meanwhile: in a thread of its own; a test gives another. */
 export type CheckCopy = (
@@ -244,6 +305,7 @@ const inThread = <T>(threads: Set<Worker>, workerData: unknown, ms: number, what
  * A copy now (if today's is missing) and then every few hours, sooner after one that failed; returns the function
  * that stops it. Each store is copied by a thread of its own, with a connection opened only to read (DT-36). Each account's newest copy is then opened as a restore would, once in the server's life (A-58): one
  * that does not come back whole is made again on the spot, and only one that does lets an older one go.
+ * The older ones are opened after it, one by one and once too, only to be said (`seen`): no newer one is made for them.
  * `onEnd`: how each round went, null or a code (task 208): `damaged`, made and it does not open; `incomplete`, it
  * opens and names files that are no longer on the server's disk either; `store-gone`, an account with copies had no store.
  */
@@ -254,6 +316,7 @@ export function startBackups(
   stores?: StoreBackups,
   onEnd: (code: string | null) => void = () => {},
   check?: CheckCopy,
+  seen = new CopiesSeen(dir),
 ): () => void {
   let again: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -317,8 +380,11 @@ export function startBackups(
         const why = e instanceof Error ? e.message : e;
         if (noRoom(e) || e instanceof NotChecked || !again) {
           console.warn(`backup failed: ${file} not opened:`, why);
-          return noRoom(e) || e instanceof NotChecked ? backupCode(e) : "damaged";
+          if (noRoom(e) || e instanceof NotChecked) return backupCode(e);
+          seen.put(newest, "damaged");
+          return "damaged";
         }
+        seen.put(newest, "damaged");
         console.warn(`backup ${file} does not open, made again:`, why);
       }
       if (stopped) return null;
@@ -333,10 +399,12 @@ export function startBackups(
             `backup checked ${file}: ${r.records} records, ${r.files} files${lost.length ? `, ${lost.length} lost: ${lost.slice(0, 5).join(", ")}` : ""}; ${((performance.now() - t0) / 1000).toFixed(1)} s`,
           );
           checked.set(file, lost.length ? "incomplete" : "whole");
+          seen.put(newest, lost.length ? "incomplete" : "whole", lost.length);
           // One that lacks a file lets the older ones, which may have it, stay twice as long, and not for ever.
           if (!gone.has(a)) prune(dir, a, lost.length ? 2 * keep : keep);
           return lost.length ? "incomplete" : null;
         }
+        seen.put(newest, "incomplete", r.missing.length);
         console.warn(`backup ${file} lacks ${r.missing.length} files, made again`);
         // The server still has them whole: sealed again from there, and put back as they were if that fails.
         for (const m of mends) if (m.damaged) aside.push(m.damaged);
@@ -353,19 +421,50 @@ export function startBackups(
     }
   };
 
-  const end = (code: string | null) => {
-    running = false;
+  /** The older copies and those from before a move, opened to say how they are. The disk's refusal says nothing of them. */
+  const checkOlder = async (o: StoreBackups, due: [number, Buffer][]) => {
+    const t0 = performance.now();
+    for (const [a, key] of due)
+      for (const name of seen.left(a)) {
+        if (stopped || performance.now() - t0 > OLDER_MS) return;
+        const file = join(dir, name);
+        try {
+          const r = await open(
+            file,
+            key,
+            join(dir, `user-${a}-files`),
+            checkingPath(join(o.usersDir, `${a}.db`)),
+          );
+          if (stopped) return;
+          const lost = r.missing.length;
+          seen.put(name, lost ? "incomplete" : "whole", lost);
+          if (lost) console.warn(`backup ${file}, an older one, lacks ${lost} files`);
+        } catch (e) {
+          if (stopped) return;
+          const why = e instanceof Error ? e.message : e;
+          if (noRoom(e) || e instanceof NotChecked)
+            return console.warn(`backup ${file} not opened:`, why);
+          seen.put(name, "damaged");
+          console.warn(`backup ${file}, an older one, does not open:`, why);
+        }
+      }
+  };
+
+  const tell = (code: string | null) => {
     if (stopped) return;
-    // Also what trying again cannot mend: health.ts takes failures over three hours apart as new ones, and tells none.
-    if (code !== null) {
-      again = setTimeout(run, AGAIN_MS);
-      again.unref?.();
-    }
     try {
       onEnd(code);
     } catch (e) {
       console.warn("backup not told", e instanceof Error ? e.message : e);
     }
+  };
+
+  const end = (code: string | null) => {
+    running = false;
+    // Also what trying again cannot mend: health.ts takes failures over three hours apart as new ones, and tells none.
+    if (stopped || code === null) return;
+    again = setTimeout(run, AGAIN_MS);
+    again.unref?.();
   };
 
   const run = () => {
@@ -405,7 +504,10 @@ export function startBackups(
       say("store-gone");
     }
     const o = stores;
-    if (!o || !due.length) return end(code);
+    if (!o || !due.length) {
+      end(code);
+      return tell(code);
+    }
     void (async () => {
       // One account's failure leaves the others their copy.
       const good: typeof due = [];
@@ -426,6 +528,12 @@ export function startBackups(
         } catch (e) {
           if (!stopped) say(failed(e));
         }
+      }
+      tell(code);
+      try {
+        await checkOlder(o, due);
+      } catch (e) {
+        console.warn("older backups not opened", e instanceof Error ? e.message : e);
       }
       end(code);
     })();

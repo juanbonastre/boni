@@ -837,6 +837,7 @@ export function makeApp(opts: ServerOptions): App {
         measures && {
           store: () => measured(measures, s.user.id, res),
           slow: () => measures.slow(),
+          copies: () => measures.copies(s.user.id),
         },
         (tool, args, at) =>
           besideOf(res, () =>
@@ -872,7 +873,12 @@ export function makeApp(opts: ServerOptions): App {
           return send(
             res,
             200,
-            measuresView(m, measures.slow(), (t) => types[t]?.name ?? t),
+            measuresView(
+              m,
+              measures.slow(),
+              measures.copies(s.user.id),
+              (t) => types[t]?.name ?? t,
+            ),
           );
         }
         if (route === "POST /api/data/server/look") {
