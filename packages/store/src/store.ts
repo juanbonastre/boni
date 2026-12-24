@@ -477,7 +477,7 @@ export interface StoreOptions {
   cacheBytes?: number;
   /**
    * A connection that can only read, for a thread that reads for long beside the one that writes (DT-36): SQLite
-   * itself refuses any write of it. The database has to be there and at this code's version (nothing is migrated),
+   * itself refuses any write of it. The database has to be there and not older than this code (nothing is migrated),
    * and `audit.storage()` gives the kept sums as the last catching up left them.
    */
   readOnly?: boolean;
@@ -527,7 +527,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   if (!readOnly) migrate(db);
   else if (!migrated(db)) {
     db.close();
-    throw new Error("a store of another version cannot be opened only to read");
+    throw new Error("a store of an earlier version cannot be opened only to read");
   }
   const audited = auditWriter(db);
 
