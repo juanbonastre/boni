@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   type CalEvent,
   type CollectionDef,
@@ -6,6 +6,7 @@ import {
   type Column,
   defsToModel,
   diffRows,
+  eventToRow,
   extendSeries,
   formatInstant,
   fromLocal,
@@ -33,6 +34,8 @@ import {
   type Entity,
   type FieldDef,
   type FieldType,
+  join,
+  type Label,
   label,
   MAX_TEXT,
   rolesOf,
@@ -1268,6 +1271,14 @@ export function windowsOf(token: string, by: unknown): string[] {
 }
 
 /** What the server serves as an account's calendar (its store: `StoreCalendar`). */
+/** What an event takes with it of the stretch it is made from: it is worth the same when the rows are gone. */
+export interface Promoted {
+  title: string;
+  start: number;
+  end: number;
+  location: string;
+}
+
 export interface CalendarSource {
   readonly writable: boolean;
   snapshot(): Promise<Snapshot>;
@@ -1302,6 +1313,11 @@ export interface CalendarSource {
   ensureLinkColumn(collectionId: string): Promise<string | null>;
   /** The field a record of `typeId` keeps that link in, made if missing (task 51: a card accepted with «Enlazar»). */
   ensureLinkField(typeId: string, device: string): Promise<{ key: string } | null>;
+  /**
+   * An event of a stretch of what Boni records (docs/datos.md DT-28), made as the calendar makes its own, every value
+   * saying where it comes from (`from`). Its record's id; null for a calendar that is not there or takes none.
+   */
+  promote(calendarId: string, e: Promoted, from: Label, device: string): Promise<string | null>;
   /** Reads the store now, after a route ran a calendar's action on it: its devices hear at once. The version it is at. */
   changed(): number;
 }
@@ -1359,6 +1375,8 @@ export class StoreCalendar implements CalendarSource {
    */
   private madeFrom: Map<string, string>;
   private ghostIds = new Set<string>();
+  /** The rows being made from what Boni records, by their temporary id: what their values come from (`promote`). */
+  private comesFrom = new Map<string, Label>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private daily: ReturnType<typeof setInterval> | null = null;
   private topUpTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2468,6 +2486,38 @@ export class StoreCalendar implements CalendarSource {
     return made;
   }
 
+  async promote(
+    calendarId: string,
+    e: Promoted,
+    from: Label,
+    device: string,
+  ): Promise<string | null> {
+    const snap = await this.snapshot();
+    if (!snap.views.some((v) => v.id === calendarId && !v.readOnly)) return null;
+    const model = makeModel(snap.collections, snap.views, { defaultTz: this.store.zone });
+    const id = `obs-${randomUUID()}`;
+    const row = eventToRow(model, null, {
+      id,
+      calendarId,
+      title: e.title,
+      when: { kind: "timed", start: e.start, end: e.end, tz: this.store.zone },
+      location: e.location,
+      description: "",
+      props: {},
+      isTask: false,
+      done: false,
+      created: e.start,
+      updated: e.start,
+    });
+    this.comesFrom.set(id, from);
+    try {
+      const r = await this.apply(this.version, [{ op: "upsert", row }], `series:${device}`, device);
+      return (r.ok && r.aliases[id]) || null;
+    } finally {
+      this.comesFrom.delete(id);
+    }
+  }
+
   /** Writes a request's changes (one per record) to the store; the ids of the rows it touched, and in `left` what not. */
   private write(
     batch: readonly RowChange[],
@@ -2544,6 +2594,8 @@ export class StoreCalendar implements CalendarSource {
         const home = this.homeOf(p, fresh.values);
         const writes = this.writesFor(p, home, null, fresh, device, leave);
         this.whereWrite(p, home, null, writes, device);
+        const from = this.comesFrom.get(c.row.id);
+        if (from) for (const w of Object.values(writes)) w.label = join(w.label, from);
         const made = this.store.create(home, writes, meta);
         aliases[c.row.id] = made.entity.id;
         touched.push(made.entity.id);

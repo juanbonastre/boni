@@ -225,6 +225,13 @@ slate `#94a3b8`.
   under the pointer with the default duration, on that day. The preview follows the pointer into the other zone.
   Dragging near the top or bottom edge auto-scrolls; half a second against the left or right one, the next day comes, and
   then one after another. A double click on an empty day of the month makes a whole-day event (task 218).
+- **Where he has been, in Boni Calendar** (task 272, docs/datos.md §6.5; `WhereDetail.tsx`, `where.ts`): a lane at the left of
+  each day of the grid, 11 px wide with several days in view and 132 px (84 on a phone) with one, and the events take the
+  rest. A stay is a block of the text's colour at 18 %, of the accent's at 24 % once its place has a name; a trip, a 2 px
+  line. With one day in view they say their name («Gimnasio», «Trayecto · 2,4 km») where 14 px are free; else the tooltip
+  does, with the hours. One Tab stop per day, ↑ and ↓ between them. A click opens a dialog: day and hours, «Nombre del
+  sitio» and «Convertir en evento» (title and calendar). «Dónde has estado», a row after the calendars with their same
+  eye, hides it on that device. The month and the phone's week, a list, have no lane; nor does a calendar with nothing recorded.
 - **Boni Calendar on a phone** (narrower than 640 px; task 218). In the bar, the detail, the menus and
   Settings what is touched is 48 px tall and text is 16 px (explanations, 14). The bar: the
   month in short, the view, «Hoy» and the two arrows, whole at 360 px. A tap anywhere on an event, its edges too, opens its
@@ -1934,6 +1941,12 @@ AU-222). Who answers it or puts it away is what the server
   name, what it is («Asistente conectado», «Automatización», «Extensión», «Conexión») and a select from the most it does
   there to «Nada». The first choice is how everyone starts. What it can do now, when something above holds it back, is said
   in its second line («Ahora: Nada, por lo que ve la IA de esta colección»). On a phone the disclosure's line is 44 px high.
+  First of all in it, the disclosure «Lo que Boni recoge solo» (docs/datos.md §6.5), whose summary names what is being
+  recorded («Nada ahora»); open by itself on the phone that could start and has not. A series is a switch with, under its
+  name, who records it, how many points and since when; then a select for what the AI sees, one for how much is kept, the
+  closed disclosures «Quién llega» and «Borrar un tramo» (two dates with their hours; what is in it is counted before
+  «Borrar»), and the deleted stretches, each with the days left and «Recuperar». Keeping less deletes for good: «Guardar
+  menos», then «¿Para siempre? Pulsa otra vez». What the phone does not allow is said with a button to its permissions.
   **Correo**: not connected, server (empty, «imap.example.com» as its example), folder, user and app password, and "Conectar", which
   tries the connection before anything is kept (a wrong password is said under the form); on a phone one field per row,
   the user's with the keyboard for addresses; what is typed stays, in memory only, until

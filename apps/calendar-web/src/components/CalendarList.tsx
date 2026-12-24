@@ -5,6 +5,7 @@ import { EXTERNAL_ACCOUNT, type ExternalStatus, isExternalCalendar } from "../ex
 import { t } from "../i18n.ts";
 import type { CalendarCandidates } from "../remote.ts";
 import { type AppState, useApp } from "../store.ts";
+import { useWhere } from "../where.ts";
 import { statusText } from "./ExternalSettings.tsx";
 import { Menu } from "./Menu.tsx";
 
@@ -71,6 +72,7 @@ export function CalendarList() {
           </section>
         );
       })}
+      {source === "server" && <WhereRow />}
       {source === "server" && <TaskOffer />}
       {source === "server" && <AddCalendar />}
       <button
@@ -82,6 +84,40 @@ export function CalendarList() {
         <span>{t("sidebar.addAccount")}</span>
       </button>
     </div>
+  );
+}
+
+/** Where he has been, shown beside the events or not (where.ts): nothing here while nothing is recorded. */
+function WhereRow() {
+  const some = useWhere((s) => s.list !== null);
+  const hidden = useWhere((s) => s.hidden);
+  if (!some) return null;
+  const title = t(hidden ? "where.show" : "where.hide");
+  const toggle = () => useWhere.getState().toggle();
+  return (
+    <section className="account">
+      <div className={`cal-row ${hidden ? "off" : ""}`}>
+        <button
+          type="button"
+          className="cal-main"
+          onClick={toggle}
+          aria-pressed={!hidden}
+          aria-label={t("where.name")}
+          title={title}
+        >
+          <span className="swatch where-swatch" />
+          <span className="cal-name">{t("where.name")}</span>
+        </button>
+        <button
+          type="button"
+          className={`icon-btn row-btn eye ${hidden ? "keep" : ""}`}
+          title={title}
+          onClick={toggle}
+        >
+          {hidden ? <EyeOff size={14} strokeWidth={1.8} /> : <Eye size={14} strokeWidth={1.8} />}
+        </button>
+      </div>
+    </section>
   );
 }
 

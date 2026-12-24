@@ -314,6 +314,8 @@ export interface Options {
   /** Answers of the agent's API (and the mailbox's, "GET api/mail"), in order, by "METHOD path" ("POST
    * api/agent/turn"); the last one repeats. */
   agent?: Record<string, unknown[]>;
+  /** What Boni records by itself (docs/datos.md §6.5), kept as the server would; none: a server from before it. */
+  recorded?: { series: Record<string, unknown>[]; known: string[] };
   /** The account's pages (`/api/pages`, kept in memory as the server would); null: a server without
    * them. By default one page as the first Boni's home becomes (`PAGE_FROM_HOME`). */
   pages?: FakePage[] | null;
@@ -402,6 +404,8 @@ export interface Options {
   agenda?: boolean | "mother";
   /** A collection with an amount, a day and a category, and those roles: «Dinero» on its page (task 4). */
   travel?: boolean;
+  /** A collection with numbers and a mail address and no role yet: «Lugar» and «Personas» on its page (DT-27). */
+  places?: boolean;
   /** Who reads and writes each collection (`/api/data/usage`, F6). */
   usage?: unknown;
   /**
@@ -828,6 +832,23 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         roles: { date: "f_gd", amount: "f_gi", category: "f_gk" } as Record<string, string>,
         rowUi: { open: false, hidden: [] as string[] },
       };
+      const visitas = {
+        id: "t_visitas",
+        key: "visitas",
+        name: "Visitas",
+        icon: "",
+        titleField: "f_vt",
+        count: 0,
+        level: "visible",
+        fields: [
+          { id: "f_vt", key: "titulo", name: "Título", type: "text" },
+          { id: "f_vlat", key: "lat", name: "Lat", type: "number" },
+          { id: "f_vlon", key: "lon", name: "Lon", type: "number" },
+          { id: "f_vm", key: "metros", name: "Metros", type: "number" },
+          { id: "f_vc", key: "correo", name: "Correo", type: "email" },
+        ],
+        rowUi: { open: false, hidden: [] as string[] },
+      };
       const agenda =
         opts.agenda === "mother"
           ? [mother, { ...tareas, parent: "t_agenda" }, { ...eventos, parent: "t_agenda" }]
@@ -1089,6 +1110,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         documentos,
         ...agenda,
         ...(opts.travel ? [viaje] : []),
+        ...(opts.places ? [visitas] : []),
         ...(opts.filesInTree || opts.archive ? [archivos] : []),
         ...madeCols,
       ];
@@ -3329,6 +3351,69 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           !was[f] || [...was[f], v].some((x) => same(kept(type, f, x), row.values[f])) ? [] : [f],
         );
       };
+      // «Lo que Boni recoge solo» (apps/server/src/observations/service.ts): each series, its settings and its cuts.
+      const observationsAnswer = (
+        method: string,
+        p: string,
+        path: string,
+        body: Record<string, unknown> | null,
+      ): [number, string] => {
+        const kept = opts.recorded;
+        const gone: [number, string] = [404, '{"error":"not-found"}'];
+        if (!kept) return gone;
+        type Cut = { id: number; from: number; to: number; at: number; left: number };
+        const all = kept.series as { id: string; on: boolean; rows: number; trash: Cut[] }[];
+        const [, , first = "", second = "", third = ""] = p.split("/");
+        if (method === "GET" && !first) return [200, JSON.stringify(kept)];
+        if (method === "POST" && !first) {
+          const id = String(body?.series);
+          if (!kept.known.includes(id)) return gone;
+          let s = all.find((x) => x.id === id);
+          if (!s) {
+            s = {
+              id,
+              name: "Dónde has estado",
+              kind: id,
+              on: true,
+              ai: "restricted",
+              device: "pixel",
+              keepMonths: null,
+              rows: 0,
+              bytes: 0,
+              first: null,
+              last: null,
+              places: [],
+              trash: [],
+            } as (typeof all)[number];
+            all.push(s);
+          }
+          s.on = true;
+          return [200, JSON.stringify(s)];
+        }
+        if (first === "cuts") {
+          const s = all.find((x) => x.trash.some((c) => String(c.id) === second));
+          const cut = s?.trash.find((c) => String(c.id) === second);
+          if (!s || !cut) return gone;
+          s.trash = s.trash.filter((c) => c !== cut);
+          if (third === "restore") s.rows += 10;
+          return [200, JSON.stringify(s)];
+        }
+        const s = all.find((x) => x.id === first);
+        if (!s) return gone;
+        if (method === "PUT" && !second) return [200, JSON.stringify(Object.assign(s, body))];
+        const q = new URLSearchParams(path.split("?")[1] ?? "");
+        // Ten rows in any stretch that ends after what there is began.
+        const inIt = (to: number) => (to > (s as unknown as { first: number }).first ? 10 : 0);
+        if (second === "count") return [200, JSON.stringify({ rows: inIt(Number(q.get("to"))) })];
+        if (second === "cuts") {
+          const { from, to } = body as { from: number; to: number };
+          const id = 1 + Math.max(0, ...all.flatMap((x) => x.trash.map((c) => c.id)));
+          s.trash = [{ id, from, to, at: Date.now(), left: 30 * 86_400_000 }, ...s.trash];
+          s.rows -= inIt(to);
+          return [200, JSON.stringify(s)];
+        }
+        return gone;
+      };
       const dataAnswer = (
         method: string,
         p: string,
@@ -3422,6 +3507,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 documentos,
                 ...agenda,
                 ...(opts.travel ? [viaje] : []),
+                ...(opts.places ? [visitas] : []),
                 ...(opts.mail ? [correos] : []),
                 ...(opts.mail || opts.images || opts.archive ? [archivos] : []),
                 ...madeCols.map((c) => ({ ...c, count: own(c.id), parent: parents[c.id] })),
@@ -4342,6 +4428,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // The audit's and the server's own update (A-51) answer as the test says, like the agent's.
         const audited = p.startsWith("api/data/audit/") || /^api\/data\/server(\/|$)/.test(p);
         if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body, path);
+        if (p === "api/observations" || p.startsWith("api/observations/"))
+          return observationsAnswer(method, p, path, body as Record<string, unknown> | null);
         if (p === "api/pages-trash")
           return [
             200,

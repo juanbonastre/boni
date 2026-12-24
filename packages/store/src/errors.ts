@@ -9,7 +9,9 @@ export class StoreError extends Error {
     | "locked"
     | "too-big"
     | "broken"
-    | "forbidden";
+    | "forbidden"
+    /** It says it was seen later than this server's clock: one of the two is wrong, and it can be sent again. */
+    | "early";
   /** A conflict's record: the one that changed since (an undo's, so the app can name it). */
   target?: string;
   constructor(code: StoreError["code"], message: string, target?: string) {

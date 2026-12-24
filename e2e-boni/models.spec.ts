@@ -45,6 +45,7 @@ import {
   MODELS_LIST_SHARED,
   MODELS_PARTS,
   ORIGIN_MAIL,
+  ORIGIN_STAY,
   ORIGIN_TURN,
   ORIGIN_USER,
   RUN_BOOK,
@@ -1436,7 +1437,7 @@ test("«¿De dónde viene?» from a row: the reading that proposed it on the map
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?still", {
     agent: {
-      "GET api/agent/origin/:id": [ORIGIN_MAIL, ORIGIN_USER],
+      "GET api/agent/origin/:id": [ORIGIN_MAIL, ORIGIN_USER, ORIGIN_STAY],
       "GET api/agent/runs": [RUNS],
       "GET api/agent/runs/:id": [RUN_BOOK],
       "GET api/agent/map": [MAP],
@@ -1487,6 +1488,13 @@ test("«¿De dónde viene?» from a row: the reading that proposed it on the map
   await page.getByRole("menuitem", { name: "¿De dónde viene?" }).click();
   await expect(page.getByText(/Lo escribiste tú, en portatil, el 21 oct.*19:45/)).toBeVisible();
   await expect(page.locator(".db-table")).toBeVisible();
+
+  // One made from a stay says from when to when he was there (DT-28), not only who pressed.
+  await rows.filter({ hasText: "Pedro Páramo" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "¿De dónde viene?" }).click();
+  await expect(
+    page.getByText(/Hecho de dónde estuviste, del 21 oct.*17:15 al 21 oct.*18:30/),
+  ).toBeVisible();
 });
 
 test("«Flujos»: the editor draws a flow and changes it: a step's collection, saved as his version, back to Boni's; a step added", async ({

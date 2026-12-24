@@ -13,7 +13,7 @@ import {
   type ToolRegistry,
   type Val,
 } from "@boni/agent";
-import { dayToIso, todayIn } from "@boni/calendar";
+import { dayToIso, fromLocal, isoToDay, todayIn } from "@boni/calendar";
 import {
   branch,
   type FieldDef,
@@ -79,6 +79,8 @@ import { RULES } from "./money/collections.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
 import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
+import type { SeriesTold } from "./observations/service.ts";
+import { type Dated, localText, rolesDated } from "./observations/timeline.ts";
 import { originFacts, pendingFacts } from "./origin.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
@@ -148,6 +150,10 @@ interface Ctx {
   measures?: McpMeasures;
   /** Another thread's reading of a tool that is `aside`; null, or none: it is read here (readThreads.ts). */
   aside?: AsideRead;
+  /** What his calendars hold on some days, each repeated event on its own (`timeline`). */
+  dated?: (from: number, to: number) => Promise<Dated[]>;
+  /** What Boni records by itself that this assistant may see (observations/service.ts). */
+  recorded?: (from: number, to: number) => Promise<SeriesTold[]>;
 }
 /** Leaves one change waiting for the owner's «Sí» and gives its id: the action, with its arguments as the policy reads them. */
 export type ProposeWrite = (action: string, args: Record<string, Val>) => string;
@@ -733,6 +739,7 @@ const READS = new Set([
   "origin",
   "inbox",
   "recent_changes",
+  "timeline",
   "server_status",
   "server_measures",
   "extensions_describe",
@@ -1069,8 +1076,14 @@ const NEW_FIELD_TYPES: readonly FieldType[] = [
   "phone",
 ];
 
-/** What a collection can do, as the apps name it (docs/clases.md §6: Calendario, Tareas, Dinero). */
-const CAN: Record<Interface, string> = { dated: "Calendario", doable: "Tareas", money: "Dinero" };
+/** What a collection can do, as the apps name it (docs/clases.md §6). */
+const CAN: Record<Interface, string> = {
+  dated: "Calendario",
+  doable: "Tareas",
+  money: "Dinero",
+  place: "Lugar",
+  people: "Personas",
+};
 /** The roles of a collection played by fields the model may see (a hidden field says nothing, not even its role). */
 const seenRoles = (c: Ctx, type: string, visible: readonly string[]): Roles =>
   Object.fromEntries(
@@ -1160,7 +1173,7 @@ const TOOLS: Tool[] = [
     name: "collections",
     actions: ["schema.describe"],
     description:
-      "The owner's collections a model may see: name, the collection it is inside (its mother: a mother's queries include it), what goes in it, how many notes, its level, what it can do (Calendario, Tareas, Dinero) and its properties, each with the role it plays.",
+      "The owner's collections a model may see: name, the collection it is inside (its mother: a mother's queries include it), what goes in it, how many notes, its level, what it can do (Calendario, Tareas, Dinero, Lugar, Personas) and its properties, each with the role it plays.",
     inputSchema: obj({}),
     call(c) {
       const v = view(c);
@@ -1630,6 +1643,92 @@ const TOOLS: Tool[] = [
       const ops = c.store.recentOps(n, Number(a.since));
       const upto = ops.at(-1)?.seq ?? Math.max(Number(a.since), 0);
       return { changes: ops.flatMap(told), upto, more: c.store.version() > upto };
+    },
+  },
+  {
+    name: "timeline",
+    notAction:
+      "it answers his dated notes and what Boni records by itself together, which no action reads",
+    description:
+      "Everything with a date between two days, of every collection, in order (events, tasks, movements…), together with what Boni records by itself, when the owner lets you see it: `where` is each stay (from, to, the place by the name he gave it or its coordinates) and each trip between two. Days and times are in his time zone.",
+    inputSchema: obj(
+      {
+        from: { type: "string", description: "The first day, 'YYYY-MM-DD'" },
+        to: { type: "string", description: "The last day, included ('YYYY-MM-DD'); at most 31" },
+      },
+      ["from", "to"],
+    ),
+    async call(c, a) {
+      const [from, to] = [a.from, a.to].map((x) =>
+        typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? isoToDay(x) : null,
+      );
+      if (from === null || from === undefined || to === null || to === undefined || to < from)
+        throw new ToolFail("from and to: two days, 'YYYY-MM-DD'");
+      if (to - from > 30) throw new ToolFail("at most 31 days at a time");
+      const v = view(c);
+      const schema = c.store.schema();
+      const dated = c.dated ? await c.dated(from, to) : [];
+      const inCalendars = new Set(calendarDefs(c.base).flatMap((p) => branch(schema, p.type)));
+      const may = (t: TypeDef) => {
+        const seen = v.fields(t).map((f) => f.id);
+        return interfacesOf(seenRoles(c, t.id, seen)).includes("dated") ? new Set(seen) : null;
+      };
+      for (const t of v.types())
+        if (!inCalendars.has(t.id) || !c.dated) {
+          const seen = may(t);
+          if (seen)
+            dated.push(
+              ...rolesDated(
+                schema,
+                t.id,
+                v.whole.list(t.id, { body: false }),
+                from,
+                to,
+                c.tz,
+                (f) => seen.has(f),
+              ),
+            );
+        }
+      dated.sort((x, y) => (x.start < y.start ? -1 : x.start > y.start ? 1 : 0));
+      // Only what this assistant reads whole: which day one is on says what it holds.
+      const notes = dated.flatMap((d) => {
+        const s = v.whole.get(d.id);
+        const t = s && schema.types[s.entity.type];
+        if (!s || s.entity.deleted !== undefined || !t || !may(t)) return [];
+        return [{ d, s }];
+      });
+      const MOST = 300;
+      const series =
+        (await c.recorded?.(fromLocal(from, 0, c.tz), fromLocal(to + 1, 0, c.tz))) ?? [];
+      for (const s of series)
+        c.store.audit.record({
+          at: c.now(),
+          by: whoOf(c),
+          run: c.run,
+          tool: "observations.read",
+          target: { series: s.id, from: a.from, to: a.to },
+          decision: "allow",
+          result: { rows: s.segments.length },
+        });
+      return {
+        notes: notes.slice(0, MOST).map(({ d, s }) => ({
+          start: d.start,
+          ...(d.end ? { end: d.end } : {}),
+          ...v.asNamed(s),
+        })),
+        ...(notes.length > MOST ? { more: notes.length - MOST } : {}),
+        where: series.flatMap((s) =>
+          s.segments.map((x) => ({
+            kind: x.kind,
+            start: localText(x.from, c.tz),
+            ...(x.open ? {} : { end: localText(x.to, c.tz) }),
+            ...(x.kind === "trip"
+              ? { km: Math.round(x.metres / 100) / 10 }
+              : { place: x.place ?? `${x.lat?.toFixed(4)}, ${x.lon?.toFixed(4)}` }),
+          })),
+        ),
+        ...(series.some((s) => s.late) ? { late: "still being worked out: ask again" } : {}),
+      };
     },
   },
   {
@@ -2513,6 +2612,7 @@ export async function mcpAnswer(
   aside?: AsideRead,
   propose?: ProposeWrite,
   mailType: string | null = null,
+  around: Pick<Ctx, "dated" | "recorded"> = {},
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),
@@ -2532,6 +2632,7 @@ export async function mcpAnswer(
     ...(measures ? { measures } : {}),
     ...(aside ? { aside } : {}),
     ...(propose ? { propose } : {}),
+    ...around,
   };
   // It is there to be given its permissions from its first call on, before it writes anything (DT-19).
   store.access.nameActor(whoOf(c), device);

@@ -45,7 +45,9 @@ export interface SourceRef {
     /** An extension's function (its id and the function's name), run in the box. */
     | "extension"
     /** A flow the user saved (docs/flujos.md): what he wrote in it (its literals) is his. */
-    | "flow";
+    | "flow"
+    /** What Boni recorded by itself: a series and, when it is a stretch of it, from when to when (docs/datos.md DT-28). */
+    | "series";
   id: string;
 }
 

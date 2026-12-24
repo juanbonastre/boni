@@ -14,7 +14,7 @@ import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
 import { forgetGone, recheckCalendars } from "./health.ts";
-import { makeApp, serve } from "./http.ts";
+import { makeApp, observationsOf, serve } from "./http.ts";
 import { Mails } from "./mail.ts";
 import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
@@ -358,6 +358,9 @@ const checkpoints = onDisk
       onDone: (ms) => noteBeside("wal checkpoint", ms, 250),
     })
   : null;
+// What Boni records by itself (docs/datos.md §6.5): its months closed, and what he deleted gone, once an hour.
+const observations = agent.hasData ? observationsOf(agent) : null;
+observations?.keeper.start(() => listUsers(db).map((u) => u.id));
 const app = makeApp({
   db,
   write: process.env.BONI_WRITE === "1",
@@ -372,6 +375,7 @@ const app = makeApp({
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
   ...(reads ? { reads } : {}),
+  ...(observations ? { observations } : {}),
   trustedProxies: new Set(
     (process.env.BONI_TRUSTED_PROXIES ?? "")
       .split(",")

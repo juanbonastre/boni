@@ -1,4 +1,4 @@
-// What a collection can do, by the roles its fields play (docs/clases.md §6): the interfaces Calendario, Tareas and Dinero.
+// What a collection can do, by the roles its fields play (docs/clases.md §6): the interfaces Calendario, Tareas, Dinero, Lugar and Personas.
 import { ancestors, type FieldId, type FieldType, type Schema, type TypeId } from "./schema.ts";
 
 /**
@@ -8,6 +8,8 @@ import { ancestors, type FieldId, type FieldType, type Schema, type TypeId } fro
  *   with `start`, maybe `end`.
  * - «Tareas» (`doable`): `done`, the box that marks a record done.
  * - «Dinero» (`money`): `amount` and a `date` or `start`; maybe `category`.
+ * - «Lugar» (`place`): `lat` and `lon`, in degrees; maybe `accuracy`, in metres (docs/datos.md DT-27).
+ * - «Personas» (`people`): `who`.
  */
 export type Role =
   | "date"
@@ -18,7 +20,11 @@ export type Role =
   | "end"
   | "done"
   | "amount"
-  | "category";
+  | "category"
+  | "lat"
+  | "lon"
+  | "accuracy"
+  | "who";
 
 /** The field types each role takes. */
 export const ROLE_TYPES: Readonly<Record<Role, readonly FieldType[]>> = {
@@ -31,13 +37,17 @@ export const ROLE_TYPES: Readonly<Record<Role, readonly FieldType[]>> = {
   done: ["checkbox"],
   amount: ["number", "money"],
   category: ["select", "relation"],
+  lat: ["number"],
+  lon: ["number"],
+  accuracy: ["number"],
+  who: ["relation", "text", "email", "phone"],
 };
 export const ROLES = Object.keys(ROLE_TYPES) as Role[];
 
 /** The fields that play roles in a collection, by role. */
 export type Roles = Partial<Record<Role, FieldId>>;
 
-export type Interface = "dated" | "doable" | "money";
+export type Interface = "dated" | "doable" | "money" | "place" | "people";
 
 /** What a set of roles makes: a collection with a day is a calendar, with a box it keeps tasks, with an amount money. */
 export function interfacesOf(roles: Roles): Interface[] {
@@ -46,12 +56,14 @@ export function interfacesOf(roles: Roles): Interface[] {
     ...(dated ? (["dated"] as const) : []),
     ...(roles.done ? (["doable"] as const) : []),
     ...(roles.amount && dated ? (["money"] as const) : []),
+    ...(roles.lat && roles.lon ? (["place"] as const) : []),
+    ...(roles.who ? (["people"] as const) : []),
   ];
 }
 
 /**
  * Why these roles cannot go together (null when they can): a day or an instant, not both; the time and the end day
- * only with a day, the end instant only with an instant; and each field plays one role.
+ * only with a day, the end instant only with an instant; a latitude with its longitude; and each field plays one role.
  */
 export function rolesProblem(roles: Roles): string | null {
   if (roles.date && roles.start)
@@ -59,6 +71,8 @@ export function rolesProblem(roles: Roles): string | null {
   for (const r of ["time", "endTime", "endDate"] as const)
     if (roles[r] && !roles.date) return `"${r}" goes with a day ("date")`;
   if (roles.end && !roles.start) return '"end" goes with an instant ("start")';
+  if (!roles.lat !== !roles.lon) return 'a latitude ("lat") goes with a longitude ("lon")';
+  if (roles.accuracy && !roles.lat) return '"accuracy" goes with a place ("lat" and "lon")';
   const fields = Object.values(roles);
   if (new Set(fields).size !== fields.length) return "a field plays one role";
   return null;

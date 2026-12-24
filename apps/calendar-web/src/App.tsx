@@ -17,6 +17,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { TimeGrid } from "./components/TimeGrid.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { WeekList } from "./components/WeekList.tsx";
+import { WhereDetail } from "./components/WhereDetail.tsx";
 import { EXTERNAL_EVERY_MS, needsRefresh } from "./external.ts";
 import {
   appRoot,
@@ -30,7 +31,8 @@ import {
 } from "./host.ts";
 import { t } from "./i18n.ts";
 import { noticesFor } from "./notifications.ts";
-import { daysShown, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
+import { daysShown, remoteNow, SERVER_TOKEN_KEY, useApp, useVisible, weekIsList } from "./store.ts";
+import { useWhere, WHERE_EVERY_MS } from "./where.ts";
 
 function useTheme() {
   const theme = useApp((s) => s.settings.theme);
@@ -224,6 +226,7 @@ function useShortcuts() {
       if (isTyping(e) || mod || e.altKey || e.defaultPrevented) return;
       if (s.paletteOpen || s.settingsOpen || s.helpOpen || s.schemaCalendarId || s.scopePrompt)
         return;
+      if (useWhere.getState().open) return;
       const k = e.key;
       if (k === "t" || k === "T") s.goToday();
       else if (k === "d" || k === "D") s.setView("day");
@@ -508,6 +511,31 @@ function useExternalRefresh() {
   }, []);
 }
 
+/**
+ * Where he has been, of the days around those shown (where.ts): asked when they change, when the connection comes, every
+ * few minutes and when the window comes back. The server says nothing by itself of what a phone records.
+ */
+function useWhereRefresh() {
+  const win = useApp((s) => s.win);
+  const tz = useApp((s) => s.settings.tz);
+  const live = useApp((s) => s.remote.status === "live");
+  useEffect(() => {
+    // Hidden here too: its row under the calendars is there only while something is recorded.
+    if (!live) return;
+    const load = () => {
+      if (document.visibilityState === "visible")
+        void useWhere.getState().load(remoteNow(), win, tz);
+    };
+    load();
+    const id = setInterval(load, WHERE_EVERY_MS);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [win, tz, live]);
+}
+
 /** The device's connection, as the browser tells it: gone it is said, back what waits is sent (task 215). */
 function useNetwork() {
   useEffect(() => {
@@ -528,6 +556,7 @@ export function App() {
   useCompact();
   useLeaveBehind();
   useExternalRefresh();
+  useWhereRefresh();
   useNotifications();
   useTrayLabels();
   useShortcuts();
@@ -573,6 +602,7 @@ export function App() {
         </div>
       </main>
       <EventDetail />
+      <WhereDetail />
       <ContextMenu />
       <SelectionBar />
       <ScopeModal />

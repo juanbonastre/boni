@@ -65,6 +65,7 @@ import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
 import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
+import { type ObservationStore, openObservations } from "./observations.ts";
 import { searchTerms, searchText } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
@@ -384,6 +385,8 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
   aiFloor(): Record<TypeId, AiLevel>;
   /** Who reaches what: the actors and their permissions (access.ts, DT-19 to DT-22). */
   readonly access: Access;
+  /** What Boni records by itself, in series (observations.ts, docs/datos.md §4.6). */
+  readonly observations: ObservationStore;
   /**
    * When the owner last closed something of each type to the models: its level, its mother's, or a rule on either
    * (epoch ms). Only the types with something closed now: what was read before that instant was read open.
@@ -614,7 +617,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
   catchUp = history.catchUp;
-  const access = openAccess(db, { now, tx, schema: fresh, readOnly, store: () => store });
+  const observations = openObservations(db, { now, tx, files });
+  const access = openAccess(db, {
+    now,
+    tx,
+    schema: fresh,
+    readOnly,
+    store: () => store,
+    observations,
+  });
 
   /** `left`: for a collection's change, the values it left in its records (`before` says those they had). */
   function logOp(
@@ -2108,7 +2119,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         }),
     ...changesOf(db, history, version),
     journal: openJournal(db),
-    audit: openAudit(db, tx, history, readOnly),
+    observations,
+    audit: openAudit(db, tx, history, readOnly, observations.storage),
     onClose: (fn) => {
       if (closing) return () => false;
       closers.add(fn);

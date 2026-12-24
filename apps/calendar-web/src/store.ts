@@ -127,6 +127,7 @@ import {
 } from "./remote.ts";
 import { clickSelection, orderedVisibleIds } from "./selection.ts";
 import { aliases, ServerWriter } from "./serverWriter.ts";
+import { useWhere } from "./where.ts";
 
 export type ViewKind = "day" | "week" | "days" | "month";
 export type Theme = "dark" | "light" | "system";
@@ -818,6 +819,7 @@ const REFUSED: Record<string, string> = {
 function stopFollowing() {
   lastEdit = Promise.resolve();
   useApp.setState({ edits: [], unsent: 0 });
+  useWhere.getState().clear();
   server.stream?.stop();
   server.writer?.stop();
   clearTimeout(server.saveTimer);
@@ -831,6 +833,8 @@ function stopFollowing() {
   server.writer = null;
   server.refresh = null;
 }
+/** The connection to the server there is now. */
+export const remoteNow = (): Remote | null => server.remote;
 /**
  * The id this device first knew an event by: a new one's temporary id also after the server gave it its own, so what
  * shows the event sees one and the same through the change.

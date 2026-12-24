@@ -61,6 +61,9 @@ class Shell private constructor(context: Context) {
 
     fun configured() = target() != null
 
+    /** Whose session this is: the server and the user. Null once signed out. */
+    fun account(): String? = str("user").takeIf { it.isNotEmpty() }?.let { "${str("serverUrl")} $it" }
+
     /** What the page may know (`ClientSettings` in host.ts): never the token. */
     fun clientSettings(): JSONObject = JSONObject()
         .put("serverUrl", str("serverUrl"))
@@ -120,13 +123,18 @@ class Shell private constructor(context: Context) {
         }
         val token = json?.optString("token").orEmpty()
         if (r.status != 200 || token.isEmpty()) return fail("server")
+        val recorder = Recorder.get(app)
+        // Before the new token is there to send with: the server takes rows only of the device that records.
+        recorder.renamed(str("device"), json!!.optString("device", device))
         tokens.write(token)
         prefs.edit()
             .putString("serverUrl", url)
-            .putString("user", json!!.optString("user", user))
+            .putString("user", json.optString("user", user))
             .putString("device", json.optString("device", device))
             .apply()
         sessionEnded = false
+        recorder.sessionChanged()
+        recorder.claim()
         live.start()
         QueueWorker.warm(app)
         emitSettings()
@@ -138,6 +146,8 @@ class Shell private constructor(context: Context) {
 
     fun logout(): JSONObject {
         target()?.let { (server, token) ->
+            // It stops recording: the server says so from now on, in Privacidad too.
+            if (Recorder.get(app).on) tell("PUT", RecorderLogic.SERIES_PATH, JSONObject().put("on", false).toString())
             try {
                 Http.send("POST", "$server/api/v1/logout", token, "{}", 10_000)
             } catch (e: IOException) {
@@ -146,6 +156,7 @@ class Shell private constructor(context: Context) {
         }
         tokens.write(null)
         prefs.edit().putString("user", "").apply()
+        Recorder.get(app).sessionChanged()
         live.stop()
         emitSettings()
         return clientSettings()
@@ -321,6 +332,16 @@ class Shell private constructor(context: Context) {
             QueueLogic.outcome(r.status, r.body)
         } catch (e: IOException) {
             QueueLogic.Outcome.Retry
+        }
+    }
+
+    /** What the recorder tells the server: its status, or null when it was not reached. */
+    fun tell(method: String, path: String, body: String): Int? {
+        val (server, token) = target() ?: return null
+        return try {
+            Http.send(method, "$server/$path", token, body, 10_000).status
+        } catch (e: IOException) {
+            null
         }
     }
 

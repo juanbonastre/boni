@@ -306,6 +306,24 @@ export interface Host {
    * it did not fit there.
    */
   keepUnsent?: (text: string) => unknown;
+  /** What this device records by itself for Boni (docs/datos.md §6.5): where the phone is. Only Android has it. */
+  recorder?: Recorder;
+}
+
+/** How this phone stands with recording where it is. */
+export interface RecorderState {
+  on: boolean;
+  /** What the phone lets Boni see: always, only with Boni on the screen, or not at all. */
+  allowed: "always" | "in-use" | "no";
+  /** What is recorded and has not reached the server yet. */
+  waiting: number;
+}
+export interface Recorder {
+  state(): Promise<RecorderState>;
+  /** On, it asks for the phone's permission if it is missing. */
+  set(on: boolean): Promise<RecorderState>;
+  /** The phone's own screen of Boni's permissions. */
+  openPermissions(): void;
 }
 
 /** A file chosen with the phone's picker: its name and size, and how the app sends it (`send`, once). */

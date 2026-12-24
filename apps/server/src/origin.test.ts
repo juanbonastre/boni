@@ -116,6 +116,7 @@ describe("«¿De dónde viene?» (F8)", () => {
         decided: NOW - 10 * MIN,
         alone: false,
       },
+      series: null,
     });
     // Accepted before the run kept its proposal: the one accepted as it started.
     expect(recordOrigin(store, w.older, { mailAccount: null })?.run?.id).toBe("r_lectura_01");

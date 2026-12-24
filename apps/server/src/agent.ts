@@ -345,6 +345,11 @@ export class AgentHost {
   constructor(o: AgentHostOptions) {
     this.o = o;
   }
+  /** The folder of its data; without one, it throws. */
+  get dataDir(): string {
+    if (!this.o.dataDir) throw new Error("no data dir");
+    return this.o.dataDir;
+  }
   /** The accounts' stores can be opened (a data folder), with the agent on or not. */
   get hasData(): boolean {
     return !!this.o.dataDir;
@@ -2222,7 +2227,11 @@ async function answerAgent(
     }
     case "GET /api/agent/access":
       return send(res, 200, {
-        types: accessList(host.store(who.account), aroundOf(host, who.account)),
+        types: accessList(
+          host.store(who.account),
+          aroundOf(host, who.account),
+          who.trust === "personal",
+        ),
       });
     case "PUT /api/agent/access/:type": {
       // As what the models see: the owner's choice, from a personal device (DT-20).

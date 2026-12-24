@@ -136,6 +136,7 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
       "append",
       "set_properties",
       "recent_changes",
+      "timeline",
       "trash",
       "set_description",
       "create_collection",

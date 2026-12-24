@@ -1,7 +1,7 @@
 # Datos: cómo guarda Boni lo que sabe
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial), D3 (varios escritores) y D4 (actores y permisos); D5 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+(historial), D3 (varios escritores), D4 (actores y permisos) y D5 (observaciones); D6 y D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -216,7 +216,7 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
   una serie o un filtro; los niveles van en orden: nada, sabe que existe, lee, propone, escribe, administra. Lo que
   hoy ven los modelos (`ai_access`, `zones`, `ai_rules`) se traduce a estas filas sin cambiar lo que ve cada uno: una
   prueba compara antes y después, colección por colección. Falta el nivel de cada actor en un campo o en una parte con
-  filtro (los modelos ya tienen el suyo por partes), y el de espacios (D6) y series (D5), que aún no existen.
+  filtro (los modelos ya tienen el suyo por partes), y el de espacios (D6), que aún no existen. El de las series, §6.5.
 - **DT-21** (D4, hecho) · Lo que declara una automatización o una extensión se recorta por su permiso: vale el
   menor de los dos. El motor de políticas sigue decidiendo cada llamada (A-01); el permiso es el suelo, no lo
   sustituye.
@@ -230,16 +230,16 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
 Una **serie** es un flujo de observaciones de un origen: «ubicación del móvil», «batería del portátil», «mensajes de
 tal fuente». Se llama serie y no flujo porque «flujo» ya es otra cosa en Boni.
 
-- **DT-23** (D5, pendiente) · Una serie se define como datos, igual que una colección: sus columnas, su origen (un
+- **DT-23** (D5, hecho) · Una serie se define como datos, igual que una colección: sus columnas, su origen (un
   actor), sus interfaces, su etiqueta y su retención. Sus filas solo se añaden; cada una lleva su instante y un
   número, y subir dos veces la misma no la duplica.
-- **DT-24** (D5, pendiente) · El mes abierto vive en un SQLite propio del espacio y los cerrados en un Parquet por
-  serie y mes, ordenado por instante. Un mes se cierra unos días después de acabar; lo que llegue más tarde va a un
-  fichero aparte de ese mes y se junta al compactar.
-- **DT-25** (D5, pendiente) · Las preguntas sobre meses cerrados corren en un proceso aparte con su propio tope de
+- **DT-24** (D5, hecho) · El mes abierto vive en el SQLite del espacio y los cerrados en un Parquet por serie y mes,
+  ordenado por instante. Un mes se cierra tres días después de acabar; lo que llegue más tarde espera en el SQLite y el
+  mes se vuelve a cerrar con ello (§6.5: por qué no un fichero aparte).
+- **DT-25** (D5, hecho) · Las preguntas sobre meses cerrados corren en un proceso aparte con su propio tope de
   memoria, que arranca cuando hace falta y se va cuando no; si se cae, el servidor sigue. Lo reciente lo lee el
   servidor de su SQLite.
-- **DT-26** (D5, pendiente) · Las observaciones se borran por serie y tramo de tiempo: primero a la papelera (30
+- **DT-26** (D5, hecho) · Las observaciones se borran por serie y tramo de tiempo: primero a la papelera (30
   días, se deshace), después se rehace el fichero del mes sin ellas. La retención por niveles la aplica el sistema al
   compactar, y cada vez queda dicho como un cambio (qué serie, qué tramo, qué regla).
 
@@ -249,12 +249,12 @@ SQLite. Añadir retrasa una lectura 6–16 ms como mucho.
 
 ### 4.7 Interfaces: el puente
 
-- **DT-27** (D5, pendiente) · Una serie declara interfaces como una colección (un papel, una columna). A las tres de
+- **DT-27** (D5, hecho) · Una serie declara interfaces como una colección (un papel, una columna). A las tres de
   hoy se suman «Lugar» (latitud, longitud, precisión) y «Personas» (quién). Una pregunta por interfaz («todo lo
   fechable entre A y B») devuelve juntos registros y observaciones, solo lo que quien pregunta puede leer.
-- **DT-28** (D5, pendiente) · Promover una observación, o un tramo, crea un registro que dice de dónde viene («¿De
+- **DT-28** (D5, hecho) · Promover una observación, o un tramo, crea un registro que dice de dónde viene («¿De
   dónde viene?») y se lleva lo que necesita: sigue valiendo cuando lo crudo caduque.
-- **DT-29** (D5, pendiente) · Lo derivado vive en su propio fichero, no entra en la copia y nunca es la única copia de
+- **DT-29** (D5, hecho) · Lo derivado vive en su propio fichero, no entra en la copia y nunca es la única copia de
   nada: se borra y se rehace desde registros y observaciones, y una prueba lo hace.
 
 Una vista no enseña 8.640 puntos de un día: enseña lo derivado de ellos (estancias y trayectos), y de ahí se promueve
@@ -355,25 +355,25 @@ parte que se le da a Boni. El presupuesto es `B = p × (M − O)`:
 
 - servidor: `0,5 × B`, entre 512 MiB y 2 GiB; el montón de Node, la mitad; la caché de SQLite, el tamaño de la base
   hasta un quinto del tope;
-- análisis: límite de DuckDB `0,25 × B`, entre 256 MiB y 4 GiB, y el tope de su proceso una vez y media ese límite
-  (su límite no cubre todo lo que reserva);
+- análisis: límite de DuckDB, un octavo del tope del servidor, entre 256 MiB y 1 GiB, y el tope de su proceso una vez y
+  media ese límite (su límite no cubre todo lo que reserva);
 - el resto, un octavo de `B` como mínimo, sin asignar: es la caché del sistema.
 
 | B | Servidor | Análisis (límite / tope) | Libre |
 |---|---|---|---|
 | 512 MiB (hasta el 2026-12-01) | 512 MiB | no cabe | 0 |
 | 1 GiB | 512 MiB | 256 / 384 MiB | 128 MiB |
-| 2 GiB | 1 GiB | 512 / 768 MiB | 256 MiB |
-| **4 GiB** (un cuarto de la suya) | 2 GiB | 1 / 1,5 GiB | 512 MiB |
-| 8 GiB | 2 GiB | 2 / 3 GiB | 3 GiB |
+| 2 GiB | 1 GiB | 256 / 384 MiB | 640 MiB |
+| **4 GiB** (un cuarto de la suya) | 2 GiB | 256 / 384 MiB | 1,6 GiB |
+| 8 GiB | 2 GiB | 256 / 384 MiB | 5,6 GiB |
 
 **Recomendación para su máquina: un cuarto.** El servidor, a 2 GiB: su almacén entero cabe en caché, hoy y más aún
-tras D1 y D2. Con D5, el análisis suma hasta 1,5 GiB solo mientras corre. En el peor momento son 4 de 16 GiB; lo
-normal, menos de 1. Por encima de eso, con su volumen, no se gana nada que se vea. D1 a D4 funcionan también con 512
-MiB; D5 no.
+tras D1 y D2. Con D5, el análisis suma hasta 384 MiB solo mientras corre. En el peor momento son 2,4 de 16 GiB;
+lo normal, menos de 1. Por encima de eso, con su volumen, no se gana nada que se vea. Construida, D5 cabe en los 2 GiB de
+hoy (§6.5): el análisis toma 256 MiB, y su proceso se corta a los 384.
 
 **Lo que hay** (decisión 4): el servidor ya tiene su tope en 2 GiB, la primera mitad de esa recomendación. El cuarto
-entero (lo del análisis) no está decidido y no hace falta hasta D5. El tope por sí solo no agranda la caché de
+entero no está decidido, y D5 no lo ha necesitado. El tope por sí solo no agranda la caché de
 SQLite: eso lo trae DT-07.
 
 **DuckDB va siempre en su proceso**, aunque ahora quepa de sobra dentro del servidor: es código nativo (un fallo suyo
@@ -393,7 +393,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | en main |
 | **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor (estas, en la tarea 174) | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | en main |
 | **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | en main |
-| **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | pendiente |
+| **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | en main |
 | **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
 | **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo (diseño: §11) | pendiente |
 
@@ -719,6 +719,100 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
   Uno al que se le quitó el acceso deja de salir, salvo que tenga un nivel elegido.
 - **Móvil**: la lista se abre tocando «Quién llega», y cada nivel se elige en la lista del sistema.
 
+### 6.5 D5: lo que Boni recoge solo
+
+**La primera serie**: «Dónde has estado», la ubicación del móvil. Es la recomendada al abrir la fase, y la forma no depende
+de ella: otra serie es otra entrada de datos en `KNOWN` (`apps/server/src/observations/service.ts`), quien la recoja y, si
+no dice dónde, cómo se dibuja: la franja y `timeline` solo enseñan series con «Lugar».
+
+**Las filas** (`packages/store/src/observations.ts`; tablas `obs_series`, `obs`, `obs_months`, `obs_cuts`). Una serie es una
+fila con sus columnas, su origen, sus papeles, su etiqueta (propia, sensible) y su retención. Cada observación lleva su
+instante y un número; el par no se repite, así que un móvil que reenvía lo que no supo si había llegado no duplica nada.
+
+**Los meses.** A los tres días de acabar un mes, el proceso de análisis lo escribe en un Parquet ordenado por instante, que
+entra como un fichero más del almacén (D1): por su contenido, en la copia diaria y en la recuperación. Después se quitan las
+filas del SQLite, por tandas. Lo que llega tarde (un móvil sin red) espera en el SQLite, se lee igual, y el mes se cierra otra
+vez con ello.
+
+**El proceso de análisis** (`observations/analysis.ts` y `analysisProcess.ts`). DuckDB corre fuera del servidor, arranca con la
+primera pregunta sobre un mes cerrado y se va al minuto sin ninguna. Su límite sale del tope del servidor (DT-07): un octavo,
+entre 256 MiB y 1 GiB; el proceso se corta a una vez y media, y también la pregunta que tarda demasiado. Si se cae, esa
+pregunta falla, el servidor sigue y la siguiente arranca otro.
+
+**Lo derivado** (`segments.ts`, `derived.ts`). De los puntos salen estancias (a menos de 150 m durante diez minutos o más) y
+trayectos entre ellas, en `users/<id>/derived.db`. No entra en la copia; `restore` lo quita y el servidor lo rehace. Si no se
+sabe nada durante doce horas, la estancia acaba ahí y ningún trayecto cruza el hueco. Si se borran los puntos de un tramo,
+sus estancias se van con él.
+
+**Quién lo lee.** Cada serie tiene lo que ven los modelos, como una colección, y cada asistente su nivel en ella (DT-20). La
+herramienta `timeline` del MCP contesta por interfaz: lo que hay entre dos días, de los calendarios, de las colecciones con
+día y de las series, solo lo que ese asistente puede leer. Las rutas de la app solo las usa un dispositivo personal de su
+cuenta, y ninguna está en la entrada pública.
+
+**En la app.** En Ajustes → Privacidad, «Lo que Boni recoge solo»: encender y apagar, cuántos apuntes hay y desde cuándo, qué
+ve la IA, cuánto se guarda, «Borrar un tramo» y los tramos borrados con «Recuperar». En Boni Calendar, una franja a la
+izquierda de cada día, junto a los eventos: un bloque por estancia y una línea por trayecto. Al tocar uno se le pone nombre al
+sitio o se convierte en un evento.
+
+**Elegido al construirlo** (fácil de cambiar):
+
+- **El mes abierto va en el almacén de la cuenta, no en un SQLite suyo.** Añadir, cerrar y borrar son así una transacción, y
+  la copia y la recuperación llevan las filas y los registros del mismo momento. Lo que llega tarde tampoco va a un fichero
+  aparte: sería una tercera forma de leer un mes para lo que son unas horas de un móvil sin red.
+- **Para la IA, una serie no existe hasta que él lo diga** («Restringida»). El nivel es de toda la serie: la ve o no la ve.
+  A un asistente solo se le puede quitar.
+- **Se guarda todo** (decisión 6) hasta que él elija menos meses. Elegir menos borra los puntos de los meses que sobran y deja
+  sus estancias y trayectos; no se deshace, así que se pregunta dos veces.
+- **Se enciende solo desde el móvil que recoge** y se apaga desde cualquier sitio. Recoge uno: encenderlo en otro móvil para el
+  primero.
+- **Las estancias no son eventos.** No se arrastran, no avisan, no se buscan ni ocupan sitio: la franja se oculta en cada
+  dispositivo, y ninguno la guarda en disco. La semana del móvil (una lista) y el mes no la llevan.
+- **Los sitios no se buscan en ningún servicio de mapas**: se llaman como él los llame, y hasta entonces «Estancia». Preguntar
+  fuera diría a otro dónde está.
+- **Un evento hecho de una estancia es un registro normal**: «¿De dónde viene?» dice la serie y el tramo, hereda su etiqueta
+  sensible y sigue ahí cuando los puntos se borran. En su «Lugar» va el nombre del sitio y nunca sus coordenadas, porque el
+  evento lo puede leer quien no puede leer la serie; a los modelos no se les dice de qué serie sale.
+- **Un punto cada cinco minutos**: es lo que se pide al sistema, y nunca se guardan dos a menos de dos minutos, con la mezcla de señales que el sistema ya tiene. Con la app cerrada Android los
+  da más separados: lo que hace falta para una estancia de diez minutos, no para dibujar un camino.
+- **La exportación** lleva la carpeta `observaciones/`: `series.json`, cada mes y lo que aún está abierto. Un tramo borrado
+  hace menos de 30 días puede seguir dentro de su mes; `series.json` lo dice y al importar se borra otra vez. Una serie
+  importada llega apagada, y una que ya está no se toca.
+
+**De fuera** (T-05). Estancias por distancia y tiempo (*stay points*, Li y otros, 2008), con
+su trampa conocida: un punto malo parte una estancia, así que hacen falta tres seguidos, o cinco
+minutos, para salir de ella. Parquet por mes y no por día, porque muchos ficheros pequeños son la trampa de los lagos de datos.
+
+**Cuando falla (D5):**
+
+- **Límites**: 5.000 filas por envío, 40 columnas y 500 sitios con nombre por serie. La app pide como mucho 400 días de una
+  vez. En el móvil esperan hasta 20.000 puntos (más de dos meses); después se pierden los más viejos.
+  Con 500 sitios con nombre, el siguiente no se guarda y se dice; hay que vaciar otro.
+- **Errores**: sin memoria para el análisis, o con un fichero dañado, el mes se queda sin cerrar y se intenta más tarde: las
+  filas no se quitan hasta que el Parquet está entero. Privacidad dice «Ahora no se ha podido leer lo guardado». Una fila que
+  el servidor no acepta se descarta sola, sin parar a las demás. Un mes que falla no para a los otros, y mientras se exporta
+  la cuenta no se cierra ninguno.
+- **Reloj**: con el del servidor atrasado, los puntos del móvil esperan en él (503) y no se pierden; los que el móvil apuntó
+  con el suyo adelantado se quitan. La retención sigue al reloj como la papelera, un día por mirada como mucho.
+- **Conflicto**: dos móviles no recogen a la vez: al que ya no recoge se le dice y se para. Un tramo borrado sigue borrado
+  aunque el móvil reenvíe sus puntos; mientras está en la papelera, los que llegan tarde
+  se guardan sin verse, y vuelven si se recupera. La papelera cuenta tiempo visto pasar, como mucho un día por mirada: un reloj adelantado
+  no la vacía.
+- **Vacío**: sin ninguna serie no hay franja ni fila en el calendario, y Privacidad dice desde dónde se enciende. Con un
+  servidor anterior no sale nada de esto.
+- **Móvil**: sin permiso, no se enciende y se ofrece abrir los permisos. Si solo se permite mientras se usa Boni, se recoge
+  solo entonces y se dice. Sin red, los puntos esperan en el móvil. Al cerrar sesión, o al apagarlo desde otro sitio, el móvil
+  deja de recoger y borra lo que esperaba. Si al volver a entrar el móvil tiene otro nombre, se lo dice al servidor, que lo
+  acepta solo si seguía encendido y era ese móvil.
+- **Lo que no se deshace**: un tramo borrado se recupera durante 30 días. Pasados, se rehace el mes sin él; las copias diarias
+  hechas antes lo conservan hasta que caducan, y la app lo dice. Poner nombre a un sitio o crear un evento de una estancia no
+  llevan «Deshacer»: el nombre se cambia o se vacía donde se puso, y el evento se borra como cualquier otro.
+- **Lo que se cuenta de más**: un punto repetido que llega con su mes ya cerrado suma en «apuntes» hasta que el mes se cierra
+  otra vez; en las estancias no se nota.
+
+**Medido** (contenedor de pruebas, 300.000 filas en el mes abierto, tres años de puntos cada cinco minutos): añadir 5 filas,
+0,4 ms; leer 5.000, 9 ms; saber qué ha cambiado, 12 ms; contar lo que ocupa, 134 ms, que solo se pide al abrir Privacidad.
+DuckDB arranca en la imagen del servidor (Alpine).
+
 ## 7. Lo que se queda como está, y por qué
 
 - **`entities`, `types`, `links`**: 14 MB; lo lento ahí se arregla con índices (A-47), no con otra forma. No hay caso
@@ -746,11 +840,11 @@ extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
 - D2, con sus datos y en su servidor (lo demás, medido con su tamaño en otra máquina: §6.2): lo que pesan sus
   diferencias, cuánto tarda la conversión y cuántos registros hubo que completar. Lo dicen `diagnose` y
   `server_measures` en cuanto acabe.
-- D5: DuckDB en el procesador y el disco de su servidor, y si tiene binario para su imagen; el servidor real y DuckDB
-  a la vez; buscar texto y cercanía con índices; días civiles en su zona (se midió con días UTC).
+- D5: DuckDB en el procesador y el disco de su servidor (en su imagen arranca: §6.5); el servidor real y DuckDB a la vez;
+  buscar texto y cercanía con índices. Cuántos puntos da de verdad su móvil con la app cerrada, y cuánta batería gasta.
 - Vectores (memoria y disco), audio (volumen real, dónde se transcribe), el tamaño de una copia local en el móvil.
 - Candidato sin diseñar: lo que Boni anota de sí mismo (llamadas a modelos, accesos de la auditoría, pasos de las
-  ejecuciones) solo se añade y crece con el uso: encaja como series. Se decide al abrir D5.
+  ejecuciones) solo se añade y crece con el uso: encaja como series. No entra en D5: es otra tarea.
 
 ## 9. Decisiones (tomadas el 2026-12-01)
 
@@ -776,9 +870,9 @@ La 4 no tuvo respuesta expresa. De lo que no se tomó queda una línea, con lo q
    *No se tomó*: pasado un año, una versión por día. Se reabre si el historial medido pesa mucho más que lo estimado.
 4. **Qué parte de la máquina es para Boni** (§5). **Sin contestar; lo que hay: el tope del servidor es de 2 GiB desde
    el 2026-12-01**, en su despliegue. «Un cuarto de la máquina» sigue siendo la recomendación del documento, no una
-   decisión suya: lo que falta (hasta 1,5 GiB para el análisis, solo mientras corre) se le pregunta al abrir D5. Sin
+   decisión suya, y D5 no la ha necesitado: su análisis cabe en lo que hay (§6.5). Sin
    verificar: que un despliegue conserve el tope, y que con él algo vaya más rápido (§8).
-   *La otra salida*: quedarse en 512 MiB, con lo que D1 a D4 funcionan igual y D5 no cabe.
+   *La otra salida*: quedarse en 512 MiB, con lo que D1 a D4 funcionan igual y el análisis de D5 no cabe holgado.
 5. **Qué pasa cuando él y un agente cambian el mismo campo a la vez** (D3). **Decidido: la recomendada.** Queda lo
    suyo y lo otro va a la Bandeja. *Cuándo*: en cada choque, sin preguntarle. Ejemplo: corrige el título de una tarea
    en el móvil mientras una automatización lo reescribe; queda su título y en la Bandeja hay una propuesta con el

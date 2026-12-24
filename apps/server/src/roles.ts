@@ -38,6 +38,10 @@ const SAID: Record<Role, string> = {
   done: "hecha",
   amount: "importe",
   category: "categoría",
+  lat: "latitud",
+  lon: "longitud",
+  accuracy: "precisión",
+  who: "quién",
 };
 
 /** The money's movements (the money's code still names its collection: the transition, AGENTS.md). */
