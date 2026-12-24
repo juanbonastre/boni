@@ -394,7 +394,7 @@ Cómo va el servidor se ve sin entrar en su máquina: en Ajustes → Servidor, �
 (también con un token solo de lectura). Sale de lo que ya había: las cuentas de `cli.ts diagnose` y la línea «slow in the last
 minute» del registro, que siguen donde estaban.
 - **Lentitud**: cada minuto lento se suma a su día en `slow-days.json`, junto a las bases de datos: qué tardó más de lo suyo
-  (una petición por su ruta, más de 1 s; un guardado, más de 250 ms; la copia diaria; pasar el WAL a la base; lo de
+  (una petición por su ruta, más de 1 s; un guardado, más de 250 ms; la copia diaria; dejar el WAL en el disco o en la base; lo de
   otro hilo se cuenta también, y `server_measures` lo marca con `beside`: no para a nadie) y qué función tuvo parado al servidor más de medio segundo, con cuántas veces, lo peor y la
   última. Se guardan 14 días y sobreviven a un reinicio; `since` dice desde cuándo, así que un día que no está no tuvo
   nada lento. Son nombres del código y números.
@@ -425,6 +425,24 @@ minute» del registro, que siguen donde estaban.
 - **Conflicto**: dos a la vez comparten la misma lectura; una colección que se cierra mientras se mide ya no se dice.
 - **Vacío**: «Nada lento desde…», «Sin turnos». Un servidor de antes no tiene «Medidas».
 - **Móvil**: las mismas listas en una columna.
+
+## Guardados (2026-12-24, tarea 174, A-60)
+Un guardado escribe en el WAL del almacén de su cuenta y no espera al disco (`synchronous = NORMAL`). Lo hacía el primero después de cada vuelco del
+WAL a la base: SQLite empieza entonces el WAL de nuevo y espera a que su cabecera esté en el disco. Con un vuelco cada
+quince segundos le tocaba a uno de cada pocos guardados sueltos, y en el NAS esa espera es de 0,7 s, y hasta 1,5 s.
+- **Cada quince segundos** el hilo de `checkpoint.ts` deja en el disco el WAL que haya cambiado (`fsync`), sin volcarlo.
+  Un corte de luz pierde como mucho lo guardado en esos segundos. Antes, lo de un WAL de menos de 256 KB esperaba además a que
+  lo escribiera el sistema.
+- **A las 4.000 páginas** (16 MB, unos 130 guardados) lo vuelca, y cuando lo ha pasado todo, el guardado siguiente espera. Si
+  alguien estaba leyendo o guardando, lo que falta se pasa en la vuelta siguiente, como antes.
+- **Esa espera no se quita**: con el WAL a medio empezar, un corte de luz mezclaría páginas viejas y nuevas. En una
+  simulación hecha a mano (no está en las pruebas), sin ella 12 de 300 cortes rompieron el almacén; con ella, ninguno de 700.
+- **Lo que no cambia**: un archivo adjunto espera a estar en el disco antes de que se guarde su registro, y `system.db`
+  (cuentas y dispositivos) hace sus vuelcos como antes.
+
+Medido en una máquina de disco rápido, con un disco que tarda 0,8 s en cada `fsync` y guardados sueltos: esperaban 10 de 54,
+y ahora ninguno de 66. Sin contar el disco, un guardado en un almacén del tamaño del real cuesta de 1 a 7 ms. En el servidor lo dice
+`server_measures`: las veces de `commit` por día.
 
 ## Lecturas largas (2026-12-24, tareas 173 y 174, DT-36, A-59)
 Lo que lee un almacén entero, o una colección entera, lo hace otro hilo con una conexión abierta solo para leer, y el

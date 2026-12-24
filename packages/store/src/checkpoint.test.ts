@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -105,7 +105,7 @@ describe("checkpoints of the WAL from a thread of their own (task 43)", () => {
     const cp = startCheckpoints({
       paths: () => [path, join(path, "..", "none.db")],
       everyMs: 30,
-      minBytes: 1,
+      minFrames: 1,
       log: (l) => lines.push(l),
     });
     cleanups.push(() => cp.stop());
@@ -117,7 +117,7 @@ describe("checkpoints of the WAL from a thread of their own (task 43)", () => {
       }
       return true;
     };
-    // Many frames: said in the log, as the worker's own line (a database that is not there is not).
+    // Said in the log, as the worker's own line (a database that is not there is not).
     expect(
       await until(() => lines.some((l) => /^wal checkpoint: user\.db \d+ of \d+ frames/.test(l))),
     ).toBe(true);
@@ -131,5 +131,81 @@ describe("checkpoints of the WAL from a thread of their own (task 43)", () => {
     ).toBe(true);
     expect(lines.some((l) => /failed/.test(l))).toBe(false);
     await cp.stop();
+  });
+
+  it("A-60 · the WAL starts over only once it holds its frames, not after each look: a save does not wait for the disk (task 174)", {
+    timeout: 40_000,
+  }, async () => {
+    const { store, path } = filled({ autoCheckpoint: false });
+    checkpointOnce(path); // the WAL of `filled` is over the limit: from here it starts over with the next save
+    const save = (i: number) => store.setSetting("look", String(i));
+    save(0);
+    // The two salts of the WAL's header change when it starts over; the commit that does it syncs the header.
+    const salts = () => readFileSync(`${path}-wal`).subarray(16, 24).toString("hex");
+    const first = salts();
+    const done: number[] = [];
+    const lines: string[] = [];
+    const minFrames = 200;
+    const cp = startCheckpoints({
+      paths: () => [path],
+      everyMs: 20,
+      minFrames,
+      onDone: (ms) => done.push(ms),
+      log: (l) => lines.push(l),
+    });
+    cleanups.push(() => cp.stop());
+    const until = async (ok: () => boolean) => {
+      const t0 = clock();
+      while (!ok() && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
+      return ok();
+    };
+    // Five saves, each on the disk before the next: a look that checkpointed would start the WAL over with each.
+    for (let i = 1; i <= 5; i++) {
+      const n = done.length;
+      save(i);
+      expect(await until(() => done.length > n)).toBe(true);
+    }
+    expect(salts()).toBe(first);
+    expect(lines).toEqual([]);
+    // Nothing written: once the last save is surely on the disk, the looks leave the disk alone.
+    const quiet = async () => {
+      const n = done.length;
+      await new Promise((r) => setTimeout(r, 300));
+      return done.length === n;
+    };
+    let rests = false;
+    for (let i = 0; i < 20 && !rests; i++) rests = await quiet();
+    expect(rests).toBe(true);
+    // Its frames reached: checkpointed whole, and the next save starts it over.
+    for (let i = 0; i < 2 * minFrames; i++) save(i);
+    expect(await until(() => lines.some((l) => /^wal checkpoint: user\.db /.test(l)))).toBe(true);
+    await cp.stop();
+    checkpointOnce(path); // whatever a save left while the worker was at it
+    save(-1);
+    expect(salts()).not.toBe(first);
+    expect(store.setting("look")).toBe("-1");
+  });
+
+  it("A-60 · each WAL written is synced, and a sync that fails is said and tried again (task 174)", {
+    timeout: 30_000,
+  }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "boni-wal-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    // A device refuses to be synced: the refusal is the proof that the worker asked for it.
+    symlinkSync("/dev/null", join(dir, "user.db-wal"));
+    const lines: string[] = [];
+    const done: number[] = [];
+    const cp = startCheckpoints({
+      paths: () => [join(dir, "user.db")],
+      everyMs: 20,
+      onDone: (ms) => done.push(ms),
+      log: (l) => lines.push(l),
+    });
+    cleanups.push(() => cp.stop());
+    const t0 = clock();
+    while (lines.length < 2 && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    for (const l of lines) expect(l).toMatch(/^wal checkpoint failed: .*fsync/);
+    expect(done).toEqual([]);
   });
 });
