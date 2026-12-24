@@ -13,6 +13,7 @@ import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { proposalDoc, proposeAutomation } from "./assistant.ts";
 import { boniOwn, stepErrorCode } from "./boni.ts";
+import { libraryOf } from "./library.ts";
 import { type Held, heldOf } from "./mailAgain.ts";
 import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
@@ -69,6 +70,13 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
       'An automation is {"name", "steps": [{"id", "name", "type", "params": {<key>: value}}], "arrows": [{"from": {"step", "output"}, "to": {"step", "input"}}]}: a trigger first, then steps of the catalogue joined by arrows (output "main", "yes", "no", "other" or "error"; input "main", or "a" and "b" of «Combinar»). A step\'s write may be "yes", "ask" or "no": a proposal always comes as "ask", and only the owner sets "yes" in Boni.',
     steps: CATALOGUE.map(typeOf),
     collections,
+    // «Funciones» (AU-147): what a code or an expression may call, by its inputs; its code stays in Boni.
+    functions: libraryOf(c.store).map((f) => ({
+      name: f.name,
+      about: f.about,
+      inputs: f.inputs,
+      call: `$fn('${f.name}', { ${f.inputs.map((i) => `${i.name}: …`).join(", ")} })`,
+    })),
     automations: c.store.journal.automations().map((r) => {
       const p = boniOwn(r.by) ? null : publishedOf(c.store, r.id);
       return {

@@ -13,6 +13,7 @@ import {
   type EvalRequest,
   type EvalResponse,
   evalLimitsOf,
+  hashedText,
   MAX_READ_BYTES,
   type RunError,
   shortMessage,
@@ -57,8 +58,8 @@ const bodyOf = (kind: EvalRequest["kind"], source: string) =>
  * not parse is left to the world, which says where. One that parses is then made in a context of its own, with nothing
  * of the call in it, and must give back the one function its whole text is.
  */
-function closesItsFunction(runtime: QuickJSRuntime, body: string): boolean {
-  const text = `(function anonymous(\n) {\n${body}\n})`;
+function closesItsFunction(runtime: QuickJSRuntime, body: string, args = ""): boolean {
+  const text = `(function anonymous(${args}\n) {\n${body}\n})`;
   const scratch = runtime.newContext();
   try {
     const compiled = scratch.evalCode(text, "check.js", { compileOnly: true });
@@ -84,6 +85,12 @@ function closesItsFunction(runtime: QuickJSRuntime, body: string): boolean {
     scratch.dispose();
   }
 }
+
+/**
+ * The names a saved function's code is given in the place of the step's (AU-147), in the order world.js calls it:
+ * `$json` is its inputs, `$col` only reads, `console` says which function wrote; the rest it is not given.
+ */
+const FUNCTION_ARGS = ["$json", "$col", "console", "$input", "$", "$fn", "$page"];
 
 const MEMORY = /out of memory|\bOOM\b|memory access out of bounds|Cannot enlarge memory/i;
 const LEVELS = new Set(["log", "info", "warn", "error"]);
@@ -115,7 +122,7 @@ async function evaluate(
   opts: { module?: WebAssembly.Module },
 ): Promise<EvalResponse> {
   const limits: EvalLimits = evalLimitsOf(req);
-  if (sha256(req.sources.join("\n")) !== req.hash)
+  if (sha256(hashedText(req)) !== req.hash)
     return fail(req.id, "invalid", "el código no es el de su huella");
   const perRow = req.mode === "perRow";
   let started = performance.now();
@@ -216,6 +223,15 @@ async function evaluate(
     deadline = Date.now() + limits.ms;
     const bodies = req.sources.map((s) => bodyOf(req.kind, s));
     const escaped = bodies.flatMap((b, i) => (closesItsFunction(runtime, b) ? [i] : []));
+    const functions = Object.entries(req.functions ?? {}).map(([name, f]) => {
+      const body = bodyOf("code", f.source);
+      return {
+        name,
+        inputs: f.inputs,
+        body,
+        escaped: closesItsFunction(runtime, body, FUNCTION_ARGS.join(",")),
+      };
+    });
     if (stopped || tooBig) return box(null);
     const world = vm.evalCode(WORLD, "boni.js");
     if (world.error) {
@@ -231,6 +247,8 @@ async function evaluate(
         sources: req.sources,
         bodies,
         escaped,
+        functions,
+        functionArgs: FUNCTION_ARGS,
         input: req.input,
         from: req.from,
         steps: req.steps,

@@ -181,6 +181,7 @@ export async function preview(input: PreviewInput, box: Box): Promise<Preview> {
           input: sent,
           steps,
           literal,
+          functions: input.automation.functions ?? [],
           // An expression reads no collection: `today` is what a connection's filter would use, and it has none.
           connections: [],
           collectionNamed: () => undefined,

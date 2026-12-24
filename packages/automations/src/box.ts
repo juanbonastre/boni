@@ -25,6 +25,7 @@ import {
 } from "./connections.ts";
 import { Denied, type Gate, type Labelled, type StoredRow } from "./effects.ts";
 import type { StartedBy } from "./engine.ts";
+import type { SavedFunction } from "./format.ts";
 import { type FieldsRead, readCode } from "./javascript.ts";
 import type { Cell, Row } from "./rows.ts";
 import type { WriteAction, WriteRequest } from "./writes.ts";
@@ -74,6 +75,11 @@ export interface BoxJob {
    * the code as saved found and its connection allows, and nothing else. Absent or empty: `$col` only reads.
    */
   writes?: Record<string, readonly WriteAction[]>;
+  /**
+   * The saved functions its sources call (AU-147), by name: the names of their inputs and their code, a function's
+   * body whose `$json` is its inputs. Absent when they call none.
+   */
+  functions?: Record<string, { inputs: readonly string[]; source: string }>;
 }
 
 /** A line of «Consola» (AU-33): what `console.log` was given, as text, and the line of the source that wrote it. */
@@ -165,6 +171,8 @@ export interface EvaluateInput {
   steps: Record<string, { rows: readonly Row[]; item?: readonly (number | null)[] }>;
   /** The label of the code itself: what the owner wrote (`Scope.literal`); from F15, a model's when a model wrote it. */
   literal: Label;
+  /** The saved functions the automation runs with (`Automation.functions`): only the ones called are sent. */
+  functions?: readonly SavedFunction[];
   /** The step's connections: the only collections its code may read, each with its limits. */
   connections: readonly Connection[];
   /** A collection's key by the name written in `$col('…')`. */
@@ -261,6 +269,10 @@ export async function evaluate(
   const all = input.kind === "code" && input.mode === "all";
   const count = all ? 1 : sent.length;
   const writes = input.kind === "code" ? grantedOf(readings[0], input) : {};
+  const called = new Set(readings.flatMap((r) => r.functions.map((f) => f.name)));
+  const functions = (input.functions ?? [])
+    .filter((f) => called.has(f.name))
+    .map((f) => [f.name, { inputs: f.inputs.map((i) => i.name), source: f.code }] as const);
   const base: Label[] = [];
   const sharedLabel = join(...(shared as [Label, ...Label[]]));
   if (all) base.push(join(sharedLabel, ...own));
@@ -312,6 +324,7 @@ export async function evaluate(
         run: input.run,
         reads,
         ...(Object.keys(writes).length ? { writes } : {}),
+        ...(functions.length ? { functions: Object.fromEntries(functions) } : {}),
       };
       const bytes = jsonBytes(job);
       if (bytes > CODE_LIMITS.inputBytes)

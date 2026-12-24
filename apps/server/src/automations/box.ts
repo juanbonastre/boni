@@ -29,6 +29,7 @@ import {
   type EvalLimits,
   type EvalRequest,
   type EvalResponse,
+  hashedText,
   MAX_REQUEST_BYTES,
   type WireEvaluated,
   ZONE_YEARS,
@@ -82,7 +83,7 @@ export function requestOf(job: BoxJob): EvalRequest {
     kind: job.kind,
     mode: job.kind === "code" ? job.mode : "perRow",
     sources: job.sources,
-    hash: codeHash(job.sources.join("\n")),
+    hash: codeHash(hashedText(job)),
     input: job.input as EvalRequest["input"],
     from: job.from,
     steps: job.steps as EvalRequest["steps"],
@@ -93,6 +94,7 @@ export function requestOf(job: BoxJob): EvalRequest {
     run: job.run,
     reads: job.reads as EvalRequest["reads"],
     ...(job.kind === "code" && job.writes ? { writes: job.writes } : {}),
+    ...(job.functions ? { functions: job.functions } : {}),
     limits: BOX_LIMITS,
   };
 }

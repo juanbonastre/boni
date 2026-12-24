@@ -110,6 +110,7 @@ export {
 } from "./merge.ts";
 export { MIGRATIONS, migrate } from "./migrations.ts";
 export type { PageShownRow } from "./pageShown.ts";
+export type { SavedFunctionRow } from "./savedFunctions.ts";
 export {
   type Actor,
   AI_LEVELS,

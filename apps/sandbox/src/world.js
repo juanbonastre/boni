@@ -1,6 +1,6 @@
 // The world an automation's JavaScript runs in, inside the box's QuickJS (docs/automatizaciones.md §5.3, §5.4; loaded
 // by evaluate.ts into each new interpreter): what the code may name (`$json`, `$input`, `$`, `$col`, `$now`, `$today`,
-// `$run`, `$page`, `$date`, `console`), the request's clock and chance, the dates' help, a world frozen whole before
+// `$run`, `$page`, `$date`, `$fn`, `console`), the request's clock and chance, the dates' help, a world frozen whole before
 // the first row and the data copied for each evaluation, so one row's evaluation cannot leave anything to the next
 // (AU-37). This script's value is the
 // function evaluate.ts calls with the request and the four functions of the host; nothing of it stays on `globalThis`.
@@ -390,6 +390,14 @@
       this.#ms = ms;
       received(this);
     }
+    /** The same date with nothing of who made it (a class of its own, a proxy); null: it is no date of Boni's. */
+    static same(x) {
+      try {
+        return new BoniDate(x.#day, x.#ms);
+      } catch {
+        return null;
+      }
+    }
     #local() {
       return this.#day !== null ? { day: this.#day, minute: 0 } : toLocal(this.#ms);
     }
@@ -687,32 +695,36 @@
     if (own.includes("remove")) out.remove = (id) => request(name, "remove", id, undefined);
     return out;
   };
-  const collections = new Map();
-  const $col = function $col(name) {
-    if (typeof name !== "string") throw new Error("$col: el nombre de la colección es un texto");
-    let c = collections.get(name);
-    if (!c) {
-      const query = (q, what) => {
-        if (q === undefined) return {};
-        if (q === null || typeof q !== "object")
-          throw new Error(`${what}: espera un objeto, como { where, sort, limit }`);
-        return q;
-      };
-      c = received({
-        find: (q) => {
-          const { where, sort, limit } = query(q, "find");
-          return ask({ collection: name, op: "find", where, sort, limit });
-        },
-        get: (id) => ask({ collection: name, op: "get", id }),
-        count: (q) => ask({ collection: name, op: "count", where: query(q, "count").where }),
-        sum: (field, q) =>
-          ask({ collection: name, op: "sum", field, where: query(q, "sum").where }),
-        ...writers(name),
-      });
-      collections.set(name, c);
-    }
-    return c;
+  /** `$col` with what `more(name)` adds to its four reads: what a «Código» may save, nothing for a saved function. */
+  const collectionsWith = (more) => {
+    const collections = new Map();
+    return function $col(name) {
+      if (typeof name !== "string") throw new Error("$col: el nombre de la colección es un texto");
+      let c = collections.get(name);
+      if (!c) {
+        const query = (q, what) => {
+          if (q === undefined) return {};
+          if (q === null || typeof q !== "object")
+            throw new Error(`${what}: espera un objeto, como { where, sort, limit }`);
+          return q;
+        };
+        c = received({
+          find: (q) => {
+            const { where, sort, limit } = query(q, "find");
+            return ask({ collection: name, op: "find", where, sort, limit });
+          },
+          get: (id) => ask({ collection: name, op: "get", id }),
+          count: (q) => ask({ collection: name, op: "count", where: query(q, "count").where }),
+          sum: (field, q) =>
+            ask({ collection: name, op: "sum", field, where: query(q, "sum").where }),
+          ...more(name),
+        });
+        collections.set(name, c);
+      }
+      return c;
+    };
   };
+  const $col = collectionsWith(writers);
 
   // The console (AU-33): text, with the line of the source that wrote it; the host counts and keeps the lines.
   // The lines `Function` and `bodyOf` add before the source.
@@ -755,29 +767,144 @@
     error: writer("error"),
   };
 
+  // The saved functions (AU-147): each made once, like the sources, with its own `$json` (its inputs), a `$col` that
+  // only reads and a `console` that says it wrote the line; the step's rows are not among what it is given. A failure
+  // inside one is told as its call's, with the function's name and line, since the source that is marked is the
+  // step's. While one runs (`inside`) the global names are not the step's either, so code it makes of a text or takes
+  // from `globalThis` reaches no more than it does; and what goes in and comes out is copied as data, so nothing of
+  // its own (a getter, a closure) runs later as the step.
+  const readOnly = collectionsWith(() => ({}));
+  let inside = false;
+  const NOT_DATA =
+    "no son datos: es una función, una promesa, un Map, un Set o un ciclo, o los lleva";
+  const dataOf = (x, seen = []) => {
+    if (typeof x === "function" || typeof x === "symbol") throw NOT_DATA;
+    if (x === null || typeof x !== "object") return x;
+    if (x instanceof BoniDate) {
+      const date = BoniDate.same(x);
+      if (!date) throw NOT_DATA;
+      return date;
+    }
+    if (x instanceof RealDate) return new Date(RealDate.prototype.getTime.call(x));
+    if (x instanceof Map || x instanceof Set || x instanceof Promise || seen.includes(x))
+      throw NOT_DATA;
+    seen.push(x);
+    let out;
+    if (Array.isArray(x)) {
+      out = [];
+      for (let i = 0; i < x.length; i++) out.push(dataOf(x[i], seen));
+    } else {
+      out = {};
+      for (const k of Object.keys(x))
+        Object.defineProperty(out, k, {
+          value: dataOf(x[k], seen),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+    }
+    seen.pop();
+    return out;
+  };
+  const nothing = received({});
+  const saved = new Map();
+  /** The lines `Function` and `bodyOf` add before a function's code. */
+  const FN_LINES = 3;
+  const lineIn = (stack) => {
+    const m = /<input>:(\d+):/.exec(String(stack));
+    return m ? Number(m[1]) - FN_LINES : undefined;
+  };
+  for (const f of req.functions || []) {
+    let made;
+    let broken = f.escaped ? "cierra la función en la que va" : null;
+    if (!broken)
+      try {
+        made = Function(...req.functionArgs, f.body);
+      } catch (e) {
+        broken = String(e.message);
+      }
+    const say = (level) => {
+      return (...args) => {
+        const line = lineIn(new Error().stack);
+        const at = line ? `${f.name}:${line}` : f.name;
+        const text = `${at} · ${args.map(show).join(" ")}`;
+        hostLog(level, text.slice(0, limits.consoleLineChars), -1);
+      };
+    };
+    const own = received({
+      log: say("log"),
+      info: say("info"),
+      warn: say("warn"),
+      error: say("error"),
+    });
+    saved.set(f.name, { made, broken, own, inputs: f.inputs });
+  }
+  const $fn = function $fn(name, given) {
+    const f = typeof name === "string" ? saved.get(name) : undefined;
+    if (!f)
+      throw new Error(`$fn('${String(name)}'): no hay ninguna función guardada con ese nombre`);
+    if (f.broken) throw new Error(`$fn('${name}'): ${f.broken}`);
+    const from = given === undefined ? nothing : given;
+    if (from === null || typeof from !== "object" || Array.isArray(from))
+      throw new Error(
+        `$fn('${name}'): espera sus entradas en un objeto, como { ${f.inputs.join(", ")} }`,
+      );
+    const inputs = {};
+    for (const k of f.inputs) {
+      if (!(k in from)) throw new Error(`$fn('${name}'): falta la entrada «${k}»`);
+      try {
+        inputs[k] = dataOf(from[k]) ?? null;
+      } catch (e) {
+        throw e === NOT_DATA ? new Error(`$fn('${name}'): los valores de «${k}» ${NOT_DATA}`) : e;
+      }
+    }
+    let out;
+    inside = true;
+    try {
+      out = dataOf(f.made(inputs, readOnly, f.own));
+    } catch (e) {
+      if (e === NOT_DATA) throw new Error(`${name}: los valores que devuelve ${NOT_DATA}`);
+      // Said again by an error made here: the function's own could be one with a getter that runs as the step.
+      if (e instanceof Error && e.name === "InternalError" && /out of memory/.test(e.message))
+        throw new InternalError("out of memory");
+      const line = e instanceof Error ? lineIn(e.stack) : undefined;
+      const why = e instanceof Error ? String(e.message) : show(e);
+      const frozen = e instanceof TypeError && FROZEN.test(why) ? `: ${COPY}` : "";
+      throw new Error(`${name}${line ? `, línea ${line}` : ""}: ${why}${frozen}`);
+    } finally {
+      inside = false;
+    }
+    if (out === undefined) throw new Error(`${name}: no devuelve nada (le falta un return)`);
+    return out;
+  };
+
   const globals = {
     $input,
     $,
     $run: received({ test: req.run.test, startedBy: req.run.startedBy }),
     $page: null,
     $date,
+    $fn,
     console,
   };
+  /** The names a saved function does not have, however it reaches them. */
+  const ofTheStep = ["$input", "$", "$fn", "$page"];
   for (const k of Object.keys(globals))
-    Object.defineProperty(globalThis, k, {
-      value: globals[k],
-      enumerable: false,
-      writable: false,
-      configurable: false,
-    });
+    Object.defineProperty(
+      globalThis,
+      k,
+      ofTheStep.includes(k)
+        ? { get: () => (inside ? undefined : globals[k]), enumerable: false, configurable: false }
+        : { value: globals[k], enumerable: false, writable: false, configurable: false },
+    );
   if (isCode)
     Object.defineProperty(globalThis, "$col", {
-      value: $col,
-      writable: false,
+      get: () => (inside ? readOnly : $col),
       configurable: false,
     });
   const getters = {
     $json() {
+      if (inside) return undefined;
       if (row < 0) throw new Error(`$json: ${LIST_ONLY}`);
       return currentRow();
     },
@@ -815,6 +942,9 @@
     globalThis,
     input,
     ...Object.values(steps),
+    ...Object.values(globals),
+    $col,
+    readOnly,
     proto(function* () {}),
     proto(async () => {}),
     proto(async function* () {}),
@@ -826,6 +956,7 @@
     proto(Object.getPrototypeOf(Int8Array)),
     BoniDate.prototype,
     ...made.map((m) => m.fn),
+    ...[...saved.values()].map((f) => f.made),
     ...cited.values(),
   );
 
@@ -922,6 +1053,8 @@
 
   /** One evaluation: every source for the row at `place` of the step's input, in order, or the first that fails. */
   const evaluate = (place) => {
+    // One stopped at a read inside a saved function ran none of its `finally`.
+    inside = false;
     readClock = false;
     readRandom = false;
     asked.clear();

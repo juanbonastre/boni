@@ -56,6 +56,8 @@ export const AGENT_MEMORY = { born: 10, max: 20 } as const;
 export const CITE_SLOTS = ["a", "b", "c", "d"] as const;
 /** «Lecturas» (AU-51): «Las decide la IA» or «Las hace este código». */
 export const AGENT_READS = ["ai", "code"] as const;
+/** The key a code tool carries when it is a function of «Funciones» (AU-147): its inputs and its code are that one's. */
+export const SAVED_TOOL = "saved";
 /**
  * «Herramientas de código» (AU-58): at most 8, each a name the plan calls it by (a name of JavaScript, none of the
  * round's own tools), its inputs (a name and one of `types` each) and its code, which only reads.

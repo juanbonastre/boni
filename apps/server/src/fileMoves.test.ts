@@ -108,6 +108,11 @@ describe("the server's move of the files (docs/datos.md §6.1)", () => {
     expect(copyBefore({ ...o, free: () => 1000 }, 1, o.now?.())).toBeNull();
     expect(await moveFiles({ ...o, free: () => 1000 }, 1)).toBe("blobs");
     expect(lines.at(-1)).toMatch(/^files 1: not moved yet: 0\.0 MB free, the copy before needs/);
+    // Nor while the day's copy or an export is being made by its thread (DT-36, A-59).
+    const release = o.store(1).files.hold();
+    expect(copyBefore(o, 1, o.now?.())).toBeNull();
+    expect(lines.at(-1)).toMatch(/^files 1: not moved yet: a copy or an export is being made/);
+    release();
     const sealed = copyBefore(o, 1, o.now?.()) as string;
     expect(sealed).toBe(join(o.backupsDir, "user-1-before-d1-2026-12-02.db.sealed"));
     // Only the sealed copy, its list and its time are left: no plain copy, no file of the check.

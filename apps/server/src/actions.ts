@@ -19,6 +19,7 @@ import type { UserStore } from "@boni/store";
 import {
   withAutomationActions,
   withConversionActions,
+  withFunctionActions,
   withPublishActions,
   withRunActions,
 } from "./automations/actions.ts";
@@ -53,16 +54,18 @@ export function serverRegistry(): ToolRegistry {
     withRunProposal(
       withRunActions(
         withConversionActions(
-          withPublishActions(
-            withAutomationActions(
-              withConnectorActions(
-                withCalendarActions(
-                  withInboxActions(
-                    withFlowActions(
-                      withFileActions(
-                        withTurnActions(
-                          withDataActions(
-                            withPageActions(withFunctionSteps(withPieces(coreTools()))),
+          withFunctionActions(
+            withPublishActions(
+              withAutomationActions(
+                withConnectorActions(
+                  withCalendarActions(
+                    withInboxActions(
+                      withFlowActions(
+                        withFileActions(
+                          withTurnActions(
+                            withDataActions(
+                              withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                            ),
                           ),
                         ),
                       ),
@@ -152,6 +155,12 @@ export const ROUTE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   // F16 P1: «Volver al formato anterior», «Convertir otra vez» and «Cerrar» on the band (automations/conversion.ts).
   "POST /api/agent/automations/:id/conversion": ["automations.convert"],
   "POST /api/agent/automations/conversion": ["automations.convert"],
+  // «Funciones» (automations/functions.ts, AU-147).
+  "POST /api/agent/automations/functions": ["automations.function"],
+  "POST /api/agent/automations/functions/test": ["automations.test"],
+  "PUT /api/agent/automations/functions/:fn": ["automations.function"],
+  "DELETE /api/agent/automations/functions/:fn": ["automations.function"],
+  "POST /api/agent/automations/functions/:fn/restore": ["automations.function"],
   // A page's chat (pageChat.ts, D-61) is a flow: made for its page and changed in its block's panel.
   "POST /api/agent/chats": ["flows.save"],
   "PUT /api/agent/chats/:id": ["flows.save"],
@@ -279,6 +288,11 @@ export const ROUTE_RUNS: Readonly<Record<string, string>> = {
   "POST /api/agent/automations/:id/runs/:run/pin": "automations.pin",
   "POST /api/agent/automations/:id/conversion": "automations.convert",
   "POST /api/agent/automations/conversion": "automations.convert",
+  "POST /api/agent/automations/functions": "automations.function",
+  "POST /api/agent/automations/functions/test": "automations.test",
+  "PUT /api/agent/automations/functions/:fn": "automations.function",
+  "DELETE /api/agent/automations/functions/:fn": "automations.function",
+  "POST /api/agent/automations/functions/:fn/restore": "automations.function",
 };
 
 /**
@@ -678,6 +692,7 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "automations.answer": { why: NOT_IN_MCP },
   "automations.pin": { why: NOT_IN_MCP },
   "automations.convert": { why: NOT_IN_MCP },
+  "automations.function": { why: NOT_IN_MCP },
   "automations.accept_run": {
     why: "The owner's touch: a run's proposal is his card in the Bandeja, accepted from a personal device (AU-193)",
   },

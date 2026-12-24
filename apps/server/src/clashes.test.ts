@@ -17,6 +17,7 @@ import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import { type AsideRead, mcpAnswer, mcpRead } from "./mcp.ts";
 import { seed } from "./seed.test-util.ts";
 
 /** Several who write one record over the server (docs/datos.md DT-15, DT-16), with invented data only. */
@@ -583,7 +584,21 @@ describe("what one did since a moment, taken back", () => {
     expect((await call("GET", "/api/data/audit/undo-by?since=ayer")).status).toBe(400);
   });
 
-  it.todo(
-    "DT-36 · long reads run in threads that only read (task 174, in a pull request of its own)",
-  );
+  it("DT-15, DT-36 · what the owner writes while another thread reads for an assistant is something it has not seen", async () => {
+    const e = task();
+    // The thread's answer comes after his change, and is what there was before it.
+    const slow: AsideRead = async (tool, args, at) => {
+      const read = mcpRead(store, tool, args, at, "Europe/Madrid");
+      await put(e.id, { [F.lugar as string]: "Despacho" });
+      return read;
+    };
+    const params = { name: "query", arguments: { collection: "Tareas" } };
+    const ask = { jsonrpc: "2.0", id: 1, method: "tools/call", params };
+    const none = undefined;
+    // biome-ignore format: only the last one is said
+    await mcpAnswer(store, "asistente", ask, none, none, none, none, none, none, none, none, none, slow);
+    const r = await mcp("set_properties", { id: e.id, properties: { lugar: "Biblioteca" } });
+    expect(r.json.not_written).toHaveLength(1);
+    expect(now(e.id, "lugar")).toBe("Despacho");
+  });
 });
