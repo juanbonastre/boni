@@ -7,6 +7,107 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (fifty-ninth) — server 0.8.135 · Boni desktop 0.4.100 · Boni Calendar desktop 0.8.32 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, repairs: faults of the last two releases that lost data or misled, found by using them,
+and what you keep from the models now kept in four more places. It also gives what Boni remembers of you a screen of
+its own, «Memoria». Whoever comes from the server 0.8.133 gets the fifty-eighth release with it, whose entry is just
+below.
+
+Needs:
+- In this order: the server, the two desktop apps, the two Android apps, all on the same day. No app needs the new
+  server to go on working: with 0.8.133 or 0.8.134 the new ones only do not show what it brings, and the old ones work
+  with this server.
+- The server, 0.8.135, first; it replaces 0.8.133 or 0.8.134, with nothing to install in between. From «Ajustes →
+  Servidor», also on the phone, or by asking an assistant for it, with the owner's one-time code. No store migration
+  and no copy by hand: the piece copies the databases with the server stopped.
+- Boni desktop 0.4.100 and Boni Calendar desktop 0.8.32, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.98 or 0.4.99, and 0.8.30 or 0.8.31. An AppImage goes on being replaced by
+  hand.
+- Boni Android 0.2.551 and Boni Calendar Android 0.1.193, from main, through Obtainium, on the same day as the
+  desktop. An app of before shows a backslash in a note's line that the new one wrote and that starts with a number
+  and a dot («1936\. Empieza»).
+- Going back: the server's 0.8.133 and 0.8.134 open the data this release leaves, with nothing to put back (checked in
+  both directions from each, on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). While an
+  older one runs, its faults are back too: the repeated events copied without end, and what is closed to the models
+  read in the four places. With 0.8.133, «Comprobar registro» also says broken after something is deleted for good,
+  without anything being lost.
+
+For him to look at, because it is about his data:
+- **Repeated events that end on another day** (past midnight, or of several days), in a calendar that keeps each
+  repetition as an event of its own. The releases before could copy the last one without end. This one makes no more,
+  and deletes none of those there are. To know whether there are any: open that calendar about a year ahead, on the
+  last day of the repetition; several identical events there are the copies, his to delete.
+- **A chart filtered by «Proyecto o evento»** and saved before goes on by the project's name, and counts 0 € if the
+  project is renamed, until it is opened and saved once more. One filtered by «Con quién» always said 0 €; now it
+  counts that person's expenses.
+
+Not verified: the apps on a real phone; a real model with the closed collections; the owner's own store and disk.
+
+What it brings:
+- Boni Calendar: a repeated event that ends on another day (past midnight, or of several days) no longer makes copies of
+  its last day without end. The copies already made stay: open that calendar about a year ahead, on the last day of the
+  repetition; several identical events there are the copies, yours to delete. The last days of a series that you delete
+  or move earlier no longer come back, and «This and following events» moved to another calendar are no longer doubled.
+- A change that waited without a connection in one browser no longer writes over what another one, or Boni, changed
+  meanwhile: it says there was a conflict. An event of whole days in a calendar kept in «Fecha y hora» stays in it, from
+  0:00 to 0:00. Several events of one series dragged together move once. The calendar no longer stays «Sin conexión»
+  once its date column is back.
+- What you typed in a page or row that was deleted for good elsewhere is no longer trapped: save it as a new page or copy
+  it, and the cross asks twice. Restoring from the Trash also saves what you typed meanwhile. A relation that names
+  something deleted can be changed again. Ctrl+Z no longer gets stuck on something deleted for good.
+- An expense refused when the network returns says so, still counts as not sent, and can be corrected, tried again or
+  discarded with Undo. In «Apuntar gasto», Enter on a name that matches nothing no longer saves the expense without it,
+  and what you have just made elsewhere is in its lists.
+- Rows of a deleted collection stay in the Trash, and restoring one brings its collection back.
+- What you paste keeps all its words: numbers and labels from Word, a year at the start of a line, emoji drawn as
+  pictures. Pasting over everything selected replaces all of it, in a table's cell it stays in the cell, and at the end
+  of a closed toggle it leaves what is inside where it was. A heading such as «C#» keeps its #, one bad link no longer
+  takes the format of its line, and Ctrl+Z in a title undoes a paste of several lines.
+- A chart filtered by «Con quién» counts that person's expenses (it always said 0 €), and one filtered by «Proyecto o
+  evento» follows the project when it is renamed. A chart saved before keeps the name until you save it once more.
+- Automations: answering a second «Preguntar» while the run goes on with the first is no longer lost, nor is an answer
+  given just before the server restarts. A run can be undone or cancelled though one of its rows was deleted for good.
+- What you keep from the models («Opaca», «Restringida» or «Privada», in «Privacidad») stays kept in four places where it
+  still got through:
+  - An automation that searches a collection you closed no longer hands its rows to «Redactar» or another step that a
+    model reads: the step stops and says which collection. An «Agente» works with them without seeing them, and steps
+    without a model go on as before. The same for «Incluir relacionadas» and totals, for a collection you close while a
+    run waits for your answer, and for the rows kept from a test or pinned (test again if one stops for that).
+  - Closing a collection also closes what Boni had already told you from it: the conversation keeps it for you, and the
+    model no longer gets it with your next message.
+  - Something Boni remembered from a note you closed stays closed when that note is deleted for good.
+  - Through the connection for other assistants, a note of an «Opaca» collection no longer shows its title
+    in the notes that point to it.
+- If you close the mails' collection to the models, «Leer correo» stops reading them and says why, and «Revisar
+  instrucciones» learns nothing from them.
+- What an automation copies from a closed collection into an open one stays closed there too, also if you open the first
+  one later: write that value again by hand to open it.
+- What Boni remembers of you has a screen of its own, «Memoria», over the conversation beside «Registro» (on the phone, at
+  the foot of its list) and in «Buscar»:
+  - It is in two parts, «Sobre ti» (how you want Boni to be with you) and «Hechos» (what it knows of your life). All that
+    was there is in «Hechos»; the «⋯» of each thing moves it to the other part, corrects it or takes it out, with
+    «Deshacer».
+  - Each thing says where it comes from, and opens the conversation it was said in.
+  - What a model had saved before Boni asked waits on top for your «Sí»: it was not being used, and nothing was deleted.
+- «¿Lo recuerdo?» lets you pick the part, «Hechos» unless you say otherwise.
+- Tables, pages and lists (task 242). A table with columns left on the right shows it on that edge, and the frame of what
+  has the keyboard's focus in it is no longer cut. An open row names its collection once. The title of a bar list or of
+  a chart lists all its rows, with the keyboard and a finger too. On the phone a row has «Duplicar», held down and in
+  «Más». A list with more options than it shows says so, and what is typed is looked for in all of them: the project of
+  «Apuntar gasto», past the first 500.
+- A mail that waits because 20 questions are without an answer is said as waiting, not as failed, in «Ejecuciones» and in
+  its notice, and «Fallos» leaves it out. Boni reads it by itself once one is answered, as before.
+- A mail server that answers drop by drop no longer keeps a check of the mailbox busy: an answer has two minutes and a
+  connection ten.
+- Needs the server for the last two; with the one of before, the apps say the waiting mail as they did.
+- «Ajustes → Servidor» showed release 58 with no text of what it needs, because of how it was written. A release
+  written so is now refused before it goes out.
+- Nothing new to look for in the apps, but three faults less: a filter added to a chart from its bar and left with no
+  value no longer makes the server refuse the chart, it is left out; what is typed in the form that runs a flow stops at
+  the 2,000 characters the server takes; and an answer of no known shape to an automation's question no longer puts the
+  question away as if it had been dismissed.
+
 ## 2026-12-24 (fifty-eighth) — server 0.8.134 · Boni desktop 0.4.99 · Boni Calendar desktop 0.8.31 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, that the trash can be emptied for good, that what is pasted keeps its format, that Boni
