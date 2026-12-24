@@ -3212,6 +3212,15 @@ export function changedIn(e: unknown): { fields: string[]; row: DataRow } | null
 export const isGone = (e: unknown) =>
   e instanceof ApiError && (e.status === 410 || (e.status === 404 && e.code === "not-found"));
 
+/**
+ * It was deleted for good, not to the trash (task 244): said by a «Restaurar» («purged») and, with `purged` beside the
+ * usual «not-found», by a read or a write. A server of before 0.8.135 says it only to the first.
+ */
+export const isPurged = (e: unknown) =>
+  e instanceof ApiError &&
+  e.status === 404 &&
+  (e.code === "purged" || (isObj(e.body) && e.body.purged === true));
+
 /** A collection of the user's as a database (plan PR 19): its fields, and its rows. */
 export interface DataField {
   id: string;
@@ -4970,8 +4979,11 @@ export class AgentApi {
     parseFound(await this.call("GET", `?q=${queryValue(q)}`, undefined, "api/data/search"));
   deleteRow = async (id: string) =>
     void (await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/data/rows"));
-  restoreRow = async (id: string) =>
-    void (await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/data/rows"));
+  /** `collection`: the name of its collection, when that was deleted too and came back with it (task 244). */
+  restoreRow = async (id: string): Promise<{ collection?: string } | undefined> => {
+    const r = await this.call("POST", `/${encodeURIComponent(id)}/restore`, {}, "api/data/rows");
+    return isObj(r) && typeof r.collection === "string" ? { collection: r.collection } : {};
+  };
   /** A part of a collection with its own level: added (no id), changed or removed. */
   saveRule = async (
     type: string,

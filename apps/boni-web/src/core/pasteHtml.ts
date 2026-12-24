@@ -2,10 +2,11 @@
  * What is copied from a web page, a mail or a document, as a page's blocks (task 238, D-67): its headings, lists, boxes
  * to tick, quotes, code, tables and lines are blocks, and its bold, italics, struck words, code and links the Markdown
  * a person would write. The HTML is only read, in a document apart that runs, loads and paints nothing; its
- * colours, fonts, images and everything else are left behind. With nothing of that in it, it is no more than its plain
- * text (null), which goes in as ever.
+ * colours, fonts, images and everything else are left behind (an emoji drawn as a picture is its emoji). With nothing
+ * of that in it, it is no more than its plain text (null), which goes in as ever (`blocksOfText`). No word is lost: a
+ * number that a list of Boni's would not show there («1936.», «Artículo 1.», «1.2.3.») stays in its line (task 244).
  */
-import { markdownToBlocks, PAGE_LIMITS } from "@boni/views";
+import { markdownToBlocks, PAGE_LIMITS, readMarkdown } from "@boni/views";
 import type { Page } from "./agent.ts";
 import { destText, opensOutside, readInline } from "./inline.ts";
 
@@ -33,11 +34,18 @@ interface Line {
   level?: 1 | 2 | 3;
   indent?: number;
   done?: boolean;
+  /** Its number or label as it was written («5.», «Artículo 1.»), where it was. */
+  label?: string;
+}
+/** A numbered item as it was written: its number (NaN: a label no list shows) and its line with it. */
+interface Said {
+  n: number;
+  text: string;
 }
 
 /** Never words of the text: what draws, plays or is pressed, and a formula's source beside the formula. */
 const SKIPPED = new Set(
-  "head style script title template noscript svg annotation annotation-xml img picture video audio canvas iframe object select textarea button input".split(
+  "head style script title template noscript svg annotation annotation-xml video audio canvas iframe object select textarea button input".split(
     " ",
   ),
 );
@@ -88,7 +96,8 @@ function styled(el: Element, tag: string, style: string, was: Style): Style {
   let href = was.href;
   if (tag === "a") {
     const to = (el.getAttribute("href") ?? "").trim();
-    href = opensOutside(to) ? to : "";
+    // As a browser writes them: Markdown holds an address with neither.
+    href = opensOutside(to) ? to.replace(/</g, "%3C").replace(/>/g, "%3E") : "";
   }
   const ws = css(style, "white-space");
   return { f, href, pre: ws ? kept(ws) : was.pre };
@@ -97,8 +106,104 @@ function styled(el: Element, tag: string, style: string, was: Style): Style {
 const children = (el: Element) => [...el.children];
 const tagOf = (el: Element) => el.tagName.toLowerCase();
 
-/** The blocks the copied HTML says, or null when it says no more than its plain text. */
-export function blocksOfHtml(html: string, newId: () => string): Block[] | null {
+/** What a picture among words says in their place: an emoji's, or that of one as small as a letter; "" for any other. */
+function altOf(img: Element, style: string): string {
+  const alt = (img.getAttribute("alt") ?? "").trim();
+  if (!alt || alt.length > 30) return "";
+  const sizes = ["width", "height"].map((x) =>
+    Number.parseFloat(css(style, x) || (img.getAttribute(x) ?? "")),
+  );
+  const emoji =
+    /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(alt) ||
+    /^:[\w+-]+:$/.test(alt) ||
+    !WORD.test(alt);
+  return emoji || sizes.some((n) => n > 1 && n <= 32) ? alt : "";
+}
+
+/** What Word writes before a paragraph of a list by itself («1.2.», «Artículo 1.»); "" for a dot or a sign. */
+function wordLabel(el: Element): string {
+  const mark = [...el.querySelectorAll("[style]")].find(
+    (x) => css(cssOf(x), "mso-list") === "ignore",
+  );
+  const said = (mark?.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (!mark || !WORD.test(said)) return "";
+  // Its fonts of signs draw a letter as a square, an arrow…
+  const fonts = [mark, mark.parentElement].map((x) => (x ? css(cssOf(x), "font-family") : ""));
+  const sign = said === "o" || /symbol|dings|courier/.test(fonts.join(" "));
+  return sign && [...said].length === 1 ? "" : said;
+}
+
+/** The number a label is, as a list of Boni's shows it; NaN for any other. */
+const numberOf = (label: string) =>
+  Number(/^\(?([1-9]\d{0,8})[.)]?$/.exec(label)?.[1] ?? Number.NaN);
+/**
+ * Items whose number is not the one their list would show are a line of text with it. A list starts at 1, or goes on
+ * from the `above` items it lands under; one with every number 1 is Markdown's.
+ */
+function counted(
+  blocks: readonly Block[],
+  said: ReadonlyMap<string, Said>,
+  above: number,
+): Block[] {
+  /** The last number of the list at each depth. */
+  const last: number[] = [];
+  let top = true;
+  return blocks.map((b) => {
+    const depth = ("indent" in b && b.indent) || 0;
+    const from = top && !depth ? above : 0;
+    if (!depth) top = false;
+    if (b.type !== "numbered") {
+      last.length = Math.min(last.length, depth);
+      return b;
+    }
+    const was = last[depth];
+    const next = (was ?? from) + 1;
+    const own = said.get(b.id);
+    if (own && own.n !== next && !(own.n === 1 && (was ?? 1) === 1)) {
+      last.length = Math.min(last.length, depth);
+      return { ...b, type: "text", text: own.text } as Block;
+    }
+    last.length = Math.min(last.length, depth + 1);
+    last[depth] = own?.n ?? next;
+    return b;
+  });
+}
+
+/** The blocks of a plain text copied elsewhere, read as Markdown. `above`: the items of the list it lands under. */
+export function blocksOfText(text: string, above = 0): Block[] {
+  const { blocks, source } = readMarkdown(text);
+  const said = new Map<string, Said>();
+  for (const b of blocks) {
+    const at = source.spans.get(b.id);
+    if (b.type !== "numbered" || !at) continue;
+    const label = /^\s*(\d+[.)])/.exec(text.slice(at.from, at.to))?.[1] ?? "";
+    said.set(b.id, { n: numberOf(label), text: `${label} ${b.text}` });
+  }
+  return counted(blocks, said, above);
+}
+
+/** A cell's words with their bars escaped, which would end it. */
+const barred = (s: string) =>
+  s.replace(/(?<!\\)(\\*)\|/g, (_m, b: string) => `${b.length % 2 ? b : `${b}\\`}|`);
+/** A text as a table's cell says it: in one line, and nothing in it ends the cell. */
+export function inCellText(text: string): string {
+  const line = text.includes("\n")
+    ? text
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join(" ")
+    : text;
+  const said = barred(line);
+  // A `\` at its end would escape the bar after it.
+  return (/(?<!\\)\\+$/.exec(said)?.[0].length ?? 0) % 2 ? `${said}\\` : said;
+}
+
+/**
+ * The blocks the copied HTML says, or null when it says no more than its plain text. `above`: the items of the list it
+ * lands under.
+ */
+export function blocksOfHtml(html: string, newId: () => string, above = 0): Block[] | null {
   if (!html.includes("<")) return null;
   const body = new DOMParser().parseFromString(html, "text/html").body;
   // An editor of code copies its lines as they look, colours and all: they are plain text.
@@ -110,14 +215,18 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
   let formatted = false;
   let line: Line = { kind: "text" };
   const put = (b: Block) => out.push(b);
+  /** The numbered items whose number was written, by their block's id. */
+  const said = new Map<string, Said>();
   const indent = (): { indent?: 1 | 2 | 3 | 4 } =>
     line.indent ? { indent: line.indent as 1 | 2 | 3 | 4 } : {};
 
   /** The words read until now are a line: a block of its kind. */
   const flush = () => {
-    const words = tidy(chars);
+    let words = tidy(chars);
     chars = [];
     if (!words.length) return;
+    const own = words;
+    if (line.label) words = [...plainChars(`${line.label} `), ...words];
     const heading =
       line.kind === "heading" ? inlineOf(words.map((x) => ({ ...x, f: x.f & ~STRONG }))) : "";
     if (heading && heading.length <= PAGE_LIMITS.heading) {
@@ -129,7 +238,9 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     if (words.some((x) => x.f || x.href)) formatted = true;
     if (line.kind === "bullet" || line.kind === "numbered") {
       formatted = true;
-      put({ id: newId(), type: line.kind, text, ...indent() });
+      const id = newId();
+      if (line.label) said.set(id, { n: numberOf(line.label), text });
+      put({ id, type: line.kind, text: line.label ? inlineOf(own) : text, ...indent() });
     } else if (line.kind === "todo") {
       formatted = true;
       put({ id: newId(), type: "todo", text, ...(line.done ? { done: true } : {}), ...indent() });
@@ -141,7 +252,10 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
       const [b, more] = /^\s*([-*+]|\d{1,9}[.)]|#{1,3}|>)\s+\S/.test(text)
         ? markdownToBlocks(text)
         : [];
-      put(b && !more ? { ...b, id: newId() } : { id: newId(), type: "text", text });
+      const id = newId();
+      const label = b?.type === "numbered" && /^\s*(\d+[.)])/.exec(text)?.[1];
+      if (label) said.set(id, { n: numberOf(label), text });
+      put(b && !more ? { ...b, id } : { id, type: "text", text });
     }
     // What follows in the same item, after something of its own (code, a table), is a line under it.
     if (line.kind !== "quote") line = { kind: "text" };
@@ -168,7 +282,7 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     }
   };
 
-  const item = (li: Element, s: Style, ordered: boolean, depth: number) => {
+  const item = (li: Element, s: Style, ordered: boolean, depth: number, label: string) => {
     const box =
       li.getAttribute("role") === "checkbox"
         ? li
@@ -182,6 +296,7 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
         kind: box ? "todo" : ordered ? "numbered" : "bullet",
         indent: Math.min(depth, MAX_INDENT),
         ...(done ? { done } : {}),
+        ...(label && !box ? { label } : {}),
       },
       () => walk(li, s, depth),
     );
@@ -192,6 +307,9 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     flush();
     const depth = outer + 1;
     const ordered = tagOf(el) === "ol";
+    // The numbers it says are its own (`start`, `value`), when they are numbers.
+    const own = ordered && /^1?$/.test(el.getAttribute("type") ?? "");
+    let count = own ? Number.parseInt(el.getAttribute("start") ?? "", 10) : Number.NaN;
     for (const n of el.childNodes) {
       // Words loose in the list, which are of no item.
       if (n.nodeType === TEXT) within({ kind: "text" }, () => say(n.textContent ?? "", s));
@@ -199,7 +317,12 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
       const x = n as Element;
       const tag = tagOf(x);
       if (hidden(x, cssOf(x))) continue;
-      if (tag === "li") item(x, styled(x, tag, cssOf(x), s), ordered, depth);
+      if (tag === "li") {
+        const value = own ? Number.parseInt(x.getAttribute("value") ?? "", 10) : Number.NaN;
+        if (!Number.isNaN(value)) count = value;
+        const label = Number.isNaN(count) ? "" : `${count++}.`;
+        item(x, styled(x, tag, cssOf(x), s), ordered, depth, label);
+      }
       // A list right inside another (Google Docs): one level in.
       else if (tag === "ul" || tag === "ol") list(x, s, depth);
       else visit(x, s, depth);
@@ -271,7 +394,7 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     }
     formatted = true;
     const write = (r: Ch[][]) =>
-      `| ${Array.from({ length: width }, (_, i) => inlineOf(r[i] ?? []).replace(/(\\*)\|/g, (_m, b: string) => `${b.length % 2 ? b : `${b}\\`}|`)).join(" | ")} |`;
+      `| ${Array.from({ length: width }, (_, i) => barred(inlineOf(r[i] ?? []))).join(" | ")} |`;
     const head = `${write(rows[0] as Ch[][])}\n|${" --- |".repeat(width)}`;
     // A block holds so much text: a longer table goes on in another, under the same head.
     let text = head;
@@ -292,8 +415,13 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     if (SKIPPED.has(tag) || hidden(el, style)) return;
     const s = styled(el, tag, style, s0);
     if (tag === "br") return breaks();
+    if (tag === "img") return say(altOf(el, style), { ...s, pre: false });
+    // Word's lists are paragraphs that say their list and level, their dot or number written apart; its headings too.
+    const word = /\blevel([1-9])\b/.exec(css(style, "mso-list"));
+    const label = word ? wordLabel(el) : "";
     if (flat) {
       if (BLOCKS.has(tag) || tag === "pre") breaks();
+      if (label) chars.push(...plainChars(`${label} `));
       walk(el, s, depth, true);
       if (BLOCKS.has(tag) || tag === "pre") breaks();
       return;
@@ -322,24 +450,20 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
     if (tag === "ul" || tag === "ol") return list(el, s, depth);
     if (/^h[1-6]$/.test(tag)) {
       const level = Math.min(3, Number(tag[1])) as 1 | 2 | 3;
-      return within({ kind: "heading", level }, () => walk(el, s, depth));
+      return within({ kind: "heading", level, ...(label ? { label } : {}) }, () =>
+        walk(el, s, depth),
+      );
     }
     if (tag === "blockquote") return within({ kind: "quote" }, () => walk(el, s, depth));
-    // Word's lists are paragraphs that say their list and level, their dot or number written apart.
-    const word = /\blevel([1-9])\b/.exec(css(style, "mso-list"));
-    if (word) {
-      const mark = [...el.querySelectorAll("[style]")].find(
-        (x) => css(cssOf(x), "mso-list") === "ignore",
-      )?.textContent;
-      const numbered = /^\s*\(?([0-9]+|[a-z]{1,4})[.)]/i.test(mark ?? "");
+    if (word)
       return within(
         {
-          kind: numbered ? "numbered" : "bullet",
+          kind: label ? "numbered" : "bullet",
           indent: Math.min(MAX_INDENT, Number(word[1]) - 1),
+          ...(label ? { label } : {}),
         },
         () => walk(el, s, depth),
       );
-    }
     if (!BLOCKS.has(tag)) return walk(el, s, depth);
     breaks();
     walk(el, s, depth);
@@ -355,7 +479,9 @@ export function blocksOfHtml(html: string, newId: () => string): Block[] | null 
   };
   walk(body, { f: 0, href: "", pre: false }, -1);
   flush();
-  return formatted && out.length && out.length <= PAGE_LIMITS.blocks ? out : null;
+  return formatted && out.length && out.length <= PAGE_LIMITS.blocks
+    ? counted(out, said, above)
+    : null;
 }
 
 const span = (td: Element, name: string) =>
@@ -370,6 +496,7 @@ function codeOf(pre: Element): string {
       else if (n.nodeType === ELEMENT) {
         const tag = tagOf(n as Element);
         if (tag === "br") text += "\n";
+        else if (tag === "img") text += altOf(n as Element, cssOf(n as Element));
         else if (!SKIPPED.has(tag)) {
           read(n as Element);
           if (tag === "div" && !text.endsWith("\n")) text += "\n";
@@ -384,6 +511,7 @@ function codeOf(pre: Element): string {
     .replace(/\s+$/, "");
 }
 
+const plainChars = (text: string): Ch[] => [...text].map((c) => ({ c, f: 0, href: "" }));
 const space = (c: string | undefined) => c === " " || c === "\t" || c === "\n";
 /** The words of a line without the spaces around it, or beside another. */
 function tidy(chars: readonly Ch[]): Ch[] {
@@ -412,7 +540,10 @@ interface Way {
  * A line's words as Markdown: the first way of writing it that reads back as the same words with the same formats
  * (`readInline`); what Markdown cannot say there (a format that ends in the middle of a mark) goes without it.
  */
-export function inlineOf(words: readonly Ch[]): string {
+export function inlineOf(said: readonly Ch[]): string {
+  // An address Markdown cannot hold goes, and its words stay; the rest of the line keeps its format.
+  const held = new Map([...new Set(said.map((x) => x.href))].map((h) => [h, !h || holds(h)]));
+  const words = said.map((x) => (held.get(x.href) ? x : { ...x, href: "" }));
   const text = words.map((x) => x.c).join("");
   const all = STRONG | EM | STRIKE | CODE;
   const some = words.some((x) => x.f || x.href);
@@ -432,6 +563,12 @@ export function inlineOf(words: readonly Ch[]): string {
         if (saysSame(md, words, text, mask, links)) return md;
       }
   return text;
+}
+
+/** Whether a link to this address, written as Markdown, reads back as a link to it. */
+function holds(href: string): boolean {
+  const { spans } = readInline(`[x](${destText(href)})`);
+  return spans.length === 1 && spans[0]?.kind === "link" && spans[0].href === href;
 }
 
 /** Runs of characters alike by `key`. */

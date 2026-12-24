@@ -26,6 +26,8 @@ export interface Movement {
   people?: string[];
   invited?: string[];
   related?: string[];
+  /** The ids of the records those three name, by the field's name. */
+  ids?: Record<string, string[]>;
   account?: string;
   merchant?: string;
   concept?: string;
@@ -62,6 +64,7 @@ export interface MoneyRec {
   people: string[];
   invited: string[];
   related: string[];
+  ids: Record<string, string[]>;
 }
 
 const NOT_SPENDING = ["ingreso/", "inversion", "transferencia/"];
@@ -113,6 +116,7 @@ const rec = (m: Movement, spending: number, income: number, counted: boolean): M
   people: m.people ?? [],
   invited: m.invited ?? [],
   related: m.related ?? [],
+  ids: m.ids ?? {},
 });
 
 /** One record per movement, plus one per forgiven debt (on its expense's date and fields). */
@@ -186,6 +190,7 @@ export const moneyProfile: Profile<MoneyRec> = {
     const v = (r as unknown as Record<string, unknown>)[field];
     return [typeof v === "string" ? v : ""];
   },
+  ids: (r, field) => (MULTI.has(field) ? (r.ids[field] ?? []) : []),
   folded: new Set(["category", "group", "account", "status", "source"]),
   pathLike: new Set(["category", "group"]),
   number: (r, field) => (field === "amount" ? Math.abs(r.amount) : null),

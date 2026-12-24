@@ -679,7 +679,21 @@ function applyEdits(
 ): CalEvent[] {
   let out = events;
   const ctx: SeriesContext = { newId: () => newEventId(now), now, today };
+  // Several of one series moved together, each with the ones after it: the first one takes them all, the others chosen
+  // among them, which would move them again.
+  const first = new Map<string, { id: string; at: number }>();
+  const seriesOf = (id: string) => events.find((e) => e.id === id)?.series?.id;
+  if (scope === "following")
+    for (const { id, change } of items) {
+      const [sid, ev] = [seriesOf(id), events.find((e) => e.id === id)];
+      if (!sid || !ev || !change.patch?.when) continue;
+      const at = whenStartDay(ev.when);
+      const had = first.get(sid);
+      if (!had || at < had.at) first.set(sid, { id, at });
+    }
   for (const { id, change } of items) {
+    const head = change.patch?.when && first.get(seriesOf(id) ?? "");
+    if (head && head.id !== id) continue;
     const prev = out;
     // Changed as the screen shows it, kept in the event's own zone.
     const was = change.patch ? resolveOccurrence(prev, id) : null;
@@ -2587,11 +2601,15 @@ export const useApp = create<AppState>((set, get) => {
         const { scopePrompt } = get();
         if (scopePrompt) set({ scopePrompt: { ...scopePrompt, left: text } });
       };
+      /** The server's stream is open now. */
+      let followed = false;
       const reload = (snap: RemoteSnapshot) => {
         if (!following(remote)) return;
         whole = true;
         show(snap);
         void saveSnapshot(key, snap);
+        // Answered with the stream open: a refusal before it (its only calendar without a date) is over.
+        if (followed && get().remote.status === "offline") set({ remote: { status: "live" } });
       };
       const fail = (e: unknown) => {
         if (!following(remote)) return;
@@ -2649,6 +2667,7 @@ export const useApp = create<AppState>((set, get) => {
         (live, error) => {
           if (!following(remote)) return;
           if (error?.kind === "unauthorized") return fail(error);
+          followed = live;
           if (live) {
             set({ remote: { status: "live" } });
             void writer.flush();

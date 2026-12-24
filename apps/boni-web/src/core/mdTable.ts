@@ -46,6 +46,24 @@ function cellsOf(line: string, from: number): Cell[] {
   return out;
 }
 
+/** Whether a stretch of a block's text is all inside one cell of the table it holds, the spaces around its words too. */
+export function inCell(text: string, from: number, to: number): boolean {
+  const t = tableOf(text);
+  const space = (k: number) => text[k] === " " || text[k] === "\t";
+  return (
+    !!t &&
+    [t.head, ...t.rows].some((row) =>
+      row.some((c) => {
+        let a = c.from;
+        let b = c.to;
+        while (space(a - 1)) a--;
+        while (space(b)) b++;
+        return a <= from && to <= b;
+      }),
+    )
+  );
+}
+
 /** The table a text holds (from its first line with one under it of dashes, as many as its cells), or null. */
 export function tableOf(text: string): MdTable | null {
   if (!text.includes("|") || !text.includes("\n")) return null;

@@ -8,8 +8,9 @@
  *
  * Characters are Unicode code points, as Python's `len` counts them (an accent is one, an emoji is one, never cut in
  * half), never bytes or UTF-16 units. Headings are ATX headings (`#` to `######`) outside code fences, the same
- * fences the editor reads (`packages/views/src/markdown.ts`).
+ * fences the editor reads (`packages/views/src/markdown.ts`), their words read as it reads them.
  */
+import { headingWords } from "@boni/views";
 
 /**
  * The most text one answer of `read` carries (code points). Spanish Markdown runs about 3.5 characters per token,
@@ -70,13 +71,6 @@ export function charSlice(s: string, offset: number, length: number): string {
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const ATX = /^ {0,3}(#{1,6})[ \t]+(?![ \t])(.*)$/;
-/** A heading's words, without the marks that may close it («## Title ##»). */
-const headingOf = (s: string) =>
-  s
-    .replace(/(?<![ \t])[ \t]+$/, "")
-    .replace(/(?<![ \t])[ \t]+#+$/, "")
-    .trim();
-
 /** The note's headings in order, each with its level, where it starts and its size (characters). */
 export function outlineOf(text: string): Heading[] {
   const found: { heading: string; level: number; at: number }[] = [];
@@ -97,7 +91,7 @@ export function outlineOf(text: string): Heading[] {
     } else if (f) fence = f[1] as string;
     else {
       const h = ATX.exec(line.replace(/\r$/, ""));
-      const heading = h ? headingOf(h[2] as string) : "";
+      const heading = h ? headingWords(h[2] as string) : "";
       if (h && heading) found.push({ heading, level: (h[1] as string).length, at });
     }
     at += charCount(line) + 1;

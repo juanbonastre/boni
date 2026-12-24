@@ -1,5 +1,12 @@
 import { leaf, rec } from "@boni/agent";
-import type { Column, PropValue, Row } from "@boni/calendar";
+import {
+  type Column,
+  daysFromCivil,
+  fromLocal,
+  type PropValue,
+  type Row,
+  type RowChange,
+} from "@boni/calendar";
 import { type FieldDef, label, type SchemaOp, type TypeDef } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -778,14 +785,18 @@ describe("the calendar over Boni's collections", () => {
       "portatil",
     );
     expect(stale).toEqual({ ok: false, conflict: [e?.entity.id] });
-    // The same device's own change is not a conflict for it.
-    const mine = await cal.apply(
-      v0,
-      [{ op: "upsert", row: { ...row, values: { ...row.values, title: "Otra" } } }],
-      "token-b",
-      "movil",
-    );
-    expect(mine.ok).toBe(true);
+    // Its own change is not a conflict for a session, and is one for another with the same name (task 244).
+    const at = (await cal.snapshot()).version;
+    const write = (title: string, session: string) =>
+      cal.apply(
+        at,
+        [{ op: "upsert", row: { ...row, values: { ...row.values, title } } }],
+        session,
+        "movil",
+      );
+    expect((await write("Otra", "token-b")).ok).toBe(true);
+    expect((await write("Otra más", "token-b")).ok).toBe(true);
+    expect((await write("Otra vez", "token-c")).ok).toBe(false);
   });
 
   it("draws a pending proposal as a read-only row, never written, gone once decided", async () => {
@@ -1558,6 +1569,65 @@ describe("a value a device writes is kept, or left out alone (task 210)", () => 
     expect(r).toMatchObject({ ok: true });
     const titles = (await t.cal.snapshot()).rows.map((x) => x.values.title);
     expect(titles.filter((x) => x === "Tutoría")).toHaveLength(1);
+  });
+
+  it("whole days in a calendar kept in «Fecha y hora» are written from 0:00 to the 0:00 after the last, new or moved there", async () => {
+    const store = openUserStore(":memory:");
+    const def = calendarDef("vuelos", "Vuelos", "agenda/vuelos");
+    seed(
+      store,
+      [
+        {
+          key: "vuelos",
+          name: "Vuelos",
+          folder: "agenda/vuelos/",
+          fields: { salida: "datetime", llegada: "datetime" },
+          calendar: {
+            ...def,
+            columns: [
+              { id: "title", name: "Título", type: "text" },
+              { id: "salida", name: "Salida", type: "datetime" },
+              { id: "llegada", name: "Llegada", type: "datetime" },
+            ],
+            mapping: { title: "title", when: { kind: "range", start: "salida", end: "llegada" } },
+          },
+        },
+        {
+          key: "docencia",
+          name: "Docencia",
+          folder: "agenda/docencia/",
+          calendar: calendarDef("docencia", "Docencia", "agenda/docencia"),
+        },
+      ],
+      { "agenda/docencia/a.md": '---\ntitle: "Congreso"\ndate: "2027-01-14"\n---\n' },
+    );
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    const snap = await cal.snapshot();
+    const old = snap.rows.find((r) => r.values.title === "Congreso") as Row;
+    const range = { salida: "2027-01-14", llegada: "2027-01-15" };
+    const at = (id: string, title: string): RowChange => ({
+      op: "upsert",
+      row: { ...old, id, collectionId: "vuelos", values: { title, ...range } },
+    });
+    const r = await cal.apply(
+      snap.version,
+      [at(old.id, "Congreso"), at("tmp-1", "Nuevo")],
+      "t",
+      "movil",
+    );
+    expect(r).toMatchObject({ ok: true });
+    expect(r).not.toHaveProperty("left");
+    const rows = (await cal.snapshot()).rows.filter((x) => x.collectionId === "vuelos");
+    expect(rows.map((x) => x.values.title).sort()).toEqual(["Congreso", "Nuevo"]);
+    for (const x of rows) {
+      const [from, to] = [x.values.salida, x.values.llegada].map((v) => Date.parse(String(v)));
+      expect(from).toBe(fromLocal(daysFromCivil(2027, 1, 14), 0, store.zone));
+      expect(to).toBe(fromLocal(daysFromCivil(2027, 1, 16), 0, store.zone));
+    }
   });
 
   it("an event moved without its note's text keeps it: a calendar does not show it", async () => {

@@ -9,6 +9,7 @@ import { problemText, readCell } from "../core/cellInput.ts";
 import { titleShown } from "../core/fileName.ts";
 import { localeOf, moment } from "../core/format.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { inOneLine, pasteClean } from "../core/pasteLine.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
 import { dayText } from "../core/recordLine.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
@@ -528,8 +529,9 @@ function RowTitle({
         onChange={(e) => {
           typed.current = true;
           setProblem(null);
-          setText(e.target.value.replace(/\n/g, " "));
+          setText(inOneLine(e.target.value));
         }}
+        onPaste={(e) => pasteClean(e, inOneLine)}
         onBlur={() => {
           setWriting(false);
           commit();

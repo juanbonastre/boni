@@ -422,7 +422,9 @@ interface Arrow { from: { step: string; output: string }; to: { step: string; in
   En la F14d: el grupo ya existe. Cada operación lleva la ejecución en el registro desde la F14c (AU-174), y
   `undoRun` del almacén las deshace todas, la última primero, en una transacción. «Deshacer lo que hizo» (AU-100) es
   esa llamada: todo o nada. Si una fila cambió después de la ejecución, no se deshace ninguna y se dice cuál («No se
-  pudo deshacer: «Comprar pan» cambió después»); nada se pisa. Lo que el dueño aceptó de la propuesta de esa ejecución
+  pudo deshacer: «Comprar pan» cambió después»); nada se pisa. Una fila que el dueño borró para siempre no es un
+  cambio que estorbe: lo demás se deshace sin ella, y una ejecución que espera se cancela aunque no quede nada que
+  deshacer (tarea 244, `answers.test.ts`). Lo que el dueño aceptó de la propuesta de esa ejecución
   (AU-193) se guardó con la misma ejecución y se deshace con ella. Deshecha, la ejecución lo dice con su hora y el
   botón desaparece: no hay «Rehacer». Vale también para una ejecución de la que solo queda el resumen (AU-103),
   porque deshacer lee el registro de operaciones y no el de la ejecución. Deshacer miles de filas tarda lo que
@@ -2613,7 +2615,10 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     no medido); si no cabe, el paso falla sin preguntar y lo dice. Van en el almacén del usuario, con las tablas de
     la ejecución (D-02), y se podan con ella.
   - Aguanta un reinicio del servidor: no es una ejecución interrumpida (AU-190), sigue esperando, y el planificador
-    de horas mira los límites de espera vencidos.
+    de horas mira los límites de espera vencidos. Contestada del todo, su espera ya está vencida: si el reinicio llega
+    antes que su turno, el planificador la sigue (tarea 244, `answers.test.ts`).
+  - Contestar otra de sus preguntas mientras sigue con una respuesta anterior también vale: la respuesta se guarda y
+    tiene su turno detrás (tarea 244, `answers.test.ts`).
   - El límite de tiempo de la ejecución (AU-17) cuenta lo que corre, no lo que espera; las filas escritas y las
     llamadas a modelos se cuentan juntas, antes y después.
   Contestar es un toque en un dispositivo con la sesión de la cuenta, personal o compartido (decisión 26 del §10;

@@ -4,7 +4,7 @@ import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
-import { markPanelEdited, OPTION_LIST_LIMIT, useStore } from "../store.ts";
+import { markPanelEdited, OPTION_LIST_LIMIT, optionList, useStore } from "../store.ts";
 
 /** A source's options, `OPTION_LIST_LIMIT` at most; with `query`, those of all of them it matches. */
 export type OptionsLoader = (source: string, query?: string) => Promise<Option[]>;
@@ -32,6 +32,7 @@ export function FormView({
   mode = "capture",
   submitLabel,
   extra,
+  problems,
 }: {
   form: FormComponent;
   today: string;
@@ -42,6 +43,8 @@ export function FormView({
   mode?: "capture" | "values";
   submitLabel?: string;
   extra?: (values: F.Values) => ReactNode;
+  /** What the server refused of `initial` before the form opened, by field: marked from the start. */
+  problems?: Record<string, string>;
 }) {
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language);
@@ -49,7 +52,12 @@ export function FormView({
     ...F.initialValues(form, today),
     ...initial,
   }));
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>(() =>
+    // Of a field that went meanwhile there is nothing left to correct.
+    Object.fromEntries(
+      Object.entries(problems ?? {}).filter(([id]) => form.fields.some((f) => f.id === id)),
+    ),
+  );
   const [sending, setSending] = useState(false);
   const [more, setMore] = useState(false);
   const fields = form.fields.filter((f) => mode === "capture" || f.type !== "date");
@@ -423,6 +431,13 @@ export function SearchList({
   useEffect(() => {
     if (inline) setAll(inline);
   }, [inline]);
+  // A source's list asked for again while this one is open: what was made meanwhile is in it.
+  const latest = useStore((s) =>
+    source && loadOptions === optionList ? s.options[source] : undefined,
+  );
+  useEffect(() => {
+    if (latest) setAll(latest);
+  }, [latest]);
   // What is typed names nothing yet: the last row makes it.
   const typed = query.trim();
   // The source gave as many as it gives at once: the rest are asked for by what is typed.
@@ -513,8 +528,9 @@ export function SearchList({
     else {
       onChange([o.value]);
       setOpen(false);
-      setQuery("");
     }
+    // Taken, what was typed for it goes: the next name starts from nothing.
+    setQuery("");
   };
 
   return (
@@ -569,9 +585,11 @@ export function SearchList({
           } else if (e.key === "Enter" && open && creatable && active === options.length) {
             e.preventDefault();
             create();
-          } else if (e.key === "Enter" && open && asking) {
-            // What it matches is on its way: the form is not sent without it.
+          } else if (e.key === "Enter" && typed) {
+            // Something typed that was not taken (nothing matches, or its answer is on its way): the form is not
+            // sent without it.
             e.preventDefault();
+            setOpen(true);
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();

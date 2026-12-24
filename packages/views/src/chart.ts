@@ -131,6 +131,8 @@ export interface Profile<R> {
   dated?(r: R): boolean;
   /** The record's values of a field, as text ([""] when empty). */
   values(r: R, field: string): string[];
+  /** The ids of the records those values name: «is» and «is not» find one by them too, so a rename changes nothing. */
+  ids?(r: R, field: string): string[];
   /** Fields compared folded (accent- and case-insensitive) when grouping. */
   folded: ReadonlySet<string>;
   /** Fields whose prefix filter matches whole path segments ("comida" matches "comida/cafe"). */
@@ -382,12 +384,13 @@ export function matches<R>(p: Profile<R>, r: R, rule: FilterRule): boolean {
   }
   const vals = p.values(r, rule.field).map(fold);
   const wanted = values.map(fold);
+  const named = () => [...vals, ...(p.ids?.(r, rule.field) ?? []).map(fold)];
   const path = p.pathLike.has(rule.field);
   switch (rule.op) {
     case "in":
-      return vals.some((v) => wanted.includes(v));
+      return named().some((v) => wanted.includes(v));
     case "not_in":
-      return !vals.some((v) => wanted.includes(v));
+      return !named().some((v) => wanted.includes(v));
     case "prefix":
       return vals.some((v) => wanted.some((w) => prefixMatch(v, w, path)));
     case "not_prefix":

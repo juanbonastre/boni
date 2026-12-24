@@ -6,6 +6,8 @@ import { readJson, Serial, type TextStore } from "./storage.ts";
 export interface QueuedAction {
   request: ActionRequest;
   error?: string | null;
+  /** With `error`: why, by the form's field, for the form to mark each when it is opened to correct it (task 244). */
+  field_errors?: Record<string, string>;
   /** Not sent before this time (epoch ms): a capture whose toast still offers Undo. */
   hold_until?: number | null;
   /** It left once and nothing was heard of it: the server may have it, so taking it back asks there too. */
@@ -15,6 +17,31 @@ export interface QueuedAction {
 /** Waiting to be sent (not rejected, not held back for its Undo). */
 export const isPending = (i: QueuedAction, now = Date.now()) =>
   !i.error && !((i.hold_until ?? 0) > now);
+
+/** Not at the server: waiting to be sent, or refused by it, which only the user settles (task 244). */
+export const isUnsent = (i: QueuedAction, now = Date.now()) => !!i.error || isPending(i, now);
+
+/**
+ * What was refused of it, by the form's field. An app of before and the phone's worker keep one text, «message; field:
+ * why; …»: what reads as a field there is one if the form has it.
+ */
+export function refusedFields(i: QueuedAction): Record<string, string> {
+  if (i.field_errors) return i.field_errors;
+  const parts = (i.error ?? "").split("; ").flatMap((p) => {
+    const m = /^([\w-]+): (.+)$/.exec(p);
+    return m ? [[m[1] as string, m[2] as string]] : [];
+  });
+  return Object.fromEntries(parts);
+}
+
+/** Why it was refused, in words: a field by its name in the form (`label`), and with none, the server's own. */
+export function refusedWhy(i: QueuedAction, label: (field: string) => string | undefined): string {
+  const said = Object.entries(refusedFields(i)).flatMap(([f, why]) => {
+    const name = label(f);
+    return name ? [`${name}: ${why}`] : i.field_errors ? [why] : [];
+  });
+  return said.join("; ") || (i.error ?? "");
+}
 
 /**
  * Captures that could not reach the server. Every request keeps its `client_id`, so sending it twice never
@@ -53,6 +80,18 @@ export class OfflineQueue {
       ...(tried ? { tried } : {}),
     };
     return this.serial.run(async () => this.save([...(await this.items()), item]));
+  }
+
+  /** A refused one waits to be sent again: as it is, or with what was corrected in it (`request`). */
+  again(clientId: string, request?: ActionRequest, tried = false): Promise<void> {
+    return this.serial.run(async () => {
+      const items = await this.items();
+      const now = (i: QueuedAction): QueuedAction => ({
+        request: request ?? i.request,
+        ...(tried || i.tried ? { tried: true } : {}),
+      });
+      await this.save(items.map((i) => (i.request.client_id === clientId ? now(i) : i)));
+    });
   }
 
   /** Out of the queue: another account's are not this one's to send. Those that `kept` did not keep stay. */
@@ -112,7 +151,12 @@ export class OfflineQueue {
               ...(r.message ? [r.message] : []),
               ...Object.entries(r.field_errors ?? {}).map(([k, v]) => `${k}: ${v}`),
             ].join("; ");
-            remaining.push({ ...item, error: detail || r.status });
+            const why = r.field_errors;
+            remaining.push({
+              ...item,
+              error: detail || r.status,
+              ...(why && Object.keys(why).length ? { field_errors: why } : {}),
+            });
           }
         } catch (e) {
           if (e instanceof ApiError && e.status !== 401 && e.status < 500) {

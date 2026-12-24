@@ -8,7 +8,7 @@
  */
 import { CONVERSATION, trashedTurns } from "@boni/agent";
 import type { UserStore } from "@boni/store";
-import { DataError, userTypes } from "./data.ts";
+import { DataError, trashTypes, userTypes } from "./data.ts";
 
 export interface TrashItem {
   kind: "row" | "page" | "conversation";
@@ -51,7 +51,7 @@ export function trashOf(
   const at = cursorOf(o.before ?? null);
   const limit = o.limit ?? TRASH_PAGE;
   const types = store.schema().types;
-  const mine = o.rows ? userTypes(store) : [];
+  const mine = o.rows ? trashTypes(store) : [];
   const kinds = [types.page, types[CONVERSATION], ...mine].flatMap((t) => (t ? [t] : []));
   const found = kinds.flatMap((t) => {
     // A page's own icon, or the file a row holds; a collection that holds none has neither.
@@ -94,9 +94,12 @@ export function trashOf(
   return { items, next: found.length > limit && last ? `${last.deleted}.${last.id}` : null };
 }
 
-/** The collections whose deleted records «Papelera» lists: the pages, the conversations and the user's own. */
+/**
+ * The collections whose deleted records «Papelera» lists: the pages, the conversations and the user's own, a deleted
+ * one too (task 244: its rows were nowhere, and «Vaciar» left them in the store).
+ */
 const listed = (store: UserStore): Set<string> =>
-  new Set(["page", CONVERSATION, ...userTypes(store).map((t) => t.id)]);
+  new Set(["page", CONVERSATION, ...trashTypes(store).map((t) => t.id)]);
 
 /**
  * Whether it was deleted for good: what a «Restaurar» or a «Deshacer» still on a screen is told, which is not that
@@ -104,6 +107,16 @@ const listed = (store: UserStore): Set<string> =>
  */
 export const purged = (store: UserStore, id: string): boolean =>
   !store.get(id, { body: false }) && store.typesOf([id]).has(id);
+
+/**
+ * What the read of, or the write to, something that is not there is answered (404): `purged` when it was deleted for
+ * good, so an app holding what was typed in it does not offer «Restaurar» (task 244). Its `error` stays the one the
+ * apps of before know.
+ */
+export const missing = (store: UserStore, id: string) => ({
+  error: "not-found",
+  ...(purged(store, id) ? { purged: true } : {}),
+});
 
 /**
  * These records of the trash gone for good, each with what is only its own: a conversation's turns. Where a page's subpages went stays

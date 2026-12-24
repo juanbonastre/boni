@@ -50,7 +50,7 @@ let base = "";
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "boni-trash-"));
   db = openDb(join(dir, "system.db"));
-  for (const u of ["elena", "ana", "eva", "ines", "olga", "pilar", "rosa"])
+  for (const u of ["elena", "ana", "eva", "ines", "olga", "pilar", "rosa", "vera"])
     addUser(db, u, PASSWORD);
   host = new AgentHost({ dataDir: dir, providers: null });
   app = makeApp({
@@ -328,6 +328,15 @@ describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, on
     expect(await call("POST", `data/rows/${row}/restore`)).toEqual(goneForGood);
     expect(await call("POST", `pages/${page}/restore`)).toEqual(goneForGood);
     expect(await call("POST", `agent/conversations/${chat}/restore`)).toEqual(goneForGood);
+    // A read or a write of it says so too, with the word the apps of before know (t01-01).
+    const missing = { status: 404, body: { error: "not-found", purged: true } };
+    expect(await call("GET", `data/rows/${row}`)).toEqual(missing);
+    expect(await call("PUT", `data/rows/${row}`, { values: {} })).toEqual(missing);
+    expect(await call("GET", `pages/${page}`)).toEqual(missing);
+    expect(await call("PUT", `pages/${page}`, { title: "Otro" })).toEqual(missing);
+    const never = { status: 404, body: { error: "not-found" } };
+    expect(await call("PUT", "data/rows/e_nada", { values: {} })).toEqual(never);
+    expect(await call("PUT", "pages/e_nada", { title: "Otro" })).toEqual(never);
     expect(store.get(turn)).toBeNull();
     const log = JSON.stringify(store.log());
     for (const word of ["Llamar al taller", "secret"]) expect(log).not.toContain(word);
@@ -372,6 +381,49 @@ describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, on
     expect(JSON.stringify(store.log())).not.toContain("Elemento ");
     expect(store.audit.verify().ok).toBe(true);
     expect((await call("DELETE", `pages-trash?until=${until}`)).body).toEqual({ purged: 0 });
+  });
+
+  it("t04-09 · the rows a deleted collection had in the trash stay listed: one restored brings the collection back, with those it was in, the others go for good", async () => {
+    const call = await device("vera");
+    const store = host.store(8);
+    const collection = async (name: string, parent?: string) => {
+      const r = await call("POST", "data/types", { name, ...(parent ? { parent } : {}) });
+      expect(r.status).toBe(200);
+      return (r.body as { id: string }).id;
+    };
+    const mother = await collection("Cocina");
+    const type = await collection("Recetas", mother);
+    const title = store.schema().types[type]?.titleField as string;
+    const add = async (name: string) => {
+      const r = await call("POST", `data/types/${type}/rows`, { values: { [title]: name } });
+      return (r.body.row as { id: string }).id;
+    };
+    const ids = [await add("Lentejas"), await add("Gazpacho"), await add("Pisto")] as const;
+    for (const id of ids) await call("DELETE", `data/rows/${id}`);
+    for (const t of [type, mother])
+      expect((await call("DELETE", `data/types/${t}`)).status).toBe(200);
+    expect((await trash(call)).items).toMatchObject(
+      ["Pisto", "Gazpacho", "Lentejas"].map((x) => ({ title: x, collection: "Recetas" })),
+    );
+    expect((await call("DELETE", `pages-trash/${ids[1]}`)).status).toBe(200);
+    // Its name was given to another meanwhile.
+    await collection("Recetas");
+    expect(await call("POST", `data/rows/${ids[0]}/restore`)).toEqual({
+      status: 200,
+      body: { collection: "Recetas 2" },
+    });
+    const rows = (await call("GET", `data/types/${type}/rows`)).body.rows as { id: string }[];
+    expect(rows.map((x) => x.id)).toEqual([ids[0]]);
+    const names = Object.values(store.schema().types).flatMap((t) =>
+      t.system || t.archived ? [] : [t.name],
+    );
+    expect(names.sort()).toEqual(["Cocina", "Recetas", "Recetas 2"]);
+    // One whose collection is there comes back alone; «Vaciar» leaves none of a deleted collection.
+    await call("DELETE", `data/rows/${ids[0]}`);
+    await call("DELETE", `data/types/${type}`);
+    const until = (await trash(call)).items[0]?.deleted as number;
+    expect((await call("DELETE", `pages-trash?until=${until}`)).body).toEqual({ purged: 2 });
+    expect(ids.map((id) => store.get(id))).toEqual([null, null, null]);
   });
 
   it("a shared device can neither delete for good nor is told that it could; no assistant has a tool for it", async () => {

@@ -64,6 +64,8 @@ export type UnsentWrite = {
    * again by itself, until «Restaurar» or something else typed in it.
    */
   gone?: true;
+  /** With `gone`: it was deleted for good (task 244), so no «Restaurar» brings it back; this is the only copy. */
+  purged?: true;
 } & (
   | {
       kind: "page";
@@ -219,7 +221,13 @@ export function withoutFields(w: UnsentWrite, fields: readonly string[]): Unsent
 }
 
 /** A page's write as one of a page that is not in the trash. */
-const inPlace = ({ gone: _, ...w }: PageWrite) => w;
+const inPlace = ({ gone: _, purged: _p, ...w }: PageWrite) => w;
+
+/** The marks of a write to something that is not there, for what replaces it. */
+export const goneMarks = (w: UnsentWrite | undefined): Pick<UnsentWrite, "gone" | "purged"> => ({
+  ...(w?.gone ? { gone: true } : {}),
+  ...(w?.purged ? { purged: true } : {}),
+});
 
 /** The list with `w` in it: a page's or a row's earlier write takes the later one's fields over its own. */
 export function merged(list: readonly UnsentWrite[], w: UnsentWrite): UnsentWrite[] {
@@ -270,7 +278,7 @@ export const stillKept = (
     const there = kept.find((k) => k.path === x.path && k.kind === x.kind);
     if (!there) return [];
     const left = only(x, there);
-    return left ? [x.gone ? { ...left, gone: true } : left] : [];
+    return left ? [{ ...left, ...goneMarks(x) }] : [];
   });
 
 /** `w` with only the fields `k` still holds; null when none is left. */

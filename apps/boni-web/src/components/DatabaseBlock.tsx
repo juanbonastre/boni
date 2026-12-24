@@ -75,6 +75,8 @@ import {
   type DataType,
   type DataValue,
   fieldEditable,
+  isGone,
+  isPurged,
 } from "../core/agent.ts";
 import { durationText, numberText } from "../core/answers.ts";
 import type { SystemColumns } from "../core/audit.ts";
@@ -3568,6 +3570,33 @@ function DatesCell({
   );
 }
 
+/** How many pages of «Papelera» are read to know whether something is in it. */
+const TRASH_PAGES = 20;
+/** Those of `ids` in «Papelera», with their titles; null when it could not be read whole. */
+async function inTrash(ids: readonly string[]): Promise<Map<string, string> | null> {
+  const found = new Map<string, string>();
+  try {
+    let before: string | undefined;
+    for (let n = 0; n < TRASH_PAGES; n++) {
+      const { items, next } = await agentApi.trash(before);
+      for (const x of items) if (ids.includes(x.id)) found.set(x.id, x.title);
+      if (!next || found.size === ids.length) return found;
+      before = next;
+    }
+  } catch {
+    // Not known: they stay named, as they were.
+  }
+  return null;
+}
+
+/** A record a relation names that is not there; `refused`: a server of before takes no change that names it. */
+interface Gone {
+  id: string;
+  title: string;
+  left: boolean;
+  refused: boolean;
+}
+
 /** Options as Notion's coloured pills; a click opens the list to pick (one, or several). */
 /**
  * A relation's cell: what it points to, by title, and a picker to change it (decided 2026-11-02: every property but
@@ -3600,6 +3629,8 @@ function RelationPicker({
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<{ id: string; title: string }[] | null>(null);
   const [known, setKnown] = useState<Record<string, string>>({});
+  /** The ones it names that are not there (task 244), listed to be taken off: `left`, in the trash still. */
+  const [gone, setGone] = useState<Gone[]>([]);
   const titleOf = (id: string) =>
     titleShown(targetType, titles[id] || known[id] || "") || t("page.untitled");
   const load = async () => {
@@ -3618,6 +3649,8 @@ function RelationPicker({
           return { id: x.id, title: typeof v === "string" ? v : "" };
         });
       const by = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
+      // Before the list shows: what is picked from then on is sent without what a server would refuse.
+      setGone(many ? await goneOf(picked.filter((id) => !r.rows.some((x) => x.id === id))) : []);
       setRows(list.sort((a, b) => by.compare(a.title, b.title)));
       setKnown((k) => ({
         ...k,
@@ -3627,17 +3660,38 @@ function RelationPicker({
       setRows([]);
     }
   };
+  /** Each of these that is not there; one that cannot be asked about is taken to be. */
+  const goneOf = async (ids: string[]): Promise<Gone[]> => {
+    const out: Gone[] = [];
+    const unsaid: string[] = [];
+    await Promise.all(
+      ids.map((id) =>
+        agentApi.dataRow(id).catch((e) => {
+          if (isPurged(e)) out.push({ id, title: "", left: false, refused: false });
+          else if (isGone(e)) unsaid.push(id);
+        }),
+      ),
+    );
+    if (!unsaid.length) return out;
+    // In the trash; or gone for good, which a server of before does not say, and refuses any change that names it.
+    const trash = await inTrash(unsaid);
+    return [
+      ...out,
+      ...unsaid.map((id): Gone => {
+        const left = trash === null || trash.has(id);
+        return { id, title: trash?.get(id) || titles[id] || "", left, refused: !left };
+      }),
+    ];
+  };
   const needle = fold(q.trim());
   const shown = (rows ?? []).filter((r) => !needle || fold(r.title).includes(needle)).slice(0, 50);
   const pick = (r: { id: string; title: string }, close: () => void) => {
     if (!many) close();
     if (r.title) onNamed?.({ [r.id]: r.title });
+    // One a server of before would refuse the whole change for goes with it.
+    const kept = picked.filter((id) => !gone.some((x) => x.id === id && x.refused));
     onPick(
-      many
-        ? picked.includes(r.id)
-          ? picked.filter((x) => x !== r.id)
-          : [...picked, r.id]
-        : [r.id],
+      many ? (picked.includes(r.id) ? kept.filter((x) => x !== r.id) : [...kept, r.id]) : [r.id],
     );
   };
   return (
@@ -3688,6 +3742,25 @@ function RelationPicker({
               }}
             />
           )}
+          {rows !== null &&
+            !needle &&
+            gone
+              .filter((x) => picked.includes(x.id))
+              .map((x) => (
+                <MenuRow
+                  key={x.id}
+                  label={
+                    x.left
+                      ? t("db.rel.inTrash", {
+                          title: titleShown(targetType, x.title) || t("page.untitled"),
+                        })
+                      : t("db.rel.purged")
+                  }
+                  on
+                  apart
+                  onClick={() => pick(x, close)}
+                />
+              ))}
           {rows === null ? (
             <div className="muted small db-note">{t("db.loading")}</div>
           ) : shown.length === 0 ? (

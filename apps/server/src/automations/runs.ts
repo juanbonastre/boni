@@ -845,10 +845,8 @@ async function carryOn(
     const got = given[step];
     if (got && ask.questions.every((_, i) => String(i) in got)) {
       answers[step] = ask.questions.map((_, i) => got[String(i)] ?? null);
-      delete given[step];
     }
   }
-  store.journal.setAutomationWaitAnswers(run, JSON.stringify(given));
   const hand: RunHand = { device: r.device ?? "", now: Date.now(), trust: "personal", zone };
   store.journal.resumeAutomationRun(run);
   told(store, { automation: id, run, state: "running" });
@@ -908,7 +906,15 @@ async function carryOn(
   }
   const ended = Date.now();
   if (result.state === "waiting") {
+    // What these answers were for is past: they stayed till now so that none was taken twice, and one given meanwhile
+    // to another question stays, with its own turn behind this one.
+    const left = keptAnswers(store.journal.automationWait(run)?.answers ?? "{}");
+    for (const step of Object.keys(answers)) delete left[step];
     wait(store, id, run, result, result.ms, ended);
+    const whole = waitingAsks(result).some(([step, ask]) =>
+      ask.questions.every((_, i) => String(i) in (left[step] ?? {})),
+    );
+    store.journal.setAutomationWaitAnswers(run, JSON.stringify(left), whole);
     return result;
   }
   store.journal.dropAutomationWait(run);
@@ -1040,7 +1046,8 @@ export function answerRunGoing(
   if (!r || r.test) return NOT_FOUND;
   if (r.state === "cancelled") return { gone: true, cancelled: true };
   const w = store.journal.automationWait(run);
-  if (r.state !== "waiting" || !w) return { gone: true };
+  // One that goes on with another answer still waits for this one (its wait is kept until it ends).
+  if ((r.state !== "waiting" && r.state !== "running") || !w) return { gone: true };
   const ask = (JSON.parse(w.execution) as Execution).steps[step]?.ask;
   if (!ask || !Number.isInteger(i) || i < 0 || i >= ask.questions.length) return NOT_FOUND;
   return answerPlace(
@@ -1092,8 +1099,9 @@ function answerPlace(
     );
   step[String(place.i)] = value === null ? null : { value, by: answerLabel(hand) };
   answers[place.step] = step;
-  store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers));
-  if (ask.questions.every((_, i) => String(i) in step)) {
+  const whole = ask.questions.every((_, i) => String(i) in step);
+  store.journal.setAutomationWaitAnswers(place.run, JSON.stringify(answers), whole);
+  if (whole) {
     const going = goOn(store, place.run, { zone: hand.zone, ...(box ? { box } : {}) });
     return { run: place.run, going };
   }
@@ -1248,8 +1256,11 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
   } catch (e) {
     if (e instanceof StoreError && e.code === "conflict" && e.target)
       return { refused: "changed", row: e.target, title: titleOf(store, e.target) };
-    if (e instanceof StoreError && e.code === "undo") return { refused: "nothing" };
-    throw e;
+    if (!(e instanceof StoreError && e.code === "undo")) throw e;
+    // Nothing of it is left to undo (its rows were deleted for good, say): one that waits is cancelled all the same.
+    if (!waiting) return { refused: "nothing" };
+    cancelWait(store, r, hand.now);
+    return null;
   }
   store.journal.setAutomationRunUndone(r.id, hand.now);
   // His hand undid it (a personal device: `undoAutomationRun`, `retryRun`): what it saved was wrong (AU-207).

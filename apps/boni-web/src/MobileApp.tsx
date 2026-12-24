@@ -39,6 +39,7 @@ import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/Mobile
 import { MovePage } from "./components/MovePage.tsx";
 import { useMenuKeys } from "./components/menuKeys.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
+import { Unsent } from "./components/Rejected.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
 import { ChartRowsPanel, RowsPanel } from "./components/RowsPanel.tsx";
 import { RowView } from "./components/RowView.tsx";
@@ -54,6 +55,7 @@ import { emptyState } from "./core/charts.ts";
 import type { ChartSpec, FormComponent, Screen, Shortcut } from "./core/contract.ts";
 import type { Values } from "./core/formLogic.ts";
 import { PALETTE, QUICK_PERIODS } from "./core/palette.ts";
+import { refusedFields } from "./core/queue.ts";
 import { formOf, shortcutValues, suggestedLabel } from "./core/shortcuts.ts";
 import { host } from "./host.ts";
 import {
@@ -237,7 +239,7 @@ function MobileTop({ openMenu }: { openMenu: (m: Menu) => void }) {
     (tab === "boni" && view.kind !== "home" && view.kind !== "chat");
   const status = (
     <>
-      {pending > 0 && <span className="m-status">{t("top.pending", { n: pending })}</span>}
+      <Unsent className="m-status" />
       <OfflineStatus />
     </>
   );
@@ -598,7 +600,10 @@ function Sheet() {
     const sc = panel.shortcut ? shortcuts.find((s) => s.id === panel.shortcut) : undefined;
     title = sc?.label ?? screen?.title ?? t("chart.loading");
     body = screen ? (
-      <ScreenSheet key={`${panel.id}:${panel.shortcut ?? ""}`} screen={screen} />
+      <ScreenSheet
+        key={`${panel.id}:${panel.shortcut ?? panel.again?.request.client_id ?? ""}`}
+        screen={screen}
+      />
     ) : (
       <p className="muted m-sheet-pad">{t("chart.loading")}</p>
     );
@@ -653,6 +658,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
   const lang = useStore((s) => s.settings.language);
   const options = useStore((s) => s.options);
   const initial = panel?.kind === "screen" ? panel.values : undefined;
+  const again = panel?.kind === "screen" ? panel.again : undefined;
   const keepAsShortcut = (form: FormComponent, values: Values) => {
     const kept = shortcutValues(form, values);
     openShortcutEditor(
@@ -678,6 +684,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
               today={todayIso()}
               loadOptions={optionList}
               initial={initial}
+              problems={again && refusedFields(again)}
               collapse
               extra={(values) => (
                 <button
@@ -691,7 +698,7 @@ function ScreenSheet({ screen }: { screen: Screen }) {
                 </button>
               )}
               onSubmit={async (values) => {
-                const r = await submit(c, values);
+                const r = await submit(c, values, again);
                 if (r.kind === "done" || r.kind === "queued") {
                   closePanel();
                   // A capture that was not a shortcut yet can become one from its toast.

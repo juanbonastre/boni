@@ -278,10 +278,23 @@ export class V1Service {
     const from = shiftMonths(`${today.slice(0, 7)}-01`, -(VALUES_MONTHS - 1)).slice(0, 7);
     const counts = new Map<string, number>();
     const labels = new Map<string, string>();
-    for (const m of this.read(c, (f) => f.movements())) {
+    const fin = this.read(c, (f) => f);
+    const named = new Map<string, string>();
+    /** A record a chart filters by, by its id: renamed, it is the same one (task 244). */
+    const record = (id: string) => {
+      const label = fin.title?.(id);
+      if (label) named.set(id, label);
+      return !!label;
+    };
+    for (const m of this.read(c, () => fin.movements())) {
       const ym = m.date.slice(0, 7);
       if (ym < from || ym > today.slice(0, 7)) continue;
-      const vals: string[] = field === "related" ? (m.related ?? []) : [m[field] ?? ""];
+      let vals: string[] = [];
+      if (field === "related") {
+        const ids = (m.ids?.related ?? []).filter(record);
+        const titles = new Set(ids.map((id) => named.get(id)));
+        vals = [...ids, ...(m.related ?? []).filter((x) => !titles.has(x))];
+      } else vals = [m[field] ?? ""];
       for (const v of vals) {
         if (!v) continue;
         const k = field === "related" ? v : fold(v);
@@ -291,12 +304,21 @@ export class V1Service {
     }
     const known = source === "statuses" ? STATUSES : source === "sources" ? SOURCES : {};
     for (const k of Object.keys(known)) if (!counts.has(k)) counts.set(k, 0);
+    // One a saved chart asks for has its name in the editor, though no recent movement names it.
+    if (field === "related")
+      for (const v of this.store
+        .charts(c.account)
+        .flatMap((s) => s.filters ?? [])
+        .flatMap((f) => (f.field === "related" ? (f.values ?? []) : [])))
+        if (!counts.has(String(v)) && record(String(v))) counts.set(String(v), 0);
     const keys = [...counts.keys()].sort(
-      (a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || byCodePoint(a, b),
+      (a, b) =>
+        (counts.get(b) ?? 0) - (counts.get(a) ?? 0) ||
+        byCodePoint(named.get(a) ?? a, named.get(b) ?? b),
     );
     return keys.map((k) => ({
       value: labels.get(k) ?? k,
-      label: known[k] || nice(labels.get(k) ?? k),
+      label: named.get(k) ?? (known[k] || nice(labels.get(k) ?? k)),
       hint: null,
     }));
   }
@@ -377,6 +399,33 @@ export class V1Service {
     return rows;
   }
 
+  /**
+   * A chart as it is kept. A project its filter names by its title (an app or a chart from before task 244) is kept by
+   * its id, so a rename does not empty the chart; a title two of them have, or none, stays as it is.
+   */
+  private kept(c: Caller, spec: V1ChartSpec): V1ChartSpec {
+    const ok = this.checked(spec);
+    const byTitle = (f: { field: string; op: string }) =>
+      f.field === "related" && (f.op === "in" || f.op === "not_in");
+    if (!ok.filters?.some(byTitle)) return ok;
+    let all: { id: string; label: string }[];
+    try {
+      const fin = this.fin(c);
+      all = (fin.links?.() ?? []).flatMap((l) => fin.linked?.(l.id) ?? []);
+    } catch {
+      return ok; // no money in Boni to ask
+    }
+    const idOf = (v: string | number) => {
+      const same = [...new Set(all.filter((x) => x.label === String(v).trim()).map((x) => x.id))];
+      return same.length === 1 ? (same[0] as string) : v;
+    };
+    return {
+      ...ok,
+      filters: ok.filters.map((f) =>
+        byTitle(f) ? { ...f, values: [...new Set((f.values ?? []).map(idOf))] } : f,
+      ),
+    };
+  }
   private checked(spec: V1ChartSpec): V1ChartSpec {
     try {
       validate(moneyProfile, spec);
@@ -387,12 +436,12 @@ export class V1Service {
     return { ...spec, title: spec.title.trim() };
   }
   createChart(c: Caller, spec: V1ChartSpec): V1ChartSpec {
-    const saved = this.store.createChart(c.account, this.checked(spec));
+    const saved = this.store.createChart(c.account, this.kept(c, spec));
     this.publish(c.account, "charts");
     return saved;
   }
   updateChart(c: Caller, id: string, spec: V1ChartSpec): V1ChartSpec {
-    const saved = this.store.updateChart(c.account, id, this.checked(spec));
+    const saved = this.store.updateChart(c.account, id, this.kept(c, spec));
     if (!saved) throw new NotFound(id);
     this.publish(c.account, "charts");
     return saved;

@@ -10,7 +10,13 @@
  * text, a block a line. The text is the Markdown a
  * person writes, painted formatted (runFormat.ts, task 2f): what is saved is what was typed.
  */
-import { blocksToMarkdown, markdownToBlocks, PAGE_LIMITS, type PageLimitPassed } from "@boni/views";
+import {
+  blocksToMarkdown,
+  markdownSaid,
+  markdownToBlocks,
+  PAGE_LIMITS,
+  type PageLimitPassed,
+} from "@boni/views";
 import type { Node as PMNode, Slice } from "prosemirror-model";
 import {
   EditorState,
@@ -37,10 +43,10 @@ import {
 import { fileName } from "../core/fileName.ts";
 import type { Where } from "../core/grid.ts";
 import { inlineSpans, plainText } from "../core/inline.ts";
-import { tableOf } from "../core/mdTable.ts";
-import { blocksOfHtml } from "../core/pasteHtml.ts";
+import { inCell, tableOf } from "../core/mdTable.ts";
+import { blocksOfHtml, blocksOfText, inCellText } from "../core/pasteHtml.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { fresh, indented, linesApart, pastedInto } from "../core/selection.ts";
+import { countedAbove, fresh, indented, linesApart, pastedInto } from "../core/selection.ts";
 import {
   backspaceAtStart,
   codeTab,
@@ -1070,7 +1076,11 @@ class RunCore {
     const web = text.trim();
     if (/^https?:\/\/\S+$/i.test(web) && formattable(view.state) && linkSelection(view, web))
       return true;
-    let rich = i.block.type === "code" ? null : richPasted(data);
+    const full = blocksNow();
+    // In an empty line or item, a numbered list goes on from the one above.
+    const above = isText(i.block) && !i.block.text ? countedAbove(full, full.indexOf(i.block)) : 0;
+    let rich = i.block.type === "code" ? null : richPasted(data, above);
+    if (this.pasteInCell(text, rich)) return true;
     const only = rich?.length === 1 ? rich[0] : undefined;
     const becomes = !!only && this.becomes(only);
     // One line goes in where the caret is: of a list or a heading, its words, unless its block is still empty.
@@ -1088,9 +1098,8 @@ class RunCore {
       view.dispatch(view.state.tr.insertText(text).setMeta(PASTED, true).scrollIntoView());
       return true;
     }
-    const incoming = rich ?? blocksPasted(data);
+    const incoming = rich ?? blocksPasted(data, above);
     if (view.state.selection instanceof NodeSelection) {
-      const full = blocksNow();
       const after = full.indexOf(i.block) + 1;
       const own = fresh(incoming, blockId, 0, i.block.at, full);
       setPageBlocks([...full.slice(0, after), ...own, ...full.slice(after)]);
@@ -1109,6 +1118,26 @@ class RunCore {
     }
     setPageBlocks(r.blocks);
     setPageFocus(r.focus);
+    return true;
+  }
+
+  /**
+   * Pasted in a cell of a table, it is the cell's: in one line and its bars escaped, or the table would break (t02-10).
+   * False anywhere else.
+   */
+  private pasteInCell(text: string, rich: Block[] | null): boolean {
+    const { state } = this.view;
+    const { $from, $to } = state.selection;
+    if (this.caret()?.block.type !== "text" || $from.parent !== $to.parent) return false;
+    if (!inCell($from.parent.textContent, $from.parentOffset, $to.parentOffset)) return false;
+    const words = rich?.map((b) =>
+      isText(b) && b.type !== "code" && !tableOf(b.text) ? b.text : null,
+    );
+    // With its format, when it is all words in lines; of a table or code, the words.
+    const said = words && !words.includes(null) ? inCellText(words.join("\n")) : null;
+    const [, a = "", b = ""] = /^([ \t]*)[^\n]*?([ \t]*)$/.exec(text) ?? [];
+    const line = said !== null && this.lineHere(a + said + b) ? a + said + b : inCellText(text);
+    this.view.dispatch(state.tr.insertText(line).setMeta(PASTED, true).scrollIntoView());
     return true;
   }
 
@@ -1191,15 +1220,26 @@ const FROM_PAGE = "boni-from-page";
 /** A transaction that pastes, or that indents code: a step of Undo of its own, whatever was being typed (problem 71). */
 const PASTED = "boni-pasted";
 
+/** The last text of several blocks copied: what other programs are given, and its Markdown, for a paste here. */
+let lastCopied: { said: string; md: string } | null = null;
+/** What is pasted, as text: the Markdown of what was copied in Boni, which other programs get without its escapes. */
+function pastedText(data: DataTransfer): string {
+  const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
+  // An app of before leaves only a mark («1») there.
+  const own = data.getData(OWN_BLOCKS);
+  if (own.length > 1) return own;
+  return ownCopy(data) && lastCopied?.said === text ? lastCopied.md : text;
+}
+
 /** On the clipboard beside the text: whole blocks copied here, whose Markdown comes back as it was. */
 export const OWN_BLOCKS = "text/x-boni-blocks";
 /** Whether what is on the clipboard was copied in Boni: its text is its Markdown. */
 const ownCopy = (data: DataTransfer) =>
   data.types.includes(OWN_BLOCKS) || data.getData("text/html").includes("data-pm-slice");
 /** What was copied elsewhere with its format, as blocks, while the page takes them; null when it is only text. */
-function richPasted(data: DataTransfer): Block[] | null {
+function richPasted(data: DataTransfer, above = 0): Block[] | null {
   if (ownCopy(data)) return null;
-  const made = blocksOfHtml(data.getData("text/html"), blockId);
+  const made = blocksOfHtml(data.getData("text/html"), blockId, above);
   return made && blocksNow().length + made.length <= PAGE_LIMITS.blocks ? made : null;
 }
 /** The files a paste is of. A picture beside words with format is only how they looked (a table of a spreadsheet). */
@@ -1210,13 +1250,14 @@ export function filesPasted(data: DataTransfer): File[] {
 /**
  * The blocks a paste of several lines makes: what was copied in Boni as it was, what has a format with it, and
  * anything else a block a line, while a page takes that many (`PAGE_LIMITS`); more lines stay in their paragraphs,
- * which it may take.
+ * which it may take. `above`: the items of the numbered list it lands under.
  */
-export function blocksPasted(data: DataTransfer): Block[] {
-  const rich = richPasted(data);
+export function blocksPasted(data: DataTransfer, above = 0): Block[] {
+  const rich = richPasted(data, above);
   if (rich) return rich;
-  const blocks = markdownToBlocks(data.getData("text/plain").replace(/\r\n?/g, "\n"));
-  if (ownCopy(data)) return blocks;
+  const text = pastedText(data);
+  if (ownCopy(data)) return markdownToBlocks(text);
+  const blocks = blocksOfText(text, above);
   const apart = linesApart(blocks, blockId);
   return blocksNow().length + apart.length <= PAGE_LIMITS.blocks ? apart : blocks;
 }
@@ -1247,12 +1288,15 @@ const freshIds = new Plugin({
 function copied(slice: Slice): string {
   const c = slice.content;
   const one = c.firstChild;
+  lastCopied = null;
   if (c.childCount === 1 && one?.isTextblock && slice.openStart > 0) return one.textContent;
   const out: Block[] = [];
   c.forEach((n) => {
     out.push(blockOfNode(n));
   });
-  return blocksToMarkdown(out);
+  const md = blocksToMarkdown(out);
+  lastCopied = { said: markdownSaid(md), md };
+  return lastCopied.said;
 }
 
 /** A block in the run, drawn as the page's blocks are (its controls, its marker, its text). */

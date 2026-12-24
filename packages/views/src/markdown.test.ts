@@ -4,6 +4,7 @@ import {
   blocksToMarkdown,
   findPart,
   leadingTitle,
+  markdownSaid,
   markdownToBlocks,
   partKey,
   partOf,
@@ -351,5 +352,68 @@ describe("a note's text does not change by being read, nor where it was not edit
     // Written without its source, the note is the editor's own Markdown, as before.
     expect(writeMarkdown(blocks, null)).toBe(blocksToMarkdown(blocks));
     expect(blocksToMarkdown(blocks)).toBe("- uno\n- dos\n\n1. siete\n");
+  });
+});
+
+describe("what is written in a note reads back the same (task 244)", () => {
+  it("copied for another program, it has no escapes of Boni's; what the user wrote keeps its own", () => {
+    const md = "# Vecino \\#\n\n1936\\. Empieza\n\n1. uno\n\n```\n1936\\. x\n```\n\na \\. b\n";
+    expect(markdownSaid(md)).toBe(
+      "# Vecino #\n\n1936. Empieza\n\n1. uno\n\n```\n1936\\. x\n```\n\na \\. b\n",
+    );
+  });
+  const back = (b: object) => {
+    const [one, more] = markdownToBlocks(blocksToMarkdown([{ id: "x", ...b } as PageBlock]));
+    expect(more).toBeUndefined();
+    const { id: _id, ...rest } = one as PageBlock;
+    return rest;
+  };
+
+  it("a heading that ends in # keeps it: only marks after a space close a heading", () => {
+    expect(markdownToBlocks("# C#\n\n## F# ##\n\n### Hecho ###\n\n## ##\n")).toMatchObject([
+      { type: "heading", text: "C#", level: 1 },
+      { type: "heading", text: "F#", level: 2 },
+      { type: "heading", text: "Hecho", level: 3 },
+      { type: "heading", text: "", level: 2 },
+    ]);
+    expect(leadingTitle("# C#\nTexto")).toEqual({ title: "C#", rest: "Texto" });
+    expect(leadingTitle("# Vecino \\#\n")?.title).toBe("Vecino #");
+    for (const text of ["C#", "Vecino #", "Dos ##", "#", "###", "a \\#", "a \\\\##", "a\\#", "# #"])
+      expect(back({ type: "heading", text, level: 2 }), text).toEqual({
+        type: "heading",
+        text,
+        level: 2,
+      });
+    // Nothing is escaped that does not need it.
+    expect(blocksToMarkdown([{ id: "x", type: "heading", text: "C#", level: 1 }])).toBe("# C#\n");
+  });
+
+  it("a heading edited to end in a # alone keeps it, over the text it was read from too", () => {
+    for (const md of ["# Puerta\n", "# Puerta #\n", "#  Puerta  \n"]) {
+      const { blocks, source } = readMarkdown(md);
+      const text = "Puerta #";
+      const out = writeMarkdown([{ ...blocks[0], text } as PageBlock], source);
+      expect(markdownToBlocks(out)[0], md).toMatchObject({ type: "heading", text });
+    }
+  });
+
+  it("a paragraph that starts with a number is not a list once it is read back", () => {
+    for (const text of [
+      "1936. Empieza la guerra",
+      "Antes\n1939. Acaba\n2) y",
+      "3\\. ya escapado",
+      "  7. con espacios",
+    ])
+      expect(back({ type: "text", text }), text).toEqual({ type: "text", text });
+    const md = "1. uno\n2. dos\n\n1936\\. Empieza\n";
+    const { blocks, source } = readMarkdown(md);
+    expect(blocks.map((b) => b.type)).toEqual(["numbered", "numbered", "text"]);
+    expect(writeMarkdown(blocks, source)).toBe(md);
+    const more = blocks.map((b, i) => (i === 2 ? ({ ...b, text: "1937. Sigue" } as PageBlock) : b));
+    expect(writeMarkdown(more, source)).toBe(md.replace("1936\\. Empieza", "1937\\. Sigue"));
+    // A number with no space after it, or not at the start of its line, was never a list.
+    expect(blocksToMarkdown([{ id: "x", type: "text", text: "3.5 kg y 1. pan" }])).toBe(
+      "3.5 kg y 1. pan\n",
+    );
   });
 });

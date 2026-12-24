@@ -264,8 +264,9 @@ const ITEMS: ReadonlySet<string> = new Set(["bullet", "numbered", "todo"]);
 /**
  * Blocks pasted into a text block where its text is selected (`start`..`end`): the text before joins the first one
  * when that is plain text, the text after joins the last; an empty plain block becomes the first one, and an empty
- * item the first of a list. A table keeps its lines to itself (task 238). Where the caret ends: at the end of what was
- * pasted.
+ * item the first of a list. A table keeps its lines to itself (task 238). What hangs from the block stays right under
+ * it (a closed toggle's stays hidden), and the rest of what is pasted goes after that; pasted in the middle of an item,
+ * its nested ones go with its end, as with Enter. Where the caret ends: at the end of what was pasted.
  */
 export function pastedInto(
   blocks: readonly Block[],
@@ -287,7 +288,15 @@ export function pastedInto(
   else if (first.type === "text" && isTextBlock(first) && !table(first))
     out.push({ ...here, text: head + first.text });
   else out.push({ ...here, text: head }, first);
+  const closed = here.type === "toggle" && !here.open;
+  const keeps = closed || (!tail && (here.type === "toggle" || ITEMS.has(here.type)));
+  const under = keeps ? withChildren(blocks, i).slice(1) : [];
   out.push(...made.slice(1));
+  out.splice(1, 0, ...under);
+  // What is pasted deeper than a closed toggle would come in out of sight: it opens, as with Enter.
+  const next = out[1 + under.length];
+  if (closed && next && indentOf(next) > indentOf(here))
+    out[0] = { ...out[0], open: true } as Block;
   const last = out[out.length - 1] as Block;
   let focus: { block: string; at: number };
   if (isTextBlock(last) && last.type !== "code" && !table(last)) {
@@ -303,7 +312,23 @@ export function pastedInto(
     out.push(after);
     focus = { block: after.id, at: 0 };
   }
-  return { blocks: [...blocks.slice(0, i), ...out, ...blocks.slice(i + 1)], focus };
+  return {
+    blocks: [...blocks.slice(0, i), ...out, ...blocks.slice(i + 1 + under.length)],
+    focus,
+  };
+}
+
+/** How many numbered items lead to the block at `i`: the number an item there would show, less one. */
+export function countedAbove(blocks: readonly Block[], i: number): number {
+  const base = indentOf(blocks[i] as Block);
+  let n = 0;
+  for (let k = i - 1; k >= 0; k--) {
+    const b = blocks[k] as Block;
+    if (indentOf(b) > base) continue;
+    if (b.type !== "numbered" || indentOf(b) < base) break;
+    n++;
+  }
+  return n;
 }
 
 /** Blocks pasted in place of selected ones (a cut and paste, or a paste over a selection). */

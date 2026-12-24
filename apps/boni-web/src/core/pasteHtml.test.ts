@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { inlineSpans, plainText } from "./inline.ts";
-import { tableOf } from "./mdTable.ts";
-import { blocksOfHtml } from "./pasteHtml.ts";
+import { inCell, tableOf } from "./mdTable.ts";
+import { blocksOfHtml, blocksOfText, inCellText } from "./pasteHtml.ts";
 
 /** What is copied elsewhere, as blocks (task 238, D-67): the shapes real programs put on the clipboard. */
 let n = 0;
-const blocks = (html: string) =>
-  blocksOfHtml(html, () => `n${++n}`)?.map(({ id: _id, ...b }) => b) ?? null;
+const blocks = (html: string, above = 0) =>
+  blocksOfHtml(html, () => `n${++n}`, above)?.map(({ id: _id, ...b }) => b) ?? null;
 const text = (html: string) => {
   const b = blocks(html);
   expect(b).toHaveLength(1);
@@ -172,5 +172,158 @@ describe("D-67 · what is pasted keeps its format as blocks and Markdown", () =>
       { type: "bullet", text: "Uno" },
       { type: "text", text: "Con a+1 basta" },
     ]);
+  });
+});
+
+describe("what is pasted keeps every word (task 244)", () => {
+  /** A paragraph or a heading of Word's in a list: its number or dot apart, in a span of its own. */
+  const word = (tag: string, level: number, mark: string, words: string, font = "Calibri") =>
+    `<${tag} style='mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:${font}'><span style='mso-list:Ignore'>${mark}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;\n </span></span></span><![endif]>${words}<o:p></o:p></${tag}>`;
+  const plain = (text: string, above = 0) =>
+    blocksOfText(text, above).map(({ id: _id, ...b }) => b);
+
+  it("t02-03 · Word's own numbers stay in a heading, and a label that no list of ours shows, in its line", () => {
+    expect(
+      blocks(
+        [
+          word("h1", 1, "1.", "Objeto"),
+          word("h2", 2, "1.2.", "Alcance"),
+          word("p", 1, "Artículo 1.", "El <b>objeto</b>"),
+          word("p", 1, "Cláusula 3ª.", "Precio"),
+          word("p", 3, "1.2.3.", "Plazos"),
+          word("p", 1, "1.", "Pan"),
+          word("p", 2, "a)", "Integral"),
+          word("p", 1, "2.", "Leche"),
+          word("p", 1, "7.", "Sal"),
+          word("p", 1, "·", "Con punto", "Symbol"),
+          word("p", 1, "o", "Con redondel", '"Courier New"'),
+          word("p", 1, "§", "Con cuadro", "Wingdings"),
+          word("p", 1, "v", "Con rombo", "Wingdings"),
+        ].join(""),
+      ),
+    ).toEqual([
+      { type: "heading", text: "1. Objeto", level: 1 },
+      { type: "heading", text: "1.2. Alcance", level: 2 },
+      { type: "text", text: "Artículo 1. El **objeto**" },
+      { type: "text", text: "Cláusula 3ª. Precio" },
+      { type: "text", text: "1.2.3. Plazos", indent: 2 },
+      { type: "numbered", text: "Pan" },
+      { type: "text", text: "a) Integral", indent: 1 },
+      { type: "numbered", text: "Leche" },
+      { type: "text", text: "7. Sal" },
+      { type: "bullet", text: "Con punto" },
+      { type: "bullet", text: "Con redondel" },
+      { type: "bullet", text: "Con cuadro" },
+      { type: "bullet", text: "Con rombo" },
+    ]);
+    // In a table's cell too.
+    expect(
+      text(
+        `<table><tr><td>${word("p", 2, "1.2.", "Objeto")}</td><td>${word("p", 1, "·", "x", "Symbol")}</td></tr><tr><td>a</td><td>b</td></tr></table>`,
+      ),
+    ).toBe("| 1.2. Objeto | x |\n| --- | --- |\n| a | b |");
+  });
+
+  it("t02-04 · an emoji that is a picture is its emoji; a photo leaves nothing", () => {
+    for (const [html, md] of [
+      [
+        'Hola <b>Ana</b> <img src="https://example.com/1f389.png" alt="🎉"> nos vemos',
+        "Hola **Ana** 🎉 nos vemos",
+      ],
+      ['<b>¡Bien!</b> <img alt=":tada:" src="x"><img alt=":-)" src="x">', "**¡Bien!** :tada::-)"],
+      [
+        '<b>De</b> <picture><source srcset="x"><img alt="🇪🇸"></picture> a <img alt="1️⃣">',
+        "**De** 🇪🇸 a 1️⃣",
+      ],
+      ['<b>Viaje</b> a <img width="16" height="11" alt="Francia" src="x">', "**Viaje** a Francia"],
+      [
+        '<b>Foto</b> <img alt="Vista del puerto" width="640"><img alt="foto"><img><img alt="">',
+        "**Foto**",
+      ],
+      ['<b>Nada</b> <img alt="🎉" style="display:none">', "**Nada**"],
+      [`<b>Largo</b> <img width="16" alt="${"x".repeat(300)}">`, "**Largo**"],
+    ] as const)
+      expect(text(`<p>${html}</p>`), html).toBe(md);
+    // A picture alone is that picture, not its words.
+    expect(blocks('<img src="https://example.com/a.png" alt="🎉">')).toBeNull();
+  });
+
+  it("t02-05 · a paragraph that starts with a year keeps it; a list is one when it counts as ours do", () => {
+    expect(plain("1936. Empieza la guerra\n1939. Acaba")).toEqual([
+      { type: "text", text: "1936. Empieza la guerra" },
+      { type: "text", text: "1939. Acaba" },
+    ]);
+    expect(plain("1. pan\n2. leche\n  1. entera\n  2. fresca\n3. sal")).toEqual([
+      { type: "numbered", text: "pan" },
+      { type: "numbered", text: "leche" },
+      { type: "numbered", text: "entera", indent: 1 },
+      { type: "numbered", text: "fresca", indent: 1 },
+      { type: "numbered", text: "sal" },
+    ]);
+    // Markdown's own way of writing a list with every number the same.
+    expect(plain("1. a\n1. b\n1. c").map((b) => b.type)).toEqual(Array(3).fill("numbered"));
+    expect(plain("1. a\n3. c\n\nAparte\n\n2) b")).toEqual([
+      { type: "numbered", text: "a" },
+      { type: "text", text: "3. c" },
+      { type: "text", text: "Aparte" },
+      { type: "text", text: "2) b" },
+    ]);
+    // Where a list of two items goes on.
+    expect(plain("3. c\n4. d", 2).map((b) => b.type)).toEqual(["numbered", "numbered"]);
+    expect(blocks("<p>1936. <b>Empieza</b></p><p>1. pan</p><p>2. sal</p>")).toEqual([
+      { type: "text", text: "1936. **Empieza**" },
+      { type: "numbered", text: "pan" },
+      { type: "numbered", text: "sal" },
+    ]);
+    const list = '<ol start="5"><li>Cinco<ul><li>dentro</li></ul></li><li>Seis</li></ol>';
+    expect(blocks(list)).toEqual([
+      { type: "text", text: "5. Cinco" },
+      { type: "bullet", text: "dentro", indent: 1 },
+      { type: "text", text: "6. Seis" },
+    ]);
+    expect(blocks(list, 4)?.map((b) => b.type)).toEqual(["numbered", "bullet", "numbered"]);
+    expect(blocks('<ol start="1"><li>a</li><li>b</li><li value="9">c</li></ol>')).toEqual([
+      { type: "numbered", text: "a" },
+      { type: "numbered", text: "b" },
+      { type: "text", text: "9. c" },
+    ]);
+  });
+
+  it("t02-06 · a link with < or > in its address is a link, and the rest of its line keeps its format", () => {
+    expect(
+      text(
+        `<p>Pago <b>urgente</b>: <a href=https://example.com/ok>factura</a> y <a href='https://example.com/?q=<x>'>otra</a></p>`,
+      ),
+    ).toBe(
+      "Pago **urgente**: [factura](https://example.com/ok) y [otra](https://example.com/?q=%3Cx%3E)",
+    );
+    // One that Markdown cannot hold goes without its address, alone.
+    expect(
+      text(
+        '<p>Pago <b>urgente</b>: <a href="https://example.com/ok">factura</a> y <a href="https://example.com/a)b(c">otra</a></p>',
+      ),
+    ).toBe("Pago **urgente**: [factura](https://example.com/ok) y otra");
+  });
+
+  it("t02-10 · in a table's cell it is one line, its bars escaped", () => {
+    expect(inCellText("x|y")).toBe("x\\|y");
+    expect(inCellText("uno\n\n  dos \n")).toBe("uno dos");
+    expect(inCellText(" ya \\| está ")).toBe(" ya \\| está ");
+    expect(inCellText("C:\\")).toBe("C:\\\\");
+    const t = "Antes\n| a | b |\n|---|---|\n| 1 |  |";
+    const at = (words: string, by = 0) => t.indexOf(words) + by;
+    expect(inCell(t, at("a |"), at("a |", 1))).toBe(true);
+    expect(inCell(t, at("1 |", 1), at("1 |", 1))).toBe(true);
+    expect(inCell(t, t.length - 2, t.length - 2)).toBe(true);
+    for (const [a, b] of [
+      [0, 0],
+      [at("| a"), at("| a")],
+      [at("a |"), at("b |")],
+      [at("---"), at("---", 1)],
+      [t.length, t.length],
+      [0, t.length],
+    ] as const)
+      expect(inCell(t, a, b), `${a}-${b}`).toBe(false);
+    expect(inCell("a | b", 0, 0)).toBe(false);
   });
 });

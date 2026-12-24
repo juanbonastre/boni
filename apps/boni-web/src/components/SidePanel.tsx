@@ -5,6 +5,7 @@ import { OfflineError } from "../core/api.ts";
 import { edited, editingOf } from "../core/chartBuilder.ts";
 import { chartProblems, firstProblem } from "../core/chartProblems.ts";
 import type { ChartSpec, Screen } from "../core/contract.ts";
+import { refusedFields } from "../core/queue.ts";
 import {
   closePanel,
   deleteChart,
@@ -127,13 +128,14 @@ function ScreenPanel({ screen }: { screen: Screen }) {
         if (c.type === "form") {
           return (
             <FormView
-              key={`${c.id}:${filled?.shortcut ?? ""}`}
+              key={`${c.id}:${filled?.shortcut ?? filled?.again?.request.client_id ?? ""}`}
               form={c}
               {...(filled?.values ? { initial: filled.values } : {})}
+              problems={filled?.again && refusedFields(filled.again)}
               today={todayIso()}
               loadOptions={optionList}
               onSubmit={async (values) => {
-                const r = await submit(c, values);
+                const r = await submit(c, values, filled?.again);
                 if (r.kind === "done" || r.kind === "queued") {
                   sayCaptured(r);
                   closePanel();

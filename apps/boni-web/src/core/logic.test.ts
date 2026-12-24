@@ -8,7 +8,7 @@ import * as M from "./chartMath.ts";
 import { nowIso, today } from "./clock.ts";
 import { type ActionRequest, type ChartSpec, type FormComponent, parseScreen } from "./contract.ts";
 import * as F from "./formLogic.ts";
-import { OfflineQueue } from "./queue.ts";
+import { isUnsent, OfflineQueue, refusedFields, refusedWhy } from "./queue.ts";
 import * as S from "./shortcuts.ts";
 import { MemoryStore } from "./storage.ts";
 
@@ -162,6 +162,36 @@ describe("offline queue", () => {
     expect(await q.flush(async () => ({ status: "queued" }))).toBe(2);
     expect((await q.items()).map((i) => i.request.client_id)).toEqual(["b"]);
     await q.dismiss("b");
+    expect(await q.items()).toEqual([]);
+  });
+  it("t04-01, t04-08 · one refused still counts as not sent, says why by its field, and goes again as it is or corrected, never twice", async () => {
+    const q = new OfflineQueue(new MemoryStore());
+    await q.add(req("a"));
+    const why = { f_proyectos: "Eso ya no está en la lista" };
+    const no = async () => ({ status: "invalid" as const, message: "Revisa", field_errors: why });
+    await q.flush(no);
+    const [item] = await q.items();
+    expect(item).toMatchObject({ field_errors: why });
+    expect(isUnsent(item!)).toBe(true);
+    const label = (f: string) => (f === "f_proyectos" ? "Proyecto" : undefined);
+    expect(refusedWhy(item!, label)).toBe("Proyecto: Eso ya no está en la lista");
+    // As the phone's worker and an app of before keep it: one text.
+    const { field_errors: _, ...old } = item!;
+    expect(refusedWhy(old, label)).toBe("Proyecto: Eso ya no está en la lista");
+    expect(refusedFields(old)).toEqual(why);
+    // One whose column went has no name to be said by, and never its id.
+    expect(refusedWhy(item!, () => undefined)).toBe("Eso ya no está en la lista");
+    await q.again("a");
+    expect(await q.items()).toEqual([{ request: req("a") }]);
+    await q.flush(no);
+    const right = { ...req("a"), values: { amount: 6 } };
+    await q.again("a", right);
+    const sent: ActionRequest[] = [];
+    await q.flush(async (r) => {
+      sent.push(r);
+      return { status: "ok" };
+    });
+    expect(sent).toEqual([right]);
     expect(await q.items()).toEqual([]);
   });
   it("server errors and a bad token are retried later; a 404 is a rejection", async () => {

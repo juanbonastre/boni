@@ -328,6 +328,16 @@ describe("a long note is always readable in parts (task 112, A-30)", () => {
     ).toBe(false);
   });
 
+  it("names a heading by its words as the editor reads them: «C#» whole, an escaped # as a #", () => {
+    expect(
+      outlineOf("# C#\n\n## Uso ##\n\n## Vecino \\#\n").map((h) => [h.heading, h.level]),
+    ).toEqual([
+      ["C#", 1],
+      ["Uso", 2],
+      ["Vecino #", 2],
+    ]);
+  });
+
   it("is quick on his largest note (A-15)", { ...TIMED, timeout: 120_000 }, async () => {
     const time = async (args: Record<string, unknown>) => {
       const t0 = cpu();

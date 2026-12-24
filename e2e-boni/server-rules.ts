@@ -76,6 +76,8 @@ export interface Held {
   pages: { id: string; parent?: unknown }[];
   /** The collection of a record that is not in the trash. */
   kindOf(row: string): string | undefined;
+  /** What a row has now in a column: a record its relation names already may be gone (task 244). */
+  valueOf?(row: string, field: string): unknown;
   /** Whether some record has a value in this column. */
   used(type: string, field: string): boolean;
   /** Whether a write to a row would be answered «changed», which the server says before it checks its values. */
@@ -152,7 +154,7 @@ function badFields(type: Collection, values: unknown): Answer | null {
 }
 
 /** What of them the store refuses, and how the answer says it (`refusedValues`). */
-function badValues(type: Collection, values: Rec, held: Held): Answer | null {
+function badValues(type: Collection, values: Rec, held: Held, row?: string): Answer | null {
   const f = type.fields.find((x) => x.id in values && !checkValue(x, values[x.id]).ok);
   if (f) {
     const max = f.type === "text" ? MAX_TEXT : f.type === "longtext" ? MAX_LONGTEXT : null;
@@ -165,7 +167,13 @@ function badValues(type: Collection, values: Rec, held: Held): Answer | null {
   for (const x of type.fields) {
     if (x.type !== "relation" || values[x.id] === undefined || values[x.id] === null) continue;
     const ids = Array.isArray(values[x.id]) ? (values[x.id] as string[]) : [values[x.id] as string];
-    if (ids.some((id) => !inBranch(held, x.relation?.target ?? "", held.kindOf(id))))
+    const now = row === undefined ? null : held.valueOf?.(row, x.id);
+    const had: unknown[] = Array.isArray(now) ? now : [now];
+    if (
+      ids.some(
+        (id) => !had.includes(id) && !inBranch(held, x.relation?.target ?? "", held.kindOf(id)),
+      )
+    )
       return bad("bad-values");
   }
   return null;
@@ -198,7 +206,7 @@ function changedRow(id: string, b: Rec, held: Held): Answer | null {
     if (typeof b.body !== "string") return bad("bad-body");
     if (b.body.length > MAX_LONGTEXT) return bad("too-long", { max: MAX_LONGTEXT });
   }
-  return badValues(type, values as Rec, held);
+  return badValues(type, values as Rec, held, id);
 }
 
 // ------------------------------------------------------------------ collections and their columns (data.ts)

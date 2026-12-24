@@ -1,6 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { elsewhere, type FakePage, fault, type Options, openApp, openInTree } from "./fixtures.ts";
+import {
+  elsewhere,
+  type FakePage,
+  fault,
+  inFull,
+  type Options,
+  openApp,
+  openInTree,
+} from "./fixtures.ts";
 
 const SHOTS = "e2e-boni/screenshots";
 mkdirSync(SHOTS, { recursive: true });
@@ -163,6 +171,213 @@ test.describe("on a computer", () => {
     await paste('<img src="https://example.com/a.png">');
     await expect.poll(async () => (await saved(page)).some((b) => b.type === "file")).toBe(true);
   });
+
+  test("t02-01 · pasted over every block selected with Ctrl+A twice, or Ctrl+A and Esc, it takes the place of all of them", async ({
+    page,
+  }) => {
+    await openNotes(page, [TEXT("b1", "Uno"), TEXT("b2", "Dos"), TEXT("b3", "Tres")]);
+    await copy(page, "", "a\nb");
+    await lines(page).nth(1).click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+a");
+    await expect(page.locator(".blk.selected")).toHaveCount(3);
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["a", "b"]);
+    await expect
+      .poll(() => saved(page))
+      .toEqual([
+        { type: "text", text: "a" },
+        { type: "text", text: "b" },
+      ]);
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => values(page)).toEqual(["Uno", "Dos", "Tres"]);
+    await lines(page).nth(1).click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".blk.selected")).toHaveCount(1);
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["Uno", "a", "b", "Tres"]);
+  });
+
+  test("t02-05 · a year at the start of a line stays in it; numbers go on from the list above", async ({
+    page,
+  }) => {
+    const item = (id: string, text: string): Blk => ({ id, type: "numbered", text });
+    await openNotes(page, [TEXT("b1", ""), item("b2", "uno"), item("b3", "")]);
+    await copy(page, "", "1936. Empieza\n1939. Acaba");
+    await lines(page).first().click();
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["1936. Empieza", "1939. Acaba", "uno", ""]);
+    await copy(page, "", "2. dos\n3. tres");
+    await lines(page).nth(3).click();
+    await page.keyboard.press("Control+v");
+    await expect
+      .poll(async () => (await saved(page)).slice(2))
+      .toEqual(["uno", "dos", "tres"].map((text) => ({ type: "numbered", text })));
+  });
+
+  test("t02-09 · pasted at the end of a closed toggle, what it holds stays in it and hidden", async ({
+    page,
+  }) => {
+    await openNotes(page, [
+      { id: "t1", type: "toggle", text: "Plan" },
+      { ...TEXT("b1", "Dentro"), indent: 1 },
+      TEXT("b2", "Fuera"),
+    ]);
+    await copy(page, "", " de hoy\nOtra cosa");
+    await lines(page).first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["Plan de hoy", "Otra cosa", "Fuera"]);
+    await expect(page.locator(".blk.caret .blk-input")).toHaveText("Otra cosa");
+    await expect
+      .poll(async () => (await saved(page)).map((b) => b.text))
+      .toEqual(["Plan de hoy", "Dentro", "Otra cosa", "Fuera"]);
+  });
+
+  test("t02-10 · pasted in a table's cell, the cell says it and the table stays", async ({
+    page,
+  }) => {
+    const table = "| Cosa | Precio |\n| --- | --- |\n| Pan | 2 € |\n| Sal | 1 € |";
+    await openNotes(page, [TEXT("b1", table), TEXT("b2", "Fin")]);
+    const cell = page.locator(".doc-blocks .md-table td");
+    const inCell = async (html: string, text: string) => {
+      await copy(page, html, text);
+      await cell.filter({ hasText: "Pan" }).click();
+      await page.keyboard.press("Control+v");
+      await lines(page).last().click();
+    };
+    await inCell("", "x|y");
+    await expect(cell).toHaveText([/x\|y/, "2 €", "Sal", "1 €"]);
+    await page.keyboard.press("Control+z");
+    // The caret is back in the table, which shows as its text until it leaves.
+    await lines(page).last().click();
+    await expect(cell).toHaveText(["Pan", "2 €", "Sal", "1 €"]);
+    await inCell("<p>de <b>trigo</b></p><ul><li>integral</li></ul>", "de trigo\n\nintegral");
+    await expect(cell).toHaveText([/de trigo integral/, "2 €", "Sal", "1 €"]);
+    await expect(cell.locator(".md-strong")).toHaveText("trigo");
+    expect((await saved(page)).map((b) => b.type)).toEqual(["text", "text"]);
+    // The whole table selected is still what the paste replaces (two quick clicks chose the word «Fin»: let go).
+    await page.keyboard.press("End");
+    await cell.filter({ hasText: "Sal" }).click();
+    await page.keyboard.press("Control+a");
+    await copy(page, "", "uno\ndos");
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["uno", "dos", "Fin"]);
+  });
+
+  test("t02-08 · several lines pasted over a title are one, and one Ctrl+Z brings the title back", async ({
+    page,
+  }) => {
+    await openNotes(page, [TEXT("b1", "Uno")]);
+    const title = page.locator(".doc-title");
+    const over = async (was: string) => {
+      await expect(title).toHaveValue(was);
+      await title.click();
+      await page.keyboard.press("Control+a");
+      await copy(page, "", "Otro\nnombre");
+      await page.keyboard.press("Control+v");
+      await expect(title).toHaveValue("Otro nombre");
+      await page.keyboard.press("Control+z");
+      await expect(title).toHaveValue(was);
+      await page.keyboard.press("Control+Shift+z");
+      await expect(title).toHaveValue("Otro nombre");
+      await page.keyboard.press("Control+z");
+      await expect(title).toHaveValue(was);
+    };
+    await over("Notas");
+    // A row's.
+    await openInTree(page, "Libros");
+    await page
+      .locator(".db-table")
+      .getByRole("button", { name: "Título: Rayuela", exact: true })
+      .click();
+    await inFull(page);
+    await over("Rayuela");
+  });
+
+  test("t02-02 · a note's heading «C#» and a line that starts with a year are the same once it is opened again", async ({
+    page,
+  }) => {
+    await openNotes(page, [TEXT("b1", "Uno")]);
+    const open = async () => {
+      await openInTree(page, "Libros");
+      await page
+        .locator(".db-table")
+        .getByRole("button", { name: "Título: Rayuela", exact: true })
+        .click();
+      await inFull(page);
+    };
+    await open();
+    await page.locator(".doc-tail").click();
+    await page.keyboard.type("# C#");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("1936. Empieza");
+    const note = async () =>
+      (await elsewhere(page, "GET", "api/data/rows/r1")).body.row.body as string;
+    await expect.poll(note).toMatch(/# C#\n\n1936\\\. Empieza\n$/);
+    await openInTree(page, "Notas");
+    await expect(page.locator(".doc-title")).toHaveValue("Notas");
+    await open();
+    await expect.poll(async () => (await values(page)).slice(-2)).toEqual(["C#", "1936. Empieza"]);
+    // Written on in, it is still whole.
+    await lines(page).filter({ hasText: "C#" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" mola");
+    await expect.poll(note).toContain("# C# mola\n");
+  });
+});
+
+test("t02-05 · two paragraphs copied here: another program gets «1936. Empieza» with no backslash, and pasted back here they are the same", async ({
+  page,
+}) => {
+  await openNotes(page, [
+    TEXT("b1", "1936. Empieza"),
+    TEXT("b2", "Fin"),
+    TEXT("b3", ""),
+    TEXT("b4", ""),
+  ]);
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    // The clipboard, as another program and a paste here read it.
+    window.addEventListener("copy", (e) => {
+      const d = (e as ClipboardEvent).clipboardData as DataTransfer;
+      w.__clip = Object.fromEntries([...d.types].map((t) => [t, d.getData(t)]));
+    });
+  });
+  const clip = () =>
+    page.evaluate(() => (window as unknown as Record<string, Record<string, string>>).__clip);
+  const pasteBack = () =>
+    page.evaluate(() => {
+      const data = new DataTransfer();
+      const kept = (window as unknown as Record<string, Record<string, string>>).__clip ?? {};
+      for (const [t, v] of Object.entries(kept)) data.setData(t, v);
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  // Its text selected across both, and then the blocks themselves.
+  for (const [i, keys] of [
+    ["Shift+ArrowDown", "Shift+End"],
+    ["Escape", "Shift+ArrowDown"],
+  ].entries()) {
+    await lines(page).first().click();
+    await page.keyboard.press("Home");
+    for (const k of keys) await page.keyboard.press(k);
+    await page.keyboard.press("Control+c");
+    await expect
+      .poll(async () => (await clip())?.["text/plain"]?.trim())
+      .toBe("1936. Empieza\n\nFin");
+    await page.keyboard.press("Escape");
+    await lines(page)
+      .nth(3 - i)
+      .click();
+    await pasteBack();
+    await expect
+      .poll(async () => (await saved(page)).filter((b) => b.text === "1936. Empieza").length)
+      .toBe(i + 2);
+  }
+  expect((await saved(page)).every((b) => b.type === "text")).toBe(true);
 });
 
 test.describe("on a phone, in English", () => {
@@ -191,5 +406,16 @@ test.describe("on a phone, in English", () => {
     );
     await expect.poll(() => saved(page)).toEqual([...MADE, { type: "text", text: "" }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+    // In a cell of it, two lines are one, and it is still the table (t02-10).
+    await page.locator(".doc-blocks .md-table td").first().tap();
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData("text/plain", " de\ntrigo|centeno");
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    await lines(page).last().tap();
+    await expect(page.locator(".doc-blocks .md-table td")).toHaveText([/de trigo\|centeno/, "2 €"]);
   });
 });

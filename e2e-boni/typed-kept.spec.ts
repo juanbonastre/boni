@@ -308,6 +308,56 @@ test("task 211 · in «Apuntar gasto» an amount pasted with its sign or with a 
   }
 });
 
+test("task 244 · «Apuntar gasto»: Enter on a name not taken never sends the form, a name taken leaves the box empty, and what was made elsewhere is in the list", async ({
+  page,
+}) => {
+  await openApp(page, "/?still");
+  const sent = async () =>
+    (await recorded(page)).requests.filter((r) => r.startsWith("POST api/v1/actions")).length;
+  const openForm = () =>
+    page.locator(".doc-actions").getByRole("button", { name: "Apuntar gasto" }).click();
+  await openForm();
+  const panel = page.locator(".side-panel");
+  await panel.getByLabel("Importe").fill("11");
+  const category = panel.locator(".field", { hasText: "Categor" }).locator("input");
+  await category.fill("a");
+  await category.press("Enter");
+  await expect(category).toHaveValue("");
+  const people = panel.locator(".field", { hasText: "Con quién" }).locator("input");
+  await people.fill("zanjax");
+  await people.press("Enter");
+  await expect(panel.getByText("Nada coincide")).toBeVisible();
+  expect(await sent()).toBe(0);
+  // Made meanwhile on another device: the next time the list opens it has it.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__options = {
+      people: [
+        { value: "e_zanja", label: "Zanjax Nueva", hint: null },
+        { value: "e_otra", label: "Otra", hint: null },
+      ],
+    };
+  });
+  await panel.getByRole("button", { name: "Cerrar" }).first().click();
+  const discard = page.getByRole("button", { name: "Descartar" });
+  if (await discard.isVisible()) await discard.click();
+  await expect(panel).toHaveCount(0);
+  await openForm();
+  await panel.getByLabel("Importe").fill("11");
+  await category.fill("a");
+  await category.press("Enter");
+  await people.fill("zanjax");
+  await expect(panel.getByRole("option", { name: "Zanjax Nueva" })).toBeVisible();
+  await people.press("Enter");
+  await expect(people).toHaveValue("");
+  await expect(panel.locator(".picked-chip", { hasText: "Zanjax Nueva" })).toBeVisible();
+  expect(await sent()).toBe(0);
+  await panel.getByRole("button", { name: "Guardar" }).click();
+  await expect.poll(sent).toBe(1);
+  expect(
+    (await recorded(page)).requests.find((r) => r.startsWith("POST api/v1/actions")),
+  ).toContain('"people":["e_zanja"]');
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
   const below = (page: Page) => page.locator(".m-bottom-sheet");

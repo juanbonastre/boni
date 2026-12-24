@@ -112,7 +112,9 @@ test("problem 10 · «Descartar» lets go of what was typed in a deleted row, wh
   await pagesOf(page, "Rayuela").click();
   await editor(page).fill("612");
   await editor(page).press("Enter");
+  // Twice, as it is the only copy of what was typed (task 244).
   await notice(page).getByRole("button", { name: "Descartar" }).click();
+  await notice(page).getByRole("button", { name: "¿Perder lo escrito? Pulsa otra vez" }).click();
   await expect(notice(page)).toHaveCount(0);
   await expect(line(page, "Rayuela")).toHaveCount(0);
 });

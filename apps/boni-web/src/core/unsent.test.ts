@@ -214,6 +214,9 @@ describe("what was typed and has no answer yet (task 100)", () => {
     expect(stillKept([...list.slice(0, 3), later], [], 50)).toEqual([later]);
     // Nothing sent: the same list.
     expect(stillKept(list, list, 50)).toEqual(list);
+    // Deleted for good (task 244), it still says so: no «Restaurar» is offered for it.
+    const lost = { ...(list[0] as UnsentWrite), gone: true, purged: true } as UnsentWrite;
+    expect(stillKept([lost], [lost], 50)).toEqual([lost]);
     // A row's text sent, its values not.
     expect(
       stillKept(

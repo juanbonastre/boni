@@ -26,6 +26,7 @@ import { PageView, Welcome } from "./components/PageView.tsx";
 import { MenuRow, MenuSep, PopButton } from "./components/Popover.tsx";
 import { useStepUndo } from "./components/pageUndo.ts";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
+import { RejectedList, Unsent } from "./components/Rejected.tsx";
 import { RowMore } from "./components/RowMore.tsx";
 import { RowView } from "./components/RowView.tsx";
 import { ScreenPointer } from "./components/ScreenPointer.tsx";
@@ -59,7 +60,6 @@ import {
   closeProposal,
   configured,
   deletePage,
-  dismissRejected,
   duplicatePage,
   foldSidebar,
   goBack,
@@ -392,7 +392,6 @@ function TopBar() {
   );
   const page = useStore((s) => s.page);
   const pages = useStore((s) => s.pages);
-  const pending = useStore((s) => s.pending);
   const settings = useStore((s) => s.settings);
   const sidebarShown = useSidebarShown();
   const below = useTitleInView();
@@ -485,7 +484,7 @@ function TopBar() {
         )}
       </h1>
       <span className="spacer" />
-      {pending > 0 && <span className="status">{t("top.pending", { n: pending })}</span>}
+      <Unsent className="status" />
       {ready && <InboxButton />}
       {offline && (
         <span className="status" title={t("top.offlineHelp")}>
@@ -751,26 +750,12 @@ function Content() {
 
 function QueueNotes() {
   const t = useStore((s) => s.t);
-  const rejected = useStore((s) => s.rejected);
-  if (!rejected.length) return null;
+  const some = useStore((s) => s.rejected.length > 0);
+  if (!some) return null;
   return (
     <div className="card rejected">
       <h3>{t("queue.rejected")}</h3>
-      {rejected.map((item) => (
-        <div key={item.request.client_id} className="list-row">
-          <span className="list-main small">
-            {String(item.request.values.concept ?? "")} {String(item.request.values.amount ?? "")}:{" "}
-            {item.error}
-          </span>
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => void dismissRejected(item.request.client_id)}
-          >
-            {t("queue.dismiss")}
-          </button>
-        </div>
-      ))}
+      <RejectedList />
     </div>
   );
 }
