@@ -577,7 +577,7 @@ preguntas · 0,41 €»):
 | Un botón o un formulario de una página | «Cerrar mes» | Turno del dueño en ese dispositivo | F11 (la 63, punto 12): es el de a mano, con las entradas rellenas por el botón (§4.6, D-60) |
 | Un chat | La conversación, el chat de una página, Boni sobre la pantalla | Turno del dueño | El chat de una página, como flujo (`chat`, D-61, §4.6); la conversación, aún no |
 | A mano | «Ejecutar» en el editor | Turno del dueño | F2 («Disparado por el usuario») |
-| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | F4 (`flows.run`) |
+| Lo pide el planificador | «Ejecuta mi cierre de mes» | Turno del dueño, confirmado (P8) | F4 (`flows.run`); una automatización, `automations.run`, si lo permite (AU-142) |
 | Algo de Boni | 20 decisiones nuevas; el gasto llega al aviso | Segundo plano | «Revisar la guía» (`learning: "mail"`, D-51) y «Aviso del presupuesto» (`spending: "warn"`, D-53) |
 
 Para que no se enreden (F12):

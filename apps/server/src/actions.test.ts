@@ -117,7 +117,8 @@ describe("one list of actions (D-41, F10)", () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
-      // «Automatizaciones» (automations/routes.ts): what changes one is his touch (AU-168).
+      // «Automatizaciones» (automations/routes.ts): what changes one is his touch (AU-168). Running one is of effect
+      // `flow`: his hand's, or his turn's with his card (AU-142).
       "automations.answer",
       "automations.arrange",
       "automations.convert",
@@ -128,7 +129,6 @@ describe("one list of actions (D-41, F10)", () => {
       "automations.pin",
       "automations.publish",
       "automations.restore",
-      "automations.run",
       "automations.undo_run",
       "connectors.mail",
       "connectors.mail_guide",

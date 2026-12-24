@@ -408,6 +408,8 @@ export interface RunSummary {
   page?: PageButton | null;
   /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
   from?: { automation: string; name: string; run: string } | null;
+  /** The assistant started it, as he asked it in the conversation (AU-142); null for any other start. */
+  assistant?: boolean | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
   until?: number | null;
 }
@@ -757,6 +759,7 @@ export function runSummaryOf(x: unknown): RunSummary {
     pruned: num(o.pruned),
     until: num(o.until),
     page: pageButtonOf(o.page),
+    assistant: o.assistant === true || null,
     from:
       isObj(o.from) && typeof o.from.automation === "string" && typeof o.from.run === "string"
         ? {

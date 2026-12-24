@@ -14,6 +14,7 @@
  */
 import {
   abilities,
+  assistantTrigger,
   calledBy,
   FAILURE_TYPE,
   isTrigger,
@@ -587,7 +588,7 @@ function makeMap(
   // which does not move the map until it is published; what it reads and writes by `abilities` (the function that
   // writes «Lo que podrá hacer»), and its real runs of the period counted by the index, tests and missed hours left out.
   const named = collectionNamed(store);
-  /** The automations one starts, drawn once every one has its node. */
+  /** What one starts, an automation or the conversation, drawn once every one has its node. */
   const joined: { from: string; to: string; step: string }[] = [];
   /** What the published versions do in his pages, by page. */
   const actsIn = new Map<string, (PageAct & { from: string })[]>();
@@ -637,6 +638,9 @@ function makeMap(
       if (s.type === FAILURE_TYPE)
         for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step: s.id });
     }
+    // The conversation runs it when he asks (AU-142).
+    const open = assistantTrigger(doc);
+    if (open) joined.push({ from: "boni:chat", to: id, step: open.id });
     for (const l of abilities(doc, { collectionNamed: named })) {
       const t = byKey.get(l.collection);
       if (!t) continue;
@@ -651,10 +655,6 @@ function makeMap(
       });
     }
   }
-  for (const { from, to, step } of joined)
-    if (nodes.has(from) && nodes.has(to))
-      edge({ from, to, kind: "starts", n: null, steps: [step], outside: false });
-
   // Boni's own work that is not a flow yet (docs/sistema.md §4.2): the conversation and the guide's reviewer.
   const chat = proposed.get("boni:chat|");
   node({
@@ -667,6 +667,9 @@ function makeMap(
     proposals: chat?.made ?? 0,
     accepted: chat?.accepted ?? 0,
   });
+  for (const { from, to, step } of joined)
+    if (nodes.has(from) && nodes.has(to))
+      edge({ from, to, kind: "starts", n: null, steps: [step], outside: false });
   const chatInto = into.get("boni:chat") ?? new Set<string>();
   if (chat?.made)
     edge({

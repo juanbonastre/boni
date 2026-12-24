@@ -900,6 +900,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
   called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
   «Esperando · hasta …», «Esperando a otra automatización». A server from before offers none of these steps.
+- **An automation the assistant runs** (task 88, F18, AU-142, D-87; `components/Chat.tsx`). «La pueden iniciar» has «El
+  asistente» as its third box. Its card in the conversation is the confirmation of always: «¿Ejecutar automatización?», the
+  first row «Automatización» with its name alone (never its id), then each field by its own name, a row by its title. The
+  automation's question is a card of the turn with only its own answers (no «Otra…»), and its answer is the turn's. A turn
+  that waits for an hour or for another automation says «En espera: la respuesta saldrá aquí.» and is read again by itself
+  (each minute, and as the run ends in the desktop app). One that ends with nothing to show says «Hecho.», muted: a turn is
+  never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
+  never a code. In «Ejecuciones» its third line says «La ejecutó el asistente».
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con

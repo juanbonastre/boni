@@ -651,7 +651,4 @@ describe("the rest of the phase (F18)", () => {
   it.todo(
     "AU-117 · «Al subir un archivo» gives the row with its file, of the collection and kind chosen, and what is read of it counts as from outside",
   );
-  it.todo(
-    "AU-142 · the assistant runs the automations that let it («El asistente» in «La pueden iniciar»), with his confirmation (P8)",
-  );
 });

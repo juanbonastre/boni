@@ -552,21 +552,28 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
   r.register({
     name: "automations.run",
     icon: "Play",
-    effect: "touch",
+    // By his hand, as he presses it (P25); in a turn, one that lets the assistant, on his card (P8, AU-142).
+    effect: "flow",
     area: "flows",
     service: "automations",
     undo: undoOf("automations.run"),
     title: "Ejecutar automatización",
     describe:
-      "Run an automation's published version for real, from a trigger with the fields the owner typed; it answers at once with the run, which goes on in the server. With retry (a run's id), run again with that run's trigger and fields and the version published now; with undo too, undo what that run saved first",
+      "Run one of the owner's automations, its published version, for real: id and fields, in a turn only one of «automations» that lets the assistant; he confirms it, and its answers come to the turn. trigger, retry (a run's id: again with its trigger and fields) and undo (with retry: undo what that run saved first) are his hand's alone",
     args: {
       id,
-      trigger: { role: "option", describe: "the trigger's step id it starts in" },
-      fields: { role: "definition", describe: "what that trigger asks, by field key" },
-      retry: { role: "option", describe: "«Reintentar»: the id of the run to repeat" },
-      undo: { role: "option", describe: "with retry, «Deshacer y reintentar»: true" },
+      trigger: { role: "option", describe: "his hand's: the trigger's step id it starts in" },
+      fields: {
+        role: "content",
+        describe:
+          "what it asks for, obj(field key, value, ...): one of type row takes a record of its collection, whole; date is YYYY-MM-DD",
+      },
+      retry: { role: "option", describe: "his hand's, «Reintentar»: the id of the run to repeat" },
+      undo: { role: "option", describe: "his hand's, with retry, «Deshacer y reintentar»: true" },
     },
     async run(c, a) {
+      // A turn has no hand's service: the core starts it, checked and confirmed (assistantRuns.ts).
+      if (!c.service) return c.flows.start(a.id as Val, a.fields);
       const s = handOf(c.service);
       const h = runHand(s);
       const retry = textOf(a.retry);

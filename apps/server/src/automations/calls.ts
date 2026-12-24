@@ -59,6 +59,16 @@ export interface CallStart {
   fields: Record<string, FieldLabel>;
   path: Label | null;
 }
+/**
+ * What a run the assistant started keeps of the turn that asked for it (`{ turn }`, AU-142): its run, for its answer and
+ * its questions to go there, and the labels of what it was given and of what decided it, which are never raised to his hand.
+ */
+export interface TurnStart {
+  run: string;
+  label: Label;
+  fields: Record<string, FieldLabel>;
+  path: Label | null;
+}
 /** What a run of «Falla una automatización» keeps of the one that failed (`{ failed }`). */
 export interface FailedStart {
   automation: string;
@@ -76,13 +86,15 @@ const partOf = <T>(text: string | null | undefined, key: string): T | null => {
 };
 export const callStartOf = (r: Pick<AutomationRunRow, "page"> | null): CallStart | null =>
   partOf<CallStart>(r?.page, "call");
+export const turnStartOf = (r: Pick<AutomationRunRow, "page"> | null): TurnStart | null =>
+  partOf<TurnStart>(r?.page, "turn");
 export const failedStartOf = (r: Pick<AutomationRunRow, "page"> | null): FailedStart | null =>
   partOf<FailedStart>(r?.page, "failed");
 
 // ---------------------------------------------------------------- what each one is to the others
 
 /** One published version, as the others see it. */
-interface Version {
+export interface Version {
   n: number;
   name: string;
   open: boolean;
@@ -104,6 +116,14 @@ const namesOf = (trigger: Automation["steps"][number] | undefined) => {
   );
 };
 
+/** «Campos que pide» of a trigger, each with the name he gave it. */
+export const namedFields = (
+  trigger: Automation["steps"][number] | undefined,
+): Callable["fields"] => {
+  const names = namesOf(trigger);
+  return askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" }));
+};
+
 /** The automations a «Falla una automatización» hears, or null for any (AU-118). */
 export function hearsOf(trigger: Step): ReadonlySet<string> | null {
   if (trigger.params[FAILURE_PARAMS.which] !== "some") return null;
@@ -117,7 +137,7 @@ export function hearsOf(trigger: Step): ReadonlySet<string> | null {
 }
 
 /** The version that runs of every automation that has one, by id. */
-function published(store: UserStore): ReadonlyMap<string, Version> {
+export function published(store: UserStore): ReadonlyMap<string, Version> {
   const had = versions.get(store) ?? new Map<string, Version>();
   const now = new Map<string, Version>();
   for (const a of store.journal.automations()) {
@@ -130,12 +150,11 @@ function published(store: UserStore): ReadonlyMap<string, Version> {
     const doc = publishedOf(store, a.id)?.automation;
     if (!doc) continue;
     const trigger = callTrigger(doc);
-    const names = namesOf(trigger);
     now.set(a.id, {
       n: a.published,
       name: doc.name,
       open: !!trigger,
-      fields: askedFields(trigger).map((f) => ({ ...f, name: names.get(f.key) ?? "" })),
+      fields: namedFields(trigger),
       calls: callsOf(doc),
       doc: { steps: doc.steps },
       hears: doc.steps.flatMap((s) =>
@@ -200,13 +219,19 @@ export function callables(store: UserStore): Callable[] {
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
-/** The names of the published automations that call each, by the called one's id and in their names' order (AU-116). */
-export function callersOf(store: UserStore): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+/** The published automations that call each, by the called one's id and in their names' order (AU-116). */
+function callersWith<T>(store: UserStore, of: (a: Callable) => T): Map<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const a of callables(store))
-    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), a.name]);
+    for (const to of a.calls) out.set(to, [...(out.get(to) ?? []), of(a)]);
   return out;
 }
+/** Their names, as «Se inicia» says them. */
+export const callersOf = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.name);
+/** Their ids (starts.ts, AU-139). */
+export const callersByAutomation = (store: UserStore): Map<string, string[]> =>
+  callersWith(store, (a) => a.id);
 
 // ---------------------------------------------------------------- a call
 

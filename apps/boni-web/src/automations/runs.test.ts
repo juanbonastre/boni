@@ -243,6 +243,13 @@ describe("what «Ejecuciones» says of a run", () => {
     const read = (f: unknown) => runSummaryOf({ id: "r", automation: "a", at: 1, from: f }).from;
     expect([read(from), read({ automation: "a" }), read(undefined)]).toEqual([from, null, null]);
   });
+  it("AU-142 · AU-99 · one he asked the assistant for says so; from a server that does not say it, it is his hand's", () => {
+    const by = (over: Record<string, unknown>) =>
+      whoWords(es, runSummaryOf({ id: "r", automation: "a", at: 1, version: 3, ...over }));
+    expect(by({ startedBy: "user", assistant: true })).toBe("La ejecutó el asistente · versión 3");
+    expect(by({ startedBy: "user" })).toBe("Manual · versión 3");
+    expect(by({ startedBy: "user", assistant: "yes" })).toBe("Manual · versión 3");
+  });
   it("AU-112, AU-119 · a run that waits says for what: an hour, the one it called, or his answer", () => {
     const now = Date.parse("2026-12-24T09:00:00Z");
     const said = (waits: "time" | "automation" | undefined) => {

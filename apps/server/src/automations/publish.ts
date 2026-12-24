@@ -26,6 +26,7 @@ import {
   type Automation,
   type AutomationDiff,
   abilities,
+  assistantTrigger,
   BONI_TRIGGERS,
   type Box,
   blocking,
@@ -66,7 +67,7 @@ import { getPage } from "../pages.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
-import { calledShape, callStartOf } from "./calls.ts";
+import { calledShape, callStartOf, turnStartOf } from "./calls.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
@@ -459,6 +460,11 @@ export async function runPublished(
   const call = callStartOf(store.journal.automationRun(run));
   if (call && callTrigger(automation)?.id !== request.trigger)
     return { refused: "invalid", problems: [] };
+  // The assistant started it (AU-142): the same, by the trigger that lets it. One he repeats himself (no turn) is his.
+  const turn = turnStartOf(store.journal.automationRun(run));
+  if (turn?.run && assistantTrigger(automation)?.id !== request.trigger)
+    return { refused: "invalid", problems: [] };
+  const given = call ?? turn;
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))
     : null;
@@ -476,9 +482,9 @@ export async function runPublished(
             ? chat.fields
             : {
                 json: request.fields,
-                label: call?.label ?? button?.label ?? startLabel(startedBy, hand),
+                label: given?.label ?? button?.label ?? startLabel(startedBy, hand),
                 ...(button?.fields ? { fields: passedNow(store, button) } : {}),
-                ...(call ? { fields: call.fields, path: call.path } : {}),
+                ...(given ? { fields: given.fields, path: given.path } : {}),
               },
         test: false,
         startedBy,
@@ -589,8 +595,9 @@ export async function resumePublished(
   // «Ejecutar»), or one kept without who wrote it, goes on as from outside.
   // A page's button passed what it passed: the same labels after the wait (AU-111).
   const button = pageStartOf(store, run);
-  // Another automation called it (AU-112): what it gave, with its labels.
-  const call = callStartOf(store.journal.automationRun(run));
+  // Another automation called it (AU-112), or the assistant started it (AU-142): what it gave, with its labels.
+  const row = store.journal.automationRun(run);
+  const call = callStartOf(row) ?? turnStartOf(row);
   const own = chatRun
     ? (turnByRun(store, run)?.requestLabel ?? OUTSIDE_AGAIN)
     : (call?.label ?? button?.label ?? startLabel(request.startedBy, hand));

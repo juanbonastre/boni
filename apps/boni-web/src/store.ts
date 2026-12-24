@@ -1368,7 +1368,9 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
   });
   h.onEvent((e) => {
     if (e.type === "tick") void onTick(e.minute, role, e.queue !== false);
-    else if (e.type === "elsewhere") {
+    else if (e.type === "run") {
+      if (role === "main" && e.state !== "running") void readWaiting();
+    } else if (e.type === "elsewhere") {
       if (role === "main") void (e.left ? leftElsewhere() : Promise.resolve()).then(catchUp);
     } else if (e.type === "changed") void onChanged(e.what, role);
     else if (e.type === "refresh") void onChanged("all", role);
@@ -1840,6 +1842,7 @@ async function onTick(minute: number, role: "main" | "widget", withQueue = true)
   // Every window sends what was typed in it; the queue of captures, which they share, only one.
   if (withQueue) await sync().catch(() => 0);
   if (role === "main") await sendUnsent();
+  if (role === "main" && configured(get().settings)) void readWaiting();
   // The inbox, every minute in the main window: new proposals open its panel.
   if (role === "main" && !ownWindow && configured(get().settings)) void loadInbox();
   if (!get().settings.live && minute % RELOAD_EVERY_MINUTES === 0) {
@@ -2993,6 +2996,17 @@ export function agentErrorText(t: T, code: string): string {
     return t("agent.error.runFailedWhy", {
       why: said(t, "failure", refusalFailure(code.slice("run-failed:".length)), "es-ES"),
     });
+  // One of his automations he asked Boni to run (AU-142): why it did not start, or did not end well.
+  const kept = /^tool-automation-(gone|unpublished|off|closed|running|fields)$/.exec(code)?.[1];
+  if (kept) return t(`agent.error.automation.${kept}`);
+  // A flow of before that is an automation now, asked for by its flow: it is run as one, if it lets the assistant.
+  if (code === "tool-flow-converted") return t("agent.error.automation.closed");
+  if (code === "automation-failed") return t("agent.error.automation.failed");
+  if (code.startsWith("automation-failed:"))
+    return t("agent.error.automation.failedWhy", {
+      why: said(t, "failure", refusalFailure(code.slice("automation-failed:".length)), "es-ES"),
+    });
+  if (code === "automation-cancelled") return t("agent.error.automation.cancelled");
   if (code === "chat-is-automation") return t("agent.error.chatIsAutomation");
   if (
     code === "undo-after-writes" ||
@@ -4098,8 +4112,9 @@ function leftChat(s: State, next: string | null): Pick<State, "chatsAway"> {
  * A conversation's turns, as the server keeps them, into the one open now. `quiet`: the one the device remembered
  * (I-35), which may be gone: then a new one starts, with nothing said.
  * What he sent while they were on their way is not among them: it stays, under them (task 222, problem 120).
+ * `again`: read once more by itself, so what fails is not said and leaves all as it was.
  */
-async function loadTurns(id: string, quiet = false) {
+async function loadTurns(id: string, quiet = false, again = false) {
   const turnsOf = (s: State) => (s.conversationId === id ? s.chat : s.chatsAway[id]);
   const before = new Set(turnsOf(get())?.map((e) => e.id));
   const sentSince = (s: State) => (turnsOf(s) ?? []).filter((e) => !before.has(e.id));
@@ -4134,12 +4149,24 @@ async function loadTurns(id: string, quiet = false) {
       return s.conversationId === id ? { chat } : { chatsAway: { ...s.chatsAway, [id]: chat } };
     });
   } catch (e) {
+    if (again) return;
     if (!quiet || sentSince(get()).length) return void toast(errorText(get().t, e));
     // Kept after a restart but not read back (deleted on another device, or the server out of reach): a new
     // conversation, never one whose turns are not shown; what was being written to it goes to the new one.
     if (get().conversationId === id)
       set((s) => ({ conversationId: null, chat: [], chatDrafts: draftToNew(s.chatDrafts, id) }));
   }
+}
+/**
+ * The open conversation read again while a turn of it waits for no answer of his (an hour, another automation: AU-112,
+ * AU-119, AU-142): what the run says then comes there, as `chat.runWaits` promises. Nothing is asked with none waiting,
+ * nor while a turn goes on, whose answer brings its own.
+ */
+async function readWaiting() {
+  const { conversationId: id, chat, chatBusy } = get();
+  if (!id || chatBusy || !chat.some((e) => e.result?.status === "waiting" && !e.result.pending))
+    return;
+  await loadTurns(id, true, true);
 }
 /** A new conversation: the chat starts empty; the conversation is made with its first message. */
 export function newConversation() {

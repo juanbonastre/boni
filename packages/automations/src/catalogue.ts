@@ -2208,5 +2208,12 @@ export const OUTPUT_BRANCHES: ReadonlySet<string> = new Set(["if", "switch"]);
 /** The names of a step's inputs: its type's. Empty for a trigger or an unknown type. */
 export const inputsOf = (step: Step): readonly string[] => specOf(step.type)?.inputs ?? [];
 
+/** Every type that starts an automation, of all the catalogue's lists: what starts.ts must say (AU-139). */
+export const TRIGGERS: readonly string[] = [
+  ...CATALOGUE,
+  ...Object.values(FLOW_STEPS),
+  ...BONI_STEPS,
+].flatMap((s) => (s.category === "trigger" ? [s.type] : []));
+
 /** Whether a step starts an automation (AU-110): a step of the category `trigger`, Boni's (AU-220) among them. */
 export const isTrigger = (step: Step): boolean => specOf(step.type)?.category === "trigger";
