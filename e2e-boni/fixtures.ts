@@ -276,6 +276,21 @@ export interface Options {
    * «Probar» answers of each is `window.__functionResults`, since no code runs here.
    */
   functions?: { id: string; rev?: number; fn: unknown; usedBy?: unknown[] }[] | null;
+  /**
+   * «Paquetes» (AU-145): those installed, what looking at a file says (`plan`, without its `seen`), what making one gives
+   * (`made`) and what «Quitar» leaves; null: a server from before them. `window.__packageSeen` changed while he looks is
+   * his data changed since.
+   */
+  packages?: {
+    installed?: Record<string, unknown>[];
+    plan?: {
+      name: string;
+      collections: Record<string, unknown>[];
+      automations: { name: string; template: boolean }[];
+    } & Record<string, unknown>;
+    made?: Record<string, unknown>;
+    stays?: unknown[];
+  } | null;
   /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
   conversionClosed?: number;
   /** A server from before phase F17 (up to 0.8.136): it knows nothing of pages that start automations. */
@@ -1553,6 +1568,81 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               return [f.fn.name, JSON.stringify(runs)];
             }),
         );
+      };
+      const packages = (opts.packages?.installed ?? []).map((p) => ({ deleted: false, ...p }));
+      /** «Paquetes» (apps/server/src/automations/packages.ts); a file that is none was refused before (T-28). */
+      const packageAnswer = (
+        method: string,
+        at: string,
+        back: boolean,
+        body: unknown,
+      ): [number, string] => {
+        record("__automations", `${method} packages${at && `/${at}`}${back ? "/restore" : ""}`);
+        if (w.__automationsDown) return [503, '{"error":"unavailable"}'];
+        const no: [number, string] = [404, '{"error":"not-found"}'];
+        if (opts.packages === null) return no;
+        const ok = (x: unknown): [number, string] => [200, JSON.stringify(x)];
+        if (method === "GET")
+          return ok({
+            packages: packages.filter((p) => !p.deleted),
+            offer: {
+              automations: autos
+                .filter((a) => !a.deleted && !a.boni)
+                .map((a) => ({ id: a.id, name: a.doc.name })),
+              pages: pages.map((p) => ({ id: p.id, title: p.title, icon: p.icon ?? "" })),
+            },
+          });
+        if (opts.sharedDevice) return ok({ refused: "not-personal" });
+        const b = (body ?? {}) as { choose?: string[]; seen?: string };
+        const nothing = {
+          automations: [],
+          templates: [],
+          collections: [],
+          functions: [],
+          pages: [],
+        };
+        if (at === "file")
+          return ok(opts.packages?.made ?? { text: "{}", holds: nothing, left: [] });
+        const seen = `${(w as { __packageSeen?: string }).__packageSeen ?? "visto"}:${(b.choose ?? []).join()}`;
+        const plan = opts.packages?.plan;
+        if (at === "preview")
+          return ok({
+            about: "",
+            functions: [],
+            pages: [],
+            before: null,
+            automations: [],
+            ...plan,
+            collections: (plan?.collections ?? []).map((c) =>
+              b.choose?.includes(c.id as string)
+                ? { ...c, use: "new", as: `${c.name as string} (2)` }
+                : c,
+            ),
+            seen,
+          });
+        if (!at) {
+          if (b.seen !== seen) return ok({ refused: "stale" });
+          const made = {
+            deleted: false,
+            id: `k_01jejemplo${packages.length + 1}`,
+            name: plan?.name ?? "Ejemplo",
+            about: "",
+            installed: Date.now(),
+            automations: (plan?.automations ?? [])
+              .filter((a) => !a.template)
+              .map((a, i) => ({ id: `a_01jpaquete${i}`, name: a.name, state: "unpublished" })),
+            pages: [],
+            functions: [],
+            collections: [],
+            templates: [],
+          };
+          packages.unshift(made);
+          return ok(made);
+        }
+        const p = packages.find((x) => (x as { id?: string }).id === at && x.deleted === back);
+        if (!p) return no;
+        p.deleted = !back;
+        return ok(back ? p : { stays: opts.packages?.stays ?? [] });
       };
       let conversionClosed = opts.conversionClosed ?? null;
       for (const [i, a] of autos.entries()) {
@@ -4258,6 +4348,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (started) return started;
         const saved = /^api\/agent\/automations\/functions(?:\/([^/]+))?(\/restore)?$/.exec(p);
         if (saved) return functionAnswer(method, saved[1] ?? "", !!saved[2], body);
+        const packed = /^api\/agent\/automations\/packages(?:\/([^/]+))?(\/restore)?$/.exec(p);
+        if (packed) return packageAnswer(method, packed[1] ?? "", !!packed[2], body);
         const automation =
           /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
             p,

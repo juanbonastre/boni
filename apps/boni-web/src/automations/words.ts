@@ -195,7 +195,11 @@ export function catalogueKeys(): string[] {
  * The names an entry of the panel is found by (AU-69): its type's and its actions' as the step's view says them;
  * an entry of one action («Buscar filas») by that action's and its type's.
  */
-export function entryNames(t: T, entry: { type: string; action?: string }): string[] {
+export function entryNames(
+  t: T,
+  entry: { type: string; action?: string; packed?: { doc: { name: string }; from: string } },
+): string[] {
+  if (entry.packed) return [entry.packed.doc.name, entry.packed.from];
   if (entry.type === "template") return [t(`auto.template.${entry.action}`)];
   const spec = specOf(entry.type);
   const own = t(KEY.step(entry.type));

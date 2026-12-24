@@ -2974,7 +2974,17 @@ test("the reviewer's suggestion in his words: «Cambiarlo…» puts it in his in
   ]);
 });
 
-test("extensions in Settings: what each does, on or off, and what it uses", async ({ page }) => {
+/** «Paquetes», from the «⋯» of «Automatizaciones» (AU-145): what was Ajustes → Extensiones. */
+async function packages(page: Page) {
+  await page.locator(".sidebar").getByRole("button", { name: "Automatizaciones" }).click();
+  await page.locator(".flows-more").click();
+  await page.getByRole("menuitem", { name: "Paquetes", exact: true }).click();
+  return page.getByRole("dialog", { name: "Paquetes" });
+}
+
+test("AU-145 · what comes with Boni in «Paquetes»: what each does, on or off, and what it uses; Ajustes has no «Extensiones»", async ({
+  page,
+}) => {
   await openApp(page, "/?still", {
     agent: {
       "GET api/agent/visibility": [VISIBILITY],
@@ -2982,9 +2992,7 @@ test("extensions in Settings: what each does, on or off, and what it uses", asyn
       "PUT api/agent/extensions/:id": [{ id: "correo", enabled: false }],
     },
   });
-  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
-  const modal = page.locator(".modal");
-  await modal.getByRole("tab", { name: "Extensiones" }).click();
+  const modal = await packages(page);
   await expect(modal.getByRole("checkbox", { name: "Correo" })).toBeChecked();
   await expect(modal.getByRole("checkbox", { name: "Plazos de los documentos" })).not.toBeChecked();
   // What it uses stays one click away, with whether it is still as it came.
@@ -3001,6 +3009,11 @@ test("extensions in Settings: what each does, on or off, and what it uses", asyn
     'PUT api/agent/extensions/correo {"enabled":false}',
   ]);
   await page.screenshot({ path: `${SHOTS}/agent-extensions.png` });
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
+  await expect(page.locator(".modal").getByRole("tab", { name: "Privacidad" })).toBeVisible();
+  await expect(page.locator(".modal").getByRole("tab", { name: "Extensiones" })).toHaveCount(0);
 });
 
 test("an extension proposed through the MCP: its card says what it asks for; the owner activates it, or goes back to the version before", async ({
@@ -3021,10 +3034,8 @@ test("an extension proposed through the MCP: its card says what it asks for; the
       "POST api/agent/extensions/:id/revert": [{ ok: true }],
     },
   });
-  await page.locator(".sidebar").getByRole("button", { name: "Ajustes" }).click();
-  const modal = page.locator(".modal");
-  await modal.getByRole("tab", { name: "Extensiones" }).click();
-  const card = modal.getByRole("region", { name: "Extensión propuesta: Banco ING" });
+  const modal = await packages(page);
+  const card = modal.getByRole("region", { name: "Paquete propuesto: Banco ING" });
   await expect(card).toContainText("La propone MCP · claude-ejemplo");
   await expect(card).toContainText("Lo que pide que no pedía la versión 1");
   for (const line of [

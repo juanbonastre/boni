@@ -604,6 +604,26 @@ export function makeApp(opts: ServerOptions): App {
           return automation("automations.function", { do: "delete", id: params.fn ?? "" });
         case "POST /api/agent/automations/functions/:fn/restore":
           return automation("automations.function", { do: "restore", id: params.fn ?? "" });
+        // «Paquetes» (AU-145; automations/packages.ts): read by any of his devices, the rest from a personal one.
+        case "GET /api/agent/automations/packages":
+          return automation("automations.read", { id: "packages", part: "packages" });
+        case "POST /api/agent/automations/packages/file": {
+          const { name, about, automations, pages } = await bodyOf(req);
+          const chosen = { name, about, automations, pages };
+          return automation("automations.package", { do: "file", ...chosen });
+        }
+        case "POST /api/agent/automations/packages/preview": {
+          const { text, choose } = await bodyOf(req);
+          return automation("automations.package", { do: "preview", text, choose });
+        }
+        case "POST /api/agent/automations/packages": {
+          const { text, choose, seen } = await bodyOf(req);
+          return automation("automations.package", { do: "install", text, choose, seen });
+        }
+        case "DELETE /api/agent/automations/packages/:pack":
+          return automation("automations.package", { do: "remove", id: params.pack ?? "" });
+        case "POST /api/agent/automations/packages/:pack/restore":
+          return automation("automations.package", { do: "restore", id: params.pack ?? "" });
         case "POST /api/agent/automations/:id/conversion": {
           const b = await bodyOf(req);
           return automation("automations.convert", { id, do: b.do });

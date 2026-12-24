@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { QUARTER } from "./audit.ts";
+import { type AutomationPackagesJournal, automationPackagesJournal } from "./automationPackages.ts";
 import { type AutomationRunsJournal, automationRunsJournal } from "./automationRuns.ts";
 import { type AutomationsJournal, automationsJournal } from "./automations.ts";
 import { type ConversionsJournal, conversionsJournal, NOT_CONVERTED_SQL } from "./conversions.ts";
@@ -224,6 +225,7 @@ export interface Journal
   extends AutomationsJournal,
     AutomationRunsJournal,
     PageShownJournal,
+    AutomationPackagesJournal,
     SavedFunctionsJournal,
     ConversionsJournal {
   startRun(
@@ -541,6 +543,7 @@ export function openJournal(db: DatabaseSync): Journal {
     ...automationsJournal(db),
     ...automationRunsJournal(db),
     ...pageShownJournal(db),
+    ...automationPackagesJournal(db),
     ...savedFunctionsJournal(db),
     ...conversionsJournal(db),
     addDecision: (d) =>

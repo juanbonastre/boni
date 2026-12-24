@@ -147,6 +147,13 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "PUT /api/agent/automations/functions/:fn": "tailnet",
   "DELETE /api/agent/automations/functions/:fn": "tailnet",
   "POST /api/agent/automations/functions/:fn/restore": "tailnet",
+  // «Paquetes» (automations.read's part, automations.package; automations/packages.ts, F19).
+  "GET /api/agent/automations/packages": "tailnet",
+  "POST /api/agent/automations/packages": "tailnet",
+  "POST /api/agent/automations/packages/file": "tailnet",
+  "POST /api/agent/automations/packages/preview": "tailnet",
+  "DELETE /api/agent/automations/packages/:pack": "tailnet",
+  "POST /api/agent/automations/packages/:pack/restore": "tailnet",
   "GET /api/agent/models": "tailnet",
   "GET /api/agent/models/catalogue": "tailnet",
   "PUT /api/agent/models/roles/:role": "tailnet",

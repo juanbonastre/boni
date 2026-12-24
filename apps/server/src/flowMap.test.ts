@@ -7,6 +7,7 @@ import { cpu, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AUTO_AREA } from "./autoAccept.ts";
+import { docOf } from "./automations/run.test-util.ts";
 import { createCollection, createRow } from "./data.ts";
 import { flowMap, type MapEdge, type MapView, mapOwnerOf } from "./flowMap.ts";
 import { BUDGET_FLOW, ensureFlow, FETCH_FLOW, REVIEW_FLOW } from "./flows.ts";
@@ -469,6 +470,44 @@ describe("Boni's map, computed (F8; A-16)", () => {
     expect(edgeOf(m, "conn:mail", `col:${w.correo}`, "brings")).toBeUndefined();
     // What «Leer correo» starts on is still the mail's collection.
     expect(edgeOf(m, `col:${w.correo}`, "flow:leer-correo", "starts")).toBeDefined();
+  });
+
+  it("AU-145 · F13: what is the mail's comes in one package: its connector, its collection and its three automations", () => {
+    const w = world();
+    // The flow of before stays behind its automation, as in an account converted.
+    const plan = { version: 1 as const, steps: [] };
+    const trigger = { learning: "mail" as const };
+    ensureFlow(store, { id: REVIEW_FLOW, name: "Revisar", trigger, plan, by: "preset" }, NOW);
+    for (const id of ["traer-correo", "leer-correo", "revisar-guia"]) {
+      const { steps, arrows } = docOf([["Inicio", "manual"]], new Map());
+      const doc = JSON.stringify({
+        format: 1,
+        id,
+        version: 1,
+        name: id,
+        settings: {},
+        steps,
+        arrows,
+      });
+      store.journal.createAutomation(
+        { id, by: "preset", created: NOW },
+        { id, name: id, trigger: "manual", doc, device: null, updated: NOW },
+      );
+      const by = "preset";
+      store.journal.publishAutomation(
+        { id, doc, hash: id, at: NOW, device: null, by, names: "{}" },
+        1,
+        null,
+      );
+    }
+    const mine = mapOf(7, w.correo).nodes.filter((n) => n.pack === "correo" && n.kind !== "flow");
+    expect(mine.map((n) => n.id).sort()).toEqual([
+      "auto:leer-correo",
+      "auto:revisar-guia",
+      "auto:traer-correo",
+      `col:${w.correo}`,
+      "conn:mail",
+    ]);
   });
 
   it("with Boni's «Revisar la guía», the reviewer is that flow: it learns from the Bandeja and improves «Leer correo» (D-51)", () => {

@@ -245,7 +245,7 @@ export const NOT_FOUND: ServiceError = { error: "not-found" };
 export const BAD: ServiceError = { error: "bad-request" };
 
 /** An automation's id: a ULID like any of the account's, with its own prefix. */
-const automationId = () => `a_${newId("e").slice(2)}`;
+export const automationId = () => `a_${newId("e").slice(2)}`;
 
 /** The label of what the owner wrote in an automation: its fixed values and the collection keys its steps name. */
 export const automationLabel = (id: string): Label =>
@@ -337,24 +337,39 @@ export const DRAFT_WRITERS: Readonly<Record<string, "hand" | "outside">> = {
   // AU-143): documents no hand wrote, every «Sí» lowered (`kept`) before `createAutomation` or `keepDraft`.
   acceptAutomationProposal: "outside",
   saveTurnAsAutomation: "outside",
+  // A package installed (packages.ts, AU-145), and the owner's action that does it.
+  installPackage: "outside",
 };
 
 /** Who made an automation from a page (AU-133), in its `by`: this and the page's id. */
 export const PAGE_BY = "page:";
 
-/** The first step added to a new canvas: the automation and its first draft. The id is made here. */
+/** Which package an automation came in (AU-145), in its `by`: this and the package's id. */
+export const PACKAGE_BY = "package:";
+
+/** The first step added to a new canvas: the automation and its first draft. The id is made here, but a package's. */
 export function createAutomation(
   store: UserStore,
   doc: unknown,
   hand: Hand,
   /** The page of his it is made from (AU-133): what «De» says. */
   page?: string,
+  /** The package it comes in (AU-145), which names its automations before it makes them. */
+  of?: { package: string; id: string },
 ): AutomationView | ServiceError {
-  const id = automationId();
+  const id = of?.id ?? automationId();
   const a = draftOf(doc, id, true);
   if (isError(a)) return a;
   store.journal.createAutomation(
-    { id, by: page && getPage(store, page) ? `${PAGE_BY}${page}` : "user", created: hand.now },
+    {
+      id,
+      by: of
+        ? `${PACKAGE_BY}${of.package}`
+        : page && getPage(store, page)
+          ? `${PAGE_BY}${page}`
+          : "user",
+      created: hand.now,
+    },
     {
       id,
       name: a.name,

@@ -1507,7 +1507,11 @@ function Canvas({
     const groupLabel = (g: string) => {
       const [kind, ...rest] = g.split(":");
       const v = rest.join(":");
-      if (kind === "pack") return t(`map.pack.${v}`);
+      // «Correo» comes with Boni; the rest say the name their package has.
+      if (kind === "pack")
+        return t("map.pack.of", {
+          name: v === "correo" ? t("map.pack.correo") : (map.packs[v] ?? v),
+        });
       if (kind === "in") return nameOf.get(v) ?? v;
       if (v === "boni") return t("map.group.boni");
       if (v === "schedule") return t("flows.on.scheduled");
