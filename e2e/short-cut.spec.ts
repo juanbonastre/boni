@@ -15,7 +15,17 @@ import { mcpOf, seedAccount } from "./server-data.ts";
  */
 const NOW = "2025-09-17T14:29";
 const PASSWORD = "una contraseña larga de ejemplo";
-const ACCOUNTS = ["elena", "bruno", "carla", "dario", "elsa", "fabio", "gala", "hugo"] as const;
+const ACCOUNTS = [
+  "elena",
+  "bruno",
+  "carla",
+  "dario",
+  "elsa",
+  "fabio",
+  "gala",
+  "hugo",
+  "irene",
+] as const;
 type Account = (typeof ACCOUNTS)[number];
 
 const note = (title: string, date: string, start: string, more = "") =>
@@ -525,5 +535,70 @@ test("on a phone, in English: the cut is said within the bar, and the question o
   await expect(ask).toContainText("Not saved when you closed: “Seminar of voices");
   for (const name of ["Only this event", "This and following events", "All events", "Cancel"])
     await expect(ask.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+  await context.close();
+});
+
+test("the phone's week, a list, with a server: a cut, a change made elsewhere, one refused and a reload (task 235)", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  const { headers, titles } = await onServer("irene");
+  await page.addInitScript(
+    ([url, token]) => {
+      if (localStorage.getItem("boni-calendar:settings")) return;
+      localStorage.setItem(
+        "boni-calendar:settings",
+        JSON.stringify({ server: { url, user: "irene" } }),
+      );
+      localStorage.setItem("boni-calendar:server-token", token as string);
+    },
+    [url, headers.authorization.slice("Bearer ".length)] as const,
+  );
+  await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await expect(ev(page, "Tutoría con Ana")).toHaveCount(1);
+  await page.locator(".view-picker > button").tap();
+  await page.getByRole("menuitemradio", { name: /^Semana/ }).tap();
+  const inList = (title: string) => page.locator(".wl-ev", { hasText: title });
+  await expect(inList("Cena con Marta")).toHaveCount(1);
+  const retitle = async (from: string, to: string) => {
+    await inList(from).tap();
+    await title(page).fill(to);
+    await title(page).press("Enter");
+    await page.locator(".popover").getByTitle("Cerrar").tap();
+  };
+
+  await context.setOffline(true);
+  await retitle("Guardia", "Guardia de tarde");
+  await expect(inList("Guardia de tarde")).toHaveCount(1);
+  await expect(cut(page)).toHaveText("Sin conexión · 1 cambio por enviar");
+  await context.setOffline(false);
+  await expect.poll(titles, { timeout: 5_000 }).toContain("Guardia de tarde");
+
+  // Changed in Boni while the list is open.
+  await mcp("irene").call("set_properties", {
+    id: idOf("irene", YOGA),
+    properties: { Título: "Clase de pilates" },
+  });
+  await expect(inList("Clase de pilates")).toHaveCount(1);
+  await expect(inList("Clase de yoga")).toHaveCount(0);
+
+  // Refused by the server: the list goes back to what it has, and it is said.
+  await page.route("**/api/apply", (r) => r.fulfill({ status: 500, json: { error: "internal" } }));
+  await retitle("Cena con Marta", "Cena con Eva");
+  await expect(toast(page)).toBeVisible();
+  await expect(inList("Cena con Marta")).toHaveCount(1);
+  await page.unroute("**/api/apply");
+
+  // Half typed as the window closes: saved, and the week is still the list.
+  await inList("Tutoría con Ana").tap();
+  await title(page).fill("Tutoría con Eva");
+  await page.reload();
+  await expect(inList("Tutoría con Eva")).toHaveCount(1);
+  await expect.poll(titles).toContain("Tutoría con Eva");
   await context.close();
 });

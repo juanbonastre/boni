@@ -49,3 +49,11 @@ export function eventName(ev: CalEvent, locale: Locale, h24: boolean): string {
   if (lastDay === a.day) return t("event.name", at, locale);
   return t("event.nameAcross", { ...at, endDay: dayName(lastDay, locale) }, locale);
 }
+
+/** An event's hours: the real ones, also in the part of a day it only goes on in. */
+export function eventHours(ev: CalEvent, h24: boolean, locale: Locale): string {
+  if (ev.when.kind !== "timed") return "";
+  const { start, end, tz } = ev.when;
+  const at = (ms: number) => formatMinute(toLocal(ms, tz).minute, h24, locale);
+  return `${at(start)}–${at(end)}`;
+}

@@ -232,6 +232,14 @@ slate `#94a3b8`.
   each event's title without its hour, «+N» is 28 px tall and the last week ends over the «+» button. A notice is one line
   across the screen with a button of 48 px, the whole corner of the hours opens the time zones, in Settings all choices are as
   wide as each other, and the help tells the gestures instead of the keys (task 224).
+- **The week on a phone is a list of its days** (task 235; `WeekList.tsx`): seven columns there leave a letter per event. The
+  date is at the left, in sight while its events pass; at its right, the whole-day events first and then by hour, each a
+  card in its calendar's colour of at least 48 px, with its title at 16 px in up to two lines and under it its hours and its
+  place. An event of several days is in each, with the bent arrow where it goes on; a day with none says «Sin eventos». It
+  opens on today when today is in that week, and an event opened stays in sight over its sheet. A finger up and down
+  scrolls, sideways goes to another week; a tap on the date opens that day with its hours; a long press on a day offers
+  «Nuevo evento aquí», at 09:00. Nothing is dragged there: the day and the hour are changed in the detail. Turned wide it is
+  the seven columns again, on the same week. The other views (day, N days, month) are as they were.
 - **Reminders** (like Notion Calendar): every calendar has default reminders, one list for timed events ("When it starts",
   5/10/15/30 min, 1/2 h, 1 day before) and one for all-day events ("On the day at 09:00", "The day before at 09:00 / 18:00",
   "2 days before at 09:00"); by default no calendar reminds. They are chosen in Settings → Reminders (one block per

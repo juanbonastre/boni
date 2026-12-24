@@ -1032,6 +1032,7 @@ select,
   overflow: hidden;
 }
 :root[data-theme="light"] .bar,
+:root[data-theme="light"] .wl-ev,
 :root[data-theme="light"] .ev,
 :root[data-theme="light"] .mchip {
   --fgmix: 40%;
@@ -1065,6 +1066,7 @@ select,
   white-space: nowrap;
 }
 .bar.selected,
+.wl-ev.selected,
 .ev.selected {
   box-shadow: 0 0 0 2px var(--accent);
   z-index: 4;
@@ -1196,6 +1198,7 @@ select,
 /* A new event without a title yet: only its range, lightly highlighted, while its detail is open. */
 .ev.draft,
 .bar.draft,
+.wl-ev.draft,
 .mchip.draft,
 .mchip.draft:hover,
 .mchip.draft.selected {
@@ -1214,6 +1217,7 @@ select,
    dashed outline over a faint fill, read only (no resize handles); a click opens it in Boni to accept or reject. */
 .ev.proposal,
 .bar.proposal,
+.wl-ev.proposal,
 .mchip.proposal {
   border-left-color: transparent;
   background: color-mix(in srgb, var(--c) 7%, var(--bg));
@@ -1237,6 +1241,7 @@ select,
 /* A record linked to an external calendar's event (task 50): its own colour, and the right edge in the colour of
    the calendar whose time it follows; the month's dot is half and half. Its time is not dragged: no handles. */
 .ev.linked,
+.wl-ev.linked,
 .bar.linked {
   border-right: 3px solid var(--c2, var(--c));
 }
@@ -1250,6 +1255,7 @@ select,
 /* The keyboard's ring: inside, so nothing clips it, and in the text's colour, since the accent is the selection's. */
 .ev:focus-visible,
 .bar:focus-visible,
+.wl-ev:focus-visible,
 .mchip:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
@@ -2720,6 +2726,143 @@ textarea.field-input {
 /* It ends the day it starts: the same date again says little. */
 .date-field.end.same {
   color: var(--muted);
+}
+
+/* The week on a phone, a list of its days (WeekList.tsx): the date at the left, in sight while its events pass. */
+.week-list {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-bottom: 84px;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.wl-week {
+  padding: 8px 12px 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.wl-day {
+  display: flex;
+  align-items: flex-start;
+  border-top: 1px solid var(--line-soft);
+}
+.wl-date {
+  position: sticky;
+  top: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 60px;
+  min-height: 60px;
+  padding: 8px 0;
+  color: var(--muted);
+}
+.wl-name {
+  font-size: 13px;
+  line-height: 16px;
+}
+.wl-num {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wl-day.today .wl-name {
+  color: var(--accent);
+}
+.wl-day.today .wl-num {
+  background: var(--accent);
+  color: #fff;
+}
+.wl-events {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 6px 0;
+}
+.wl-none {
+  margin: auto 0 auto 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.wl-ev {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 5px 10px;
+  text-align: left;
+  border-radius: 8px;
+  border-left: 4px solid var(--c);
+  background: color-mix(in srgb, var(--c) var(--ev-mix), var(--bg));
+  color: color-mix(in srgb, var(--c) var(--fgmix, 30%), var(--text));
+}
+.wl-text {
+  flex: 1;
+  min-width: 0;
+}
+.wl-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 550;
+}
+.wl-when {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.wl-when .goes-on {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.wl-ev .ev-check {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+/* For a finger: the box takes the row's whole height and its edge. */
+.wl-ev .ev-check::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+.wl-ev.done {
+  --ev-mix: 10%;
+  border-left-color: color-mix(in srgb, var(--c) 55%, var(--bg));
+  color: var(--muted);
+}
+.wl-ev.done .wl-title {
+  text-decoration: line-through;
+}
+.wl-ev.done .ev-check {
+  background: var(--c);
+  border-color: var(--c);
+  color: var(--bg);
 }
 
 /* ---------------------------------------------------------------- phone layout (.app.compact)

@@ -152,6 +152,7 @@ const es = {
   "grid.week": "Sem {n}",
   "grid.crowd": "{n} eventos a la vez",
   "month.more": "+{n} más",
+  "week.none": "Sin eventos",
   "event.untitled": "Sin título",
   "event.name": "{title}, {day}, de {from} a {to}",
   "event.nameAcross": "{title}, del {day}, {from}, al {endDay}, {to}",
@@ -421,8 +422,10 @@ const es = {
   "shortcuts.selectAll": "Seleccionar todo lo visible",
   "shortcuts.gestures": "Gestos",
   "gestures.tap": "Tocar un evento: abrir su detalle",
-  "gestures.hold": "Mantener pulsado un evento: su menú; sin soltar, moverlo",
-  "gestures.holdEmpty": "Mantener pulsado un hueco y arrastrar: crear un evento",
+  "gestures.hold":
+    "Mantener pulsado un evento: su menú; sin soltar, moverlo (en la semana, cambia su día en el detalle)",
+  "gestures.holdEmpty":
+    "Mantener pulsado un hueco y arrastrar: crear un evento (en la semana, sin arrastrar)",
   "gestures.swipe": "Deslizar a los lados: cambiar de días o de mes",
   "gestures.pinch": "Pellizcar: agrandar o encoger las horas",
   "gestures.several": "En el menú de un evento, «Seleccionar»: elegir varios",
@@ -581,6 +584,7 @@ const en: Record<Key, string> = {
   "grid.week": "Wk {n}",
   "grid.crowd": "{n} events at once",
   "month.more": "+{n} more",
+  "week.none": "No events",
   "event.untitled": "Untitled",
   "event.name": "{title}, {day}, {from} to {to}",
   "event.nameAcross": "{title}, {day}, {from}, to {endDay}, {to}",
@@ -851,8 +855,10 @@ const en: Record<Key, string> = {
   "shortcuts.selectAll": "Select everything visible",
   "shortcuts.gestures": "Gestures",
   "gestures.tap": "Tap an event: open its details",
-  "gestures.hold": "Hold an event: its menu; keep holding and drag to move it",
-  "gestures.holdEmpty": "Hold an empty slot and drag: create an event",
+  "gestures.hold":
+    "Hold an event: its menu; keep holding and drag to move it (in the week, change its day in its details)",
+  "gestures.holdEmpty":
+    "Hold an empty slot and drag: create an event (in the week, without dragging)",
   "gestures.swipe": "Swipe sideways: other days or months",
   "gestures.pinch": "Pinch: make the hours taller or shorter",
   "gestures.several": "“Select” in an event's menu: pick several",
