@@ -368,8 +368,9 @@ CREATE TABLE fts_rows (entity TEXT PRIMARY KEY, rid INTEGER NOT NULL) WITHOUT RO
   tablas permitidas. Es una defensa más, además de compilar desde una especificación cerrada.
 - **Un escritor por usuario:** cada operación es una transacción, con un mutex por usuario y WAL. El checkpoint
   del WAL no lo paga ningún commit: el servidor abre los almacenes con el automático apagado y un hilo propio los
-  hace pasivos cada pocos segundos (`packages/store/src/checkpoint.ts`, tarea 43: en el disco del NAS costaba un
-  segundo al commit que cruzaba las mil páginas); un commit lento se dice en el log con el tamaño del WAL.
+  hace pasivos cuando el WAL llega a 4.000 páginas (`packages/store/src/checkpoint.ts`, tarea 43: en el disco del NAS
+  costaba un segundo al commit que cruzaba las mil páginas). Cada pocos segundos ese hilo deja el WAL en el disco, sin
+  volcarlo (tarea 174, A-60); un commit lento se dice en el log con el tamaño del WAL.
 - **Versiones para los clientes:** un contador monótono por usuario, que parte del reloj al arrancar como hoy. Así
   `changes since` sale del registro de operaciones y el flujo SSE avisa.
 

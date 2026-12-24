@@ -109,8 +109,9 @@ const decider =
       : routerKey
         ? new JevProvider({ apiKey: routerKey, via: "openrouter", model: deciderModel })
         : undefined;
-// The stores' commits never pay a checkpoint (a second on the NAS's disk): a thread of its own does them every
-// few seconds (task 43); a commit that still takes long is said with the WAL's size, so the log can answer.
+// The stores' commits never pay a checkpoint (a second on the NAS's disk): a thread of its own does them (task 43), and
+// writes what was saved to the disk every few seconds (task 174); a commit that still takes long is said with the WAL's
+// size, so the log can answer.
 const agent = new AgentHost({
   dataDir: onDisk ? dirname(dbPath) : null,
   storeOptions: {

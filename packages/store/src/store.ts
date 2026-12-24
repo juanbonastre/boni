@@ -530,7 +530,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   // Another process (the import, a command) may be writing: wait for it instead of failing at once.
   // WAL with synchronous NORMAL: never corrupt, and a commit does not wait for the disk (on the NAS's
   // encrypted volume FULL made the vault import take most of an hour); a power cut can lose the last
-  // commits, which the daily copies cover.
+  // commits: on the server, those of the seconds since checkpoint.ts last synced the WAL.
   db.exec(
     readOnly
       ? "PRAGMA busy_timeout = 15000"
