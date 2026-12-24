@@ -174,7 +174,8 @@ cada una con lo justo:
   demas) hace que Tailscale rechace guardar un cambio que abra mas. El cliente entra con `--shields-up`, y nadie de la
   tailnet puede conectarse a esa maquina.
 - **Boni:** un token con nombre propio, `cli.ts token <usuario> <nombre> --scope read,write` (se enseña una vez). Alcanza
-  todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Se anula con
+  todo lo que la IA puede ver en Boni: `--scope` limita lo que hace, no que colecciones ve. Con `--scope` solo sirve
+  para `/api/mcp`: las demas rutas contestan 403. Se anula con
   `cli.ts revoke <usuario> <nombre>`; sin el nombre cierra las sesiones de todos los dispositivos.
 
 ## Dos entradas (2026-10-20)
