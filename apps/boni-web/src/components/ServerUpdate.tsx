@@ -9,9 +9,9 @@ import { ApiError } from "../core/api.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, errorText, useStore } from "../store.ts";
+import { Disclosure, Loading } from "./Disclosure.tsx";
 import { LoadFailed } from "./LoadFailed.tsx";
 import { ServerMeasures } from "./ServerMeasures.tsx";
-import { Disclosure, Loading } from "./SettingsModal.tsx";
 
 const OFTEN = 3000;
 const PHASES = ["code", "checking", "downloading", "building", "copying", "starting", "undoing"];

@@ -26,6 +26,17 @@ import type { Lang } from "./i18n.ts";
  * styles.css for the phone say the same (core/phoneQuery.test.ts).
  */
 export const PHONE_QUERY = "(max-width: 639px), (max-device-height: 500px) and (pointer: coarse)";
+/** A file kept by the system's own way: the browser's downloads, or the desktop app's «Guardar como». */
+export function keepBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 /** Whether the phone's layout is the one in use now. */
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
@@ -652,14 +663,7 @@ export function browserHost(): Host {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!r.ok) return "error";
-        const url = URL.createObjectURL(await r.blob());
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        keepBlob(await r.blob(), name);
         return "opened";
       } catch {
         return "offline";
@@ -675,14 +679,7 @@ export function browserHost(): Host {
         const name =
           /filename="([\w.-]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ??
           "boni.zip";
-        const url = URL.createObjectURL(await r.blob());
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        keepBlob(await r.blob(), name);
         return "saved";
       } catch {
         return "offline";

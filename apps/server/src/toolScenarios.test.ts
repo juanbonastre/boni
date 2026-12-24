@@ -260,6 +260,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "AU-147: the route's action keeps, lists, tries and deletes one, and answers the refusals",
     },
   ],
+  "automations.package": [
+    {
+      file: "apps/server/src/automations/packages.test.ts",
+      test: "AU-145: the route's action makes a file, looks at it, installs it, takes it away and brings it back, from a personal device only",
+    },
+  ],
   "automations.run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.undo_run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.learn": [

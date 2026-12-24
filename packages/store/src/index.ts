@@ -11,6 +11,7 @@ export {
   type Storage,
   type Verification,
 } from "./audit.ts";
+export type { AutomationPackageRow } from "./automationPackages.ts";
 export type {
   AutomationPinRow,
   AutomationRunEnd,

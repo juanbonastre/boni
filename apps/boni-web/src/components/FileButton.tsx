@@ -4,11 +4,16 @@ import { type ReactNode, useRef } from "react";
 export function FileButton({
   className,
   disabled,
+  accept,
+  boniAction,
   onFile,
   children,
 }: {
   className?: string;
   disabled?: boolean;
+  /** The kinds of file its dialog shows first. */
+  accept?: string;
+  boniAction?: string;
   onFile: (f: File) => void;
   children: ReactNode;
 }) {
@@ -19,6 +24,7 @@ export function FileButton({
         ref={input}
         type="file"
         hidden
+        accept={accept}
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
@@ -29,6 +35,7 @@ export function FileButton({
         type="button"
         className={className}
         disabled={disabled}
+        data-boni-action={boniAction}
         onClick={() => input.current?.showPicker()}
       >
         {children}

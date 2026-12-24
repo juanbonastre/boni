@@ -17,6 +17,7 @@ export * from "./failures.ts";
 export * from "./format.ts";
 export * from "./graph.ts";
 export * from "./javascript.ts";
+export * from "./packages.ts";
 export * from "./page.ts";
 export * from "./pageActs.ts";
 export * from "./pageControls.ts";

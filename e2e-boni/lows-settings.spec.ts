@@ -113,9 +113,6 @@ test("problem 445 · the tabs open with what they hold, and what a level means i
   const pane = modal(page).locator(".settings-pane");
   await expect(pane.getByRole("combobox", { name: "Diario" })).toHaveAttribute("title", /\S/);
   await expect(pane.locator("p")).toHaveCount(0);
-  await tab(page, "Extensiones").click();
-  await expect(pane.locator(".setting").first()).toBeVisible();
-  await expect(pane.locator("h3 + p")).toHaveCount(0);
   // What is under a setting is one short line.
   await tab(page, "Correo").click();
   await expect(pane.locator(".setting").first()).toBeVisible();
@@ -165,7 +162,7 @@ test("problem 469 · the first thing under each tab's title is at one height, an
   await openTab(page, "Cuenta");
   const at: Record<string, number> = {};
   const firsts: Record<string, number> = {};
-  for (const name of ["Modelos", "Privacidad", "Decisiones", "Extensiones", "Apariencia"]) {
+  for (const name of ["Modelos", "Privacidad", "Decisiones", "Apariencia"]) {
     await tab(page, name).click();
     const pane = modal(page).locator(".settings-pane");
     await expect(pane.getByRole("heading", { level: 3, name, exact: true })).toBeVisible();

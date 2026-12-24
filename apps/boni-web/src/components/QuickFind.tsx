@@ -25,6 +25,7 @@ import {
   restoreFromTrash,
   showAutomation,
   showMemory,
+  showPackages,
   showTab,
   toggleInbox,
   useStore,
@@ -63,7 +64,7 @@ export const FIND_ACTIONS: readonly { name: string; run: () => void }[] = [
   // «Nueva automatización»: the empty canvas, as «Nueva» of «Automatizaciones» opens it (AU-61).
   { name: "automations.create", run: () => showAutomation(null) },
   { name: "connectors.mail_view", run: () => openSettings(true, "mail") },
-  { name: "extensions.enable", run: () => openSettings(true, "extensions") },
+  { name: "extensions.enable", run: () => showPackages() },
 ];
 /** One thing found: its name and, beside it (under it on the phone), what tells it from another. */
 interface Found {

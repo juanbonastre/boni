@@ -20,6 +20,7 @@ import {
   RUN_TEXT_MAX,
   parseAutomation as readAutomation,
 } from "../packages/automations/src/format.ts";
+import { parsePackage } from "../packages/automations/src/packages.ts";
 import {
   type FunctionDoc,
   functionProblems,
@@ -742,7 +743,26 @@ function badFunction(method: string, rest: string, b: Rec, held: Held): Answer |
   return problems.length ? [200, JSON.stringify({ refused: "blocked", problems })] : null;
 }
 
+/** A package's file, made, looked at or installed (apps/server/src/automations/packages.ts and packageExport.ts). */
+function badPackage(method: string, rest: string, b: Rec, held: Held): Answer | null {
+  if (!held.automation(null) || method !== "POST") return null;
+  if (rest === "file") {
+    const chosen = Array.isArray(b.automations) ? b.automations.map(rec) : [];
+    const pages = Array.isArray(b.pages) ? b.pages : [];
+    return (chosen.length || pages.length) &&
+      chosen.every((a) => typeof a.id === "string" && held.automation(a.id)) &&
+      pages.every((id) => held.pages.some((p) => p.id === id))
+      ? null
+      : badRequest();
+  }
+  if (rest !== "" && rest !== "preview") return null;
+  if (typeof b.text !== "string") return badRequest();
+  const read = parsePackage(b.text);
+  return "pkg" in read ? null : [200, JSON.stringify({ refused: "package", problem: read })];
+}
+
 function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
+  if (id === "packages") return badPackage(method, rest, b, held);
   if (id === "functions") return badFunction(method, rest, b, held);
   if (!held.automation(id)) return null;
   if (method === "POST" && id === null) return badDraft(b.automation, null);
