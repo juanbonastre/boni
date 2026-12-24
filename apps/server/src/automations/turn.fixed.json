@@ -52,7 +52,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"d","kind":"ask","decision":"ask","rule":null,"detail":null}],
-  "audit": [["model.planner","allow",null,{"input":10201,"output":49},[]]],
+  "audit": [["model.planner","allow",null,{"input":10396,"output":49},[]]],
   "undone": null
 },
 "a collection deleted, after his card": {
@@ -66,7 +66,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"schema.delete_type","effect":"write","integrity":"model","control":null,"confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"schema.delete_type","effect":"write","integrity":"model","control":null}}],
-  "audit": [["schema.delete_type","allow",null,null,[]],["model.planner","allow",null,{"input":10237,"output":47},[]]],
+  "audit": [["schema.delete_type","allow",null,null,[]],["model.planner","allow",null,{"input":10432,"output":47},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a collection made, and another renamed": {
@@ -80,7 +80,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"t","kind":"call","decision":"allow","rule":"P10","detail":{"tool":"schema.create_type","effect":"schema","integrity":"model","control":null}},{"run":"<2>","step":"n","kind":"call","decision":"allow","rule":"P10","detail":{"tool":"schema.rename_type","effect":"schema","integrity":"model","control":null}}],
-  "audit": [["schema.rename_type","allow",null,null,[]],["schema.create_type","allow",null,null,[]],["model.planner","allow",null,{"input":10211,"output":81},[]]],
+  "audit": [["schema.rename_type","allow",null,null,[]],["schema.create_type","allow",null,null,[]],["model.planner","allow",null,{"input":10407,"output":81},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "a condition on a field whose name came from a mail": {
@@ -94,7 +94,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Tres","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["mail","model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Tres","integrity":"external","sources":["mail","model"],"marks":[],"name":"Título"}]},"sources":["mail:m_ejemplo","model:<2>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":82},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":82},[]]],
   "undone": null
 },
 "a condition on an option by its name": {
@@ -108,7 +108,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":79},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":79},[]]],
   "undone": null
 },
 "a delete of a row whose note came from outside": {
@@ -122,7 +122,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null,"confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null}}],
-  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10203,"output":58},[]]],
+  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10398,"output":58},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a delete of the row a query found": {
@@ -136,7 +136,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null,"confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null}}],
-  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10203,"output":58},[]]],
+  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10398,"output":58},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a delete of the row a query found, and he says no": {
@@ -150,7 +150,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null,"confirmation":"<3>"}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10203,"output":58},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10398,"output":58},[]]],
   "undone": null
 },
 "a delete, then a write and a reply after it": {
@@ -164,7 +164,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null,"confirmation":"<4>"}},{"run":"<3>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10206,"output":114},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10401,"output":114},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "a list a search found runs step by step (`flow`: the translator's list made of ids would give each the label of all)": {
@@ -178,7 +178,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"s","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.search","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.search","allow",null,null,[]],["model.planner","allow",null,{"input":10206,"output":73},[]]],
+  "audit": [["entities.search","allow",null,null,[]],["model.planner","allow",null,{"input":10402,"output":73},[]]],
   "undone": null
 },
 "a list with nothing in it: the step that walks it does nothing, and what follows still runs": {
@@ -192,7 +192,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"b","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10212,"output":138},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10407,"output":138},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a list zipped with another runs step by step (`flow`: no step of the translator's walks two lists along)": {
@@ -206,7 +206,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<4>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10206,"output":73},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10401,"output":73},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "a no: nothing is created, and the answer is said": {
@@ -220,7 +220,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<2>","step":"c","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["model.planner","allow",null,{"input":10208,"output":90},[]]],
+  "audit": [["model.planner","allow",null,{"input":10403,"output":90},[]]],
   "undone": null
 },
 "a note from outside for his memory, denied": {
@@ -234,7 +234,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"m","kind":"call","decision":"deny","rule":"P9","detail":{"tool":"memory.save","effect":"memory","integrity":"external","control":null,"reason":"external-to-memory"}},{"run":"<2>","step":"m","kind":"error","decision":"stopped","rule":null,"detail":{"code":"P9-external-to-memory"}}],
-  "audit": [["memory.save","deny","P9",{"reason":"external-to-memory"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10209,"output":66},[]]],
+  "audit": [["memory.save","deny","P9",{"reason":"external-to-memory"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10404,"output":66},[]]],
   "undone": null
 },
 "a notice": {
@@ -248,7 +248,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"n","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"notify","effect":"notify","integrity":"model","control":null}}],
-  "audit": [["notify","allow",null,null,[]],["model.planner","allow",null,{"input":10199,"output":24},[]]],
+  "audit": [["notify","allow",null,null,[]],["model.planner","allow",null,{"input":10394,"output":24},[]]],
   "undone": null
 },
 "a number he types, written as the amount, and said back": {
@@ -262,7 +262,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"n","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10204,"output":88},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10400,"output":88},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a proposal between two writes that go alone: the journal says each act in the order `decide` answered it (AU-143)": {
@@ -276,7 +276,7 @@
   "reads": [],
   "proposals": [{"id":"<5>","run":"<4>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<4>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"urgente","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"}]},"derived":false,"from":{"e":"<0>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<4>"}]},"derived":true}},"origins":[{"e":"<0>","v":2}],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"urgente","integrity":"external","sources":["mail"],"marks":[],"name":"Título"}]},"sources":["model:<4>","mail:m_ejemplo"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<4>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<4>","step":"w1","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<4>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":null,"proposal":"<5>"}},{"run":"<4>","step":"w2","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<5>"},[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10211,"output":136},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<5>"},[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10406,"output":136},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "a query and its count in the answer": {
@@ -290,7 +290,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10203,"output":59},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10398,"output":59},[]]],
   "undone": null
 },
 "a query that may find more than a turn walks runs step by step (`flow`: past 50 items it stops the turn)": {
@@ -304,7 +304,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<4>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10204,"output":74},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10399,"output":74},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "a question after reading rows with a value from outside, and the write of his answer after it is decided as before": {
@@ -318,7 +318,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10205,"output":81},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10400,"output":81},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a question that cites a row's option": {
@@ -332,7 +332,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"k","kind":"ask","decision":"ask","rule":null,"detail":null}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":44},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":44},[]]],
   "undone": null
 },
 "a question under a condition on a value from outside of the first row found, and a write after it under no condition: the write goes alone, as the condition stays in its branch (AU-258)": {
@@ -346,7 +346,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":100},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10406,"output":100},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a question under a condition on a value from outside of the first row found, and a write under his answer (AU-258)": {
@@ -360,7 +360,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":115},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10406,"output":115},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a question under a condition on a value from outside that does not hold, and a write of its answer after the branch: the empty answer carries the condition, on both engines (AU-258)": {
@@ -374,7 +374,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Nuevo","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"nota":{"t":"v","value":null,"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":true}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Nuevo","integrity":"model","sources":["model"],"marks":[],"name":"Título"}]},"sources":["model:<2>","mail:m_ejemplo"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"a","kind":"skip","decision":"skip","rule":null,"detail":null},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":null,"proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10214,"output":105},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10410,"output":105},[]]],
   "undone": null
 },
 "a question under a condition on his words, before any read, and the write of his answer after it": {
@@ -388,7 +388,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10206,"output":79},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10401,"output":79},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader answers a question about his words, and the answer says it": {
@@ -402,7 +402,7 @@
   "reads": ["answer_about: Pedir sillas a Ana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"b","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"answer_about","out":{"text":"Leídas 18 letras"}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":52,"output":7},[]],["model.planner","allow",null,{"input":10206,"output":101},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":52,"output":7},[]],["model.planner","allow",null,{"input":10402,"output":101},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader classifies his words, a second one rewrites the first's answer, and a row is created with both": {
@@ -416,7 +416,7 @@
   "reads": ["classify: Urge: el cliente espera las sillas","rewrite: urgente"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"k","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"classify","out":{"choice":"urgente"}}},{"run":"<3>","step":"w","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"rewrite","out":{"text":"Leídas 7 letras"}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":51,"output":7},[]],["model.reader","allow",null,{"input":58,"output":5},[]],["model.planner","allow",null,{"input":10213,"output":125},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":51,"output":7},[]],["model.reader","allow",null,{"input":58,"output":5},[]],["model.planner","allow",null,{"input":10408,"output":125},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader labels each of two things he said, and the first one's label goes in a row": {
@@ -430,7 +430,7 @@
   "reads": ["label_each: [1]\nLlamar a Marta\n\n[2]\nPedir sillas a Ana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"l","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"label_each","out":{"choices":["urgente","urgente"],"counts":[{"option":"urgente","n":2},{"option":"normal","n":0}]}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":63,"output":9},[]],["model.planner","allow",null,{"input":10209,"output":108},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":63,"output":9},[]],["model.planner","allow",null,{"input":10404,"output":108},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader summarizes each of two things he said, and the second line is a row": {
@@ -444,7 +444,7 @@
   "reads": ["summarize_each: [1]\nLlamar a Marta\n\n[2]\nPedir sillas a Ana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"e","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize_each","out":{"items":[{"line":"Línea 1"},{"line":"Línea 2"}]}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":56,"output":13},[]],["model.planner","allow",null,{"input":10209,"output":79},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":56,"output":13},[]],["model.planner","allow",null,{"input":10404,"output":79},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader summarizes his words, a row is created with its summary and the answer says it": {
@@ -458,7 +458,7 @@
   "reads": ["summarize: Las sillas que pidió MartaEl pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves. El pedido de las sillas llega el martes y el de las mesas, el jueves."],
   "proposals": [],
   "journal": [{"run":"<3>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize","out":{"text":"Leídas 5905 letras"}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":1518,"output":8},[]],["model.planner","allow",null,{"input":10210,"output":1577},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":1518,"output":8},[]],["model.planner","allow",null,{"input":10406,"output":1577},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader takes the tasks out of his words, and the first is a row": {
@@ -472,7 +472,7 @@
   "reads": ["extract_tasks: Llamar a Marta mañana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"x","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"extract_tasks","out":{"tasks":[{"title":"Tarea de 21 letras","due":null,"sender":null,"message_id":null}]}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":47,"output":22},[]],["model.planner","allow",null,{"input":10211,"output":68},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":47,"output":22},[]],["model.planner","allow",null,{"input":10406,"output":68},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader under a condition on a value from outside, and a write after it that does not cite it: the write goes alone, as the condition stays in its branch (AU-258)": {
@@ -486,7 +486,7 @@
   "reads": ["summarize: Llamar al proveedor de sillas"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize","out":{"text":"Leídas 29 letras"}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":49,"output":7},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10216,"output":102},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":49,"output":7},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10411,"output":102},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a reader under a condition on a value from outside, and the write a field of its answer fills: if the reader did not run, the old engine stops at that field, so it runs step by step (`condition`)": {
@@ -500,7 +500,7 @@
   "reads": ["summarize: Llamar al proveedor de sillas"],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Leídas 29 letras","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"turn","id":"<4>"}]},"derived":true}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Leídas 29 letras","integrity":"external","sources":["mail","model","turn"],"marks":[],"name":"Título"}]},"sources":["model:<2>","mail:m_ejemplo","turn:<4>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize","out":{"text":"Leídas 29 letras"}}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":null,"proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["model.reader","allow",null,{"input":49,"output":7},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10215,"output":103},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["model.reader","allow",null,{"input":49,"output":7},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10410,"output":103},[]]],
   "undone": null
 },
 "a reply under a condition on a value from outside, then a write: the condition stays in its branch, so the write goes alone (AU-258)": {
@@ -514,7 +514,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10209,"output":100},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10404,"output":100},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a row created from his words": {
@@ -528,7 +528,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10211,"output":73},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10407,"output":73},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a row created from the model's literals": {
@@ -542,7 +542,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10205,"output":49},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10400,"output":49},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a row found by a field whose value came from outside, updated: a literal decided which row, on both engines": {
@@ -556,7 +556,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":74},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10405,"output":74},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a row from a record's value that came from outside (P4 proposes)": {
@@ -570,7 +570,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Copia","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"nota":{"t":"v","value":"nota de fuera","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":true,"from":{"e":"<1>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[{"e":"<1>","v":2}],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Copia","integrity":"model","sources":["model"],"marks":[],"name":"Título"},{"arg":"values.nota","role":"content","value":"nota de fuera","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"name":"nota"}]},"sources":["model:<2>","code:query","code:store","mail:m_ejemplo","vault:pedidos/dos.md","vault:pedidos/uno.md"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":null,"proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":99},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":99},[]]],
   "undone": null
 },
 "a row written with an option and its text, and every row's option changed": {
@@ -584,7 +584,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}},{"run":"<3>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}},{"run":"<3>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<2>","type":"t_pedido","version":1,"fields":["f_estado","f_title"],"shapes":[],"body":"text","files":[]}]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10242,"output":123},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<2>","type":"t_pedido","version":1,"fields":["f_estado","f_title"],"shapes":[],"body":"text","files":[]}]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10437,"output":123},[]]],
   "undone": {"n":4,"rows":[],"gone":0,"types":[]}
 },
 "a step that walks the rows but not just after their query runs step by step (`flow`)": {
@@ -598,7 +598,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<5>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<5>","step":"b","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<5>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}},{"run":"<5>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":105},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":105},[]]],
   "undone": {"n":3,"rows":[],"gone":0,"types":[]}
 },
 "a text he writes, made the row's title, and a reader that summarizes it": {
@@ -612,7 +612,7 @@
   "reads": ["summarize: Mesas de Ana"],
   "proposals": [],
   "journal": [{"run":"<3>","step":"t","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize","out":{"text":"Leídas 12 letras"}}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":45,"output":7},[]],["model.planner","allow",null,{"input":10202,"output":86},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.reader","allow",null,{"input":45,"output":7},[]],["model.planner","allow",null,{"input":10397,"output":86},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write proposed with its why, which cites what was read: the Bandeja shows the same reason (AU-143, AU-223)": {
@@ -626,7 +626,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"urgente","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"}]},"derived":false,"from":{"e":"<0>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[{"e":"<0>","v":2}],"why":{"t":"v","value":"Porque Dos lo dice","label":{"integrity":"model","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"}]},"derived":true},"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"urgente","integrity":"external","sources":["mail"],"marks":[],"name":"Título"}]},"sources":["model:<2>","mail:m_ejemplo"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":null,"proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":86},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10405,"output":86},[]]],
   "undone": null
 },
 "a write that goes alone keeps its why unshown, and a read's why changes nothing (AU-143)": {
@@ -640,7 +640,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10202,"output":78},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10397,"output":78},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on a count of every row found, one from outside: P4 proposes it, on both engines (AU-258)": {
@@ -654,7 +654,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Nuevo","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Nuevo","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"name":"Título"}]},"sources":["code:query","code:store","mail:m_ejemplo","model:<2>","vault:pedidos/dos.md","vault:pedidos/uno.md"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10206,"output":81},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10401,"output":81},[]]],
   "undone": null
 },
 "a write under a condition on a count the store made: the translator's would be decided as a query and labelled with every row, so it runs step by step (`tool`)": {
@@ -668,7 +668,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"n","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.aggregate","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.aggregate","allow",null,null,[]],["model.planner","allow",null,{"input":10206,"output":81},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.aggregate","allow",null,null,[]],["model.planner","allow",null,{"input":10401,"output":81},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on a field of the first item of the rows found, taken by a function: the whole list decides it, on both engines (AU-258)": {
@@ -682,7 +682,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Nuevo","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Nuevo","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"name":"Título"}]},"sources":["code:query","code:store","mail:m_ejemplo","model:<2>","vault:pedidos/dos.md","vault:pedidos/uno.md"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":95},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10404,"output":95},[]]],
   "undone": null
 },
 "a write under a condition on a value of the first row found that came from outside: P4 proposes it, on both engines (task 183)": {
@@ -696,7 +696,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Nuevo","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["mail","model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Nuevo","integrity":"external","sources":["mail","model"],"marks":[],"name":"Título"}]},"sources":["mail:m_ejemplo","model:<2>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":79},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10405,"output":79},[]]],
   "undone": null
 },
 "a write under a condition on a value that did not come from outside, in a row where another field did: it goes alone, on both engines (task 183)": {
@@ -710,7 +710,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":78},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10405,"output":78},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on a value that did not come from outside, where another row found did: it goes alone, on both engines (task 183)": {
@@ -724,7 +724,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10210,"output":98},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10405,"output":98},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on his words and a value from outside of the first row found: P4 proposes it, on both engines (task 183)": {
@@ -738,7 +738,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"turn","id":"<4>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Nuevo","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"turn","id":"<4>"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"turn","id":"<4>"}]},"derived":true}},"origins":[],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["mail","model","turn"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Nuevo","integrity":"external","sources":["mail","model","turn"],"marks":[],"name":"Título"}]},"sources":["mail:m_ejemplo","model:<2>","turn:<4>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<3>"}}],
-  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":79},[]]],
+  "audit": [["entities.create","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10404,"output":79},[]]],
   "undone": null
 },
 "a write under a condition on his words that does not hold: nothing is written, and the answer still comes": {
@@ -752,7 +752,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"w","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10204,"output":133},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10399,"output":133},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on his words that holds (AU-143: `when` runs on the new engine)": {
@@ -766,7 +766,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10204,"output":78},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10399,"output":78},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition on the first row of a query that found none: the value is empty, the condition does not hold, and the answer still comes (task 183)": {
@@ -780,7 +780,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10210,"output":111},[]]],
+  "audit": [["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10405,"output":111},[]]],
   "undone": null
 },
 "a write under a condition on the rows a query read, on both engines (AU-258)": {
@@ -794,7 +794,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10206,"output":101},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10401,"output":101},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under a condition that does not hold on the rows a query read, on both engines (AU-258)": {
@@ -808,7 +808,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"c","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10209,"output":101},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10404,"output":101},[]]],
   "undone": null
 },
 "a write under a condition that holds on the empty value of a query that found none (task 183)": {
@@ -822,7 +822,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10211,"output":97},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[]],["model.planner","allow",null,{"input":10406,"output":97},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a write under no condition after one under a condition on a value from outside: the first is proposed and the second goes alone, as the condition stays in its branch (AU-258)": {
@@ -836,7 +836,7 @@
   "reads": [],
   "proposals": [{"id":"<4>","run":"<3>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Uno","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"}]},"derived":true}},"origins":[],"step":"a"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["mail","model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Uno","integrity":"external","sources":["mail","model"],"marks":[],"name":"Título"}]},"sources":["mail:m_ejemplo","model:<3>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"a","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<4>"}},{"run":"<3>","step":"b","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":114},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":114},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "a yes or no with his words in it, and a row created only when he says yes": {
@@ -850,7 +850,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10208,"output":118},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10403,"output":118},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "an answer said once per row walked, each with its own values": {
@@ -864,7 +864,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10205,"output":64},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10400,"output":64},[]]],
   "undone": null
 },
 "an answer under a condition on a value from outside, then a question and a write under his answer (AU-258)": {
@@ -878,7 +878,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"a","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"model"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10213,"output":133},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10408,"output":133},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "an extension turned off, a change of Boni's own": {
@@ -892,7 +892,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"x","kind":"call","decision":"confirm","rule":"P21","detail":{"tool":"extensions.enable","effect":"touch","integrity":"model","control":null,"confirmation":"<3>"}}],
-  "audit": [["model.planner","allow",null,{"input":10199,"output":33},[]]],
+  "audit": [["model.planner","allow",null,{"input":10394,"output":33},[]]],
   "undone": null
 },
 "answers under conditions on two fields of the first row found, one from outside, and nothing after them but answers (task 183)": {
@@ -906,7 +906,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"v","kind":"skip","decision":"skip","rule":null,"detail":null}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10211,"output":144},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10406,"output":144},[]]],
   "undone": null
 },
 "each row a query found, copied into a new one (each item its own unit)": {
@@ -920,7 +920,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<4>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10202,"output":76},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10397,"output":76},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "each row a query found, copied, where one row's note came from outside: only that one is proposed (P4), as each item had its own label": {
@@ -934,7 +934,7 @@
   "reads": [],
   "proposals": [{"id":"<4>","run":"<3>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"model","id":"<3>"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Copia","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"model","id":"<3>"}]},"derived":false},"nota":{"t":"v","value":"urgente","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"mail","id":"m_ejemplo"}]},"derived":false,"from":{"e":"<0>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"model","id":"<3>"}]},"derived":true}},"origins":[{"e":"<0>","v":2}],"step":"c"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"model","sources":["code","model"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Copia","integrity":"model","sources":["code","model"],"marks":[],"name":"Título"},{"arg":"values.nota","role":"content","value":"urgente","integrity":"external","sources":["code","mail"],"marks":[],"name":"nota"}]},"sources":["code:query","model:<3>","mail:m_ejemplo"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"own","proposal":"<4>"}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10202,"output":76},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10397,"output":76},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "each row a query found, deleted: a card for each": {
@@ -948,7 +948,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own","confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own"}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own","confirmation":"<4>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own"}}],
-  "audit": [["entities.delete","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10204,"output":72},[]]],
+  "audit": [["entities.delete","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10399,"output":72},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "each row a query found, updated by its id (AU-223: the rows themselves arrive)": {
@@ -962,7 +962,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10207,"output":92},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":92},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "each row a query found, updated with a value of its own that came from outside (P4 proposes that one)": {
@@ -976,7 +976,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.update","args":{"values":{"id":{"t":"v","value":"<0>","label":{"integrity":"own","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"}]},"derived":false,"from":{"e":"<0>","v":2,"t":"t_pedido"}},"values":{"t":"rec","fields":{"title":{"t":"v","value":"urgente","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"mail","id":"m_ejemplo"}]},"derived":false,"from":{"e":"<0>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[{"e":"<0>","v":2}],"step":"u"},"view":{"tool":"entities.update","title":"Cambiar","rows":[{"arg":"id","role":"entity","value":"<0>","integrity":"own","sources":["code","code"],"marks":[],"detail":"Dos"},{"arg":"values.title","role":"content","value":"urgente","integrity":"external","sources":["code","mail"],"marks":[],"name":"Título"}]},"sources":["code:query","code:store","mail:m_ejemplo","model:<2>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.update","effect":"write","integrity":"external","control":"own","proposal":"<3>"}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":68},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.update","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":68},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "each row copied past P11's cap of one: the second item confirms, and its «Sí» goes on from it": {
@@ -990,7 +990,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<4>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<4>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}},{"run":"<4>","step":"c","kind":"call","decision":"confirm","rule":"P11","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own","confirmation":"<5>"}},{"run":"<4>","step":"c","kind":"call","decision":"confirmed","rule":"P11","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":"own"}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10202,"output":69},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10397,"output":69},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "each row deleted, one with a note from outside": {
@@ -1004,7 +1004,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own","confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own"}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own","confirmation":"<4>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own"}}],
-  "audit": [["entities.delete","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10204,"output":51},[]]],
+  "audit": [["entities.delete","allow",null,null,[]],["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10399,"output":51},[]]],
   "undone": {"n":2,"rows":[],"gone":0,"types":[]}
 },
 "his words from a device that is not his own, proposed": {
@@ -1018,7 +1018,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"memory.save","args":{"values":{"text":{"t":"v","value":"prefiero las citas por la tarde","label":{"integrity":"ambient","sensitivity":"public","thirdParty":false,"sources":[{"kind":"turn","id":"<4>"}]},"derived":false}},"origins":[],"step":"m"},"view":{"tool":"memory.save","title":"Recordar","rows":[{"arg":"text","role":"content","value":"prefiero las citas por la tarde","integrity":"ambient","sources":["turn"],"marks":[]}]},"sources":["turn:<4>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"m","kind":"call","decision":"propose","rule":"P6","detail":{"tool":"memory.save","effect":"memory","integrity":"ambient","control":null,"proposal":"<3>"}}],
-  "audit": [["memory.save","allow","P6",{"proposed":"<3>"},[]],["model.planner","allow",null,{"input":8736,"output":52},[]]],
+  "audit": [["memory.save","allow","P6",{"proposed":"<3>"},[]],["model.planner","allow",null,{"input":8931,"output":52},[]]],
   "undone": null
 },
 "his words kept in his memory": {
@@ -1032,7 +1032,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"m","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"memory.save","effect":"memory","integrity":"user","control":null}}],
-  "audit": [["memory.save","allow",null,null,[]],["model.planner","allow",null,{"input":10209,"output":52},[]]],
+  "audit": [["memory.save","allow",null,null,[]],["model.planner","allow",null,{"input":10404,"output":52},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "one of Boni's reading actions («Acción de Boni»), its answer in a row he asked for": {
@@ -1046,7 +1046,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"s","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.search","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.search","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10208,"output":106},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.search","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":106},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "one option of a fixed list, written in the row": {
@@ -1060,7 +1060,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<3>","step":"p","kind":"ask","decision":"ask","rule":null,"detail":null},{"run":"<3>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10208,"output":91},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10403,"output":91},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "past P5's count of cards, at the second item": {
@@ -1074,7 +1074,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"d","kind":"call","decision":"confirm","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own","confirmation":"<3>"}},{"run":"<2>","step":"d","kind":"call","decision":"confirmed","rule":"P5","detail":{"tool":"entities.delete","effect":"write","integrity":"own","control":"own"}},{"run":"<2>","step":"d","kind":"error","decision":"stopped","rule":null,"detail":{"code":"P5-too-many-confirmations"}}],
-  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10204,"output":51},[]]],
+  "audit": [["entities.delete","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10399,"output":51},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "several answers, one before the reads and one under a condition on his words that does not hold (AU-143: each in its order)": {
@@ -1088,7 +1088,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"b","kind":"skip","decision":"skip","rule":null,"detail":null},{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10205,"output":139},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10400,"output":139},[]]],
   "undone": null
 },
 "several options, and the answer says them": {
@@ -1102,7 +1102,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"v","kind":"ask","decision":"ask","rule":null,"detail":null}],
-  "audit": [["model.planner","allow",null,{"input":10201,"output":70},[]]],
+  "audit": [["model.planner","allow",null,{"input":10396,"output":70},[]]],
   "undone": null
 },
 "the first row a query found, updated (AU-223, by id: the row itself arrives)": {
@@ -1116,7 +1116,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10206,"output":94},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10401,"output":94},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "the first row a query found, updated with a value that came from outside (P4 proposes)": {
@@ -1130,7 +1130,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"entities.update","args":{"values":{"id":{"t":"v","value":"<1>","label":{"integrity":"own","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"store"}]},"derived":false,"from":{"e":"<1>","v":2,"t":"t_pedido"}},"values":{"t":"rec","fields":{"importe":{"t":"v","value":"40","label":{"integrity":"external","sensitivity":"personal","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<2>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":true,"from":{"e":"<1>","v":2,"t":"t_pedido","f":"f_nota"}}},"label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":true}},"origins":[{"e":"<1>","v":2}],"step":"u"},"view":{"tool":"entities.update","title":"Cambiar","rows":[{"arg":"id","role":"entity","value":"<1>","integrity":"own","sources":["code"],"marks":[],"detail":"Uno"},{"arg":"values.importe","role":"content","value":"40","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"name":"importe"}]},"sources":["code:store","code:query","mail:m_ejemplo","model:<2>","vault:pedidos/dos.md","vault:pedidos/uno.md"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.update","effect":"write","integrity":"external","control":null,"proposal":"<3>"}}],
-  "audit": [["entities.update","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10211,"output":91},[]]],
+  "audit": [["entities.update","allow","P4",{"proposed":"<3>"},[]],["entities.query","allow",null,null,[{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10406,"output":91},[]]],
   "undone": null
 },
 "the first row a query found, updated with his words": {
@@ -1144,7 +1144,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"u","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.update","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10207,"output":76},[]]],
+  "audit": [["entities.update","allow",null,null,[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10403,"output":76},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 },
 "the model's words for his memory, proposed": {
@@ -1158,7 +1158,7 @@
   "reads": [],
   "proposals": [{"id":"<3>","run":"<2>","tool":"memory.save","args":{"values":{"text":{"t":"v","value":"Prefiere la tarde","label":{"integrity":"model","sensitivity":"public","thirdParty":false,"sources":[{"kind":"model","id":"<2>"}]},"derived":false}},"origins":[],"step":"m"},"view":{"tool":"memory.save","title":"Recordar","rows":[{"arg":"text","role":"content","value":"Prefiere la tarde","integrity":"model","sources":["model"],"marks":[]}]},"sources":["model:<2>"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<2>","step":"m","kind":"call","decision":"propose","rule":"P9","detail":{"tool":"memory.save","effect":"memory","integrity":"model","control":null,"proposal":"<3>"}}],
-  "audit": [["memory.save","allow","P9",{"proposed":"<3>"},[]],["model.planner","allow",null,{"input":10209,"output":48},[]]],
+  "audit": [["memory.save","allow","P9",{"proposed":"<3>"},[]],["model.planner","allow",null,{"input":10404,"output":48},[]]],
   "undone": null
 },
 "the rows given whole to a reader": {
@@ -1172,7 +1172,7 @@
   "reads": ["summarize: [{\"id\":\"<0>\",\"type\":\"pedido\",\"title\":\"Dos\",\"importe\":30,\"nota\":\"segundo\",\"estado\":\"Cerrado\",\"field_f_origen\":\"un correo\",\"body\":\"El texto de Dos\"},{\"id\":\"<1>\",\"type\":\"pedido\",\"title\":\"Uno\",\"importe\":12,\"nota\":\"primero\",\"estado\":\"Abierto\",\"field_f_origen\":\"un correo\",\"body\":\"El texto de Uno\"}]"],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<2>","step":"s","kind":"read","decision":"allow","rule":"P1","detail":{"reader":"summarize","out":{"text":"Leídas 343 letras"}}}],
-  "audit": [["model.reader","allow",null,{"input":142,"output":7},[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":66},[]]],
+  "audit": [["model.reader","allow",null,{"input":142,"output":7},[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":66},[]]],
   "undone": null
 },
 "the rows in a chart": {
@@ -1186,7 +1186,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":62},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":62},[]]],
   "undone": null
 },
 "the rows in a list": {
@@ -1200,7 +1200,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":59},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":59},[]]],
   "undone": null
 },
 "the rows in a table": {
@@ -1214,7 +1214,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<2>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}}],
-  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10242,"output":51},[]]],
+  "audit": [["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]},{"entity":"<1>","type":"t_pedido","version":2,"fields":["f_estado","f_importe","f_nota","f_origen","f_title"],"shapes":[],"body":"text","files":[]}]],["model.planner","allow",null,{"input":10437,"output":51},[]]],
   "undone": null
 },
 "the write past P11's cap": {
@@ -1228,7 +1228,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<23>","step":"c0","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c1","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c2","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c3","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c4","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c5","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c6","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c7","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c8","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c9","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c10","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c11","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c12","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c13","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c14","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c15","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c16","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c17","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c18","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c19","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<23>","step":"c20","kind":"call","decision":"confirm","rule":"P11","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null,"confirmation":"<24>"}},{"run":"<23>","step":"c20","kind":"call","decision":"confirmed","rule":"P11","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10203,"output":789},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10398,"output":789},[]]],
   "undone": {"n":21,"rows":[],"gone":0,"types":[]}
 },
 "three rows, one by one": {
@@ -1242,7 +1242,7 @@
   "reads": [],
   "proposals": [],
   "journal": [{"run":"<5>","step":"a","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<5>","step":"b","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}},{"run":"<5>","step":"c","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10202,"output":116},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["entities.create","allow",null,null,[]],["model.planner","allow",null,{"input":10397,"output":116},[]]],
   "undone": {"n":3,"rows":[],"gone":0,"types":[]}
 },
 "§5.18's example: «Si hay algún pedido urgente, apunta “llamar al taller”; y apunta “comprar pan”», with «urgente» from outside: the first is proposed and the second goes alone (AU-258)": {
@@ -1256,7 +1256,7 @@
   "reads": [],
   "proposals": [{"id":"<4>","run":"<3>","tool":"entities.create","args":{"values":{"type":{"t":"v","value":"pedido","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false},"values":{"t":"rec","fields":{"title":{"t":"v","value":"Llamar al taller","label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":false}},"label":{"integrity":"external","sensitivity":"public","thirdParty":false,"sources":[{"kind":"code","id":"query"},{"kind":"code","id":"store"},{"kind":"mail","id":"m_ejemplo"},{"kind":"model","id":"<3>"},{"kind":"vault","id":"pedidos/dos.md"},{"kind":"vault","id":"pedidos/uno.md"}]},"derived":true}},"origins":[],"step":"t"},"view":{"tool":"entities.create","title":"Crear","rows":[{"arg":"type","role":"type","value":"pedido","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"detail":"Pedido"},{"arg":"values.title","role":"content","value":"Llamar al taller","integrity":"external","sources":["code","code","mail","model","vault","vault"],"marks":[],"name":"Título"}]},"sources":["code:query","code:store","mail:m_ejemplo","model:<3>","vault:pedidos/dos.md","vault:pedidos/uno.md"],"status":"pending","decided":null,"edits":null,"before":null}],
   "journal": [{"run":"<3>","step":"q","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.query","effect":"read","integrity":"model","control":null}},{"run":"<3>","step":"t","kind":"call","decision":"propose","rule":"P4","detail":{"tool":"entities.create","effect":"write","integrity":"external","control":"external","proposal":"<4>"}},{"run":"<3>","step":"p","kind":"call","decision":"allow","rule":"P1","detail":{"tool":"entities.create","effect":"write","integrity":"model","control":null}}],
-  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10217,"output":136},[]]],
+  "audit": [["entities.create","allow",null,null,[]],["entities.create","allow","P4",{"proposed":"<4>"},[]],["entities.query","allow",null,null,[{"entity":"<0>","type":"t_pedido","version":2,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]},{"entity":"<1>","type":"t_pedido","version":1,"fields":["f_importe","f_nota","f_title"],"shapes":[],"body":null,"files":[]}]],["model.planner","allow",null,{"input":10413,"output":136},[]]],
   "undone": {"n":1,"rows":[],"gone":0,"types":[]}
 }
 }

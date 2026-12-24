@@ -37,6 +37,13 @@ export function Modal({
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".pop-box")) return;
+      // In the code editor the first Esc closes its completion or lets go of it, as in a step's view.
+      const at = document.activeElement;
+      if (at instanceof HTMLElement && at.closest(".cm-editor")) {
+        if (document.querySelector(".cm-tooltip-autocomplete")) return;
+        e.preventDefault();
+        return at.closest<HTMLElement>('[role="dialog"]')?.focus();
+      }
       e.preventDefault();
       close.current();
     };

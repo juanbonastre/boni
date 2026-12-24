@@ -7,7 +7,7 @@
  * It needs no run and no data: only the automation, the catalogue and the shape of the collections it names.
  */
 import { FILTER_OPS } from "@boni/views";
-import { AGENT_PARAMS, AGENT_ROUNDS, AGENT_TOOLS, codeToolsOf } from "./agent.ts";
+import { AGENT_PARAMS, AGENT_ROUNDS, AGENT_TOOLS, codeToolsOf, SAVED_TOOL } from "./agent.ts";
 import {
   AI_RETRY,
   fieldsOf,
@@ -107,6 +107,7 @@ import { CONTROL_PARAMS } from "./pageControls.ts";
 import { type PageTarget, SHOW_PARAMS } from "./pageShow.ts";
 import { ASK_LIMITS, ASK_PARAMS, ASK_TYPE } from "./people.ts";
 import type { Cell } from "./rows.ts";
+import { functionReads } from "./savedFunctions.ts";
 import { notAllowed, writesOf } from "./writes.ts";
 
 /**
@@ -1168,6 +1169,8 @@ interface Piece {
    * one row that holds its inputs. Both only read (`agent.reads.write`).
    */
   agent?: "reads" | "tool";
+  /** The function of «Funciones» this code tool is (AU-147), by its name. */
+  saved?: string;
 }
 
 function piecesOf(step: Step): Piece[] {
@@ -1215,6 +1218,9 @@ function piecesOf(step: Step): Piece[] {
         text: t.code,
         at: 0,
         agent: "tool",
+        ...((step.params[AGENT_PARAMS.tools] as Record<string, unknown>[])[i]?.[SAVED_TOOL] === true
+          ? { saved: t.name }
+          : {}),
       });
   }
   return out;
@@ -1307,6 +1313,33 @@ export function codeProblems(
         for (const field of s.fields)
           if (!tested.some((f) => f.key === field))
             add("code.fieldNotGiven", s.at[0], { name: s.name, field });
+    }
+    // A code tool that is a function of «Funciones» which is not there, deleted or brought by who has none (AU-147).
+    if (piece.saved !== undefined && !automation.functions?.some((f) => f.name === piece.saved))
+      add("code.unknownFunction", undefined, { name: piece.saved });
+    // The saved functions it calls (AU-147): each one the automation carries, with every input it declares and no
+    // other. What one reads, the step must be connected to; an expression, which has no connections, calls none that
+    // reads.
+    for (const f of reading.functions) {
+      const fn = automation.functions?.find((x) => x.name === f.name);
+      if (!fn) {
+        add("code.unknownFunction", f.at, { name: f.name });
+        continue;
+      }
+      if (f.inputs) {
+        for (const i of fn.inputs)
+          if (!f.inputs.includes(i.name))
+            add("code.functionInput", f.at, { name: f.name, input: i.name, why: "missing" });
+        for (const input of f.inputs)
+          if (!fn.inputs.some((i) => i.name === input))
+            add("code.functionInput", f.at, { name: f.name, input, why: "unknown" });
+      }
+      for (const name of functionReads(fn)) {
+        const key = context.collectionNamed(name, step.id);
+        if (piece.as === "expression") add("code.readInExpression", f.at, { name });
+        else if (key === undefined) add("code.unknownCollection", f.at, { name });
+        else if (!connected.has(key)) add("code.notConnected", f.at, { collection: key });
+      }
     }
     if (piece.as === "code") {
       for (const c of reading.collections) {

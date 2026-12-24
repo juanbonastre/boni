@@ -59,7 +59,14 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { missingTypes, type PanelEntry, panelList, searchPanel } from "../automations/adding.ts";
+import {
+  entriesIn,
+  missingTypes,
+  type PanelEntry,
+  panelList,
+  searchPanel,
+  typesIn,
+} from "../automations/adding.ts";
 import { boniProblems } from "../automations/boni.ts";
 import { changedUpTo, citedName, namesOnDemand } from "../automations/cite.ts";
 import { changeMark, chipWords } from "../automations/connections.ts";
@@ -97,6 +104,13 @@ import {
   redo,
   undo,
 } from "../automations/state.ts";
+import {
+  templateChosen,
+  templateDraft,
+  templateName,
+  templateOf,
+  templateSteps,
+} from "../automations/templates.ts";
 import type { DiffMark } from "../automations/versions.ts";
 import {
   DO,
@@ -832,7 +846,18 @@ function Canvas({
     setMenu(null);
     apply((s) => ({ ...s, adding: at, open: null }));
   };
+  // Once the canvas has the width it is left with: a panel that goes with the same change gives it back a frame later.
+  const fitAll = (padding = 0.2) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => void flow.fitView({ padding, maxZoom: 1, duration: 200 })),
+    );
   const choose = (entry: PanelEntry) => {
+    const template = templateOf(entry);
+    if (template) {
+      apply((s) => templateChosen(s, templateDraft(t, template, s.draft, names, newStepId)));
+      fitAll(0.08);
+      return;
+    }
     apply((s) => {
       const at = s.adding ?? { from: "top" };
       const made = addStep(s.draft, entry.type, entry.action, at, names, newStepId);
@@ -920,7 +945,7 @@ function Canvas({
 
   const tidyUp = () => {
     apply((s) => change(s, { places: tidy(s.draft) }));
-    requestAnimationFrame(() => void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }));
+    fitAll();
   };
 
   // The keys (AU-68), while the editor is open; a key typed in a field is the field's.
@@ -1330,7 +1355,7 @@ function Canvas({
 }
 
 /**
- * «Añadir un paso» (AU-69): its search on top; on an empty canvas «Disparador» and the triggers; then the
+ * «Añadir un paso» (AU-69): its search on top; on an empty canvas «Disparador», the triggers and the templates (AU-146); then the
  * categories by what one wants to do, and «Añadir otro disparador» last. `first`: the step chosen makes the
  * automation (`automations.create`).
  */
@@ -1355,10 +1380,11 @@ function AddPanel({
   const links = useStore((s) => s.pageLinks);
   const without = empty && !links ? [] : missingTypes(links);
   const choose = async (e: PanelEntry) => {
-    if (links || !missingTypes(null).includes(e.type)) return onChoose(e);
+    const lacks = (without: readonly string[]) => typesIn(e).some((type) => without.includes(type));
+    if (links || !lacks(missingTypes(null))) return onChoose(e);
     const now = await askPageLinks();
     // With no answer it cannot be known: it is added, and publishing says if the server has it.
-    if (now && missingTypes(now.links).includes(e.type)) return toast(t("auto.notHere"));
+    if (now && lacks(missingTypes(now.links))) return toast(t("auto.notHere"));
     onChoose(e);
   };
   // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).
@@ -1367,13 +1393,22 @@ function AddPanel({
   }, [empty]);
   const list = panelList(showing, without);
   const found = q.trim() ? searchPanel(q, showing, (e) => entryNames(t, e), without) : null;
-  const say = (e: PanelEntry) => t(e.action ? KEY.action(e.type, e.action) : KEY.step(e.type));
+  const say = (e: PanelEntry) => {
+    const template = templateOf(e);
+    if (template)
+      return (
+        <span className="auto-start-template">
+          {templateName(t, template)}
+          <small>{templateSteps(t, template)}</small>
+        </span>
+      );
+    return t(e.action ? KEY.action(e.type, e.action) : KEY.step(e.type));
+  };
   // The keys of «Buscar» (AU-69): the arrows go through what is listed and Enter adds the one marked, which is the
   // first found while something is searched and none until an arrow is pressed otherwise.
   const id = useId();
   const keyOf = (e: PanelEntry) => `${e.type}.${e.action ?? ""}`;
-  const listed =
-    found ?? (list.kind === "triggers" ? list.entries : list.sections.flatMap((s) => s.entries));
+  const listed = found ?? entriesIn(list);
   const [chosen, setChosen] = useState<string | null>(null);
   const at = listed.findIndex((e) => keyOf(e) === chosen);
   const active = listed[at < 0 && found ? 0 : at];
@@ -1461,6 +1496,12 @@ function AddPanel({
         <>
           {empty && <h2>{t("auto.start")}</h2>}
           <ul className="auto-panel-list">{list.entries.map(row)}</ul>
+          {list.templates.length > 0 && (
+            <section className="auto-panel-section">
+              <h2>{t("auto.templates")}</h2>
+              <ul className="auto-panel-list">{list.templates.map(row)}</ul>
+            </section>
+          )}
         </>
       ) : (
         <>

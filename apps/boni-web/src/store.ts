@@ -30,6 +30,7 @@ import {
 import { useMemo } from "react";
 import { create } from "zustand";
 import { refusalFailure } from "./automations/failure.ts";
+import type { FunctionView } from "./automations/functions.ts";
 import { said } from "./automations/words.ts";
 import { ASIDE_FILE, inAccount, nobody, putAside, signedOut, takeAside } from "./core/account.ts";
 import {
@@ -567,6 +568,8 @@ export interface State {
   starting: Readonly<Record<string, true>>;
   /** What connects his pages and the automations (AU-116, AU-131); null until it is asked, or on a server before it. */
   pageLinks: PageLinks | null;
+  /** His saved functions (AU-147); null until they are asked, or on a server before them. */
+  functions: readonly FunctionView[] | null;
   /** The blocks of the pages an automation's step names, by page: asked once each; null for one that is gone. */
   pageBlocksOf: Readonly<Record<string, readonly PageBlock[] | null>>;
   /** Counts the times what the automations show in the pages may have changed: a page on the screen asks again. */
@@ -935,6 +938,7 @@ export const useStore = create<State>(() => ({
   pressing: null,
   starting: {},
   pageLinks: null,
+  functions: null,
   pageBlocksOf: {},
   shownTick: 0,
   conversations: null,

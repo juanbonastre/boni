@@ -95,12 +95,20 @@ const tree = (w: Page) => w.locator(".sidebar").getByRole("list", { name: "Pági
 const pageText = (w: Page) => w.locator(".doc-blocks .blk-input");
 const inWindow = (w: Page) =>
   w.locator(".topbar").getByRole("button", { name: "Abrir en una ventana" });
-/** What is typed and not on the server yet, of every window. */
+/** What is typed and not on the server yet, of every window. A file gone since it was listed had been sent: it is removed. */
 const waiting = () => {
   const store = join(dir, "data", "boni", "store");
   return readdirSync(store)
     .filter((n) => n.startsWith("unsent"))
-    .map((n) => readFileSync(join(store, n), "utf8"))
+    .map((n) => {
+      try {
+        return readFileSync(join(store, n), "utf8");
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+        throw e;
+      }
+    })
+    .filter(Boolean)
     .join("\n");
 };
 const askServer = (path: string) =>

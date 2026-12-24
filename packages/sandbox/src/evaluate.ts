@@ -75,7 +75,7 @@ export interface EvalRequest {
   /** `code`: once with all the rows, or once per row. Expressions: always `perRow`. */
   mode: "all" | "perRow";
   sources: readonly string[];
-  /** sha256 in hex of the sources joined by a line feed, checked by the box. */
+  /** sha256 in hex of `hashedText`, checked by the box. */
   hash: string;
   input: readonly { [key: string]: Json }[];
   from: number;
@@ -95,6 +95,11 @@ export interface EvalRequest {
    * beside its reads (AU-183). Only for `code`; what it does not name has none.
    */
   writes?: { [name: string]: readonly WriteAction[] };
+  /**
+   * The saved functions the sources may call as `$fn('name', {…})` (docs/automatizaciones.md AU-147): the names of
+   * their inputs and their code, a function's body. The hash covers them (`hashedText`).
+   */
+  functions?: { [name: string]: { inputs: readonly string[]; source: string } };
   limits?: Partial<EvalLimits>;
 }
 
@@ -209,6 +214,7 @@ const MEMBERS = new Set([
   "run",
   "reads",
   "writes",
+  "functions",
   "limits",
 ]);
 /** A collection's name as the code writes it, at most: the same bound as a read's key. */
@@ -220,6 +226,10 @@ const isRows = (v: unknown): v is unknown[] => Array.isArray(v) && v.every(isObj
 const isTexts = (v: unknown, n: number) =>
   Array.isArray(v) && v.length === n && v.every((x) => typeof x === "string");
 const isWhole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+
+/** The code of a request, as its hash is taken: its sources and then each saved function's, joined by a line feed. */
+export const hashedText = (req: Pick<EvalRequest, "sources" | "functions">): string =>
+  [...req.sources, ...Object.values(req.functions ?? {}).map((f) => f.source)].join("\n");
 
 /** What is wrong with an evaluation's request, empty when it is one: as `requestErrors` for protocol 1. */
 export function evalRequestErrors(v: unknown): string[] {
@@ -315,6 +325,21 @@ export function evalRequestErrors(v: unknown): string[] {
           !actions.every((a, i) => WRITE_ACTIONS.includes(a) && actions.indexOf(a) === i)
         )
           out.push(`writes.${name.slice(0, 16)}`);
+  }
+  if (v.functions !== undefined) {
+    if (!isObject(v.functions)) out.push("functions");
+    else
+      for (const [name, f] of Object.entries(v.functions))
+        if (
+          !name.length ||
+          name.length > MAX_NAME ||
+          !isObject(f) ||
+          Object.keys(f).length !== 2 ||
+          typeof f.source !== "string" ||
+          !Array.isArray(f.inputs) ||
+          !f.inputs.every((i) => typeof i === "string" && i.length > 0 && i.length <= MAX_NAME)
+        )
+          out.push(`functions.${name.slice(0, 16)}`);
   }
   if (v.limits !== undefined) {
     if (!isObject(v.limits)) out.push("limits");

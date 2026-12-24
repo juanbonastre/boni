@@ -27,6 +27,11 @@ export const CODE_GLOBALS = [
   "$",
   /** `$col('Collection name')`: `.find({ where, sort, limit })`, `.get(id)`, `.count({ where })`, `.sum(field, { where })` (AU-31). */
   "$col",
+  /**
+   * `$fn('name', { input: value })`: a function saved in «Funciones» (AU-147, savedFunctions.ts), run there and then
+   * with those inputs; it gives back what the function returns.
+   */
+  "$fn",
   /** The run's instant, the same in every step and every row of the run (AU-34), as a date of `DATE_HELP`. */
   "$now",
   /** The run's day in the owner's time zone, at 00:00. */
@@ -101,6 +106,11 @@ export interface CodeReading {
    * wherever it sits: an `if` never taken, a loop, a function never called (AU-183). None in an expression.
    */
   writes: readonly WriteSite[];
+  /**
+   * Every call of a saved function (`$fn('name', {…})`, AU-147). `inputs`: the names it gives, when they are all
+   * written there; null when they cannot be read (a variable, `{ ...fila }`).
+   */
+  functions: readonly { name: string; inputs: readonly string[] | null; at: Span }[];
   /** `$now`, `$today` or `$date`; `$run`; `$page`. */
   uses: { clock: boolean; run: boolean; page: boolean };
   /** What is wrong in the code by itself: syntax, a computed name, an unknown `$name`, code that waits. */
@@ -398,7 +408,15 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
   ) => problems.push({ code, severity: "error", detail: { ...detail, ...placeOf(at) } });
   if ("error" in parsed) {
     problem("code.syntax", parsed.error.at, { message: parsed.error.message });
-    return { input: null, steps: [], collections: [], writes: [], uses: { ...NONE }, problems };
+    return {
+      input: null,
+      steps: [],
+      collections: [],
+      writes: [],
+      functions: [],
+      uses: { ...NONE },
+      problems,
+    };
   }
   const up = parents(parsed.root);
   const bound = bindings(up);
@@ -410,6 +428,7 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
   >();
   const collections = new Map<string, Span[]>();
   const writes: WriteSite[] = [];
+  const functions: { name: string; inputs: readonly string[] | null; at: Span }[] = [];
   const uses = { ...NONE };
 
   /** A row, or a list of rows, cited: what it is picked as and what of it is read. */
@@ -438,8 +457,7 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
     // `$` or `$col` taken out of the global object, by a destructuring or a member.
     if (n.type === "Property" && at?.parent.type === "ObjectPattern") {
       const k = n.computed ? literalText(n.key) : String((n.key as N).name ?? literalText(n.key));
-      if (k === "$" || k === "$col")
-        problem("code.computed", spanOf(n), { what: k === "$" ? "step" : "collection" });
+      if (k !== undefined && isCiter(k)) problem("code.computed", spanOf(n), { what: CITES[k] });
     }
     // The global object (`globalThis`, `self`, or a `this` that may be it) is read only by a written key that is not
     // `$`, `$col` or the global object again: given another name, or handed to anything, it could reach them.
@@ -457,10 +475,10 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
       const pattern = destructured(at);
       const takes = pattern
         ? takesGlobal(pattern)
-        : k === undefined || k === "$" || k === "$col" || GLOBAL_OBJECT.has(k);
+        : k === undefined || isCiter(k) || GLOBAL_OBJECT.has(k);
       if (takes)
         problem("code.computed", spanOf(member ?? n), {
-          what: k === "$col" ? "collection" : "step",
+          what: k !== undefined && isCiter(k) ? CITES[k] : "step",
         });
     }
     if (n.type !== "Identifier" || bound.nodes.has(n) || !isReference(at)) continue;
@@ -482,8 +500,18 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
       rowsUse(n, input, () => {
         input.current = true;
       });
+    } else if (name === "$fn") {
+      const call =
+        at?.parent.type === "CallExpression" && at.key === "callee" ? at.parent : undefined;
+      const args = (call?.arguments ?? []) as N[];
+      const cited = literalText(args[0]);
+      if (!call || cited === undefined || args.length > 2) {
+        problem("code.computed", spanOf(call ?? n), { what: "function" });
+        continue;
+      }
+      functions.push({ name: cited, inputs: keysWritten(args[1]), at: spanOf(call) });
     } else if (name === "$" || name === "$col") {
-      const what = name === "$" ? "step" : "collection";
+      const what = CITES[name];
       const call =
         at?.parent.type === "CallExpression" && at.key === "callee" ? at.parent : undefined;
       const args = (call?.arguments ?? []) as N[];
@@ -535,9 +563,34 @@ export function readCode(source: string, as: "expression" | "code"): CodeReading
     })),
     collections: [...collections].map(([name, at]) => ({ name, at })),
     writes,
+    functions,
     uses,
     problems,
   };
+}
+
+/** What names something by a text written there, and what `code.computed` says it is. */
+const CITES = { $: "step", $col: "collection", $fn: "function" } as const;
+const isCiter = (name: string): name is keyof typeof CITES => Object.hasOwn(CITES, name);
+
+/** The keys of an object written there (`{ importe: 3, tipo }`), none for no argument, or null when it is not one. */
+function keysWritten(arg: N | undefined): string[] | null {
+  if (arg === undefined) return [];
+  if (arg.type !== "ObjectExpression") return null;
+  const out: string[] = [];
+  for (const p of arg.properties as N[]) {
+    if (p.type !== "Property") return null;
+    const key = p.key as N;
+    const k =
+      !p.computed && key.type === "Identifier"
+        ? String(key.name)
+        : key.type === "Literal"
+          ? String(key.value)
+          : literalText(key);
+    if (k === undefined) return null;
+    out.push(k);
+  }
+  return out;
 }
 
 /**
@@ -596,6 +649,8 @@ export interface CodeContext extends ValidationContext {
    * not been tested. A field read that is not among them is a warning (AU-36), and the editor completes with them.
    */
   testedFields?(step: string): readonly { key: string; name?: string }[] | undefined;
+  /** The functions saved in «Funciones» (AU-147): what `$fn('…')` completes with. */
+  savedFunctions?(): readonly { name: string; inputs: readonly { name: string }[] }[];
 }
 
 /** Whether a context can read code: validation reads JavaScript only with one (until then, `expr.code`). */
@@ -659,7 +714,7 @@ function renameCited(source: string, callee: "$" | "$col", from: string, to: str
  * editor paints; the fields of a step are the ones its last test gave.
  */
 export interface Completion {
-  kind: "global" | "step" | "field" | "collection" | "method";
+  kind: "global" | "step" | "field" | "collection" | "method" | "function";
   /** What is written into the code. */
   insert: string;
   /** What is shown: a field's name, a step's name. Absent when it is the same. */
@@ -668,6 +723,7 @@ export interface Completion {
 
 const STEP_OPEN = /\$\(\s*(['"`])([^'"`\\]*)$/;
 const COL_OPEN = /\$col\(\s*(['"`])([^'"`\\]*)$/;
+const FN_OPEN = /\$fn\(\s*(['"`])([^'"`\\]*)$/;
 const STEP_ROW =
   /\$\(\s*(['"`])((?:[^\\]|\\.)*?)\1\s*\)\s*\.\s*(?:first\(\s*\)|last\(\s*\)|item)\s*\.\s*([\p{ID_Continue}$]*)$/u;
 /** A row of the step's own input: `$json.` or `$input.first().` (`last()`, `item`). */
@@ -751,6 +807,17 @@ export function completions(
       })
       .filter(starts(m[2] ?? ""));
   }
+  m = FN_OPEN.exec(before);
+  if (m)
+    return (context.savedFunctions?.() ?? [])
+      .map((f) => ({
+        kind: "function" as const,
+        insert: f.name,
+        ...(f.inputs.length
+          ? { label: `${f.name} (${f.inputs.map((i) => i.name).join(", ")})` }
+          : {}),
+      }))
+      .filter(starts(m[2] ?? ""));
   m = STEP_OPEN.exec(before);
   if (m) {
     const earlier = upstream(automation, step.id);

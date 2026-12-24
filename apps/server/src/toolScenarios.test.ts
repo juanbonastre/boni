@@ -254,6 +254,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
   "automations.restore": [{ file: AUTOMATION_ROUTES, test: AUTOMATION_TEST }],
   "automations.publish": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
   "automations.enable": [{ file: AUTOMATION_PUBLISH, test: PUBLISH_TEST }],
+  "automations.function": [
+    {
+      file: "apps/server/src/automations/functions.test.ts",
+      test: "AU-147: the route's action keeps, lists, tries and deletes one, and answers the refusals",
+    },
+  ],
   "automations.run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.undo_run": [{ file: AUTOMATION_RUNS, test: RUNS_TEST }],
   "automations.learn": [

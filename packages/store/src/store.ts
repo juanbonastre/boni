@@ -263,6 +263,11 @@ export interface UserStore extends Merger, UndoBy {
   /** With `writes`, values given in the same operation (checked against the new collection). */
   retype(id: EntityId, type: TypeId, meta: OpMeta, writes?: Writes): StoredEntity;
   /**
+   * What `fn` reads is the store as it is at one moment, whatever another connection writes meanwhile: for a thread
+   * that reads a collection, its labels and its schema one after another (DT-36). It writes nothing.
+   */
+  still<T>(fn: () => T): T;
+  /**
    * Many changes as one transaction: other connections see all of them or none, and an error takes all of them back
    * (a reshape of the whole tree, `apps/server/src/reshape.ts`).
    */
@@ -1469,6 +1474,16 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
             .all(t) as unknown as EntityRow[]
         ).map(toEntity),
       ),
+    still: (fn) => {
+      if (db.isTransaction) return fn();
+      db.exec("BEGIN");
+      try {
+        fresh(); // the first read: the moment is this one, and the schema is its own
+        return fn();
+      } finally {
+        db.exec("COMMIT");
+      }
+    },
     batch: (fn) => tx(fn),
     retype: (id, type, meta, writes) =>
       tx(() => {
