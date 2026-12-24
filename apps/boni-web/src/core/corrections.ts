@@ -66,7 +66,22 @@ export function setCorrection(
 /** The corrections of what is still waiting: a proposal decided elsewhere takes its own with it. */
 export function keepCorrections(waiting: string[]) {
   for (const id of Object.keys(useCorrections.getState()))
-    if (!waiting.includes(id)) setCorrection(id, null);
+    if (!id.startsWith(WORDS) && !waiting.includes(id)) setCorrection(id, null);
+}
+
+/** What he is writing on something Boni remembers («Memoria»), kept as a correction is and for the same reasons. */
+const WORDS = "memory:";
+export const wordsKey = (memory: string) => `${WORDS}${memory}`;
+/** Whether he has changed something of the words he has open on one. */
+export function wordsTouched(memory: string): boolean {
+  const c = correctionNow(wordsKey(memory));
+  return !!c && said(c) !== c.first;
+}
+/** The words being written on the memories there still are. */
+export function keepWords(memories: string[]) {
+  const there = new Set(memories.map(wordsKey));
+  for (const id of Object.keys(useCorrections.getState()))
+    if (id.startsWith(WORDS) && !there.has(id)) setCorrection(id, null);
 }
 
 /** In a browser a reload asks first while a correction holds something, on whatever screen he is. */

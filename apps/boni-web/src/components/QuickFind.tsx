@@ -24,6 +24,7 @@ import {
   purgeFromTrash,
   restoreFromTrash,
   showAutomation,
+  showMemory,
   showTab,
   toggleInbox,
   useStore,
@@ -44,6 +45,11 @@ const join = (parts: (string | undefined)[]) => parts.filter(Boolean).join(" · 
 /** How long typing pauses before the records are asked for (a person types a word in ~200–300 ms). */
 export const FIND_PAUSE_MS = 150;
 
+/** «Memoria», on the phone in Boni's tab. */
+const openMemory = () => {
+  if (phoneLayout()) showTab("boni");
+  showMemory();
+};
 /**
  * The actions «Buscar» offers (docs/sistema.md §4.1, F10): each by its name in the list of actions, run as its own
  * control runs it, with the icon its definition gives (`ActionIcon`). Its words are `find.action.<name>`.
@@ -51,8 +57,8 @@ export const FIND_PAUSE_MS = 150;
 export const FIND_ACTIONS: readonly { name: string; run: () => void }[] = [
   { name: "pages.create", run: () => void newPage() },
   { name: "inbox.pending", run: () => (phoneLayout() ? showTab("inbox") : toggleInbox(true)) },
-  // What Boni remembers is a note of «Memoria», written where the owner writes it.
-  { name: "memory.save", run: () => openCollection("memory") },
+  // What Boni remembers is in «Memoria», which says how to have it remember something.
+  { name: "memory.save", run: () => openMemory() },
   // «Nueva automatización»: the empty canvas, as «Nueva» of «Automatizaciones» opens it (AU-61).
   { name: "automations.create", run: () => showAutomation(null) },
   { name: "connectors.mail_view", run: () => openSettings(true, "mail") },

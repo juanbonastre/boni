@@ -20,6 +20,7 @@ const TAB: Record<View["kind"], Tab | null> = {
   chat: "boni",
   log: "boni",
   audit: "boni",
+  memory: "boni",
   inbox: "inbox",
   proposal: "inbox",
   chart: null,

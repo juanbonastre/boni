@@ -34,7 +34,7 @@ el dueño lo acepta (A11).
 | | Qué guarda | Quién lo escribe | Quién lo lee | Dónde lo ve el dueño |
 |---|---|---|---|---|
 | **Prompts del producto** | Cómo planear, cómo leer un correo, sus módulos | El código | Los modelos | El repo |
-| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que quiere guardar un modelo, solo con el «sí» del dueño (A11) | La colección «Memoria»; lo que espera su «sí», en el turno y en la Bandeja |
+| **Memoria** (colección de sistema) | Cualquier texto, hechos e instrucciones mezclados | El dueño, Boni, lo importado; el planificador con `memory.save` | El planificador, en cada turno; lo que quiere guardar un modelo, solo con el «sí» del dueño (A11) | «Memoria», desde la conversación y «Buscar»: cada recuerdo en su parte, con de dónde viene; lo que espera su «sí», en el turno y en la Bandeja |
 | **Guía del correo** | Sus indicaciones (hasta 2.000 caracteres), reglas de un catálogo cerrado y ejemplos de correos que decidió | El dueño; la revisora, con su visto bueno | El lector de correos en segundo plano y, desde el 2026-11-03, los lectores de correo de la conversación | Ajustes → Correo |
 | **La revisora** | Sugerencias de reglas y ejemplos a partir de lo que el dueño acepta, corrige o rechaza; un «no» no se repite | El código (las reglas que muestran sus correcciones repetidas) y un modelo, sobre sus decisiones; como mucho una al día que él no pida (`docs/fiabilidad.md` F4) | — | Ajustes → Correo; su acierto en Ajustes → Decisiones |
 | **Pseudoaceptación** | Si Boni acertaría al aceptar solo: mismo remitente y colección, 3 decisiones, las 5 últimas sin corregir. Solo se mide | El código | — | La Bandeja y el Registro |
@@ -62,7 +62,8 @@ confirmó). Una fuente nueva rompe una prueba hasta que se apunta aquí (A-12).
 
 ## 2. Dónde se solapan
 
-1. **Memoria mezcla dos cosas:** hechos («Ana es mi hermana») e instrucciones («contéstame corto»).
+1. **Memoria mezcla dos cosas:** hechos («Ana es mi hermana») e instrucciones («contéstame corto»). (Resuelto el
+   2026-12-24 con sus dos partes, §8.)
 2. **Lo que escribe el planificador se pierde:** queda guardado y sin usar, con un aviso en el turno, pero no hay dónde
    confirmarlo de un toque. (Resuelto el 2026-12-23 con «¿Lo recuerdo?», §8.)
 3. **Dos sitios para lo mismo:** la guía del correo y los ajustes de chat de la maqueta 3b dicen ambos cómo quiere
@@ -188,10 +189,18 @@ guarda en silencio: pregunta, en el turno del que sale y en la Bandeja, con lo q
 dueño citadas de su petición se guardan sin preguntar, como antes: ya son suyas (A-11). Dónde se decide: P9 de
 `docs/nucleo.md` §7.5.
 
-Queda de P1: Memoria en «Sobre ti» y «Hechos»; que el «sí» lleve lo aceptado a los ajustes de una extensión cuando habla
-de ella (hoy va siempre a Memoria); contestar la tarjeta escribiendo en la barra: hoy un «sí» escrito pasa por un turno
-que confirma la propuesta, y «sí, pero…» no cambia sus palabras (para eso está «Cambiarlo…»); y las descripciones para
-el decisor.
+**Hecho, de P1: Memoria en dos partes (2026-12-24, tarea 241).** «Memoria» es una pantalla: «Sobre ti» y «Hechos», cada
+recuerdo entero, con cómo se guardó, cuándo, si se cambió después y qué se había dicho, que abre su conversación. En ella
+se corrige, se pasa a la otra parte o se quita, siempre con «Deshacer». La parte la elige el dueño en «¿Lo recuerdo?», y
+es «Hechos» si no dice otra; lo que ya había está en «Hechos». Lo que un modelo guardó antes de que Boni preguntara
+espera arriba su «Sí», sin usarse, y no se ha borrado; un «No» ahí vale como el de la tarjeta: esas palabras no se vuelven
+a preguntar. Lo que viene de una colección cerrada a los modelos se ve con esa
+nota (A-11). Solo desde un dispositivo personal, y ni un modelo ni un asistente de fuera la cambia.
+
+Queda de P1: que el modelo proponga la parte, y que el «sí» lleve lo aceptado a los ajustes de una extensión cuando habla
+de ella (hoy va siempre a Memoria): las dos cambian lo que se le dice al modelo y piden su evaluación; contestar la
+tarjeta escribiendo en la barra: hoy un «sí» escrito pasa por un turno que confirma la propuesta, y «sí, pero…» no cambia
+sus palabras (para eso está «Cambiarlo…»); y las descripciones para el decisor.
 
 **Cuando falla («¿Lo recuerdo?»):**
 - **Límites**: un recuerdo escrito por el dueño tiene como mucho 2.000 caracteres; al pasarse, la tarjeta dice cuántos
@@ -205,6 +214,19 @@ el decisor.
   mayúsculas ni espacios), no se pregunta y el turno lo dice.
 - **Vacío**: sin nada que preguntar no hay tarjeta; Memoria vacía es que no se recuerda nada.
 - **Móvil**: la pregunta y sus tres respuestas caben en una fila, en la Bandeja y en la conversación.
+- **Servidor anterior**: sin partes, la tarjeta no las ofrece y queda como era.
+
+**Cuando falla («Memoria»):**
+- **Límites**: los mismos 2.000 caracteres, contados bajo la caja; pasarse o dejarla vacía no envía nada.
+- **Errores**: lo que el servidor rechaza o no llega se dice en ese recuerdo, que queda como estaba; lo que se estaba
+  escribiendo sigue en su caja, también al salir de la pantalla y volver, y recargar pregunta antes.
+- **Conflicto**: cada cambio dice la versión que se veía. Si cambió en otro sitio, no se pisa: se lee otra vez y, si se
+  estaba escribiendo, dice lo que pone ahora antes de guardar encima. Quitado en otro sitio, se va de la lista y lo dice
+  si se le estaba haciendo algo; si se estaba escribiendo en él, lo escrito se queda para copiarlo.
+- **Vacío**: cada parte dice que no hay nada; arriba, cómo hacer que Boni recuerde algo.
+- **Móvil**: la misma lista a todo el ancho, con los botones de 44 px o más y las opciones en una hoja desde abajo.
+- **Servidor anterior**: dice que el servidor es anterior a esta función.
+- **Volumen**: 500 recuerdos se leen en torno a una décima de segundo, al abrir y cuando algo cambia, no cada segundo.
 
 Fuentes: [memoria e instrucciones de ChatGPT](https://iceberglakehouse.com/posts/2026-03-context-chatgpt/) (resumen de
 un tercero), [memoria de Claude](https://claude.com/blog/memory),

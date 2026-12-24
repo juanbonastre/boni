@@ -19,6 +19,7 @@ import { useConversionNotice } from "./components/conversionNotice.ts";
 import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { InboxButton, InboxPanel, ProposalPage } from "./components/InboxCards.tsx";
 import { FlowsView } from "./components/Later.tsx";
+import { MemoryView } from "./components/MemoryView.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { useEnterFlip } from "./components/motion.ts";
 import { PageView, Welcome } from "./components/PageView.tsx";
@@ -354,7 +355,7 @@ function useShortcuts(mobile: boolean) {
         e.preventDefault();
         if (s.view.kind === "proposal") closeProposal();
         else if (s.view.kind === "chart" && s.view.drill) setChartDrill(null);
-        else if (s.view.kind === "inbox") showChat();
+        else if (s.view.kind === "inbox" || s.view.kind === "memory") showChat();
         // A run's «Recorrido» goes back to where it was asked from (task 222, problem 238).
         else if (s.view.kind === "flows" && s.view.map?.back) leaveRun();
         else if (s.view.kind === "row" && s.view.from === "allPages") showAllPages();
@@ -459,6 +460,8 @@ function TopBar() {
           t("nav.notes")
         ) : view.kind === "today" ? (
           t("home.today")
+        ) : view.kind === "memory" ? (
+          t("memory.title")
         ) : view.kind === "flows" ? (
           t("nav.flows")
         ) : view.kind === "audit" ? (
@@ -740,6 +743,7 @@ function Content() {
   if (view.kind === "proposal") return <ProposalPage key={view.id} id={view.id} />;
   if (view.kind === "allPages") return <AllPagesView />;
   if (view.kind === "today") return <TodayView />;
+  if (view.kind === "memory") return <MemoryView />;
   if (view.kind === "flows") return <FlowsView />;
   if (view.kind === "collection") return <CollectionView />;
   return <Welcome error={pages?.length ? null : loadError} after={<QueueNotes />} />;

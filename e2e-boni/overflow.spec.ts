@@ -643,6 +643,45 @@ for (const language of ["es", "en"] as const) {
   }
 }
 
+/** «Memoria» with one of each kind, one being written and a menu open. */
+for (const language of ["es", "en"] as const) {
+  for (const width of [1440, 900]) {
+    test(`«Memoria» fits (${language}, ${width} px)`, async ({ page }) => {
+      const issues: string[] = [];
+      await page.setViewportSize({ width, height: 860 });
+      const from = { how: "asked", conversation: "c1", said: "palabra ".repeat(20) };
+      const one = { version: 1, part: "fact", state: "used", at: 1, changed: 2, from };
+      await openApp(page, "/?still", {
+        language,
+        memories: [
+          { ...one, id: "e_1", text: "Prefiere respuestas cortas" },
+          { ...one, id: "e_2", text: "Trabaja ".repeat(60), part: "you", state: "closed" },
+          { ...one, id: "e_3", text: "Le gusta madrugar", state: "asks" },
+        ],
+      });
+      await page
+        .locator(".sidebar")
+        .getByRole("button", { name: MODELS_TEXT[language].chat })
+        .click();
+      await page
+        .locator(".chat-tools")
+        .getByRole("button", { name: /^(Memoria|Memory)$/ })
+        .click();
+      await page.locator(".memory-item").first().waitFor();
+      issues.push(...(await audit(page, `${width} memory`)));
+      await page
+        .locator(".memory-item")
+        .getByRole("button", { name: /^(Cambiarlo|Change it)/ })
+        .click();
+      await page.locator(".memory-item textarea").waitFor();
+      await page.locator(".memory-more").last().click();
+      await page.getByRole("menu").waitFor();
+      issues.push(...(await audit(page, `${width} memory open`)));
+      expect(issues).toEqual([]);
+    });
+  }
+}
+
 /** «Mis datos» with a collection open, a note's history and the collections' usage. */
 const N = {
   es: { notes: "Mis datos", history: "Historial" },

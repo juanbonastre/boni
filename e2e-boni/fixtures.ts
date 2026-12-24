@@ -272,6 +272,11 @@ export interface Options {
   live?: { events: unknown[]; ms: number };
   /** Inicio's «Hoy» (`/api/data/today`): today's items of the calendars; null: a server without it. */
   today?: unknown[] | null;
+  /**
+   * «Memoria» (`/api/data/memories`): what Boni remembers, as the server's `MemoryView`s, kept here as it keeps them
+   * (its versions, its 409 «changed», its «Deshacer»); null: a server without it (0.8.133). Default: nothing.
+   */
+  memories?: Record<string, unknown>[] | null;
   /** What «Hoy» has once the browser's clock is past midnight (default: the same). */
   nextDay?: unknown[];
   /** The mail's collection as the server keeps it (`t_01m6correo`, read only, opened as a mail), with one mail (`m1`). */
@@ -843,6 +848,58 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // Each change of the books' rows, in order: how many there are is the version (`changesSince`). «$page» and
       // «$types» are a page's and a collection's, which are no row.
       const rowLog: string[] = [];
+      // «Memoria» as apps/server/src/memories.ts answers it; each change's «Deshacer» is what there was before it.
+      type Memory = Record<string, unknown> & { id: string; version: number };
+      let memories = (opts.memories === null ? null : structuredClone(opts.memories ?? [])) as
+        | Memory[]
+        | null;
+      const memoryUndos = new Map<number, Memory[]>();
+      const memoryAnswer = (
+        method: string,
+        p: string,
+        path: string,
+        body: unknown,
+      ): [number, string] | null => {
+        if (p === "api/data/audit/undo" && memoryUndos.size) {
+          const was = memoryUndos.get((body as { seqs: number[] }).seqs[0] as number);
+          if (!was) return null;
+          // Taken back, it is one more version of it.
+          memories = was.map((m) => ({ ...m, version: m.version + 2 }));
+          rowLog.push("$memory");
+          return [200, '{"undone":1}'];
+        }
+        const at = /^api\/data\/memories(?:\/([^/]+))?$/.exec(p);
+        if (!at) return null;
+        if (!memories) return [404, '{"error":"not-found"}'];
+        if (!at[1]) return [200, JSON.stringify({ memories })];
+        const now = memories.find((m) => m.id === at[1]);
+        if (!now) return [404, '{"error":"not-found"}'];
+        const b = (body ?? {}) as { version?: number; text?: string; part?: string };
+        const version =
+          b.version ?? Number(new URLSearchParams(path.split("?")[1] ?? "").get("version"));
+        if (version !== now.version) return [409, '{"error":"changed"}'];
+        const undo = 900 + memoryUndos.size;
+        memoryUndos.set(undo, memories);
+        rowLog.push("$memory");
+        if (method === "DELETE") {
+          memories = memories.filter((m) => m !== now);
+          return [200, JSON.stringify({ undo })];
+        }
+        const memory = {
+          ...now,
+          version: now.version + 1,
+          ...(b.part ? { part: b.part } : {}),
+          ...(b.text !== undefined
+            ? {
+                text: b.text,
+                ...(b.text !== now.text ? { changed: Date.now() } : {}),
+                ...(now.state === "asks" ? { state: "used" } : {}),
+              }
+            : {}),
+        };
+        memories = memories.map((m) => (m === now ? memory : m));
+        return [200, JSON.stringify({ memory, undo })];
+      };
       /** The books' titles by id, for what points to them. */
       const titlesOf = () =>
         Object.fromEntries(rows.map((r) => [r.id, String(r.values.f_titulo ?? "")]));
@@ -3455,7 +3512,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           );
           if (since.includes("$types"))
             return [200, JSON.stringify({ version: rowLog.length, full: true, types: {} })];
-          const ids = since.filter((id) => id !== "$page");
+          const ids = since.filter((id) => !id.startsWith("$"));
           const t_libro = {
             rows: rows.filter((r) => ids.includes(r.id)),
             gone: ids.filter((id) => !rows.some((r) => r.id === id)),
@@ -3470,6 +3527,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))
           rowLog.push("$types");
         if (method !== "GET" && p.startsWith("api/pages")) rowLog.push("$page");
+        const remembered = memoryAnswer(method, p, path, body);
+        if (remembered) return remembered;
         // The audit's and the server's own update (A-51) answer as the test says, like the agent's.
         const audited = p.startsWith("api/data/audit/") || /^api\/data\/server(\/|$)/.test(p);
         if (p.startsWith("api/data/") && !audited) return dataAnswer(method, p, body, path);

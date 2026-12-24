@@ -1,4 +1,4 @@
-import { type Json, plain, readStore, type Val } from "@boni/agent";
+import { type Json, type MemoryPart, plain, readStore, type Val } from "@boni/agent";
 import {
   END_PARTS,
   endsBeforeStart,
@@ -66,7 +66,8 @@ export function acceptEdits(
   if (p.tool === "memory.save") {
     if (req.collection !== undefined || req.done === true || req.values !== undefined)
       return { error: "edit-not-allowed" };
-    const words = text(typeof req.title === "string" ? req.title.trim() : null);
+    if (req.title === undefined) return {};
+    const words = ownerWords(req.title);
     return words ? { values: { text: words } } : { error: "bad-title" };
   }
   // One row of a run's proposal (AU-251) is corrected as a proposal to create, in the collection its step writes.
@@ -195,6 +196,21 @@ const TEXT = 2000;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const text = (v: unknown, max = TEXT) =>
   typeof v === "string" && [...v].length <= max && !CONTROL.test(v) ? v : undefined;
+
+/** What the owner wrote for Boni to remember, without the blanks around it; null when it does not fit. */
+export const ownerWords = (v: unknown): string | null =>
+  text(typeof v === "string" ? v.trim() : null) || null;
+
+/** The part of Memoria he chose on a «¿Lo recuerdo?», if any, or an error. */
+export function partOf(
+  p: ProposalRow | null,
+  req: unknown,
+): { part: MemoryPart | null } | { error: string } {
+  const v = req && typeof req === "object" ? (req as { part?: unknown }).part : undefined;
+  if (v === undefined) return { part: null };
+  if (p?.tool !== "memory.save") return { error: "edit-not-allowed" };
+  return v === "you" || v === "fact" ? { part: v } : { error: "bad-part" };
+}
 
 /**
  * A value the owner typed for a field, as the field keeps it, or undefined when it does not fit: text within bounds,

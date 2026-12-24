@@ -2010,7 +2010,21 @@ AU-222). Who answers it or puts it away is what the server
   What he writes is kept while the card waits, as a correction is, and comes back with «Deshacer»; `Esc` only leaves the
   box, in both places, and over 2,000 characters the card counts them under it and «Sí» takes him back to it. The toast
   says «Recordado» or «No se recuerda», with «Deshacer», which makes the question wait again. The same words refused
-  before are not asked again: the turn says so in its notice.
+  before are not asked again: the turn says so in its notice. Over its buttons, «Se guarda en» and a small segmented
+  control with the part of «Memoria» it goes to, «Sobre ti» or «Hechos», on «Hechos» unless he picks the other (task 241); «Deshacer» brings back
+  what he picked. What comes from a collection he closed to the models says under it that it will be kept and not used.
+  A server from before the parts shows neither.
+- **«Memoria»** (task 241, `MemoryView.tsx`; docs/preferencias.md §8): what Boni remembers, a page as «Hoy» is, opened
+  from the pills over the conversation (on the phone, from the foot of its list) and from «Buscar»; no row of the
+  sidebar. Under its title, one muted line says what it is for and how to have something remembered. Then its groups,
+  each a title of 18 px, a muted line and its rows between thin lines, the newest first: «Esperan tu «Sí»», only while
+  something waits, then «Sobre ti» and «Hechos», there also when empty. A row is the memory whole, as plain text, and
+  under it, muted at 13 px, where it comes from: «Boni te preguntó y dijiste que sí», «Con tus palabras» or «Lo escribió
+  Boni sin preguntarte» («Lo escribió Boni y dijiste que sí» once he did), its day, «lo cambiaste: …», and «Dijiste: «…»», a link to its conversation while it is there.
+  Its «⋯», always in sight, has «Cambiarlo…», «Pasar a «…»» and «Quitar» (a sheet on the phone); one that waits has
+  «Sí», «No» and «Cambiarlo…» as the card has. «Cambiarlo…» turns it into a box with «Guardar» and «Cancelar»
+  (Ctrl+Enter saves, `Esc` only leaves the box). Every change says so in a toast with «Deshacer», which is Ctrl+Z too, and
+  leaves the focus on that memory, or on the one beside it once it is taken out. `Esc` goes back to the conversation.
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a

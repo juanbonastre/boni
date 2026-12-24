@@ -44,7 +44,7 @@ import {
   readFields,
 } from "./filling.ts";
 import { callFn, FnError } from "./fns.ts";
-import { memoriesOf } from "./memories.ts";
+import { type MemoryPart, memoriesOf, refusedMemory } from "./memories.ts";
 import {
   type AskControl,
   type Expr,
@@ -678,6 +678,8 @@ interface RunState {
   pending: PendingState | null;
   /** A confirmation the owner gave, by hash: used once, for those exact values. */
   granted: string | null;
+  /** The part of Memoria the owner chose as he said «Sí» (`acceptProposal`). */
+  memoryPart?: MemoryPart;
   answers: Map<string, Val>;
   /** Arguments fixed by the code (an accepted proposal), instead of the plan's expressions. */
   preset: Map<string, Record<string, Val>>;
@@ -2881,8 +2883,11 @@ export class Agent {
     }
   }
 
-  /** The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any. */
-  private askedToRemember(args: Record<string, Val>): ProposalRow | null {
+  /**
+   * The «¿Lo recuerdo?» of these same words that waits or that he refused last, if any; or the memory of a model's that
+   * he said no to in «Memoria», where it waited.
+   */
+  private askedToRemember(args: Record<string, Val>): Pick<ProposalRow, "id" | "status"> | null {
     const words = (v: unknown) =>
       typeof v === "string" ? v.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : null;
     const now = words(args.text ? plain(args.text) : null);
@@ -2896,7 +2901,7 @@ export class Agent {
     return (
       journal.proposals("pending").find(same) ??
       journal.proposals("rejected").findLast(same) ??
-      null
+      refusedMemory(this.o.store, (text) => words(text) === now)
     );
   }
 
@@ -2981,6 +2986,7 @@ export class Agent {
       ...(this.o.notify ? { notify: this.o.notify } : {}),
       ...(this.o.net ? { net: this.o.net } : {}),
       ...(tool.effect === "flow" ? { flows: this.flowStarter(st) } : {}),
+      ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),
       ...(tool.effect === "flow_save" ? { flowWriter: this.flowWriter() } : {}),
       ...(tool.effect === "piece"
         ? {
@@ -4604,8 +4610,9 @@ export class Agent {
      * `judge: false` when Boni accepts alone (docs/fiabilidad.md §3.4): its own acceptance vouches for nothing.
      * `into`: the record the proposal is the same thing as («Es el mismo», task 58): no new record, that one takes
      * the proposal's values (as edited: the server leaves only what the record lacks).
+     * `part`: of a «¿Lo recuerdo?», where he keeps it.
      */
-    o: { judge?: boolean; into?: string } = {},
+    o: { judge?: boolean; into?: string; part?: MemoryPart } = {},
   ): Promise<TurnResult> {
     const p = this.o.store.journal.proposal(id);
     const empty = (error: string): TurnResult => ({
@@ -4622,7 +4629,10 @@ export class Agent {
     const tool = this.o.registry.get(p.tool);
     const stored = p.args as { values: Record<string, unknown>; origins: From[] };
     if (!tool) return empty("P0-unregistered-tool");
-    if (!stillCurrent(stored.origins, readStore(this.o.store))) {
+    // What he is asked to remember may have been closed to the models since: he sees it, and it is kept from them. Only a
+    // record that changed makes the question old.
+    const seen = tool.effect === "memory" ? this.o.store : readStore(this.o.store);
+    if (!stillCurrent(stored.origins, seen)) {
       this.o.store.journal.setProposal(id, "stale", this.now());
       return empty("stale");
     }
@@ -4697,6 +4707,7 @@ export class Agent {
       into,
     );
     if (problem) return empty(problem);
+    if (o.part && tool.effect !== "memory") return empty("edit-not-allowed");
     const run = randomUUID();
     const origin: Origin = { kind: "accepted", trust };
     this.o.store.journal.startRun({
@@ -4715,6 +4726,7 @@ export class Agent {
       { version: 1, steps: [{ id: "accept", op: "call", tool: call, args: {} }] },
       null,
     );
+    if (o.part) st.memoryPart = o.part;
     st.preset.set("accept", into ? { id: leaf(into, mine), values: args.values as Val } : args);
     this.o.store.journal.setProposal(id, "accepted", this.now(), changed);
     const r = await this.advance(st);

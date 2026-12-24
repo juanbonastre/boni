@@ -389,7 +389,12 @@ test("problem 539 · «javascript:…» is not an address: said, and nothing wri
     spec: { version: 1 as const, blocks: [{ id: "b", type: "text", text: "Mira esto" }] },
   };
   await openApp(page, "/?still", { pages: [note] });
-  await page.locator(".sidebar").getByRole("button", { name: "Enlaces", exact: true }).click();
+  // In the tree: «Recientes» may have it too by now.
+  await page
+    .locator(".sidebar")
+    .getByRole("list", { name: "Páginas" })
+    .getByRole("button", { name: "Enlaces", exact: true })
+    .click();
   await page.locator(".doc-blocks .blk-input").first().click();
   await page.keyboard.press("Home");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");

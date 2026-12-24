@@ -500,6 +500,8 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/data/server/install":
     "una versión del servidor se instala con su código de un solo uso, en Ajustes (A-05, A-51)",
   "POST /api/data/audit/undo": "deshace un cambio suyo hecho a mano",
+  "PUT /api/data/memories/:id": "lo que Boni sabe de él lo corrige él (A-11)",
+  "DELETE /api/data/memories/:id": "lo que Boni sabe de él lo quita él (A-11)",
   "PUT /api/agent/decisions/:area": "lo que Boni hace solo (docs/fiabilidad.md)",
   "PUT /api/agent/learning": "lo que Boni aprende solo (D-54)",
   "PUT /api/account/externals": "sus calendarios de fuera: su dirección es su clave (A-05)",

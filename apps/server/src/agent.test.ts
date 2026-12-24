@@ -4,9 +4,10 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakePlanner } from "@boni/agent";
+import { createConversation, fakePlanner, memoriesOf, recordTurn } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
+import { clock, TIMED, under } from "@boni/pace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jsBox } from "../../../packages/agent/test/convert.test-util.ts";
 import { AgentHost, acceptCorrected } from "./agent.ts";
@@ -17,6 +18,7 @@ import { Feeds } from "./feeds.ts";
 import { ensureFlow, flowCatalog } from "./flows.ts";
 import { type App, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
+import type { MemoryView } from "./memories.ts";
 import { pendingFacts } from "./origin.ts";
 import { createPage } from "./pages.ts";
 import { keep } from "./runUndo.ts";
@@ -1648,5 +1650,235 @@ describe("«¿Lo recuerdo?»: what the model wants to remember (task 157, A-11)"
     const other = await ask("Prefiere el té");
     expect((await post(base, token, `/api/agent/proposals/${other}/reject`)).status).toBe(200);
     expect(kept()).toHaveLength(1);
+  });
+});
+
+describe("«Memoria»: what Boni remembers, for the owner to correct, move or take out (task 241, A-11)", () => {
+  const setup = async () => {
+    const token = await login(base, "elena");
+    const h = { authorization: `Bearer ${token}` };
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = await fetch(`${base}${path}`, {
+        method,
+        headers: { ...h, ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: r.status, body: await r.json() };
+    };
+    const list = async () =>
+      (await call("GET", "/api/data/memories")).body.memories as MemoryView[];
+    const undo = (seq: number) => call("POST", "/api/data/audit/undo", { seqs: [seq] });
+    /** One turn of his, in a conversation of its own, that remembers `text`. */
+    const turn = async (said: string, text: unknown) => {
+      const made = await call("POST", "/api/agent/conversations", {});
+      const conversation = made.body.conversation.id as string;
+      plans.push({
+        version: 1,
+        steps: [{ id: "m", op: "call", tool: "memory.save", args: { text } }],
+      });
+      const r = await call("POST", "/api/agent/turn", { text: said, conversation });
+      return { conversation, proposal: r.body.proposals[0] as string | undefined };
+    };
+    return { token, call, list, undo, turn };
+  };
+  const of = (all: MemoryView[], text: string) => {
+    const m = all.find((x) => x.text === text);
+    if (!m) throw new Error(`nothing remembered as «${text}»`);
+    return m;
+  };
+  /** What the planner of the next turn is told it remembers. */
+  const told = () => {
+    const plan = memoriesOf(host.store(1)).filter((m) => m.state === "used");
+    return plan.map((m) => m.text);
+  };
+
+  it("each thing in its part, with where it comes from: his words, or a question he said yes to, and in the part he chose", async () => {
+    const { call, list, turn } = await setup();
+    const his = await turn("recuerda que soy de Ejemplo", { quote: "soy de Ejemplo" });
+    const asked = await turn("mejor corto", lit("Prefiere respuestas cortas"));
+    const card = (await call("GET", "/api/agent/proposals")).body.proposals.find(
+      (p: { id: string }) => p.id === asked.proposal,
+    );
+    expect(card.memory).toEqual({ part: "fact", closed: false });
+    const accept = `/api/agent/proposals/${asked.proposal}/accept`;
+    for (const part of ["other", null, 1])
+      expect((await call("POST", accept, { edits: { part } })).body).toEqual({ error: "bad-part" });
+    expect((await call("POST", accept, { edits: { part: "you" } })).status).toBe(200);
+    const all = await list();
+    expect(of(all, "soy de Ejemplo")).toMatchObject({
+      part: "fact",
+      state: "used",
+      changed: null,
+      from: {
+        how: "words",
+        conversation: his.conversation,
+        said: "recuerda que soy de Ejemplo",
+      },
+    });
+    expect(of(all, "Prefiere respuestas cortas")).toMatchObject({
+      part: "you",
+      state: "used",
+      from: { how: "asked", conversation: asked.conversation, said: "mejor corto" },
+    });
+    // «Deshacer» of the «Sí» takes it out, with its part, and the question waits again.
+    const accepted = of(all, "Prefiere respuestas cortas").id;
+    const run = host.store(1).log({ target: accepted })[0]?.run;
+    expect(
+      (await call("POST", `/api/agent/proposals/${asked.proposal}/restore`, { run })).status,
+    ).toBe(200);
+    expect((await list()).some((m) => m.id === accepted)).toBe(false);
+  });
+
+  it("corrected, moved and taken out, the planner has it as it is now, and each is undone; a change made meanwhile is not written over", async () => {
+    const { call, list, undo, turn } = await setup();
+    await turn("recuerda que me gusta el té", { quote: "me gusta el té" });
+    const first = of(await list(), "me gusta el té");
+    const at = `/api/data/memories/${first.id}`;
+    const put = (body: unknown) => call("PUT", at, body);
+    for (const [body, error] of [
+      [{ text: "  " }, "bad-text"],
+      [{ text: "a".repeat(2001) }, "bad-text"],
+      [{ part: "otra" }, "bad-part"],
+      [{}, "bad-request"],
+    ] as const)
+      expect(await put({ version: first.version, ...body })).toEqual({
+        status: 400,
+        body: { error },
+      });
+    const changed = await put({ version: first.version, text: " me gusta el café\n" });
+    expect(changed.body.memory).toMatchObject({ text: "me gusta el café", part: "fact" });
+    expect(changed.body.memory.changed).not.toBeNull();
+    expect(told()).toContain("me gusta el café");
+    expect(told()).not.toContain("me gusta el té");
+    // From a screen that still shows it as it was: nothing is written over, nor taken out.
+    expect(await put({ version: first.version, text: "otra cosa" })).toEqual({
+      status: 409,
+      body: { error: "changed" },
+    });
+    expect((await call("DELETE", `${at}?version=${first.version}`)).status).toBe(409);
+    expect((await undo(changed.body.undo)).status).toBe(200);
+    const back = of(await list(), "me gusta el té");
+    expect(back.changed).toBeNull();
+    const moved = await put({ version: back.version, part: "you" });
+    expect(moved.body.memory).toMatchObject({ text: "me gusta el té", part: "you", changed: null });
+    expect((await undo(moved.body.undo)).status).toBe(200);
+    const again = of(await list(), "me gusta el té");
+    expect(again.part).toBe("fact");
+    // Two changes are taken back one after the other, the last one first.
+    const one = await put({ version: again.version, text: "me gusta el mate" });
+    const two = await put({ version: one.body.memory.version, part: "you" });
+    expect((await undo(one.body.undo)).status).toBe(409);
+    expect((await undo(two.body.undo)).status).toBe(200);
+    expect((await undo(one.body.undo)).status).toBe(200);
+    const last = of(await list(), "me gusta el té");
+    expect(last).toMatchObject({ part: "fact", changed: null });
+    const gone = await call("DELETE", `${at}?version=${last.version}`);
+    expect(gone.status).toBe(200);
+    expect(told()).not.toContain("me gusta el té");
+    expect((await call("DELETE", `${at}?version=${again.version}`)).status).toBe(404);
+    expect((await undo(gone.body.undo)).status).toBe(200);
+    expect(told()).toContain("me gusta el té");
+  });
+
+  it("what a model kept before Boni asked is there and waits: it is used once he says yes, with its words or his", async () => {
+    const { call, list, undo } = await setup();
+    const store = host.store(1);
+    const l = label("model", "personal", [{ kind: "model", id: "plan" }]);
+    const { id } = store.create(
+      "memory",
+      { f_text: { value: "Vive en Ejemplo", label: l } },
+      { actor: "system" },
+    ).entity;
+    const m = of(await list(), "Vive en Ejemplo");
+    expect(m).toMatchObject({ part: "fact", state: "asks", from: { how: "model", said: null } });
+    // Moving it is not a yes.
+    const moved = await call("PUT", `/api/data/memories/${id}`, {
+      version: m.version,
+      part: "you",
+    });
+    expect(moved.body.memory).toMatchObject({ state: "asks", part: "you" });
+    expect(told()).not.toContain("Vive en Ejemplo");
+    const yes = await call("PUT", `/api/data/memories/${id}`, {
+      version: moved.body.memory.version,
+      text: m.text,
+    });
+    expect(yes.body.memory).toMatchObject({ state: "used", part: "you", changed: null });
+    expect(told()).toContain("Vive en Ejemplo");
+    expect((await undo(yes.body.undo)).status).toBe(200);
+    expect(told()).not.toContain("Vive en Ejemplo");
+  });
+
+  it("what comes from something he keeps from the models says so, and corrected it stays kept", async () => {
+    const { call, list } = await setup();
+    const kept = { ...label("user", "personal", []), noModel: true as const };
+    const { id } = host
+      .store(1)
+      .create(
+        "memory",
+        { f_text: { value: "Un dato cerrado", label: kept } },
+        { actor: "system" },
+      ).entity;
+    const m = of(await list(), "Un dato cerrado");
+    expect(m.state).toBe("closed");
+    const r = await call("PUT", `/api/data/memories/${id}`, {
+      version: m.version,
+      text: "Un dato",
+    });
+    expect(r.body.memory).toMatchObject({ text: "Un dato", state: "closed" });
+    expect(told()).not.toContain("Un dato");
+  });
+
+  it(
+    "500 of them, each said in a turn of 2,000, are read newest first, under 600 ms (A-15)",
+    TIMED,
+    async () => {
+      const { list } = await setup();
+      const store = host.store(1);
+      const l = label("user", "personal", []);
+      const conversation = createConversation(store, { title: "Un año", now: 1 });
+      store.batch(() => {
+        for (let i = 0; i < 2000; i++)
+          recordTurn(store, {
+            id: null,
+            conversation,
+            request: `Mensaje número ${i}`,
+            run: `r_volumen_${i}`,
+            status: "done",
+            replies: [],
+            pending: null,
+            error: null,
+            at: i,
+          });
+        for (let i = 0; i < 500; i++)
+          store.create(
+            "memory",
+            { f_text: { value: `Recuerdo número ${i}`, label: l } },
+            { actor: "system", run: `r_volumen_${i * 4}` },
+          );
+      });
+      const t = clock();
+      const all = await list();
+      under(clock() - t, 600, "clock", "500 memories");
+      expect(all.length).toBeGreaterThanOrEqual(500);
+      expect(of(all, "Recuerdo número 7").from).toEqual({
+        how: "words",
+        conversation,
+        said: "Mensaje número 28",
+      });
+      expect(all.map((m) => m.at)).toEqual(all.map((m) => m.at).sort((a, b) => b - a));
+    },
+  );
+
+  it("only on a personal device, and never at the public entry", async () => {
+    const { token, call } = await setup();
+    const h = { headers: { authorization: `Bearer ${token}` } };
+    expect((await fetch(`${pub}/api/data/memories`, h)).status).toBe(404);
+    const device = sessionUser(db, token)?.device ?? "";
+    const trust = (t: string) =>
+      db.prepare("UPDATE devices SET trust = ? WHERE name = ?").run(t, device);
+    trust("shared");
+    expect((await call("GET", "/api/data/memories")).status).toBe(403);
+    expect((await call("DELETE", "/api/data/memories/e_x?version=1")).status).toBe(403);
+    trust("personal");
   });
 });

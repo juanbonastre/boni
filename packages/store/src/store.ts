@@ -292,6 +292,8 @@ export interface UserStore {
     schemaChanged: boolean;
   };
   undo(seq: number, meta: OpMeta): number;
+  /** Whether a later change of the same record is still in effect, by the rule `undo` refuses with (a redo counts). */
+  changedSince(seq: number): boolean;
   undoRun(run: string, meta: OpMeta): number[];
   /** Whether `undoRun` has something left to undo: a change of the run (its schema's too) not undone since. */
   runUndoable(run: string): boolean;
@@ -1436,6 +1438,12 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     // Every operation of the run whose effect is in place, newest first, each through the end of its chain (`inPlace`):
     // its own changes and the undos it made of another run's (task 120: a correction's, whose undo brings that run
     // back). Each is looked at when its turn comes, as undoing a newer one may put an older one back in place.
+    changedSince(seq) {
+      const op = db
+        .prepare("SELECT seq, kind, target, run, before, after, undoes FROM ops WHERE seq = ?")
+        .get(seq) as OpRow | undefined;
+      return op !== undefined && laterInEffect(op, null);
+    },
     undoRun: (run, meta) =>
       tx(() => {
         const seqs = (
@@ -1639,9 +1647,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         .map(logRow);
     },
     handOps({ before, type, by, byPrefix, run, records, limit }) {
-      // A page is written by code for the device that asked (apps/server/src/pages.ts): that person's.
+      // A page, or what Boni remembers, is written by code for the device that asked (apps/server/src/pages.ts,
+      // memories.ts): that person's.
       const paged =
-        "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type = 'page')";
+        "(o.actor = 'system' AND o.by = 'system' AND o.device IS NOT NULL AND e.type IN ('page', 'memory'))";
       // Older rows say who only by the actor and the device (`byOf`).
       const who = `CASE WHEN ${paged} THEN 'user:' || o.device
         ELSE coalesce(o.by, CASE o.actor WHEN 'user' THEN 'user:' || coalesce(o.device, '?') ELSE o.actor END) END`;

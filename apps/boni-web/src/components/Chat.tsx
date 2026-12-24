@@ -2,6 +2,7 @@ import { PERIODS } from "@boni/views";
 import {
   ArrowUp,
   ArrowUpRight,
+  Brain,
   Check,
   ChevronDown,
   Copy,
@@ -106,6 +107,7 @@ import {
   showAudit,
   showInbox,
   showLog,
+  showMemory,
   showRun,
   stopTurn,
   toast,
@@ -299,6 +301,17 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
                 className="link-btn"
                 onClick={() => {
                   setList(false);
+                  showMemory();
+                }}
+              >
+                <Brain size={16} strokeWidth={1.8} />
+                {t("memory.title")}
+              </button>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setList(false);
                   showAudit({});
                 }}
               >
@@ -342,6 +355,10 @@ export function ChatView({ compact = false }: { compact?: boolean }) {
             <button type="button" className="pill" onClick={showLog}>
               <ListChecks size={14} strokeWidth={1.8} />
               <span>{t("log.title")}</span>
+            </button>
+            <button type="button" className="pill" onClick={showMemory}>
+              <Brain size={14} strokeWidth={1.8} />
+              <span>{t("memory.title")}</span>
             </button>
             <button type="button" className="pill" onClick={() => showAudit({})}>
               <ShieldCheck size={14} strokeWidth={1.8} />

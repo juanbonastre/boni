@@ -31,6 +31,7 @@ import { FileUseDialog } from "./components/FileUseDialog.tsx";
 import { FormView } from "./components/FormView.tsx";
 import { ProposalPage } from "./components/InboxCards.tsx";
 import { KeyboardBar } from "./components/KeyboardBar.tsx";
+import { MemoryView } from "./components/MemoryView.tsx";
 import { Fab } from "./components/MobileCreate.tsx";
 import { MobileHome } from "./components/MobileHome.tsx";
 import { MobilePages } from "./components/MobilePages.tsx";
@@ -140,6 +141,10 @@ export function MobileApp() {
           ) : view.kind === "log" ? (
             <div className="m-scroll">
               <LogView />
+            </div>
+          ) : view.kind === "memory" ? (
+            <div className="m-scroll">
+              <MemoryView />
             </div>
           ) : view.kind === "audit" ? (
             <AuditView filter={view.filter} />

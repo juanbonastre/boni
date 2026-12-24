@@ -271,6 +271,24 @@ export function turnByRun(
   };
 }
 
+/** The turns of `runs`, by their run: all of them read at once, for a list that asks for many (A-15). */
+export function turnsByRun(
+  store: UserStore,
+  runs: ReadonlySet<string>,
+): Map<string, { conversation: string; request: string }> {
+  const out = new Map<string, { conversation: string; request: string }>();
+  if (!runs.size || !store.schema().types[TURN]) return out;
+  for (const e of store.entities(TURN, { body: false })) {
+    const run = e.values.f_run;
+    if (typeof run === "string" && runs.has(run) && !out.has(run))
+      out.set(run, {
+        conversation: String(e.values.f_conversation ?? ""),
+        request: String(e.values.f_request ?? ""),
+      });
+  }
+  return out;
+}
+
 /** The owner edited this turn's message (§3.1): marked once its run is taken back; it stays in the history. */
 /** `run`: the run that took the turn back (`turns.undo`), whose Undo takes the mark away with the rest (task 120). */
 export function markCorrected(store: UserStore, turn: string, device?: string, run?: string): void {
