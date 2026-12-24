@@ -321,9 +321,12 @@ test("problem 266 · a «Cifra» reached with the arrows is tinted and outlined,
   await page.keyboard.press("Enter");
   const panel = page.locator(".side-panel");
   await expect(panel.getByLabel("Nombre")).toBeFocused();
-  // Then where its data comes from (AU-135), a collection or an automation, and which.
+  // Then where its data comes from (AU-135), a collection or an automation, and which: there once the server has said
+  // that it knows of it.
+  const from = panel.getByRole("button", { name: "Una colección" });
+  await expect(from).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(panel.getByRole("button", { name: "Una colección" })).toBeFocused();
+  await expect(from).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(panel.getByLabel("Colección")).toBeFocused();
