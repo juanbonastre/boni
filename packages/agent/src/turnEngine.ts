@@ -401,11 +401,20 @@ function translated(
     ),
     settings: { ...c.automation.settings, limits: turnLimits(limits) },
   };
-  // The longest plan step id an automation step's id is made from (`p-<id>` or `p-<id>-<helper>`).
-  const byLength = [...ids].sort((a, b) => b.length - a.length);
-  const planStep = (step: string): string | null =>
-    byLength.find((p) => step === `p-${p}` || step.startsWith(`p-${p}-`)) ?? null;
-  return { engine: "new", by: "translation", automation, quotes, planStep, walks };
+  return {
+    engine: "new",
+    by: "translation",
+    automation,
+    quotes,
+    planStep: planStepOf(plan),
+    walks,
+  };
+}
+
+/** The plan step an automation step of its translation came from: the longest id it is made from (`p-<id>-<helper>`). */
+export function planStepOf(plan: Plan): (automationStep: string) => string | null {
+  const ids = plan.steps.map((s) => s.id).sort((a, b) => b.length - a.length);
+  return (step) => ids.find((p) => step === `p-${p}` || step.startsWith(`p-${p}-`)) ?? null;
 }
 
 const not = (reason: TurnSteps, detail?: string | string[]): Translated => ({

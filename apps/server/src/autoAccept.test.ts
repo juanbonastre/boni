@@ -130,6 +130,9 @@ describe("when Boni would accept a proposal alone (measured, not done)", () => {
   });
 });
 
+/** Every mail from who it says, as his provider would have it. */
+const sure = () => true;
+
 /** An agent that accepts as the real one does: the proposal accepted, one entry created in a run of its own. */
 function acceptor(store: UserStore, at: number) {
   const runs: string[] = [];
@@ -193,31 +196,31 @@ describe("accepting alone, with «Solo» on (docs/fiabilidad.md §3.4, F3)", () 
   it("off: nothing is accepted and nothing written; on: the sure one is accepted, the other waits, both as decisions", async () => {
     const store = env();
     for (let i = 0; i < 3; i++) proposal(store, "boletin@example.edu", { accept: true });
-    const sure = proposal(store, "boletin@example.edu");
+    const like = proposal(store, "boletin@example.edu");
     const unknown = proposal(store, "otro@example.edu");
     const agent = acceptor(store, 100);
-    expect(await acceptAlone(store, agent, [sure.id, unknown.id], 100)).toBe(0);
+    expect(await acceptAlone(store, agent, [like.id, unknown.id], 100, sure)).toBe(0);
     expect(store.journal.decisions(AUTO_AREA)).toEqual([]);
-    expect(store.journal.proposal(sure.id)?.status).toBe("pending");
+    expect(store.journal.proposal(like.id)?.status).toBe("pending");
 
     setAutoState(store, AUTO_AREA, true, "owner", 50);
     expect(autoOn(store, AUTO_AREA)).toBe(true);
-    expect(await acceptAlone(store, agent, [sure.id, unknown.id], 100)).toBe(1);
-    expect(store.journal.proposal(sure.id)?.status).toBe("accepted");
+    expect(await acceptAlone(store, agent, [like.id, unknown.id], 100, sure)).toBe(1);
+    expect(store.journal.proposal(like.id)?.status).toBe("accepted");
     expect(store.journal.proposal(unknown.id)?.status).toBe("pending");
     const rows = store.journal.decisions(AUTO_AREA);
     expect(rows.map((d) => [d.area, d.cost, d.p, d.outcome, d.result, d.run])).toEqual([
-      [AUTO_AREA, "B", 1, "do", null, sure.run],
+      [AUTO_AREA, "B", 1, "do", null, like.run],
       [AUTO_AREA, "B", 0, "ask", null, unknown.run],
     ]);
-    expect(rows[0]?.detail).toEqual({ proposal: sure.id, run: agent.runs[0] });
+    expect(rows[0]?.detail).toEqual({ proposal: like.id, run: agent.runs[0] });
     expect(aloneRuns(store)).toEqual(new Set(agent.runs));
     // Boni's own acceptance vouches for nothing: the history and the replay leave it out until the owner judges it.
     const key = [...decisionHistory(store).keys()].find((k) => k.includes("boletin@example.edu"));
     expect(decisionHistory(store).get(key ?? "")).toEqual([true, true, true]);
     expect(measure(store)).toEqual({ decided: 3, would: 0, right: 0 });
     // Accepting again changes nothing: the proposal is no longer pending.
-    expect(await acceptAlone(store, agent, [sure.id], 101)).toBe(0);
+    expect(await acceptAlone(store, agent, [like.id], 101, sure)).toBe(0);
   });
 
   it("AU-251 · a row card of a run is never accepted alone, however sure; a proposal of before (a flow that did not convert, or went back) counts his decisions on row cards", async () => {
@@ -258,13 +261,13 @@ describe("accepting alone, with «Solo» on (docs/fiabilidad.md §3.4, F3)", () 
     const agent = acceptor(store, 100);
     // Sure by his three row decisions, a waiting row card stays his to decide: «Solo» accepts only cards of before.
     const waiting = row("boletin@example.edu");
-    expect(await acceptAlone(store, agent, [waiting.id], 100)).toBe(0);
+    expect(await acceptAlone(store, agent, [waiting.id], 100, sure)).toBe(0);
     expect(store.journal.proposal(waiting.id)?.status).toBe("pending");
     expect(store.journal.decisions(AUTO_AREA)).toEqual([]);
     // The flow of before's proposal of that sender, made when «Leer correo» runs on the engine of before: the row
     // decisions are its history (`likeKey`), so «Solo», which he switched on, accepts it.
     const before = proposal(store, "boletin@example.edu");
-    expect(await acceptAlone(store, agent, [before.id], 100)).toBe(1);
+    expect(await acceptAlone(store, agent, [before.id], 100, sure)).toBe(1);
     expect(store.journal.proposal(before.id)?.status).toBe("accepted");
   });
 
@@ -290,7 +293,7 @@ describe("accepting alone, with «Solo» on (docs/fiabilidad.md §3.4, F3)", () 
     });
     setAutoState(store, AUTO_AREA, true, "owner", 50);
     const agent = acceptor(store, 100);
-    expect(await acceptAlone(store, agent, [a.id, b.id, c.id], 100)).toBe(3);
+    expect(await acceptAlone(store, agent, [a.id, b.id, c.id], 100, sure)).toBe(3);
     const results = () =>
       store.journal
         .decisions(AUTO_AREA)
@@ -316,9 +319,87 @@ describe("accepting alone, with «Solo» on (docs/fiabilidad.md §3.4, F3)", () 
     expect(autoOn(store, AUTO_AREA)).toBe(false);
     expect(autoStates(store)[AUTO_AREA]).toEqual({ on: false, at: 100 + JUDGE_AFTER, by: "boni" });
     const d = proposal(store, "c@example.edu");
-    expect(await acceptAlone(store, agent, [d.id], 200 + JUDGE_AFTER)).toBe(0);
+    expect(await acceptAlone(store, agent, [d.id], 200 + JUDGE_AFTER, sure)).toBe(0);
     expect(store.journal.proposal(d.id)?.status).toBe("pending");
     // Judged, the three count in the replay like the owner's own decisions.
     expect(measure(store)).toEqual({ decided: 12, would: 3, right: 1 });
+  });
+
+  /** A sender known by three acceptances, with «Solo» on since 50. */
+  const known = (store: UserStore) => {
+    for (let i = 0; i < 3; i++) proposal(store, "boletin@example.edu", { accept: true });
+    setAutoState(store, AUTO_AREA, true, "owner", 50);
+    return () => proposal(store, "boletin@example.edu");
+  };
+
+  it("turned off while it accepts, it stops at once: the rest of that mail waits", async () => {
+    const store = env();
+    const next = known(store);
+    const ids = [next().id, next().id, next().id];
+    const real = acceptor(store, 100);
+    const agent = {
+      async acceptProposal(id: string) {
+        const r = await real.acceptProposal(id);
+        setAutoState(store, AUTO_AREA, false, "owner", 100);
+        return r;
+      },
+    };
+    expect(await acceptAlone(store, agent, ids, 100, sure)).toBe(1);
+    expect(ids.map((id) => store.journal.proposal(id)?.status)).toEqual([
+      "accepted",
+      "pending",
+      "pending",
+    ]);
+  });
+
+  it("a mail that only says it is from a sender he knows, one that changes something already proposed and one read again after he decided on it all wait for him", async () => {
+    const store = env();
+    const next = known(store);
+    const agent = acceptor(store, 100);
+    const forged = next();
+    expect(await acceptAlone(store, agent, [forged.id], 100, () => false)).toBe(0);
+    const moved = next();
+    store.journal.setProposalBefore(moved.id, {
+      proposal: "p0",
+      day: "2026-11-21",
+      start: null,
+      end: null,
+    });
+    expect(await acceptAlone(store, agent, [moved.id], 100, sure)).toBe(0);
+    // Two readings of one mail: the first he rejected, the second says it again.
+    const of = (p: ProposalRow) => {
+      const step = { id: "s", op: "call", tool: "entities.get", args: { id: { lit: "m1" } } };
+      store.journal.setPlan(p.run, { version: 1, steps: [step] } as never);
+      return p;
+    };
+    // Three more kept after it, so its sender is still as known as before.
+    store.journal.setProposal(of(next()).id, "rejected", 60, null);
+    for (let i = 0; i < 5; i++)
+      store.journal.setProposal(
+        proposal(store, "boletin@example.edu").id,
+        "accepted",
+        70 + i,
+        null,
+      );
+    const again = of(next());
+    expect(await acceptAlone(store, agent, [again.id], 100, sure)).toBe(0);
+    for (const p of [forged, moved, again])
+      expect(store.journal.proposal(p.id)?.status).toBe("pending");
+    // Another mail of that sender goes in alone.
+    expect(await acceptAlone(store, agent, [next().id], 100, sure)).toBe(1);
+  });
+
+  it("turned on again after Boni turned it off, the misses it was turned off for do not turn it off once more", async () => {
+    const store = env();
+    const next = known(store);
+    const agent = acceptor(store, 100);
+    const three = [next().id, next().id, next().id];
+    expect(await acceptAlone(store, agent, three, 100, sure)).toBe(3);
+    for (const run of agent.runs) store.undoRun(run, { actor: "user" });
+    judgeAlone(store, 200);
+    expect(autoStates(store)[AUTO_AREA]).toMatchObject({ on: false, by: "boni" });
+    setAutoState(store, AUTO_AREA, true, "owner", 300);
+    judgeAlone(store, 400);
+    expect(autoOn(store, AUTO_AREA)).toBe(true);
   });
 });

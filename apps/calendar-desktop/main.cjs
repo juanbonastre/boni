@@ -452,7 +452,10 @@ function remember(what, origin, yes) {
   if (had.includes(origin) === yes) return;
   peekOrigins[what] = yes ? [...had, origin] : had.filter((o) => o !== origin);
   try {
-    fs.writeFileSync(peekFile(), JSON.stringify(peekOrigins));
+    // Whole or as it was: read, or the calendar ended, in the middle of a write, it would say that nothing waits.
+    const tmp = `${peekFile()}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(peekOrigins));
+    fs.renameSync(tmp, peekFile());
   } catch {
     // known until the calendar is quit
   }

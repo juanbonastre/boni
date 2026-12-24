@@ -11,6 +11,8 @@
 - An assistant is no longer told that a name is taken when the collection that has it is hidden from it.
 - A package removed and installed again keeps the levels you had given its automations.
 - An image whose address a model hides under a name elsewhere in a note becomes a link, as the other images a model adds.
+- Boni Calendar's desktop app could forget that a note typed in the peek was still to be sent, if the computer went off just
+  as it wrote it down.
 
 Needs:
 - The server first. The apps from before it go on working and do not show «Partes…».

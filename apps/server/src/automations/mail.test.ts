@@ -5,6 +5,10 @@
 // Invented mails (`ejemplo.*@example.*`) and scripted readers, never a real mailbox or a model: the server's real
 // port (`boniPortFor`, `serverAi`) over a real store, the readers answering from a script.
 
+import { mkdtempSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { join as pathJoin } from "node:path";
+import { Readable } from "node:stream";
 import { type ModelRequest, ScriptedProvider } from "@boni/agent";
 import {
   ANSWER_FIELD,
@@ -30,6 +34,8 @@ import { clock, measure, measureAsync, TIMED, under } from "@boni/pace";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { SYS } from "@boni/views";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { areasView, setAuto } from "../accuracy.ts";
+import { AgentHost, serveAgent } from "../agent.ts";
 import { AUTO_AREA, setAutoState } from "../autoAccept.ts";
 import { MAIL_FLOW } from "../flows.ts";
 import { flowsCollection } from "../flowsCollection.ts";
@@ -43,7 +49,7 @@ import { BONI_AUTHOR, wireBoni } from "./boni.ts";
 import { closeKept } from "./closed.ts";
 import { convertBoniFlows, followBoniFlow, revertFlow } from "./convert.ts";
 import { PRUNE_BATCH, pruneRuns } from "./keep.ts";
-import { learningOf } from "./learning.ts";
+import { cellArea, judgeCells, learningOf } from "./learning.ts";
 import {
   DOUBT_WAIT_DAYS,
   drawReadMail,
@@ -63,9 +69,9 @@ import {
 import { mailAutomations, passMail } from "./mailRuns.ts";
 import { automationPolicy, consentIn } from "./policy.ts";
 import { type RunProposalView, triggerMail } from "./proposal.ts";
-import { publish } from "./publish.ts";
+import { publish, setEnabled } from "./publish.ts";
 import { cite, folder, HAND, made, NOW, OWNER, ok, ZONE } from "./run.test-util.ts";
-import { answerAsk, expireWaits, runBoni, runsOf } from "./runs.ts";
+import { answerAsk, expireWaits, runBoni, runsOf, undoAutomationRun } from "./runs.ts";
 import { automationLabel, keepDraft, publishedOf, testAutomation, testRows } from "./service.ts";
 import { askCardId, askPlace } from "./waits.ts";
 
@@ -87,8 +93,7 @@ const TRUSTED = "mx.example.net";
 const MINE = label("user", "personal", []);
 
 /** A store with a mail collection and the two it proposes into, shaped like his (generated ids, his keys). */
-function mailStore(): UserStore {
-  const s = f.store();
+function mailStore(s: UserStore = f.store()): UserStore {
   seed(
     s,
     [
@@ -1510,6 +1515,24 @@ describe("mail as an automation (§5.17)", () => {
               status: i % 10 === 0 ? "pending" : i % 7 === 0 ? "rejected" : "accepted",
               at: NOW - (11_000 - i) * 2_800_000,
             });
+          // What «Sí» saved alone in that year, judged: the ones he undid count for their sender.
+          const cell = { automation: MAIL_FLOW, step: "crear", collection: "tarea", print: "x" };
+          const area = cellArea({ ...cell, action: "create" });
+          for (let i = 0; i < 4_000; i++) {
+            const id = `d_${i}`;
+            const at = NOW - (4_000 - i) * 7_800_000;
+            s.journal.addDecision({
+              id,
+              run: `r_${i}`,
+              area,
+              p: 1,
+              outcome: "do",
+              cost: "A",
+              detail: {},
+              at,
+            });
+            s.journal.setDecisionResult(id, i % 25 ? "right" : "wrong", at);
+          }
         });
         const id = mail(s, { from: senders[7] as string, subject: "Uno más" });
         const row = rowOf(s, id);
@@ -1754,6 +1777,15 @@ describe("mail as an automation (§5.17)", () => {
     try {
       wired(t);
       setAutoState(t, AUTO_AREA, true, "owner", NOW - 86_400_000);
+      proposal(t, {
+        id: "p_1",
+        sender: OTHER,
+        collection: "tarea",
+        title: "A",
+        status: "accepted",
+      });
+      const solo = () => areasView(t, NOW).map((a) => [a.area, a.switchable, a.auto]);
+      expect(solo()).toEqual([[AUTO_AREA, true, true]]);
       expect(converted(t)).toEqual([
         expect.objectContaining({ changes: ["permissionDecides", "doubtAsks"] }),
       ]);
@@ -1762,6 +1794,11 @@ describe("mail as an automation (§5.17)", () => {
         (x) => x.type === CREATE_CHOSEN,
       );
       expect(create?.connections?.map((c) => c.create)).toEqual([{ mode: "ask" }, { mode: "ask" }]);
+      // Nor does Settings show a switch that decides nothing any more; sent back, it is there as he left it.
+      expect(solo()).toEqual([[AUTO_AREA, false, false]]);
+      expect(setAuto(t, AUTO_AREA, true, NOW)).toBe("not-switchable");
+      expect(revertFlow(t, MAIL_FLOW, NOW + 1000)).toBe(true);
+      expect(solo()).toEqual([[AUTO_AREA, true, true]]);
     } finally {
       t.close();
     }
@@ -2113,6 +2150,344 @@ describe("mail as an automation (§5.17)", () => {
       // (`pieceRead`, `ai.private`; boni-steps.test.ts «AU-255 · …»).
     } finally {
       s.close();
+    }
+  });
+});
+
+/** The account's server over a store like his, for the Bandeja's own routes: what his hand does there is what Boni learns. */
+function hosted() {
+  const host = new AgentHost({ dataDir: mkdtempSync(pathJoin(f.dir, "host-")), providers: null });
+  const s = mailStore(host.store(1));
+  const ask = async (does: "accept" | "reject" | "restore", id: string, body: unknown = {}) => {
+    const got = { status: 0, body: "" };
+    const res = {
+      setHeader: () => res,
+      writeHead: (status: number) => {
+        got.status = status;
+        return res;
+      },
+      end: (b?: string) => {
+        got.body = b ?? "";
+        return res;
+      },
+    } as unknown as ServerResponse;
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      url: "/",
+    }) as unknown as IncomingMessage;
+    // With no models: a run's cards are answered all the same, but «Deshacer» wants the agent on.
+    host.providersFor = does === "restore" ? () => ({}) as never : null;
+    const who = { account: 1, device: OWNER.device as string, trust: "personal" as const };
+    await serveAgent(host, req, res, `POST /api/agent/proposals/:id/${does}`, { id }, who);
+    host.providersFor = null;
+    if (got.status !== 200) throw new Error(`${does}: ${got.status} ${got.body}`);
+  };
+  return { host, s, ask };
+}
+
+/** «Tareas» alone, with no «Ejemplos», and its «Crear» in `mode`: the cell of «Leer correo» as his hand published it. */
+const ONLY_TASKS = {
+  ...CONFIG,
+  collections: [{ key: "tarea", name: "Tareas" }],
+  examples: [],
+};
+function cellIn(s: UserStore, mode: "yes" | "ask", onlyKnown = true) {
+  const doc = publishedOf(s, MAIL_FLOW)?.automation as Automation;
+  const steps = doc.steps.map((x) =>
+    x.type === CREATE_CHOSEN
+      ? {
+          ...x,
+          params: { ...x.params, onlyKnown },
+          connections: x.connections?.map((c) => ({ ...c, create: { mode } })),
+        }
+      : x,
+  );
+  const { rev } = ok(keepDraft(s, MAIL_FLOW, { ...doc, steps } as never, HAND));
+  ok(publish(s, MAIL_FLOW, { rev }, OWNER));
+}
+/** The cards of a run, one per row, in their order. */
+const cardsOf = (s: UserStore, p: ProposalRow | null) =>
+  (p ? s.journal.proposalsOf(p.run) : []).sort((a, b) => (runRowOf(a) ?? 0) - (runRowOf(b) ?? 0));
+/** What each of his answers to a run counts, in their order. */
+const judged = (s: UserStore, run: string) =>
+  s.journal.decisionsOf(run).flatMap((d) => (d.result ? [d.result] : []));
+/** Titles that share no word: none is the same thing as another. */
+const NAMES = [
+  "Regar",
+  "Comprar pan",
+  "Llamar al taller",
+  "Pintar",
+  "Ordenar libros",
+  "Enviar cartas",
+].concat(["Barrer", "Coser botones", "Afinar guitarra", "Podar", "Leer actas", "Cambiar bombilla"]);
+const daysOf = (s: UserStore) =>
+  s.list(typeId("tarea")).map((e) => `${e.entity.values.f_title} ${e.entity.values.f_dia}`);
+
+describe("what Boni saves alone from the mail and what it learns of his answers (task 281)", () => {
+  const LATER = "2099-05-21";
+  const MOVED = "2099-05-25";
+
+  it("AU-250 · with «Sí», what a mail's thread or the mail itself already saved is not saved twice: the same again is dropped, also once he deleted it, and what a reply moves is asked", async () => {
+    const s = mailStore();
+    try {
+      knownFor(s, KNOWN, "tarea");
+      let due = LATER;
+      wired(s, { read: () => reading([{ kind: "task", title: "Revisar el contrato", due }]) });
+      converted(s, ONLY_TASKS);
+      cellIn(s, "yes");
+      const one = { from: KNOWN, thread: "hilo-1" };
+      const first = mail(s, { ...one, subject: "Contrato" });
+      await read(s, first);
+      expect(daysOf(s)).toEqual([`Revisar el contrato ${LATER}`]);
+      // A reply says it again, and the first is read again («Volver a leer», or after a run cut half way).
+      await read(s, mail(s, { ...one, subject: "Re: Contrato" }));
+      expect((await read(s, first)).asked).toEqual([]);
+      expect(daysOf(s)).toEqual([`Revisar el contrato ${LATER}`]);
+      // Another day for it: his to decide, never a second row by itself.
+      due = MOVED;
+      const moved = await read(s, mail(s, { ...one, subject: "Re: Contrato" }));
+      expect(moved.asked).toHaveLength(1);
+      expect(daysOf(s)).toEqual([`Revisar el contrato ${LATER}`]);
+      // Deleted by his hand, it stays so however often its mail is read by itself.
+      due = LATER;
+      const row = s.list(typeId("tarea"))[0]?.entity.id as string;
+      s.remove(row, { actor: "user", device: OWNER.device as string });
+      expect((await read(s, first)).asked).toEqual([]);
+      expect(daysOf(s)).toEqual([]);
+      // Asked by his hand («Proponer tarea»), it comes back as a card, not saved.
+      expect((await read(s, first, "user")).asked).toHaveLength(1);
+      expect(daysOf(s)).toEqual([]);
+      // Another thing of the same thread goes in alone as ever.
+      wired(s, { read: () => reading([{ kind: "task", title: "Pagar la cuota", due }]) });
+      await read(s, mail(s, { ...one, subject: "Re: Contrato" }));
+      expect(daysOf(s)).toEqual([`Pagar la cuota ${LATER}`]);
+    } finally {
+      s.close();
+    }
+  });
+
+  it("AU-250 · what is only alike is never lost in silence: two things of one mail with alike titles, another one in a reply, a day moved and moved back, and what his hand asks for on the reply", async () => {
+    const s = mailStore();
+    try {
+      knownFor(s, KNOWN, "tarea");
+      let items: Parameters<typeof reading>[0] = [];
+      const say = (...them: [string, string | null, string?][]) => {
+        items = them.map(([title, due, start]) => ({
+          kind: "task" as const,
+          title,
+          due,
+          ...(start ? { start } : {}),
+        }));
+      };
+      wired(s, { read: () => reading(items) });
+      converted(s, ONLY_TASKS);
+      cellIn(s, "yes");
+      const one = { from: KNOWN, thread: "hilo-1", subject: "Contrato" };
+      // One was saved before its run was cut; read again, the other is not taken for it.
+      const first = mail(s, one);
+      say(["Enviar contrato", LATER, "10:00"]);
+      await read(s, first);
+      say(["Enviar contrato", LATER, "10:00"], ["Enviar contrato firmado", LATER]);
+      expect((await read(s, first)).asked.map((a) => a.values.title?.value)).toEqual([
+        "Enviar contrato firmado",
+      ]);
+      // Another thing in a reply to what was saved alone, with an alike title: asked.
+      say(["Pagar cuota", null]);
+      await read(s, mail(s, { ...one, thread: "hilo-2" }));
+      say(["Pagar cuota de marzo", null]);
+      expect((await read(s, mail(s, { ...one, thread: "hilo-2" }))).asked).toHaveLength(1);
+      // Moved, then moved back: the second is no repeat of the first.
+      const moves = { ...one, thread: "hilo-3" };
+      say(["Llamar al taller", LATER]);
+      await read(s, mail(s, moves));
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      say(["Llamar al taller", MOVED]);
+      expect((await read(s, mail(s, moves))).asked).toHaveLength(1);
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      say(["Llamar al taller", LATER]);
+      const back = mail(s, moves);
+      expect((await read(s, back)).asked).toHaveLength(1);
+      // «Proponer tarea» on a reply that only repeats: a card, though by itself it made nothing.
+      say(["Avisar al fontanero", null]);
+      await read(s, mail(s, { ...one, thread: "hilo-4" }));
+      const again = mail(s, { ...one, thread: "hilo-4" });
+      expect((await read(s, again)).asked).toEqual([]);
+      expect((await read(s, again, "user")).asked).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+      s.close();
+    }
+  });
+
+  it("AU-250 · what he undid, corrected or deleted after accepting it does not make its sender «conocido», nor does what a «Sí» saved and he undid leave it so", async () => {
+    const { host, s, ask } = hosted();
+    try {
+      let n = 0;
+      const { hooks } = wired(s, {
+        read: () => reading([{ kind: "task", title: NAMES[n++ % NAMES.length] ?? "", due: LATER }]),
+      });
+      converted(s, ONLY_TASKS);
+      const known = (from: string) =>
+        knownSender(s, hooks, rowOf(s, mail(s, { from, subject: "Otra" })), "tarea");
+      const three = async (from: string, edits?: object) => {
+        const runs: string[] = [];
+        for (let i = 0; i < 3; i++) {
+          const r = await read(s, mail(s, { from, subject: "Cosas" }));
+          await ask("accept", cardsOf(s, r.proposal)[0]?.id ?? "", edits ? { edits } : {});
+          runs.push(r.run.id);
+        }
+        return runs;
+      };
+      const undo = (runs: string[]) => {
+        for (const r of runs) ok(undoAutomationRun(s, MAIL_FLOW, r, OWNER));
+      };
+      const runs = await three(KNOWN);
+      expect(known(KNOWN)).toBe(true);
+      undo(runs);
+      expect(known(KNOWN)).toBe(false);
+      // Its day corrected on each card: the reading was wrong three times.
+      await three(OTHER, { values: { dia: MOVED } });
+      expect(known(OTHER)).toBe(false);
+      // Known by its cards, then a «Sí» saves one alone and he undoes it.
+      const third = "ejemplo.tercero@example.com";
+      await three(third);
+      expect(known(third)).toBe(true);
+      cellIn(s, "yes");
+      const alone = await read(s, mail(s, { from: third, subject: "Cosas" }));
+      expect(alone.asked).toEqual([]);
+      undo([alone.run.id]);
+      expect(known(third)).toBe(false);
+      // What goes in with «Solo conocidos» off and nobody touches says nothing of who sent it.
+      const fourth = "ejemplo.cuarto@example.com";
+      cellIn(s, "yes", false);
+      const untouched: string[] = [];
+      for (let i = 0; i < 3; i++)
+        untouched.push((await read(s, mail(s, { from: fourth, subject: "Cosas" }))).run.id);
+      judgeCells(s, Date.now() + 7.5 * 86_400_000, new Set([OWNER.device as string]));
+      expect(untouched.flatMap((r) => judged(s, r))).toEqual(["right", "right", "right"]);
+      expect(known(fourth)).toBe(false);
+    } finally {
+      host.close();
+    }
+  });
+
+  it("AU-250 AU-255 · with «Ejemplos» in the «Lectora»'s panel each sender keeps his own count, and what it has waiting is told to the reader", async () => {
+    const { host, s, ask } = hosted();
+    try {
+      let n = 0;
+      const { hooks } = wired(s, {
+        read: () => reading([{ kind: "task", title: NAMES[n++ % NAMES.length] ?? "", due: LATER }]),
+      });
+      converted(s, { ...ONLY_TASKS, examples: CONFIG.examples });
+      // After «example» in the alphabet, where the sources of a row are sorted.
+      const sender = "profesora.ejemplo@example.com";
+      const one = async () => {
+        const r = await read(s, mail(s, { from: sender, subject: "Clase" }));
+        return cardsOf(s, r.proposal)[0] as ProposalRow;
+      };
+      const first = await one();
+      expect(first.sources).toContain("mail:example");
+      expect(likeKey(first)).toBe(`entities.create\u0000mail:${sender}\u0000tarea`);
+      expect(pendingTitles(s, sender)).toEqual([NAMES[0]]);
+      await ask("accept", first.id);
+      for (let i = 0; i < 2; i++) await ask("accept", (await one()).id);
+      const next = rowOf(s, mail(s, { from: sender, subject: "Clase" }));
+      expect(knownSender(s, hooks, next, "tarea")).toBe(true);
+    } finally {
+      host.close();
+    }
+  });
+
+  it("AU-207 · each card counts by its own row: correcting one of a mail's three says nothing of the others, and «Deshacer» of a «Rechazar» takes the «No» back", async () => {
+    const { host, s, ask } = hosted();
+    try {
+      let n = 0;
+      let items = 3;
+      let due = LATER;
+      wired(s, {
+        read: () =>
+          reading(
+            Array.from({ length: items }, () => ({
+              kind: "task" as const,
+              title: NAMES[n++ % NAMES.length] ?? "",
+              due,
+            })),
+          ),
+      });
+      converted(s, ONLY_TASKS);
+      const r = await read(s, mail(s, { from: KNOWN, subject: "Tres cosas" }));
+      expect(pendingTitles(s, KNOWN).sort()).toEqual(NAMES.slice(0, 3).sort());
+      for (const c of cardsOf(s, r.proposal)) await ask("accept", c.id);
+      expect(judged(s, r.run.id)).toEqual(["right", "right", "right"]);
+      const second = s.list(typeId("tarea")).find((e) => e.entity.values.f_title === NAMES[1]);
+      const own = label("user", "personal", []);
+      const saved = s.log({ run: r.run.id }).at(-1)?.at ?? 0;
+      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(saved));
+      s.update(
+        second?.entity.id as string,
+        { f_dia: { value: MOVED, label: own } },
+        { actor: "user", device: OWNER.device as string },
+      );
+      judgeCells(s, Date.now() + 1000, new Set([OWNER.device as string]));
+      expect(judged(s, r.run.id)).toEqual(["right", "wrong", "right"]);
+      // A card corrected as it is accepted keeps its row too: deleting it says nothing of what the run saved alone.
+      cellIn(s, "yes", false);
+      const moves = { from: KNOWN, thread: "hilo-1", subject: "Dos cosas" };
+      items = 1;
+      await read(s, mail(s, moves));
+      n -= 1;
+      items = 2;
+      due = MOVED;
+      const two = await read(s, mail(s, moves));
+      const [moved] = cardsOf(s, two.proposal);
+      const before = new Set(s.list(typeId("tarea")).map((e) => e.entity.id));
+      await ask("accept", moved?.id ?? "", { edits: { values: { dia: "2099-06-01" } } });
+      const row = s.list(typeId("tarea")).find((e) => !before.has(e.entity.id))?.entity.id;
+      const now = s.log({ run: two.run.id }).at(-1)?.at ?? 0;
+      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(now));
+      s.remove(row as string, { actor: "user", device: OWNER.device as string });
+      judgeCells(s, Date.now() + 8 * 86_400_000, new Set([OWNER.device as string]));
+      const outcomes = s.journal.decisionsOf(two.run.id).map((d) => `${d.outcome} ${d.result}`);
+      expect(outcomes.sort()).toEqual(["ask wrong", "do right"]);
+      cellIn(s, "ask");
+      // Rejected by mistake, brought back and accepted: his last word is what counts, once.
+      items = 1;
+      const e = await read(s, mail(s, { from: KNOWN, subject: "Otra cosa" }));
+      const card = cardsOf(s, e.proposal)[0]?.id ?? "";
+      await ask("reject", card);
+      expect(judged(s, e.run.id)).toEqual(["wrong"]);
+      await ask("restore", card);
+      expect(judged(s, e.run.id)).toEqual([]);
+      await ask("accept", card);
+      expect(judged(s, e.run.id)).toEqual(["right"]);
+    } finally {
+      host.close();
+    }
+  });
+
+  it("AU-250 · a «Sí» he takes back while a mail is being read stops at once: what that reading makes is asked, and so with «Leer correo» turned off, or «Solo conocidos» ticked", async () => {
+    for (const how of ["preguntar", "apagada", "conocidos"] as const) {
+      const s = mailStore();
+      try {
+        if (how !== "conocidos") knownFor(s, OTHER, "tarea");
+        let during = () => {};
+        wired(s, {
+          read: () => {
+            during();
+            return reading([{ kind: "task", title: "Revisar el contrato", due: LATER }]);
+          },
+        });
+        converted(s, ONLY_TASKS);
+        cellIn(s, "yes", how !== "conocidos");
+        during = () => {
+          if (how === "apagada") ok(setEnabled(s, MAIL_FLOW, false, OWNER));
+          else cellIn(s, how === "preguntar" ? "ask" : "yes");
+        };
+        const r = await read(s, mail(s, { from: OTHER, subject: "Contrato" }));
+        expect(titles(s, "tarea"), how).toEqual([]);
+        expect(r.asked, how).toHaveLength(1);
+      } finally {
+        s.close();
+      }
     }
   });
 });

@@ -51,10 +51,13 @@ import {
 import { join, type Label, label } from "@boni/entities";
 import { type AuthResult, type AuthResults, authenticated } from "@boni/mail";
 import type { ProposalRow, UserStore } from "@boni/store";
-import { decisionHistory, wouldAccept } from "../autoAccept.ts";
-import { likeTitle, whenOf, whenParts } from "../thread.ts";
+import { decidedLike, wouldAccept } from "../autoAccept.ts";
+import { EXAMPLE } from "../inboxCard.ts";
+import { CELL_AREA } from "../learning.ts";
+import { likeTitle, normalizeTitle, repeated, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
+import { cellOfArea } from "./cells.ts";
 import { asKept } from "./closed.ts";
 import { NONE_OPTION } from "./mailAutomation.ts";
 import type { RunProposalView } from "./proposal.ts";
@@ -178,7 +181,7 @@ export function authenticatedMail(e: Mail, sender: string, trustedId: string | n
 /**
  * «Solo conocidos» (AU-250): whether `row` came from a mail whose sender his provider authenticated
  * (`authenticatedMail`) and whom the owner himself made known for `collection`. Fails closed: without the provider's
- * authentication nobody is known, however many decisions. Of his own decisions: `decisionHistory(store)` (autoAccept.ts, over `store.journal.proposals("accepted")`
+ * authentication nobody is known, however many decisions. Of his own decisions: `decidedLike(store)` (autoAccept.ts, over `store.journal.proposals("accepted")`
  * and `store.journal.proposals("rejected")` of `entities.create` with a mail source) under the key
  * `entities.create\0mail:<sender>\0<collection>`, judged by `wouldAccept`. The sender is the stored mail's (`senderOf`,
  * by the row's `id`), and the row must carry that mail's source and no other; nothing a mail carries, a reader wrote
@@ -201,10 +204,39 @@ export function knownSender(
     .map((s) => s.id.toLowerCase());
   if (!mails.length || mails.some((m) => m !== sender)) return false;
   if (!authenticatedMail(e, sender, hooks.trustedAuthserv)) return false;
-  const prior = decisionHistory(store).get(
-    `entities.create\u0000mail:${sender}\u0000${collection}`,
-  );
-  return !!prior && wouldAccept(prior);
+  const key = `entities.create\u0000mail:${sender}\u0000${collection}`;
+  const prior = [
+    ...(decidedLike(store, key).get(key) ?? []),
+    ...undoneOf(store, hooks, sender, collection),
+  ].sort((a, b) => a.at - b.at);
+  return wouldAccept(prior.map((x) => x.right));
+}
+
+/**
+ * What a «Sí» saved in `collection` from the mail of `sender` and he undid, corrected or deleted: his decisions too. What
+ * he left alone is none: it was saved without him, and never makes a sender known.
+ */
+function undoneOf(
+  store: UserStore,
+  hooks: MailHooks,
+  sender: string,
+  collection: string,
+): { at: number; right: boolean }[] {
+  return store.journal.decisionsSince(CELL_AREA, 0).flatMap((d) => {
+    if (d.outcome !== "do" || d.result !== "wrong") return [];
+    const cell = cellOfArea(d.area);
+    if (cell?.action !== "create" || cell.collection !== collection) return [];
+    const e = mailOf(store, hooks, mailOfRun(store, d.run));
+    if (!e || senderOf(e) !== sender) return [];
+    return [{ at: d.resultAt ?? d.at, right: false }];
+  });
+}
+
+/** Whether the mail `id` is from who it says: his provider authenticated its sender (`authenticatedMail`). */
+export function fromItsSender(store: UserStore, hooks: MailHooks | null, id: string): boolean {
+  const e = hooks ? mailOf(store, hooks, id) : null;
+  const sender = e ? senderOf(e) : null;
+  return !!hooks && !!e && !!sender && authenticatedMail(e, sender, hooks.trustedAuthserv);
 }
 
 /** The title field's key of a collection, by key. */
@@ -213,22 +245,33 @@ function titleKeyOf(store: UserStore, collection: string): string | null {
   return t?.fields.find((f) => f.id === t.titleField)?.key ?? null;
 }
 
-/** The mail a run of the new engine read: its trigger's row's `id`. */
-function mailOfRun(store: UserStore, run: string): string {
-  const r = store.journal.automationRun(run);
+/** The mail in a run's trigger's row, as the run keeps it. */
+function mailIn(fields: string | undefined): string {
   try {
-    const id = (JSON.parse(r?.fields ?? "{}") as { id?: unknown }).id;
+    const id = (JSON.parse(fields ?? "{}") as { id?: unknown }).id;
     return typeof id === "string" ? id : "";
   } catch {
     return "";
   }
 }
 
-/** One thing a proposal asks to create: its title and what its values say of its day and hours. */
+/** The mail a run of the new engine read: its trigger's row's `id`. */
+const mailOfRun = (store: UserStore, run: string) =>
+  mailIn(store.journal.automationRun(run)?.fields);
+
+/** The run of an automation a proposal is of, or "". */
+const runOfProposal = (p: ProposalRow) =>
+  p.tool === ACCEPT_RUN ? String((p.args as RunArgs).values?.run?.value ?? "") : "";
+
+/** One thing already asked or made: its title and what its values say of its day and hours. */
 interface Item {
-  proposal: ProposalRow;
+  /** The proposal that asked it; null for what a «Sí» saved with none. */
+  proposal: ProposalRow | null;
+  at: number;
   title: string;
   rows: { arg: string; value?: unknown }[];
+  /** The key of the collection it goes to. */
+  collection: string;
 }
 
 /** The things a proposal of a mail asks to create: the old engine's one, or the first of a run's. */
@@ -236,7 +279,10 @@ function itemsOf(store: UserStore, p: ProposalRow): Item[] {
   if (p.tool === "entities.create") {
     const rows = (p.view as { rows?: { arg: string; value?: unknown }[] }).rows ?? [];
     const t = rows.find((r) => r.arg === "values.title")?.value;
-    return typeof t === "string" && t ? [{ proposal: p, title: t, rows }] : [];
+    const collection = String(rows.find((r) => r.arg === "type")?.value ?? "");
+    return typeof t === "string" && t
+      ? [{ proposal: p, at: p.created, title: t, rows, collection }]
+      : [];
   }
   if (p.tool !== ACCEPT_RUN) return [];
   const first = (p.view as Partial<RunProposalView>).run?.first ?? [];
@@ -246,22 +292,50 @@ function itemsOf(store: UserStore, p: ProposalRow): Item[] {
     const t = key ? a.values[key]?.value : undefined;
     if (typeof t !== "string" || !t) return [];
     const rows = Object.entries(a.values).map(([k, v]) => ({ arg: `values.${k}`, value: v.value }));
-    return [{ proposal: p, title: t, rows }];
+    return [{ proposal: p, at: p.created, title: t, rows, collection: a.collection }];
   });
+}
+
+/**
+ * What a run saved, as it saved it: with a «Sí» nothing was proposed, so only the log tells (AU-18: each operation
+ * carries its run). What he changed, undid or deleted since is there too.
+ */
+function savedBy(store: UserStore, run: string): Item[] {
+  const types = store.schema().types;
+  return store.log({ run }).flatMap((op) => {
+    if (op.kind !== "create" || op.undoes !== null) return [];
+    const made = (op.after as { entity?: { type?: string; values?: Record<string, unknown> } })
+      ?.entity;
+    const def = made?.type ? types[made.type] : undefined;
+    const title = def && made?.values?.[def.titleField];
+    if (!def || typeof title !== "string" || !title) return [];
+    const rows = def.fields.map((f) => ({ arg: `values.${f.key}`, value: made?.values?.[f.id] }));
+    return [{ proposal: null, at: op.at, title, rows, collection: def.key }];
+  });
+}
+
+/** What a row says of its day and hours, as far as `collection` can keep them: one with no hour says none. */
+function whenIn(store: UserStore, collection: string, rows: Item["rows"]): string {
+  const def = Object.values(store.schema().types).find((t) => t.key === collection);
+  const has = (type: string) => !def || def.fields.some((f) => f.type === type && !f.archived);
+  const { day, start, end } = whenParts(rows);
+  const said = [has("date") ? day : null, ...(has("time") ? [start, end] : [])];
+  return whenOf(said.map((value) => ({ arg: "values.", value })));
 }
 
 /** The mail a proposal came from, on either engine. */
 const mailOfProposal = (store: UserStore, hooks: MailHooks, p: ProposalRow) =>
-  p.tool === ACCEPT_RUN
-    ? mailOfRun(store, String((p.args as RunArgs).values?.run?.value ?? ""))
-    : hooks.mailOfProposal(p);
+  p.tool === ACCEPT_RUN ? mailOfRun(store, runOfProposal(p)) : hooks.mailOfProposal(p);
 interface RunArgs {
   values?: { run?: { value?: unknown } };
 }
 
+/** The source of what he wrote in an automation's own steps (service.ts `automationLabel`): every row's card has it. */
+const OWN = "user-edit:automation:";
+
 /**
  * What `sender` already has waiting (AU-255): the titles of the pending proposals whose every source of outside is
- * a mail of that sender, latest first, each once, at most 20 of 200 characters. Read from the journal's pending
+ * a mail of that sender (what the automation itself says aside: its panels, their «Ejemplos»), latest first, each once, at most 20 of 200 characters. Read from the journal's pending
  * proposals of both engines; one he corrected is never among them (a pending one has no edits).
  */
 export function pendingTitles(
@@ -274,7 +348,10 @@ export function pendingTitles(
     .proposals("pending")
     .filter((p) => {
       if (p.edits || !open(p)) return false;
-      const outside = p.sources.filter((s) => !s.startsWith("code:") && !s.startsWith("model:"));
+      const outside = p.sources.filter(
+        (s) =>
+          !s.startsWith("code:") && !s.startsWith("model:") && !s.startsWith(OWN) && s !== EXAMPLE,
+      );
       return outside.length > 0 && outside.every((s) => s.toLowerCase() === mine);
     })
     .sort((a, b) => b.created - a.created)
@@ -491,9 +568,25 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
       typeof param(call, BONI_PARAMS.days) === "number"
         ? (param(call, BONI_PARAMS.days) as number)
         : 60;
-    const mails = hooks.threadMails(e.entity.id, days);
+    const id = e.entity.id;
+    const thread = hooks.threadMails(id, days);
+    // A mail read again (his «Volver a leer», or a run that failed half way) has what it made before too; «Probar» reads
+    // it afresh.
+    const mails = call.test ? thread : new Set([...thread, id]);
     if (!mails.size) return out({ ...row.json });
-    const since = Date.now() - days * DAY;
+    const since = Math.min(Date.now() - days * DAY, e.entity.created);
+    // The runs that read them, asked once (A-15): the mail of each of theirs.
+    const runs = new Map(
+      store.journal.automationRunsSince(call.automation, since).flatMap((r) => {
+        const mail = mailIn(r.fields);
+        return mails.has(mail) ? [[r.id, mail] as const] : [];
+      }),
+    );
+    // A mail read for the first time, alone in its thread: nothing to compare it with.
+    const converted = store.journal.flowConversion(call.automation)?.changed ?? 0;
+    if (!thread.size && runs.size <= 1 && e.entity.created > converted) return out({ ...row.json });
+    const mailOfIt = (p: ProposalRow) =>
+      p.tool === ACCEPT_RUN ? runs.get(runOfProposal(p)) : hooks.mailOfProposal(p);
     const when = whenOf(
       ["due", "start", "end"].map((k) => ({ arg: `values.${k}`, value: row.json[k] })),
     );
@@ -504,15 +597,37 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
           p.created >= since &&
           p.status !== "stale" &&
           (p.tool === "entities.create" || p.tool === ACCEPT_RUN) &&
-          mails.has(mailOfProposal(store, hooks, p)),
+          mails.has(mailOfIt(p) ?? ""),
       )
-      .flatMap((p) => itemsOf(store, p))
+      .flatMap((p) => itemsOf(store, p).map((i) => ({ ...i, mail: mailOfIt(p) })))
+      .concat([...runs].flatMap(([run, mail]) => savedBy(store, run).map((i) => ({ ...i, mail }))))
       .filter((i) => likeTitle(i.title, title));
-    if (!earlier.length) return out({ ...row.json });
-    // The same thing said the same: already proposed in its thread.
-    if (earlier.some((i) => whenOf(i.rows) === when)) return none();
-    const prev = [...earlier].sort((a, b) => b.proposal.created - a.proposal.created)[0] as Item;
-    return out({ ...row.json, before: { proposal: prev.proposal.id, ...whenParts(prev.rows) } });
+    const own = ["due", "start", "end"].map((k) => ({ arg: `values.${k}`, value: row.json[k] }));
+    const said = earlier.map((i) => ({
+      ...i,
+      mail: i.mail ?? "",
+      at: store.get(i.mail ?? "", { body: false })?.entity.created ?? 0,
+      // Compared as its collection keeps it: a task saved with no hour is the same as the mail's at ten.
+      when: whenIn(store, i.collection, own) === whenIn(store, i.collection, i.rows) ? when : null,
+      // This very mail said it, or its card waits.
+      stands: i.mail === id || i.proposal?.status === "pending",
+    }));
+    // What a card asked is the same thing with an alike title, in its thread. In this very mail two things may be alike
+    // («Enviar el contrato», «Enviar el contrato firmado»), and what was saved alone he may not have seen: only the same
+    // title is the same thing there, and another is asked.
+    const same = said.filter(
+      (i) => (i.mail !== id && i.proposal) || normalizeTitle(i.title) === normalizeTitle(title),
+    );
+    // His hand asks for it again («Proponer tarea», «Reintentar»): it is a card, unless one waits already.
+    const byHand = call.startedBy === "user";
+    if (repeated(byHand ? same.filter((i) => i.proposal?.status === "pending") : same, when))
+      return none();
+    const prev = said.sort((a, b) => b.at - a.at)[0];
+    if (!prev) return out({ ...row.json });
+    return out({
+      ...row.json,
+      [CHOSEN.before]: { proposal: prev.proposal?.id ?? null, ...whenParts(prev.rows) },
+    });
   },
 
   "boni.mailDecider": async ({ store, hooks, call, row, e }) => {

@@ -1783,7 +1783,10 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   («· jueves, 20 de noviembre, 21:30», the code's words from the proposed record), where it came from ("Viene de fuera · un correo")
   and its warnings in `--bad` (invisible or direction-changing characters, shown as `⟦U+202E⟧`, as in a file's name wherever it is read, `core/fileName.ts`, mixed alphabets, an
   international domain with its real name, long text). Its accept button waits 0.7 s and changes side with every
-  confirmation, so nothing is accepted out of habit. **Questions from background work** (decided 2026-10-24, the panel of
+  confirmation, so nothing is accepted out of habit. One asked again (task 276) says why: «Modificada» after its title when
+  what it shows changed; under the title, in `--bad`, «Esta confirmación había caducado. Revísala y responde otra vez.» or
+  «Solo desde un dispositivo personal.». One that can no longer be done leaves the turn's line «Lo que iba a tocar ha cambiado
+  o ya no está, así que no lo ha hecho. Pídeselo otra vez.» in its place. **Questions from background work** (decided 2026-10-24, the panel of
   requests, option A) share the inbox's one queue, in the order things arrived; every card says what it is on a small
   muted line on top ("Pregunta · caduca en 7 días", "Propuesta"). A question card: the prompt as its title, where it
   came from (the mailbox, the sender and the subject, outside text with its mark, and the mail's two icons), its options as

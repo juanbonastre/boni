@@ -4,13 +4,15 @@ import { type Agent, backOff, type CostClass, resolve } from "@boni/agent";
 import type { ProposalRow, UserStore } from "@boni/store";
 import { runRowOf } from "./automations/acceptRunName.ts";
 import { likeKey } from "./inboxCard.ts";
+import { CELL_AREA } from "./learning.ts";
+import { mailOfRun } from "./mailReview.ts";
+import { corrected } from "./proposalEdits.ts";
 
 /**
  * When Boni accepts a proposal alone ("pseudoaceptado", decided 2026-10-23: measure first; he turns it on when it is
  * right often enough, and the rule may change as it is seen). The code decides, never a model: a proposal to create
  * something from a mail, when the owner already decided at least `MIN` like it (same sender, same collection) and the
- * last `WINDOW` of those he accepted as they were (no title or collection corrected: a correction means the reading
- * was wrong). The inbox shows the prediction and the Registro how often it would have been right. Since F3 of
+ * last `WINDOW` of those he accepted as they were (nothing corrected: a correction means the reading was wrong). The inbox shows the prediction and the Registro how often it would have been right. Since F3 of
  * docs/fiabilidad.md it is an area of the procedure, `AUTO_AREA`, class B with its «Solo» switch: with it on,
  * `acceptAlone` accepts what the rule says and writes each as a decision the owner judges by leaving it (right) or
  * undoing or deleting it (wrong); three wrong in a row or a fifth of the last turn the switch off on its own.
@@ -26,9 +28,9 @@ export const JUDGE_AFTER = 7 * 24 * 3_600_000;
 /** The store setting with each area's «Solo»: `{ [area]: { on, at, by } }`. */
 const SETTING = "decisions/auto";
 
-/** A decision that counts as "right as proposed": accepted with no correction of its title or collection. */
-export const asProposed = (p: ProposalRow): boolean =>
-  p.status === "accepted" && !p.edits?.type && !p.edits?.values?.title;
+/** A decision that counts as "right as proposed": accepted with nothing of it corrected (proposalEdits.ts). */
+export const asProposed = (store: UserStore, p: ProposalRow): boolean =>
+  p.status === "accepted" && !corrected(store, p);
 
 export function wouldAccept(prior: readonly boolean[]): boolean {
   return prior.length >= MIN && prior.slice(-WINDOW).every(Boolean);
@@ -119,10 +121,19 @@ export function aloneRuns(store: UserStore): Set<string> {
 /**
  * The decided proposals to create something from a mail, in the order they were decided, each with whether it
  * was right as proposed. One Boni accepted alone counts by what the owner made of it (kept: right; undone: wrong), and
- * not until he did: Boni's own acceptances never vouch for themselves.
+ * not until he did: Boni's own acceptances never vouch for themselves. One row of a run he accepted and then undid,
+ * corrected or deleted is wrong, as its cell judged it (automations/learning.ts): the last of his acts counts.
  */
-function decided(store: UserStore): { p: ProposalRow; right: boolean }[] {
+function decided(
+  store: UserStore,
+  like: (p: ProposalRow) => boolean = () => true,
+): { p: ProposalRow; right: boolean }[] {
   const alone = aloneByProposal(store);
+  const undone = new Set(
+    store.journal
+      .decisionsSince(CELL_AREA, 0)
+      .flatMap((d) => (d.result === "wrong" ? [detailOf(d).proposal ?? ""] : [])),
+  );
   return [...store.journal.proposals("accepted"), ...store.journal.proposals("rejected")]
     .filter(
       (p) =>
@@ -130,28 +141,37 @@ function decided(store: UserStore): { p: ProposalRow; right: boolean }[] {
         (p.tool === "entities.create" || runRowOf(p) !== null) &&
         p.decided !== null &&
         // A mail's: its sender is among its sources, not always the first (inboxCard.ts `sourceKey`).
-        p.sources.some((s) => s.startsWith("mail:")),
+        p.sources.some((s) => s.startsWith("mail:")) &&
+        like(p),
     )
     .sort((a, b) => (a.decided ?? 0) - (b.decided ?? 0) || a.created - b.created)
     .flatMap((p) => {
-      if (!alone.has(p.id)) return [{ p, right: asProposed(p) }];
+      if (!alone.has(p.id)) return [{ p, right: asProposed(store, p) && !undone.has(p.id) }];
       const r = alone.get(p.id);
       return r ? [{ p, right: r === "right" }] : [];
     });
 }
 
-/** For each kind of proposal (likeKey), whether each decision was right as proposed, oldest first. */
-export function decisionHistory(store: UserStore): Map<string, boolean[]> {
-  const out = new Map<string, boolean[]>();
-  for (const { p, right } of decided(store)) {
+/** For each kind of proposal (likeKey), when each was decided and whether it was right as proposed, oldest first; `only`, one. */
+export function decidedLike(
+  store: UserStore,
+  only?: string,
+): Map<string, { at: number; right: boolean }[]> {
+  const out = new Map<string, { at: number; right: boolean }[]>();
+  for (const { p, right } of decided(store, only ? (p) => likeKey(p) === only : undefined)) {
     const k = likeKey(p);
     if (!k) continue;
+    const one = { at: p.decided ?? 0, right };
     const l = out.get(k);
-    if (l) l.push(right);
-    else out.set(k, [right]);
+    if (l) l.push(one);
+    else out.set(k, [one]);
   }
   return out;
 }
+
+/** For each kind of proposal (likeKey), whether each decision was right as proposed, oldest first. */
+export const decisionHistory = (store: UserStore): Map<string, boolean[]> =>
+  new Map([...decidedLike(store)].map(([k, l]) => [k, l.map((x) => x.right)]));
 
 /**
  * His decisions on the mail's proposals of the engine of before that create in the collection `key`, oldest first,
@@ -206,13 +226,18 @@ type Acceptor = Pick<Agent, "acceptProposal">;
 /**
  * With «Solo» on, the proposals of a mail just read: each is a decision of the area, written down with its
  * confidence; the ones the rule is sure of are accepted here (the acceptance run is theirs to undo), the rest wait
- * in the inbox as always. Judges the earlier ones first, so a back-off stops this before it accepts anything.
+ * in the inbox as always. Judges the earlier ones first, so a back-off stops this before it accepts anything; the
+ * switch is read again before each, so turning it off stops at once what is left. `known`: whether the sender of the
+ * mail is who it says (its provider's authentication, AU-250): with no word of it nothing is accepted alone. What a
+ * reply changed of something already proposed, or a mail read again after his decision on it, waits for him: accepting
+ * it would make the same thing twice.
  */
 export async function acceptAlone(
   store: UserStore,
   agent: Acceptor,
   ids: readonly string[],
   now: number,
+  known: (p: ProposalRow) => boolean,
 ): Promise<number> {
   judgeAlone(store, now);
   if (!autoOn(store, AUTO_AREA)) return 0;
@@ -221,9 +246,10 @@ export async function acceptAlone(
   for (const id of ids) {
     const p = store.journal.proposal(id);
     if (!p || p.status !== "pending" || p.tool !== "entities.create") continue;
+    if (!autoOn(store, AUTO_AREA)) break;
     const k = likeKey(p);
     if (!k) continue;
-    const conf = confidence(history.get(k) ?? []);
+    const conf = known(p) && !p.before && !again(store, p) ? confidence(history.get(k) ?? []) : 0;
     const outcome = resolve(conf, AUTO_COST, true, AUTO_THRESHOLDS);
     const base = {
       id: randomUUID(),
@@ -248,14 +274,27 @@ export async function acceptAlone(
   return n;
 }
 
+/** Whether the mail a proposal comes from had another he decided, or Boni accepted: it was read again. */
+function again(store: UserStore, p: ProposalRow): boolean {
+  const mail = mailOfRun(store, p.run);
+  if (!mail) return false;
+  return [...store.journal.proposals("accepted"), ...store.journal.proposals("rejected")].some(
+    (x) => x.run !== p.run && x.tool === p.tool && mailOfRun(store, x.run) === mail,
+  );
+}
+
+/** How many of the area's decisions are read to judge the ones taken alone: more than a week of asked ones between. */
+const JUDGED = 1000;
+
 /**
  * What the owner made of the proposals Boni accepted alone: undone, or its new entry deleted, is wrong at once; left
  * for `JUDGE_AFTER` is right, and then the reading's own decisions (its collection, its fields) were right too, as
  * when he accepts as proposed. Then the back-off: the switch goes off on its own after three wrong in a row or a
- * fifth of the last twenty (docs/fiabilidad.md §3.3).
+ * fifth of the last twenty (docs/fiabilidad.md §3.3), counting what it accepted since he last turned it on: the misses
+ * that turned it off before were heard then.
  */
 export function judgeAlone(store: UserStore, now: number): void {
-  const rows = store.journal.decisions(AUTO_AREA, LAST);
+  const rows = store.journal.decisions(AUTO_AREA, JUDGED);
   for (const d of rows) {
     if (d.outcome !== "do" || d.result) continue;
     const run = detailOf(d).run;
@@ -277,10 +316,11 @@ export function judgeAlone(store: UserStore, now: number): void {
         if (x.outcome === "do" && !x.result) store.journal.setDecisionResult(x.id, "right", now);
     }
   }
-  if (!autoOn(store, AUTO_AREA)) return;
+  const state = autoStates(store)[AUTO_AREA];
+  if (!state?.on) return;
   const judged = store.journal
-    .decisions(AUTO_AREA, LAST)
-    .filter((d) => d.outcome === "do" && d.result);
+    .decisions(AUTO_AREA, JUDGED)
+    .filter((d) => d.outcome === "do" && d.result && d.at >= state.at);
   if (backOff(judged.map((d) => d.result === "right")))
     setAutoState(store, AUTO_AREA, false, "boni", now);
 }
