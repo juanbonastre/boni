@@ -602,6 +602,8 @@ export interface State {
   chatUploads: Uploads;
   /** Files added to a collection of files going up, or that could not, by collection (task 213). */
   tableUploads: Uploads;
+  /** How many lots of files pasted, dropped or chosen for a text are being kept now. */
+  keeping: number;
   /** Pointing (`Ctrl+Shift+E`, F9): the pointer marks what the next message is about. */
   pointing: boolean;
   /** The turn running now, as it goes (3.5). */
@@ -957,6 +959,7 @@ export const useStore = create<State>(() => ({
   chatDrafts: {},
   chatUploads: {},
   tableUploads: {},
+  keeping: 0,
   pointing: false,
   live: null,
   modelChoices: {},
@@ -3373,6 +3376,8 @@ function sendFiles(conversation: string | null, files: readonly Outgoing[]) {
         "",
         nameToSend(file),
       )
+      // One the app could not even start ends as one cut does: left going up, it held every message after it.
+      .catch((): UploadAnswer => ({ error: "offline" }))
       .then((answer) => {
         const end = uploadEnd(answer);
         if ("state" in end) return change(u.key, (x) => ({ ...x, state: end.state }));
@@ -5731,6 +5736,20 @@ async function tooBigToPaste(name: string, size: number) {
  * takes those files.
  */
 async function keepFiles(files: readonly File[], again: (files: File[]) => void) {
+  set((s) => ({ keeping: s.keeping + 1 }));
+  try {
+    return await keepEach(files, again);
+  } finally {
+    set((s) => ({ keeping: s.keeping - 1 }));
+  }
+}
+/** Whether a file is on its way to Boni: closed or loaded again now, the app would lose it. */
+export const filesGoing = (s: Pick<State, "chatUploads" | "tableUploads" | "keeping">): boolean =>
+  s.keeping > 0 ||
+  [s.chatUploads, s.tableUploads].some((all) =>
+    Object.values(all).some((l) => l.some((u) => u.state === "uploading")),
+  );
+async function keepEach(files: readonly File[], again: (files: File[]) => void) {
   const t = get().t;
   const kept: { id: string; name: string }[] = [];
   const lost: NotKept[] = [];

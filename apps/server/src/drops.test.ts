@@ -18,7 +18,7 @@ import { type Db, openDb } from "./db.ts";
 import { DROP_FOLDER, dropName } from "./drops.ts";
 import { Feeds } from "./feeds.ts";
 import { fileFacts } from "./fileActions.ts";
-import { type App, makeApp, serve } from "./http.ts";
+import { type App, carriesFile, makeApp, serve } from "./http.ts";
 import { LoginGuard } from "./limits.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "./paths.ts";
 
@@ -354,6 +354,14 @@ describe("a file dropped on Boni's window (A-24)", () => {
     // Whole in memory it would be 128 MB at least; a part at a time it stays near a few parts.
     expect(peak).toBeLessThan(32 * MB);
   }, 60_000);
+});
+
+it("A-24 · what brings a file, dropped or pasted into a page, is not cut at thirty seconds while it arrives; the rest is (task 274)", () => {
+  for (const url of ["/api/data/files", "/api/data/files/upload?name=a.pdf", "/api/data/files?x=1"])
+    expect(carriesFile("POST", url), url).toBe(true);
+  for (const url of ["/api/data/files/uses", "/api/data/filesx", "/api/login", "/api/data/rows"])
+    expect(carriesFile("POST", url), url).toBe(false);
+  expect(carriesFile("GET", "/api/data/files")).toBe(false);
 });
 
 describe("a file as the answer to a question of the conversation (docs/conversacion.md §3.4, C3)", () => {

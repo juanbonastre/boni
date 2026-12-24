@@ -274,6 +274,13 @@ espejo genérico, se abre en Obsidian), `csv/<tipo>.csv`, `views.json` (gráfica
   se puede editar); `--trust-labels` la conserva tal cual, solo para una exportación propia que no ha salido de tus manos.
 - Una copia puede pasar de 4 GB (ZIP64) y llevar archivos de hasta 1 GB: se escribe y se importa a trozos. Al importar
   dice cuántos archivos vuelven, cuántos ya estaban y cuáles faltan, con los registros que los usan (tarea 101, A-27).
+- Vuelven también las páginas, las conversaciones, la memoria y las extensiones (tarea 274; hasta entonces el ensayo las
+  contaba y la importación las rechazaba). Las páginas y extensiones de Boni que el servidor ya hizo y nadie tocó toman lo que
+  llega; una página tocada aquí se queda, y la que llega es otra. Sin `--trust-labels`, una página no trae la palabra del
+  dueño para iniciar lo que escribe o avisa (AU-116), y las extensiones llegan apagadas y nunca sobre una que ya está (se
+  dice cuál); un turno que esperaba respuesta llega terminado. No van las automatizaciones, los ajustes ni la papelera.
+- `files/<sha256>` son los archivos, sin nombre ni extensión: lo dicen `boni_files` en su nota y su `csv`, y una nota o página
+  que enseña uno lleva a él.
 - En una hoja de cálculo, una celda que empieza como una fórmula (`=`, `+`, `-`, `@`) se guarda como texto.
 
 ## Listo para el NAS (2026-10-20)

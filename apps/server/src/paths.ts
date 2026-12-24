@@ -23,6 +23,7 @@ const MIME: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".avif": "image/avif",
   ".heic": "image/heic",
   ".svg": "image/svg+xml",
   ".txt": "text/plain",

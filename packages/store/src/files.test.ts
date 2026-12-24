@@ -150,6 +150,20 @@ describe("files on disk (docs/datos.md, D1)", () => {
     expect(existsSync(memDir)).toBe(false);
   });
 
+  it("a file first kept without its type gets it when it comes again under a name that says it, and never loses it (task 274)", () => {
+    const s = open(join(folder(), "boni.db"));
+    const data = new TextEncoder().encode("inventado");
+    const h = s.putFile(data, "application/octet-stream");
+    expect(s.putFile(data, "Image/PNG")).toBe(h);
+    expect(s.fileInfo(h)?.mime).toBe("image/png");
+    s.putFile(data, "application/octet-stream");
+    s.putFile(data, "text/plain");
+    const w = s.fileWriter("application/octet-stream", data.length);
+    w.write(data);
+    w.finish(h);
+    expect(s.fileInfo(h)?.mime).toBe("image/png");
+  });
+
   it("DT-02 · a file is written to a temporary in its folder, synced and renamed, and its row only after: never a row without its file; it is read a part at a time", () => {
     const dir = folder();
     const path = join(dir, "1.db");
