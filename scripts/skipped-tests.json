@@ -248,6 +248,14 @@
       "task": 127,
       "since": "2026-11-16",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
+      "file": "apps/server/src/clashes.test.ts",
+      "kind": "todo",
+      "title": "DT-36 · long reads run in threads that only read…",
+      "task": 174,
+      "since": "2026-12-24",
+      "why": "built in the pull request of task 174, with its own test"
     }
   ]
 }

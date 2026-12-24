@@ -86,6 +86,7 @@ import {
   onPeople,
 } from "./automations/waits.ts";
 import { pressButton } from "./buttons.ts";
+import { type ClashesService, offerClashes, onClash, TAKE_OTHER } from "./clashes.ts";
 import type { MailService } from "./connectorActions.ts";
 import { setProtection } from "./data.ts";
 import { ensurePresets, installed, setEnabled } from "./extensions.ts";
@@ -394,6 +395,8 @@ export class AgentHost {
         this.runTold(account, s as UserStore, e);
         if (e.waited) this.mails?.answered(account, e.run);
       });
+      // A value that did not stay (DT-16) waits in the Bandeja: its devices ask for it again.
+      onClash(s, () => this.emit(account, "proposals", {}));
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
@@ -546,6 +549,7 @@ export class AgentHost {
         // To this account's devices only: the recipient is the code's (7.9).
         notify: (text, l) => this.notify(account, text, l.integrity),
         onRequest: () => this.emit(account, "requests", {}),
+        clashed: (id, clashes, meta) => offerClashes(this.store(account), id, clashes, meta),
         // The services an action's area needs (F10): the pages' and the data's writer, with the run it belongs to
         // (its Undo); the flows' and the Bandeja's code, as their routes run it.
         services: (name, run) => this.service(account, name, run),
@@ -645,6 +649,16 @@ export class AgentHost {
     // Accepting a run's proposal (AU-193): it saves with that run's id, in the account's zone.
     if (name === "automation-runs")
       return { store, zone: this.tz, device: run.device ?? null } satisfies RunsService;
+    if (name === "clashes")
+      return {
+        store,
+        meta: {
+          actor: "agent",
+          run: run.run,
+          ...(run.device ? { device: run.device } : {}),
+          ...(run.action !== undefined ? { action: run.action } : {}),
+        },
+      } satisfies ClashesService;
     if (name === "turns") {
       // A turn of this run's own conversation only, in the owner's own turn (the policy asked him on a card, P21).
       const conversation = run.conversation;
@@ -1082,14 +1096,16 @@ export async function serveAgent(
 /**
  * The routes of the Bandeja served with the models off (F15 S2, decided overnight for the owner to confirm): a run of an
  * automation puts its proposal (`automations.accept_run`) and its «Preguntar» there by code, so they are listed,
- * accepted, rejected and answered with no model. Only those two kinds: a proposal a model wrote, or a question of
- * the agent's, still answers `agent-off`; accepting still passes through the policy and needs a personal device, and
- * so does answering. Beside them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
+ * accepted, rejected and answered with no model. So is a value that did not stay (clashes.ts), which its «Deshacer»
+ * also takes back. Only those kinds: a proposal a model wrote, or a question of the agent's, still answers
+ * `agent-off`; accepting still passes through the policy and needs a personal device, and so does answering. Beside
+ * them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
  */
 const OFF_ROUTES = new Set([
   "GET /api/agent/proposals",
   "POST /api/agent/proposals/:id/accept",
   "POST /api/agent/proposals/:id/reject",
+  "POST /api/agent/proposals/:id/restore",
   "GET /api/agent/requests",
   "POST /api/agent/requests/:id/answer",
   "POST /api/agent/requests/:id/dismiss",
@@ -1098,8 +1114,9 @@ const OFF_ROUTES = new Set([
   "POST /api/agent/press",
 ]);
 
-/** Whether a proposal is a run's of an automation, made by code (`OFF_ROUTES`): never one a model wrote. */
-const isRunProposal = (p: { tool: string } | null): boolean => p?.tool === ACCEPT_RUN;
+/** Whether code made a proposal, an automation's run or a clash (clashes.ts), and never a model (`OFF_ROUTES`). */
+const isRunProposal = (p: { tool: string } | null): boolean =>
+  p?.tool === ACCEPT_RUN || p?.tool === TAKE_OTHER;
 
 /** The flow routes that write a flow of the old engine: refused on a converted one (F16 S1, AU-228). */
 const FLOW_WRITES = new Set([
@@ -1927,6 +1944,8 @@ async function answerAgent(
       return send(res, 200, {});
     case "POST /api/agent/proposals/:id/restore": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
+      if (off && host.store(who.account).journal.proposal(params.id ?? "")?.tool !== TAKE_OTHER)
+        return send(res, 503, { error: "agent-off" });
       const b = ((await bodyOf(req)) ?? {}) as { run?: unknown };
       const r = agent.restoreProposal(
         params.id ?? "",

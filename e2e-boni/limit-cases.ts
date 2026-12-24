@@ -732,6 +732,21 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-folder"),
   );
 
+  // ------------------------------------------------------------------ what one did, taken back (undoBy.ts)
+  add("POST", "data/audit/undo-by")(
+    "what one did since no moment",
+    { by: "mcp:asistente", dry: true },
+    no("bad-request"),
+  )(
+    "what one did since a moment to come",
+    { by: "mcp:asistente", since: 8_000_000_000_000, dry: true },
+    no("bad-request"),
+  )("what nobody did", { since: 1, dry: true }, no("bad-request"))(
+    "what Boni's own upkeep did",
+    { by: "system", since: 1, dry: true },
+    no("bad-request"),
+  )("a run that is not one of these, taken back", { back: "r_otra" }, no("bad-request"));
+
   // ------------------------------------------------------------------ the charts and the money
   const v1 = (name: string, method: "POST" | "PUT", path: string, body: unknown) =>
     add(method, path)(name, body, [422, { error: { code: "bad_request" } }]);

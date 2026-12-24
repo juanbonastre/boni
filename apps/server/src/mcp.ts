@@ -32,8 +32,10 @@ import {
   BODY,
   closedToAi,
   MAX_FILE_BYTES,
+  type RecentOp,
   type Seen,
   type StoredEntity,
+  StoreError,
   titleColumn,
   type UserStore,
   type Writes,
@@ -59,6 +61,7 @@ import {
 import type { KeptCopy } from "./backups.ts";
 import { relationId, relationTargets } from "./byName.ts";
 import { calendarDefs } from "./calendarStore.ts";
+import { offerClashes } from "./clashes.ts";
 import { CATALOGUE, installed } from "./extensions.ts";
 import { MAX_RUNS, runFacts } from "./flowActions.ts";
 import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
@@ -261,6 +264,25 @@ function view(c: Ctx) {
       ...(withBody && !opaque && s.entity.body ? { body: s.entity.body } : {}),
     };
   };
+  /** Which entity it is and no more, and the audit says only that: what else it holds was not given. */
+  const asNamed = (s: StoredEntity) => {
+    const t = c.store.schema().types[s.entity.type] as TypeDef;
+    const opaque = Object.values(s.labels).some((l) => l.noModel);
+    c.seen.push({
+      entity: s.entity.id,
+      type: t.id,
+      version: s.entity.version,
+      fields: opaque ? [] : [t.titleField],
+      shapes: [],
+      body: null,
+      files: [],
+    });
+    return {
+      id: s.entity.id,
+      collection: t.name,
+      title: opaque ? undefined : String(s.entity.values[t.titleField] ?? ""),
+    };
+  };
   const find = (ref: Args): StoredEntity => {
     const id = optStr(ref.id, "id", 80);
     const title = optStr(ref.title, "title", 300);
@@ -287,7 +309,7 @@ function view(c: Ctx) {
   /** The name of the collection a collection is inside (its mother), when the model may see her. */
   const mother = (t: TypeDef) =>
     t.parent ? types().find((m) => m.id === t.parent)?.name : undefined;
-  return { ro, types, level, typeNamed, fields, shown, asNote, find, description, mother };
+  return { ro, types, level, typeNamed, fields, shown, asNote, asNamed, find, description, mother };
 }
 
 /**
@@ -365,6 +387,86 @@ function readNote(v: ReturnType<typeof view>, a: Args) {
 }
 
 // ------------------------------------------------------------------ writing
+
+/**
+ * An assistant's change of a note over the version it read (docs/datos.md DT-15): what others wrote since in other
+ * fields stays. What the owner wrote in the same one stays too, and the assistant's waits in his Bandeja (DT-16).
+ */
+function written(c: Ctx, w: ReturnType<typeof writer>, id: string, writes: Writes, read?: number) {
+  const last = read ?? readLast(c, id);
+  const itself = (x: { by: string }) => x.by === w.meta.by;
+  const over = read ?? c.store.get(id, { body: false })?.entity.version ?? 0;
+  // What a change made on the text as it is now (`old_text`) does not say: what else others wrote since it was read.
+  const before =
+    read === undefined && last !== undefined
+      ? c.store.unseen(id, { version: last }, itself).filter((f) => !Object.hasOwn(writes, f))
+      : [];
+  const done = asked(() => {
+    // A whole text is made of the one it read, without what the assistant itself wrote after (an `append`).
+    const own = (x: { by: string }) => itself(x) && !(BODY in writes);
+    return c.store.batch(() => {
+      const r = c.store.merge(id, writes, w.meta, { version: over }, { own });
+      offerClashes(c.store, id, r.clashes, w.meta);
+      return r;
+    });
+  });
+  const { type } = done.stored.entity;
+  const fields = c.store.schema().types[type]?.fields;
+  const unseen = [...new Set([...before, ...done.unseen])];
+  const nameOf = (f: string) =>
+    f === BODY ? "text" : (fields?.find((x) => x.id === f)?.name ?? f);
+  return {
+    id,
+    run: w.run,
+    // The one to write over next: the one read, while there is something of others it has not seen.
+    version: unseen.length ? (last ?? over) : done.stored.entity.version,
+    ...(unseen.length ? { changed_by_others: unseen.map(nameOf) } : {}),
+    ...(done.clashes.length
+      ? {
+          not_written: done.clashes.map((x) => nameOf(x.field)),
+          why: "the owner wrote there since you read it: his stays, and yours waits in his Bandeja for him to choose. Do not write it again",
+        }
+      : {}),
+  };
+}
+
+/** What a write over an older reading cannot join, said as what to do about it. */
+function asked<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "conflict")
+      throw new ToolFail("changed since you read it: read again");
+    throw e;
+  }
+}
+
+/**
+ * The version of a note this assistant read last, by the audit; none when it never read it. One that only gave its title
+ * (a list of changes, a note another points to) says nothing of the rest: with no other, the first of them.
+ */
+function readLast(c: Ctx, id: string): number | undefined {
+  const seen = c.store.audit.seenBy(id).filter((s) => s.by === `mcp:${c.device}`);
+  const title = (s: (typeof seen)[number]) =>
+    s.body === null &&
+    s.fields.length <= 1 &&
+    s.fields.every((f) => f === c.store.schema().types[s.type]?.titleField);
+  return (seen.find((s) => !title(s)) ?? seen.at(-1))?.version;
+}
+
+/**
+ * The version a whole text was made on: the one given, unless that one came without the text (a search, a list) and
+ * others wrote in it since the last that brought it; then that last one.
+ */
+function textRead(c: Ctx, id: string, version: number): number {
+  const by = `mcp:${c.device}`;
+  const brought = c.store.audit
+    .seenBy(id)
+    .find((s) => s.by === by && s.body === "text" && s.version <= version)?.version;
+  if (brought === undefined || brought === version) return version;
+  const others = c.store.unseen(id, { version: brought }, (x) => x.by === by);
+  return others.includes(BODY) ? brought : version;
+}
 
 function writer(c: Ctx) {
   const run = c.run;
@@ -1234,7 +1336,7 @@ const TOOLS: Tool[] = [
           throw new ToolFail(
             `this note has ${long} characters, more than read gives whole (${PART}): change it with old_text and new_text, or append`,
           );
-        if (a.version !== s.entity.version)
+        if (typeof a.version !== "number")
           throw new ToolFail("changed since you read it: read again");
         next = optStr(a.body, "body") ?? "";
       } else {
@@ -1246,12 +1348,14 @@ const TOOLS: Tool[] = [
         next = now.replace(old, () => neu);
       }
       const w = writer(c);
-      c.store.update(
+      const writes = { [BODY]: { value: next || null, label: w.lbl(t.id, null) } };
+      return written(
+        c,
+        w,
         s.entity.id,
-        { [BODY]: { value: next || null, label: w.lbl(t.id, null) } },
-        w.meta,
+        writes,
+        a.body !== undefined ? textRead(c, s.entity.id, Number(a.version)) : undefined,
       );
-      return { id: s.entity.id, run: w.run };
     },
   },
   {
@@ -1276,8 +1380,11 @@ const TOOLS: Tool[] = [
   {
     name: "set_properties",
     actions: ["entities.update"],
-    description: "Sets properties of a note by their names (null clears one).",
-    inputSchema: obj({ ...REF, properties: { type: "object" } }, ["properties"]),
+    description:
+      "Sets properties of a note by their names (null clears one). `version`: the one read, when it is not the last this session read; what the owner changed since in the same property stays, and the answer says it (`not_written`).",
+    inputSchema: obj({ ...REF, properties: { type: "object" }, version: { type: "number" } }, [
+      "properties",
+    ]),
     call(c, a) {
       const v = view(c);
       const s = v.find(a);
@@ -1285,42 +1392,50 @@ const TOOLS: Tool[] = [
       if (v.level(t.id) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
         throw new ToolFail("not writable for a model");
       const w = writer(c);
-      c.store.update(s.entity.id, w.writes(t, (a.properties as Args) ?? {}), w.meta);
-      return { id: s.entity.id, run: w.run };
+      const read = typeof a.version === "number" ? a.version : readLast(c, s.entity.id);
+      return written(c, w, s.entity.id, w.writes(t, (a.properties as Args) ?? {}), read);
     },
   },
   {
     name: "recent_changes",
     notAction: "it reads the operation log, what actions did, not one of them",
-    description: "The latest changes in the owner's Boni (what, when, by whom), newest first.",
-    inputSchema: obj({ limit: { type: "number", description: "At most 100 (default 30)" } }),
+    description:
+      "The latest changes in the owner's Boni (what, when, by whom), newest first. Each says its `change` number: with `since`, what changed after that one, oldest first, as { changes, upto, more }; ask again with `since: upto` for what comes next.",
+    inputSchema: obj({
+      limit: { type: "number", description: "At most 100 (default 30)" },
+      since: { type: "number", description: "The number of the last change you know" },
+    }),
     call(c, a) {
       const v = view(c);
       const n = Math.min(100, Math.max(1, Number(a.limit) || 30));
-      // Only the latest operations, without what each changed: the whole log of a big store is more than the
-      // server's memory (2026-10-28: reading it to keep the last ones stopped the server).
-      return c.store
-        .recentOps(n * 4)
-        .flatMap((r) => {
-          if (r.kind === "schema") return [];
-          const s = v.ro.get(r.target);
-          if (!s) return [];
-          const note = v.asNote(s, false);
-          return [
-            {
-              at: new Date(r.at).toISOString(),
-              kind: r.kind,
-              by: r.device ?? r.actor,
-              run: r.run,
-              note: {
-                id: note.id,
-                collection: note.collection,
-                title: note.title,
-              },
-            },
-          ];
-        })
-        .slice(0, n);
+      if (a.since !== undefined && !(Number.isSafeInteger(a.since) && Number(a.since) >= 0))
+        throw new ToolFail("since: the number a change came with");
+      const told = (r: RecentOp) => {
+        if (r.kind === "schema") return [];
+        const s = v.ro.get(r.target);
+        if (!s) return [];
+        return [
+          {
+            change: r.seq,
+            at: new Date(r.at).toISOString(),
+            kind: r.kind,
+            by: r.device ?? r.actor,
+            run: r.run,
+            note: v.asNamed(s),
+          },
+        ];
+      };
+      // Only so many operations, without what each changed: the whole log of a big store is more than the server's
+      // memory (2026-10-28: reading it to keep the last ones stopped the server).
+      if (a.since === undefined)
+        return c.store
+          .recentOps(n * 4)
+          .flatMap(told)
+          .slice(0, n);
+      // What the models may not see is passed over in silence, and `upto` goes past it (DT-18).
+      const ops = c.store.recentOps(n, Number(a.since));
+      const upto = ops.at(-1)?.seq ?? Math.max(Number(a.since), 0);
+      return { changes: ops.flatMap(told), upto, more: c.store.version() > upto };
     },
   },
   {

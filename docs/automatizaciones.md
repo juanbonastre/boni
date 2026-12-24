@@ -294,6 +294,9 @@ interface Arrow { from: { step: string; output: string }; to: { step: string; in
   «Parar con error» no tiene salida.
 - **AU-04** (F14a, hecho) · Por las flechas pasan filas: objetos con campos. Una fila leída de una colección
   recuerda de qué fila guardada viene, para poder modificarla o eliminarla después sin buscarla otra vez.
+  Desde la tarea 262 (`docs/datos.md` DT-15, DT-16): si la fila cambió entre leerla y modificarla, entra lo que no
+  chocó; donde una persona cambió el mismo campo queda lo suyo y lo otro va a la Bandeja. Solo se para con
+  `row.changed` lo que cambió otra automatización en el mismo campo, y lo que se elimina.
 - **AU-05** (F14b, hecho) · El sitio de cada paso se guarda aparte de la automatización. Mover un paso no hace
   una versión ni enciende «Publicar»; un paso sin sitio lo coloca Boni junto al paso del que cuelga; «Ordenar»
   recoloca todo. (Cambia I-26; decisión 2 del §10.)
@@ -846,7 +849,7 @@ return [];
   entrada. Con lecturas por repetición (§6, riesgo 4) una evaluación corre varias veces; solo cuentan las peticiones
   de su última pasada, la que acaba: las de una pasada parada en una lectura se tiran. Modificar y eliminar leen antes
   la fila guardada, sin otra pregunta a la política (como en AU-168), para comprobar sus límites (AU-177), para «Haría
-  esto» y para la versión con la que se guarda (`row.changed` si cambió entretanto, AU-04).
+  esto» y para la versión con la que se guarda (si cambió entretanto, lo que dice AU-04).
   Hecho en W2: la evaluación devuelve sus peticiones con la respuesta (`writes`), solo las de la última pasada; el
   motor las aplica en ese orden con `applyWrites` (`writes.ts`), que lee cada fila una vez antes y guarda con su
   versión.
@@ -5880,6 +5883,8 @@ depender de revisar el JavaScript: depende de dónde corre, de qué puede tocar 
   se deshace con la ejecución (AU-18). Si una fila cambió desde que se propuso, no se guarda ninguna y la propuesta
   queda «Caducada · Ejecutar otra vez». Rechazar no guarda nada, y la ejecución lo dice. Nada de esto es nuevo en
   la Bandeja: extiende `proposals` y `acceptProposal`, con una acción más en la lista (A-26).
+  Desde la tarea 262 (DT-15): una fila que cambió caduca la propuesta solo si cambió un campo de los que toca, o si la
+  propuesta la elimina; lo demás de la fila se queda como está.
   Hecho en E1: la frase nueva de P5 en `decide` (`Call.ofRun`): una eliminación aceptada dentro de la propuesta de
   una ejecución, desde un dispositivo personal, no se confirma otra vez; en otra propuesta, desde uno compartido o
   algo irreversible, como antes (`automation-origin.test.ts`).

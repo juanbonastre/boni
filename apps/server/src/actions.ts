@@ -26,6 +26,7 @@ import { withRunProposal } from "./automations/proposal.ts";
 import { NOT_IN_MCP } from "./automations/routes.ts";
 import { withCalendarActions } from "./calendarActions.ts";
 import { calendarDefs } from "./calendarStore.ts";
+import { withClashes } from "./clashes.ts";
 import { withConnectorActions } from "./connectorActions.ts";
 import { withDataActions } from "./dataActions.ts";
 import { withFileActions } from "./fileActions.ts";
@@ -48,19 +49,21 @@ import { withTurnActions } from "./turnActions.ts";
 
 /** The server's registry: the planner's, the flow editor's catalogue (D-41) and the MCP's `flows_describe`. */
 export function serverRegistry(): ToolRegistry {
-  const all = withRunProposal(
-    withRunActions(
-      withConversionActions(
-        withPublishActions(
-          withAutomationActions(
-            withConnectorActions(
-              withCalendarActions(
-                withInboxActions(
-                  withFlowActions(
-                    withFileActions(
-                      withTurnActions(
-                        withDataActions(
-                          withPageActions(withFunctionSteps(withPieces(coreTools()))),
+  const all = withClashes(
+    withRunProposal(
+      withRunActions(
+        withConversionActions(
+          withPublishActions(
+            withAutomationActions(
+              withConnectorActions(
+                withCalendarActions(
+                  withInboxActions(
+                    withFlowActions(
+                      withFileActions(
+                        withTurnActions(
+                          withDataActions(
+                            withPageActions(withFunctionSteps(withPieces(coreTools()))),
+                          ),
                         ),
                       ),
                     ),
@@ -508,6 +511,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "POST /api/data/server/install":
     "una versión del servidor se instala con su código de un solo uso, en Ajustes (A-05, A-51)",
   "POST /api/data/audit/undo": "deshace un cambio suyo hecho a mano",
+  "POST /api/data/audit/undo-by": "deshace lo que hizo uno desde un momento, desde «Auditoría»",
   "PUT /api/data/memories/:id": "lo que Boni sabe de él lo corrige él (A-11)",
   "DELETE /api/data/memories/:id": "lo que Boni sabe de él lo quita él (A-11)",
   "PUT /api/agent/decisions/:area": "lo que Boni hace solo (docs/fiabilidad.md)",
@@ -676,6 +680,9 @@ export const ACTION_MCP: Readonly<Record<string, string | { why: string }>> = {
   "automations.convert": { why: NOT_IN_MCP },
   "automations.accept_run": {
     why: "The owner's touch: a run's proposal is his card in the Bandeja, accepted from a personal device (AU-193)",
+  },
+  "records.take_other": {
+    why: "The owner's touch: two values for one field are his card in the Bandeja, accepted from a personal device (DT-16)",
   },
   "schema.set_view": "collection_view",
   "schema.set_tree": "notes_in_tree",

@@ -12,8 +12,10 @@ import {
 import {
   type AiLevel,
   BODY,
+  type Clash,
   closedToAi,
   levelRank,
+  type OpMeta,
   type StoredEntity,
   StoreError,
   titleColumn,
@@ -32,6 +34,7 @@ import {
   leaf,
   leafFrom,
   list,
+  originsOf,
   plain,
   rec,
   type Val,
@@ -146,7 +149,8 @@ export interface ReadStore {
 /** Writes made by a tool: each value with its own label, the run's meta, P17 applied. */
 export interface Writer {
   create(type: string, values: Val, extra: Label): Val;
-  update(id: string, values: Val, extra: Label): Val;
+  /** `read`: the version of the record the call was decided on: what others wrote since is not written over (DT-15). */
+  update(id: string, values: Val, extra: Label, read?: number): Val;
   remove(id: string): void;
 }
 export interface SchemaWriter {
@@ -356,6 +360,11 @@ export interface ToolDef<E extends Effect = Effect> {
    * `accepted`, P28), and its removals are the confirmation P5 asks for (`Call.ofRun`). Any other origin is refused.
    */
   acceptsRun?: boolean;
+  /**
+   * Only the owner's acceptance of a proposal made by code runs it, as `acceptsRun`'s (P28), and it is told to no planner
+   * and no flow. Its Undo brings the proposal back.
+   */
+  acceptedOnly?: boolean;
   run(caps: Caps[E], args: Readonly<Record<string, Val>>, extra: Label): Val | Promise<Val>;
 }
 
@@ -1063,7 +1072,9 @@ export function coreTools(): ToolRegistry {
       values: { role: "content", required: true, describe: "obj(key, value, ...)" },
     },
     run({ writer }, a, extra) {
-      return writer.update(str(a.id), a.values as Val, extra);
+      const id = str(a.id);
+      const read = originsOf(a.id as Val).find((o) => o.e === id)?.v;
+      return writer.update(id, a.values as Val, extra, read);
     },
   });
   r.register({
@@ -1240,6 +1251,11 @@ export interface CapsContext {
   /** The owner's IANA zone: the day a protection rule's «hoy» is. */
   zone: string;
   notify?: (text: string, l: Label) => void;
+  /**
+   * Offers in the Bandeja what did not stay of a write, a person having written the same field meanwhile (DT-16).
+   * Without it such a write is refused.
+   */
+  clashed?: (id: string, clashes: readonly Clash[], meta: OpMeta) => void;
   net?: Net;
   /** The audit action a change is made in (its operations name it). */
   action?: number;
@@ -1488,13 +1504,35 @@ export function makeCaps(c: CapsContext): Caps {
       const made = wrap(() => c.store.create(def.id, toWrites(def, values, extra), meta));
       return entityVal(ro.get(made.entity.id) ?? made, def);
     },
-    update(id, values, extra) {
+    update(id, values, extra, read) {
       const s = ro.get(id);
       if (!s || s.entity.deleted !== undefined) throw new ToolError("not-found");
       const def = c.store.schema().types[s.entity.type];
       if (!def || def.system) throw new ToolError("not-found");
-      const changed = wrap(() => c.store.update(id, toWrites(def, values, extra), meta));
-      return entityVal(ro.get(changed.entity.id) ?? changed, def);
+      // The version the next step of the plan writes over: with something others wrote there, still the one read.
+      let seen: number | undefined;
+      const changed = wrap(() => {
+        const writes = toWrites(def, values, extra);
+        if (read === undefined) return c.store.update(id, writes, meta);
+        const { clashed } = c;
+        return c.store.batch(() => {
+          const done = c.store.merge(
+            id,
+            writes,
+            meta,
+            { version: read },
+            clashed ? {} : { strict: true },
+          );
+          if (done.clashes.length) clashed?.(id, done.clashes, meta);
+          if (done.unseen.length) seen = read;
+          return done.stored;
+        });
+      });
+      const now = ro.get(changed.entity.id) ?? changed;
+      return entityVal(
+        seen === undefined ? now : { ...now, entity: { ...now.entity, version: seen } },
+        def,
+      );
     },
     remove(id) {
       const s = ro.get(id);

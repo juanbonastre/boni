@@ -275,6 +275,12 @@ const SCENARIOS: Record<string, { file: string; test: string }[]> = {
       test: "AU-247 · a «Preguntar»'s question lives in its run: one notification per run of the step that opens it, a card only with «Bandeja», and answered from the run by any device of the account, never a speaker, its card ending with it",
     },
   ],
+  "records.take_other": [
+    {
+      file: "apps/server/src/clashes.test.ts",
+      test: "DT-16 · D-88 · the same field: the person's stays in both orders, and the automation's waits in the Bandeja, once",
+    },
+  ],
   "automations.accept_run": [
     {
       file: "apps/server/src/automations/proposal.test.ts",
@@ -426,7 +432,9 @@ describe("every step a flow may have says in one line what it does (I-27)", () =
       // proposal (`acceptsRun`, P28): not in «Añadir paso».
       ...serverRegistry()
         .all()
-        .filter((t) => t.effect !== "touch" && !TURN_ONLY.has(t.name) && !t.acceptsRun)
+        .filter(
+          (t) => t.effect !== "touch" && !TURN_ONLY.has(t.name) && !t.acceptsRun && !t.acceptedOnly,
+        )
         .map((t) => t.name),
       ...READERS,
       "op.ask",

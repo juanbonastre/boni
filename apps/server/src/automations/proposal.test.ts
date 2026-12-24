@@ -690,7 +690,91 @@ describe("the proposal of a run (F14d)", () => {
     }
   });
 
-  it("AU-193 · with a row changed since it was proposed, accepting saves nothing and the proposal is left as no longer valid; rejecting saves nothing and the run says it was rejected", async () => {
+  it("AU-193 · DT-15 · another field of the row changed since leaves the proposal as it was: accepted, both changes stay", async () => {
+    const { host, s, agent } = server();
+    try {
+      const [nota, importe] = [fieldOf(s, PEDIDO, "nota"), fieldOf(s, PEDIDO, "importe")];
+      const a = made(s, [
+        SCHEDULE(),
+        [
+          "Modificar",
+          "collection",
+          {
+            collection: "pedido",
+            action: "update",
+            target: "matching",
+            where: [{ field: "nota", op: "is", value: "primero" }],
+            fields: [{ field: "nota", value: "de la automatización" }],
+            permission: "ask",
+          },
+        ],
+      ]);
+      ok(a.publish());
+      const r = await atItsHour(s, a.id);
+      const id = s.list(PEDIDO).find((e) => e.entity.values[nota] === "primero")?.entity.id ?? "";
+      s.update(
+        id,
+        { [importe]: { value: 99, label: OUTSIDE } },
+        { actor: "user", device: "d_portatil" },
+      );
+      expect(
+        (await agent.acceptProposal(r.proposal as string, "personal")).error ?? null,
+      ).toBeNull();
+      expect(s.get(id)?.entity.values).toMatchObject({
+        [nota]: "de la automatización",
+        [importe]: 99,
+      });
+    } finally {
+      host.close();
+    }
+  });
+
+  it("AU-193 · DT-15 · two steps on one row, and the person wrote what the second changes: accepting saves neither, in both orders", async () => {
+    for (const order of [
+      ["importe", "nota"],
+      ["nota", "importe"],
+    ]) {
+      const { host, s, agent } = server();
+      try {
+        const nota = fieldOf(s, PEDIDO, "nota");
+        const values: Record<string, unknown> = { nota: "de la automatización", importe: 5 };
+        const step = (field: string) =>
+          [
+            `Cambiar ${field}`,
+            "collection",
+            {
+              collection: "pedido",
+              action: "update",
+              target: "matching",
+              where: [{ field: "nota", op: "is", value: "primero" }],
+              fields: [{ field, value: values[field] }],
+              permission: "ask",
+            },
+          ] as Parameters<typeof made>[1][number];
+        const a = made(s, [SCHEDULE(), ...order.map(step)], {
+          arrows: order.map((f) => ["A su hora", `Cambiar ${f}`]),
+        });
+        ok(a.publish());
+        const r = await atItsHour(s, a.id);
+        const id = s.list(PEDIDO).find((e) => e.entity.values[nota] === "primero")?.entity.id ?? "";
+        const before = s.get(id)?.entity.values[fieldOf(s, PEDIDO, "importe")];
+        s.update(
+          id,
+          { [nota]: { value: "a mano", label: OUTSIDE } },
+          { actor: "user", device: "d_portatil" },
+        );
+        expect((await agent.acceptProposal(r.proposal as string, "personal")).error).toBe("stale");
+        expect(s.get(id)?.entity.values).toMatchObject({
+          [nota]: "a mano",
+          [fieldOf(s, PEDIDO, "importe")]: before,
+        });
+      } finally {
+        host.close();
+      }
+    }
+  });
+
+  it("AU-193 · with a value it changes changed since it was proposed, accepting saves nothing and the proposal is left as no longer valid; rejecting saves nothing and the run says it was rejected", async () => {
     const { host, s, agent } = server();
     try {
       const a = made(s, [
@@ -716,7 +800,7 @@ describe("the proposal of a run (F14d)", () => {
         .id as string;
       s.update(
         row,
-        { [fieldOf(s, PEDIDO, "importe")]: { value: 99, label: OUTSIDE } },
+        { [fieldOf(s, PEDIDO, "nota")]: { value: "a mano", label: OUTSIDE } },
         {
           actor: "user",
           device: "d_portatil",
@@ -1309,7 +1393,7 @@ describe("a run's proposal accepted by telling Boni (task 256)", () => {
         .find((e) => e.entity.values[fieldOf(s, PEDIDO, "nota")] === "primero")?.entity.id;
       s.update(
         row as string,
-        { [fieldOf(s, PEDIDO, "importe")]: { value: 99, label: OUTSIDE } },
+        { [fieldOf(s, PEDIDO, "nota")]: { value: "a mano", label: OUTSIDE } },
         { actor: "user", device: "d_portatil" },
       );
       const end = await post("confirm", yes(turn));

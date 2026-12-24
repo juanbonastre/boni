@@ -39,8 +39,10 @@ import {
   type Schema,
   type SchemaOp,
   type TypeDef,
+  type Value,
 } from "@boni/entities";
-import { BODY, StoreError, type UserStore, type Writes } from "@boni/store";
+import { BODY, SERVER_DEVICE, StoreError, type UserStore, type Writes } from "@boni/store";
+import { offerClashes } from "./clashes.ts";
 import { ghostRows } from "./data.ts";
 import { timed } from "./perf.ts";
 
@@ -220,7 +222,9 @@ function keptList<T>(store: UserStore, key: string): T[] {
 /** The setting with what the server already made of each series (`SeriesMade`). */
 const SERIES_MADE = "calendar/series";
 /** Who gives a series its next events, in the log: this server. */
-const TOPS_UP = "server";
+const TOPS_UP = SERVER_DEVICE;
+/** A change made on an older copy that the store cannot join with what is there now: the device is told. */
+class Unjoined extends Error {}
 function madeRows(store: UserStore): Map<string, string> {
   try {
     const v: unknown = JSON.parse(store.setting(MADE_FROM) ?? "[]");
@@ -1612,8 +1616,10 @@ export class StoreCalendar implements CalendarSource {
     if (first) return;
     // New definitions change every row but those; a schema change alone only the ones that came out different.
     for (const r of redefined ? this.rows.values() : upserts)
-      if (!asBefore.has(r.id))
+      if (!asBefore.has(r.id)) {
         this.changedAt.set(r.id, { version: this.version, by: [who.get(r.id) ?? []].flat() });
+        if (redefined) this.recastAt.set(r.id, this.version);
+      }
     for (const id of removes)
       if (!this.rows.has(id)) this.changedAt.set(id, { version: this.version, by: [] });
     this.log.push({ from, version: this.version, upserts, removes, full: redefined });
@@ -1641,6 +1647,11 @@ export class StoreCalendar implements CalendarSource {
     if (this.writable) this.store.setSetting(VERSIONS, JSON.stringify(this.anchors));
     return version;
   }
+
+  /** The version at which a row's calendar changed what its properties are: an older copy of it means something else. */
+  private recastAt = new Map<string, number>();
+  /** Which operations each window's requests wrote, the last ones, in this run (`join`). */
+  private wrote: { from: number; to: number; by: readonly string[] }[] = [];
 
   /** The store's last operation in `version`, of an earlier run; null when it is not known. */
   private seqAt(version: number): number | null {
@@ -2148,8 +2159,15 @@ export class StoreCalendar implements CalendarSource {
       return !e || e.deleted !== undefined;
     };
     const batch = [...last.values()].filter((c) => !gone(c));
-    const conflict = batch.map(idOf).filter((id) => this.changedSince(id, base, seen));
-    if (conflict.length > 0) return { ok: false, conflict: [...new Set(conflict)] };
+    // A record another changed since: this device's own fields go in beside theirs (DT-15), or it is a conflict.
+    const late = new Set(batch.map(idOf).filter((id) => this.changedSince(id, base, seen)));
+    const seq = this.seqAt(base);
+    const conflict = batch.filter(
+      (c) =>
+        late.has(idOf(c)) &&
+        ((this.recastAt.get(idOf(c)) ?? 0) > base || !this.joinable(c, idOf(c), seq)),
+    );
+    if (conflict.length > 0) return { ok: false, conflict: conflict.map(idOf) };
     // All of the request or none of it: a value the store refuses (a title over its limit) takes back what was
     // written before it, and the device is told why (a client error, never a server failure).
     let touched: string[];
@@ -2159,12 +2177,22 @@ export class StoreCalendar implements CalendarSource {
       touched = this.store.batch(() => {
         const since = this.store.version();
         this.dropToppedUp(batch, idOf, base);
-        const written = this.write(batch, idOf, aliases, device, left);
+        const unjoined: string[] = [];
+        for (const c of batch)
+          if (late.has(idOf(c)) && !this.join(c, idOf(c), seq ?? 0, seen, device, left))
+            unjoined.push(idOf(c));
+        if (unjoined.length) throw new Unjoined(JSON.stringify(unjoined));
+        const rest = batch.filter((c) => !late.has(idOf(c)));
+        const written = this.write(rest, idOf, aliases, device, left);
         made = this.keepMade(aliases);
         this.keepWriters(written, makers, since);
+        const upto = this.store.version();
+        if (upto > since)
+          this.wrote = [...this.wrote, { from: since, to: upto, by: makers }].slice(-WRITERS_KEPT);
         return written;
       });
     } catch (e) {
+      if (e instanceof Unjoined) return { ok: false, conflict: JSON.parse(e.message) as string[] };
       if (e instanceof StoreError && e.code === "invalid") return { ok: false, invalid: e.message };
       throw e;
     }
@@ -2172,10 +2200,95 @@ export class StoreCalendar implements CalendarSource {
     const before = this.version;
     this.poll();
     // What this device just wrote is not a conflict for its next write: these rows, and any that its change changed.
+    // One it wrote beside another's change stays that one's too: until the device has read it, its copy lacks it.
     for (const [id, c] of this.changedAt)
-      if (c.version > before) c.by = makers;
+      if (late.has(id)) c.by = [];
+      else if (c.version > before) c.by = makers;
       else if (touched.includes(id)) c.by = [...new Set([...c.by, ...makers])];
     return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
+  }
+
+  /** Whether a change over a record that another changed since may be joined with theirs: it stays where it was. */
+  private joinable(c: RowChange, id: string, seq: number | null): boolean {
+    if (c.op !== "upsert" || seq === null) return false;
+    const eid = this.entityOf.get(id);
+    const now = this.rows.get(id);
+    const p = this.placed.find((x) => x.def.id === c.row.collectionId);
+    if (!eid || !p || now?.collectionId !== c.row.collectionId) return false;
+    return !p.make || this.homeOf(p, c.row.values) === this.store.get(eid)?.entity.type;
+  }
+
+  /**
+   * Writes what a device changed of a record as it was at operation `seq`, the one it had, beside what others wrote in
+   * it since (docs/datos.md DT-15, DT-16). Over a field an automation or an assistant wrote, the device's stays and
+   * the other waits in the Bandeja. False, a conflict: another of the person's windows wrote the same field, or two
+   * wrote parts of when it is, which only make sense together.
+   */
+  private join(
+    c: RowChange,
+    id: string,
+    seq: number,
+    seen: readonly string[],
+    device: string,
+    left: LeftOut[],
+  ): boolean {
+    const eid = this.entityOf.get(id);
+    const e = eid ? this.store.get(eid)?.entity : undefined;
+    const p = c.op === "upsert" && this.placed.find((x) => x.def.id === c.row.collectionId);
+    if (c.op !== "upsert" || !eid || !e || !p) return false;
+    const own = (w: { seq: number }) =>
+      this.wrote.some((r) => w.seq > r.from && w.seq <= r.to && r.by.some((x) => seen.includes(x)));
+    const held = this.store.heldAt(eid, seq);
+    // What others wrote over what this window had: what was read, or what it wrote there itself since.
+    const over = (f: string) => {
+      const l = held[f] ?? [];
+      const at = l.findIndex((w) => own(w.by));
+      return at < 0 ? l : l.slice(0, at);
+    };
+    const others = Object.keys(held).filter((f) => over(f).length);
+    // Another window of his wrote it, also under what an automation wrote after.
+    const his = (f: string) => over(f).some((w) => w.by.person);
+    const row = this.wholeDays(p, c.row);
+    const dropped = new Set<string>();
+    // What the row changes of the record with these fields as they were.
+    const from = (was: (f: string) => Value) => {
+      const values = { ...e.values };
+      let body = e.body;
+      for (const f of others)
+        if (f === BODY) body = (was(f) as string | null) ?? undefined;
+        else values[f] = was(f);
+      const { body: _, ...rest } = e;
+      const had = this.rowOf({ ...rest, values, ...(body ? { body } : {}) }, p);
+      return this.writesFor(p, e.type, had, { ...row, id }, device, (prop) => dropped.add(prop));
+    };
+    // Over what this window wrote last, which it may take back; and over what it read, as it may send the same again.
+    const writes = {
+      ...from((f) => over(f).at(-1)?.was ?? null),
+      ...from((f) => held[f]?.at(-1)?.was ?? null),
+    };
+    for (const prop of dropped) if (isSet(c.row.values[prop])) left.push({ id: c.row.id, prop });
+    const now = (f: string) => (f === BODY ? e.body : e.values[f]) ?? null;
+    const w = p.def.mapping.when;
+    const parts = new Set(
+      this.fieldsOf(p, e.type)
+        .filter((x) => Object.values(w).includes(x.prop))
+        .map((x) => x.field.id),
+    );
+    const mine = Object.keys(writes);
+    if (mine.some((f) => parts.has(f)) && others.some((f) => parts.has(f) && !writes[f]))
+      return false;
+    if (others.some((f) => writes[f] && his(f) && !same(writes[f]?.value ?? null, now(f))))
+      return false;
+    if (!mine.length) return true;
+    const meta = { actor: "user" as const, device };
+    try {
+      const done = this.store.merge(eid, writes, meta, { seq }, { own });
+      offerClashes(this.store, eid, done.clashes, meta);
+      return true;
+    } catch (err) {
+      if (err instanceof StoreError && err.code === "conflict") return false;
+      throw err;
+    }
   }
 
   /**

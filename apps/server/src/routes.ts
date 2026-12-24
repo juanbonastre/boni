@@ -236,6 +236,8 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/audit/actions": "tailnet",
   "GET /api/data/audit/actions/:seq": "tailnet",
   "POST /api/data/audit/undo": "tailnet",
+  "GET /api/data/audit/undo-by": "tailnet",
+  "POST /api/data/audit/undo-by": "tailnet",
   "GET /api/data/audit/rows/:id": "tailnet",
   "GET /api/data/audit/verify": "tailnet",
   "GET /api/data/audit/storage": "tailnet",

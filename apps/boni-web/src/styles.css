@@ -8480,6 +8480,39 @@ button.ghost-open:hover {
 .inbox-field.warn dd {
   color: var(--warn, #d9a441);
 }
+/* Two values of one field (DT-16): his and the other's, one beside the other where they fit. */
+.clash-field {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.clash-name {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+.clash-field dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.clash-value {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.clash-title {
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 .inbox-body {
   max-height: 220px;
   overflow: auto;
@@ -9288,6 +9321,35 @@ button.barlist-row:hover .barlist-label {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+.audit-undo-by {
+  margin-inline-start: auto;
+}
+.m-app .audit-undo-by {
+  min-height: 48px;
+  margin-inline-start: 0;
+}
+.modal.undo-by .modal-body,
+.modal.undo-by .modal-body [role="status"] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal.undo-by .modal-body {
+  padding-top: 16px;
+}
+.modal.undo-by .modal-body p {
+  margin: 0;
+}
+.modal.undo-by .modal-actions {
+  padding: 0 20px 18px;
+}
+.undo-by-kept {
+  max-height: 180px;
+  margin: 0;
+  padding-inline-start: 18px;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 .audit-table {
   display: flex;

@@ -739,6 +739,134 @@ describe("the calendar over Boni's collections", () => {
     });
   });
 
+  describe("a change made beside another's in the same event (docs/datos.md, D3)", () => {
+    const L = label("user", "personal", []);
+    const robot = { actor: "agent" as const, run: "r_ejemplo" };
+    const edit = (row: Row, values: Row["values"], body?: string): RowChange[] => [
+      {
+        op: "upsert",
+        row: { ...row, values: { ...row.values, ...values }, ...(body ? { body } : {}) },
+      },
+    ];
+    const me = windowsOf("t", ["a"]);
+    const offered = (store: UserStore) =>
+      store.journal.proposals("pending").map((p) => (p.view as { rows: unknown[] }).rows);
+
+    it("DT-15 · the hour moved without a connection while an automation changed the title, or another window marked it done: all stay, also after the server started again", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const mine = await rowOf(cal, id);
+      store.update(id, { f_title: { value: "Del robot", label: L } }, robot);
+      store.update(
+        id,
+        { f_completed: { value: true, label: L } },
+        { actor: "user", device: "movil" },
+      );
+      expect(await cal.apply(version, edit(mine, { startTime: "12:00" }), me)).toMatchObject({
+        ok: true,
+      });
+      const all = { title: "Del robot", completed: true, startTime: "12:00" };
+      expect((await rowOf(cal, id)).values).toMatchObject(all);
+      // Its next change, made before the stream brought it the others': they are not written over.
+      const next = edit(mine, { startTime: "12:30" });
+      expect(await cal.apply(version, next, me)).toMatchObject({ ok: true });
+      expect((await rowOf(cal, id)).values).toMatchObject({ ...all, startTime: "12:30" });
+      const seen = (await cal.snapshot()).version;
+      const row = await rowOf(cal, id);
+      store.update(id, { f_title: { value: "Otra vez", label: L } }, robot);
+      cal.close();
+      const later = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+      cleanups.unshift(() => later.close());
+      expect(await later.apply(seen, edit(row, { completed: false }), me)).toMatchObject({
+        ok: true,
+      });
+      expect((await rowOf(later, id)).values).toMatchObject({
+        title: "Otra vez",
+        completed: false,
+      });
+      expect(offered(store)).toEqual([]);
+    });
+
+    it("DT-16 · the same property: the person's stays and the automation's waits in the Bandeja; another window's is a conflict", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const mine = await rowOf(cal, id);
+      store.update(id, { f_title: { value: "Del robot", label: L } }, robot);
+      expect(await cal.apply(version, edit(mine, { title: "Mía" }), me)).toMatchObject({
+        ok: true,
+      });
+      expect((await rowOf(cal, id)).values.title).toBe("Mía");
+      expect(offered(store)).toHaveLength(1);
+      expect(JSON.stringify(offered(store))).toContain("Del robot");
+      const other = windowsOf("t", ["b"]);
+      expect(await cal.apply(version, edit(mine, { title: "Suya" }), other)).toEqual({
+        ok: false,
+        conflict: [id],
+      });
+      // Refused whole: nothing of what went with it is written.
+      const both = edit(mine, { title: "Suya", completed: true });
+      expect(await cal.apply(version, both, other)).toMatchObject({ ok: false });
+      expect((await rowOf(cal, id)).values.completed).toBe(false);
+    });
+
+    it("DT-16 · a note three write: another window's words under an automation's are a conflict, and what it adds between two saves of one window stays", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const save = (value: string) => store.update(id, { $body: { value, label: L } }, robot);
+      const text = (one: string, end = "") => `${one}\n\nDos.\n\nTres.${end}`;
+      save(text("Uno."));
+      const { version } = await cal.snapshot();
+      const mine = await rowOf(cal, id);
+      expect(await cal.apply(version, edit(mine, {}, text("Uno mío.")), me)).toMatchObject({
+        ok: true,
+      });
+      save(text("Uno mío.", " Del robot."));
+      expect(await cal.apply(version, edit(mine, {}, text("Uno mío, y más.")), me)).toMatchObject({
+        ok: true,
+      });
+      expect(store.get(id)?.entity.body).toBe(text("Uno mío, y más.", " Del robot."));
+      const other = windowsOf("t", ["b"]);
+      expect(await cal.apply(version, edit(mine, {}, text("Uno suyo.")), other)).toEqual({
+        ok: false,
+        conflict: [id],
+      });
+      save(text("Uno mío, y más.", " Otra vez del robot."));
+      expect(await cal.apply(version, edit(mine, {}, text("Uno suyo.")), other)).toEqual({
+        ok: false,
+        conflict: [id],
+      });
+      expect(offered(store)).toEqual([]);
+    });
+
+    it("DT-16 · a window that takes back its own change, an automation having written there too, gets what it asks", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const mine = await rowOf(cal, id);
+      const send = async (values: Row["values"]) =>
+        expect(await cal.apply(version, edit(mine, values), me)).toMatchObject({ ok: true });
+      await send({ title: "Mía" });
+      store.update(id, { f_title: { value: "Del robot", label: L } }, robot);
+      await send({});
+      expect((await rowOf(cal, id)).values.title).toBe(mine.values.title);
+      expect(JSON.stringify(offered(store))).toContain("Del robot");
+    });
+
+    it("DT-15 · the day by one and the hour by the other are when it is, one thing: a conflict, never half of each", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const mine = await rowOf(cal, id);
+      store.update(id, { f_date: { value: "2026-12-01", label: L } }, robot);
+      expect(await cal.apply(version, edit(mine, { startTime: "12:00" }), me)).toEqual({
+        ok: false,
+        conflict: [id],
+      });
+    });
+  });
+
   it("an event moved to another calendar is the same record in that collection, with its id and history (D-12)", async () => {
     const { store, cal } = env(true);
     const snap = await cal.snapshot();

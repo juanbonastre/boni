@@ -2164,6 +2164,13 @@ AU-222). Who answers it or puts it away is what the server
   «Sí», «No» and «Cambiarlo…» as the card has. «Cambiarlo…» turns it into a box with «Guardar» and «Cancelar»
   (Ctrl+Enter saves, `Esc` only leaves the box). Every change says so in a toast with «Deshacer», which is Ctrl+Z too, and
   leaves the focus on that memory, or on the one beside it once it is taken out. `Esc` goes back to the conversation.
+- **Two values at once** (task 262, `ClashCard` in `InboxCards.tsx`; docs/datos.md DT-16). What an automation or an
+  assistant wrote in a field the owner changed at the same time: his stays and the other waits here, the same card as
+  every proposal, every value as plain text painted by code. «Dos valores a la vez» as its kind, the record's title (a
+  link to it when it is a record of a table), who wrote it and that his stayed, and per field its name with two boxes one under the other, «Lo
+  tuyo» and «Lo suyo», a long text scrolling in its box and an empty one saying «Vacío» in `--muted`. «Poner lo suyo»
+  (primary) writes it, «Dejar lo mío» takes the card away; both have «Deshacer» in their toast. Changed again since, the refusal
+  under it says so and the card stays.
 - **An automation the assistant proposed** (F16 C1b, `AutomationProposalCard` in `InboxCards.tsx`; AU-140, AU-144).
   In the Bandeja and under the turn that proposed it, the same card as every proposal, painted by code from the
   server's `automation` view, every word a model wrote as plain text: «Automatización propuesta» as its kind (and a
@@ -2890,6 +2897,12 @@ AU-222). Who answers it or puts it away is what the server
   colección · Libros») are said whole, open their own place, and are undone there, not here. A proposal accepted says by whom («Creó,
   aceptado por ti», «aceptado por Boni solo»); an action that failed says it in its row in `--bad`, with why in words
   («Planificó: falló, el modelo no respondió»), never a code, nor a record's id for a title («Un registro»).
+  At the right of the filters, «Deshacer lo que hizo…» (a ghost button with the undo icon) opens a dialog (docs/datos.md
+  DT-17): «Desde» (the last hour, today, yesterday, seven days, or another moment, which shows a date and time) and «Quién» (who did something since, named as in the table,
+  with how many changes), then what it would do in words («Se deshacen 12 cambios en 5 registros.») and, under «Esto se
+  queda como está, porque se cambió después:», each record and field with who changed it. «Deshacer todo» is the
+  primary button, off while it asks or when there is nothing; done, the dialog says the same in the past, with «Deshacer» beside
+  «Cerrar». More than fits at once, or no network, is said there, never in a toast.
   Boni's pause of an automation's cell and his answers to it («Quitó una pausa», «Rechazó una sugerencia» and their
   «Deshacer») say the cell: «Ordenar tareas · Analista · Tareas» (task 129).
   Fifty at a time, «Cargar más». A row opens its panel: who and when, «Lo que le llegó» (each record's
