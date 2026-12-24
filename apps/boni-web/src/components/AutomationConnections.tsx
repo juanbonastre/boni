@@ -137,7 +137,7 @@ export function ConnectionsTable({
         {rows.length === 0 ? (
           <p className="muted small auto-conn-none">{t("auto.conn.none")}</p>
         ) : (
-          <div className="auto-table-wrap">
+          <div className="auto-table-wrap auto-conn-wrap">
             <table className="auto-table auto-conn-table" aria-label={title}>
               <thead>
                 <tr>

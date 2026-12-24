@@ -15717,6 +15717,54 @@ button.auto-log-line {
   font-size: 10.5px;
   color: var(--muted);
 }
+/* Where the whole table does not fit, as in the step's view beside «Entrada» and «Salida», each collection takes two
+   lines: its name with «Desconectar», and under them its four cells, so none is out of sight to the right. */
+.auto-conn-wrap {
+  container: conn / inline-size;
+}
+@container conn (max-width: 640px) {
+  .auto-conn-table,
+  .auto-conn-table thead,
+  .auto-conn-table tbody {
+    display: block;
+  }
+  .auto-conn-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 0.6fr) repeat(3, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+  }
+  .auto-conn-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .auto-conn-table :is(th, td) {
+    max-width: none;
+    padding: 4px 6px;
+    border-bottom: 0;
+  }
+  .auto-conn-table thead th:first-child,
+  .auto-conn-table thead th:nth-child(6) {
+    display: none;
+  }
+  .auto-conn-table .auto-conn-name {
+    grid-column: 1 / 4;
+    align-self: center;
+    background: none;
+  }
+  /* Under the name also where nothing follows it: the phone has no «Desconectar». */
+  .auto-conn-table .auto-conn-name + td {
+    grid-column: 1;
+  }
+  .auto-conn-table .auto-conn-row-do {
+    grid-area: 1 / 4;
+    text-align: right;
+  }
+  .auto-conn-table select {
+    max-width: 100%;
+  }
+  .auto-conn-table :is(.auto-conn-cell, .auto-conn-use) {
+    white-space: normal;
+  }
+}
 .auto-conn-cell.missing {
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }

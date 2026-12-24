@@ -411,6 +411,26 @@ describe("what a note's Markdown says of a toggle, a callout and a line's first 
     round([{ type: "text", text: "> [!note] De Obsidian" }]);
   });
 
+  it("a quote whose words start as a callout does is still a quote once the note is read again (task 251)", () => {
+    expect(round([{ type: "quote", text: "[!note] De Obsidian\ny más" }])).toBe(
+      "> \\[!note] De Obsidian\n> y más\n",
+    );
+    for (const text of [
+      "  [!tip] con espacios",
+      "\\[!note] ya escapada",
+      "[!callout|💡] x",
+      "Una\n[!callout] dentro",
+      "Una\n\\[!callout|💡] ya escapada",
+    ])
+      round([{ type: "quote", text }]);
+    round([{ type: "callout", text: "Ojo\n[!callout] x\n[!note] y", icon: "💡" }]);
+    // Nothing is escaped that does not need it.
+    for (const text of ["[x] no", "Una\n[!note] dentro", "Mira [!note]"])
+      expect(round([{ type: "quote", text }])).not.toContain("\\");
+    // Another program is given his words.
+    expect(markdownSaid("> \\[!note] De Obsidian")).toBe("> [!note] De Obsidian");
+  });
+
   it("a line that starts as another block does is still a paragraph once the note is read again", () => {
     for (const text of [
       "- 3 grados",

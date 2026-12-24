@@ -58,7 +58,13 @@ import {
 } from "./code.ts";
 import { agentFixed, connectionProblems } from "./connections.ts";
 import type { CollectionShape, FieldShape } from "./effects.ts";
-import { type Citation, codeParts, parseExpression, printCitation } from "./expression.ts";
+import {
+  type Citation,
+  codeParts,
+  insideJson,
+  parseExpression,
+  printCitation,
+} from "./expression.ts";
 import {
   AUTOMATION_LIMITS,
   type Automation,
@@ -989,6 +995,8 @@ interface Piece {
   text: string;
   at: number;
   open?: number;
+  /** A simple citation, whose step and row `Validator.expression` already checks: only its field is looked at. */
+  cite?: true;
   /**
    * An «Agente»'s own code (AU-51, AU-58): «Las hace este código», over all of a unit's rows, or a code tool, over
    * one row that holds its inputs. Both only read (`agent.reads.write`).
@@ -1009,6 +1017,8 @@ function piecesOf(step: Step): Piece[] {
       const { parts, open } = codeParts(v.expr);
       for (const p of parts)
         out.push({ source: p.source, as: "expression", param: path, text: v.expr, at: p.at });
+      for (const p of insideJson(v.expr))
+        out.push({ ...p, as: "expression", param: path, text: v.expr, cite: true });
       if (open !== undefined)
         out.push({ source: "", as: "expression", param: path, text: v.expr, at: open, open });
     } else if (Array.isArray(v))
@@ -1100,7 +1110,8 @@ export function codeProblems(
       );
     // A code tool's `$json` is its inputs: one row, not the step's input.
     const rowHere = piece.agent ? piece.agent === "tool" : perRow;
-    if (reading.input?.current && !rowHere) add("expr.noCurrentRow", reading.input.at[0]);
+    if (reading.input?.current && !rowHere && !piece.cite)
+      add("expr.noCurrentRow", reading.input.at[0]);
     if (reading.input && reading.input.fields !== "all" && piece.agent !== "tool") {
       const given = inputFields(step, automation, context);
       if (given)
@@ -1122,7 +1133,7 @@ export function codeProblems(
         piece.agent ? false : perRow,
       );
       if (wrong) {
-        add(wrong.code, s.at[0], wrong.detail);
+        if (!piece.cite) add(wrong.code, s.at[0], wrong.detail);
         continue;
       }
       const tested = context.testedFields?.(s.name);

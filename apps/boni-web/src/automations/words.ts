@@ -636,6 +636,7 @@ const SOME: Readonly<
     "code.write.notAllowed": { by: "why", of: ["many", "field"] },
     // Why an AI step failed (AU-50, AU-59): a parameter he set, and a call the port did not answer.
     "ai.params": { by: "why", of: ["options", "fields", "instructions"] },
+    "ai.reply": { by: "why", of: ["link"] },
     // A refusal of the provider says why and whose key (task 189); any other code, `other`, with the code itself.
     "ai.refused": { by: "why", of: MODEL_REFUSALS },
   },

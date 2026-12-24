@@ -12,7 +12,13 @@ import { mkdtempSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { fakePlanner, type ModelProvider, type ModelRequest, ProviderError } from "@boni/agent";
+import {
+  fakePlanner,
+  LINK_FIX,
+  type ModelProvider,
+  type ModelRequest,
+  ProviderError,
+} from "@boni/agent";
 import {
   type AskRecord,
   type Automation,
@@ -35,7 +41,7 @@ import { mcpTools } from "../mcp.ts";
 import { AccountModels } from "../models.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
-import { isTransient, serverAi, wireAutomationModels } from "./ai.ts";
+import { isTransient, readerRequest, serverAi, wireAutomationModels } from "./ai.ts";
 import { reachStore, storeCollections } from "./collections.ts";
 import { automationPolicy } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
@@ -353,6 +359,20 @@ async function serve(
 // ---------------------------------------------------------------- AU-199: the model of a step
 
 describe("«Reintentar si el modelo falla» on the server (decision 28 of docs/automatizaciones.md §10)", () => {
+  it("AU-59 · a reader asked again because its text had a link is told to write it without, and only then (task 251)", () => {
+    const asked = (fault: string) =>
+      readerRequest({
+        use: "reader",
+        model: null,
+        reader: "summarize",
+        texts: ["Una nota"],
+        again: { fault },
+      }).input as Record<string, unknown>;
+    expect(asked("link")).toMatchObject({ refused: "link", fix: LINK_FIX });
+    expect(asked("text")).toMatchObject({ refused: "text" });
+    expect(asked("text")).not.toHaveProperty("fix");
+  });
+
   it("AU-57 · the port marks `transient` only our timeout and the provider's own timeout, overload or 5xx; its limit (429), a 4xx, a network fault, a key or the budget are not, so the engine never asks again after them", async () => {
     const coded = (code: string) => Object.assign(new Error("inventado"), { code });
     const provider = [

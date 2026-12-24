@@ -401,10 +401,20 @@ describe("the reader steps (F15)", () => {
       const linking = scripted(() => ({ answer: { text }, model: MODEL }));
       const linked = await go(write.automation, { collections: db(1), ai: linking });
       expect(linking.calls).toHaveLength(2);
-      expect(linking.calls[1]?.again).toBeDefined();
+      // The model is told what was wrong, and so is he (task 251).
+      expect(linking.calls[1]?.again).toEqual({ fault: "link" });
       expect(linked.state).toBe("failed");
-      expect(linked.error?.ai).toMatchObject({ code: "ai.reply", detail: { reader: "rewrite" } });
+      expect(linked.error?.ai).toMatchObject({
+        code: "ai.reply",
+        detail: { reader: "rewrite", why: "link" },
+      });
     }
+    const inField = scripted(() => ({
+      answer: { importe: 12, concepto: "www.ejemplo.example" },
+      model: MODEL,
+    }));
+    const field = await go(extract.automation, { collections: db(1), ai: inField });
+    expect(field.error?.ai).toMatchObject({ detail: { reader: "fill", why: "link" } });
 
     // With no port to call (a server without models), a reader is not a step this run knows: it is refused before it
     // starts, as at publishing, and nothing is read.

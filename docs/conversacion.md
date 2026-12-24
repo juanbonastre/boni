@@ -341,7 +341,8 @@ pruebas; lo que cambia la interfaz de forma nueva sigue empezando por una maquet
   peticiones, el dispositivo da un id de turno (`live`) y pregunta qué ha hecho cada 350 ms (`/api/agent/live/:id`)
   mientras espera la respuesta.
 - **«Parar»** corta la llamada al modelo (`AbortSignal`) o para antes del paso siguiente. Si el turno esperaba una
-  pregunta, lo termina.
+  pregunta, lo termina. Un turno que sigue tras contestar una tarjeta, o tras su «Sí», se para igual (tarea 251: el
+  servidor no lo encontraba y «Parar» no hacía nada).
 - **El modelo de cada conversación** se elige entre el de la cuenta y los que el dueño ha evaluado para planear en
   «Modelos». Es la misma puerta que para dar un papel a un modelo. Decidido el 2026-11-18, sin construir
   (`docs/automatizaciones.md` §5.16, AU-242): «Modelos» sin papeles; el chip lista «El de la cuenta» y los modelos

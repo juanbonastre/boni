@@ -420,6 +420,10 @@ export function readerFailure(fault: string | null): ReaderFailure {
 export const SHORTENED_FIX =
   "Your previous answer was refused by the code's checks (`refused` names the rule it broke). The content between the markers is now shorter (a list keeps its first half; a long text its first half, ending with […]). Answer only with the schema; keep every text short (a summary or an answer in at most 2000 characters, a line in at most 200).";
 
+/** Told a reader of an automation asked again because its answer had a link or HTML in it (`link`, AU-59). */
+export const LINK_FIX =
+  "Your previous answer was refused by the code's checks: a text in it had a link, a web address or HTML. Write it again with none: leave the address out and say the rest.";
+
 // ---------------------------------------------------------------- «Extraer datos» (automations, AU-53, AU-57)
 
 /** The types a field of «Extraer datos» may have (AU-53): `fill`'s choice and check, and text, number and date. */

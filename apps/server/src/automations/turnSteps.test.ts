@@ -120,6 +120,17 @@ const trashed = (s: UserStore) => {
   s.remove(uno?.entity.id ?? "", { actor: "user" });
 };
 
+/** He gives «Uno» a longer name, so what a reader says of it is not what it says of «Dos». */
+const renamed = (s: UserStore) => {
+  const uno = s.list(PEDIDO).find((x) => x.entity.values.f_title === "Uno");
+  const own = label("user", "personal", [{ kind: "user-edit", id: "nombre" }]);
+  s.update(
+    uno?.entity.id ?? "",
+    { f_title: { value: "Uno y pico", label: own } },
+    { actor: "user" },
+  );
+};
+
 const CASES: Case[] = [
   // The shapes the measure found (AU-256), then the rest of the language.
   {
@@ -745,6 +756,171 @@ const CASES: Case[] = [
     answers: [{ save: true }],
   },
   {
+    name: "a rehearsal of a row made, and then each row found with what a reader says of it: after «Guardar» the new row is read too, and the others keep what the card said",
+    why: "op",
+    prepare: renamed,
+    plan: plan(
+      rehearse(),
+      create("c", lit("Antes de todos")),
+      Q,
+      { id: "s", op: "read", reader: "summarize", each: ref("$q"), input: ref("$item.title") },
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("nota"), ref("$zip.text")) },
+        { each: ref("$q"), zip: ref("$s") },
+      ),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal of a row made, and then all the rows found read in one call, with their kinds counted: after «Guardar» only the new one is read",
+    why: "op",
+    // «Dos» has a note from outside, and one call read them all.
+    proposes: 3,
+    plan: plan(
+      rehearse(),
+      create("c", lit("Antes de todos")),
+      Q,
+      { id: "s", op: "read", reader: "summarize_each", input: ref("$q") },
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("nota"), ref("$zip.line")) },
+        { each: ref("$q"), zip: ref("$s.items") },
+      ),
+      {
+        id: "l",
+        op: "read",
+        reader: "label_each",
+        input: ref("$q"),
+        params: { options: fn("list", lit("Casa"), lit("Taller")), question: lit("¿De qué es?") },
+      },
+      said("r", ref("$l.counts[0].n")),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal of a row put in the trash, and then the rows left with what a reader says of each",
+    why: "op",
+    prepare: renamed,
+    plan: plan(
+      call("w", "entities.query", { type: lit("pedido"), limit: lit(1) }),
+      rehearse(),
+      call("d", "entities.delete", { id: ref("$w[0].id") }),
+      Q,
+      { id: "s", op: "read", reader: "summarize", each: ref("$q"), input: ref("$item.title") },
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("nota"), ref("$zip.text")) },
+        { each: ref("$q"), zip: ref("$s") },
+      ),
+    ),
+    answers: [{ save: true }, "yes"],
+  },
+  {
+    name: "a rehearsal that reads a mail's words, then his own put in their place and a row made: what was read of the mail is still proposed after «Guardar»",
+    why: "op",
+    proposes: 3,
+    plan: plan(
+      call("w", "entities.query", { type: lit("pedido"), limit: lit(1) }),
+      rehearse(),
+      call("m", "entities.update", {
+        id: ref("$w[0].id"),
+        values: fn("obj", lit("nota"), lit("mía")),
+      }),
+      create("c", lit("Antes de todos")),
+      Q,
+      { id: "s", op: "read", reader: "summarize_each", input: ref("$q") },
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("nota"), ref("$zip.line")) },
+        { each: ref("$q"), zip: ref("$s.items") },
+      ),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal of a row made, then each row's kind walked beside the rows: two of the same kind, each read of its own row",
+    why: "op",
+    proposes: 3,
+    prepare: renamed,
+    plan: plan(
+      rehearse(),
+      create("c", lit("Antes de todos")),
+      Q,
+      {
+        id: "l",
+        op: "read",
+        reader: "label_each",
+        input: ref("$q"),
+        params: { options: fn("list", lit("Casa"), lit("Taller")), question: lit("¿De qué es?") },
+      },
+      {
+        id: "s",
+        op: "read",
+        reader: "summarize",
+        each: ref("$l.choices"),
+        zip: ref("$q"),
+        input: ref("$zip.title"),
+      },
+      call(
+        "u",
+        "entities.update",
+        { id: ref("$item.id"), values: fn("obj", lit("nota"), ref("$zip.text")) },
+        { each: ref("$q"), zip: ref("$s") },
+      ),
+    ),
+    answers: [{ save: true }],
+  },
+  {
+    name: "a rehearsal that empties the list a reader reads in one call: after «Guardar» there is nothing to read, and the turn goes on",
+    why: "op",
+    plan: plan(
+      call("w", "entities.query", { type: lit("pedido") }),
+      rehearse(),
+      call("d", "entities.delete", { id: ref("$item.id") }, { each: ref("$w") }),
+      Q,
+      { id: "s", op: "read", reader: "summarize_each", input: ref("$q") },
+      create("c", lit("Después")),
+    ),
+    answers: [{ save: true }, "yes", "yes"],
+  },
+  {
+    name: "a rehearsal that takes away an option a row was given: after «Guardar» that row is read again among those left",
+    why: "op",
+    plan: plan(
+      call("w", "entities.query", { type: lit("pedido"), limit: lit(1) }),
+      rehearse(),
+      call("d", "entities.delete", { id: ref("$w[0].id") }),
+      Q,
+      {
+        id: "l",
+        op: "read",
+        reader: "label_each",
+        input: ref("$q"),
+        params: { options: fn("field", ref("$q"), lit("title")), question: lit("¿De qué es?") },
+      },
+      create("c", lit("Después")),
+    ),
+    answers: [{ save: true }, "yes"],
+  },
+  {
+    name: "a rehearsal of a row made beside the fifty a reader reads in one call: after «Guardar» only the new one is read",
+    why: "op",
+    prepare: many(48),
+    plan: plan(
+      rehearse(),
+      create("c", lit("Antes de todos")),
+      call("q", "entities.query", { type: lit("pedido"), limit: lit(100) }),
+      { id: "s", op: "read", reader: "summarize_each", input: ref("$q") },
+      create("d", lit("Después")),
+    ),
+    answers: [{ save: true }],
+  },
+  {
     name: "a rehearsal with a reader that waits for a row the plan makes: skipped in it, and read after «Guardar»",
     why: "op",
     plan: plan(
@@ -898,6 +1074,70 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
         ["Antes", "Leídas 3 letras", "primero"].sort(),
       );
       expect(reads).toEqual(["summarize: Uno", "summarize: Dos", "summarize: Uno"]);
+    }
+  });
+  it("AU-261 · after «Guardar», a list that has or lacks a row the plan wrote is walked beside what a reader said of each: every row with its own, and only what the rehearsal did not have is read (task 251)", async () => {
+    const notes = async (start: string, on: boolean) => {
+      const c = CASES.find((x) => x.name.startsWith(start)) as Case;
+      const { r, all, reads } = await lived(c, on);
+      expect([r.status, r.error], c.name).toEqual(["done", null]);
+      const { rows } = all.rows as { rows: { values: { f_title: string; f_nota?: string } }[] };
+      const cards = all.proposals as {
+        view: { rows: { arg: string; value: string; detail?: string }[] };
+      }[];
+      return {
+        reads,
+        rows: rows.map((x) => [x.values.f_title, x.values.f_nota]).sort(),
+        waits: cards.map(({ view }) => [view.rows[0]?.detail, view.rows[1]?.value]),
+      };
+    };
+    for (const on of [false, true]) {
+      expect(await notes("a rehearsal of a row made, and then each row found", on)).toEqual({
+        waits: [],
+        reads: ["summarize: Dos", "summarize: Uno y pico", "summarize: Antes de todos"],
+        rows: [
+          ["Antes de todos", "Leídas 14 letras"],
+          ["Dos", "Leídas 3 letras"],
+          ["Uno y pico", "Leídas 10 letras"],
+        ],
+      });
+      const { reads } = await notes("a rehearsal of a row made, and then all the rows", on);
+      // The two there were, in one call of each reader; then only the row the plan made.
+      expect(reads.map((x) => [x.split(":")[0], x.match(/title: .*/g)])).toEqual([
+        ["summarize_each", ["title: Dos", "title: Uno"]],
+        ["label_each", ["title: Dos", "title: Uno"]],
+        ["summarize_each", ["title: Antes de todos"]],
+        ["label_each", ["title: Antes de todos"]],
+      ]);
+      expect(await notes("a rehearsal of a row put in the trash, and", on)).toEqual({
+        waits: [],
+        reads: ["summarize: Dos", "summarize: Uno y pico"],
+        rows: [["Uno y pico", "Leídas 10 letras"]],
+      });
+      // Two rows of the same kind: each has what was read of itself, not of the first of that kind.
+      const kinds = await notes("a rehearsal of a row made, then each row's kind", on);
+      expect(kinds.waits).toEqual([
+        ["Dos", "Leídas 3 letras"],
+        ["Uno y pico", "Leídas 10 letras"],
+        ["Antes de todos", "Leídas 14 letras"],
+      ]);
+      // What was read of the mail waits for his yes, though its row says his own words by now (P4).
+      const mail = await notes("a rehearsal that reads a mail's words", on);
+      expect(mail.rows).toEqual([
+        ["Antes de todos", undefined],
+        ["Dos", "mía"],
+      ]);
+      expect(mail.waits.map(([title]) => title)).toEqual(["Dos", "Uno", "Antes de todos"]);
+      // Emptied by the plan, or with more rows than one call reads: the turn goes on, and only what is new is read.
+      expect((await notes("a rehearsal that empties the list", on)).reads).toHaveLength(1);
+      const option = await notes("a rehearsal that takes away an option", on);
+      expect(option.reads.map((x) => x.match(/title: .*/g))).toEqual([
+        ["title: Dos", "title: Uno"],
+        ["title: Uno"],
+      ]);
+      const fifty = await notes("a rehearsal of a row made beside the fifty", on);
+      expect(fifty.reads.map((x) => x.match(/title: /g)?.length)).toEqual([50, 1]);
+      expect(fifty.rows.map(([title]) => title)).toEqual(["Antes de todos", "Después"]);
     }
   });
   it("AU-261 · the card of a rehearsal answered twice at once, stopped, declined or with a model that fails while it is checked: nothing is written but by one «Guardar» of what it shows, on both engines", async () => {

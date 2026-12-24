@@ -610,6 +610,12 @@ describe("what JavaScript's problems and failures say", () => {
     // A refusal the screen has no words for is said as the call that got no answer, never by its key.
     expect(fail({ why: "provider-said-no" })).toBe("Modelo sin respuesta");
     expect(fail({ why: "instructions" }, "ai.params")).toBe("Escribe qué tiene que hacer");
+    expect(fail({ why: "link" }, "ai.reply")).toBe(
+      "La respuesta del modelo traía un enlace o HTML",
+    );
+    expect(fail({ why: "text" }, "ai.reply")).toBe(
+      said(es, "failure", { code: "ai.reply" }, "es-ES"),
+    );
     expect(fail({ field: "f_importe", collection: "c_01kx3m9q2a7v" }, "ai.private")).toBe(
       "Un dato privado iba a llegar al modelo: Importe",
     );

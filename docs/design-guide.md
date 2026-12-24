@@ -1357,7 +1357,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Markdown also "1. ", "> " (toggle), `" ` (quote) and "```" (code). **In a note's text** (Markdown; task 245) a toggle is
   a bullet with its triangle («- ▸ », open «- ▾ »), what it folds two spaces in under it, and a callout «> [!callout|💡] …»:
   any other program shows an item of a list and a quote, and copied to one they go without those marks. A paragraph's line
-  that starts as another block does («- 3 grados», «# x») is written with a `\` before it and read back without. **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's
+  that starts as another block does («- 3 grados», «# x») is written with a `\` before it and read back without, and so
+  is a quote that starts as a callout of other programs does («[!note]»: task 251). **Ctrl+Z / Ctrl+Shift+Z** undo and redo the page's
   changes (typing in one block for a moment is one step, deleting there another, and a paste one of its own), wherever
   the focus is but in a field with its own undo (the title, a field, the chat's box), a table, a
   row's properties or a dialog; the browser's never reaches the title from outside it. The caret goes with them (task 220):
@@ -2389,7 +2390,9 @@ AU-222). Who answers it or puts it away is what the server
   `--muted`; «Desconectar» (ghost, small) at the row's end. A cell the code uses and does not allow is `--bad`, with a
   notice under the table «Permite modificar en «Gastos»» and «Permitir» (small button), which sets «Preguntar», never
   «Sí». Under it, one `<details>` per connection, «Límites de «Gastos»»: the views' filter editor, the fields as
-  checkboxes, and a number «Límite de filas» (empty: no limit). Last, the sentence in `--muted` («Puede leer Libros (con
+  checkboxes, and a number «Límite de filas» (empty: no limit). Where the table is narrower than 640 px (the step's view between «Entrada» and «Salida»), each
+  collection takes two lines, its name with «Desconectar» and under them its four cells, so nothing scrolls out of
+  sight (task 251). Last, the sentence in `--muted` («Puede leer Libros (con
   filtro) y Autores. No puede crear, modificar ni eliminar nada.»). On the canvas, under the card, one chip per
   connection hanging from a dotted line: the collection's name and its words in `--muted` («Lee y modifica · pregunta
   antes»; a removal with «Sí» says «sin preguntar»): the chip says what the cell allows, «Haría esto» what the engine

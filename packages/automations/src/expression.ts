@@ -184,6 +184,19 @@ export function codeParts(expr: string): {
   return open === undefined ? { parts: out } : { parts: out, open };
 }
 
+/**
+ * The citations of an expression that look for the field inside `.json` (`$('Paso').last().json.x`, as other programs
+ * write it), each with its source and where it starts. A row here is its fields, so unless it has one called so they
+ * give nothing: validation says it (`codeProblems`).
+ */
+export function insideJson(expr: string): { source: string; at: number }[] {
+  return parse(expr).flatMap((p) =>
+    p.kind === "cite" && p.cite.path.length > 1 && p.cite.path[0] === "json"
+      ? [{ source: expr.slice(p.start, p.end), at: p.start }]
+      : [],
+  );
+}
+
 /** The parts written back as a text: what `parseExpression` reads as the same parts (AU-22). */
 export function printExpression(parts: readonly ExprPart[]): string {
   return parts
