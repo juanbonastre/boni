@@ -434,13 +434,20 @@ minute» del registro, que siguen donde estaban.
 Un guardado escribe en el WAL del almacén de su cuenta y no espera al disco (`synchronous = NORMAL`). Lo hacía el primero después de cada vuelco del
 WAL a la base: SQLite empieza entonces el WAL de nuevo y espera a que su cabecera esté en el disco. Con un vuelco cada
 quince segundos le tocaba a uno de cada pocos guardados sueltos, y en el NAS esa espera es de 0,7 s, y hasta 1,5 s.
-- **Cada quince segundos** el hilo de `checkpoint.ts` deja en el disco el WAL que haya cambiado (`fsync`), sin volcarlo.
+- **Cada quince segundos** `checkpoint.ts` deja en el disco el WAL que haya cambiado (`fsync`, en los hilos de Node), sin volcarlo.
   Un corte de luz pierde como mucho lo guardado en esos segundos. Antes, lo de un WAL de menos de 256 KB esperaba además a que
   lo escribiera el sistema.
-- **A las 4.000 páginas** (16 MB, unos 130 guardados) lo vuelca, y cuando lo ha pasado todo, el guardado siguiente espera. Si
+- **A las 4.000 páginas** (16 MB, unos 130 guardados) un hilo propio lo vuelca, y cuando lo ha pasado todo, el guardado siguiente espera. Si
   alguien estaba leyendo o guardando, lo que falta se pasa en la vuelta siguiente, como antes.
 - **Esa espera no se quita**: con el WAL a medio empezar, un corte de luz mezclaría páginas viejas y nuevas. En una
   simulación hecha a mano (no está en las pruebas), sin ella 12 de 300 cortes rompieron el almacén; con ella, ninguno de 700.
+- **Un vuelco largo no alarga esos quince segundos**: en un disco lento, volcar 4.000 páginas repartidas por la base puede
+  tardar más que eso. Por eso lo primero no espera al hilo de los vuelcos.
+- **Cuando falla**: si el disco no puede escribir el WAL, Linux olvida esas páginas y el `fsync` siguiente contesta bien sin
+  ellas; un corte de luz perdería entonces todo lo guardado después. Se dice en el registro («wal sync failed»), y otro
+  hilo escribe ese WAL otra vez, igual, y lo deja en el disco («wal written again»); hasta que lo consigue no lo vuelca, porque un corte de luz
+  mezclaría entonces lo viejo del WAL con lo nuevo de la base. Con menos de 256 MB libres en el disco se vuelca en cada vuelta: un WAL que
+  no puede crecer rechazaría todos los guardados, y empezarlo de nuevo no pide sitio. Una cuota de carpeta no se ve así.
 - **Lo que no cambia**: un archivo adjunto espera a estar en el disco antes de que se guarde su registro, y `system.db`
   (cuentas y dispositivos) hace sus vuelcos como antes.
 

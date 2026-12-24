@@ -166,6 +166,20 @@ describe("what the owner lets an extension do", () => {
 });
 
 describe("what a function gets", () => {
+  it("DT-22: called by an assistant, the rows a rule opens in a closed collection, and nothing of one with none", () => {
+    const lee = fnSpec({ reads: [{ collection: "deuda", fields: ["importe"] }] });
+    const asked = () => inputFor(store, lee, undefined, ["extension:banco", "mcp:lector"]);
+    const field = store.schema().types.t_deuda?.fields.find((f) => f.key === "importe")?.id;
+    store.setAiAccess("t_deuda", "restricted", "portatil");
+    expect(asked()).toMatchObject({ ok: false, error: "missing" });
+    const rule = { type: "t_deuda", filter: [{ field: field as string, op: "is", value: 20 }] };
+    store.setAiRule({ ...rule, level: "visible" }, "portatil", { unlock: true });
+    const got = asked();
+    expect(got.ok && got.input.rows.deuda?.map((r) => r.values)).toEqual([{ importe: 20 }]);
+    store.access.setGrant("mcp:lector", "t_deuda", "none", "user:portatil");
+    expect(asked()).toMatchObject({ ok: false, error: "missing" });
+  });
+
   it("its declared fields of its declared collections, each row with its id and version", () => {
     const got = inputFor(store, fnSpec());
     expect(got.ok).toBe(true);
