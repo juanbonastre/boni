@@ -18,7 +18,15 @@ import {
   salida,
   view,
 } from "./automations-kit.ts";
-import { elsewhere, type FakePage, type FakeRun, fault, openApp, recorded } from "./fixtures.ts";
+import {
+  elsewhere,
+  type FakePage,
+  type FakeRun,
+  fault,
+  inBrowser,
+  openApp,
+  recorded,
+} from "./fixtures.ts";
 import { CATS, F, MOV } from "./money-records.ts";
 
 const [COFFEE, SUPER] = CATS.map(([id]) => id) as [string, string];
@@ -243,6 +251,53 @@ test("AU-116 · opening the page starts what it says, once; reading it again or 
   expect(await pressed(page)).toHaveLength(1);
   await side.getByText("Gastos", { exact: true }).click();
   await expect.poll(() => pressed(page)).toHaveLength(2);
+});
+
+test("AU-116 · a page shown as the device kept it, which another device made to start something since, starts it once read, and once (task 263)", async ({
+  page,
+}) => {
+  await open(page, {
+    pages: [gastos(undefined, starts(DRAW))],
+    files: {
+      "last-page.json": JSON.stringify({ page: gastos() }),
+      "pages.json": JSON.stringify({ pages: [{ id: "p_gastos", title: "Gastos" }] }),
+    },
+  });
+  await expect(block(page, "b_grafica").locator(".blk-shown")).toContainText("Fijo", {
+    timeout: 15_000,
+  });
+  await quiet(page);
+  expect(await pressed(page)).toEqual([{ event: "open", fields: { mes: "2026-11" } }]);
+});
+
+test("AU-116 · with no connection a page opened as the device has it starts nothing; once back, it starts what was set elsewhere meanwhile (task 263)", async ({
+  page,
+}) => {
+  const network = async (on: boolean) => {
+    await page.evaluate((off) => {
+      (window as unknown as { __offline: boolean }).__offline = off;
+    }, !on);
+    await page.context().setOffline(!on);
+  };
+  await inBrowser(page);
+  await open(page, {
+    pages: [gastos(), { id: "p_otra", title: "Otra", spec: { version: 1, blocks: [] } }],
+  });
+  const side = page.locator(".sidebar").getByRole("list", { name: "Páginas" });
+  await expect(month(page)).toHaveValue("2026-11");
+  await side.getByText("Otra", { exact: true }).click();
+  await expect(month(page)).toHaveCount(0);
+  const { spec } = gastos(undefined, starts(DRAW));
+  await elsewhere(page, "PUT", "api/pages/p_gastos", { spec });
+  await network(false);
+  await side.getByText("Gastos", { exact: true }).click();
+  await expect(month(page)).toHaveValue("2026-11");
+  await quiet(page);
+  expect(await pressed(page)).toEqual([]);
+  await network(true);
+  await expect.poll(() => pressed(page), { timeout: 15_000 }).toHaveLength(1);
+  await quiet(page);
+  expect(await pressed(page)).toEqual([{ event: "open", fields: { mes: "2026-11" } }]);
 });
 
 test("AU-116 · a control's panel sets what it starts, fills it from the page, and one that changes his data starts only once ticked", async ({

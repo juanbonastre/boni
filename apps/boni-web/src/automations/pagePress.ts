@@ -26,6 +26,7 @@ import {
   errorText,
   inPages,
   isNote,
+  oncePageRead,
   openBlockPanel,
   openPage,
   openPageOpening,
@@ -205,10 +206,14 @@ whenAnswered((run) => void runAnswered(run));
 let openedByRun: string | null = null;
 /**
  * «Abrir página» of a run he started (AU-134): its last one, in front of him if he is still where he started it and is
- * not writing; anywhere else, offered. One that failed after it opens nothing. False when it has none.
+ * not writing; anywhere else, offered. One that failed after it opens nothing. False when it has none. The server says
+ * which, with those of the runs it called (task 263); one from before says only its steps.
  */
 function opens(view: RunView, from: string, by: string, since = Date.now()): boolean {
-  if (view.run.state === "waiting" && view.automation?.steps.some((s) => openedBy(s))) {
+  if (
+    view.run.state === "waiting" &&
+    (view.mayOpen || view.automation?.steps.some((s) => openedBy(s)))
+  ) {
     const w: ToOpen = { automation: view.run.automation, from, by, since };
     toOpen.set(view.run.id, w);
     // Its hour: the server goes on with it within the minute after (AU-119). One that waits for another says an hour a
@@ -225,7 +230,7 @@ function opens(view: RunView, from: string, by: string, since = Date.now()): boo
   const done = Object.values(view.steps).flatMap((s) =>
     s.pageOpen?.open ? [s.pageOpen.page] : [],
   );
-  const page = done.at(-1);
+  const page = view.opens ?? done.at(-1);
   if (!page || view.run.state !== "done") return false;
   const { t, pages } = get();
   const go = () => {
@@ -321,10 +326,24 @@ export function controlChanged(page: Page, c: ControlBlock, value: string | numb
 
 /** A page opened in front of him; its answer takes the start back, when he leaves before it. */
 export function pageOpened(page: Page): () => void {
-  const { onOpen } = page.spec;
   const byRun = openedByRun === page.id;
   openedByRun = null;
-  if (!onOpen || byRun || isNote(page.id)) return () => {};
+  if (byRun || isNote(page.id)) return () => {};
+  if (page.spec.onOpen) return startOpening(page);
+  // As this device kept it, it starts nothing; the server's copy, once read, may say otherwise (task 263), unless he set
+  // it here himself meanwhile.
+  let back = () => {};
+  const off = oncePageRead(page.id, (read) => {
+    if (!get().page?.spec.onOpen) back = startOpening(read);
+  });
+  return () => {
+    off();
+    back();
+  };
+}
+function startOpening(page: Page): () => void {
+  const { onOpen } = page.spec;
+  if (!onOpen) return () => {};
   const ask = {
     page: page.id,
     block: null,

@@ -520,7 +520,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     «Sin conexión» (a chart or a page's data block: «Tiempo de espera agotado · últimos datos guardados»; what falls
     back to the device, the offline queue, still says «Sin conexión»). Long work that shows its own
     progress never raises it: a turn of the conversation, a page's button, a flow or an automation run or tried, the
-    mailbox's check, review and reread, the models' evaluation, anything sent with `live`. Taken from: Nielsen
+    mailbox's check, review and reread, the models' evaluation, the server's measures, «Comprobar registro» (up to 180 s,
+    as a turn: task 263), anything sent with `live`. Taken from: Nielsen
     Norman Group (10 s is the limit of attention; feedback matters most when the time varies; a flash is worse than
     nothing), Material 3 (past 5 s, more than a moving line), Apple HIG (an indicator that stands still reads as
     frozen: the seconds move), web.dev's offline UX guidance (say the state and what can still be done) and the
@@ -900,9 +901,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its fields, by their names, each with «{ }»; one it no longer asks for says so with «Borrar». A limit is a muted line
   under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
   called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
-  «Esperando · hasta …», «Esperando a otra automatización». One that saved nothing has «Cancelar la espera» in its bar,
-  where another has «Deshacer lo que hizo»; its notice is «Espera cancelada», or «Ya no esperaba» when it went on meanwhile
-  (task 261). A server from before offers none of these steps.
+  «Esperando · hasta …», «Esperando a otra automatización». Its bar has «Cancelar la espera», beside «Deshacer lo que
+  hizo» when it saved something: that stays, to be undone or not; its notice is «Espera cancelada», or «Ya no esperaba» when
+  it went on meanwhile (tasks 261 and 263). A server from before offers none of these steps.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con

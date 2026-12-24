@@ -223,6 +223,8 @@ export interface RunCounts {
   models: number;
   /** «Como mucho» (AU-196), by `${step}\0${collection}\0${action}`. */
   actionRows: Record<string, number>;
+  /** Of its time, what the automations it called took (AU-112). Absent with none, and in a wait of before. */
+  inOthers?: number;
 }
 
 /** The run's answer (AU-202): the text of the last «Responder» that ran, whole and plain, with its label. */

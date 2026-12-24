@@ -421,7 +421,10 @@ export async function runPublished(
   hand: Hand & { trust: Trust; zone: string },
   run: string,
   box: Box = sandboxBox(),
-  watch: Pick<RunDeps, "onStep" | "calls"> & { boni?: BoniStart; chat?: ChatMessage } = {},
+  watch: Pick<RunDeps, "onStep" | "calls" | "mostMs"> & {
+    boni?: BoniStart;
+    chat?: ChatMessage;
+  } = {},
   startedBy: StartedBy,
 ): Promise<Execution | Refusal | ServiceError> {
   const { boni: start, chat: message, ...seen } = watch;

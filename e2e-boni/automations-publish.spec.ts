@@ -10,7 +10,7 @@ import {
   MODELS,
 } from "./agent-scenarios.ts";
 import { ALL_DONE, arrow, step, TESTED, testOf, withRuns } from "./automation-data.ts";
-import { emit, openApp } from "./fixtures.ts";
+import { emit, fault, openApp } from "./fixtures.ts";
 
 /**
  * Publishing in «Automatizaciones» on the screen, F14d (docs/automatizaciones.md §5.8, §5.9, §5.10, §6): the header
@@ -1204,6 +1204,20 @@ test.describe("«Ejecuciones»", () => {
     await expect(screen(page)).toHaveCount(0);
     expect(await recorded(page, "__autoRetry")).toEqual(['{"run":"r_01jbien","undo":true}']);
     await expect(runBar(page)).toContainText("reintento", { timeout: 10_000 });
+    await expect(runItems(page).filter({ hasText: "reintento" })).toHaveCount(1);
+  });
+  test("AU-100 · «Reintentar» whose answer was lost, pressed again, gives the run it started instead of another (task 263)", async ({
+    page,
+  }) => {
+    await openRuns(page);
+    await fault(page, { on: "POST api/agent/automations/", lost: true });
+    await runBar(page).getByRole("button", { name: "Reintentar", exact: true }).click();
+    await screen(page).getByRole("button", { name: "Deshacer y reintentar" }).click();
+    await expect(toast(page)).toContainText("Sin conexión");
+    await fault(page, null);
+    await screen(page).getByRole("button", { name: "Deshacer y reintentar" }).click();
+    await expect(runBar(page)).toContainText("reintento", { timeout: 10_000 });
+    expect(await recorded(page, "__autoRetry")).toHaveLength(2);
     await expect(runItems(page).filter({ hasText: "reintento" })).toHaveCount(1);
   });
   test("AU-17 · a run stopped at a limit has «Cambiar el límite», which opens the editor's settings on that number", async ({

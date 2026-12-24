@@ -306,6 +306,12 @@ describe("«Ajustes»: the limits", () => {
       ),
     ).toBe("rowsWritten");
     expect(stoppedByLimit(failed({ code: "run.limit", detail: { limit: "ms" } }))).toBe("ms");
+    // Ten minutes with the ones it called, over its own minute: no setting of this one changes that (AU-112).
+    const all = { limit: "ms", max: 600_000, got: 610_000 };
+    expect(stoppedByLimit(failed({ code: "run.limit", detail: all }))).toBeNull();
+    expect(stoppedByLimit(failed({ code: "run.limit", detail: { ...all, max: 60_000 } }))).toBe(
+      "ms",
+    );
     expect(stoppedByLimit(failed({ code: "run.limit", detail: { limit: "nada" } }))).toBeNull();
     expect(stoppedByLimit(failed({ code: "other" }))).toBeNull();
     expect(stoppedByLimit(openedEditor(opened(WRITING)))).toBeNull();

@@ -118,7 +118,7 @@ export const RUN_ACTIONS: Readonly<Record<string, AutomationAction>> = {
   "automations.undo_run": {
     effect: "touch",
     undo: "nothing undoes an undo of a run: run it again (AU-18, no «Rehacer»)",
-    control: "«Deshacer lo que hizo» in a run of «Ejecuciones»",
+    control: "«Deshacer lo que hizo» and «Cancelar la espera» in a run of «Ejecuciones»",
   },
   "automations.learn": {
     effect: "touch",

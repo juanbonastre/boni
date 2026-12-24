@@ -215,6 +215,52 @@ describe("«Llamar automatización» (AU-112)", () => {
     expect(o.calls).toHaveLength(3);
   });
 
+  it("AU-112 AU-17 · what the other one takes is not of this one's «Tiempo», also after a wait; ten minutes in all stop it", async () => {
+    const perRow = rowsThen(call({ mode: "perRow" }), ["Tras", "limit", { count: 50 }]);
+    const taking = (ms: number, answer: (i: number) => CallAnswer = () => gives([])) => {
+      const time = clock();
+      const o = others((_c, i) => answer(i));
+      const { call: ask } = o.port;
+      o.port.call = async (c) => {
+        await time.sleep(ms);
+        return ask(c);
+      };
+      return { ...o, time };
+    };
+    // Its own limit is a minute, and each of the others takes fifty seconds.
+    const slow = taking(50_000);
+    const e = await runRows(perRow, listed(3), { calls: slow.port, clock: slow.time });
+    expect(e.error).toBeUndefined();
+    expect(e).toMatchObject({ state: "done", ms: 150_000 });
+    // What it took before a wait is not its own after it either.
+    const waits = taking(100_000, () => ({ kind: "waiting", run: "r_1", until: 1 }));
+    const held = await runRows(perRow, listed(1), {
+      calls: waits.port,
+      clock: waits.time,
+      people: people(),
+    });
+    expect(held.state).toBe("waiting");
+    const after = await again(perRow, structuredClone(held), { calls: waits.port });
+    expect(after.error).toBeUndefined();
+    expect(after.state).toBe("done");
+    // The lane is not held for ever: with the others' time too, the ceiling.
+    const long = taking(200_000);
+    const over = await runRows(perRow, listed(9), { calls: long.port, clock: long.time });
+    expect(over.state).toBe("failed");
+    expect(over.error?.failure).toMatchObject({ code: "run.limit", detail: { max: 600_000 } });
+    expect(long.calls).toHaveLength(3);
+    // So each is told what is left of it, and one that was called stops there, whatever its own «Tiempo».
+    expect(long.calls.map((c) => c.left)).toEqual([600_000, 400_000, 200_000]);
+    const inside = taking(20_000);
+    const cut = await runRows(perRow, listed(9), {
+      calls: inside.port,
+      clock: inside.time,
+      mostMs: 30_000,
+    });
+    expect(cut.error?.failure).toMatchObject({ code: "run.limit", detail: { limit: "ms" } });
+    expect(inside.calls.map((c) => c.left)).toEqual([30_000, 10_000]);
+  });
+
   it("AU-112 · a call that fails fails its step, and «Si falla» decides as for any other", async () => {
     const o = others((_c, i) => {
       if (i === 2) throw callFault("call.failed");
@@ -583,6 +629,18 @@ describe("«Por tandas» (AU-119)", () => {
     const one = await runRows(batch(5, call()), listed(2), { calls: o.port, people: people() });
     expect(one.state).toBe("failed");
     expect(one.error?.failure?.code).toBe("batch.waits");
+  });
+
+  it("AU-119 AU-112 · one that may wait now is not called inside a group: it would do its first part before failing", async () => {
+    const o = others(() => gives([]), undefined, { ...SHAPE, waits: true });
+    const e = await runRows(batch(1, call()), listed(2), { calls: o.port, people: people() });
+    expect(e.state).toBe("failed");
+    expect(e.error?.failure?.code).toBe("batch.waits");
+    expect(o.calls).toEqual([]);
+    // Outside a group it is called, as ever.
+    const out = await runRows(rowsThen(call()), listed(2), { calls: o.port, people: people() });
+    expect(out.state).toBe("done");
+    expect(o.calls).toHaveLength(1);
   });
 
   it("AU-119 · a size it cannot work with fails saying the most there can be: past it, nothing and part of a row", async () => {

@@ -2073,6 +2073,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   si aquella guardó algo antes de fallar, el cuadro lo dice y ofrece «Deshacer y reintentar» además de
   «Reintentar», para no escribirlo dos veces. «Abrir en el editor con estos datos» fija en el borrador la salida que
   dio el disparador (AU-93) y abre el editor. Una prueba solo tiene este último.
+  «Reintentar» pulsado otra vez porque no llegó la respuesta es la misma ejecución, no otra, como «Ejecutar» (tarea 263).
   Lo sostienen `runs.test.ts` (reintentar usa los mismos datos y la versión publicada; «Deshacer y reintentar» no
   deja nada dos veces) y `automations-publish.spec.ts` (los tres botones).
   Hecho en S2: `retryRun` (`POST …/:id/runs/:run/retry`, y `automations.run` con `retry`) inicia otra ejecución de
@@ -2429,7 +2430,11 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   - **Si la otra espera** (un «Preguntar», un «Esperar» o una llamada suya que espera), quien llama queda «Esperando a otra
     automatización» y sigue con sus filas cuando acaba, también después de un reinicio. Cancelar la que
     llama cancela la llamada; si se cancela la llamada, el paso que la llamó falla y lo dice, también cuando la que llama
-    aún corría sus otros pasos.
+    aún corría sus otros pasos. Apagar la que llama no corta a la otra si ya está corriendo: acaba, como cualquiera
+    empezada antes (AU-194).
+  - **El tiempo de cada una es suyo** (tarea 263): lo que tarda la otra no cuenta en el «Tiempo» de quien llama, que tiene
+    sus 60 s para sus propios pasos. Entre todas, con las que la otra llame, no pasan de 10 minutos por turno: la llamada
+    recibe lo que queda. Una parada ahí no ofrece «Cambiar el límite».
   - **Al llamar se mira todo otra vez**, porque pudo cambiar desde que se publicó: eliminada, apagada, cerrada a otras,
     con otros campos o en un ciclo que trajo una recuperada, el paso falla y dice cuál de ellas. «Si falla» decide como en
     cualquier paso, y la ejecución de la que falló queda enlazada.
@@ -2519,7 +2524,9 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     ya pasó no espera. Se reanuda en el minuto siguiente a su hora. Es la espera de «Preguntar» (AU-203), con sus reglas: 20 ejecuciones
     esperando por automatización, la cola de la cuenta sigue con otras, y apagarla o eliminarla la cancela. «Ejecuciones»
     dice «Esperando · hasta …»; «Probar» no espera y dice hasta cuándo lo haría. En el chat de una página, el turno dice
-    «En espera: la respuesta saldrá aquí». Una que espera sin haber guardado nada tiene «Cancelar la espera» en su barra;
+    «En espera: la respuesta saldrá aquí». Una que espera tiene «Cancelar la espera» en su barra: no hace nada más, y lo que
+    ya guardó se queda, con «Deshacer lo que hizo» al lado para quien no lo quiera; si la que llamó corre en ese momento,
+    dice «En ejecución» y no cancela nada (tarea 263);
     «Reintentar» una que espera la cancela, para que lo que queda no se haga dos veces; una llamada que espera no se
     reintenta mientras la que la llamó espera por ella (tarea 261).
   - **«Por tandas»** pide «Filas por tanda» (10 al ponerlo, 1.000 como mucho). Lo que cuelga de él corre después de lo
@@ -2528,7 +2535,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     dentro le llegan además filas de fuera por la misma entrada, pasan una vez, con el primer grupo; una entrada que solo
     recibe de fuera («Combinar») las tiene en todos (tarea 261).
   - Dentro de «Por tandas» **nada espera** («Preguntar», «Esperar», una llamada que puede esperar): no se publica, y si la
-    otra empezó a esperar después, el paso falla. Una tanda dentro de otra vale; dos que se cruzan sin estar una dentro de
+    otra empezó a esperar después, el paso falla sin haberla llamado (tarea 263). Una tanda dentro de otra vale; dos que se cruzan sin estar una dentro de
     otra, no. «Mostrar en un bloque» dentro enseña lo del último grupo.
     En una que da sus datos a un bloque (AU-135) «Esperar» no espera, como al probar.
   La prueba: `packages/automations/src/calls.test.ts`, `apps/server/src/automations/calls.test.ts` y
@@ -2986,7 +2993,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   parámetro. Un número fuera de lo que admite se dice al escribirlo, con de cuánto a cuánto («Un número entero de 10 a
   500»), y no se publica. «Duplicar» dice cuántos pasos de Boni no funcionan en la copia; la copia los guarda, marcados en rojo con
   su porqué, y no se publica mientras estén: así se ve qué hacía cada uno y qué hay que poner en su lugar. El disparador propio de Boni pasa a «Disparado por el
-  usuario» (AU-220), que funciona y no se cuenta. No elegido:
+  usuario» (AU-220), que funciona y no se cuenta, y lo que citaba al de antes lo cita a él; el de «Aviso del
+  presupuesto» pide «Gasto del mes», «Presupuesto» y «Aviso», que es lo que su texto usa (tarea 263). No elegido:
   quitarlos al copiar, que deja un lienzo con huecos y sin nada que los explique. La prueba: las de arriba,
   `apps/boni-web/src/automations/boni.test.ts`, `e2e-boni/automations-mail-panels.spec.ts` («AU-127 · …») y, en la app
   de escritorio con el servidor y un buzón inventado, `e2e-boni-desktop/automations-before.spec.ts`.
@@ -3106,6 +3114,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     o una página recargada antes de que empiece, no empieza nada: el cambio queda y no se inicia hasta el siguiente. El que
     no se ha podido guardar lo dice: «Mes»: sin guardar, así que no ha iniciado su automatización.
   - **Vacío**: vaciar el control también es cambiarlo; su valor es «todo», como con un botón.
+  - **Sin conexión al empezar**: la página sale como la guardó el dispositivo. Si «Al abrir» se puso después en otro, la
+    automatización empieza al llegar la del servidor, una vez (tarea 263).
   - **Móvil**: todo igual, con «Al abrir» en «Más». Con un servidor de antes no se ofrece nada de esto. Una app o un servidor
     anteriores no entienden una página que lo tenga y la enseñan vacía. La app de antes no guarda nada encima; el servidor de
     antes sí guardaría lo que se escriba en ella, así que antes de volver atrás se elige «Ninguna». Desde la tarea 252, una
@@ -3197,7 +3207,8 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
     Bandeja o en «Ejecuciones», mientras siga abierta la app en la que la inició (tarea 258). La que espera su hora, o a otra
     automatización que espera o le pregunta, también, al seguir; si esperó más de diez minutos, la ofrece y no la abre
     (tarea 261). Una ejecución que nadie sigue (a una hora, o «Ejecutar» en el editor) no abre nada, y su paso dice qué
-    página era, con un enlace. La página que abra la otra, la que se llamó, tampoco se abre sola.
+    página era, con un enlace. La página que abre una llamada (AU-112) se abre igual, al terminar la que él inició; si las
+    dos abren una, la última (tarea 263).
   - **Vacío**: sin filas el paso no corre y no abre nada, como todo paso.
   - **«Probar»** no abre nada: el paso dice «Abriría «Detalle»».
   - **Móvil**: abre igual; el paso se ve y no se cambia (AU-74).

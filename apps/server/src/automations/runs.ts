@@ -87,6 +87,7 @@ import {
   didSomething,
   type FailedStart,
   failedStartOf,
+  mayOpenPage,
   startedByFailure,
 } from "./calls.ts";
 import { chatRunEnded } from "./chatTurn.ts";
@@ -245,6 +246,8 @@ export type RunRefusal =
   /** A row it was to start with went to the trash, or is of another collection (AU-138). */
   | { refused: "no-row" }
   | { refused: "nothing" }
+  /** «Cancelar la espera» of one that no longer waits. */
+  | { refused: "not-waiting" }
   | { refused: "changed"; row: string; title: string }
   | { refused: "untested" }
   /** Its steps and rows were let go (AU-103): only its line is left. */
@@ -812,7 +815,7 @@ async function execute(
   box: Box,
   queued: boolean,
   begun: (refused: RunRefusal | ServiceError | null) => void,
-  { boni, chat }: { boni?: BoniStart; chat?: ChatRun } = {},
+  { boni, chat, mostMs }: { boni?: BoniStart; chat?: ChatRun; mostMs?: number } = {},
 ): Promise<void> {
   const started = Date.now();
   store.journal.startAutomationRun(run, started);
@@ -851,6 +854,7 @@ async function execute(
         calls: callPort(store, id, run, hand, box),
         ...(boni ? { boni } : {}),
         ...(chat ? { chat: chat.message } : {}),
+        ...(mostMs === undefined ? {} : { mostMs }),
       },
       startedBy,
     );
@@ -958,7 +962,9 @@ async function callInside(
     page: JSON.stringify({ call: start }),
   });
   // `queued`: one refused before its first step stays, failed, saying why.
-  await execute(store, to, run, request, hand, "automation", box, true, () => {});
+  await execute(store, to, run, request, hand, "automation", box, true, () => {}, {
+    mostMs: c.left,
+  });
   return answerOf(store, run, Date.now());
 }
 
@@ -1631,18 +1637,30 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
   return null;
 }
 
-/** «Deshacer lo que hizo» (AU-18, AU-100): all it saved, in one transaction, or nothing and why. */
+/**
+ * «Deshacer lo que hizo» (AU-18, AU-100): all it saved, in one transaction, or nothing and why. With `wait`, «Cancelar la
+ * espera» (AU-203): one that waits stops there, and what it saved stays, to be undone or not.
+ */
 export function undoAutomationRun(
   store: UserStore,
   id: string,
   run: string,
   hand: RunHand,
+  o: { wait?: boolean } = {},
 ): { run: RunSummary } | RunRefusal | ServiceError {
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
-  const refused = undoAll(store, r, hand);
-  if (refused) return refused;
+  if (o.wait) {
+    if (r.test || r.state !== "waiting") return { refused: "not-waiting" };
+    // The one it called goes on now: what it saves next would stay after saying that nothing more is done.
+    const going = goingIn(store, wholeOf(store, r.id));
+    if (going) return { refused: "running", run: going };
+    cancelWait(store, r, hand.now);
+  } else {
+    const refused = undoAll(store, r, hand);
+    if (refused) return refused;
+  }
   return { run: summaryOf(store.journal.automationRun(run) as AutomationRunRow) };
 }
 
@@ -1652,16 +1670,39 @@ export function undoAutomationRun(
  * first, all or nothing. One that waits is cancelled once the new one started, or both would do what is left. What
  * refuses a start before anything (off, unpublished, a run in progress, a shared device) is checked before the undo, so
  * it undoes nothing; a refusal found only when the new run starts (its trigger's fields no longer valid, say) comes
- * after the undo, which stays.
+ * after the undo, which stays. `once`: the app's word for it (once.ts), as `startRun`'s: sent again because its answer was
+ * lost, it is the run it started.
  */
 export async function retryRun(
+  store: UserStore,
+  id: string,
+  run: string,
+  o: { undo?: boolean; once?: string },
+  hand: RunHand,
+  box?: Box,
+): Promise<Retried | RunRefusal | ServiceError> {
+  if (!o.once) return repeat(store, id, run, o, hand, box);
+  const r = await startedOnce(
+    store,
+    `${hand.device} ${id} ${run} ${o.once}`,
+    () => repeat(store, id, run, o, hand, box),
+    (a) => ("run" in a && typeof a.run === "object" ? a.run.id : null),
+  );
+  if (!("again" in r)) return r;
+  const made = store.journal.automationRun(r.again);
+  if (!made) return NOT_FOUND;
+  const was = store.journal.automationRun(run)?.version ?? null;
+  return { run: summaryOf(made), version: made.version ?? 0, was };
+}
+type Retried = { run: RunSummary; version: number; was: number | null };
+async function repeat(
   store: UserStore,
   id: string,
   run: string,
   o: { undo?: boolean },
   hand: RunHand,
   box?: Box,
-): Promise<{ run: RunSummary; version: number; was: number | null } | RunRefusal | ServiceError> {
+): Promise<Retried | RunRefusal | ServiceError> {
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
   if (r.test) return { refused: "test" };
@@ -1767,6 +1808,17 @@ function stepsOf(store: UserStore, run: string): Map<string, RunRecord> {
   );
 }
 
+/** The page a run opened last (AU-134), by its own steps or by the ones it called that ended well, in the order they ran. */
+function pageOpenedBy(store: UserStore, run: string): string | undefined {
+  let page: string | undefined;
+  for (const s of stepsOf(store, run).values()) {
+    if (s.pageOpen?.open) page = s.pageOpen.page;
+    for (const x of s.called?.runs ?? [])
+      if (store.journal.automationRun(x)?.state === "done") page = pageOpenedBy(store, x) ?? page;
+  }
+  return page;
+}
+
 /** One run (AU-99, AU-100): its summary, the version it ran, what it started with and each step's record. */
 export function runView(
   store: UserStore,
@@ -1788,6 +1840,12 @@ export function runView(
       reply?: KeptReply;
       /** The runs its «Llamar automatización» made (AU-112), in order; theirs are in each. Absent with none. */
       called?: { run: string; automation: string; name: string; state: AutomationRunState }[];
+      /** It waits, and «Cancelar la espera» stops it, whatever it saved before (`undoAutomationRun`, `wait`). */
+      canStop?: true;
+      /** The page for the app to open (AU-134): the last one it, or one it called, opened. Only once it ended well. */
+      opens?: string;
+      /** While it waits: it, or one it calls, may still open a page. */
+      mayOpen?: true;
     }
   | ServiceError {
   const r = runOf(store, id, run);
@@ -1813,6 +1871,8 @@ export function runView(
         ...s.shown,
         content: inHisWords(store, doc ?? undefined, s.shown.content).content,
       };
+  const waiting = r.state === "waiting" && !r.test;
+  const opens = r.state === "done" && !r.test ? pageOpenedBy(store, r.id) : undefined;
   return {
     run: summaryOf(r, heldOf(store, [r])),
     automation: doc,
@@ -1822,6 +1882,9 @@ export function runView(
     undoable: canUndo,
     wrote: !r.test && wholeOf(store, r.id).some((x) => store.runOps(x).length > 0),
     ...(inside.length ? { called: inside } : {}),
+    ...(waiting ? { canStop: true as const } : {}),
+    ...(opens ? { opens } : {}),
+    ...(waiting && doc && mayOpenPage(store, doc) ? { mayOpen: true as const } : {}),
     published: store.journal.automation(id)?.published ?? null,
     proposal: r.proposal
       ? { id: r.proposal, status: store.journal.proposal(r.proposal)?.status ?? "stale" }

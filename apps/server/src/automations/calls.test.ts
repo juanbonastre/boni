@@ -4,6 +4,7 @@
  * part is in packages/automations/src/calls.test.ts.
  */
 import { join } from "node:path";
+import { ensureSystemTypes } from "@boni/agent";
 import { BONI_TRIGGERS } from "@boni/automations";
 import { label, labeled } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
@@ -11,6 +12,7 @@ import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
+import { createPage } from "../pages.ts";
 import { typeId } from "../seed.test-util.ts";
 import { wireBoni } from "./boni.ts";
 import { callables, calledShape } from "./calls.ts";
@@ -139,6 +141,36 @@ describe("one automation calls another (AU-112)", () => {
     expect(v.steps[a.step("Llamar")]?.called).toMatchObject({ times: 1, runs: [`${r.id}.1`] });
     // Its line says all that was done, its own and the other one's.
     expect(r.line?.writes).toMatchObject([{ collection: "pedido", action: "create", n: 2 }]);
+  });
+
+  it("AU-134 AU-112 · the page that the one called opens is for the app that follows its caller, the last that ran; not one of a run that failed", async () => {
+    const s = store();
+    ensureSystemTypes(s);
+    const own = createPage(s, { title: "Resumen" }).id;
+    const others = createPage(s, { title: "Detalle" }).id;
+    const OPENS = (page: string): StepSpec => ["Abrir", "pageOpen", { page }];
+    const start = async (...steps: StepSpec[]) => {
+      const a = made(s, [BEGIN, ...steps]);
+      ok(a.publish());
+      const r = await ran(s, a.id, a.step("Empieza"));
+      return { view: () => ok(runView(s, a.id, r.id)) };
+    };
+    const b = called(s, OPENS(others), BACK);
+    expect((await start(OPENS(own), CALL(b.id))).view().opens).toBe(others);
+    expect((await start(CALL(b.id), OPENS(own))).view().opens).toBe(own);
+    expect((await start(CREATE("nada"))).view().opens).toBeUndefined();
+    const fails = await start(CALL(b.id), FAIL);
+    expect(fails.view().run.state).toBe("failed");
+    expect(fails.view().opens).toBeUndefined();
+    // While it waits for the other, the app is told that a page may come.
+    const slow = called(s, WAIT(60), OPENS(others), BACK);
+    const waits = await start(CALL(slow.id));
+    expect(waits.view()).toMatchObject({ run: { state: "waiting" }, mayOpen: true });
+    expect((await start(WAIT(60))).view().mayOpen).toBeUndefined();
+    vi.setSystemTime(NOW + HOUR);
+    await scheduler(s).at(NOW + HOUR);
+    expect(waits.view()).toMatchObject({ run: { state: "done" }, opens: others });
+    expect(waits.view().mayOpen).toBeUndefined();
   });
 
   it("AU-112 · each asks by its own «Sí» and «Preguntar»: what the other one asks is its proposal, not the caller's", async () => {
@@ -427,6 +459,7 @@ describe("one automation calls another (AU-112)", () => {
     expect(states(s, a.id)).toEqual(["waiting"]);
     const running = { refused: "running", run: `${run.id}.1` };
     expect(undoAutomationRun(s, a.id, run.id, OWNER)).toEqual(running);
+    expect(undoAutomationRun(s, a.id, run.id, OWNER, { wait: true })).toEqual(running);
     expect(await retryRun(s, a.id, run.id, { undo: true }, OWNER)).toEqual(running);
     h.open();
     await settled(s);
@@ -652,6 +685,36 @@ describe("«Esperar» (AU-119)", () => {
         .sort(),
     ).toEqual(["antes", "después"]);
     again.close();
+  });
+
+  it("AU-203 AU-119 · «Cancelar la espera» stops one that had saved something: that stays, and is undone or not", async () => {
+    const s = store();
+    const b = called(s, CREATE("de la otra"), WAIT(60), CREATE("nunca", "yes", "Nunca"));
+    const a = made(s, [BEGIN, CREATE("antes"), CALL(b.id), CREATE("tampoco", "yes", "Tampoco")]);
+    ok(a.publish());
+    const kept = () =>
+      notes(s).filter((x) => ["antes", "de la otra", "nunca", "tampoco"].includes(String(x)));
+    const r = await ran(s, a.id, a.step("Empieza"));
+    expect(ok(runView(s, a.id, r.id))).toMatchObject({ canStop: true });
+    expect(undoAutomationRun(s, a.id, r.id, SHARED, { wait: true })).toEqual({
+      refused: "not-personal",
+    });
+    ok(undoAutomationRun(s, a.id, r.id, OWNER, { wait: true }));
+    await settled(s);
+    expect([...states(s, a.id), ...states(s, b.id)]).toEqual(["cancelled", "cancelled"]);
+    expect(kept().sort()).toEqual(["antes", "de la otra"]);
+    const view = ok(runView(s, a.id, r.id));
+    expect(view).toMatchObject({ undoable: true, run: { undone: null } });
+    expect(view.canStop).toBeUndefined();
+    // Pressed again, or once it went on by itself, it undoes nothing.
+    expect(undoAutomationRun(s, a.id, r.id, OWNER, { wait: true })).toEqual({
+      refused: "not-waiting",
+    });
+    vi.setSystemTime(NOW + HOUR);
+    await scheduler(s).at(NOW + HOUR);
+    expect(kept().sort()).toEqual(["antes", "de la otra"]);
+    ok(undoAutomationRun(s, a.id, r.id, OWNER));
+    expect(kept()).toEqual([]);
   });
 
   it("AU-119 AU-100 · run again while it waits, the first is cancelled: what is left is done once", async () => {

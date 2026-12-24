@@ -80,6 +80,8 @@ interface HandService {
   zone?: string;
   /** The app's word for a start (once.ts): the route's, never an argument a model or the MCP could see. */
   once?: string;
+  /** «Cancelar la espera» of «Ejecuciones», over the undo's route: the route's too, so the planner is sent nothing new. */
+  stopWaiting?: true;
 }
 const handOf = (s: unknown): HandService => {
   const x = s as Partial<HandService> | null | undefined;
@@ -625,7 +627,8 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
       if (retry) {
         const undo = a.undo ? plain(a.undo) : false;
         if (typeof undo !== "boolean") throw new ToolError("bad-argument");
-        return leaf(answer(await retryRun(s.store, idOf(a.id), retry, { undo }, h)) as never, code);
+        const o = { undo, ...(s.once ? { once: s.once } : {}) };
+        return leaf(answer(await retryRun(s.store, idOf(a.id), retry, o, h)) as never, code);
       }
       const fields = a.fields ? plain(a.fields) : null;
       const request = { trigger: textOf(a.trigger) ?? "", fields: fields as Record<string, Cell> };
@@ -652,8 +655,9 @@ export function withRunActions(r: ToolRegistry): ToolRegistry {
     args: { id, run: { role: "option", required: true, describe: "the run's id" } },
     run(c, a) {
       const s = handOf(c.service);
+      const wait = s.stopWaiting === true;
       return leaf(
-        answer(undoAutomationRun(s.store, idOf(a.id), idOf(a.run), runHand(s))) as never,
+        answer(undoAutomationRun(s.store, idOf(a.id), idOf(a.run), runHand(s), { wait })) as never,
         code,
       );
     },

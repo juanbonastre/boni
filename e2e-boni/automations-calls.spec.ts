@@ -329,10 +329,72 @@ test("AU-112 · AU-119 · «Ejecuciones» says who called and what a run waits f
   await expect(head(page).getByRole("textbox")).toHaveValue("Cerrar el mes");
 });
 
-test("AU-119 · AU-203 · a run that waits having saved nothing is stopped with «Cancelar la espera»; one whose wait ended meanwhile is left as it is", async ({
+/** «Cerrar el mes» with two runs that wait for an hour and had saved a row. */
+const savedAndWaits = () => {
+  const now = Date.now();
+  const line = {
+    writes: [{ collection: "libros", name: "Libros", action: "create", n: 1 }],
+    asked: [],
+    outside: false,
+    waits: "time" as const,
+  };
+  const waiting = (id: string, ago: number): FakeRun => ({
+    id,
+    at: now - ago,
+    state: "waiting",
+    until: now + HOUR,
+    line,
+    wrote: true,
+  });
+  const at = { published: { versions: 1 }, runs: [waiting("r_01juna", 1), waiting("r_01jdos", 2)] };
+  return [closing(at, { automation: CHECK, mode: "perRow" }), checking()];
+};
+test("AU-119 · AU-203 · a run that waits having saved something offers both: «Cancelar la espera» leaves what it saved, to be undone or not (task 263)", async ({
   page,
 }) => {
-  await open(page, withRuns());
+  await open(page, savedAndWaits());
+  await openCanvas(page, "Cerrar el mes", 3);
+  await head(page).getByRole("tab", { name: "Ejecuciones" }).click();
+  const bar = page.locator(".auto-run-bar");
+  const stop = bar.getByRole("button", { name: "Cancelar la espera" });
+  const undo = bar.getByRole("button", { name: "Deshacer lo que hizo" });
+  await expect(undo).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/cancelar-o-deshacer.png` });
+  // Refused or with no connection it still waits, and it is said.
+  const on = "POST api/agent/automations/";
+  await fault(page, { on, status: 500, error: "disk" });
+  await stop.click();
+  await expect(page.locator(".toast")).toContainText("disk");
+  await fault(page, { on });
+  await stop.click();
+  await expect(page.locator(".toast")).toContainText("Sin conexión");
+  await expect(items(page).nth(0)).toContainText("Esperando · hasta");
+  await fault(page, null);
+  await stop.click();
+  await expect(page.locator(".toast")).toContainText("Espera cancelada");
+  await expect(items(page).nth(0)).toContainText("Cancelada");
+  await expect(stop).toHaveCount(0);
+  await undo.click();
+  await expect(page.locator(".toast")).toContainText("Ejecución deshecha");
+  await expect(undo).toHaveCount(0);
+  // Its wait ended while he looked at it: said, and nothing is undone.
+  await items(page).nth(1).click();
+  await expect(stop).toBeVisible();
+  await elsewhere(page, "POST", `api/agent/automations/${CLOSE}/runs/r_01jdos/undo`, {
+    wait: true,
+  });
+  await stop.click();
+  await expect(page.locator(".toast")).toContainText("Ya no esperaba");
+  await expect(undo).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as never as { __autoUndo: string[] }).__autoUndo),
+  ).toEqual(["r_01juna wait", "r_01juna", "r_01jdos wait", "r_01jdos wait"]);
+});
+
+test("AU-119 · AU-203 · with a server of before, a run that waits having saved nothing is stopped with «Cancelar la espera»; one whose wait ended meanwhile is left as it is", async ({
+  page,
+}) => {
+  await open(page, withRuns(), { beforeStop: true });
   await openCanvas(page, "Cerrar el mes", 3);
   await head(page).getByRole("tab", { name: "Ejecuciones" }).click();
   const bar = page.locator(".auto-run-bar");
@@ -578,6 +640,31 @@ test("AU-118 · AU-119 · in English, the failure, the wait and the groups", asy
 
 test.describe("on the phone", () => {
   test.use({ hasTouch: true, isMobile: true });
+  test("AU-119 · AU-203 · in English, a run that waits is stopped, and what it saved undone, within the screen (task 263)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await open(page, savedAndWaits(), { language: "en" });
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Pages/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automations" }).tap();
+    await page.getByText("Cerrar el mes", { exact: true }).first().tap();
+    await page.getByRole("tab", { name: "Runs" }).tap();
+    await items(page).first().tap();
+    const stop = page.getByRole("button", { name: "Stop waiting" });
+    const undo = page.getByRole("button", { name: "Undo what it did" });
+    for (const b of [stop, undo]) {
+      const box = await b.boundingBox();
+      expect((box?.x ?? 999) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+    }
+    await stop.tap();
+    await expect(page.locator(".toast")).toContainText("Wait cancelled");
+    await expect(stop).toHaveCount(0);
+    await undo.tap();
+    await expect(page.locator(".toast")).toContainText("Run undone");
+  });
   test("AU-118 · AU-119 · the failure, the wait and the groups are read whole within the screen", async ({
     page,
   }) => {

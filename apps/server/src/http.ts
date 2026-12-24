@@ -531,13 +531,17 @@ export function makeApp(opts: ServerOptions): App {
         return send(res, 403, { error: "personal-device-only" });
       const store = opts.agent.store(s.user.id);
       const id = params.id ?? "";
-      const automation = async (name: string, args: Record<string, unknown>, once?: string) => {
+      const automation = async (
+        name: string,
+        args: Record<string, unknown>,
+        more: { once?: string; stopWaiting?: true } = {},
+      ) => {
         const r = await runAction(name, args, {
           store,
           trust: s.trust,
           device: s.device,
           zone: (opts.agent as AgentHost).tz,
-          ...(once ? { once } : {}),
+          ...more,
           ...(opts.actions ? { registry: opts.actions } : {}),
         });
         if ("refused" in r) return send(res, 403, { error: "policy", rule: r.refused });
@@ -557,6 +561,10 @@ export function makeApp(opts: ServerOptions): App {
           return send(res, status, { error: r.error });
         }
         return send(res, 200, r.out ?? {});
+      };
+      const startWord = (said: unknown) => {
+        const once = onceOf(said);
+        return once ? { once } : {};
       };
       switch (route) {
         case "GET /api/agent/automations/:id":
@@ -706,15 +714,19 @@ export function makeApp(opts: ServerOptions): App {
         case "POST /api/agent/automations/:id/run": {
           const b = await bodyOf(req);
           const args = { id, trigger: b.trigger, fields: b.fields };
-          return automation("automations.run", args, onceOf(b.once));
+          return automation("automations.run", args, startWord(b.once));
         }
         case "POST /api/agent/automations/:id/runs/:run/retry": {
           const b = await bodyOf(req);
-          return automation("automations.run", {
-            id,
-            retry: params.run ?? "",
-            ...(b.undo !== undefined ? { undo: b.undo } : {}),
-          });
+          return automation(
+            "automations.run",
+            {
+              id,
+              retry: params.run ?? "",
+              ...(b.undo !== undefined ? { undo: b.undo } : {}),
+            },
+            startWord(b.once),
+          );
         }
         // «Quitar pausa» and «No» to a suggestion (AU-209, AU-210), «Aceptar» or «No» to «Revisar instrucciones»'s
         // (AU-211): from a personal device only (decision 13).
@@ -744,8 +756,16 @@ export function makeApp(opts: ServerOptions): App {
             ...(b.answer !== undefined && b.answer !== null ? { answer: b.answer } : {}),
           });
         }
-        case "POST /api/agent/automations/:id/runs/:run/undo":
-          return automation("automations.undo_run", { id, run: params.run ?? "" });
+        case "POST /api/agent/automations/:id/runs/:run/undo": {
+          const b = await bodyOf(req);
+          if (b.wait !== undefined && typeof b.wait !== "boolean")
+            return send(res, 400, { error: "bad-argument" });
+          return automation(
+            "automations.undo_run",
+            { id, run: params.run ?? "" },
+            b.wait ? { stopWaiting: true } : {},
+          );
+        }
         case "PUT /api/agent/automations/:id/pins/:step":
           return automation("automations.pin", { id, step: params.step ?? "" });
         case "DELETE /api/agent/automations/:id/pins/:step":

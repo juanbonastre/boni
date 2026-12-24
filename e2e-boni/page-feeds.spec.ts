@@ -527,6 +527,40 @@ const asking = () =>
     },
   );
 
+/** One whose called automation opens the page: at once, or after an hour it waits for. */
+const callsOpener = (gives: Record<string, unknown> = {}) =>
+  auto(GO, "Ir al detalle", [], [step("s_llamar", "Llamar", "call", { automation: CALC })], {
+    run: { gives: { steps: CALLED, opens: "p_detalle", ...gives } },
+  });
+const CALLED = { s_llamar: { state: "done", in: { main: 1 }, out: { main: 1 }, ms: 5 } };
+test("AU-134 · AU-112 · the page that the one it called opened opens in front of him (task 263)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { pages: [spending(button), detail], automations: [total(), callsOpener()] });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  await expect(page.locator(".doc")).toContainText("Lo del mes");
+});
+test("AU-134 · AU-112 · that page opens too when they waited before (task 263)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const waits = {
+    state: "waiting",
+    until: Date.now() + 6_000,
+    line: { writes: [], asked: [], outside: false, waits: "time" },
+    goesOn: { state: "done", until: null },
+  };
+  await open(page, {
+    pages: [spending(button), detail],
+    automations: [total(), callsOpener(waits)],
+  });
+  await page.getByRole("button", { name: "Ver detalle" }).click();
+  await expect(page.locator(".toast")).toContainText("Ver detalle: ");
+  await expect(page.locator(".doc")).not.toContainText("Lo del mes");
+  await expect(page.locator(".doc")).toContainText("Lo del mes", { timeout: 12_000 });
+});
+
 test("AU-134 · AU-203 · an automation that asks first and opens a page at the end offers it once he answers in «Ejecuciones» (task 258)", async ({
   page,
 }) => {

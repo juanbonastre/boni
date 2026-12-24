@@ -217,6 +217,8 @@ export function runRefusedWords(t: T, r: Refused): string {
       return t("auto.undo.changed", { title: r.title ?? "" });
     case "nothing":
       return t("auto.undo.nothing");
+    case "not-waiting":
+      return t("auto.undo.notWaiting");
     case "test":
       return t("auto.retry.test");
     case "untested":
