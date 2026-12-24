@@ -28,6 +28,7 @@ const ACCOUNTS = [
   "karim",
   "lola",
   "mario",
+  "nuria",
 ] as const;
 type Account = (typeof ACCOUNTS)[number];
 
@@ -371,6 +372,76 @@ test("«Este y los siguientes» on a repeated event moves only that series from 
   await expect
     .poll(async () => (await seriesOf(page, sid)).notes.slice(0, 3).map(time))
     .toEqual(["10:00", "10:00", moved]);
+});
+
+test("task 254 · a series that only ends at another time keeps its later events, with what was written in them", async ({
+  page,
+}) => {
+  await connect(page, "nuria");
+  const sid = NATACION[0];
+  const others = await othersThan(page, sid);
+  const before = (await seriesOf(page, sid)).notes;
+  expect(before).toHaveLength(6);
+  const repeats = page.locator(".popover .prop-row", { hasText: "Repetir" });
+  const ends = async (radio: string, times?: string) => {
+    await (await inColumn(page, "Natación", 0)).click();
+    await repeats.locator(".choice-btn").click();
+    await page
+      .locator(".choice-menu")
+      .getByRole("menuitemradio", { name: "Personalizado…" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Repetición personalizada" });
+    await dialog.getByRole("radio", { name: radio }).check();
+    if (times) await dialog.locator("input[type=number]").last().fill(times);
+    await dialog.getByRole("button", { name: "Guardar" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  };
+
+  // Wednesday's gets a title of its own.
+  await (await inColumn(page, "Natación", 2)).click();
+  const title = page.locator(".popover .title-input");
+  await title.fill("Natación con Olga");
+  await title.press("Enter");
+  await page.getByRole("button", { name: "Solo este evento" }).click();
+  await page.keyboard.press("Escape");
+  const own = before.map((n, i) => (i === 1 ? { ...n, title: "Natación con Olga" } : n));
+  await expect.poll(async () => (await seriesOf(page, sid)).notes).toEqual(own);
+
+  // From Monday's, it does not end: the six there were are the same, and more come after them.
+  await ends("Nunca");
+  await expect.poll(async () => (await seriesOf(page, sid)).notes.length).toBeGreaterThan(90);
+  expect((await seriesOf(page, sid)).notes.slice(0, 6)).toEqual(own);
+  await expect.poll(async () => (await seriesOf(page, sid)).saved, { timeout: 20_000 }).toBe(true);
+
+  // And it ends after four times: the first four, as they were.
+  await ends("Después de", "4");
+  await expect.poll(async () => (await seriesOf(page, sid)).notes).toEqual(own.slice(0, 4));
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await seriesOf(page, sid)).notes.length).toBeGreaterThan(90);
+  expect((await seriesOf(page, sid)).notes.slice(0, 6)).toEqual(own);
+  await ends("Después de", "4");
+  await expect.poll(async () => (await seriesOf(page, sid)).notes).toEqual(own.slice(0, 4));
+
+  // Looked at and left as it was, or the same one picked again, it goes on as it is.
+  await (await inColumn(page, "Natación", 0)).click();
+  const pick = async (name: string) => {
+    await repeats.locator(".choice-btn").click();
+    await page.locator(".choice-menu").getByRole("menuitemradio", { name }).click();
+  };
+  await pick("Personalizado…");
+  await page
+    .getByRole("dialog", { name: "Repetición personalizada" })
+    .getByRole("button", { name: "Cancelar" })
+    .click();
+  await expect(repeats).toContainText("4 veces");
+  await page.keyboard.press("Escape");
+  expect((await seriesOf(page, sid)).notes).toEqual(own.slice(0, 4));
+
+  await page.reload();
+  await expect(ev(page, "Natación con Olga")).toHaveCount(1);
+  await expect.poll(async () => (await seriesOf(page, sid)).notes).toEqual(own.slice(0, 4));
+  expect(await othersThan(page, sid)).toEqual(others);
 });
 
 test("a stale change another tab already sent does not take a new event with it: it is saved and still there after a reload (task 209)", async ({

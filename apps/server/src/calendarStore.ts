@@ -219,6 +219,8 @@ function keptList<T>(store: UserStore, key: string): T[] {
 }
 /** The setting with what the server already made of each series (`SeriesMade`). */
 const SERIES_MADE = "calendar/series";
+/** Who gives a series its next events, in the log: this server. */
+const TOPS_UP = "server";
 function madeRows(store: UserStore): Map<string, string> {
   try {
     const v: unknown = JSON.parse(store.setting(MADE_FROM) ?? "[]");
@@ -2156,6 +2158,7 @@ export class StoreCalendar implements CalendarSource {
     try {
       touched = this.store.batch(() => {
         const since = this.store.version();
+        this.dropToppedUp(batch, idOf, base);
         const written = this.write(batch, idOf, aliases, device, left);
         made = this.keepMade(aliases);
         this.keepWriters(written, makers, since);
@@ -2173,6 +2176,82 @@ export class StoreCalendar implements CalendarSource {
       if (c.version > before) c.by = makers;
       else if (touched.includes(id)) c.by = [...new Set([...c.by, ...makers])];
     return { ok: true, version: this.version, aliases, ...(left.length ? { left } : {}) };
+  }
+
+  /**
+   * The server gave a series its next events (`topUpSeries`) after the copy a device changed. A change that takes out the
+   * last event the device knew, gives it another rule, or reaches it with others of its series, was meant for them too:
+   * they go, to be made again from the series as the change leaves it, if it goes on. A series deleted without a
+   * connection went on from the one the device never saw (task 254). One the user wrote in stays.
+   */
+  private dropToppedUp(
+    batch: readonly RowChange[],
+    idOf: (c: RowChange) => string,
+    base: number,
+  ): void {
+    const mapped = (row: Row | undefined) =>
+      this.placed.find((p) => p.def.id === row?.collectionId)?.def.mapping;
+    const ruleOf = (row: Row | undefined) => row?.values[mapped(row)?.series?.rule ?? ""] ?? null;
+    const place = (id: string): { sid: string; day: string } | null => {
+      const row = this.rows.get(id);
+      const m = mapped(row);
+      const sid = m?.series && row?.values[m.series.id];
+      const w = m?.when;
+      const day = w && row?.values[w.kind === "split" ? w.date : w.start];
+      return sid ? { sid: String(sid), day: String(day ?? "") } : null;
+    };
+    const changed = new Map(batch.map((c) => [idOf(c), c]));
+    const touched = new Set([...changed.keys()].flatMap((id) => place(id)?.sid ?? []));
+    if (!touched.size) return;
+    type Entry = { id: string; day: string };
+    const series = new Map<string, { known: Entry[]; more: Entry[] }>();
+    for (const id of this.rows.keys()) {
+      const at = place(id);
+      if (!at || !touched.has(at.sid)) continue;
+      const s = series.get(at.sid) ?? { known: [], more: [] };
+      s[this.toppedUpSince(id, base) ? "more" : "known"].push({ id, day: at.day });
+      series.set(at.sid, s);
+    }
+    const made = JSON.parse(this.store.setting(SERIES_MADE) ?? "{}") as Record<
+      string,
+      SeriesMade[string]
+    >;
+    const byDay = (a: Entry, b: Entry) => (a.day < b.day ? -1 : 1);
+    let dropped = false;
+    for (const [sid, { known, more }] of series) {
+      const last = known.sort(byDay).at(-1);
+      const reaches = last && changed.get(last.id);
+      if (!more.length || !reaches) continue;
+      const alone = known.filter((e) => changed.has(e.id)).length < 2;
+      if (
+        reaches.op !== "remove" &&
+        alone &&
+        ruleOf(reaches.row) === ruleOf(this.rows.get(last.id))
+      )
+        continue;
+      for (const { id } of more) {
+        const eid = this.entityOf.get(id);
+        if (eid && !changed.has(id)) this.store.remove(eid, { actor: "user", device: TOPS_UP });
+      }
+      // Made up to the day before them, by where the ones that stay were: one deleted before them is not made again.
+      const was = made[sid];
+      const first = isoToDay((more.sort(byDay)[0] as Entry).day.slice(0, 10));
+      if (was && first !== null) {
+        const at = known.slice(-3).map((e) => [e.id, isoToDay(e.day.slice(0, 10)) ?? 0] as const);
+        made[sid] = [first - 1, was[1], Object.fromEntries(at)];
+      } else delete made[sid];
+      dropped = true;
+    }
+    if (dropped) this.store.setSetting(SERIES_MADE, JSON.stringify(made));
+  }
+
+  /** Whether row `id` is one that a series got from the server after `base`, and nobody has touched. */
+  private toppedUpSince(id: string, base: number): boolean {
+    const c = this.changedAt.get(id);
+    if (c) return c.version > base && c.by.length === 1 && c.by[0] === TOPS_UP;
+    const seq = base < this.started ? this.seqAt(base) : null;
+    const last = seq === null ? null : this.store.lastChange(this.entityOf.get(id) ?? id);
+    return seq !== null && !!last && last.seq > seq && last.device === TOPS_UP;
   }
 
   /** The devices' ids of the rows made, with the ones of this request, kept in its transaction: the last 1,000. */
@@ -2388,7 +2467,7 @@ export class StoreCalendar implements CalendarSource {
       return 0;
     }
     const rows = reconcileRows(model, snap.rows, events, [...events, ...more]);
-    const r = await this.apply(this.version, diffRows(snap.rows, rows), "server", "server");
+    const r = await this.apply(this.version, diffRows(snap.rows, rows), TOPS_UP);
     // A value the store refuses is said (and logged by the caller), as when it surfaced as the store's own error.
     if (!r.ok && "invalid" in r) throw new StoreError("invalid", r.invalid);
     if (r.ok) keep();

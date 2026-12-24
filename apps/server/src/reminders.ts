@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   accountZone,
   type CalEvent,
+  externalCalendarOf,
   hasReminders,
+  linkExternals,
   makeModel,
   parseIcal,
   parseReminderDefaults,
@@ -40,20 +42,27 @@ export async function noticesOfAccount(
   }
   const defaults = new Map<string, ReminderDefaults>();
   for (const v of snap.views) if (v.reminders) defaults.set(v.id, v.reminders);
+  // A record linked to an outside event is reminded at that event's time and once, as the app shows it.
+  const linkedTo = new Set(events.map((e) => e.external && externalCalendarOf(e.external)));
+  const here = new Set<string>();
   for (const ext of account.externals) {
     const d = parseReminderDefaults(ext.reminders);
-    if (!hasReminders(d)) continue;
-    defaults.set(ext.id, d);
+    if (hasReminders(d)) defaults.set(ext.id, d);
+    else if (!linkedTo.has(ext.id)) continue;
     try {
       const copy = await feeds.get(userId, ext.id, ext.url);
       // One by one: a calendar may hold more events than a call takes arguments.
       for (const e of parseIcal(copy.text, { calendarId: ext.id, defaultTz: zone }).events)
         events.push(e);
+      here.add(ext.id);
     } catch {
       // Not reachable now: its reminders wait for the next time the device asks.
     }
   }
-  return noticesFor(events, (id) => defaults.get(id), { ...opts, now: opts.now ?? Date.now() });
+  return noticesFor(linkExternals(events, here), (id) => defaults.get(id), {
+    ...opts,
+    now: opts.now ?? Date.now(),
+  });
 }
 
 /** What an address is for: Boni Calendar's reminders, or Boni's notices (task 62). */

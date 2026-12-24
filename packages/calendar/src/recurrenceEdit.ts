@@ -5,7 +5,7 @@
 import type { CalEvent, When } from "./model.ts";
 import { makeOccurrence, occurrencesBefore, parseOccurrenceId } from "./recurrence.ts";
 import { shiftRule } from "./rule.ts";
-import { whenStartDay } from "./shift.ts";
+import { timedSpan, whenStartDay } from "./shift.ts";
 import { type CivilDay, fromLocal, toLocal } from "./time.ts";
 
 export type Scope = "this" | "following" | "all";
@@ -22,21 +22,37 @@ export interface EditContext {
   now: number;
 }
 
+/** How long an event is by the clock of its zone, in minutes: the night the clocks change is as long as the others. */
+function clockLength(w: Extract<When, { kind: "timed" }>): number {
+  const [a, b] = [toLocal(w.start, w.tz), toLocal(w.end, w.tz)];
+  const length = (b.day - a.day) * 1440 + (b.minute - a.minute);
+  // Within the hour October repeats, the clock may say that it ends before it starts.
+  return length > 0 ? length : (w.end - w.start) / 60_000;
+}
+
 /**
- * Where the master (series start) must go so that the dragged occurrence lands on `to`:
- * same wall-clock offset, same day offset, and the new duration.
+ * Where the master (series start) must go so that the dragged occurrence lands on `to`: same wall-clock offset, same day
+ * offset, and the new duration by the clock; one that was only moved leaves the master its own.
  */
 export function moveSeriesWhen(master: When, from: When, to: When): When {
   if (master.kind === "allday" && from.kind === "allday" && to.kind === "allday") {
     const startDay = master.startDay + (to.startDay - from.startDay);
-    return { kind: "allday", startDay, endDay: startDay + (to.endDay - to.startDay) };
+    const moved = to.endDay - to.startDay === from.endDay - from.startDay;
+    const w = moved ? master : to;
+    return { kind: "allday", startDay, endDay: startDay + (w.endDay - w.startDay) };
   }
   if (master.kind === "timed" && from.kind === "timed" && to.kind === "timed") {
     const o = toLocal(from.start, from.tz);
     const n = toLocal(to.start, to.tz);
     const m = toLocal(master.start, master.tz);
-    const start = fromLocal(m.day + (n.day - o.day), m.minute + (n.minute - o.minute), master.tz);
-    return { kind: "timed", start, end: start + (to.end - to.start), tz: master.tz };
+    const moved = to.end - to.start === from.end - from.start;
+    const length = clockLength(moved ? master : to);
+    const start = (m.day + (n.day - o.day)) * 1440 + m.minute + (n.minute - o.minute);
+    const at = (minutes: number) => {
+      const day = Math.floor(minutes / 1440);
+      return { day, minute: minutes - day * 1440 };
+    };
+    return timedSpan(at(start), at(start + length), master.tz);
   }
   // The kind changed (timed <-> all-day): the new shape, as many days from the master's as from this occurrence's.
   const days = whenStartDay(master) - whenStartDay(from);

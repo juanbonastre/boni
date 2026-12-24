@@ -55,10 +55,10 @@ tests guard most of them.
   - A rule chosen by one zone's clock and kept in another's says how many days apart the two are (`Recurrence.offset`,
     `rule.ts`; in the text `WKST` for the weeks, `X-OFFSET` for months and years, task 245): «every month on the 1st» in
     Tokyo is, in Madrid, the day before each 1st, never the 28th it began on. An app from before reads the rule without it.
-  - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`). Repeating creates rows up to 12 months
-    ahead (`makeSeries`); open-ended series are topped up after their last row (`extendSeries`, never refilling gaps);
-    `editSeries` takes the same scopes; marking one done touches only that row; deleting «all» removes only the rows
-    from today on, and a deletion that takes the end ends the series with an `until`.
+  - A series kept as one row per occurrence (`series: { id, rule }`, `series.ts`), made up to 12 months ahead
+    (`makeSeries`). The server tops up open-ended ones (`extendSeries`, no gap refilled) on the days their last rows
+    follow (`goesOn`); a device's change that reaches the last row it knew takes the newer ones (`dropToppedUp`, D-82).
+    `editSeries`: the same scopes; «all» deletes only the rows from today on; the end deleted, it ends at the last row left.
 - **Reminders** (`reminders.ts`): a calendar's defaults (`CalendarView.reminders`) and an event's own list in a text
   column mapped as `reminders` («1h, 10m», «none»; empty = the calendar's). `upcomingAlerts` (core) and `noticesFor`
   (web) make the notifications; the host shows them (`host.notify`).
@@ -113,8 +113,8 @@ tests guard most of them.
   move and a row made, titled and moved before the server answered is one record (2026-11-04: it went to the
   trash, or was made twice).
 - **A change of a repeated event still being asked about as the window closes** (`pagehide`) is kept with its account
-  (`keepHalf`, `HALF_KEY`; of the properties, only the one typed), and the question is asked again once a snapshot has its event; answered, cancelled or logged
-  out, it goes (task 215).
+  (`keepHalf`, `HALF_KEY`; of the properties, only the one typed), and asked again once a snapshot has its event;
+  answered, cancelled or logged out, it goes (task 215).
 - **Every version is told to who follows the stream** (`pollNow` in `calendarStore.ts`). A change of the calendars'
   definitions goes as `full`, and the devices take a new snapshot. A change of the schema alone (a new event that
   brings a column, a field added in Boni) reads every record again once and tells only the rows that came out
