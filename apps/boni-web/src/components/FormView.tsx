@@ -4,9 +4,14 @@ import { numberText } from "../core/answers.ts";
 import { bareAmount, readDay } from "../core/cellInput.ts";
 import type { FormComponent, FormField, Json, Option } from "../core/contract.ts";
 import * as F from "../core/formLogic.ts";
-import { markPanelEdited, useStore } from "../store.ts";
+import { markPanelEdited, OPTION_LIST_LIMIT, useStore } from "../store.ts";
 
-export type OptionsLoader = (source: string) => Promise<Option[]>;
+/** A source's options, `OPTION_LIST_LIMIT` at most; with `query`, those of all of them it matches. */
+export type OptionsLoader = (source: string, query?: string) => Promise<Option[]>;
+
+/** Options drawn at once: past them, the list says there are more. Fewer than a source gives at once, so one cut there says it too. */
+const SHOWN = 200;
+const ASK_AFTER_MS = 200;
 
 /**
  * A server-described form. `onSubmit` returns the server's field errors (empty = done; the form is then left by
@@ -371,7 +376,8 @@ function FieldView({
  * A searchable list of options (inline or from a server source), keyboard first: typing filters, arrows move,
  * Enter picks, Esc closes. The selected ones show as removable chips (`required`: the one chosen stays, no cross).
  * Options with a `group` show under its header; with `onCreate`, what is typed and matches nothing can be made
- * («Crear «nombre»», the last row; task 53).
+ * («Crear «nombre»», the last row; task 53). It says when there are more than it shows; of a source with more than
+ * it gave at once, what is typed is looked for in all of them (task 242).
  */
 export function SearchList({
   id,
@@ -400,6 +406,8 @@ export function SearchList({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  /** Left, it closes a moment later, so a press on an option is taken first; back in time, it stays open. */
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     if (!source) return;
@@ -415,10 +423,69 @@ export function SearchList({
   useEffect(() => {
     if (inline) setAll(inline);
   }, [inline]);
-  const labels = useMemo(() => new Map(all.map((o) => [o.value, o.label])), [all]);
-  const options = useMemo(() => F.filterOptions(all, query).slice(0, 200), [all, query]);
   // What is typed names nothing yet: the last row makes it.
   const typed = query.trim();
+  // The source gave as many as it gives at once: the rest are asked for by what is typed.
+  const cut = !!source && all.length >= OPTION_LIST_LIMIT;
+  // One chosen that is not among those has a name too: asked by its value, which the server also looks in.
+  const [named, setNamed] = useState<Option[]>([]);
+  const nameless = cut
+    ? selected.filter((v) => ![...all, ...named].some((o) => o.value === v)).join("\n")
+    : "";
+  useEffect(() => {
+    if (!nameless) return;
+    let live = true;
+    for (const v of nameless.split("\n"))
+      loadOptions(source ?? "", v)
+        .then((list) => {
+          const o = list.find((x) => x.value === v);
+          if (live && o) setNamed((was) => [...was, o]);
+        })
+        .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [nameless, source]);
+  const [found, setFound] = useState<{ typed: string; list: Option[] | null } | null>(null);
+  useEffect(() => {
+    if (!cut || !typed) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      // Its words, parted as the device parts them (`filterOptions`).
+      loadOptions(
+        source,
+        typed
+          .split(/[\s/-]+/)
+          .join(" ")
+          .trim(),
+      )
+        .then((list) => live && setFound({ typed, list }))
+        .catch(() => live && setFound({ typed, list: null }));
+    }, ASK_AFTER_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [cut, typed, source]);
+  const answer = cut && typed && found?.typed === typed ? found : null;
+  // Until they are answered, those the device has.
+  const matching = useMemo(() => answer?.list ?? F.filterOptions(all, query), [all, query, answer]);
+  const options = useMemo(() => matching.slice(0, SHOWN), [matching]);
+  const asking = cut && !!typed && !answer;
+  const note = asking
+    ? t("form.searching")
+    : answer && !answer.list
+      ? t("form.partSearched", { n: all.length })
+      : matching.length > SHOWN
+        ? t(typed ? "form.moreMatches" : "form.moreOptions", { n: SHOWN })
+        : null;
+  // One chosen among those found is not in the list of the source: its name is kept.
+  const names = useRef(new Map<string, string>());
+  const labels = useMemo(() => {
+    for (const o of [...all, ...named, ...(answer?.list ?? [])])
+      names.current.set(o.value, o.label);
+    return new Map(names.current);
+  }, [all, named, answer]);
   const creatable =
     !!onCreate && !!typed && !all.some((o) => o.label.trim().toLowerCase() === typed.toLowerCase());
   const last = options.length - 1 + (creatable ? 1 : 0);
@@ -426,6 +493,11 @@ export function SearchList({
   useEffect(() => {
     listRef.current?.querySelector(".option.active")?.scrollIntoView({ block: "nearest" });
   }, [active]);
+  // Opened at the foot of a panel, the list hangs under its edge: what the note says would not be seen.
+  const noted = open && !!note;
+  useEffect(() => {
+    if (noted) listRef.current?.scrollIntoView({ block: "nearest" });
+  }, [noted]);
   const create = () => {
     if (!onCreate || !typed) return;
     setOpen(false);
@@ -472,8 +544,13 @@ export function SearchList({
         autoComplete="off"
         placeholder={t("form.search")}
         value={query}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onFocus={() => {
+          clearTimeout(closing.current);
+          setOpen(true);
+        }}
+        onBlur={() => {
+          closing.current = setTimeout(() => setOpen(false), 120);
+        }}
         onChange={(e) => {
           setQuery(e.target.value);
           setOpen(true);
@@ -492,6 +569,9 @@ export function SearchList({
           } else if (e.key === "Enter" && open && creatable && active === options.length) {
             e.preventDefault();
             create();
+          } else if (e.key === "Enter" && open && asking) {
+            // What it matches is on its way: the form is not sent without it.
+            e.preventDefault();
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();
@@ -507,7 +587,7 @@ export function SearchList({
           aria-multiselectable={multi}
           tabIndex={-1}
         >
-          {options.length === 0 && !creatable && (
+          {options.length === 0 && !creatable && !asking && (
             <div className="option empty muted">{t("form.noMatches")}</div>
           )}
           {options.map((o, i) => {
@@ -529,7 +609,8 @@ export function SearchList({
                     e.preventDefault(); // keep the focus in the search box
                     pick(o);
                   }}
-                  onMouseEnter={() => setActive(i)}
+                  // Moved over it, never the list passing under a pointer that is still: the arrows would lose their place.
+                  onMouseMove={() => setActive(i)}
                 >
                   <span className="option-check">{on && <Check size={14} strokeWidth={2} />}</span>
                   <span className="option-text">
@@ -550,7 +631,7 @@ export function SearchList({
                 e.preventDefault();
                 create();
               }}
-              onMouseEnter={() => setActive(options.length)}
+              onMouseMove={() => setActive(options.length)}
             >
               <span className="option-check" />
               <span className="option-text">
@@ -558,8 +639,17 @@ export function SearchList({
               </span>
             </div>
           )}
+          {note && (
+            <div className="options-note" aria-hidden="true">
+              {note}
+            </div>
+          )}
         </div>
       )}
+      {/* A list box holds options only: a screen reader hears the note from here. */}
+      <span className="sr-only" role="status">
+        {open ? note : null}
+      </span>
       {!open && selected.length === 0 && <div className="field-help">{t("form.typeToSearch")}</div>}
     </div>
   );

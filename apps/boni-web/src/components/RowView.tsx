@@ -35,7 +35,6 @@ import { BottomSheet, titleOf } from "./MobileParts.tsx";
 import { DocEditor, framedByTab, intoPage, PageLoading } from "./PageView.tsx";
 import { RelatedSection } from "./Related.tsx";
 import { RowChip } from "./RowChip.tsx";
-import { ThingIcon } from "./ThingIcon.tsx";
 import { useLargeTitle } from "./titleInView.tsx";
 
 /**
@@ -188,14 +187,13 @@ export function RowView({ mobile = false }: { mobile?: boolean }) {
     <div className="models-view">
       <div className="content page-doc">
         <div className="doc row-doc">
-          {/* Its collection's line stands for the record when it is pointed at (F9): its paragraphs, for themselves. */}
+          {/* Its collection is said once, in the top bar's path, which opens it (task 242). This line stands for the
+              record when it is pointed at (F9): its paragraphs, for themselves. */}
           {!beside && (
             <div
               className="row-kind"
               {...pointAttrs({ kind: "row", id: row.id }, chipTitle(type.name, titleOf(type, row)))}
             >
-              <ThingIcon of={type} size={14} none={null} />
-              {type.name}
               <button
                 type="button"
                 className={`btn ghost small row-history${history ? " on" : ""}`}

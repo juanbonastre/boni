@@ -6,6 +6,8 @@
  * - **A failure** (failed, interrupted, or an hour that did not run) tells once per streak: it tells when the run
  *   before it that marks the streak (store's `streakMark`) ended well, ran another version, or there is none. It goes
  *   to the app and to the phone (`AgentHost.notify`): the only thing of a run that reaches the phone.
+ *   A mail of «Leer correo» that waits because 20 runs are without an answer did not fail (mailAgain.ts, AU-253): it
+ *   tells the same two ways that mail waits, once while any does, and marks no streak.
  * - **What it saved** tells once per run, in the app only: the counts and the collections' names of its line, with
  *   «Deshacer» beside it (the screen's).
  *
@@ -16,16 +18,19 @@
  */
 
 import {
+  ASK_LIMITS,
   type CodeFailureCode,
   parseAutomation,
   type StepError,
   type StepFailureCode,
 } from "@boni/automations";
 import type { AutomationRunRow, UserStore } from "@boni/store";
+import { MAIL_FLOW } from "../flows.ts";
+import { firstHeld, NO_ROOM, noRoom } from "./mailAgain.ts";
 import type { RunCount, RunLine } from "./runs.ts";
 
-/** `paused` and `suggested` are what Boni learned of a cell (learning.ts, AU-209, AU-210): in the app only. */
-export type NoticeKind = "failed" | "wrote" | "paused" | "suggested";
+/** `held`: mail waits for his answers (AU-253). `paused` and `suggested` are what Boni learned of a cell (learning.ts, AU-209, AU-210): in the app only. */
+export type NoticeKind = "failed" | "held" | "wrote" | "paused" | "suggested";
 
 /** What a run told (AU-102, AU-167), as kept with it. */
 export interface RunNotice {
@@ -77,6 +82,9 @@ export const NOTICE_REASONS: Record<StepFailureCode | CodeFailureCode, string> =
 };
 
 const FAILED = new Set(["failed", "interrupted", "missed"]);
+
+/** The end that marks no streak, by automation: a mail's that waits. */
+const NO_ROOM_OF: Readonly<Record<string, string | undefined>> = { [MAIL_FLOW]: NO_ROOM };
 
 /** A run that started alone, real and not a retry: the only one that tells (AU-102, AU-167). */
 const alone = (r: AutomationRunRow) => !r.test && r.startedBy === "schedule" && r.retryOf === null;
@@ -135,8 +143,14 @@ function failureText(store: UserStore, r: AutomationRunRow): string {
 /** What a run that ended tells, if anything: read from what the store kept of it. */
 export function noticeOf(store: UserStore, r: AutomationRunRow): RunNotice | null {
   if (!alone(r)) return null;
-  if (FAILED.has(r.state)) {
-    const before = store.journal.streakMark(r.id);
+  if (noRoom(r)) {
+    if (firstHeld(store, r, r.ended ?? r.at))
+      return {
+        kind: "held",
+        text: `${nameOf(store, r, docOf(store, r))} tiene correo en espera: ya hay ${ASK_LIMITS.waiting} preguntas sin contestar. Lo leerá por su cuenta cuando contestes alguna.`,
+      };
+  } else if (FAILED.has(r.state)) {
+    const before = store.journal.streakMark(r.id, NO_ROOM_OF[r.automation]);
     const opens =
       !before ||
       before.state === "done" ||

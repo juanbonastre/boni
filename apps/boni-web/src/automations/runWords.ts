@@ -50,10 +50,10 @@ export function fullWhen(lang: Lang, zone: string, at: number): string {
 export const ended = (r: RunSummary) => r.state !== "queued" && r.state !== "running";
 /**
  * Whether it went badly: a failure, an interruption, an hour it missed, or a state this app does not know. One that
- * waits for his answer, or that he cancelled, did not (AU-203).
+ * waits for his answer, or that he cancelled, did not (AU-203), nor a mail's that waits for room to ask (AU-253).
  */
 export const bad = (r: RunSummary) =>
-  r.state !== "done" && r.state !== "waiting" && r.state !== "cancelled" && ended(r);
+  !r.held && r.state !== "done" && r.state !== "waiting" && r.state !== "cancelled" && ended(r);
 
 /**
  * How it ended, in a few words (the list's second line, the bar's start): «Completada · 4,1 s», «Falló en «Analista» · 2,0 s»,
@@ -66,6 +66,8 @@ export function howWords(
   nameOf: (step: string) => string | undefined,
   zone?: string,
 ): string {
+  // A mail's that waits for room to ask, or waited (AU-253): the server keeps it as failed, and nothing failed.
+  if (r.held) return t(`auto.run.how.held.${r.held}`);
   const secs = r.ms !== null ? ` · ${secsWords(t, lang, r.ms)}` : "";
   // A step the document no longer names is left unsaid, never shown by its id.
   const id = r.error?.step ?? r.step;
@@ -132,7 +134,7 @@ export function didWords(
   r: RunSummary,
   names: (key: string) => string | undefined,
 ): string | null {
-  if (r.test || !ended(r) || r.state === "missed") return null;
+  if (r.test || !ended(r) || r.state === "missed" || r.held) return null;
   const line = r.line;
   // While it waits for an answer its proposal is not made yet (AU-203): only what it saved so far, if anything.
   const waiting = r.state === "waiting";
@@ -149,9 +151,12 @@ export function didWords(
 
 /**
  * Why it failed, in words (A-34), as the failure says it in the editor (`failure.ts`): an AI step's or a Boni piece's
- * reason (AU-59, task 189: a key the provider refused, and whose), not their general `other`.
+ * reason (AU-59, task 189: a key the provider refused, and whose), not their general `other`. Of a mail's that waits
+ * for room to ask (AU-253), what it waits for and that it is read alone.
  */
 export function failureWords(t: T, lang: Lang, r: RunSummary): string | null {
+  if (r.held)
+    return t(`auto.run.held.${r.held}`, { max: Number(r.error?.people?.detail?.max ?? 20) });
   const f = stepFailure(r.error);
   if (!f || typeof f.code !== "string") return null;
   return said(t, "failure", f as never, localeOf(lang));

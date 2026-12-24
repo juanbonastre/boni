@@ -14,6 +14,7 @@ export interface ImapOptions {
   port?: number;
   user: string;
   password: string;
+  /** How long one line of an answer may take (30 s); a whole answer and a connection, `ANSWER_WAITS` and `OPEN_WAITS` of it. */
   timeoutMs?: number;
   /** Tests only: the connection (plain TCP to a fake server). */
   connect?: () => Duplex;
@@ -50,6 +51,14 @@ const MAX_LINE = 8 * 1024 * 1024;
 /** Bytes a server may answer to one command, at most, each line counted as `LINE_COST` more: what is held of it. */
 const MAX_ANSWER = 64 * 1024 * 1024;
 const LINE_COST = 200;
+/**
+ * How long the server is waited for, in times what one line may take: a whole answer (2 minutes) and all of a
+ * connection's (10 minutes). Counted while waiting and not from when it opened, so what is done with each mail takes
+ * nothing of it. Without them a server that answers a line every few seconds keeps a check of the mailbox for hours
+ * (task 242).
+ */
+const ANSWER_WAITS = 4;
+const OPEN_WAITS = 20;
 
 /**
  * A login refused for a reason that passes: RFC 5530's response codes, and what Gmail says without one. Never one whose
@@ -88,6 +97,8 @@ export class ImapReader {
   private failed: ImapError | null = null;
   private tag = 0;
   private timeoutMs: number;
+  /** How long the server was waited for, since the connection opened. */
+  private waited = 0;
   /**
    * The server speaks Gmail's extension (X-GM-EXT-1, task 68): a mail's thread id is fetched with it, so the app can
    * open the mail itself in Gmail instead of a search.
@@ -195,13 +206,21 @@ export class ImapReader {
     this.buf = this.buf.subarray(at);
   }
 
-  private next(): Promise<Line> {
-    return new Promise((resolve, reject) => {
+  /** The next line, waited for up to `most` more of its command's time. */
+  private next(most = this.timeoutMs): Promise<Line> {
+    const from = performance.now();
+    const left = Math.max(
+      0,
+      Math.min(this.timeoutMs, most, OPEN_WAITS * this.timeoutMs - this.waited),
+    );
+    const line = new Promise<Line>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting = null;
-        reject(new ImapError("timeout", "the server did not answer"));
+        const e = new ImapError("timeout", "the server did not answer in time");
+        this.fail(e);
+        reject(e);
         this.socket.destroy();
-      }, this.timeoutMs);
+      }, left);
       const check = () => {
         const line = this.lines.shift();
         if (line) {
@@ -216,6 +235,9 @@ export class ImapReader {
       };
       check();
     });
+    return line.finally(() => {
+      this.waited += performance.now() - from;
+    });
   }
 
   /** One command; its untagged responses, or ImapError("protocol") when it ends in NO or BAD. */
@@ -227,8 +249,9 @@ export class ImapReader {
     this.held = 0;
     this.socket.write(`${tag} ${name}${args ? ` ${args}` : ""}\r\n`);
     const untagged: Line[] = [];
+    const until = this.waited + ANSWER_WAITS * this.timeoutMs;
     for (;;) {
-      const line = await this.next();
+      const line = await this.next(until - this.waited);
       if (line.text.startsWith(`${tag} `)) {
         if (!/^\S+ OK\b/i.test(line.text))
           throw new ImapError("protocol", line.text.slice(tag.length + 1, 200));

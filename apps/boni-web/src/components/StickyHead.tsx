@@ -1,6 +1,7 @@
 /**
  * What keeps a wide or long table usable where it is (task 219): its head stays at the top of the page while its rows go
- * by, and its sideways bar at the bottom of the window however many rows are left below. The table's own scroll
+ * by, its sideways bar at the bottom of the window however many rows are left below, and a shade on its right edge while
+ * columns are cut there (task 242). The table's own scroll
  * sideways is the box's (`wrap`); the page's, up and down, is whatever scrolls around it.
  */
 import {
@@ -117,4 +118,23 @@ export function SideScroll({
       <div style={{ width }} />
     </div>
   );
+}
+
+/** Over the table's right edge while there is more of it that way: the shade says that what is cut goes on. */
+export function MoreRight({ wrap, width }: { wrap: RefObject<HTMLElement | null>; width: number }) {
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const look = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    look();
+    el.addEventListener("scroll", look, { passive: true });
+    const ro = new ResizeObserver(look);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", look);
+      ro.disconnect();
+    };
+  }, [wrap, width]);
+  return more ? <div className="db-more-right" aria-hidden="true" /> : null;
 }

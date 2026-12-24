@@ -13,6 +13,7 @@ import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
 import { proposalDoc, proposeAutomation } from "./assistant.ts";
 import { boniOwn, stepErrorCode } from "./boni.ts";
+import { type Held, heldOf } from "./mailAgain.ts";
 import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
 
@@ -162,8 +163,8 @@ export async function testForMcp(
 }
 
 /** A run as the MCP says it: ids, states, times and counts; never a text (its error's message, its reply, notice). */
-export function runForMcp(r: AutomationRunRow) {
-  const s = summaryOf(r);
+export function runForMcp(r: AutomationRunRow, held?: ReadonlyMap<string, Held>) {
+  const s = summaryOf(r, held);
   const counts = (xs: readonly { collection: string; action: string; n: number }[] = []) =>
     xs.map((x) => ({ collection: x.collection, action: x.action, n: x.n }));
   return {
@@ -178,6 +179,8 @@ export function runForMcp(r: AutomationRunRow) {
     ms: s.ms,
     step: s.step,
     error: s.error ? stepErrorCode(s.error) : null,
+    // Said only of a mail's that found 20 runs waiting: `waiting`, it is read again by itself; `past`, it was.
+    ...(s.held ? { held: s.held } : {}),
     undone: s.undone,
     written: counts(s.line?.writes),
     asked: counts(s.line?.asked),
@@ -199,5 +202,6 @@ export function runsForMcp(c: McpAutomationsCtx, input: { id?: string | null; li
     .flatMap((id) => c.store.journal.automationRuns(id, { filter: "all", limit: n }))
     .sort((a, b) => b.at - a.at)
     .slice(0, n);
-  return { runs: rows.map(runForMcp) };
+  const held = heldOf(c.store, rows);
+  return { runs: rows.map((r) => runForMcp(r, held)) };
 }

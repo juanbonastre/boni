@@ -518,7 +518,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     Android (its WebView runs this app; `Net.kt` needed no change).
 - **Surfaces nobody draws:** text selection in the accent's soft tint (`::selection`), a visible focus ring
   (2 px on a field as on a button; a page's name only when Tab brings the focus to it, until a key or a press; a table's
-  cell draws its own, whole and inside its edge, whatever kind it holds), styled scrollbars, tabular numerals in
+  cell draws its own, whole and inside its edge, whatever kind it holds, and so do the buttons of a table, whose box would
+  cut it, task 242), styled scrollbars, tabular numerals in
   figures.
 - **Chosen and focused never look the same** (Boni, task 221): what is chosen in a segmented control, a chip or a list is
   a tint of the accent (`--chosen`) with no frame of its own, a chosen colour has a dot inside; the keyboard's focus is a
@@ -606,7 +607,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     never sent. On the phone «Guardar como atajo» is beside it (task 223).
     The form asks also for each relation the movements' collection has with another one (a «Proyecto», by the name its
     column has), before the date and never required, but to a collection of files; its list brings the first 500 by
-    name, as the people's. An expense that waited without connection while its project or its column went is not saved
+    name, as the people's. **A list with more options than it shows says so** (200 at once; task 242): under them, always in
+    sight, «Hay más de 200: escribe para buscar». Of one with 500 or more, what is typed is asked of the server, once it
+    rests 200 ms, which looks in all of them («Buscando…»); without it, «Solo se ha buscado en las 500 primeras». An expense that waited without connection while its project or its column went is not saved
     without it: it says so and stays in «sin enviar». A chart's «Proyecto o evento» filters by them (task 236).
   - **Large titles:** a place's screen starts with its title (32 px, 700) in its content; the top bar is slim (48 px)
     and only there when it has something to do: Back and «…» deeper in a place, the collection's name over a record,
@@ -622,7 +625,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
     (its title on one line, cut with «…»; its date and its first choice below in `--muted`), at least 56 px high. A
     collection that keeps tasks (its calendar says which box) shows the box in the row and chips to see what is to do,
     done or all; ticking one says so in a notice with Undo, as on Inicio. Dragged left a row shows its actions (done
-    in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below. No sentence says so.
+    in `--good`, delete in `--bad`, with Undo); held for half a second it opens its menu from below («Abrir», «Duplicar», «Eliminar»; «Duplicar» is in an open
+    record's «Más» too, task 242). No sentence says so.
     What tells a record apart is chosen by its fields' types, never their names (task 221, `recordSays`): its money,
     then its choice, relation or text, then its day, with the year when it is not this one; where the title is only a
     code, that leads and the code is left out («−106,46 € · comida/super»). Over the rows, a box that searches them, beside
@@ -818,7 +822,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   side panel (the rows it counts, each with its day, its group by name and its amount
   as the app writes them, never a code; with its filter and period, picked by the same engine, so they add up to it; a
   bar or a chart's point lists only its own; a row of the user's opens as its page); buttons and text are used with
-  the click. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the
+  the click. A bar list's and a chart's title is a button that lists every row, as the click on the block does, for the
+  keyboard, a finger and a screen reader (task 242; a number is one whole, task 228); it stays on one line, cut with an
+  ellipsis, and its tooltip says it whole. Every block's menu comes from its handle ⋮⋮ and the right click, the same in all. «Modificar…» opens the
   block's panel on the right (as putting in a block of data does), the focus in its first field (on the phone, in
   the sheet: no keyboard) and the block still in sight, however the page beside it grows; Esc or «Cerrar» closes it
   and the block has the focus again, selected (task 220). It is drawn from the catalogue: «Datos», «Aspecto» (shape, colour, «Con fondo», «Ancho»,
@@ -974,7 +980,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   narrows it (an accent line under the pointer), a double click on the edge brings the usual width back, and the
   account keeps each width per collection on every device; a table wider than the page scrolls sideways, its scroll
   bar at the window's bottom however many rows are left, and its head stays at the top while the rows go by (task
-  219). A column dragged by its head onto another takes its place in this view («Mover a la izquierda» and «a la
+  219). While columns are left on the right, that edge has a line and a shade of the text's colour, 20 px, over the head
+  and the rows; at the end it goes (task 242). A column dragged by its head onto another takes its place in this view («Mover a la izquierda» and «a la
   derecha» in its menu). Numbers are written as Boni's language does, a column's all with the decimals of the one that
   has most (four at most); an amount of money with its «€».
   **By the keyboard** (task 219; a spreadsheet's keys, `gridKeys.ts`): the arrows go from cell to cell, a letter or a digit starts writing in place of the value (in a list, it searches), Enter opens
@@ -988,7 +995,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   with nothing of its text left to undo, the key does not go on to the row's title or values changed before it.
   A row open as
   a page has a page's «…» in the top bar (task 220): «Historial», «Ver en el mapa», «Copiar enlace» and «Borrar», which
-  goes back to where it was opened from; «Deshacer» opens it again. A row's
+  goes back to where it was opened from; «Deshacer» opens it again. Over its name there is only «Historial»: its
+  collection is said once, in the top bar (task 242). A row's
   title opens it with a click and is renamed in place with a double click (the whole name chosen, as a file's). Rows
   are chosen as in a file manager: a box before the first column (shown under the pointer, and on every row once one
   is chosen), or a click just left of it; on a collection's own page the boxes sit in the page's margin, the first
@@ -1959,7 +1967,10 @@ AU-222). Who answers it or puts it away is what the server
   «9 nov, 10:05»), how it ended in `--bad` when it failed («Completada · 4,1 s», «Falló en «Filtrar» · 2,0 s», «Interrumpida
   en «Si»», «En ejecución: «Buscar»», «En cola», «Esperando respuesta», «Cancelada · 0,4 s»), and who with which version, muted («Programada · versión
   3 · reintento», «Prueba del borrador»; one started by its schedule is «Programada · versión 3», and an hour it
-  missed is «Omitida: Boni estaba apagado», with neither «Reintentar» nor «Deshacer»). How long it took is said of every run that ended; «Completada» is the word of a
+  missed is «Omitida: Boni estaba apagado», with neither «Reintentar» nor «Deshacer»). A mail's of «Leer correo» that
+  found 20 questions without an answer is «En espera», muted, and once it is read again «Esperó y se volvió a leer»; its
+  bar says what it waits for, not in `--bad`, its «Preguntar» on the canvas is not painted as failed, and «Fallos» leaves
+  it out (task 242). How long it took is said of every run that ended; «Completada» is the word of a
   step that ended well on the canvas, so a run and a step say it alike. On the right the run chosen (the newest when none is): a bar with the date
   in full, its line («Completada · 0,9 s · Manual · versión 2 · Creó 1 fila en Tareas · Propuso modificar 3 filas
   en Libros · con datos de fuera»; a collection gone is «una colección eliminada»), why it failed in the app's
@@ -2784,7 +2795,7 @@ AU-222). Who answers it or puts it away is what the server
   a collection a connector fills, only Abrir. An arrow released back on its own card relates nothing. What the diagram changes shows in «Mis datos»' table at once (its rows read again). **A collection's «Diagrama»** is one more of its layouts (Tabla, Tablero, Lista, Galería,
   Calendario, Diagrama): the same canvas over her branch, with the collections a relation joins to it as dashed
   cards without fields.
-- **Historial** (a row's page, the button beside its collection's name): a panel on the right with «Quién hizo qué»,
+- **Historial** (a row's page, the button over its name, on the right): a panel on the right with «Quién hizo qué»,
   «Cambios» (newest first, a dot in each one's colour: who · what, then when and which fields, Boni's hidden fields
   left out; under an edit, what each of its fields held before it and «Recuperar», when it is not what it holds now,
   and «Texto» with its own: it is an edit of now, with «Deshacer» in its notice, task 220), its system columns (two columns, name muted), «Quién lo ha visto» («con la nota» amber, «sin la nota»

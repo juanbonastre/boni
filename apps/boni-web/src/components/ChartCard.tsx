@@ -109,6 +109,7 @@ export function ChartCardContent({
   compact = false,
   className,
   onTitle,
+  titleHint,
   onDrill,
   onRows,
   onBack,
@@ -121,6 +122,8 @@ export function ChartCardContent({
   compact?: boolean;
   className?: string;
   onTitle?: () => void;
+  /** What its title does, when that is not to open the chart. */
+  titleHint?: string;
   onDrill?: (key: string) => void;
   /** In the detail of a point, one of its own: what it counts. */
   onRows?: (key: string, label: string) => void;
@@ -159,7 +162,7 @@ export function ChartCardContent({
         <span className="card-dot" style={{ background: toneOf(color) ?? ACCENT }} />
         <div className="card-titles">
           {onTitle ? (
-            <button type="button" className="card-title link" onClick={onTitle}>
+            <button type="button" className="card-title link" title={titleHint} onClick={onTitle}>
               {name}
             </button>
           ) : (

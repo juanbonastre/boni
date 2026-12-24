@@ -72,6 +72,7 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 - 2026-12-23 · project · .github/workflows/desktop.yml, scripts/ci.test.mjs · each release publishes the two desktop packages as GitHub releases by itself, once per version, from a build job that only reads and a publishing job that runs no code (T-24); the desktop apps update themselves from there with one button (A-52), and a package built by hand reached only the computer it was copied to
 - 2026-12-23 · project · docs/agents/calendar.md · what waits after a cut is sent by itself and once, a value left out is told, the question of a repeated event outlives the window, and a column follows its field when Boni renames it (task 215)
 - 2026-12-23 · method · scripts/changelog.mjs, .claude/skills/release-prep/SKILL.md · each release looks whether the base image of the server's containers has a newer build, and takes it in by its exact version and digest; a tag the machine already had was never fetched again, so security fixes did not arrive with an update
+- 2026-12-24 · project · scripts/changelog.mjs, changelog/README.md · the changelog's check refuses a release whose «Needs:» the server's updater would show cut (a line at the margin that ends in a colon, or over 6,000 characters), and a fragment that would cause it (task 242); release 58's was shown empty in «Ajustes → Servidor»
 
 ## Last audit
 

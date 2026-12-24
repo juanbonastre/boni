@@ -20,7 +20,7 @@ import {
   type TestGiven,
 } from "../automations/client.ts";
 import { stoppedByLimit } from "../automations/publishing.ts";
-import { mergeRuns, runEditor, treeLines } from "../automations/runs.ts";
+import { mergeRuns, runEditor, seenRun, treeLines } from "../automations/runs.ts";
 import {
   bad,
   didWords,
@@ -325,7 +325,7 @@ function RunDetail({
   const wasUnderWay = useRef(false);
   const load = useCallback(async () => {
     try {
-      const v = await client.runView(id, runId);
+      const v = seenRun(await client.runView(id, runId));
       if (wasUnderWay.current && ended(v.run)) onChanged();
       wasUnderWay.current = !ended(v.run);
       setView(v);
@@ -385,7 +385,7 @@ function RunDetail({
   };
   const did = didWords(t, lang, r, (key) => collections[key]);
   const why = failureWords(t, lang, r);
-  const limit = look && r.state === "failed" ? stoppedByLimit(look) : null;
+  const limit = look && bad(r) && r.state === "failed" ? stoppedByLimit(look) : null;
   const hasSteps = Object.keys(view.steps).length > 0;
   const canRetry = !r.test && ended(r) && r.state !== "missed";
   const canPin = !phone && !!doc && view.trigger in view.steps && ended(r);
@@ -474,11 +474,12 @@ function RunDetail({
             {` · ${whoWords(t, r)}`}
             {did ? ` · ${did}` : ""}
           </span>
-          {why && <span className="auto-run-why">{why}</span>}
+          {why && <span className={bad(r) ? "auto-run-why bad" : "auto-run-why"}>{why}</span>}
           {/* Its «Responder»'s reply (AU-202): its first 200 characters, painted as plain text. */}
           {r.line?.reply && <span className="auto-run-reply">{r.line.reply}</span>}
           {/* What it told when it ended (AU-102, AU-167): the server's words, painted as text. */}
-          {r.notice && (
+          {/* Of mail that waits, what it told is what is said just above. */}
+          {r.notice && !r.held && (
             <span className="auto-run-notice">{t("auto.run.notice", { text: r.notice.text })}</span>
           )}
           {/* What it asked (AU-193): where its proposal is, and the way to it while it waits. */}

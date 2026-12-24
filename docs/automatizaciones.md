@@ -2049,7 +2049,7 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   que «Cada hora» no avisa veinticuatro veces; todas están en «Ejecuciones». Una interrumpida (AU-190) y una que no
   corrió a su hora (AU-114) cuentan como un fallo de la racha: avisan si la abren y callan si ya estaba abierta. Va
   a la app y al móvil, y es lo único de una ejecución que llega al móvil (decisión 12 del §10,
-  2026-11-16): lo que guardó sola se ve en la app (AU-167). El motivo no dice más de lo que ya decía al
+  2026-11-16), con el del correo que espera a que conteste (AU-253, tarea 242): lo que guardó sola se ve en la app (AU-167). El motivo no dice más de lo que ya decía al
   código: el aviso y el registro guardado de una escritura fuera del filtro de su conexión (`code.write.outside`)
   son los mismos exista o no esa fila (AU-177).
   Lo sostienen `scheduler.test.ts` (tres fallos seguidos, un aviso; tras una que acaba bien, el siguiente fallo
@@ -4430,7 +4430,8 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   la ejecución, con cualquier dispositivo con su sesión (decisión 26), y al contestar sigue por «Rellenadora»; con
   «Ninguna», o caducada, no crea nada y lo dice. La respuesta elige entre colecciones escritas en el paso, y lo
   creado pasa después por su celda igual. Con 20 preguntas esperando, la ejecución siguiente que dude falla con su
-  motivo (`ask.waiting`), se ve en «Ejecuciones» con «Reintentar» y avisa una vez por racha (decisión 12). El título
+  motivo (`ask.waiting`), se ve en «Ejecuciones» con «Reintentar» y avisa una vez por racha (decisión 12); en «Leer correo» no es un fallo: su
+  correo espera y se lee solo (AU-253). El título
   viene del correo: en la tarjeta es texto. La prueba: `apps/server/src/automations/mail.test.ts` («AU-252 · …»:
   «Tareas» sigue a la «Rellenadora»; «Ninguna», y la pregunta caducada a los 7 días, no crean ni proponen nada, y la
   línea de la ejecución dice que acabó sin respuesta). El límite de 20 preguntas esperando es el de todo «Preguntar»,
@@ -4470,7 +4471,14 @@ automatewithai) y las páginas de Zapier de correo a tarea.
   fallaron antes de esta regla, y sale el que se leyó por otro camino. Se leen después de los correos nuevos, y
   no empieza otro cuando ya han gastado 50 de las 150 llamadas del día, para no dejar sin leer a los nuevos. Lo sostiene `apps/server/src/mail.test.ts`
   («AU-253 · the day's cap reached in the middle…», «· a model's bad answer…», «· what is read again…» y «AU-253
-  AU-203 · a mail with a doubt…»). La prueba:
+  AU-203 · a mail with a doubt…»). La que espera porque 20 ejecuciones esperan no ha fallado, y no se dice que falló
+  (tarea 242): su estado sigue siendo `failed`, que es como se vuelve a leer, y a su lado `held` (`heldOf`) dice
+  `waiting` mientras su correo espera y `past` desde que se volvió a leer. «Ejecuciones» dice «En espera» o «Esperó y se
+  volvió a leer», con lo que espera, sin rojo; «Fallos» y la cuenta de la conversión no la cuentan; y en vez del aviso
+  de un fallo (AU-102) hay uno que dice que hay correo en espera, una vez mientras espere alguno, que ni abre ni cierra
+  la racha de fallos. La que se deja a los 30 días sí falló. En una automatización del dueño, que no vuelve a leer nada,
+  es un fallo como antes. Una app con un servidor de antes la enseña como la enseñaba. Lo sostienen `mail.test.ts`
+  («AU-253 AU-102 · …») y `e2e-boni/tables-pages.spec.ts`. La prueba:
   `apps/server/src/automations/mail.test.ts` («AU-253 · …»). Hecho (S2b, PR 2a): el tope de 150 y 20 por remitente contado antes de cada llamada (`mailCap.ts`), el correo que espera en la cola al pasarlo con un aviso por racha, «Proponer tarea» y «Otra vez» como ejecuciones de su mano, «Volver a leer» que retira las tarjetas pendientes y pone los correos a la cola, `logRead` solo en el camino de antes, y lo que cada correo pide al registro medido con un año de propuestas. Hecho (S2b, PR 2b): «Volver a leer» sobre ejecuciones, y empezar la siguiente, listar y recortar con 11.000 ejecuciones medidos con `@boni/pace` («AU-253 AU-220 · …»: listar 40 ms y recortar 200 ms de CPU, empezar 500 ms). Hecho (E2, primer PR): el panel de «Llega un correo» dice el tope («Tope»: «150 llamadas al día · 20 por remitente · 500 en cola», de `MAIL_CAP` en el núcleo, que el servidor usa), sin nada que cambiar («AU-253 · …» en `apps/boni-web/src/automations/mail.test.ts` y `e2e-boni/automations-mail-panels.spec.ts`). Hecho (tarea 187, PR de lo decidido): pasado el tope de una del dueño, el correo no pasa por ella, no queda en ninguna cola, y el primer vistazo al buzón de un día siguiente da un aviso por automatización con la cuenta del día (`mailRuns.ts` `skippedNotice`; `apps/server/src/mail.test.ts`, «AU-253 · past his automation's day cap…»). Falta: que el panel de «Llega un correo» de una del dueño no diga «500 en cola», que solo vale para «Leer correo».
 - **AU-254** (F16, hecho) · La conversión del correo: nada se pierde, nada se manda, nada entra solo. Una vez,
   en la transacción de AU-226, «Traer correo» y «Leer correo» a la vez:

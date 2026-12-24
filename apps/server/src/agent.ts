@@ -743,7 +743,10 @@ export class AgentHost {
       const name = store.journal.automationDraft(e.automation)?.name ?? "";
       this.health.failed(account, { key, kind: "automation", name }, "failed", true);
     };
-    if (e.notice?.kind === "failed") {
+    if (e.notice?.kind === "held") {
+      // Mail waits for his answers: no failure, so nothing is said to work again after it (task 242).
+      this.notify(account, e.notice.text, "own", { automation: e.automation, run: e.run });
+    } else if (e.notice?.kind === "failed") {
       // Cut or missed because Boni was off: over once it is on (and told as the store opens, before `health` may ask it).
       let why: string | null = null;
       try {

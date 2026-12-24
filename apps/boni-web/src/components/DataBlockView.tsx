@@ -23,7 +23,8 @@ import { BarList, Kpi } from "./Dash.tsx";
  * collections. They are asked for together, again when one changes, when a row they read is edited here and whenever
  * the app refreshes (a capture saved, the window back in front). A block whose settings are not valid says so; it never
  * shows another chart.
- * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them).
+ * A click on a bar or a chart's point lists the rows it counts (`openRowsPanel`; a click on the block, all of them, as
+ * its title does, which the keyboard and a screen reader reach: task 242).
  */
 
 /** Why a block has no numbers: `many`, past the ones a page computes; `failed`, the server did not take them. */
@@ -196,7 +197,16 @@ export function DataBlockView({
     const points = data?.series[0]?.points ?? [];
     return (
       <div className="data-blk-bars" data-boni-action="entities.aggregate">
-        <h2 className="dash-h2">{title}</h2>
+        <h2 className="dash-h2">
+          <button
+            type="button"
+            className="data-blk-all"
+            title={`${title}\n${t("rows.all")}`}
+            onClick={() => openRowsPanel(block.id)}
+          >
+            {title}
+          </button>
+        </h2>
         {note && <p className="muted small">{note}</p>}
         <BarList
           rows={points.map((p) => ({ key: p.key, label: p.label, values: [p.value] }))}
@@ -224,6 +234,8 @@ export function DataBlockView({
         color={color}
         // Values written on the bars only when there are few; no average line (nothing that does not help).
         style={{ labels: (data?.series[0]?.points.length ?? 0) <= 12, reference: "none" }}
+        onTitle={() => openRowsPanel(block.id)}
+        titleHint={`${title}\n${t("rows.all")}`}
         onDrill={(key) =>
           openRowsPanel(block.id, key, data?.series[0]?.points.find((p) => p.key === key)?.label)
         }

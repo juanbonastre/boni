@@ -1,11 +1,11 @@
 // A collection's records on the phone, in its own list and in a page's table of it (docs/design-guide.md, «El móvil»).
-import { Check, FileText, Trash2 } from "lucide-react";
+import { Check, Copy, FileText, Trash2 } from "lucide-react";
 import { Fragment, useState } from "react";
 import type { DataRow, DataType } from "../core/agent.ts";
 import type { PhoneSection } from "../core/phoneList.ts";
 import { rowLine } from "../core/recordLine.ts";
-import { deleteRow, editCell, openRow, toast, useStore } from "../store.ts";
-import { BottomSheet, doneOf, SwipeRow, Tick } from "./MobileParts.tsx";
+import { deleteRow, duplicateRow, editCell, openRow, toast, useStore } from "../store.ts";
+import { BottomSheet, doneOf, SwipeRow, Tick, titleOf } from "./MobileParts.tsx";
 
 /**
  * Two lines a record (its name, and what tells it from another: core/recordLine.ts), its box to tick, a swipe for done
@@ -106,6 +106,22 @@ export function PhoneRows({
                   <span className="m-item-title">
                     {isDone(menu) ? t("list.undone") : t("list.done")}
                   </span>
+                </button>
+              </li>
+            )}
+            {!def.system && !def.readOnly && (
+              <li className="m-item">
+                <button
+                  type="button"
+                  className="m-item-main row"
+                  data-boni-action="entities.create"
+                  onClick={() => {
+                    setMenu(null);
+                    void duplicateRow(menu.type ?? def.id, menu.id, titleOf(def, menu), def.id);
+                  }}
+                >
+                  <Copy size={20} strokeWidth={1.8} />
+                  <span className="m-item-title">{t("db.duplicate")}</span>
                 </button>
               </li>
             )}

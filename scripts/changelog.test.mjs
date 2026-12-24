@@ -16,9 +16,12 @@ import {
   collect,
   DIR,
   fragmentProblems,
+  needsCut,
   parseFragment,
   README,
   readFragments,
+  UPDATER_MAX,
+  UPDATER_NEEDS,
   unreleasedProse,
 } from "./changelog.mjs";
 import { ROOT } from "./map.mjs";
@@ -131,6 +134,44 @@ describe("T-20 · the check of a branch", () => {
       }),
       [],
     );
+  });
+
+  test("T-20 · a release whose «Needs:» the server's updater would show cut fails (task 242)", () => {
+    const needs = (body) => `${HEAD}\n${RELEASE("2026-12-05 (fifty-first)", body)}`;
+    const said = (body) =>
+      check({ changed: ["CHANGELOG.md"], changelog: needs(body), baseChangelog: OLD });
+    const after = "\n\nWhat it brings:\n- **New**:\n  - this.\n";
+
+    // Whole: the next part's title ends it, and a colon inside a line or under a bullet does not.
+    for (const whole of [
+      `Needs:\n- The server: first.\n- Then:  the rest\n  in this order:\n  - the desktop.${after}`,
+      "Needs:\n- The server.\n\nFor him to look at:\n- The trash.\n\nWhat it brings:\n- New.\n",
+    ])
+      assert.deepEqual(said(whole), [], whole);
+
+    // Its first line, a later one, and a line that goes on from the one above.
+    for (const cut of ["- In this order:\n  the server.", "- The server.\n- The apps:\n  - one."])
+      assert.match(said(`Needs:\n${cut}${after}`).join("\n"), /ends in a colon at the margin/, cut);
+    assert.match(
+      said(`Needs:\n- The server.\nand after it:\n- the apps.${after}`).join("\n"),
+      /«and after it:»/,
+    );
+    const long = `Needs:\n- ${"a".repeat(UPDATER_MAX)}.${after}`;
+    assert.match(said(long).join("\n"), /shows the first 6000/);
+
+    // Only the newest is read, and only one with a server; a fragment's need is refused before the release.
+    assert.deepEqual(needsCut(`${NEW}\n${RELEASE("2026-11-01 (first)", "Needs:\n- So:\n")}`), []);
+    assert.deepEqual(needsCut("## 2026-12-05 (x) — Boni desktop 0.4.1\n\nNeeds:\n- So:\n"), []);
+    assert.match(
+      fragmentProblems("1-a.md", "- One:\n  - this.\n\nNeeds:\n- The apps:\n  - one.\n").join("\n"),
+      /^changelog\/1-a\.md: line 5: «- The apps:»[^\n]*$/,
+    );
+  });
+
+  test("T-20 · the check cuts «Needs:» where the updater does (task 242)", () => {
+    const updater = readFileSync(join(ROOT, "apps/server/updater/boni-update.py"), "utf8");
+    assert.ok(updater.includes(`re.search(r"${UPDATER_NEEDS}", body, re.M | re.S)`));
+    assert.ok(updater.includes(`needs.group(1).strip()[:${UPDATER_MAX}]`));
   });
 
   test("T-20 · a malformed fragment fails the branch that adds or changes it, and only that branch", () => {

@@ -67,6 +67,7 @@ import {
   dismissPanel,
   duplicateChart,
   duplicatePage,
+  duplicateRow,
   errorText,
   goBack,
   isOffline,
@@ -326,6 +327,15 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               icon: <History size={20} strokeWidth={1.8} />,
               run: () => setRowHistory(true),
             },
+            ...(def && row && !def.system && !def.readOnly
+              ? [
+                  {
+                    label: t("db.duplicate"),
+                    icon: <Copy size={20} strokeWidth={1.8} />,
+                    run: () => void duplicateRow(view.type, view.id, titleOf(def, row)),
+                  },
+                ]
+              : []),
             {
               label: t("more.delete"),
               icon: <Trash2 size={20} strokeWidth={1.8} />,
