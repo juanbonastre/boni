@@ -285,6 +285,67 @@ test("problem 173 · a view sorts by a second field where the first one ties", a
   await expect(page.locator(".db-bar-sorts")).toHaveText("Páginas");
 });
 
+test("task 277 · a cell edited in the column a table goes by leaves its row under the next click, also when it is refused; it is put in order on leaving the rows, and so is what Ctrl+Z takes back", async ({
+  page,
+}) => {
+  await books(page, {}, 1440, {
+    r1: { f_paginas: 10 },
+    r2: { f_paginas: 20 },
+    r3: { f_paginas: 30 },
+  });
+  await page.locator(".db-head").getByRole("button", { name: "Ordenar" }).click();
+  await page
+    .getByRole("dialog", { name: "Ordenar" })
+    .getByRole("menuitem", { name: "Páginas" })
+    .click();
+  await page.keyboard.press("Escape");
+  const [first, second, third] = (await titles(page).allInnerTexts()).map(
+    (x) => new RegExp(`^${x.split("\n")[0]}`),
+  );
+  // Its place on the screen, where the next click goes: the first row's box is another row's if it leaves.
+  const pages = cell(rows(page).first(), "Páginas");
+  await pages.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("900", { delay: 15 });
+  await page.keyboard.press("Enter");
+  await expect(pages).toHaveText("900");
+  await expect(titles(page)).toHaveText([first!, second!, third!]);
+  // Tab goes on to the next cell of that row.
+  await page.keyboard.press("Tab");
+  await expect(rows(page).first().locator(":focus")).toHaveCount(1);
+  // The next click, on another cell of that row, and an option of it chosen in its list.
+  await cell(rows(page).first(), "Estado").click();
+  await page
+    .getByRole("dialog", { name: "Estado" })
+    .getByRole("menuitemradio", { name: "Leído" })
+    .click();
+  await expect(cell(rows(page).first(), "Estado")).toHaveText("Leído");
+  await expect(titles(page)).toHaveText([first!, second!, third!]);
+  // Out of its rows, in order; and both taken back, where it was.
+  const out = () => page.locator(".db-bar").click({ position: { x: 600, y: 10 } });
+  await out();
+  await expect(titles(page)).toHaveText([second!, third!, first!]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect(cell(rows(page).last(), "Páginas")).toHaveText("10");
+  await out();
+  await expect(titles(page)).toHaveText([first!, second!, third!]);
+  // One the server refuses, or with no network: said, and no row moves.
+  for (const [way, said] of [
+    [{ status: 400 }, "No se pudo guardar el cambio"],
+    [{}, "Sin conexión"],
+  ] as const) {
+    await fault(page, { on: "PUT api/data/rows/", ...way });
+    await pages.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("800", { delay: 15 });
+    await page.keyboard.press("Enter");
+    await expect(toast(page).filter({ hasText: said })).toBeVisible();
+    await expect(titles(page)).toHaveText([first!, second!, third!]);
+    await fault(page, null);
+  }
+});
+
 test("problems 175, 177 and 275 · in a list each value is whole and has its column, and the head stays where it was from layout to layout", async ({
   page,
 }) => {

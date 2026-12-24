@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataRow, DataType } from "../core/agent.ts";
 import { deviceZone, instantOf } from "../core/clock.ts";
-import { sortRows } from "../core/rowOrder.ts";
+import { keepOrder, sortRows } from "../core/rowOrder.ts";
 import { groupRows } from "../core/tableCalc.ts";
 import { translator } from "../i18n.ts";
 import { whoName } from "./Dash.tsx";
@@ -127,6 +127,19 @@ describe("a table by the device's clock", () => {
     const sort = { field: "f_x", desc: true };
     expect(ids(sortRows(rows, box, { layout: "table", sort }))).toEqual(["sí", "sin", "no"]);
   });
+});
+
+it("a table in use keeps its rows where they were seen: an edited one does not move, a new one goes where its order says, one gone leaves no hole (task 277)", () => {
+  const of = (...all: string[]) => all.map((id) => row(id, {}));
+  const kept = (now: DataRow[], ...seen: string[]) => ids(keepOrder(now, seen));
+  // «b» was edited and goes last by its value: it stays second.
+  expect(kept(of("a", "c", "b"), "a", "b", "c")).toEqual(["a", "b", "c"]);
+  // Two made elsewhere: after the row each follows, or first of all.
+  expect(kept(of("n", "a", "c", "m", "b"), "a", "b", "c")).toEqual(["n", "a", "b", "c", "m"]);
+  expect(kept(of("c", "a"), "a", "b", "c")).toEqual(["a", "c"]);
+  // Nothing seen yet, or nothing moved: the same list, so nothing is painted again.
+  const now = of("a", "b");
+  expect([keepOrder(now, []), keepOrder(now, ["a", "b"])].every((x) => x === now)).toBe(true);
 });
 
 it("problem 450 · a table's total has its thousands as its cells do, and a device nobody kept is «Tú»", () => {

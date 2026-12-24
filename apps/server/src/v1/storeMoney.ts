@@ -1,6 +1,6 @@
 import { branch, type FieldDef } from "@boni/entities";
 import type { UserStore } from "@boni/store";
-import type { CategoryKind, Debt, Movement } from "@boni/views";
+import { type CategoryKind, type Debt, fold, type Movement } from "@boni/views";
 import { CATEGORIES, type MoneyReads, storeNotes } from "../money/book.ts";
 import { categoryKinds, categoryRows } from "../money/collections.ts";
 import { type Person, parseDebt, parseMovement } from "./finanzas.ts";
@@ -27,6 +27,8 @@ export interface MoneySource {
   /** Changes when a category does; and the name now of each of `names` that a category had and none has any more. */
   categoriesStamp?(): string;
   renamedCategories?(names: readonly string[]): Map<string, string>;
+  /** The same of groups («comida» of «comida/cafe») none of whose categories is called so now, but some in the trash. */
+  renamedGroups?(groups: readonly string[]): Map<string, string>;
   people(): Person[];
   /** The other relations of a movement, in the collection's order; and the records one of them may name. */
   links?(): MoneyLink[];
@@ -61,6 +63,9 @@ const byDate = <T extends { title: string; id: string; fm: Record<string, unknow
           : 1,
   );
 };
+/** Whether a category is that group or one of its own, as the charts read it. */
+export const inGroup = (name: string, group: string) =>
+  fold(name) === fold(group) || fold(name).startsWith(`${fold(group)}/`);
 const ENTITY = /^e_[0-9a-z]{26}$/;
 const UNTITLED = "Sin título";
 interface Named {
@@ -245,6 +250,69 @@ export class StoreMoney implements MoneySource {
         return is.size === 1 && name ? [[was, name]] : [];
       }),
     );
+  }
+
+  /**
+   * Where each group's categories went, when all went to the same new one (task 277). One that joined a group that was
+   * there already changed its group, and says nothing of the others: a chart never becomes the one of another group. One
+   * in the trash keeps its group's old name: those that had left before it came had nothing to do with that group, which
+   * is another's by the same name.
+   */
+  renamedGroups(groups: readonly string[]): Map<string, string> {
+    const { store } = this;
+    const out = new Map<string, string>();
+    if (!store.log || !groups.length) return out;
+    const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const all = branch(store.schema(), CATEGORIES)
+      .flatMap((t) => store.list(t, { includeDeleted: true, body: false }))
+      .map(({ entity: e }) => {
+        const ops = store.log?.({ target: e.id }) ?? [];
+        // Each name it had, and the operation that took it away.
+        const had = ops.flatMap((op) => {
+          const was = text(
+            (op.before as { values?: Record<string, unknown> } | null)?.values?.f_nombre,
+          );
+          return was ? [{ name: was, seq: op.seq }] : [];
+        });
+        const since = Math.max(ops[0]?.seq ?? 0, ...had.map((x) => x.seq));
+        const name = text(e.values.f_nombre);
+        const first = ops[0]?.seq ?? 0;
+        /** What it was called when that operation came; nothing before it was made. */
+        const at = (seq: number) =>
+          first < seq ? (had.find((x) => x.seq > seq)?.name ?? name) : "";
+        return { name, gone: e.deleted !== undefined, had, since, at };
+      });
+    for (const group of groups) {
+      const under = (name: string) => inGroup(name, group);
+      const stayed = all.filter((c) => under(c.name));
+      if (stayed.some((c) => !c.gone)) continue;
+      const since = Math.max(0, ...stayed.map((c) => c.since));
+      const to = new Set<string>();
+      const itself = new Set<string>();
+      for (const c of all.filter((x) => !x.gone && x.name)) {
+        const left = c.had.filter((x) => x.seq > since && under(x.name)).at(-1);
+        if (!left) continue;
+        const rest = left.name.slice(group.length);
+        // Its own name changed too: a whole group's new one is the start of it; of one inside another, it is not known.
+        const now = !rest
+          ? c.name
+          : c.name.endsWith(rest)
+            ? c.name.slice(0, -rest.length)
+            : group.includes("/")
+              ? ""
+              : (c.name.split("/")[0] ?? "");
+        // Another's group already when it came: one that was in it and had not left this one.
+        const joined = all.some(
+          (x) =>
+            !x.gone && now && inGroup(x.at(left.seq), now) && !x.had.some((y) => under(y.name)),
+        );
+        if (!joined) (rest ? to : itself).add(now);
+      }
+      const [name] = to.size ? to : itself;
+      const agree = to.size ? to.size === 1 : itself.size === 1;
+      if (name && agree && [...itself].every((x) => inGroup(x, name))) out.set(group, name);
+    }
+    return out;
   }
 
   people(): Person[] {

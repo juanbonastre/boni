@@ -70,6 +70,98 @@ it("problem 112 · the amount of a collection of money is euros, kept as a numbe
   expect(sum(def)).toBe("");
 });
 
+describe("task 277 · a page's number is in the currency its rows are in", () => {
+  const cost = { id: "f_c", key: "c", name: "Coste", type: "money", label: own } as const;
+  const def: TypeDef = { ...TAREA, fields: [...TAREA.fields, cost] };
+  const pay = (...of: [string | null, number, string][]) =>
+    rowsOn(...of.map(([d]) => d)).map((e, i) => ({
+      ...e,
+      values: { ...e.values, f_c: { amount: of[i]?.[1] ?? 0, currency: of[i]?.[2] ?? "" } },
+    }));
+  const says = (rows: Entity[], more: object = {}, of: TypeDef = def, field = "f_c") => {
+    const b = block({ type: "number", measure: "sum", field, ...more });
+    const r = computeBlock(b, { [of.id]: of }, () => rows, o);
+    const list = blockRows(b, { [of.id]: of }, () => rows, o);
+    if (!("data" in r) || !("rows" in list)) throw new Error(JSON.stringify(r));
+    return [r.data.total, r.data.unit, r.data.foreign ?? 0, list.rows.length];
+  };
+
+  it("all in one, it is that one; mixed, the one most are in, and how many are left out is said", () => {
+    expect(says(pay([null, 10, "USD"], [null, 5, "USD"]))).toEqual([15, "USD", 0, 2]);
+    expect(says(pay([null, 10, "USD"], [null, 5, "EUR"], [null, 7, "EUR"]))).toEqual([
+      12,
+      "EUR",
+      1,
+      2,
+    ]);
+    expect(says(pay([null, 10, "USD"], [null, 5, "EUR"]))).toEqual([5, "EUR", 1, 1]);
+    expect(says([])).toEqual([0, "EUR", 0, 0]);
+    // Counting them, each one counts.
+    expect(
+      says(pay([null, 10, "USD"], [null, 5, "EUR"]), { measure: "count", field: undefined }),
+    ).toEqual([2, "", 0, 2]);
+  });
+
+  it("a filter chooses among its own rows, and a period does not change it", () => {
+    const rows = pay(["2026-12-01", 10, "USD"], ["2026-11-01", 5, "EUR"], ["2026-11-02", 5, "EUR"]);
+    expect(says(rows, { filterField: "f_estado", filterValue: "o_1" })).toEqual([5, "EUR", 0, 1]);
+    expect(says([rows[0] as Entity], { period: "month" })).toEqual([10, "USD", 0, 1]);
+    expect(says(rows, { period: "month" })).toEqual([0, "EUR", 1, 0]);
+  });
+
+  it("an amount kept as a number is in what its record's currency column says", () => {
+    const f = (id: string, type: "number" | "text") => ({ id, key: id.slice(2), name: id, type });
+    const book: TypeDef = {
+      ...TAREA,
+      roles: { date: "f_fecha", amount: "f_amount" },
+      fields: [
+        ...TAREA.fields,
+        { ...f("f_amount", "number"), label: own },
+        { ...f("f_currency", "text"), name: "Moneda", label: own },
+      ],
+    };
+    const rows = rowsOn(null, null, null).map((e, i) => ({
+      ...e,
+      values: { ...e.values, f_amount: 10, ...(i ? { f_currency: ["", "eur", "JPY"][i] } : {}) },
+    })) as Entity[];
+    expect(says(rows, {}, book, "f_amount")).toEqual([20, "EUR", 1, 2]);
+    expect(says(rows.slice(2), {}, book, "f_amount")).toEqual([10, "JPY", 0, 1]);
+  });
+});
+
+it("task 277 · a ring of values under zero goes by their size, and «Resto» gathers its smallest", () => {
+  const n = { id: "f_n", key: "n", name: "Importe", type: "number", label: own } as const;
+  const options = Array.from({ length: 8 }, (_, i) => ({
+    id: `o_${i}`,
+    name: `Opción ${i}`,
+    label: own,
+  }));
+  const def: TypeDef = {
+    ...TAREA,
+    fields: [
+      ...TAREA.fields.map((f) => (f.id === "f_estado" ? ({ ...f, options } as typeof f) : f)),
+      n,
+    ],
+  };
+  const ring = (of: number[]) => {
+    const rows = rowsOn(...of.map(() => null)).map((e, i) => ({
+      ...e,
+      values: { ...e.values, f_estado: `o_${i}`, f_n: of[i] as number },
+    }));
+    const b = block({
+      type: "graph",
+      shape: "donut",
+      groupBy: "f_estado",
+      measure: "sum",
+      field: "f_n",
+    });
+    const r = computeBlock(b, { [def.id]: def }, () => rows, o);
+    return "data" in r ? r.data.series[0]?.points.map((p) => p.value) : r;
+  };
+  expect(ring([-1, -80, -3, -70, -50, -2, -60, -40])).toEqual([-80, -70, -60, -50, -40, -6]);
+  expect(ring([1, 80, 3, 70, 50, 2, 60, 40])).toEqual([80, 70, 60, 50, 40, 6]);
+});
+
 it("problem 343 · a box ticked or not groups as «Sí» and «No» in the app's language; one never ticked is «No»", () => {
   const done = {
     id: "f_hecha",

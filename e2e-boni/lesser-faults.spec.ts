@@ -95,6 +95,33 @@ for (const size of ["computer", "phone"] as const)
     }
   });
 
+for (const size of ["computer", "phone"] as const)
+  test(`task 277 · a ring of negative values only is drawn, each by its size and with its sum in the middle, on a ${size}`, async ({
+    page: wide,
+    browser,
+  }) => {
+    const examples = year("donut", BACK);
+    let page = wide;
+    if (size === "computer") {
+      await wide.setViewportSize({ width: 1280, height: 900 });
+      await openApp(wide, "/?still", { examples });
+    } else {
+      page = await phone(browser, { examples });
+      await page.locator(".m-chart-row", { hasText: "Gasto por mes" }).tap();
+    }
+    const chart = page
+      .locator(size === "computer" ? ".doc-charts .chart-card .chart" : ".m-chart-body .chart")
+      .filter({ has: page.locator(".donut-total") })
+      .first();
+    await expect(chart.locator(".donut-total")).toHaveText(/^[-−]4[.,]?705|^[-−]4,7/);
+    // A slice for each month: the largest of them longer than the smallest.
+    const long = await chart
+      .locator('svg path[fill="none"][stroke-width]')
+      .evaluateAll((all) => all.map((p) => (p as SVGPathElement).getTotalLength()));
+    expect(long.length).toBe(BACK.length);
+    expect(long[7]!).toBeGreaterThan(long[9]! * 5);
+  });
+
 /** «Rayuela», open whole, with three paragraphs in its note. */
 const THREE = "Primero.\n\nSegundo.\n\nTercero.\n";
 async function openNote(size: "computer" | "phone", wide: Page, browser: Browser) {

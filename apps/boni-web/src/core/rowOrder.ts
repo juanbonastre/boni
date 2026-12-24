@@ -42,6 +42,27 @@ const compare = (f: DataField, x: string | number, y: string | number) =>
         ? 1
         : 0;
 
+/**
+ * The rows in the order they were seen in (`seen`, their ids), whatever their values say now, so that one edited in the
+ * column the table goes by stays where it is under the next click and the next Tab (task 277). One not seen yet goes
+ * after the row it follows in its order.
+ */
+export function keepOrder(rows: DataRow[], seen: readonly string[]): DataRow[] {
+  const place = new Map(seen.map((id, i) => [id, i]));
+  const held = rows.filter((r) => place.has(r.id));
+  const news = new Map<string, DataRow[]>();
+  let last = "";
+  for (const r of rows)
+    if (place.has(r.id)) last = r.id;
+    else news.set(last, [...(news.get(last) ?? []), r]);
+  held.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+  const out = [
+    ...(news.get("") ?? []),
+    ...held.flatMap((r) => (news.has(r.id) ? [r, ...(news.get(r.id) ?? [])] : [r])),
+  ];
+  return out.every((r, i) => r === rows[i]) ? rows : out;
+}
+
 /** Each row's key is read once: reading a date's instant in every comparison of thousands of rows froze the table. */
 export function sortRows(
   rows: DataRow[],

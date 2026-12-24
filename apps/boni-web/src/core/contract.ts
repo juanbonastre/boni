@@ -155,7 +155,7 @@ export interface ChartData {
   subtitle?: string | null;
   kind: string;
   measure?: string;
-  /** "EUR", "min" (a time, in minutes) or "" (counts). */
+  /** The currency of its amounts («EUR»), "min" (a time, in minutes) or "" (counts). */
   unit?: string;
   series: ChartSeries[];
   total?: number | null;
@@ -171,6 +171,8 @@ export interface ChartData {
   stale?: boolean;
   /** Rows its total counts that its time axis cannot place, for having no date. */
   undated?: number;
+  /** Rows its total leaves out, for being in another currency. */
+  foreign?: number;
 }
 
 export interface Period {

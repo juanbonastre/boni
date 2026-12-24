@@ -308,6 +308,27 @@ describe("the export", () => {
   });
 });
 
+describe("task 277 · a CSV's columns are called as in the table", () => {
+  it("by their names, a renamed one by its new one, and a name is a cell like any other", () => {
+    const s = store();
+    const id = makeType(s, "recado", "Recado", [field("nota", "text"), field("extra", "text")]);
+    const rename = (at: string, name: string) => {
+      const f = s.schema().types[id]?.fields.find((x) => x.key === at);
+      if (!f) throw new Error(`no field ${at}`);
+      s.applySchema(
+        { op: "rename_field", type: id, field: f.id, key: f.key, name, label: f.label },
+        { actor: "user" },
+      );
+    };
+    rename("nota", 'Nota "larga", con comas');
+    rename("extra", "=Extra");
+    entry(s, id, "recados/uno.md", { title: "Recado inventado", nota: "Uno", extra: "Dos" });
+    const [head] = text(readZip(exportZip(s, { now: NOW })), "csv/recado.csv").split("\r\n");
+    const title = s.schema().types[id]?.fields.find((f) => f.key === "title")?.name;
+    expect(head).toBe(`\ufeffid,${title},"Nota ""larga"", con comas",'=Extra,Nota del vault,body`);
+  });
+});
+
 describe("a list with no options yet", () => {
   it("is exported with a schema any validator takes (an `enum` is never empty), and comes back", () => {
     const s = store();

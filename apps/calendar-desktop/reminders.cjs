@@ -4,6 +4,7 @@
 // a file (a mark of each one and its time, nothing that says which event it is).
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
+const { writeWhole } = require("./desktop-prefs.cjs");
 
 /** How often the clock is looked at while something waits (ms). */
 const LOOK_EVERY = 30_000;
@@ -52,8 +53,7 @@ function createReminders({
         had: Object.fromEntries(had),
         shown: Object.fromEntries(shown),
       });
-      fs.writeFileSync(`${file}.tmp`, text);
-      fs.renameSync(`${file}.tmp`, file);
+      writeWhole(file, text);
     } catch {
       // Remembered until the app closes; the reminders themselves go on.
     }

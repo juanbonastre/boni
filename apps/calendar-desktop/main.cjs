@@ -26,6 +26,7 @@ const {
   savePrefs,
   serverOrigin,
   setAutostart,
+  writeWhole,
 } = require("./desktop-prefs.cjs");
 const { createReminders } = require("./reminders.cjs");
 
@@ -441,7 +442,7 @@ function remember(what, origin, yes) {
   if (had.includes(origin) === yes) return;
   peekOrigins[what] = yes ? [...had, origin] : had.filter((o) => o !== origin);
   try {
-    fs.writeFileSync(peekFile(), JSON.stringify(peekOrigins));
+    writeWhole(peekFile(), JSON.stringify(peekOrigins));
   } catch {
     // known until the calendar is quit
   }
