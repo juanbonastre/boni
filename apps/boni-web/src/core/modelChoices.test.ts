@@ -1,6 +1,6 @@
 // What «Modelo» offers and what «Modelos» says of a model (docs/automatizaciones.md §5.16): the options of a step, the
 // chat's, the list's order after a move, and their time with a large account (A-15).
-import { cpu, TIMED, under } from "@boni/pace";
+import { measure, TIMED, under } from "@boni/pace";
 import { describe, expect, it } from "vitest";
 import { parseModelChoices, parseModelsList } from "./agent.ts";
 import {
@@ -171,27 +171,29 @@ describe("«Modelo» and «Modelos» as data", () => {
         answers: models[i]?.id ?? null,
         state: i % 5 ? "ok" : "expired",
       }));
-      const start = cpu();
       const c = choices({ tags, models });
       // Each step keeps a model, a tag, nothing or one gone; the panel makes one step's options when it opens.
-      const made = Array.from({ length: 200 }, (_, k) =>
-        modelOptions(
-          c,
-          k % 4 === 0
-            ? ""
-            : k % 4 === 1
-              ? (tags[k % 20]?.id as string)
-              : k % 4 === 2
-                ? (models[k % 60]?.id as string)
-                : "openrouter:ejemplo/ya-no",
-        ),
-      );
-      const ms = cpu() - start;
+      const make = () =>
+        Array.from({ length: 200 }, (_, k) =>
+          modelOptions(
+            c,
+            k % 4 === 0
+              ? ""
+              : k % 4 === 1
+                ? (tags[k % 20]?.id as string)
+                : k % 4 === 2
+                  ? (models[k % 60]?.id as string)
+                  : "openrouter:ejemplo/ya-no",
+          ),
+        );
+      // The median of five after one to warm: timed once, cold, it took 8 to 11 ms on a free machine, and 17 once in CI.
+      const m = measure(make, { on: "cpu", runs: 5, warm: 1 });
+      const made = m.value;
       expect(c?.models).toHaveLength(60);
       expect(made[3]?.gone).toBe("ya-no");
       expect(made[1]?.tags).toHaveLength(20);
       // Measured here (2026-11-18, idle): about 2 ms for the 200.
-      under(ms, 16, "cpu", "the options of 200 steps with 60 models and 20 tags");
+      under(m, 16, "the options of 200 steps with 60 models and 20 tags");
     },
   );
 });

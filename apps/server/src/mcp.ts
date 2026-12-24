@@ -949,7 +949,7 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
       const t = Object.values(c.store.schema().types).find(
         (d) => d.key === given || d.id === given,
       );
-      if (t && closedToAi(v.level(t.id))) {
+      if (t && !v.ro.schema().types[t.id]) {
         out[k] = NOWHERE;
         continue;
       }
@@ -961,7 +961,7 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): Args {
       const p = calendarDefs(c.store).find(
         (d) => d.def.id === given || d.path?.some((n) => n.id === given),
       );
-      if (p && closedToAi(v.level(p.type))) {
+      if (p && !v.ro.schema().types[p.type]) {
         out[k] = NOWHERE;
         continue;
       }

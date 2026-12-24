@@ -274,6 +274,8 @@ const pathIn = (dir: string, sha256: string) => join(dir, sha256.slice(0, 2), sh
 const uploadId = (at: number, id: string) =>
   `up-${String(Math.max(0, at)).padStart(15, "0")}-${id}`;
 
+/** The type of a file nobody knows the type of. */
+const UNKNOWN = "application/octet-stream";
 const MIME = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
 export const SHA_IN_TEXT = /[0-9a-f]{64}/g;
 
@@ -410,6 +412,9 @@ export function openFiles(
       db.prepare(
         "UPDATE files SET unref = NULL, disk = CASE WHEN ? > 0 AND disk = 0 THEN ? ELSE disk END WHERE sha256 = ?",
       ).run(t.disk ? 1 : 0, diskMark(t) || 1, sha256);
+      // First kept under a name that did not say what it is: now it is known (task 274).
+      if (was.mime === UNKNOWN && mime.toLowerCase() !== UNKNOWN)
+        db.prepare("UPDATE files SET mime = ? WHERE sha256 = ?").run(mime.toLowerCase(), sha256);
       if (blob && "from" in blob)
         db.prepare("DELETE FROM file_parts WHERE sha256 = ?").run(blob.from);
       return;

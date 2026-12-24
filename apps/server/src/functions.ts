@@ -96,7 +96,7 @@ export function inputFor(
       return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
     // To an assistant that does not know of it, as one that is not there (DT-22).
     const asks = actors.filter((a) => kindOf(a) === "assistant");
-    if (asks.length && store.access.level(asks, t.id) === "none")
+    if (asks.length && (!visible[t.id] || store.access.granted(asks, t.id) === "none"))
       return { ok: false, error: "missing", message: `no hay ninguna colección «${r.collection}»` };
     // Restricted and private collections are not given to a function (only with the owner's permission, E5).
     if (!visible[t.id] || !reaches(store.access.granted(actors, t.id), "read"))

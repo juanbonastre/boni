@@ -65,6 +65,7 @@ import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
 import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
+import { searchTerms, searchText } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
@@ -306,7 +307,10 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
    * aside: those with them all in the title first (task 169: a title with the words in its middle came after notes
    * that only mentioned them), then those with them in the text; `in: "title"`, the first alone.
    */
-  search(text: string, opts?: { type?: TypeId; limit?: number; in?: "title" }): EntityId[];
+  search(
+    text: string,
+    opts?: { type?: TypeId; types?: readonly TypeId[]; limit?: number; in?: "title" },
+  ): EntityId[];
   /** The last operation's number: the version devices sync from. */
   version(): number;
   changesSince(version: number): {
@@ -844,7 +848,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const insert = db.prepare("INSERT INTO links (src, field, dst, pos) VALUES (?, ?, ?, ?)");
       for (const [pos, dst] of ids.entries()) insert.run(e.id, f.id, dst, pos);
     }
-    // The search index: title and every text, nothing of deleted entities. A record's entry is found by its rowid
+    // The search index: title and what it says (searchText.ts), nothing of deleted entities. A record's entry is found by its rowid
     // (`fts_rows`, migration 31): FTS5 does not key `entity`, so finding it by that column read the whole index and a
     // write cost more the more records the store had (task 137). The entry keeps its rowid when it is rewritten.
     const at = db.prepare("SELECT rid FROM fts_rows WHERE entity = ?").get(e.id) as
@@ -853,17 +857,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     if (at) db.prepare("DELETE FROM entities_fts WHERE rowid = ?").run(at.rid);
     if (e.deleted === undefined && def) {
       const title = e.values[def.titleField];
-      const texts = def.fields
-        .filter((f) => (f.type === "text" || f.type === "longtext") && f.id !== def.titleField)
-        .map((f) => e.values[f.id])
-        .filter((v): v is string => typeof v === "string");
       const put = db
         .prepare("INSERT INTO entities_fts (rowid, entity, title, text) VALUES (?, ?, ?, ?)")
         .run(
           at?.rid ?? null,
           e.id,
           typeof title === "string" ? title : "",
-          [...texts, e.body ?? ""].join("\n"),
+          searchText(def, e.values, e.body),
         );
       if (!at)
         db.prepare("INSERT INTO fts_rows (entity, rid) VALUES (?, ?)").run(
@@ -1649,20 +1649,18 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         field: string;
       }[],
     search(text, o = {}) {
-      // Every word as a quoted prefix: the text is never FTS syntax (no operators, no columns). Composed (NFC), so a
-      // decomposed accent does not split a word; the index folds accents and case (unicode61).
-      const words = text.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
-      if (!words.length) return [];
-      const terms = words.map((w) => `"${w}"*`).join(" ");
+      const terms = searchTerms(text);
+      if (terms === null) return [];
       const limit = o.limit ?? 50;
+      const of = o.type ? [o.type] : (o.types ?? null);
       const found = (q: string) =>
         (
           db
             .prepare(
               `SELECT f.entity AS id FROM entities_fts f JOIN entities e ON e.id = f.entity
-               WHERE entities_fts MATCH ? AND e.deleted IS NULL ${o.type ? "AND e.type = ?" : ""} ORDER BY rank LIMIT ?`,
+               WHERE entities_fts MATCH ? AND e.deleted IS NULL ${of ? `AND e.type IN (${of.map(() => "?").join(", ")})` : ""} ORDER BY rank LIMIT ?`,
             )
-            .all(...([q, ...(o.type ? [o.type] : []), limit] as (string | number)[])) as {
+            .all(...([q, ...(of ?? []), limit] as (string | number)[])) as {
             id: string;
           }[]
         ).map((r) => r.id);

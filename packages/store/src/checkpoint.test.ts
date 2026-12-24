@@ -1,10 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { label } from "@boni/entities";
 import { clock } from "@boni/pace";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkpointOnce, startCheckpoints, walBytes } from "./checkpoint.ts";
 import { openUserStore, type UserStore } from "./store.ts";
 
@@ -205,7 +206,104 @@ describe("checkpoints of the WAL from a thread of their own (task 43)", () => {
     const t0 = clock();
     while (lines.length < 2 && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
     expect(lines.length).toBeGreaterThanOrEqual(2);
-    for (const l of lines) expect(l).toMatch(/^wal checkpoint failed: .*fsync/);
+    for (const l of lines) expect(l).toMatch(/^wal sync failed: .*fsync/);
     expect(done).toEqual([]);
+  });
+
+  it("A-60 · after a sync that failed the WAL is written again, the same, and synced: the next sync alone would answer well without it (task 174)", {
+    timeout: 30_000,
+  }, async () => {
+    const { store, path } = filled({ autoCheckpoint: false });
+    checkpointOnce(path);
+    store.setSetting("look", "0"); // the WAL starts over: far from its frames
+    const file = await open(`${path}-wal`, "r");
+    const sync = vi.spyOn(Object.getPrototypeOf(file) as typeof file, "sync");
+    await file.close();
+    cleanups.push(() => sync.mockRestore());
+    sync.mockRejectedValueOnce(new Error("EIO: i/o error, fsync"));
+    const wal = readFileSync(`${path}-wal`);
+    const written = statSync(`${path}-wal`).mtimeMs;
+    const lines: string[] = [];
+    const cp = startCheckpoints({ paths: () => [path], everyMs: 20, log: (l) => lines.push(l) });
+    cleanups.push(() => cp.stop());
+    const t0 = clock();
+    const looks = async (n: number) => {
+      while (sync.mock.calls.length < n && clock() - t0 < 15_000)
+        await new Promise((r) => setTimeout(r, 20));
+    };
+    while (lines.length < 2 && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
+    expect(lines[0]).toMatch(/^wal sync failed: .*EIO/);
+    expect(lines[1]).toBe("wal written again: user.db");
+    expect(statSync(`${path}-wal`).mtimeMs).toBeGreaterThan(written);
+    expect(readFileSync(`${path}-wal`).equals(wal)).toBe(true);
+    // Once is enough, and saves go on into the same WAL.
+    store.setSetting("look", "1");
+    await looks(sync.mock.calls.length + 2);
+    expect(lines).toHaveLength(2);
+    expect(readFileSync(`${path}-wal`).subarray(16, 24)).toEqual(wal.subarray(16, 24));
+    expect(store.setting("look")).toBe("1");
+  });
+
+  it("A-60 · a look with no store open does not stop the next ones (task 174)", async () => {
+    const { store, path } = filled({ autoCheckpoint: false });
+    checkpointOnce(path);
+    store.setSetting("look", "0"); // far from its frames: only a sync can be told
+    let looks = 0;
+    let synced = 0;
+    const cp = startCheckpoints({
+      paths: () => (looks++ ? [path] : []),
+      everyMs: 20,
+      onDone: () => synced++,
+    });
+    cleanups.push(() => cp.stop());
+    const t0 = clock();
+    while (!synced && clock() - t0 < 4000) await new Promise((r) => setTimeout(r, 20));
+    expect(synced).toBeGreaterThan(0);
+  });
+
+  it("A-60 · with little room on the disk the WAL is checkpointed at each look, so it starts over instead of growing until saves are refused (task 174)", {
+    timeout: 30_000,
+  }, async () => {
+    const { store, path } = filled({ autoCheckpoint: false });
+    checkpointOnce(path);
+    store.setSetting("look", "0");
+    const lines: string[] = [];
+    const cp = startCheckpoints({
+      paths: () => [path],
+      everyMs: 20,
+      minFree: Number.MAX_SAFE_INTEGER,
+      log: (l) => lines.push(l),
+    });
+    cleanups.push(() => cp.stop());
+    const t0 = clock();
+    for (let i = 1; i <= 3; i++) {
+      while (lines.length < i && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
+      store.setSetting("look", String(i));
+    }
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    for (const l of lines) expect(l).toMatch(/^wal checkpoint: user\.db /);
+  });
+
+  it("A-60 · a checkpoint that takes long does not put off the syncs (task 174)", {
+    timeout: 30_000,
+  }, async () => {
+    const { path } = filled({ autoCheckpoint: false });
+    // A database held by another connection keeps the worker waiting for it: five seconds.
+    const held = join(path, "..", "held.db");
+    const other = new DatabaseSync(held);
+    other.exec("PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; CREATE TABLE t (x)");
+    const said: string[] = [];
+    const cp = startCheckpoints({
+      paths: () => [held, path],
+      everyMs: 20,
+      minFrames: 1,
+      onDone: () => said.push("synced"),
+      log: (l) => said.push(l),
+    });
+    cleanups.push(() => cp.stop());
+    const t0 = clock();
+    while (said.length < 2 && clock() - t0 < 15_000) await new Promise((r) => setTimeout(r, 20));
+    other.close();
+    expect(said.slice(0, 2)).toEqual(["synced", "synced"]);
   });
 });

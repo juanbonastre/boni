@@ -236,6 +236,30 @@ describe("a connected assistant, at each level", () => {
     }
   });
 
+  it("DT-22: a closed collection where a rule opens some records is there for it, as it is listed, and at «nada» it is not", async () => {
+    const find = { collection: "plan", action: "find" };
+    const uses = made(store, [START, ["Buscar", "collection", find]], { at: Date.now() });
+    ok(uses.publish(Date.now()));
+    const horas = store.schema().types[PLAN]?.fields.find((f) => f.key === "horas")?.id as string;
+    store.setAiAccess(PLAN, "restricted", "portatil");
+    const rename = () => mcp("rename_collection", { type: "plan", name: "Otro" });
+    const named = async () =>
+      (await mcp("automations_describe", {})).text.includes('"collection": "plan"');
+    const nowhere = (await mcp("rename_collection", { type: "nohay", name: "Otro" })).text;
+    expect([await named(), (await rename()).text]).toEqual([false, nowhere]);
+    const rule = { type: PLAN, filter: [{ field: horas, op: "is", value: 3 }] };
+    const id = store.setAiRule({ ...rule, level: "visible" }, "portatil", { unlock: true });
+    try {
+      expect((await mcp("query", { collection: "Planes" })).text).toContain("huerto");
+      expect(await named()).toBe(true);
+      expect((await rename()).text).toContain("not writable for a model");
+      give("none");
+      expect([await named(), (await rename()).text]).toEqual([false, nowhere]);
+    } finally {
+      store.removeAiRule(id, "portatil", { unlock: true });
+    }
+  });
+
   it("DT-20: with «lee» it changes nothing, and is told what it may do", async () => {
     const e = plan();
     give("read");

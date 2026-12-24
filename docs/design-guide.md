@@ -501,7 +501,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     opened after that says «Página en la papelera» or «Fila borrada» in a toast and leaves what was open.
     The cells of the notice are kept on the device until decided, also when «Sobrescribir» is refused. In a browser,
     closing or loading the page again asks first while something typed is kept nowhere (`core/leaving.ts`): a form's
-    panel, a cell that does not read, an automation changed elsewhere, a proposal being corrected.
+    panel, a cell that does not read, an automation changed elsewhere, a proposal being corrected, a file still going up
+    (task 274: a table's, the conversation's or one pasted into a text).
   - **Over a limit** (task 217). No field cuts in silence. A paste or a drop that does not fit in a field with a limit
     says «Texto cortado: aquí caben 120 caracteres» in a toast (`core/cutPaste.ts`, one listener for every field, now
     and later). Where cutting would lose what was meant (a message to Boni, 8,000; a note, 1,000,000; a collection's
@@ -1300,7 +1301,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   and in a message to Boni (task 238);
   one alone over 5 MB names the collection that does take it, up to 1 GB, with «Abrir» to go there (on a phone, only
   one whose «+» is a file; task 213).
-  The arrows go from block to block as in a document; a block that is
+  A key pressed the moment the text takes the focus (↓ from the page's name, Tab, a menu that closed) does its work: the
+  caret goes on from where that key left it (task 271). The arrows go from block to block as in a document; a block that is
   not text (a line, a picture, a page) is selected on the way, outlined in the accent (2 px), and what is typed or
   pasted then goes in a line after it, never in its place (Supr and Retroceso delete it). Retroceso at the start of the
   line after one, and Supr at the end of the line before, select it first; with Ctrl, at a line's edge, they do the same
@@ -1462,6 +1464,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
+  Their text is all they say (D-93): the phones, addresses and webs of a record, and every word of a page's blocks.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
