@@ -722,7 +722,11 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   settings and the user at the bottom. **«Papelera»** lists everything deleted, the latest first (task 211): pages,
   rows, notes, files and conversations, each with its title, in `--muted` where it was and when it went («Tareas · hoy,
   09:12»; a file whose contents are no longer kept adds «sin contenido») and «Restaurar», which puts it back where it
-  was; fifty at a time, with «Cargar más». Deleting never asks (the notice has «Deshacer», and `Ctrl+Z` does the same,
+  was; fifty at a time, with «Cargar más». **«Borrar para siempre»** (a bin at each row's end) and **«Vaciar»** (by the
+  cross) have no «Deshacer» (task 238, D-73), so each is pressed twice: the first press turns the button, in its place,
+  into the question in `--bad` («¿Para siempre? Pulsa otra vez»), with nothing else to press in that row; a double click
+  and Enter held down are one press; leaving it (Tab, a press elsewhere) takes the question back. They are not there on
+  a shared device nor with a server of before. Deleting never asks (the notice has «Deshacer», and `Ctrl+Z` does the same,
   also once the notice is gone, on the screen that the deletion left, while no text is being written: task 220), except
   a file that pages show: «Fichero en uso», «En 2 páginas», «Cancelar» and «Borrar». **Every dialog over the
   page** (these two, «Buscar», «Ajustes», an image, an automation's windows, the phone's sheets) takes the focus as it
@@ -1137,13 +1141,18 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   text before the caret joins the first, the text after it the last; a table's lines and a callout's stay together, as
   do the lines of a paragraph when the page would pass its 1,000 blocks, and
   what was copied in Boni comes back as the blocks it was: task 217; those of the page's grid on rows of their own
-  where they are pasted, side by side as they were, or in the column they are pasted in: task 220); what is pasted is always plain text. A picture
+  where they are pasted, side by side as they were, or in the column they are pasted in: task 220). **What is copied
+  elsewhere keeps its format** (task 238, D-67; `core/pasteHtml.ts`): headings, lists with their nesting, boxes to tick,
+  quotes, code, tables and lines come in as blocks, and bold, italics, struck words, code and links as Markdown; its
+  colours, fonts and pictures do not. One Ctrl+Z takes it all back. **Ctrl+Mayús+V** pastes the text alone, as do a
+  code block and the inside of a format. A picture
   or a file pasted or dropped is kept in Boni (where the account keeps such files: asked once when there are several
   collections of files) and shown where it fell. Those that could not be kept are named in one notice, each with its
   reason («No se guardaron 2 ficheros: «vacio.txt» (está vacío); …»), with «Reintentar» when it was the connection
   or when the question of where they go was let go (task 220);
   a name Boni does not take (a dot before, a slash, too long) is changed for one it does, keeping its extension, and one
-  already there gets a number («acta (2).pdf»): nothing is written over (task 223);
+  already there gets a number («acta (2).pdf»): nothing is written over (task 223), and the same in a table of files
+  and in a message to Boni (task 238);
   one alone over 5 MB names the collection that does take it, up to 1 GB, with «Abrir» to go there (on a phone, only
   one whose «+» is a file; task 213).
   The arrows go from block to block as in a document; a block that is
@@ -1184,8 +1193,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   («Dirección del enlace»: `example.com` becomes `https://example.com`; what is no web address says «No es una
   dirección»; Enter applies, Esc leaves). With the caret in a link the menu shows its address as plain text, «Abrir»
   (web addresses only), «Cambiar» and «Quitar» (its words stay). **Ctrl+click** on a link opens it; a click alone
-  puts the caret in it. An address pasted over words makes them its link; anything else pasted is plain text, HTML
-  never painted. **A mention opens what it names** (task 110, D-71): **Ctrl+click** on `[[Título]]` (as on a link)
+  puts the caret in it. An address pasted over words makes them its link; what is pasted inside a line keeps
+  its bold, italics and links as Markdown, HTML never painted. **A mention opens what it names** (task 110, D-71): **Ctrl+click** on `[[Título]]` (as on a link)
   opens the record or page of that exact title, case and outer spaces aside (as the MCP's `read` and a relation by
   title find it), in any collection; a mail opens as a mail does. With the caret in a mention (a click alone, or a tap
   on the phone) the menu shows its title as plain text and «Abrir». It never guesses: with no record of that title
@@ -2714,7 +2723,7 @@ AU-222). Who answers it or puts it away is what the server
   the top level dropped on another card or frame goes inside it, also with «Deshacer». **The right button** on a
   card or a mother's frame (task 77) opens its actions where the pointer is: Abrir, «Abrir {padre}» (one inside
   another), Cambiar nombre (the name form, filled), Nueva colección dentro, «Sacar de {padre}» (to its parent's
-  parent, with «Deshacer») and Borrar (only an empty one, greyed otherwise; with «Deshacer», as «Mis datos»' bin);
+  parent, with «Deshacer») and Borrar (only an empty one, with «Deshacer»; one that is not says why, as «Mis datos»' bin does: task 238);
   a collection a connector fills, only Abrir. An arrow released back on its own card relates nothing. What the diagram changes shows in «Mis datos»' table at once (its rows read again). **A collection's «Diagrama»** is one more of its layouts (Tabla, Tablero, Lista, Galería,
   Calendario, Diagrama): the same canvas over her branch, with the collections a relation joins to it as dashed
   cards without fields.

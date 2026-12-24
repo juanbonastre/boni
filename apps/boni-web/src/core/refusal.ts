@@ -100,6 +100,8 @@ export function refusalText(t: T, lang: string, e: unknown, what: Saving): strin
     case "not-found":
     case "deleted":
       return t(GONE[what]);
+    case "purged":
+      return t("trash.purged");
     case "bad-values":
       return t(typeof body.kind === "string" ? (BAD[body.kind] ?? "db.bad.value") : no);
     default:

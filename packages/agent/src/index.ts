@@ -63,6 +63,7 @@ export {
   restoreConversation,
   type TurnChip,
   type TurnView,
+  trashedTurns,
   turnByRun,
   turnOfRun,
   turnViews,

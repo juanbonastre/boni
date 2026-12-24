@@ -940,6 +940,14 @@ export interface RunChange {
   collection: string;
   undone: boolean;
 }
+/** A change of a run in words; of what was deleted for good since (D-73) there is no name left. */
+export const changeWords = (
+  t: (key: string, params?: Record<string, string | number>) => string,
+  c: { action: string; title: string; collection: string },
+): string =>
+  c.title || c.collection
+    ? t(`log.change.${c.action}`, { title: c.title, collection: c.collection })
+    : t("log.change.gone");
 const count = (v: unknown): number =>
   typeof v === "number" && Number.isInteger(v) && v >= 0 ? Math.min(v, 1_000_000) : 0;
 function runWhat(v: unknown): RunWhat | undefined {
@@ -4311,21 +4319,33 @@ export class AgentApi {
     return { page: ids[0], ids };
   };
   /** «Papelera» (apps/server/src/trash.ts): what was deleted, the latest first, a page at a time from `before`. */
-  trash = async (before?: string): Promise<{ items: TrashItem[]; next: string | null }> => {
+  trash = async (
+    before?: string,
+  ): Promise<{ items: TrashItem[]; next: string | null; purge: boolean }> => {
     const b = await this.call(
       "GET",
       before ? `?before=${queryValue(before)}` : "",
       undefined,
       "api/pages-trash/all",
     );
-    if (!isObj(b)) return { items: [], next: null };
+    if (!isObj(b)) return { items: [], next: null, purge: false };
     return {
       items: (Array.isArray(b.items) ? b.items : []).flatMap((x) => {
         const i = parseTrashItem(x);
         return i ? [i] : [];
       }),
       next: str(b.next, 120),
+      // A server of before deletes nothing for good, and does not say so; nor may a shared device.
+      purge: b.purge === true,
     };
+  };
+  /** «Borrar para siempre»: one thing of the trash, with its history and no Undo (D-73). */
+  purge = async (id: string): Promise<void> => {
+    await this.call("DELETE", `/${encodeURIComponent(id)}`, undefined, "api/pages-trash");
+  };
+  /** «Vaciar»: all of it up to the latest one seen, by when it was deleted. */
+  emptyTrash = async (until: number): Promise<void> => {
+    await this.call("DELETE", `?until=${until}`, undefined, "api/pages-trash");
   };
   /** The pages in the trash alone: what a page's link to one of them says (problem 342). */
   trashedPages = async (): Promise<PageInfo[]> => {

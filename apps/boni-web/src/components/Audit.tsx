@@ -289,7 +289,10 @@ function ChangeRow({
       <span className="audit-change-on">
         <span className="audit-ellipsis muted">
           {names.types[c.type] && !schema ? `${names.types[c.type]} · ` : ""}
-          {c.type && c.kind !== "delete" && (!schema || names.types[c.type]) ? (
+          {c.type &&
+          c.kind !== "delete" &&
+          c.kind !== "purge" &&
+          (!schema || names.types[c.type]) ? (
             <button
               type="button"
               className="link-btn"

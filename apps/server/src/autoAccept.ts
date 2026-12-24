@@ -254,7 +254,12 @@ export function judgeAlone(store: UserStore, now: number): void {
     if (!ops.length) continue;
     const gone =
       !store.runUndoable(run) ||
-      ops.some((o) => o.kind === "create" && store.get(o.target)?.entity.deleted !== undefined);
+      ops.some((o) => {
+        if (o.kind !== "create") return false;
+        const made = store.get(o.target)?.entity;
+        // In the trash, or gone from it for good.
+        return !made || made.deleted !== undefined;
+      });
     if (gone) store.journal.setDecisionResult(d.id, "wrong", now);
     else if (now - d.at >= JUDGE_AFTER) {
       store.journal.setDecisionResult(d.id, "right", now);

@@ -237,12 +237,13 @@ export interface Host {
    * Sends a file dropped on Boni's window, or chosen with «Adjuntar», to `POST /api/data/files/upload` (A-24), saying
    * how much has gone: the desktop app streams it from disk (its uploads.cjs), a browser with its own request. None on
    * the phone: there the page never has the file (`chooseFiles`). `place`: the collection it is added to, as the end
-   * of the path (`uploadPlace`).
+   * of the path (`uploadPlace`). `name`: the one it goes with, when its own is none the server takes (`acceptedName`).
    */
   uploadFile?: (
     file: File,
     progress: (sent: number, size: number) => void,
     place?: string,
+    name?: string,
   ) => Promise<UploadAnswer>;
   /**
    * The phone's own picker for «Adjuntar» in the conversation (Android, task 114): what was chosen (none if
@@ -267,7 +268,11 @@ export interface Host {
 export interface ChosenFile {
   name: string;
   size: number;
-  send(progress: (sent: number, size: number) => void, place?: string): Promise<UploadAnswer>;
+  send(
+    progress: (sent: number, size: number) => void,
+    place?: string,
+    name?: string,
+  ): Promise<UploadAnswer>;
 }
 
 export interface EmbedHost {
@@ -318,6 +323,7 @@ declare global {
         file: File,
         progress: (sent: number, size: number) => void,
         place?: string,
+        name?: string,
       ): Promise<UploadAnswer>;
       keepUnsent?(text: string): void;
     };
@@ -385,8 +391,10 @@ function desktopHost(b: NonNullable<Window["boniDesktop"]>): Host {
             file: File,
             progress: (sent: number, size: number) => void,
             place?: string,
+            name?: string,
           ) =>
-            b.uploadFile?.(file, progress, place) ?? Promise.resolve({ error: "offline" as const }),
+            b.uploadFile?.(file, progress, place, name) ??
+            Promise.resolve({ error: "offline" as const }),
         }
       : {}),
     // A shell from before 0.4.88 has none: the store's own write keeps the list then.
@@ -614,9 +622,9 @@ export function browserHost(): Host {
         }
       },
     },
-    uploadFile(file, progress, place) {
+    uploadFile(file, progress, place, name = file.name) {
       const token = safeGet(TOKEN_KEY);
-      const path = uploadPath(file.name, place);
+      const path = uploadPath(name, place);
       if (!token || !path) return Promise.resolve({ error: path ? "offline" : "bad-name" });
       if (file.size > MAX_DROP_BYTES) return Promise.resolve({ error: "too-big" });
       // XMLHttpRequest says how much of the body has gone; fetch does not.

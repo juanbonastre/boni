@@ -260,10 +260,12 @@ export function fresh(
 const inPlace = (b: Block, { row, col, w }: NonNullable<Block["at"]>): Block =>
   ({ ...b, at: { row, col, w, ...(b.at?.h ? { h: b.at.h } : {}) } }) as Block;
 
+const ITEMS: ReadonlySet<string> = new Set(["bullet", "numbered", "todo"]);
 /**
  * Blocks pasted into a text block where its text is selected (`start`..`end`): the text before joins the first one
- * when that is plain text, the text after joins the last; an empty plain block becomes the first one. Where the
- * caret ends: at the end of what was pasted.
+ * when that is plain text, the text after joins the last; an empty plain block becomes the first one, and an empty
+ * item the first of a list. A table keeps its lines to itself (task 238). Where the caret ends: at the end of what was
+ * pasted.
  */
 export function pastedInto(
   blocks: readonly Block[],
@@ -279,14 +281,16 @@ export function pastedInto(
   const made = fresh(incoming, newId, indentOf(here), here.at, blocks);
   const out: Block[] = [];
   const first = made[0] as Block;
-  if (!head && here.type === "text") out.push({ ...first, id: here.id } as Block);
-  else if (first.type === "text" && isTextBlock(first))
+  const table = (b: Block) => b.type === "text" && !!tableOf(b.text);
+  if (!head && (here.type === "text" || (ITEMS.has(here.type) && ITEMS.has(first.type))))
+    out.push({ ...first, id: here.id } as Block);
+  else if (first.type === "text" && isTextBlock(first) && !table(first))
     out.push({ ...here, text: head + first.text });
   else out.push({ ...here, text: head }, first);
   out.push(...made.slice(1));
   const last = out[out.length - 1] as Block;
   let focus: { block: string; at: number };
-  if (isTextBlock(last) && last.type !== "code") {
+  if (isTextBlock(last) && last.type !== "code" && !table(last)) {
     focus = { block: last.id, at: last.text.length };
     out[out.length - 1] = { ...last, text: last.text + tail } as Block;
   } else {

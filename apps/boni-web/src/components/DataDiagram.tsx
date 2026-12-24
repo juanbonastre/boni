@@ -680,7 +680,6 @@ function Canvas({
                         danger
                         icon={<Trash2 size={14} strokeWidth={1.8} />}
                         label={t("data.delete")}
-                        disabled={menuType.count > 0}
                         onClick={() => {
                           close();
                           void deleteRows(SYS.data.id, [`${SYS.data.row}${menuType.id}`]);
