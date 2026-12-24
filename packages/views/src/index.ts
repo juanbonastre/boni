@@ -15,6 +15,7 @@ export * from "./dates.ts";
 export { type EntityProfileOptions, entityMonths, entityProfile } from "./entities.ts";
 export { filterErrors, liveRules, matchesFilters } from "./filter.ts";
 export {
+  appendMarkdown,
   blockKey,
   blocksToMarkdown,
   findPart,

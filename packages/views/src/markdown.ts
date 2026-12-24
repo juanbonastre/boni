@@ -241,17 +241,14 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     before = out.length;
     let line = lines[i] as string;
     // A code fence: its lines as they are, until a closing fence of the same character, at least as long (Markdown).
-    const fence = /^(\s*)(`{3,}|~{3,})\s*(?:([\w+-]+)\s*)?$/.exec(line);
+    const fence = FENCE.exec(line);
     if (fence) {
       flush();
       const marker = fence[2] as string;
-      const char = marker[0] as string;
-      const min = marker.length;
       const body: string[] = [];
       let j = i + 1;
       while (j < lines.length) {
-        const c = (lines[j] as string).trim();
-        if (c.length >= min && [...c].every((x) => x === char)) break;
+        if (closes(lines[j] as string, marker)) break;
         body.push(lines[j] as string);
         j++;
       }
@@ -465,6 +462,28 @@ const quoted = (text: string): string =>
     .split("\n")
     .map((l) => (l ? `> ${l}` : ">"))
     .join("\n");
+
+/** The line that opens a code fence: its indentation, its marks and its language. */
+const FENCE = /^(\s*)(`{3,}|~{3,})\s*(?:([\w+-]+)\s*)?$/;
+/** Whether `line` closes the fence `marker` opened: only the same mark, at least as many times. */
+const closes = (line: string, marker: string): boolean => {
+  const c = line.trim();
+  return c.length >= marker.length && [...c].every((x) => x === marker[0]);
+};
+
+/**
+ * `text` added on a line of its own at the end of `md`. A code fence `md` never closed is closed first: what is added
+ * after it would be read as more of its code (task 249).
+ */
+export function appendMarkdown(md: string, text: string): string {
+  let open: string | null = null;
+  for (const line of md.split(/\r?\n/)) {
+    if (open === null) open = FENCE.exec(line)?.[2] ?? null;
+    else if (closes(line, open)) open = null;
+  }
+  const lines = md && !md.endsWith("\n") ? `${md}\n` : md;
+  return `${lines}${open === null ? "" : `${open}\n`}${text}`;
+}
 
 /** A fence long enough that no line of `text` can close it (its longest leading run of the same character, plus one). */
 function fenceFor(text: string): string {

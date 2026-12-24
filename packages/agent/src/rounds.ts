@@ -198,8 +198,10 @@ export const answerKeys = (call: Pick<AgentCall, "answer" | "cites">): string[] 
 /** The catalogue a round's plan is validated with: only these tools, with these arguments. */
 export function roundCatalog(call: Pick<AgentCall, "answer" | "cites" | "codeTools">): PlanCatalog {
   const tools: Record<string, { names: string[]; required: string[]; objects?: string[] }> = {
-    create: { names: ["collection", "fields"], required: ["collection", "fields"] },
-    update: { names: ["collection", "id", "fields"], required: ["collection", "id", "fields"] },
+    // «fields» may be left out: with every field of the cell fixed, the code writes them all (AU-52). Where the cell
+    // leaves any to the model, a call without them is refused and told (`bad-request`).
+    create: { names: ["collection", "fields"], required: ["collection"] },
+    update: { names: ["collection", "id", "fields"], required: ["collection", "id"] },
     trash: { names: ["collection", "id"], required: ["collection", "id"] },
     [ANSWER]: { names: answerKeys(call), required: [] },
   };
@@ -695,7 +697,8 @@ fields}, trash {collection, id}; answer {<the answer's fields>}, which ends the 
 Expressions: {"lit": x} (one string, number, boolean or null; a JSON object only for "query"), {"ref":
 "$rows[0].field"}, {"ref": "$round1.s1"}, {"ref": "$instructions"}, or {"fn": name, "args": [...]} (count, sum, min,
 max, pick, item, field, filter_eq, concat, obj, merge, list, length, eq, ne, gt, lt, and, or, not, today, add_days,
-case; obj(key, value, ...) builds the "fields" of create and update).
+case; obj(key, value, ...) builds the "fields" of create and update). The code writes the fields a connection lists
+as "fixed": never give them, and leave "fields" out when it leaves you none.
 
 Read what you need first and write in a later round: a round sees only what earlier rounds gave. Some values come as
 handles ({"handle": "..."}) instead of their text: you may pass them on, never read them. Write only what the

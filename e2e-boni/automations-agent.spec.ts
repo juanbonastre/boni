@@ -4,6 +4,7 @@ import {
   AGENT,
   AGENT_ID,
   card,
+  cellOf,
   drafts,
   FIVE_MIN,
   lastAgent,
@@ -118,6 +119,66 @@ test.describe("a field the «Agente» writes (F15)", () => {
       .poll(async () => (await lastConnection(page, a.id, "tareas"))?.update)
       .toEqual({ mode: "ask", limit: 20, fields: ["dia", "inicio", "fin", "hecha"] });
     await expect(sentence(page)).not.toContainText("Valor fijo");
+  });
+
+  test("AU-52 · «Fijo» has the control of the field's kind: a box starts at «no», an hour is an hour, and one left blank under «Modificar» says that it empties the field; with every field fixed the cell says how many (task 249)", async ({
+    page,
+  }) => {
+    const a = tested("a_01jx8x0t2v4x6z8b0d2f4h7a02");
+    await openAgent(page, a);
+    const limits = limitsOf(page, "tareas");
+    await limits.locator("summary").click();
+    const update = limits.locator('.auto-conn-action[data-action="update"]');
+    const fill = (name: string) =>
+      update.getByRole("combobox", { name: `Modificar · ${name}`, exact: true });
+    await fill("Hecha").selectOption("fixed");
+    await expect(update.getByRole("checkbox", { name: "Hecha" })).not.toBeChecked();
+    await fill("Día").selectOption("fixed");
+    await expect(update.getByText("Deja «Día» vacío")).toBeVisible();
+    // Also after going through «Expresión», which leaves the control empty.
+    await fill("Día").selectOption("expr");
+    await expect(update.getByText("Deja «Día» vacío")).toHaveCount(0);
+    await fill("Día").selectOption("fixed");
+    await expect(update.getByText("Deja «Día» vacío")).toBeVisible();
+    await fill("Inicio").selectOption("fixed");
+    const start = update.getByLabel("Inicio", { exact: true });
+    await expect(start).toHaveAttribute("type", "time");
+    await start.fill("09:30");
+    await expect(update.getByText("Deja «Inicio» vacío")).toHaveCount(0);
+    for (const name of ["Título", "Fin"]) await fill(name).selectOption("none");
+    await expect
+      .poll(async () => (await lastConnection(page, a.id, "tareas"))?.update)
+      .toEqual({
+        mode: "ask",
+        limit: 20,
+        fields: [],
+        fixed: { dia: "", inicio: "09:30", hecha: false },
+      });
+    await expect(cellOf(page, "tareas", "update")).toContainText("3 campos fijos");
+    await update.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "e2e-boni/screenshots/agent-fixed.png" });
+  });
+
+  test("AU-74 · with the Bandeja beside it the step's columns are narrow: each name goes above its control, which takes the column whole (task 249)", async ({
+    page,
+  }) => {
+    await openAgent(page, tested("a_01jx8x0t2v4x6z8b0d2f4h7a03"));
+    await page
+      .locator(".topbar")
+      .getByRole("button", { name: /^Bandeja/ })
+      .click();
+    await expect(page.locator(".inbox-panel")).toBeVisible();
+    const model = param(page, "model");
+    const read = () =>
+      model.evaluate((row) => {
+        const column = row.closest(".auto-view-col") as HTMLElement;
+        const control = row.querySelector("select") as HTMLElement;
+        return { column: column.clientWidth, share: control.offsetWidth / row.offsetWidth };
+      });
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect.poll(async () => (await read()).column).toBeLessThanOrEqual(260);
+    await expect.poll(async () => (await read()).share).toBeGreaterThan(0.9);
+    await page.screenshot({ path: "e2e-boni/screenshots/agent-narrow.png" });
   });
 });
 

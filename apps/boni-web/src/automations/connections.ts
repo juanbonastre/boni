@@ -120,6 +120,9 @@ export function writeLimitsOf(
   const fixed = "fixed" in cell ? Object.keys(cell.fixed ?? {}).length : 0;
   if (agent && action !== "remove" && !fields?.length && !fixed)
     out.push(t("auto.conn.someFields.none"));
+  else if ((agent || fields) && !fields?.length && fixed)
+    // Every field it writes is fixed: the AI decides none, and «0 campos» would say that it writes nothing.
+    out.push(t(fixed === 1 ? "auto.conn.fixedFields.one" : "auto.conn.fixedFields", { n: fixed }));
   else if (fields)
     out.push(
       t(fields.length === 1 ? "auto.conn.someFields.one" : "auto.conn.someFields", {
@@ -436,6 +439,7 @@ const DID_WHY: readonly string[] = [
   "outside-fields",
   "over-limit",
   "bad-option",
+  "bad-value",
   "not-read",
   "bad-query",
   "bad-request",

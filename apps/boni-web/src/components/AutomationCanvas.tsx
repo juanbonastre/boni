@@ -74,7 +74,7 @@ import {
   sameArrow,
   setSetting,
 } from "../automations/edit.ts";
-import { lostNames, lostOf } from "../automations/lost.ts";
+import { lostOf, saidNames } from "../automations/lost.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -554,7 +554,7 @@ function Canvas({
   const names = useMemo(() => namer(t, collections), [t, collections]);
   const locale = localeOf(lang);
   const types = useStore((s) => s.dataTypes);
-  const sayNames = { ...lostNames(types), collection: (key: string) => collections[key] };
+  const sayNames = { ...saidNames(types), collection: (key: string) => collections[key] };
   /** What the collections of today no longer give a step (AU-83), by step; a run's canvas is what was, never marked. */
   const lost = useMemo(
     () => (look ? null : lostOf(state.draft, types)),

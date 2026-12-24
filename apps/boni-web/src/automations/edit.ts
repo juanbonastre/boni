@@ -433,7 +433,8 @@ export function setWriteField(
   const fixed: Record<string, ParamValue> = {};
   for (const k of keys) {
     if (fills[k] !== "fixed" && fills[k] !== "expr") continue;
-    const now = k === field && value !== "" ? value : (cell.fixed?.[k] ?? value);
+    // What a field starts with is only its own: another left blank stays blank.
+    const now = k === field && value !== "" ? value : (cell.fixed?.[k] ?? "");
     fixed[k] =
       fills[k] === "expr" ? toExpression(now) : k === field && isExpr(now) ? toFixed(now) : now;
   }

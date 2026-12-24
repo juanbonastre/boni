@@ -574,6 +574,7 @@ export function ValueBox({
   marked = false,
   onFocus,
   param,
+  note,
   children,
 }: {
   value: ParamValue | undefined;
@@ -586,6 +587,8 @@ export function ValueBox({
   onFocus?: () => void;
   /** Where the value is in the step, as `Problem.param` writes it: what the server's line is asked for (AU-23). */
   param?: string;
+  /** What the fixed value does, said under it in the place of an expression's line. */
+  note?: string;
   children: ReactNode;
 }) {
   const view = useContext(CiteContext);
@@ -682,6 +685,7 @@ export function ValueBox({
         </button>
       </div>
       {expr && <Preview value={expr} param={param} />}
+      {!expr && note && <p className="auto-preview">{note}</p>}
     </div>
   );
 }

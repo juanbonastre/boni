@@ -13,6 +13,7 @@ import type { CodeRead, Reader } from "./box.ts";
 import { CodeFault } from "./code.ts";
 import type { Connection } from "./connections.ts";
 import { type CollectionShape, Denied } from "./effects.ts";
+import { StepFault } from "./failures.ts";
 import type { Step } from "./format.ts";
 import { PAGE_TOOLS, type PageAbility } from "./page.ts";
 import type { Cell } from "./rows.ts";
@@ -558,6 +559,13 @@ export class AgentTools {
         const why = refusalOf(e, this.input.step.connections ?? []);
         if (why) return this.refuse(tool, collection, why);
       }
+      // A value its field does not take is told to the model when it is the one it gave; a fixed one is the owner's.
+      if (e instanceof StepFault && e.failure.code === "value.type") {
+        const field = e.failure.detail?.field;
+        const given = args.fields?.json;
+        if (typeof field === "string" && isObj(given) && Object.hasOwn(given, field))
+          return this.refuse(tool, collection, "bad-value");
+      }
       throw e;
     }
   }
@@ -702,7 +710,10 @@ export class AgentTools {
     const request: WriteRequest = { collection, action };
     if (action !== "create") request.id = args.id?.json ?? null;
     if (action !== "remove") {
-      const fields = args.fields?.json;
+      // With every field fixed the call may name none of its own: the row is the owner's values (AU-52).
+      const cell = this.input.step.connections?.find((c) => c.collection === collection)?.[action];
+      const pinned = cell && !cell.fields?.length && Object.keys(cell.fixed ?? {}).length > 0;
+      const fields = args.fields === undefined && pinned ? {} : args.fields?.json;
       if (!isObj(fields)) return this.refuse(tool, collection, "bad-request");
       request.fields = fields;
       const shape = this.input.shape(collection);

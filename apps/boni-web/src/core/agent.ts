@@ -100,6 +100,8 @@ export interface ConfirmRow {
   name?: string;
   /** An entity's title, next to its id. */
   detail?: string;
+  /** The value is a box's, «true» or «false»: said as «Sí» or «No». */
+  box?: true;
   /** When a proposal of the Bandeja would be (its day and time): the card words the day in the owner's language. */
   when?: { day: string; start?: string };
 }
@@ -2666,6 +2668,7 @@ export function parseConfirmView(v: unknown): ConfirmView | null {
       marks: strs(r.marks),
       ...(str(r.name, 80) ? { name: str(r.name, 80) as string } : {}),
       ...(str(r.detail, 300) ? { detail: str(r.detail, 300) as string } : {}),
+      ...(r.box === true && (value === "true" || value === "false") ? { box: true as const } : {}),
       ...(whenOf(r.when) ? { when: whenOf(r.when) as { day: string; start?: string } } : {}),
     });
   }

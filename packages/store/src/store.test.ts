@@ -1657,6 +1657,41 @@ describe("collections as classes (docs/clases.md; D-11, D-12, A-06)", () => {
     );
   });
 
+  it("misfit says why a value would be refused, as create and update do, and writes nothing (task 249)", () => {
+    const { store } = fresh();
+    const { tarea } = make(store);
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_tarea",
+        field: {
+          id: "f_quien",
+          key: "quien",
+          name: "Quién",
+          type: "relation",
+          relation: { target: "t_persona", many: false },
+          label: OWNER,
+        },
+      },
+      me,
+    );
+    const w = (v: unknown) => ({ value: v as never, label: OWNER });
+    const ana = store.create("t_persona", { f_nombre: w("Ana Ejemplo") }, me).entity.id;
+    const before = store.version();
+    expect(store.misfit("t_tarea", "f_quien", ana)).toBeNull();
+    expect(store.misfit("t_tarea", "f_quien", null)).toBeNull();
+    expect(store.misfit("t_tarea", "f_quien", "")).toMatch(/id/);
+    expect(store.misfit("t_tarea", "f_quien", tarea.entity.id)).toMatch(/no t_persona/);
+    expect(store.misfit("t_tarea", "f_titulo", 7)).toMatch(/text/);
+    expect(store.misfit("t_tarea", "f_nadie", "x")).toMatch(/no field/);
+    expect(store.version()).toBe(before);
+    // One the record already pointed to stays good for it once it is in the trash, and for no other record.
+    store.update(tarea.entity.id, { f_quien: w(ana) }, me);
+    store.remove(ana, me);
+    expect(store.misfit("t_tarea", "f_quien", ana, tarea.entity.id)).toBeNull();
+    expect(store.misfit("t_tarea", "f_quien", ana)).toMatch(/no t_persona/);
+  });
+
   it("a daughter is at least as closed to the AI as her mother", () => {
     const { store } = fresh();
     make(store);

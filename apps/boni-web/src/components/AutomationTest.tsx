@@ -22,6 +22,7 @@ import { ListTree, Pin, Play } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { dragFrom } from "../automations/cite.ts";
 import type { ExprPreview, Sample, TestGiven } from "../automations/client.ts";
+import { saidNames } from "../automations/lost.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -648,7 +649,6 @@ export function StepOutput({
   const t = useStore((s) => s.t);
   const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
   const types = useStore((s) => s.dataTypes);
-  const collectionName = (key: string) => types?.find((d) => d.key === key)?.name;
   const tester = useTester();
   const phone = useStill();
   const now = useNow();
@@ -688,7 +688,7 @@ export function StepOutput({
         <>
           <p className="auto-out-state">{t("auto.state.failed")}</p>
           <p className="auto-out-failure">
-            {said(t, "failure", failure, localeOf(lang), { collection: collectionName })}
+            {said(t, "failure", failure, localeOf(lang), saidNames(types))}
           </p>
           {param && !phone && (
             <>

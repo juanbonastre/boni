@@ -14529,16 +14529,17 @@ tr[data-boni-pointed] > td {
   border-right: none;
 }
 /* A column narrower than a row's name beside its control (the app's sidebar beside the editor, at 640 px):
-   each name goes above its control. */
+   each name goes above its control, which takes the whole width. Said with the column, so that the rows' own rules
+   below do not win over it. */
 .auto-view-col {
   container-type: inline-size;
 }
 @container (max-width: 260px) {
-  .auto-param,
-  .auto-entry-field {
+  .auto-view-col .auto-param,
+  .auto-view-col .auto-entry-field {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .auto-param-name {
+  .auto-view-col .auto-param-name {
     grid-column: 1 / -1;
     padding-top: 0;
   }

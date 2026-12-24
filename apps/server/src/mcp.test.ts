@@ -384,6 +384,12 @@ describe("Boni's MCP (what vault-mcp did, over Boni's collections)", () => {
     expect(plan.body).toMatch(/Empezado\.\n- 2026-10-22 - Entrada escrita por el MCP\.$/);
     const e = host.store(1).get(plan.id);
     expect(e?.labels.$body).toMatchObject({ integrity: "model" });
+    // Under a code block never closed, what is added is not more of its code (task 249).
+    const idea = (
+      await tool("create", { collection: "Nota", title: "Con código", body: "```js\nlet a;" })
+    ).json;
+    expect((await tool("append", { id: idea.id, text: "Una línea." })).error).toBe(false);
+    expect((await tool("read", { id: idea.id })).json.body).toBe("```js\nlet a;\n```\nUna línea.");
 
     expect(
       (await tool("edit", { id: plan.id, old_text: "Empezado.", new_text: "Empezado de nuevo." }))

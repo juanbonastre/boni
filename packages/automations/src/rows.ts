@@ -5,6 +5,7 @@
  * makes new ones, so a run can be read afterwards step by step.
  */
 import type { Label, Labeled } from "@boni/entities";
+import type { CollectionShape } from "./effects.ts";
 
 /** A field's value: what JSON holds. A date is "YYYY-MM-DD", an instant epoch ms, money `{ amount, currency }`. */
 export type Cell = string | number | boolean | null | Cell[] | { [key: string]: Cell };
@@ -63,4 +64,39 @@ export function cellOf(row: Row, path: readonly string[]): Labeled<Cell> | undef
   }
   const own = row.fields?.[key];
   return { value: v, label: own?.label ?? row.label, derived: own?.derived ?? false };
+}
+
+/** The kinds of field that hold a text: an empty one is a value of its own there, and no value in any other kind. */
+const TEXTS: readonly string[] = ["text", "longtext"];
+/** The kinds that hold a list, whose fixed value the editor gives as the one thing chosen. */
+const LISTS: readonly string[] = ["multiselect", "dates"];
+/** The currency of an amount given as a number alone, as a table's cell takes a new one. */
+const CURRENCY = "EUR";
+
+/**
+ * A value as the field `key` of `shape` holds it, for what a step writes (AU-52, AU-121): an empty text in a field that
+ * is not text leaves it empty («Fijo» left blank, a figure an expression did not find); one option, day or row in a
+ * field of several is a list of one; a number is an amount in one of money, an instant in one of a date and an hour
+ * (AU-04 holds instants as epoch ms) and its figures in a text. Any other value stays as it is: the store's own check
+ * says whether it fits.
+ */
+export function fitted(
+  shape: CollectionShape | undefined,
+  key: string,
+  v: Labeled<Cell>,
+): Labeled<Cell> {
+  const f = shape?.fields.find((x) => x.key === key);
+  if (!f) return v;
+  const x = v.value;
+  if (typeof x === "string") {
+    if (TEXTS.includes(f.type)) return v;
+    if (x === "") return { ...v, value: null };
+    return LISTS.includes(f.type) || f.many ? { ...v, value: [x] } : v;
+  }
+  if (typeof x !== "number") return v;
+  if (TEXTS.includes(f.type)) return { ...v, value: String(x) };
+  if (f.type === "money") return { ...v, value: { amount: x, currency: CURRENCY } };
+  if (f.type === "datetime" && Math.abs(x) <= 8.64e15)
+    return { ...v, value: new Date(x).toISOString() };
+  return v;
 }

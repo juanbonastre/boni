@@ -21,6 +21,8 @@ export interface ConfirmRow {
   name?: string;
   /** What an entity id names, as the owner reads it (its title), next to the id. */
   detail?: string;
+  /** The value is a box's, «true» or «false»: the app says it as «Sí» or «No» in the owner's language. */
+  box?: true;
   /** When a proposal of the Bandeja would be (its day, YYYY-MM-DD, and its time, HH:MM): the app words it. */
   when?: { day: string; start?: string };
 }
@@ -132,12 +134,26 @@ export function confirmView(
         if (f?.type === "select" && typeof raw === "string") {
           const o = f.options?.find((x) => x.id === raw);
           if (o && trusted(o.label)) extra.detail = o.name;
-        } else if (f?.type === "relation" && typeof raw === "string" && store) {
-          const s = store.get(raw);
-          const t = s ? types.find((x) => x.id === s.entity.type) : undefined;
-          const title = t && s ? s.entity.values[t.titleField] : undefined;
-          const tl = t && s ? s.labels[t.titleField] : undefined;
-          if (typeof title === "string" && tl && trusted(tl)) extra.detail = title;
+        } else if (f?.type === "multiselect" && Array.isArray(raw) && raw.length) {
+          const named = raw.map((id) => f.options?.find((x) => x.id === id));
+          if (named.every((o) => o && trusted(o.label)))
+            extra.detail = named.map((o) => o?.name).join(", ");
+        } else if (f?.type === "money" && raw && typeof raw === "object" && !Array.isArray(raw)) {
+          if (typeof raw.amount === "number" && typeof raw.currency === "string")
+            extra.detail = `${raw.amount} ${raw.currency}`;
+        } else if (f?.type === "checkbox" && typeof raw === "boolean") {
+          extra.box = true;
+        } else if (f?.type === "relation" && store) {
+          // Several by their titles, only when every one has one the card may say.
+          const titles = (Array.isArray(raw) ? raw : [raw]).map((id) => {
+            const s = typeof id === "string" ? store.get(id) : undefined;
+            const t = s ? types.find((x) => x.id === s.entity.type) : undefined;
+            const title = t && s ? s.entity.values[t.titleField] : undefined;
+            const tl = t && s ? s.labels[t.titleField] : undefined;
+            return typeof title === "string" && tl && trusted(tl) ? title : undefined;
+          });
+          if (titles.length && titles.every((x) => x !== undefined))
+            extra.detail = titles.join(", ");
         }
         rows.push(row(`${name}.${key}`, role, fv, extra));
       }

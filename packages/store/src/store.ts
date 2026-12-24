@@ -31,6 +31,7 @@ import {
   type TypeDef,
   type TypeId,
   type Value,
+  type ValueResult,
 } from "@boni/entities";
 import {
   type Audit,
@@ -226,6 +227,11 @@ export interface UserStore {
   schema(): Schema;
   applySchema(op: SchemaOp, meta: OpMeta): number;
   create(type: TypeId, writes: Writes, meta: OpMeta, id?: EntityId): StoredEntity;
+  /**
+   * Why `create`, or `update` of the record `id`, would refuse this value in this field; null when it takes it. Writes
+   * nothing: what is asked of the owner is checked before it is asked (AU-173).
+   */
+  misfit(type: TypeId, field: string, value: unknown, id?: EntityId): string | null;
   update(id: EntityId, writes: Writes, meta: OpMeta, expectedVersion?: number): StoredEntity;
   remove(id: EntityId, meta: OpMeta): void;
   restore(id: EntityId, meta: OpMeta): void;
@@ -718,6 +724,23 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     return out;
   }
 
+  /** `raw` as `field` keeps it, or why it does not: its type, and for a relation, records that are there. */
+  function fitting(field: FieldDef, raw: unknown, old: Value | undefined): ValueResult {
+    const checked = checkValue(field, raw);
+    if (!checked.ok || field.type !== "relation" || checked.value === null) return checked;
+    const ids = Array.isArray(checked.value) ? checked.value : [checked.value as string];
+    // A relation to a mother takes any record of her branch, as a reference to a class takes its subclasses.
+    const kinds = branch(schema, field.relation?.target ?? "");
+    const before = Array.isArray(old) ? old : [old];
+    for (const target of ids) {
+      if (before.includes(target)) continue;
+      const t = readEntity(target, false);
+      if (!t || t.entity.deleted !== undefined || !kinds.includes(t.entity.type))
+        return { ok: false, error: `no ${field.relation?.target} "${target}"` };
+    }
+    return checked;
+  }
+
   /**
    * Checks `writes` against the type and returns what they change, or throws without writing. `had`: the record's
    * values as they are: a record its relation names already may be in the trash or gone for good (task 244).
@@ -745,24 +768,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const field = def.fields.find((f) => f.id === fid);
       if (!field || field.archived)
         throw new StoreError("invalid", `no field "${fid}" in "${def.id}"`);
-      const checked = checkValue(field, w.value);
+      const checked = fitting(field, w.value, had[fid]);
       if (!checked.ok) throw new StoreError("invalid", `${field.key}: ${checked.error}`);
-      if (field.type === "relation" && checked.value !== null) {
-        const ids = Array.isArray(checked.value) ? checked.value : [checked.value as string];
-        // A relation to a mother takes any record of her branch, as a reference to a class takes its subclasses.
-        const kinds = branch(schema, field.relation?.target ?? "");
-        const old = had[fid];
-        const before = Array.isArray(old) ? old : [old];
-        for (const target of ids) {
-          if (before.includes(target)) continue;
-          const t = readEntity(target, false);
-          if (!t || t.entity.deleted !== undefined || !kinds.includes(t.entity.type))
-            throw new StoreError(
-              "invalid",
-              `${field.key}: no ${field.relation?.target} "${target}"`,
-            );
-        }
-      }
       values[fid] = checked.value;
       labels[fid] = storedLabel(def, field, w.label);
     }
@@ -1363,6 +1370,17 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     zone: opts.zone ?? "Europe/Madrid",
     schema: () => fresh(),
     applySchema: (op, meta) => tx(() => doSchema(op, meta)),
+    misfit(type, field, value, id) {
+      const f = typeOf(type).fields.find((x) => x.id === field && !x.archived);
+      if (!f) return `no field "${field}" in "${type}"`;
+      // Only a relation looks at what the record had: one it already pointed to stays, gone or not.
+      const old =
+        f.type === "relation" && id !== undefined
+          ? readEntity(id, false)?.entity.values[f.id]
+          : null;
+      const checked = fitting(f, value, old ?? undefined);
+      return checked.ok ? null : checked.error;
+    },
     create: (type, writes, meta, id = newId("e")) => tx(() => doCreate(type, writes, meta, id)),
     update: (id, writes, meta, expectedVersion) =>
       tx(() => {

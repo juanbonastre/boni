@@ -1727,7 +1727,8 @@ AU-222). Who answers it or puts it away is what the server
   words in the mail). **Corregir** (the pencil): the title and the collection on two lines and, folded under
   «Propiedades» (decided 2026-11-02: there, but not all at once), the chosen collection's other properties, each with
   the same cell the table edits it with (an option from its menu, a relation from its picker, a box); accepting
-  sends only what he changed, by the field's key. What is being corrected is kept while the proposal waits: Back,
+  sends only what he changed, by the field's key. A value shows as its field holds it, a proposed «sí» as a ticked
+  box, and in the card in words: options by their names, an amount with its currency, «Sí» or «No» (task 249). What is being corrected is kept while the proposal waits: Back,
   another place or a folded card, and it is there again, until «Deshacer cambios» or deciding it (task 217). The card
   follows it while it is typed (task 222): its title, its day and hours, «Se solapa con» and the day drawn are those it
   would be accepted with. The day, the hours and the end day (or the two ends) are always in
@@ -2392,7 +2393,9 @@ AU-222). Who answers it or puts it away is what the server
   filas» and the fields, «Eliminar» with «Solo estas filas», and each write with a number «Como mucho». The fields are a
   list, one per row: the field's name and a select «No lo escribe / Decidido por un modelo / Expresión / Fijo»; a «Fijo»
   is followed by its value painted by the field's type, an «Expresión» by the expression's box with its value at the
-  tested row under it, and one the model decides by a line «Para qué es». What was written
+  tested row under it, and one the model decides by a line «Para qué es». A day, an hour or both have the browser's
+  field for it, a box made «Fijo» starts at «no», and one left blank under «Modificar» says what it does, in the place
+  of an expression's line: «Deja «Día» vacío» (task 249). With every field fixed the cell says «2 campos fijos». What was written
   stays from «Fijo» to «Expresión». Each is under its field and select, with the whole width. The chip on the canvas says «decidido por un modelo» on what it may write («Lee y
   crea · pregunta antes · decidido por un modelo»); the sentence says what it reads and, per mode, what it may write
   («Puede leer Gastos (con filtro) y Autores, y proponer filas nuevas en Notas (como mucho 20), lo que decida la IA.
@@ -2720,7 +2723,8 @@ AU-222). Who answers it or puts it away is what the server
   lists. «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
   its name (a route or a function of the code in monospace, a word for the few that have one: «Guardar», «Copia diaria»)
   and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Espacio · 412 MB»: the eight that
-  take most as the bars of «Mis datos», the rest in «Otras». «Turnos · 90 días»: by engine, the old one by its reason's code.
+  take most as the bars of «Mis datos», the rest in «Otras». «Planes de los turnos» is the assistant's; the automations'
+  runs are in «Índices, búsqueda y ejecuciones» (task 249). «Turnos · 90 días»: by engine, the old one by its reason's code.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared
   canvas; what every model does and costs is on the map's flows and steps, `docs/sistema.md` §4.4; without uses since
   task 154, `docs/automatizaciones.md` §5.16): what configures the models, top to bottom. «Añadir modelo» beside the

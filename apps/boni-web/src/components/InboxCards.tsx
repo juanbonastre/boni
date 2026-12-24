@@ -46,6 +46,7 @@ import { deviceZone, today } from "../core/clock.ts";
 import {
   type Corrected,
   correctionOf,
+  proposedValue,
   type Refused,
   setCorrection,
   useCorrectionOf,
@@ -64,6 +65,7 @@ import {
   createCollectionNamed,
   dismissProposal,
   dismissRequest,
+  inboxCount,
   inboxFocused,
   inboxOrder,
   loadDataTypes,
@@ -224,9 +226,7 @@ export function useInboxQueue(): ({ p: Proposal } | { r: InboxRequest })[] {
 /** The top bar's way into the inbox: its count, the panel open or closed. */
 export function InboxButton() {
   const t = useStore((s) => s.t);
-  const n = useStore(
-    (s) => s.inbox.length + s.requests.length + s.cellNotices.length + s.instructionNotices.length,
-  );
+  const n = useStore(inboxCount);
   const open = useStore((s) => s.inboxOpen);
   useEffect(() => {
     void loadInbox();
@@ -401,11 +401,14 @@ function useCorrection(p: Proposal) {
     if (title && title !== c.title) out.title = title;
     if (edit.collection && edit.collection !== c.collectionId) out.collection = edit.collection;
     const values: Record<string, DataValue> = {};
-    for (const [k, v] of Object.entries(edit.values))
-      if (JSON.stringify(v ?? null) !== JSON.stringify(proposed.values[k] ?? null))
-        values[k] = v ?? null;
-    // With a start he moved goes the end the card shows, also one left as it was proposed: it is his, not to be moved.
     const to = (types ?? []).find((x) => x.id === edit.collection);
+    const asHeld = (k: string, v: DataValue | undefined) =>
+      proposedValue(to?.fields.find((f) => f.key === k)?.type, v ?? null);
+    for (const [k, v] of Object.entries(edit.values)) {
+      const now = asHeld(k, v);
+      if (JSON.stringify(now) !== JSON.stringify(asHeld(k, proposed.values[k]))) values[k] = now;
+    }
+    // With a start he moved goes the end the card shows, also one left as it was proposed: it is his, not to be moved.
     const when = to ? whenFields(to) : [];
     const key = (part: WhenPart) => when[WHEN_PARTS.indexOf(part)]?.key;
     if (START_PARTS.some((part) => (key(part) ?? "") in values))
@@ -489,7 +492,7 @@ function useCorrection(p: Proposal) {
             field={f}
             row={{
               id: row,
-              values: { [f.id]: edit?.values[f.key as string] ?? null },
+              values: { [f.id]: proposedValue(f.type, edit?.values[f.key as string] ?? null) },
               updated: 0,
             }}
             titles={proposed.titles}
@@ -1657,8 +1660,9 @@ function FieldRows({
             functionRowName(t, r.arg) ??
             r.arg.replace(/^values\./, "").replace(/^id$/, () => t("inbox.element")));
         const value = r.detail ?? r.value;
-        const text =
-          typeof value === "string"
+        const text = r.box
+          ? t(value === "true" ? "inbox.yes" : "inbox.no")
+          : typeof value === "string"
             ? value
             : typeof value === "boolean"
               ? t(value ? "inbox.yes" : "inbox.no")

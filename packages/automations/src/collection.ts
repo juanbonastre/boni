@@ -10,7 +10,7 @@ import type { Change, Labelled, StoredRow, WriteResult } from "./effects.ts";
 import type { Executor, RowOut, StepContext, StepOutput } from "./engine.ts";
 import { StepFault } from "./failures.ts";
 import { MAIN, type ParamValue } from "./format.ts";
-import type { Cell, Row, RowOrigin } from "./rows.ts";
+import { type Cell, fitted, type Row, type RowOrigin } from "./rows.ts";
 import { filterOf, raw, setField } from "./steps.ts";
 
 /**
@@ -44,12 +44,13 @@ function fieldsOf(ctx: StepContext): { fields: Record<string, Cell>; values: Lab
   const fields: Record<string, Cell> = {};
   const values: Labelled = {};
   const list = raw(ctx, "fields");
+  const shape = ctx.gate.shape(collectionOf(ctx));
   for (const f of Array.isArray(list) ? list : []) {
     const o = f as Record<string, ParamValue>;
     const v: Labeled<Cell> =
       o.value === undefined
         ? { value: null, label: ctx.scope.literal, derived: false }
-        : ctx.value(o.value);
+        : fitted(shape, String(o.field), ctx.value(o.value));
     fields[String(o.field)] = v.value;
     values[String(o.field)] = v;
   }
@@ -186,6 +187,12 @@ const update: Executor = {
   },
 };
 
+/** A value written, as the text a condition asks for it: an amount with its currency («7 EUR»), as `is` compares one. */
+const asked = (v: Cell): string =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && "amount" in v
+    ? `${String(v.amount)} ${String(v.currency)}`
+    : String(v);
+
 // «Crear o modificar»: the one row whose `match` fields hold the values written is modified; with none, one is made.
 const upsert: Executor = {
   mode: "perRow",
@@ -210,7 +217,7 @@ const upsert: Executor = {
       return {
         field,
         op: "is" as const,
-        value: typeof v.value === "number" ? v.value : String(v.value),
+        value: typeof v.value === "number" ? v.value : asked(v.value),
       };
     });
     const found = await ctx.gate.find(

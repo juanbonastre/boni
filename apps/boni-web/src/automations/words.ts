@@ -604,7 +604,14 @@ export const REASONS: Readonly<
 const WITH: Readonly<Record<"problem" | "failure", Readonly<Record<string, string>>>> = {
   problem: { "field.unknown": "input" },
   // A failure of no step's own code, with the code that says it (a Boni piece's, task 189): «Este paso falló (…)».
-  failure: { "code.threw": "line", "code.limit": "got", "ai.private": "field", other: "code" },
+  // A value the field of a collection does not take is said with the field's name.
+  failure: {
+    "value.type": "collection",
+    "code.threw": "line",
+    "code.limit": "got",
+    "ai.private": "field",
+    other: "code",
+  },
 };
 
 /**
