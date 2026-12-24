@@ -344,6 +344,7 @@ test("AU-116 · what the server refuses and what never leaves is said once, and 
     }, off);
   await net(true);
   await month(page).fill("2026-09");
+  await expect(toast).toContainText("«Mes»: sin guardar, así que no ha iniciado su automatización");
   await expect(page.locator('.control-field[aria-busy="true"]')).toHaveCount(0);
   await quiet(page);
   await net(false);

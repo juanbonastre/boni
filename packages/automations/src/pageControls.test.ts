@@ -49,6 +49,7 @@ function pages(held: Record<string, HeldValue> = { b_mes: "2026-11", b_cat: "" }
       if (!(control in held)) return { refused: "noControl" };
       if (value === "mal") return { refused: "value" };
       if (value === "fuera") return { refused: "outside" };
+      if (value === "cerrado") return { refused: "closed" };
       if (value === "suyo") return { held: held[control] as HeldValue, said: "—", kept: true };
       if (!o.test) held[control] = value as HeldValue;
       return { held: value as HeldValue, said: String(value) };
@@ -218,6 +219,7 @@ describe("«Poner valor» (F17)", () => {
     for (const [value, code, param] of [
       ["mal", "set.value", "value"],
       ["fuera", "set.outside", "value"],
+      ["cerrado", "set.closed", "value"],
     ] as const) {
       const { port } = pages();
       const e = await go(flow(put(value)).automation, port);

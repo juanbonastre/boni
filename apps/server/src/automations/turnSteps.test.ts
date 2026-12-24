@@ -26,7 +26,7 @@ import { label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { serverRegistry } from "../actions.ts";
-import { folder, OUTSIDE, PEDIDO, ZONE } from "./run.test-util.ts";
+import { folder, NOW, OUTSIDE, PEDIDO, ZONE } from "./run.test-util.ts";
 import { turnEngineFor } from "./turn.ts";
 import { type Case, fixedResults, lived as livedOver, TURN } from "./turnLived.test-util.ts";
 
@@ -67,6 +67,12 @@ const reply = (id: string, component: string, data: Record<string, unknown>, mor
   ...more,
 });
 const Q = call("q", "entities.query", { type: lit("pedido") });
+/** A query that finds nothing. */
+const NONE = call("q", "entities.query", {
+  type: lit("pedido"),
+  field: lit("title"),
+  equals: lit("Ninguno"),
+});
 const create = (id: string, title: unknown, more = {}) =>
   call(
     id,
@@ -241,6 +247,95 @@ const CASES: Case[] = [
       said("r", ref("$c.title")),
     ),
     answers: [{ yes: true }],
+  },
+  {
+    name: "a delete of a row by its place when the query found none stops the turn, with no «hecho» after it",
+    why: "row",
+    plan: plan(
+      NONE,
+      call("d", "entities.delete", { id: ref("$q[0].id") }),
+      reply("r", "text", { template: lit("Borrado") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "a change of a row by its place when the search found none stops the turn",
+    why: "row",
+    plan: plan(
+      call("q", "entities.search", { type: lit("pedido"), text: lit("Ninguno") }),
+      call("u", "entities.update", {
+        id: ref("$q[0].id"),
+        values: fn("obj", lit("nota"), lit("hecho")),
+      }),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "a copy of a row that is not there stops the turn, what it wrote before stays, and no row is left half empty",
+    why: "row",
+    plan: plan(
+      call("q", "entities.search", { type: lit("pedido"), text: lit("Ninguno") }),
+      create("a", lit("Antes")),
+      call("c", "entities.create", {
+        type: lit("pedido"),
+        values: fn("obj", lit("title"), lit("Copia"), lit("nota"), ref("$q[0].nota")),
+      }),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "a row by its place in `items` when the query found none stops the turn",
+    why: "row",
+    plan: plan(
+      NONE,
+      create("c", ref("$q.items[0].nota")),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "something a reader does not give stops the turn, and no row is left with nothing in it",
+    why: "row",
+    plan: plan(
+      { id: "s", op: "read", reader: "summarize", input: lit("Algo que leer") },
+      create("c", ref("$s.nada")),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "a task by its place when the reader gave fewer stops the turn",
+    why: "row",
+    plan: plan(
+      { id: "s", op: "read", reader: "extract_tasks", input: lit("Nada que hacer") },
+      create("c", ref("$s.tasks[4].title")),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "a field that no row walked has stops the turn",
+    why: "row",
+    plan: plan(
+      Q,
+      create("c", ref("$item.nada"), { each: ref("$q") }),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
+    ends: "bad-ref",
+  },
+  {
+    name: "the first row found, changed by its place, is changed as it was",
+    why: "row",
+    plan: plan(
+      Q,
+      call("u", "entities.update", {
+        id: ref("$q[0].id"),
+        values: fn("obj", lit("title"), lit("Visto")),
+      }),
+      reply("r", "text", { template: lit("Hecho") }),
+    ),
   },
   {
     name: "a list that no step gave stops the turn",
@@ -1054,6 +1149,8 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
 
   it("AU-267 · AU-258 · a condition on a row by its place, a yes of his or a step that did not run leaves the same on both engines, labels and all", () =>
     same(by("condition")));
+  it("AU-267 · AU-143 · a row by its place that is not there stops the turn as on the old engine: no «hecho» for what was not done, no row half empty (task 252)", () =>
+    same(by("row")));
   it("AU-267 · AU-259 · any list walked item by item leaves the same on both engines, labels, cards and stop codes and all", () =>
     same(by("flow")));
   it("AU-267 · AU-260 · a count, something opened on his screen or a file refused leaves the same on both engines, labels and all", () =>
@@ -1139,6 +1236,52 @@ describe("a turn step by step on the new engine (F16, task 184)", () => {
       expect(fifty.reads.map((x) => x.match(/title: /g)?.length)).toEqual([50, 1]);
       expect(fifty.rows.map(([title]) => title)).toEqual(["Antes de todos", "Después"]);
     }
+  });
+  it("AU-166 · what a turn read and he closed to the models while it waited for him reaches none when he answers: a row, a value, what was joined, counted or summed from several and a model's own words, on both engines (task 252)", async () => {
+    const inputs = {
+      rows: ref("$q"),
+      value: ref("$q[0].nota"),
+      joined: fn("concat", ref("$q[0].title"), lit(" y "), ref("$q[1].title")),
+      counted: fn("concat", lit("Hay "), fn("count", ref("$q"))),
+      words: ref("$w.text"),
+      total: ref("$t"),
+    };
+    for (const on of [false, true])
+      for (const [what, input] of Object.entries(inputs))
+        for (const closes of [true, false]) {
+          const store = files.store();
+          let calls = 0;
+          const agent = new Agent({
+            store,
+            registry: serverRegistry(),
+            planner: fakePlanner([
+              plan(
+                Q,
+                { id: "w", op: "read", reader: "summarize", input: ref("$q") },
+                call("t", "entities.aggregate", {
+                  type: lit("pedido"),
+                  op: lit("sum"),
+                  of: lit("importe"),
+                }),
+                { id: "k", op: "ask", control: "yesno", prompt: lit("¿Sigo?") },
+                { id: "s", op: "read", reader: "summarize", input },
+                create("c", ref("$s.text")),
+              ),
+            ]),
+            reader: new ScriptedProvider("lector", () => ({ text: `Leído ${++calls}` })),
+            now: () => NOW,
+            tz: ZONE,
+            ...(on ? { turnEngine: turnEngineFor(store, { zone: ZONE }) } : {}),
+          });
+          const says = `${what}, ${on ? "new" : "old"} engine, ${closes ? "closed" : "open"}`;
+          const t = await agent.turn({ text: "Hazlo", origin: TURN });
+          expect([t.status, t.error, calls], says).toEqual(["waiting", null, 1]);
+          if (closes) store.setAiAccess(PEDIDO, "opaque", "portatil");
+          const r = await agent.answer(t.run, (t.pending as AskView).id, { yes: true });
+          expect([r.status, r.error, calls, store.list(PEDIDO).length], says).toEqual(
+            closes ? ["stopped", "R3-kept-from-models", 1, 2] : ["done", null, 2, 3],
+          );
+        }
   });
   it("AU-261 · the card of a rehearsal answered twice at once, stopped, declined or with a model that fails while it is checked: nothing is written but by one «Guardar» of what it shows, on both engines", async () => {
     // Lets all that waits on no model go on as far as it can.

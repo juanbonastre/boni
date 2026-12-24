@@ -1,7 +1,7 @@
 /**
- * What Boni said before, as a model may have it now (docs/nucleo.md §7.3): a conversation keeps its replies with the
- * labels of the day they were given, and the owner may have closed to the models since what they were read from. Whoever
- * gives a model the turns before this one takes them from here.
+ * What Boni said or read before, as a model may have it now (docs/nucleo.md §7.3): a conversation keeps its replies with
+ * the labels of the day they were given, and a turn that waits for the owner keeps the rows it read; he may have closed
+ * them to the models since. Whoever gives a model the turns before this one, or what this one read, asks here.
  */
 import type { Label } from "@boni/entities";
 import type { UserStore } from "@boni/store";
@@ -47,6 +47,28 @@ function sawClosed(store: UserStore, run: string, closed: Closed) {
     model: saw(actions.filter((a) => a.by.startsWith("model:"))),
     unsaid: !!ran && closed.named(wordsOf(ran.plan), ran.started),
   };
+}
+
+const leavesOf = (v: Val): Extract<Val, { t: "v" }>[] =>
+  v.t === "v" ? [v] : (v.t === "list" ? v.items : Object.values(v.fields)).flatMap(leavesOf);
+
+/**
+ * Whether the owner has closed to the models something of `vals` since the turn `run` read it: a turn that waits for his
+ * answer goes on with the rows it had, and no reader may get them then (task 252). A value read from a record goes by
+ * that record. One that says none (a total, a joined text, a model's words) goes by what the run saw until now: also
+ * what the plan or he wrote, as nothing tells it from a total, and then the turn stops rather than say too much.
+ */
+export function closedSinceRead(store: UserStore, run: string, vals: readonly Val[]): boolean {
+  const closed = closedNow(store);
+  if (!closed.some) return false;
+  const leaves = vals.flatMap(leavesOf);
+  const from = leaves.map((v) => [...(v.from ? [v.from] : []), ...(v.refs ?? [])].map((x) => x.e));
+  if (closed.any(from.flat())) return true;
+  const said = store.journal.run(run);
+  if (!said || ![...store.aiClosedAt().values()].some((at) => at >= said.started)) return false;
+  if (from.every((ids) => ids.length)) return false;
+  const saw = sawClosed(store, run, closed);
+  return saw.any || saw.unsaid;
 }
 
 /**

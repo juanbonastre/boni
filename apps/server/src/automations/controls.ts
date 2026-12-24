@@ -7,13 +7,14 @@
  * A value an automation puts is saved without the run's id, so «Deshacer lo que hizo» leaves it: what a page is set to is
  * no data of his, and a control he changed since would otherwise stop the undo of the rows. He changes it back by hand.
  */
-import { type ReadStore, ToolError } from "@boni/agent";
+import { closedNow, type ReadStore, ToolError } from "@boni/agent";
 import type { Cell, ControlsPort, FieldLabel, HeldValue } from "@boni/automations";
 import { atLeast, join, type Label, label } from "@boni/entities";
-import type { UserStore } from "@boni/store";
+import { closedToAi, type UserStore } from "@boni/store";
 import { type ControlBlock, controlsOf, controlValueOk, heldValue } from "@boni/views";
 import { valueFor, withValue } from "../pageActions.ts";
 import { getPage, PageError, updatePage } from "../pages.ts";
+import { closedLabel, titleOf } from "./closed.ts";
 import { titled } from "./pages.ts";
 
 /** The label of what a page passes: the user's when he (or Boni's code) wrote the page last, else its writer's. */
@@ -24,16 +25,20 @@ export function passLabel(store: UserStore, page: string): Label {
     : (l ?? label("model", "personal", [{ kind: "code", id: "pages" }]));
 }
 
+/** The label of words of his own that carry none. */
+const WORDS = label("user", "personal", [{ kind: "code", id: "pages" }]);
+
 /**
  * What an option's control holds, as a person would type it (what a model reads, what a search finds it by: collections.ts
  * `byWord`): an option's name, a record's title with its label; a title two records of the collection share, by the
- * record's id. Any other value, as it is.
+ * record's id. Any other value, as it is. The words of what the owner keeps from the models are labelled so (AU-166): his
+ * page names the record by its id, and only here does its title come out.
  */
 export function heldWords(
   store: UserStore,
   c: ControlBlock | undefined,
   v: HeldValue,
-): { value: HeldValue; label?: Label } {
+): { value: HeldValue; label?: Label; record?: string } {
   if (typeof v !== "string" || c?.kind !== "option") return { value: v };
   const types = store.schema().types;
   const t = titled(store, types, v);
@@ -43,12 +48,20 @@ export function heldWords(
     const same = store
       .list(of, { body: false })
       .filter((e) => e.entity.values[key] === t.text).length;
-    return { value: t.text && same === 1 ? t.text : v, ...(t.label ? { label: t.label } : {}) };
+    const own = titleOf(t.label ?? WORDS, v);
+    return {
+      value: t.text && same === 1 ? t.text : v,
+      label: closedNow(store).has(v) ? closedLabel(own) : own,
+      record: v,
+    };
   }
   const f = c.collection ? types[c.collection]?.fields.find((x) => x.id === c.field) : undefined;
   // A record that went is nobody's name.
   if (f?.type === "relation") return { value: "" };
-  return { value: f?.options?.find((o) => o.id === v)?.name ?? v };
+  const name = f?.options?.find((o) => o.id === v)?.name;
+  // The names of a collection the models know that is there (`opaque`) are in what they are told of it (nucleo.md §7.3).
+  const shut = c.collection && closedToAi(store.aiAccess()[c.collection]);
+  return { value: name ?? v, ...(name && shut ? { label: closedLabel(WORDS) } : {}) };
 }
 
 /** What each control of a page holds, as the page keeps it: "" for nothing. */
@@ -121,12 +134,18 @@ export function controlsPort(
       if (held === undefined) return { refused: "value" };
       if (c.kind === "text" && held !== "" && l.integrity === "external")
         return { refused: "outside" };
+      // The models read what his pages hold, and the page's label is his again from his next change of it on. A record is
+      // held by its id: its title comes out closed (`heldWords`).
+      if (l.noModel && held !== "" && !titled(store, store.schema().types, String(held)))
+        return { refused: "closed" };
       const now = heldValue(c) ?? "";
       const words = (v: HeldValue) => String(heldWords(store, c, v).value);
       const was = mine ?? (start?.page === page ? start.now?.[control] : undefined) ?? read;
       if (was !== undefined && now !== was && now !== held)
         return { held: now, said: words(now), kept: true };
       if (!test && now !== held) {
+        // What is left of a closed value here is a record's id, or nothing: the page is as open as it was.
+        const { noModel: _said, ...open } = l;
         const spec = withValue(at.page, whole(store), control, held === "" ? null : held);
         try {
           updatePage(
@@ -136,7 +155,7 @@ export function controlsPort(
             // The whole page is written, and nobody looked at the rest of it: what is from outside there stays so.
             {
               meta: { actor: "user", ...(device ? { device } : {}) },
-              label: join(l, passLabel(store, page)),
+              label: join(open, passLabel(store, page)),
             },
           );
         } catch (e) {

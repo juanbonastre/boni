@@ -67,7 +67,7 @@ import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
-import { pageStartOf, pageTargets } from "./pages.ts";
+import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
 import { cancelWaits } from "./runs.ts";
 import { scheduleColumn } from "./scheduler.ts";
 import {
@@ -471,7 +471,7 @@ export async function runPublished(
                 label:
                   button?.label ??
                   (startedBy === "schedule" ? codeLabel("schedule") : handLabel(hand.device)),
-                ...(button?.fields ? { fields: button.fields } : {}),
+                ...(button?.fields ? { fields: passedNow(store, button) } : {}),
               },
         test: false,
         startedBy,

@@ -461,6 +461,7 @@ const READER_PLANS = [
   },
   {
     name: "a reader summarizes each of two things he said, and the second line is a row",
+    steps: "row" as const,
     text: "Apunta: Llamar a Marta. Pedir sillas a Ana.",
     plan: plan(
       {
@@ -479,6 +480,7 @@ const READER_PLANS = [
   },
   {
     name: "a reader labels each of two things he said, and the first one's label goes in a row",
+    steps: "row" as const,
     text: "Apunta: Llamar a Marta. Pedir sillas a Ana.",
     plan: plan(
       {
@@ -507,6 +509,7 @@ const READER_PLANS = [
   },
   {
     name: "a reader takes the tasks out of his words, and the first is a row",
+    steps: "row" as const,
     text: "Apunta lo que tengo que hacer: Llamar a Marta mañana",
     plan: plan(
       { id: "x", op: "read", reader: "extract_tasks", input: quote("Llamar a Marta mañana") },
@@ -1119,6 +1122,7 @@ const PLANS: {
   },
   {
     name: "the first row a query found, updated (AU-223, by id: the row itself arrives)",
+    steps: "row" as const,
     text: "Marca el pedido Uno como revisado",
     plan: plan(
       {
@@ -1138,6 +1142,7 @@ const PLANS: {
   },
   {
     name: "the first row a query found, updated with his words",
+    steps: "row" as const,
     text: "En el pedido Dos apunta: llamar mañana",
     plan: plan(
       {
@@ -1156,6 +1161,7 @@ const PLANS: {
   },
   {
     name: "the first row a query found, updated with a value that came from outside (P4 proposes)",
+    steps: "row" as const,
     proposes: true,
     text: "Pon en el importe del pedido Uno lo que dice su nota",
     prepare: (s) => {
@@ -1182,6 +1188,7 @@ const PLANS: {
   },
   {
     name: "a row found by a field whose value came from outside, updated: a literal decided which row, on both engines",
+    steps: "row" as const,
     text: "Marca como visto el pedido cuya nota dice urgente",
     prepare: (s) => {
       const dos = firstOf(s, "Dos");
@@ -1285,6 +1292,7 @@ const PLANS: {
   },
   {
     name: "a proposal between two writes that go alone: the journal says each act in the order `decide` answered it (AU-143)",
+    steps: "row" as const,
     text: "Apunta uno, otro con la nota del primero, y otro más",
     prepare: urgentFromOutside,
     plan: plan(
@@ -1453,6 +1461,7 @@ const PLANS: {
   },
   {
     name: "a write proposed with its why, which cites what was read: the Bandeja shows the same reason (AU-143, AU-223)",
+    steps: "row" as const,
     text: "Apunta uno con la nota del primero y di por qué",
     prepare: urgentFromOutside,
     plan: plan(
@@ -1652,11 +1661,13 @@ const UNO_FOUND = {
 const CONFIRM_PLANS: {
   name: string;
   plan: Plan;
+  steps?: TurnSteps;
   text: string;
   prepare?: (s: UserStore) => void;
 }[] = [
   {
     name: "a delete of the row a query found",
+    steps: "row",
     plan: plan(UNO_FOUND, {
       id: "d",
       op: "call",
@@ -1667,6 +1678,7 @@ const CONFIRM_PLANS: {
   },
   {
     name: "a delete, then a write and a reply after it",
+    steps: "row",
     plan: plan(
       UNO_FOUND,
       { id: "d", op: "call", tool: "entities.delete", args: { id: ref("$q[0].id") } },
@@ -1682,6 +1694,7 @@ const CONFIRM_PLANS: {
   },
   {
     name: "a delete of a row whose note came from outside",
+    steps: "row",
     plan: plan(
       {
         id: "q",
@@ -1953,7 +1966,7 @@ describe("a turn on the new engine (F16)", () => {
         .sort();
     for (const c of CONFIRM_PLANS) {
       const { before, after, ra, rb } = await both(c.plan, c.text, c.prepare);
-      expect(after.took, c.name).toEqual([["new", null]]);
+      expect(after.took, c.name).toEqual([["new", c.steps ?? null]]);
       expect([ra.status, rb.status], c.name).toEqual(["waiting", "waiting"]);
       expect((rb.pending as { kind?: string }).kind, c.name).toBe("confirm");
       expect(card(rb), c.name).toEqual(card(ra));
@@ -2071,7 +2084,7 @@ describe("a turn on the new engine (F16)", () => {
       const { before, after, ra, rb } = await both(del, "Borra el pedido Uno", undefined, {
         maxConfirmations: 0,
       });
-      expect(after.took).toEqual([["new", null]]);
+      expect(after.took).toEqual([["new", "row"]]);
       expect([rb.status, rb.error]).toEqual([ra.status, ra.error]);
       expect([rb.status, rb.error]).toEqual(["stopped", "P5-too-many-confirmations"]);
       const lines = (st: UserStore, run: string) =>
@@ -2535,7 +2548,7 @@ describe("a turn on the new engine (F16)", () => {
       x.name.startsWith("the first row a query found, updated ("),
     ) as (typeof PLANS)[number];
     const { before, after, ra, rb } = await both(c.plan, c.text);
-    expect(after.took).toEqual([["new", null]]);
+    expect(after.took).toEqual([["new", "row"]]);
     expect(after.decided.map((d) => [d.tool, d.decision, d.rule])).toEqual(
       before.decided.map((d) => [d.tool, d.decision, d.rule]),
     );
@@ -2762,6 +2775,7 @@ const SHAPED_PLANS: { name: string; plan: Plan; steps?: TurnSteps }[] = (() => {
     },
     {
       name: "a question that cites a row's option",
+      steps: "row",
       plan: plan(q, { id: "k", op: "ask", control: "yesno", prompt: ref("$q[0].estado") }),
     },
     {
@@ -2862,7 +2876,7 @@ function FIXED_CASES(): Case[] {
   return [
     ...PLANS.map((c) => ({ ...of(c), why: c.steps ?? null })),
     ...QUESTION_PLANS.map((c) => ({ ...of(c), why: c.steps ?? null, answers: [c.answer] })),
-    ...CONFIRM_PLANS.map((c) => ({ ...of(c), why: null, answers: ["yes" as const] })),
+    ...CONFIRM_PLANS.map((c) => ({ ...of(c), why: c.steps ?? null, answers: ["yes" as const] })),
     ...WALK_CONFIRM_PLANS.map((c) => ({
       ...of(c),
       why: null,
@@ -2873,7 +2887,7 @@ function FIXED_CASES(): Case[] {
     ...CONFIRM_PLANS.slice(0, 1).map((c) => ({
       ...of(c),
       name: `${c.name}, and he says no`,
-      why: null,
+      why: c.steps ?? null,
       answers: ["no" as const],
     })),
     { ...remember, name: "his words kept in his memory", plan: memory(said) },
@@ -2884,6 +2898,7 @@ function FIXED_CASES(): Case[] {
     },
     {
       ...remember,
+      why: "row",
       name: "a note from outside for his memory, denied",
       plan: memory(ref("$q[0].nota"), {
         id: "q",
@@ -3304,6 +3319,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
     // A question whose words are a row's field waits with the same card.
     const asked = await run(
       plan(query, { id: "k", op: "ask", control: "yesno", prompt: ref("$q[0].estado") }),
+      "row",
     );
     const { id: _a, ...was } = (asked.ra.pending ?? {}) as AskView;
     const { id: _b, ...now } = (asked.rb.pending ?? {}) as AskView;
@@ -3545,9 +3561,9 @@ describe("every turn on the new engine (F16, task 184)", () => {
       },
       { id: "r", op: "reply", component: "text", data: { template: lit("Hecho") } },
     );
-    for (const [p, origin, rule] of [
-      [denied, TURN, "P9"],
-      [proposed, { ...TURN, trust: "shared" } as Origin, "P6"],
+    for (const [p, origin, rule, why] of [
+      [denied, TURN, "P9", "row"],
+      [proposed, { ...TURN, trust: "shared" } as Origin, "P6", null],
     ] as const) {
       const [a, b] = [files.store(), files.store()] as const;
       for (const s of [a, b]) {
@@ -3564,7 +3580,7 @@ describe("every turn on the new engine (F16, task 184)", () => {
         text: "Recuerda que prefiero las citas por la tarde",
         origin,
       });
-      expect(after.took, rule).toEqual([["new", null]]);
+      expect(after.took, rule).toEqual([["new", why]]);
       expect([rb.status, rb.error], rule).toEqual([ra.status, ra.error]);
       const memory = (d: typeof before.decided) =>
         d.filter((x) => x.tool === "memory.save").map((x) => [x.decision, x.rule]);

@@ -21,6 +21,9 @@ export interface LimitCase {
 /** What both servers have before the first case: `seed` of the real one's test, and `openApp`'s own with these. */
 export const PAGE = `e_${"0".repeat(22)}pag1`;
 export const CHILD = `e_${"0".repeat(22)}pag2`;
+/** One a newer Boni wrote, which this one cannot read: what it keeps is `FUTURE_SPEC`. */
+export const FUTURE = `e_${"0".repeat(22)}pag3`;
+export const FUTURE_SPEC = { version: 1, blocks: [{ id: "a", type: "de-otra-version" }] };
 /** Something remembered, just made. */
 export const MEMORY = `e_${"0".repeat(22)}mem1`;
 export const AUTOMATION_NAME = "Aviso de ejemplo";
@@ -126,6 +129,23 @@ export function limitCases(automation: string): LimitCase[] {
     "a request longer than any may be",
     { title: "Otra", junk: x(PAGE_LIMITS.size) },
     no("too-large", 413, { max: PAGE_LIMITS.size }),
+  );
+  add("PUT", `pages/${FUTURE}`)("a page it cannot read, renamed", { title: "De mañana" })(
+    "a page it cannot read, written over",
+    { spec: spec(text("a")) },
+    no("unreadable", 409),
+  );
+  add("POST", `pages/${FUTURE}/copy`)("a copy of a page it cannot read", {}, no("unreadable", 409));
+  add("PUT", `pages/${CHILD}`)("a page with a control and a button", {
+    spec: spec(
+      { id: "b_mes", type: "control", name: "Mes", kind: "month", value: "2026-11" },
+      { id: "b_ir", type: "action", label: "Ir", does: "flow", flow: automation },
+    ),
+  });
+  add("POST", "agent/press")(
+    "a button pressed on a page that changed since",
+    { page: CHILD, block: "b_ir", as: "otra cosa" },
+    no("page-changed", 409),
   );
   add("PUT", "pages/p_nada")("a page there is not", { title: "Otra" }, no("not-found", 404));
   add("POST", "pages")("a new page", { title: "Nueva" })(

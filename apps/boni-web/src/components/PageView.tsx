@@ -263,6 +263,17 @@ export function PageView({ after }: { after?: ReactNode }) {
         <PageLoading />
       </div>
     );
+  if (page.unreadable)
+    return (
+      <div className="content page-doc">
+        <div className="doc">
+          <LargeHeading className="doc-title">{page.title || t("page.untitled")}</LargeHeading>
+          <p className="load-failed" role="status">
+            {t("page.unreadable")}
+          </p>
+        </div>
+      </div>
+    );
   return (
     <div className={`content page-doc${page.spec.full ? " full" : ""}`}>
       <div className="doc">

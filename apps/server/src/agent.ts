@@ -1048,7 +1048,7 @@ export async function serveAgent(
  * automation puts its proposal (`automations.accept_run`) and its «Preguntar» there by code, so they are listed,
  * accepted, rejected and answered with no model. Only those two kinds: a proposal a model wrote, or a question of
  * the agent's, still answers `agent-off`; accepting still passes through the policy and needs a personal device, and
- * so does answering. Nothing else of /api/agent opens.
+ * so does answering. Beside them, only what starts an automation from a page (task 252). Nothing else of /api/agent opens.
  */
 const OFF_ROUTES = new Set([
   "GET /api/agent/proposals",
@@ -1057,6 +1057,9 @@ const OFF_ROUTES = new Set([
   "GET /api/agent/requests",
   "POST /api/agent/requests/:id/answer",
   "POST /api/agent/requests/:id/dismiss",
+  // A page's button, and what a page starts by itself (AU-131, AU-116): an automation runs with no model as «Ejecutar»
+  // does. A button that is a turn still answers `agent-off` (buttons.ts).
+  "POST /api/agent/press",
 ]);
 
 /** Whether a proposal is a run's of an automation, made by code (`OFF_ROUTES`): never one a model wrote. */

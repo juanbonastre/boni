@@ -110,7 +110,7 @@ export async function feedPage(
       label,
     ]);
     const run = shared(store, key, hand.now, async () => {
-      // Others went before it: what it does, and whether it is on, is seen again as its turn comes (D-80).
+      // Others went before it: what it does, and whether it is on, is seen again as its turn comes (D-81).
       const why = whyNot(store, feed.flow);
       return why ? { refused: why } : runToFeed(store, feed.flow, request, label, hand);
     });

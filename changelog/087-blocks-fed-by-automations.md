@@ -15,4 +15,5 @@
 Needs:
 - The server of this release before the apps: with the one before, they offer nothing of this.
 - Before going back to an older version, choose «Una colección» in the blocks fed by an automation and empty the names given to
-  tables: an older app or server shows such a page empty, and an older server would save what is written over it.
+  tables. Release 62 says that it cannot read such a page and leaves it as it is; one before it shows the page empty, and its
+  server would save what is written over it.

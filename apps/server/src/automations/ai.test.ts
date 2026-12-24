@@ -27,7 +27,9 @@ import {
   DAY_MS,
   keepOwnModels,
   newConnection,
+  PAGE_READ_TYPE,
   parseAutomation,
+  START_FROM,
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
@@ -39,6 +41,7 @@ import { addUser } from "../auth.ts";
 import { openDb } from "../db.ts";
 import { mcpTools } from "../mcp.ts";
 import { AccountModels } from "../models.ts";
+import { createPage, updatePage } from "../pages.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { isTransient, readerRequest, serverAi, wireAutomationModels } from "./ai.ts";
@@ -913,6 +916,84 @@ describe("a collection no model may read (AU-166)", () => {
     }).find({ collection: "diario", where: [], sort: [], limit: 1, related: false });
     expect(row?.json.texto).toBe(SECRET);
     expect(row?.label.noModel).toBe(true);
+  });
+
+  it("AU-166 · the title of a closed record a page's control holds reaches no model: passed by a button, read with «Leer valores», or closed since the button passed it (task 252)", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    withDiary(t.s);
+    const day = t.s.list(DIARIO)[0]?.entity.id as string;
+    const title = t.s.schema().types[DIARIO]?.titleField as string;
+    t.s.update(day, { [title]: { value: "Día secreto", label: SEED } }, { actor: "user" });
+    const page = createPage(t.s, { title: "Pedidos" }, OWNER.device).id;
+    const START_PAGE: StepSpec = [
+      "Inicio",
+      "manual",
+      { fields: [{ key: "nota", name: "Nota", type: "text" }], [START_FROM]: ["page"] },
+    ];
+    const pressing = async (steps: StepSpec[]) => {
+      const a = made(t.s, [START_PAGE, ...steps]);
+      ok(a.publish());
+      const blocks = [
+        {
+          id: "b_dia",
+          type: "control",
+          name: "Día",
+          kind: "option",
+          collection: PEDIDO,
+          field: "f_dia",
+          value: day,
+        },
+        {
+          id: "b_ir",
+          type: "action",
+          label: "Resumir",
+          does: "flow",
+          flow: a.id,
+          inputs: { nota: "$b_dia" },
+        },
+      ];
+      updatePage(t.s, page, { spec: { version: 1, blocks } }, OWNER.device);
+      const r = await serve(t.host, "POST /api/agent/press", { body: { page, block: "b_ir" } });
+      expect(r).toMatchObject({ status: 200, json: { automation: { id: a.id } } });
+      await settled(t.s);
+      const { run } = (r.json as { automation: { run: string } }).automation;
+      return { a, run: runOf(t.s, a.id, run).run };
+    };
+    const READ: StepSpec = ["Leer", PAGE_READ_TYPE, { page }];
+    for (const steps of [[write("$json.nota")], [READ, write("$json.b_dia")]])
+      expect((await pressing(steps)).run).toMatchObject({
+        state: "failed",
+        error: { ai: { code: "ai.private" } },
+      });
+    expect(t.sent).toEqual([]);
+    // Open, it goes; closed while the run waits, what is left of the run reads it closed.
+    t.s.setAiAccess(DIARIO, "visible", OWNER.device, { unlock: true });
+    const ASK_FIRST: StepSpec = ["Preguntar", "ask", { question: "¿Sigo?", answer: "yesNo" }];
+    for (const steps of [
+      [ASK_FIRST, write("$('Inicio').first().nota")],
+      [READ, ASK_FIRST, write("$('Leer').first().b_dia")],
+    ]) {
+      t.s.setAiAccess(DIARIO, "visible", OWNER.device, { unlock: true });
+      const { a, run } = await pressing(steps);
+      expect(run.state).toBe("waiting");
+      // A run's start is the machine's own clock: what he does meanwhile is told by it too.
+      t.at.now = Date.now();
+      t.s.setAiAccess(DIARIO, "private", OWNER.device);
+      answerAsk(t.s, askCardId(run.id, a.step("Preguntar"), 0), { yes: true }, OWNER);
+      await settled(t.s);
+      expect(runOf(t.s, a.id, run.id).run.error).toMatchObject({ ai: { code: "ai.private" } });
+    }
+    expect(t.sent).toEqual([]);
+    t.s.setAiAccess(DIARIO, "visible", OWNER.device, { unlock: true });
+    expect((await pressing([write("$json.nota")])).run.state).toBe("done");
+    expect(JSON.stringify(t.sent)).toContain("Día secreto");
+    // Closing what the page holds nothing of leaves the run that waits as it was.
+    const { a, run } = await pressing([ASK_FIRST, write("$('Inicio').first().nota")]);
+    t.at.now = Date.now();
+    t.s.setAiAccess(CLIENTE, "private", OWNER.device);
+    answerAsk(t.s, askCardId(run.id, a.step("Preguntar"), 0), { yes: true }, OWNER);
+    await settled(t.s);
+    expect(runOf(t.s, a.id, run.id).run.state).toBe("done");
   });
 
   it("AU-166 · a rule that closes some records of a collection closes those alone, and a total that counts one", async () => {
@@ -2144,6 +2225,30 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
       expect(answered).toMatchObject({ status: 200, json: { run: w.id } });
       await settled(s);
       expect(count(s, "tras la pregunta")).toBe(1);
+      // A page's button starts an automation, which needs no model by itself; what a button asks of the agent does (252).
+      const shows = made(s, [
+        ["Inicio", "manual", { fields: [], [START_FROM]: ["page"] }],
+        ORDER("desde una página"),
+      ]);
+      ok(shows.publish());
+      const blocks = [
+        { id: "b_uno", type: "action", label: "Apuntar", does: "flow", flow: shows.id },
+        {
+          id: "b_dos",
+          type: "action",
+          label: "Pedido",
+          does: "action",
+          action: "entities.create",
+          collection: PEDIDO,
+          set: { [fieldOf(s, PEDIDO, "nota")]: "con la IA apagada" },
+        },
+      ];
+      const { id: page } = createPage(s, { title: "Pedidos", spec: { version: 1, blocks } });
+      const press = (block: string) => ask("POST /api/agent/press", { body: { page, block } });
+      expect(await press("b_uno")).toMatchObject({ status: 200, json: { automation: {} } });
+      await settled(s);
+      expect(count(s, "desde una página")).toBe(1);
+      expect(await press("b_dos")).toEqual({ status: 503, json: { error: "agent-off" } });
       // Nothing else of the agent opens.
       expect((await ask("POST /api/agent/turn", { body: { text: "hola" } })).status).toBe(503);
       expect((await ask("POST /api/agent/proposals/:id/restore", { id: proposal })).status).toBe(

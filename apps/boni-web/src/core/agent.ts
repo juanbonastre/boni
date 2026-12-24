@@ -3169,6 +3169,8 @@ export interface Page extends PageInfo {
    * version of the app cannot read, shown empty: nothing is saved over what it holds.
    */
   version?: number;
+  /** This version of the app, or the server's, cannot read what it holds: it is said, and nothing is written in it. */
+  unreadable?: true;
 }
 
 function parsePageInfo(v: unknown): PageInfo | null {
@@ -3221,7 +3223,8 @@ function parsePage(b: unknown): Page | null {
   if (!i || !isObj(v)) return null;
   // Blocks of a kind that is no more are left out (packages/views `withoutRetired`), never the whole page.
   const raw = withoutRetired(v.spec);
-  if (pageErrors(raw).length) return { ...i, spec: emptyPage() };
+  if (v.unreadable === true || pageErrors(raw).length)
+    return { ...i, spec: emptyPage(), unreadable: true };
   return {
     ...i,
     spec: raw as PageSpec,
@@ -4285,21 +4288,26 @@ export class AgentApi {
     body: { plan: FlowPlan; trigger: unknown; mail?: string; inputs?: Record<string, string> },
   ) => parseFlowTest(await this.call("POST", `flows/${encodeURIComponent(id)}/test`, body));
   /** A page's button (D-60): the server runs what the saved page's button names, with what it passes. */
-  press = async (page: string, block: string, conversation?: string, live?: string) =>
+  press = async (page: string, block: string, as?: string, conversation?: string, live?: string) =>
     parseTurn(
       await this.call("POST", "press", {
         page,
         block,
+        ...(as ? { as } : {}),
         ...(conversation ? { conversation } : {}),
         ...(live ? { live } : {}),
       }),
     );
-  /** A page's button that starts an automation (AU-131): the run, as soon as it started; the app follows it. */
+  /**
+   * A page's button that starts an automation (AU-131): the run, as soon as it started; the app follows it. `as`: the
+   * button and the controls he sees (`pressedAs`), so it never runs with others.
+   */
   startAutomation = async (
     page: string,
     block: string,
+    as?: string,
   ): Promise<{ id: string; name: string; run: string } | null> => {
-    const b = await this.call("POST", "press", { page, block });
+    const b = await this.call("POST", "press", { page, block, ...(as ? { as } : {}) });
     return startedOf(b);
   };
   /**

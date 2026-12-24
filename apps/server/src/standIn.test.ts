@@ -15,6 +15,8 @@ import {
   automationDoc,
   CHILD,
   differs,
+  FUTURE,
+  FUTURE_SPEC,
   limitCases,
   MEMORY,
   PAGE,
@@ -145,6 +147,14 @@ beforeAll(async () => {
   bearer = String(r.body.token);
   await ask("POST", "pages", { id: PAGE, title: "Casa" });
   await ask("POST", "pages", { id: CHILD, title: "Dentro", parent: PAGE });
+  await ask("POST", "pages", { id: FUTURE, title: "De mañana" });
+  host
+    .store(1)
+    .update(
+      FUTURE,
+      { f_spec: { value: JSON.stringify(FUTURE_SPEC), label: L } },
+      { actor: "system" },
+    );
 }, 120_000);
 
 afterAll(async () => {

@@ -901,7 +901,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   `Workflow` icon and the automation's name (opens that run), when, «200 de 350» with more rows than are shown, «Con otros
   valores» in the text's colour while the controls the button passes no longer hold what it was made with, and «×» («Quitar resultado», which gives the block its own data back). A click on a result lists no rows:
   it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
-  for an answer, or did not start («Automatización apagada»): what is seen in the page is not said again. Back in front, the page
+  for an answer, or did not start («Automatización apagada», «la página había cambiado en otro sitio», «la página tiene
+  cambios sin guardar»): what is seen in the page is not said again. Back in front, the page
   asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
   «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «La inician desde tus páginas» under it, each a link to
   its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
@@ -914,11 +915,12 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   changes his data, uses the AI, or tells or asks, a switch «Iniciarla sin que yo pulse nada» comes under it, off, with
   one muted line that says why («Esta automatización cambia tus datos y usa la IA. Sin marcarlo, no se inicia.»). While it
   runs, a small spinner beside the control's name; the control is never disabled. A notice comes only when it wrote,
-  replied, failed or did not start, never for opening a page with no connection. In the editor, «Leer valores»
+  replied, failed or did not start, never for opening a page with no connection; a control whose change could not be saved
+  says «Mes»: «sin guardar, así que no ha iniciado su automatización». In the editor, «Leer valores»
   (`SlidersHorizontal`) has «Página», and «Poner valor» (`SquarePen`) «Página», «Control» and «Valor», set with the control's
   own input or «{ }»; its card says «Gastos · Mes · 2026-12», its test «Pondría en «Mes»», its run «Puesto en «Mes»» or «Mes»
   se quedó como lo cambiaste.
-  **A block that takes its data from an automation** (third part, AU-135, D-80; `components/BlockFeed.tsx`,
+  **A block that takes its data from an automation** (third part, AU-135, D-81; `components/BlockFeed.tsx`,
   `components/BlockShown.tsx` `usePageFeeds`). The panel of a chart, bars, a figure or a table has a choice of two,
   «Una colección · Una automatización». With the second, the settings of the collection go and in their place come the
   automation (only those that fit; with none, one muted line says what one needs), its «Valores», «Abrir» and «Nueva
@@ -935,6 +937,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   **«Abrir página»** (AU-134) opens the page as a click on it would. If he went elsewhere or is writing, a notice «Página
   preparada: «Detalle»» with «Abrir» instead: a page never goes from under his hands. Its card says the page's name, a test
   «Abriría «Detalle»», a run «Abrió «Detalle»», both links. In the map its arrow says «abre».
+  **A page this version cannot read** (D-80, task 252; `components/PageView.tsx`): in place of its blocks, one muted line that says
+  it was saved with a newer Boni, that nothing is lost and that updating shows it; no «+», no empty-page suggestions and
+  nothing to press; its name stays above. The same on the phone.
 - **A page's chat** (task 87, F11, D-61; `components/PageChatBlock.tsx`, `components/Chat.tsx` `ChatMode`;
   `docs/sistema.md` §4.6 point 6): «Chat de la página» in «/» and «+» puts a «Chat» block on the page, a quiet card as
   wide as its column: a speech-bubble icon and «Chat», its welcome (while empty, one saying it answers with the figures it

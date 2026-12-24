@@ -123,6 +123,14 @@ export const TURN_STEPS = [
    */
   "condition",
   /**
+   * A row a call found, or an item a reader gave, cited outside a condition by its place (`$q[0].id`, `$s.tasks[0].title`),
+   * a field of the row walked that the planner does not see (`$item.nada`), or something a reader does not give
+   * (`$s.nada`). When nothing was found there, or it has no such field, the old engine
+   * stops the turn (`bad-ref`); the new one reads null and goes on: «borra el pedido Tres», with no such order, answered
+   * that it was done, and a copy of it was a row left half empty (task 252).
+   */
+  "row",
+  /**
    * An action whose values must say where they came from, which a turn's rows do not carry yet (AU-260, in part): one
    * over his screen (`effect: "screen"`: a target he sees, a run a tool found) or one that reads a file he shows
    * (`sees`, P23). Also `entities.aggregate`: the new engine decides it as a query and labels a count with every row
@@ -226,6 +234,11 @@ function translated(
   let readRows = false;
   // The steps under a condition after rows were read.
   const conditioned: Step[] = [];
+  // The calls that found rows, with the collection of those of a query, and what each reader gives.
+  const found = new Map<string, string | null>();
+  const readers = new Map<string, readonly string[]>();
+  // Whether a step cites a row, or a field of one, that may not be there (`row`).
+  let maybeNone = false;
   // The steps that walk a query's rows, with that query and the most rows it finds.
   const each = new Map<string, { query: string; most: number }>();
   // The steps under a condition, anywhere in the plan.
@@ -240,6 +253,8 @@ function translated(
     // (`each-not-a-list`) and the new one walks one empty row.
     if ([s.each, s.zip].some((w) => w && "ref" in w && branched.has(w.ref.slice(1))))
       return not("condition");
+    // A row by its place may not be there: the old engine stops the turn, and the new one goes on with nothing.
+    if (valuesOf(s).some((e) => intoFound(e, found, readers))) maybeNone = true;
     if (s.when !== undefined) branched.add(s.id);
     // What decided a condition stays in its branch, as on the old engine (AU-258: the translator's «Fin de rama»).
     // A list walked under one would give each item the label of the whole list (AU-259).
@@ -261,6 +276,7 @@ function translated(
     if (s.op === "read") {
       if (s.each || s.zip) return not("flow");
       if (!TURN_READERS.includes(s.reader)) return not("op", `read:${s.reader}`);
+      readers.set(s.id, GIVES[s.reader] ?? []);
       if (s.reader === "classify" && s.params?.ask !== undefined)
         return not("op", "read:classify-ask");
       if (s.params?.[TURN_READER_INPUT] !== undefined) return not("op", "read:input");
@@ -274,6 +290,10 @@ function translated(
       const q = walked(plan, s);
       if (q === null) return not("flow");
       each.set(s.id, q);
+      // A field that no row of it has is none to the old engine too.
+      const of = found.get(q.query);
+      if (of && turnField && valuesOf(s).some((e) => !itemHas(e, (name) => turnField(of, name))))
+        maybeNone = true;
     }
     // Every answer reaches the conversation as the engine says it (`TurnOnNew.replied`), in the plan's order, and one
     // said once per item, once per row walked (`REPLY_PARAMS.mode`); a list, a table or a chart paints the turn's rows.
@@ -291,7 +311,11 @@ function translated(
     if (!tool) return not("tool", "tool:unknown");
     if (tool.effect === "screen" || tool.sees || tool.name === "entities.aggregate")
       return not("tool", turnDetail(tool.name));
-    if (!WRITE_TOOLS.has(tool.name)) readRows = true;
+    if (!WRITE_TOOLS.has(tool.name)) {
+      readRows = true;
+      const type = s.args.type;
+      found.set(s.id, type && "lit" in type && typeof type.lit === "string" ? type.lit : null);
+    }
   }
   const ids = new Set(plan.steps.map((s) => s.id));
   const quotes: Record<string, string> = {};
@@ -357,6 +381,7 @@ function translated(
   // The old engine counts each item a step run (P12): within the turn's, as no turn on the new engine stops there.
   const runs = plan.steps.reduce((n, s) => n + (each.get(s.id)?.most ?? 1), 0);
   if (runs > limits.maxStepRuns) return not("flow");
+  if (maybeNone) return not("row");
   const walks = Object.fromEntries([...each].map(([id, w]) => [id, w.query]));
   const automation: Automation = {
     ...c.automation,
@@ -415,6 +440,45 @@ function intoBranch(e: Expr, steps: ReadonlySet<string>): boolean {
   }
   if ("fn" in e) return e.args.some((a) => intoBranch(a, steps));
   return false;
+}
+
+/** What each reader of a turn gives (`TURN_READERS`), by its name. */
+const GIVES: Readonly<Record<string, readonly string[]>> = {
+  summarize: ["text"],
+  rewrite: ["text"],
+  answer_about: ["text"],
+  classify: ["choice"],
+  extract_tasks: ["tasks"],
+  summarize_each: ["items", "counts"],
+  label_each: ["choices", "counts"],
+};
+
+/**
+ * Whether an expression cites a row one of `found` gave, or an item one of `readers` did, by its place (`$q[0].title`,
+ * `$q.items[0].title`, `$s.tasks[0]`), or something that reader does not give.
+ */
+function intoFound(
+  e: Expr,
+  found: ReadonlyMap<string, unknown>,
+  readers: ReadonlyMap<string, readonly string[]>,
+): boolean {
+  if ("ref" in e) {
+    const [, id = "", rest = ""] = /^\$([A-Za-z_][A-Za-z0-9_]*)(.*)$/s.exec(e.ref) ?? [];
+    const gives = readers.get(id);
+    if (!gives && !found.has(id)) return false;
+    const first = /^\.([^.[]+)/.exec(rest)?.[1];
+    return rest.includes("[") || (!!gives && first !== undefined && !gives.includes(first));
+  }
+  return "fn" in e && e.args.some((a) => intoFound(a, found, readers));
+}
+
+/** Whether every field of the row walked that an expression cites (`$item.title`) is one it `has`. */
+function itemHas(e: Expr, has: (name: string) => boolean): boolean {
+  if ("ref" in e) {
+    const name = /^\$item\.([^.[]+)/.exec(e.ref)?.[1];
+    return name === undefined || has(name);
+  }
+  return !("fn" in e) || e.args.every((a) => itemHas(a, has));
 }
 
 /**
