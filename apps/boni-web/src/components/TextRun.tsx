@@ -85,6 +85,7 @@ import { type Bubble, FormatBar } from "./FormatBar.tsx";
 import { historyColor, whoLabel } from "./History.tsx";
 import { firstImage, hasImage, viewImage } from "./Images.tsx";
 import { AnchoredBox, PointMenu } from "./Popover.tsx";
+import { focusTaken, keyInText } from "./runFocus.ts";
 import {
   FORMAT_EDIT,
   formatPlugin,
@@ -427,7 +428,12 @@ class RunCore {
             this.lineAfter("");
             return false;
           },
+          keydown: (v) => {
+            keyInText(v);
+            return false;
+          },
           focus: (v) => {
+            focusTaken(v);
             active = this;
             writeInSide(this.live.ctx.beside);
             onEditorLeaving(() => this.readScreen());
