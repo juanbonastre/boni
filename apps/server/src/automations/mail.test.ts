@@ -2359,9 +2359,11 @@ describe("what Boni saves alone from the mail and what it learns of his answers 
       // What goes in with «Solo conocidos» off and nobody touches says nothing of who sent it.
       const fourth = "ejemplo.cuarto@example.com";
       cellIn(s, "yes", false);
+      const untouched: string[] = [];
       for (let i = 0; i < 3; i++)
-        expect((await read(s, mail(s, { from: fourth, subject: "Cosas" }))).asked).toEqual([]);
-      judgeCells(s, Date.now() + 8 * 86_400_000, new Set([OWNER.device as string]));
+        untouched.push((await read(s, mail(s, { from: fourth, subject: "Cosas" }))).run.id);
+      judgeCells(s, Date.now() + 7.5 * 86_400_000, new Set([OWNER.device as string]));
+      expect(untouched.flatMap((r) => judged(s, r))).toEqual(["right", "right", "right"]);
       expect(known(fourth)).toBe(false);
     } finally {
       host.close();
