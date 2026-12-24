@@ -33,7 +33,7 @@ const client = automationsClient(agentApi);
 export function wantsWords(
   t: T,
   lang: "es" | "en",
-  r: RunProposal,
+  r: Pick<RunProposal, "name" | "counts">,
   names: (key: string) => string | undefined,
 ): string {
   const parts = r.counts.map((c) =>

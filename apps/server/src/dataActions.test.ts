@@ -446,6 +446,16 @@ describe("the list of actions: «Datos», «Flujos» and «Corregir» (docs/sist
     expect(store.list(NOTA).map((e) => e.entity.values[NOTA_TITULO])).toContain(
       "Pedir cita en el taller el lunes",
     );
+    // Corrected again when it no longer waits: said, never taken as done (task 256).
+    const late = await turnOf(token, "ponla el martes", [
+      {
+        id: "f",
+        op: "call",
+        tool: "inbox.correct",
+        args: { proposal: lit(id), title: lit("Pedir cita en el taller el martes") },
+      },
+    ]);
+    expect((await confirm(token, late)).error).toBe("tool-proposal-gone");
   });
   it("a field's kind changed by the assistant and by an assistant by the MCP over values the new kind does not take: refused with how many, done only with that number, and Undo of the run brings the values back, unless one was written since (task 209)", async () => {
     const token = await login();

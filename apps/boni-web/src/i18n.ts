@@ -3955,6 +3955,7 @@ const es = {
   "confirm.title": "¿{action}?",
   "confirm.accept": "Sí, {action}",
   "confirm.cancel": "No",
+  "confirm.asks.more": "y {n} más",
   "prov.user": "Lo escribiste tú",
   "prov.own": "Calculado por Boni",
   "prov.imported": "De tus datos",
@@ -4342,6 +4343,16 @@ const es = {
     "No se puede deshacer lo que hizo ese mensaje: algo ha cambiado después. No se ha hecho nada.",
   "agent.error.turnBusy": "Ese mensaje aún se está haciendo. No se ha hecho nada.",
   "agent.error.turnCorrected": "Ese mensaje ya estaba corregido. No se ha hecho nada.",
+  "agent.error.proposal.stale":
+    "Esa propuesta había caducado: los datos cambiaron después. No se ha hecho nada.",
+  "agent.error.proposal.gone": "Esa propuesta ya no estaba en la Bandeja. No se ha hecho nada.",
+  "agent.error.proposal.by-hand":
+    "Esa propuesta se acepta en la Bandeja, con su botón. Sigue ahí y no se ha hecho nada.",
+  "agent.error.proposal.failed": "No se ha podido aceptar. Mira en la Bandeja qué ha pasado.",
+  "agent.error.proposal.some":
+    "{n} de las propuestas no se han podido decidir: habían caducado o siguen en la Bandeja. Las demás, sí.",
+  "agent.error.proposal.some.one":
+    "Una de las propuestas no se ha podido decidir: había caducado o sigue en la Bandeja. Las demás, sí.",
   "agent.error.wouldEmpty":
     "No se ha cambiado el tipo de la columna: vaciaría {n} valores que no encajan en el nuevo.",
   "agent.error.wouldEmpty.one":
@@ -8483,6 +8494,7 @@ const en: Record<Key, string> = {
   "confirm.title": "{action}?",
   "confirm.accept": "Yes, {action}",
   "confirm.cancel": "No",
+  "confirm.asks.more": "and {n} more",
   "prov.user": "You wrote it",
   "prov.own": "Computed by Boni",
   "prov.imported": "From your data",
@@ -8869,6 +8881,16 @@ const en: Record<Key, string> = {
     "What that message did can't be undone: something changed since. Nothing was done.",
   "agent.error.turnBusy": "That message is still being done. Nothing was done.",
   "agent.error.turnCorrected": "That message was already corrected. Nothing was done.",
+  "agent.error.proposal.stale":
+    "That proposal had expired: the data changed since. Nothing was done.",
+  "agent.error.proposal.gone": "That proposal was no longer in the Inbox. Nothing was done.",
+  "agent.error.proposal.by-hand":
+    "That proposal is accepted in the Inbox, with its button. It is still there and nothing was done.",
+  "agent.error.proposal.failed": "It could not be accepted. See in the Inbox what happened.",
+  "agent.error.proposal.some":
+    "{n} of the proposals could not be decided: they had expired or are still in the Inbox. The others were.",
+  "agent.error.proposal.some.one":
+    "One of the proposals could not be decided: it had expired or is still in the Inbox. The others were.",
   "agent.error.wouldEmpty":
     "The column's type was not changed: it would empty {n} values that don't fit the new one.",
   "agent.error.wouldEmpty.one":

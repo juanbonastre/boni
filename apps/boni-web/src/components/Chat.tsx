@@ -37,6 +37,7 @@ import {
   type Rejection,
   type Reply,
   type RowsOf,
+  type RunAsks,
   type RunDetail,
   type RunSummary,
   reveal,
@@ -138,6 +139,7 @@ import { LoadFailed } from "./LoadFailed.tsx";
 import { fold } from "./MailToTry.tsx";
 import { OverLimit, overMessage } from "./OverLimit.tsx";
 import { RunPath } from "./RunPath.tsx";
+import { wantsWords } from "./RunProposalCard.tsx";
 
 /**
  * The conversation with Boni's agent (docs/nucleo.md, 7.14; docs/conversacion.md). Everything here is painted by
@@ -2535,6 +2537,9 @@ function blockValue(t: T, r: { arg: string; role: string; value: string }): stri
 
 /** "values.autor" -> "autor": a record's field without a name from the schema. */
 const fieldKey = (arg: string) => (arg.includes(".") ? arg.slice(arg.indexOf(".") + 1) : null);
+/** What a row is, with no name from the schema: a proposal among several («proposals.0») is «Propuesta», never its place. */
+const rowName = (t: T, r: { arg: string; role: string }): string =>
+  (r.role === "proposal" ? null : fieldKey(r.arg)) ?? argLabel(t, r.arg, r.role);
 
 /** What an extension's function would change (task 93, D-52): its rows by their names, never by their keys. */
 const FUNCTION_ROWS = new Set([
@@ -2574,6 +2579,27 @@ export function Marks({ marks }: { marks: string[] }) {
   );
 }
 
+/** What a run's proposal would change, as its card in the Bandeja says it, with the titles of its first rows. */
+function AskedOf({ asks }: { asks: RunAsks }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language) === "en" ? "en" : "es";
+  const types = useStore((s) => s.dataTypes);
+  const left = asks.counts.reduce((n, c) => n + c.n, 0) - asks.rows.length;
+  const rows = asks.rows.map((x) => `«${x}»`).join(", ");
+  return (
+    <>
+      {reveal(wantsWords(t, lang, asks, (key) => types?.find((d) => d.key === key)?.name))}
+      {rows && (
+        <span className="muted small">
+          {" · "}
+          {reveal(rows)}
+          {left > 0 && ` ${t("confirm.asks.more", { n: left })}`}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** The rows of a call painted from its real arguments: shared by confirmations and the inbox. */
 export function CallRows({ view }: { view: ConfirmView }) {
   const t = useStore((s) => s.t);
@@ -2588,8 +2614,7 @@ export function CallRows({ view }: { view: ConfirmView }) {
             {r.name ??
               functionRowName(t, r.arg) ??
               (r.role === "definition" ? knownArg(t, r.arg) : null) ??
-              fieldKey(r.arg) ??
-              argLabel(t, r.arg, r.role)}
+              rowName(t, r)}
           </dt>
           <dd>
             <div className={`confirm-value${r.integrity === "external" ? " ext" : ""}`}>
@@ -2598,6 +2623,8 @@ export function CallRows({ view }: { view: ConfirmView }) {
                   {reveal(r.detail)}
                   {r.role !== "type" && <span className="muted small"> {reveal(r.value)}</span>}
                 </>
+              ) : r.asks ? (
+                <AskedOf asks={r.asks} />
               ) : (
                 reveal(blockValue(t, r))
               )}

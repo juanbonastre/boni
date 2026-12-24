@@ -179,7 +179,7 @@ Cómo se usa:
 | Id | Regla | Desde | Prueba |
 |---|---|---|---|
 | I-01 | Un solo catálogo de bloques: todo lo que la IA puede poner, el usuario lo cambia con un control normal | 2026-10-24 | `packages/views/src/catalogue.test.ts`, `e2e-boni-desktop` («a page of numbers and charts…») |
-| I-02 | Los textos de la interfaz solo en `i18n.ts`, en español y en inglés (también las etiquetas del catálogo) | 2026-10-15 | `apps/boni-web/src/core/principles.test.ts`, `contract.test.ts` (`missingIn`) |
+| I-02 | Los textos de la interfaz solo en `i18n.ts`, en español y en inglés (también las etiquetas del catálogo), y todo texto que el código pide por su nombre existe en los dos (2026-12-24, tarea 256: una automatización nueva se guardó llamándose como la clave de su texto) | 2026-10-15 | `apps/boni-web/src/core/principles.test.ts`, `contract.test.ts` (`missingIn`) |
 | I-03 | El texto cabe en su caja en todas las superficies, en los dos idiomas y con ventana estrecha; una superficie nueva entra en la prueba | 2026-10-16 | `e2e-boni/overflow.spec.ts`, `worst-case.spec.ts` |
 | I-04 | El clic usa un bloque o abre su detalle; su menú sale igual en todos por el asa ⋮⋮ y el clic derecho; ningún bloque tiene opciones de menú propias | 2026-10-25 | `e2e-boni/models.spec.ts` («a click lists what a number or a bar counts»). Sustituye a «un clic en un elemento abre su menú» (2026-10-24) |
 | I-05 | Cada cambio de `apps/boni-web` sale en una versión nueva de Boni de escritorio, y cada cambio de `apps/calendar-web` en una de Boni Calendar: más nueva que la del último release del `CHANGELOG.md`, una por tanda (2026-11-03) | 2026-10-22 | CI, trabajo `changes` (paso `diff`) |

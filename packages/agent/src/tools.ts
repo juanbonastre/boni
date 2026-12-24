@@ -161,8 +161,19 @@ export interface MemoryWriter {
 export interface FlowWriter {
   save(def: { flow: string | null; name: string; trigger: unknown; plan: unknown }): Val;
 }
+/** Why a proposal could not be decided: it changed since, it no longer waits, only his hand opens it, or it failed. */
+export type Undecided = "stale" | "gone" | "by-hand" | "failed";
+/** The same, from the code `acceptProposal` stopped with. */
+export const undecidedBy = (code: string): Undecided =>
+  code === "stale"
+    ? "stale"
+    : code === "no-such-proposal"
+      ? "gone"
+      : code === "P0-unregistered-tool"
+        ? "by-hand"
+        : "failed";
 /** Accepts or rejects what waits in the Bandeja (`inbox.accept`, `inbox.reject`): the agent's own, as the Bandeja's
- * buttons do; what came of each. */
+ * buttons do; what came of each, with `error` (`Undecided`) when nothing did. */
 export interface InboxDecider {
   accept(proposal: string): Promise<Val>;
   reject(proposal: string): Val;
@@ -208,6 +219,22 @@ export interface PendingProposal {
   run: string | null;
   /** What it carries comes from something the owner keeps from the models: no model reads its title. */
   closed?: true;
+  /** The changes a run of an automation asked for, when it is their proposal: only his card reads them, never a model. */
+  asks?: RunAsks;
+}
+/** What the proposal of a run would do, for the card that asks his yes to it (`inbox.accept`): the app words it. */
+export interface RunAsks {
+  /** The automation's name. */
+  name: string;
+  /** How many changes of each kind; a change of a page has no collection, and `name` is the page's title. */
+  counts: {
+    collection: string;
+    name: string | null;
+    action: "create" | "update" | "trash";
+    n: number;
+  }[];
+  /** The titles of the first rows it changes. */
+  rows: string[];
 }
 export interface OriginReader {
   of(id: string): RecordOrigin | null;
@@ -815,6 +842,19 @@ export function coreTools(): ToolRegistry {
       throw new ToolError("bad-argument");
     return [...new Set(ids)];
   };
+  /**
+   * What came of each, when all could be decided. One that could not stops the plan there, saying why: a reply written
+   * before it was known («Listo») never says that it was done (task 256).
+   */
+  const allDecided = (made: Val[]): Val => {
+    const why = made.flatMap((v) => {
+      const { error } = plain(v) as { error?: unknown };
+      return typeof error === "string" ? [error] : [];
+    });
+    if (!why.length) return list(made, codeLabel("inbox"));
+    if (why.length < made.length) throw new ToolError(`proposal-some-${why.length}`);
+    throw new ToolError(`proposal-${why.every((x) => x === why[0]) ? why[0] : "failed"}`);
+  };
   r.register({
     name: "inbox.accept",
     icon: "Check",
@@ -828,7 +868,7 @@ export function coreTools(): ToolRegistry {
     async run({ inbox }, a) {
       const out: Val[] = [];
       for (const id of each(a.proposals)) out.push(await inbox.accept(id));
-      return list(out, codeLabel("inbox"));
+      return allDecided(out);
     },
   });
   r.register({
@@ -842,10 +882,7 @@ export function coreTools(): ToolRegistry {
       "Reject proposals waiting in the owner's inbox (Bandeja), as its «Rechazar» does: nothing is made. The owner confirms it on a card",
     args: { proposals },
     run({ inbox }, a) {
-      return list(
-        each(a.proposals).map((id) => inbox.reject(id)),
-        codeLabel("inbox"),
-      );
+      return allDecided(each(a.proposals).map((id) => inbox.reject(id)));
     },
   });
   r.register({
