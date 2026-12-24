@@ -10,6 +10,8 @@ import {
   type Category,
   CODE_TYPE,
   PAGE_CATEGORY,
+  PAGE_READ_TYPE,
+  PAGE_SET_TYPE,
   PAGE_SHOW_TYPE,
   PEOPLE_CATEGORY,
   PEOPLE_TYPES,
@@ -17,13 +19,14 @@ import {
   type StepTypeSpec,
   specOf,
 } from "@boni/automations";
+import type { PageLinks } from "../core/pageLinks.ts";
 
 /**
  * The panel's categories in its order, by the catalogue's: said by what one wants to do through `KEY.category`
  * (words.ts). F14b's three: «Leer o escribir en una colección» (`data`), «Transformar filas» (`transform`) and
  * «Decidir el camino» (`logic`); and F15's «Usar IA» (`ai`, the «Agente», AU-50, and the four that read a text, AU-57) and «Preguntar o avisar» (`people`:
  * «Preguntar», «Avisar» and «Responder», AU-125, AU-201, AU-202); and F17's «Actuar en una página» (`page`: «Mostrar en
- * un bloque», AU-134), only with a server that has it (`without`). The triggers (`trigger`) are no
+ * un bloque», «Leer valores» and «Poner valor», AU-134), only with a server that has them (`without`). The triggers (`trigger`) are no
  * category of the list: they are what an empty canvas asks («Disparador») and what «Añadir otro disparador» opens.
  */
 export const PANEL_CATEGORIES = [
@@ -69,16 +72,16 @@ export type PanelList =
  */
 export function panelList(
   showing: "empty" | "triggers" | "steps",
-  /** The category the server does not have: a step of it could not be published. */
-  without?: typeof PAGE_CATEGORY,
+  /** The types the server does not have (`missingTypes`): a step of them could not be published. */
+  without: readonly string[] = [],
 ): PanelList {
   if (showing !== "steps") return { kind: "triggers", entries: entriesOf("trigger") };
   return {
     kind: "steps",
-    sections: PANEL_CATEGORIES.filter((c) => c !== without).map((category) => ({
+    sections: PANEL_CATEGORIES.map((category) => ({
       category,
-      entries: entriesOf(category),
-    })),
+      entries: entriesOf(category).filter((e) => !without.includes(e.type)),
+    })).filter((s) => s.entries.length > 0),
     anotherTrigger: true,
   };
 }
@@ -87,7 +90,7 @@ export function panelList(
  * The types the engine runs that are not in `CATALOGUE` yet (code.ts says why), each at the end of its category:
  * «Código» under «Transformar» (AU-30), the «Agente» (AU-50) and the four that read a text (AU-57) under «Usar IA»,
  * the three that talk to the owner under
- * «Preguntar o avisar» (AU-69), and the one that acts on a page (AU-134).
+ * «Preguntar o avisar» (AU-69), and the three that work with a page (AU-134).
  */
 export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   CODE_TYPE,
@@ -95,6 +98,8 @@ export const BESIDE_CATALOGUE: readonly StepTypeSpec[] = [
   ...Object.keys(READER_TYPES),
   ...PEOPLE_TYPES,
   PAGE_SHOW_TYPE,
+  PAGE_READ_TYPE,
+  PAGE_SET_TYPE,
 ].map((type) => specOf(type) as StepTypeSpec);
 
 const entriesOf = (category: (typeof PANEL_CATEGORIES)[number] | "trigger"): PanelEntry[] =>
@@ -103,6 +108,14 @@ const entriesOfType = (spec: StepTypeSpec): PanelEntry[] =>
   ACTIONS_AS_ENTRIES.includes(spec.type)
     ? spec.actions.map((a) => ({ type: spec.type, action: a.key }))
     : [{ type: spec.type }];
+
+/** The steps that work with a page (F17) the server does not have: none of them, or all but the first. */
+export const missingTypes = (links: PageLinks | null): readonly string[] =>
+  !links
+    ? [PAGE_SHOW_TYPE, PAGE_READ_TYPE, PAGE_SET_TYPE]
+    : links.events
+      ? []
+      : [PAGE_READ_TYPE, PAGE_SET_TYPE];
 
 /** A word as the search compares it: lower case, with no accents. */
 export const folded = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -116,7 +129,7 @@ export function searchPanel(
   query: string,
   showing: "empty" | "triggers" | "steps",
   say: (entry: PanelEntry) => string[],
-  without?: typeof PAGE_CATEGORY,
+  without: readonly string[] = [],
 ): PanelEntry[] {
   const q = folded(query);
   const list = panelList(showing, without);

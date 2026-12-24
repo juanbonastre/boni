@@ -20,6 +20,7 @@ import {
   Trash2,
   WifiOff,
   X,
+  Zap,
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuditView } from "./components/Audit.tsx";
@@ -38,6 +39,7 @@ import { MobilePages } from "./components/MobilePages.tsx";
 import { BottomSheet, LargeTitle, type Menu, titleOf } from "./components/MobileParts.tsx";
 import { MovePage } from "./components/MovePage.tsx";
 import { useMenuKeys } from "./components/menuKeys.ts";
+import { OpeningPanel, useOpens } from "./components/PageEventPanel.tsx";
 import { QuickFind, TrashDialog } from "./components/QuickFind.tsx";
 import { Unsent } from "./components/Rejected.tsx";
 import { RowPanel } from "./components/RowPanel.tsx";
@@ -79,6 +81,7 @@ import {
   markPanelEdited,
   newConversation,
   openEditor,
+  openPageOpening,
   openShortcutEditor,
   optionList,
   pinToHome,
@@ -364,6 +367,12 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               run: () => askMovePage(view.id),
             },
             {
+              label: t("page.start.open"),
+              icon: <Zap size={20} strokeWidth={1.8} />,
+              opens: true as const,
+              run: openPageOpening,
+            },
+            {
               label: t("more.delete"),
               icon: <Trash2 size={20} strokeWidth={1.8} />,
               danger: true,
@@ -619,7 +628,18 @@ function Sheet() {
     );
   } else if (panel.kind === "block") {
     title = t("block.menuTitle");
-    body = <BlockPanel key={panel.id} id={panel.id} />;
+    body = (
+      <div className="m-sheet-body">
+        <BlockPanel key={panel.id} id={panel.id} />
+      </div>
+    );
+  } else if (panel.kind === "opening") {
+    title = t("page.start.open");
+    body = (
+      <div className="m-sheet-body">
+        <OpeningPanel />
+      </div>
+    );
   } else if (panel.kind === "rows") {
     title = t("rows.title");
     body = <RowsPanel key={panel.id} id={panel.id} drill={panel.drill} label={panel.label} />;
@@ -883,6 +903,7 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   const focus = useDialogFocus<HTMLDivElement>();
   useMenuKeys(focus, true);
   useBackLayer();
+  const opens = useOpens(menu.items.some((it) => it.opens));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -893,11 +914,12 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+  const items = menu.items.filter((it) => !it.opens || opens);
   return (
     <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div ref={focus} className="m-action-sheet" role="menu" aria-label={menu.title}>
         <div className="m-action-title">{menu.title}</div>
-        {menu.items.map((it) => (
+        {items.map((it) => (
           <button
             key={it.label}
             type="button"

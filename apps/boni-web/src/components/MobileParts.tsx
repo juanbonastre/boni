@@ -36,7 +36,14 @@ export function LargeTitle({
 /** A menu in a sheet from below (`ActionSheet`): its title, its actions, and the last row that closes it. */
 export interface Menu {
   title: string;
-  items: { label: string; icon: ReactNode; danger?: boolean; run: () => void }[];
+  items: {
+    label: string;
+    icon: ReactNode;
+    danger?: boolean;
+    /** Only with a server that knows what a page starts as it opens (AU-116), asked as the menu opens. */
+    opens?: true;
+    run: () => void;
+  }[];
   /** The last row's label (it closes the menu): "Cancelar" unless a question needs another. */
   cancel?: string;
 }

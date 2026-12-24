@@ -16,7 +16,6 @@ import {
   isTrigger,
   MAIN,
   outputsOf,
-  PAGE_CATEGORY,
   type Step,
 } from "@boni/automations";
 import {
@@ -60,7 +59,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { type PanelEntry, panelList, searchPanel } from "../automations/adding.ts";
+import { missingTypes, type PanelEntry, panelList, searchPanel } from "../automations/adding.ts";
 import { changedUpTo, citedName, namesOnDemand } from "../automations/cite.ts";
 import { changeMark, chipWords } from "../automations/connections.ts";
 import {
@@ -112,7 +111,7 @@ import {
 } from "../automations/words.ts";
 import type { T } from "../i18n.ts";
 import { toast, useStore } from "../store.ts";
-import { usePlaces } from "./AutomationPages.tsx";
+import { usePageFields, usePlaces } from "./AutomationPages.tsx";
 import { AutomationStepView } from "./AutomationStepView.tsx";
 import { stateMark, TestBar, useLook, usePhone, useStill, useTester } from "./AutomationTest.tsx";
 import { iconOf } from "./automationIcons.ts";
@@ -512,10 +511,12 @@ const EDGE_TYPES: EdgeTypes = { arrow: ArrowLine };
 /** The fields of each collection by key, as a condition sees them: what a citation of a step reading it is named by. */
 function useCollectionFields(): (key: string) => readonly ConditionField[] | undefined {
   const types = useStore((s) => s.dataTypes);
-  return useMemo(() => {
-    const by = new Map((types ?? []).map((d) => [d.key, conditionFieldsOf(d)]));
-    return (key: string) => by.get(key);
-  }, [types]);
+  return usePageFields(
+    useMemo(() => {
+      const by = new Map((types ?? []).map((d) => [d.key, conditionFieldsOf(d)]));
+      return (key: string) => by.get(key);
+    }, [types]),
+  );
 }
 
 /** The names of the collections by key, as the app has them: what a step's automatic name and its summary say. */
@@ -1337,7 +1338,7 @@ function AddPanel({
   const [triggers, setTriggers] = useState(false);
   const showing = empty ? "empty" : triggers ? "triggers" : "steps";
   // The steps that act on a page (F17) only with a server that has them.
-  const without = useStore((s) => (s.pageLinks ? undefined : PAGE_CATEGORY));
+  const without = missingTypes(useStore((s) => s.pageLinks));
   // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).
   useEffect(() => {
     if (!empty) void loadPageLinks();

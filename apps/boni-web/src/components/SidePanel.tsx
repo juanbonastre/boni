@@ -27,6 +27,7 @@ import {
 import { BlockPanel, kindName } from "./BlockPanel.tsx";
 import { EditorForm } from "./editorFields.tsx";
 import { FormView } from "./FormView.tsx";
+import { OpeningPanel } from "./PageEventPanel.tsx";
 import { RowPanel } from "./RowPanel.tsx";
 import { RowSide } from "./RowSide.tsx";
 import { ChartRowsPanel, RowsPanel } from "./RowsPanel.tsx";
@@ -73,11 +74,13 @@ export function SidePanel() {
         : t("charts.editTitle")
       : panel.kind === "block"
         ? blockTitle
-        : panel.kind === "rows" || panel.kind === "chartRows"
-          ? t("rows.title")
-          : panel.kind === "row"
-            ? (rowType?.name ?? "")
-            : (screen?.title ?? t("chart.loading"));
+        : panel.kind === "opening"
+          ? t("page.start.open")
+          : panel.kind === "rows" || panel.kind === "chartRows"
+            ? t("rows.title")
+            : panel.kind === "row"
+              ? (rowType?.name ?? "")
+              : (screen?.title ?? t("chart.loading"));
   return (
     <aside className="side-panel panel-enter" aria-label={title}>
       <div className="panel-head">
@@ -96,6 +99,8 @@ export function SidePanel() {
         <EditorPanel key={panel.spec.id || "new"} initial={panel.spec} isNew={panel.isNew} />
       ) : panel.kind === "block" ? (
         <BlockPanel key={panel.id} id={panel.id} />
+      ) : panel.kind === "opening" ? (
+        <OpeningPanel />
       ) : panel.kind === "row" ? (
         <RowPanel key={panel.id} type={panel.type} id={panel.id} />
       ) : panel.kind === "rows" ? (

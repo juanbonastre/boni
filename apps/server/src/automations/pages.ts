@@ -1,8 +1,8 @@
 /**
  * The user's pages and the automations (docs/automatizaciones.md §5.11, phase F17), on the server:
  *
- * - **What a page's button starts** (AU-111, AU-131): `startable`, the published automations whose «Disparado por el
- *   usuario» is open to pages; `PageStart`, what a run started by one keeps of it (the page, the button, what the controls
+ * - **What a page starts** (AU-111, AU-131), by a button, by a control as it changes or as it opens: `startable`, the
+ *   published automations whose «Disparado por el usuario» is open to pages; `PageStart`, what a run started by one keeps of it (the page, the button, what the controls
  *   held and the label of what it passed), so a retry and a run that waited go on with that label, never the hand's.
  * - **What a step shows in a block** (AU-134): the engine's port over the saved pages (`pagesPort`), which keeps the last
  *   result of each block beside its page (`store.journal.showInPage`) with its values said as he sees them: an
@@ -14,7 +14,12 @@ import {
   type Automation,
   type BlockShow,
   type Cell,
+  CONTROL_PARAMS,
+  type DoesAlone,
+  doesAlone,
   type FieldLabel,
+  type HeldValue,
+  PAGE_SET_TYPE,
   type PagesPort,
   type PageTarget,
   pageTrigger,
@@ -25,25 +30,36 @@ import type { UserStore } from "@boni/store";
 import {
   type BlockShown,
   buttonDoes,
+  type PageEventKind,
+  pageEventsOf,
   type ShownCell,
   type ShownContent,
   type ShownField,
   shownAs,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { collectionNamed } from "./collections.ts";
+import { controlsPort } from "./controls.ts";
 import { publishedOf } from "./service.ts";
 
 // ---------------------------------------------------------------- what a run started by a button keeps
 
-/** The button a run was started by: kept with the run (`automation_runs.page`), as JSON. */
+/** What of a page a run was started by: kept with the run (`automation_runs.page`), as JSON. */
 export interface PageStart {
   page: string;
-  /** The page's title and the button's words when it was pressed, for «Ejecuciones». */
+  /** The page's title and the button's words, or the control's name, as it started, for «Ejecuciones». */
   title: string;
+  /** The button or the control; "" when the page opened. */
   block: string;
   button: string;
+  /** Nobody pressed a button: a control of the page changed, or it opened (AU-116). */
+  event?: PageEventKind;
+  /** His word for it as it started (`PageEvent.acts`), or his own press since («Volver a ejecutar»). */
+  acts?: true;
   /** What the controls the button passes held, by control: what its results are compared with (`shownIsOld`). */
   held: Record<string, string | number>;
+  /** What every control of the page held then: one he changed since is not set over (`controlsPort`). */
+  now?: Record<string, HeldValue>;
   /** The label of what it passed: whoever wrote the page last. */
   label: Label;
   /** The fields it passed with another label: a record's title that came from somewhere else. */
@@ -62,11 +78,11 @@ export function pageStartOf(store: UserStore, run: string): PageStart | null {
 }
 
 /** What the app says of it: never a value or a label. */
-export type PageStartView = Pick<PageStart, "page" | "title" | "block" | "button">;
+export type PageStartView = Pick<PageStart, "page" | "title" | "block" | "button" | "event">;
 export function startView(text: string | null): PageStartView | null {
   if (!text) return null;
-  const { page, title, block, button } = JSON.parse(text) as PageStart;
-  return { page, title, block, button };
+  const { page, title, block, button, event } = JSON.parse(text) as PageStart;
+  return { page, title, block, button, ...(event ? { event } : {}) };
 }
 
 // ---------------------------------------------------------------- what a step shows
@@ -87,8 +103,10 @@ export function pagesPort(
   id: string,
   run: string | null,
   doc: Automation | undefined,
+  device: string | null = null,
 ): PagesPort {
   return {
+    controls: controlsPort(store, run ? pageStartOf(store, run) : null, device),
     blocks: (page) => pageTargets(store, page),
     show(s: BlockShow) {
       if (!run || !pageTargets(store, s.page)?.some((b) => b.id === s.block)) return false;
@@ -102,11 +120,21 @@ export function pagesPort(
         at: Date.now(),
         content: JSON.stringify(said.content),
         label: JSON.stringify(said.labels.length ? join(s.label, ...said.labels) : s.label),
-        held: start?.page === s.page ? JSON.stringify(start.held) : null,
+        held: heldBy(start?.page === s.page ? start.held : undefined, s),
       });
       return true;
     },
   };
+}
+
+/**
+ * What the controls of its page held for a result: the ones the run started with and the ones it read, as the run left
+ * them; null when it is of none.
+ */
+function heldBy(start: PageStart["held"] | undefined, s: BlockShow): string | null {
+  if (!start && !s.held) return null;
+  const with_ = Object.entries(start ?? {}).map(([k, v]) => [k, s.put?.[k] ?? v]);
+  return JSON.stringify({ ...Object.fromEntries(with_), ...s.held });
 }
 
 /** A measure's result by its name (`resultName`): `sum_importe`. */
@@ -243,8 +271,12 @@ export interface Startable {
   inputs: { key: string; name: string; type: string }[];
   /** «Actúa sobre»: the blocks its published version shows something in (AU-132). */
   shows: { page: string; block: string }[];
+  /** The controls it puts a value in. */
+  sets: { page: string; block: string }[];
+  /** What it does that a page starts by itself only with his word (`doesAlone`). */
+  does: DoesAlone[];
 }
-/** A page's button that names an automation (AU-116). */
+/** A page's button that names an automation, or one of its events (AU-116). */
 export type PageButton = PageStartView;
 
 /** One of `Startable`, from the version that runs; null when a page cannot start it. */
@@ -266,6 +298,16 @@ export function startableOf(
     trigger: trigger.id,
     inputs: inputsOf(trigger.params.fields as Cell | undefined),
     shows: doc.steps.flatMap((s) => (s.settings?.off ? [] : (targetOf(s) ?? []))),
+    sets: doc.steps.flatMap((s) => {
+      const { [CONTROL_PARAMS.page]: page, [CONTROL_PARAMS.control]: block } = s.params;
+      return s.type === PAGE_SET_TYPE &&
+        !s.settings?.off &&
+        typeof page === "string" &&
+        typeof block === "string"
+        ? [{ page, block }]
+        : [];
+    }),
+    does: doesAlone(doc, { collectionNamed: collectionNamed(store) }),
   };
 }
 const inputsOf = (v: Cell | undefined): Startable["inputs"] =>
@@ -277,7 +319,7 @@ const inputsOf = (v: Cell | undefined): Startable["inputs"] =>
   });
 
 const buttons = new WeakMap<UserStore, { version: number; of: Map<string, PageButton[]> }>();
-/** The buttons of his pages that name each automation, by its id: read once per version of the store (A-15). */
+/** What of his pages starts each automation, by its id: read once per version of the store (A-15). */
 export function pageButtons(store: UserStore): ReadonlyMap<string, PageButton[]> {
   const version = store.version();
   const had = buttons.get(store);
@@ -285,12 +327,14 @@ export function pageButtons(store: UserStore): ReadonlyMap<string, PageButton[]>
   const of = new Map<string, PageButton[]>();
   for (const { id } of listPages(store)) {
     const p = getPage(store, id);
-    for (const b of p?.spec.blocks ?? []) {
-      if (b.type !== "action" || buttonDoes(b) !== "flow" || !b.flow) continue;
-      const list = of.get(b.flow) ?? [];
-      list.push({ page: id, title: p?.title ?? "", block: b.id, button: b.label });
-      of.set(b.flow, list);
-    }
+    if (!p) continue;
+    const add = (flow: string, b: Omit<PageButton, "page" | "title">) =>
+      of.set(flow, [...(of.get(flow) ?? []), { page: id, title: p.title, ...b }]);
+    for (const b of p.spec.blocks)
+      if (b.type === "action" && buttonDoes(b) === "flow" && b.flow)
+        add(b.flow, { block: b.id, button: b.label });
+    for (const { event, control, start } of pageEventsOf(p.spec))
+      add(start.flow, { block: control?.id ?? "", button: control?.name ?? "", event });
   }
   buttons.set(store, { version, of });
   return of;
@@ -300,8 +344,11 @@ export function pageButtons(store: UserStore): ReadonlyMap<string, PageButton[]>
 export function pagesAndAutomations(store: UserStore): {
   startable: Startable[];
   buttons: Record<string, PageButton[]>;
+  /** This server starts automations as a control changes and as a page opens: an app offers it only then. */
+  events: true;
 } {
   return {
+    events: true,
     startable: store.journal
       .automations()
       .flatMap((a) => {

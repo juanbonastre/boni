@@ -10,7 +10,13 @@ import {
 } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
-import { PANEL_CATEGORIES, type PanelEntry, panelList, searchPanel } from "./adding.ts";
+import {
+  missingTypes,
+  PANEL_CATEGORIES,
+  type PanelEntry,
+  panelList,
+  searchPanel,
+} from "./adding.ts";
 import { entryNames } from "./words.ts";
 
 const t = translator("es");
@@ -54,14 +60,23 @@ describe("the panel «Añadir un paso»", () => {
       true,
     );
   });
-  it("AU-134 · with a server from before pages «Actuar en una página» is neither listed nor found", () => {
-    const list = panelList("steps", PAGE_CATEGORY);
+  it("AU-134 · with a server from before pages «Actuar en una página» is neither listed nor found, and with one that does not know a page's controls, the steps that work with them", () => {
+    const list = panelList("steps", missingTypes(null));
     if (list.kind !== "steps") throw new Error("steps");
     expect(list.sections.map((s) => s.category)).toEqual(
       PANEL_CATEGORIES.filter((c) => c !== PAGE_CATEGORY),
     );
     expect(searchPanel("bloque", "steps", say)).toEqual([{ type: "pageShow" }]);
-    expect(searchPanel("bloque", "steps", say, PAGE_CATEGORY)).toEqual([]);
+    expect(searchPanel("bloque", "steps", say, missingTypes(null))).toEqual([]);
+    const links = { startable: [], buttons: {}, events: false };
+    expect(searchPanel("bloque", "steps", say, missingTypes(links))).toEqual([
+      { type: "pageShow" },
+    ]);
+    expect(searchPanel("valor", "steps", say, missingTypes(links))).toEqual([]);
+    expect(searchPanel("valor", "steps", say, missingTypes({ ...links, events: true }))).toEqual([
+      { type: "pageRead" },
+      { type: "pageSet" },
+    ]);
   });
   it("AU-69 · the search looks in every category at once by a step's name and its actions' names, ignoring case and accents, finds an entry once, and finds nothing for a word no name has", () => {
     // «Crear una fila» is an action of «Colección»; «filtrar» is a step of «Transformar filas»; «si» of «Decidir».
@@ -82,13 +97,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar» and the one
+    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar» and the three
     // of «Actuar en una página» beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        10,
+        12,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);

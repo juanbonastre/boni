@@ -2,6 +2,7 @@ import type { ButtonAction, ButtonArgs, ButtonDoes } from "./buttons.ts";
 import { catalogueErrors, type Place } from "./catalogue.ts";
 import { DAY_GROUPS, type DayGroup } from "./dates.ts";
 import { filterErrors } from "./filter.ts";
+import { type PageEvent, pageEventOk } from "./pageEvents.ts";
 import { type ControlBlock, valueRefErrors } from "./pageValues.ts";
 
 /**
@@ -459,6 +460,8 @@ export interface PageSpec {
   full?: boolean;
   /** The Boni template it was made from (templates.ts), so it says «De Boni» or «Modificada» and can be restored. */
   template?: PageTemplate;
+  /** The automation started when the owner opens it (pageEvents.ts, phase F17). */
+  onOpen?: PageEvent;
   blocks: PageBlock[];
 }
 
@@ -601,11 +604,12 @@ export function pageErrors(spec: unknown): string[] {
     !isObj(spec) ||
     spec.version !== 1 ||
     !Array.isArray(spec.blocks) ||
-    !only(spec, ["version", "full", "template", "blocks"]) ||
+    !only(spec, ["version", "full", "template", "onOpen", "blocks"]) ||
     (spec.full !== undefined && typeof spec.full !== "boolean") ||
-    (spec.template !== undefined && !isPageTemplate(spec.template))
+    (spec.template !== undefined && !isPageTemplate(spec.template)) ||
+    (spec.onOpen !== undefined && !pageEventOk(spec.onOpen))
   )
-    return ["page: { version: 1, full?, template?, blocks: [...] }"];
+    return ["page: { version: 1, full?, template?, onOpen?, blocks: [...] }"];
   if (spec.blocks.length > PAGE_LIMITS.blocks)
     return [`page: at most ${PAGE_LIMITS.blocks} blocks`];
   const errors: string[] = [];

@@ -13,6 +13,7 @@ import {
   type MarkdownSource,
   PAGE_LIMITS,
   type PageBlock,
+  type PageEvent,
   type PageLimitPassed,
   type PageSpec,
   readMarkdown,
@@ -376,6 +377,8 @@ export type Panel =
   | { kind: "shortcut"; shortcut: Shortcut; isNew: boolean }
   /** A block of the open page: a control for each of its settings in the block catalogue. */
   | { kind: "block"; id: string }
+  /** What the open page starts as it opens (AU-116). */
+  | { kind: "opening" }
   /** The rows a data block counts (a click on it: «Lo que cuenta»), or those of one of its bars or points. */
   | {
       kind: "rows";
@@ -1962,6 +1965,11 @@ function zoomKeys(e: KeyboardEvent) {
   void saveSettings({ zoom: next });
 }
 
+/** What the open page starts as it opens, in the side panel («Al abrir…»). */
+export const openPageOpening = () => {
+  sideGivesWay();
+  set({ panel: { kind: "opening" }, ...FRESH_PANEL });
+};
 /** A block's settings in the side panel («Modificar…»). */
 export const openBlockPanel = (id: string) => {
   sideGivesWay();
@@ -5070,6 +5078,16 @@ export async function pageSaved(id: string) {
   await pageSaves.get(id);
 }
 
+/**
+ * Whether the server has page `id` as it is here, once its saves on their way have come back, also those of what he went
+ * on writing meanwhile; false when something did not reach it: refused, past a limit, or with no connection.
+ */
+export async function pageStored(id: string): Promise<boolean> {
+  do await pageSaved(id);
+  while (pageSaves.has(id));
+  return !unsent.some((w) => w.id === id);
+}
+
 async function savePending(p: { id: string; patch: PagePatch }, w: UnsentWrite) {
   try {
     await sendWrite(w, true, false);
@@ -5284,9 +5302,24 @@ export function pageBackTo({ blocks, redo }: PutSlash): boolean {
 export function setPageFull(full: boolean) {
   const page = get().page;
   if (!page) return;
-  const spec: PageSpec = { version: 1, blocks: page.spec.blocks, ...(full ? { full: true } : {}) };
+  const { blocks, onOpen } = page.spec;
+  const spec: PageSpec = {
+    version: 1,
+    blocks,
+    ...(full ? { full: true } : {}),
+    ...(onOpen ? { onOpen } : {}),
+  };
   set({ page: { ...page, spec } });
   savePage(page.id, { spec });
+}
+
+/** What the open page starts as it opens (AU-116); null, nothing. Undoable, as any change of the page. */
+export function setPageOpening(start: PageEvent | null) {
+  const page = get().page;
+  if (!page) return;
+  remember(page);
+  const { onOpen: _was, ...rest } = page.spec;
+  putSpec(page, { ...rest, ...(start ? { onOpen: start } : {}) });
 }
 
 /** A collection just made in a page, its name to be written in its block (`null`: it is written). */
@@ -9749,6 +9782,12 @@ async function pageAgain(v: Extract<View, { kind: "page" }>) {
     if (!isGone(e)) listsMissed = true;
     else if (get().view === v) await pageIsGone(v.id, v, e);
   }
+}
+
+/** Page `id` again, if it is the open one: an automation has just changed what its controls hold (AU-134). */
+export async function pageChanged(id: string) {
+  const v = get().view;
+  if (v.kind === "page" && v.id === id) await pageAgain(v);
 }
 
 /** The open row again, or the one beside its table: its values, and its text unless something of it is being written here. */

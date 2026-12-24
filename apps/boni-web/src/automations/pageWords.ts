@@ -62,6 +62,8 @@ const NOT_STARTED: readonly string[] = [
   "not-personal",
   "no-flow",
   "bad-value",
+  "too-often",
+  "needs-word",
 ];
 export function notStartedWords(t: T, code: string, body: unknown): string | null {
   if (!NOT_STARTED.includes(code)) return null;

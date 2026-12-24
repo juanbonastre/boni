@@ -27,7 +27,6 @@ import {
   isTrigger,
   limitsOf,
   MAX_RETRIES,
-  PAGE_SHOW_TYPE,
   type ParamSpec,
   type ParamValue,
   PERMISSION,
@@ -119,11 +118,15 @@ import {
   SenderRules,
 } from "./AutomationMail.tsx";
 import {
-  isPlace,
+  FixedHeld,
   PlacePicker,
+  PutOut,
   placeChosen,
+  placeOf,
   ShownOut,
   StartedByButtons,
+  useControlOf,
+  usePageFields,
   usePlaces,
 } from "./AutomationPages.tsx";
 import { PeopleOut } from "./AutomationPeople.tsx";
@@ -198,6 +201,8 @@ const MOMENTS: Readonly<Record<string, string>> = {
   datetime: "datetime-local",
 };
 const CHOICES = new Set(["select", "multiselect"]);
+/** The fields of a collection where only a page's controls are asked for (`usePageFields`). */
+const NO_FIELDS = () => undefined;
 
 /** Intro in a one-line field ends it, as anywhere in the app. */
 const enterEnds = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -209,6 +214,7 @@ function ValueControl(p: ControlProps) {
   const v = useView();
   const run = useRef(0);
   const { param, value, set, path, label, marked } = p;
+  const held = useControlOf(v.step);
   // A field named by its key, with no fields known (ChoiceControl), is not a value to cite into.
   if (param.control !== "value") return <FixedValue {...p} run={run} />;
   return (
@@ -223,7 +229,11 @@ function ValueControl(p: ControlProps) {
         run.current = ++entered;
       }}
     >
-      <FixedValue {...p} run={run} />
+      {held && param.of === "any" ? (
+        <FixedHeld control={held} value={value} set={set} label={label} />
+      ) : (
+        <FixedValue {...p} run={run} />
+      )}
     </ValueBox>
   );
 }
@@ -1010,16 +1020,10 @@ function PickerControl({ param, value, set, label, marked }: ControlProps) {
       <RecordValue target={of?.id ?? ""} value={now || undefined} onChange={(x) => set(x ?? "")} />
     );
   }
-  if (param.of === "page" || param.of === "block")
+  const place = placeOf(param);
+  if (place)
     return (
-      <PlacePicker
-        of={param.of}
-        step={v.step}
-        value={now}
-        set={set}
-        label={label}
-        marked={marked}
-      />
+      <PlacePicker of={place} step={v.step} value={now} set={set} label={label} marked={marked} />
     );
   const choices =
     param.of === "collection"
@@ -1195,6 +1199,7 @@ export function AutomationStepView({
   const boniOwn = useContext(BoniOwnContext);
   const linked = useStore((s) => s.pageLinks !== null);
   const places = usePlaces(state.draft);
+  const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
   const startable = !!step && paramsOf(step).some((p) => p.key === START_FROM);
   useEffect(() => {
@@ -1209,9 +1214,9 @@ export function AutomationStepView({
   if (!step) return null;
 
   const collections = types ?? [];
-  const fieldsOf = (key: string): ConditionField[] | undefined => {
+  const fieldsOf = (key: string): readonly ConditionField[] | undefined => {
     const d = collections.find((c) => c.key === key);
-    return d ? conditionFieldsOf(d) : undefined;
+    return d ? conditionFieldsOf(d) : pageFields(key);
   };
   const picker = paramsOf(step).find((p) => p.control === "picker" && p.of === "collection");
   const own = picker ? step.params[picker.key] : undefined;
@@ -1490,7 +1495,8 @@ export function AutomationStepView({
           locale={cite.locale}
         />
       )}
-      {step.type === PAGE_SHOW_TYPE && <ShownOut step={step} test={state.tests[step.id]} />}
+      <ShownOut step={step} test={state.tests[step.id]} />
+      <PutOut step={step} test={state.tests[step.id]} />
       <StepOutput
         key={step.id}
         state={state}
@@ -1609,7 +1615,7 @@ export function AutomationStepView({
           const setValue = (value: ParamValue, typing?: string) =>
             param.key === ACTION && typeof value === "string"
               ? setAction(value)
-              : step.type === PAGE_SHOW_TYPE && typeof value === "string" && isPlace(param)
+              : typeof value === "string" && placeOf(param)
                 ? edit((d) => showIn(d, step.id, placeChosen(step, param.key, value)))
                 : param.key === START_FROM && Array.isArray(value) && !value.length
                   ? edit((d) => removeOption(d, step.id, START_FROM))

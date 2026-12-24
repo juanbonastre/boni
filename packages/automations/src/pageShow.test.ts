@@ -357,14 +357,9 @@ describe("the rest of the pages and the whole app (F17)", () => {
     "AU-130 · a block's name is seen and changed in the head of its panel, unique in its page, and changing it breaks nothing linked to it",
   );
   it.todo(
-    "AU-131 · a control starts an automation «Al cambiar» and a page «Al abrir», with the values the page holds then",
-  );
-  it.todo(
     "AU-132 · every value of the page reaches the run in `$page`, beside the fields it asks for",
   );
-  it.todo(
-    "AU-134 · «Leer valores» gives the values of a page, «Poner valor» sets a control and «Abrir página» opens a page with its values",
-  );
+  it.todo("AU-134 · «Abrir página» opens a page with its values");
   it.todo(
     "AU-135 · a block that takes its data from an automation runs it only to read when the page opens or a control changes, and one that writes or calls a model is not offered",
   );

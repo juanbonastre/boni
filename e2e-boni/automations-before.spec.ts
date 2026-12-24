@@ -394,6 +394,8 @@ test.describe("what came from before, as automations (F16)", () => {
       "Decidir el camino",
       "Usar IA",
       "Preguntar o avisar",
+      // Once the server has said that it has them (F17).
+      "Actuar en una página",
     ]);
     const find = panel.getByRole("textbox", { name: "Buscar un paso" });
     for (const piece of ["Llega un correo", "Regla del remitente", "Lectora", "Decisora"]) {

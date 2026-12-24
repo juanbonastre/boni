@@ -5,6 +5,7 @@
  */
 import { type Automation, BONI_TRIGGER_OWNER, isTrigger, type Step } from "@boni/automations";
 import { civilFromDays, todayIn } from "@boni/calendar";
+import type { PageButton } from "../core/pageLinks.ts";
 import type { Refused, RunCount, RunSummary } from "./client.ts";
 import { stepFailure } from "./failure.ts";
 import { localeOf, rowsWords, type SaidNames, said, secsWords } from "./words.ts";
@@ -98,13 +99,24 @@ export function howWords(
   }
 }
 
+/** What of a page starts an automation (AU-116): «Botón «Repasar» de «Gastos»», «Control …», «Al abrir …». */
+export const startedByWords = (t: T, b: PageButton): string =>
+  t(
+    b.event === "change"
+      ? "auto.run.by.control"
+      : b.event === "open"
+        ? "auto.run.by.open"
+        : "auto.run.by.button",
+    { button: b.button, page: b.title || t("page.untitled") },
+  );
+
 /** Who started it and which version ran (the list's third line): «Manual · versión 3 · reintento». */
 export function whoWords(t: T, r: RunSummary): string {
   if (r.test) return t("auto.run.by.test");
   const parts = [
-    // A page's button (AU-111), as the page and the button were called when it was pressed.
+    // A page's button (AU-111), control or opening (AU-116), as they were called when it started.
     r.page
-      ? t("auto.run.by.button", { button: r.page.button, page: r.page.title })
+      ? startedByWords(t, r.page)
       : t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user"),
   ];
   if (r.version !== null) parts.push(t("auto.run.by.version", { n: r.version }));

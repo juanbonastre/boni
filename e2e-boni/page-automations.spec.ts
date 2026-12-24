@@ -405,10 +405,12 @@ test("AU-132 · AU-133 · a button's panel lists the automations open to pages, 
     await page.locator(".auto-card").first().getAttribute("data-step").then(String),
   );
   await expect(param(page, "startFrom").getByRole("checkbox", { name: "Páginas" })).toBeChecked();
-  await expect(param(page, "startFrom")).toContainText("«Calcular» de «Gastos»");
+  await expect(param(page, "startFrom")).toContainText("Botón «Calcular» de «Gastos»");
   await expect(param(page, "fields")).toContainText("Mes");
   await expect(param(page, "fields")).toContainText("Categoría");
-  await param(page, "startFrom").getByRole("button", { name: "«Calcular» de «Gastos»" }).click();
+  await param(page, "startFrom")
+    .getByRole("button", { name: "Botón «Calcular» de «Gastos»" })
+    .click();
   // Back in the page, the button names it, says it is not published and keeps it while its name changes.
   const again = await settings(page, "b_calcular");
   await expect(
@@ -642,7 +644,7 @@ test("AU-111 · AU-134 · the editor in English says who may start it and what t
   await page.locator(".db-table tbody tr").getByText("Gasto por tipo", { exact: true }).click();
   await openStep(page, "s_inicio");
   await expect(param(page, "startFrom")).toContainText("Can be started from");
-  await expect(param(page, "startFrom")).toContainText("Buttons that start it");
+  await expect(param(page, "startFrom")).toContainText("Started from your pages by");
   await page.keyboard.press("Escape");
   await openStep(page, "s_01jmostrar");
   await expect(param(page, "page")).toContainText("Page");

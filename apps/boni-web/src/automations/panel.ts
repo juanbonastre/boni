@@ -20,6 +20,7 @@ import {
   isTrigger,
   MAIN,
   NOTIFY_TYPE,
+  PAGE_READ_TYPE,
   type ParamSpec,
   type ParamValue,
   type PeopleFailure,
@@ -33,6 +34,7 @@ import {
   type StepFailure,
   type StepSettings,
 } from "@boni/automations";
+import type { ControlBlock } from "@boni/views";
 import type { DataField } from "../core/agent.ts";
 import type { StepTest } from "./client.ts";
 import { type SaidFailure, stepFailure } from "./failure.ts";
@@ -310,6 +312,18 @@ export function conditionFieldsOf(collection: { fields: readonly DataField[] }):
 }
 
 /**
+ * The name a page's fields are asked by where a collection's are, by its key: a «Leer valores» gives a field per control
+ * of its page (AU-134). No collection's key has a colon.
+ */
+export const PAGE_FIELDS = "page:";
+export const controlFieldsOf = (controls: readonly ControlBlock[]): ConditionField[] =>
+  controls.map((c) => ({
+    key: c.id,
+    name: c.name,
+    type: c.kind === "number" ? "number" : "text",
+  }));
+
+/**
  * The conditions control (AU-81) is the views' filter editor (components/DatabaseHead.tsx), not a new one: the
  * builder gives that editor a slot for the control of a value, so a value is «Fijo» or «Expresión» (AU-20), and
  * every parameter of control `conditions` is painted with it. What it edits is the format's `ConditionItem[]` (a
@@ -486,6 +500,8 @@ function fieldWalk(
       }
       case "combine":
         return unique([...into(s.id, "a"), ...into(s.id, "b")]);
+      case PAGE_READ_TYPE:
+        return typeof p.page === "string" ? [...(collection(PAGE_FIELDS + p.page) ?? [])] : [];
       case "extract":
         return unique([...into(s.id, MAIN), ...askedFields(p[READER_PARAMS.fields])]);
       case "classify":

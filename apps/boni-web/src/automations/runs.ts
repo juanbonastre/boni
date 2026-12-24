@@ -29,6 +29,8 @@ export function testOfRun(step: RunStep, at: number): StepTest {
     ...(step.agent ? { agent: step.agent } : {}),
     ...(step.ask ? { ask: step.ask } : {}),
     ...(step.notices ? { notices: step.notices } : {}),
+    ...(step.shown ? { shown: step.shown } : {}),
+    ...(step.pageSet ? { pageSet: step.pageSet } : {}),
   };
 }
 

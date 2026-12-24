@@ -45,6 +45,7 @@ import {
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
+import { CONTROL_PARAMS, PAGE_READ_TYPE, PAGE_SET_TYPE } from "./pageControls.ts";
 import { PAGE_CATEGORY, PAGE_SHOW_TYPE, SHOW_PARAMS, START_FROM, STARTS_FROM } from "./pageShow.ts";
 import {
   ASK_ANSWERS,
@@ -145,8 +146,8 @@ export type ParamSpec = ParamBase &
     | { control: "conditions"; over: FieldsOf; min?: number }
     /** The fields of a row: only the ones the owner adds, each with the control of its type (AU-121). */
     | { control: "fields"; over: FieldsOf }
-    /** A selector (F18 adds `automation`). `block`: one of the blocks of the step's `page` that take a result (AU-134). */
-    | { control: "picker"; of: "collection" | "row" | "step" | "page" | "block" }
+    /** A selector (F18 adds `automation`). `block`: one of the blocks of the step's `page` that take a result; `control`: one of its controls (AU-134). */
+    | { control: "picker"; of: "collection" | "row" | "step" | "page" | "block" | "control" }
   );
 
 export interface ActionSpec {
@@ -1578,9 +1579,65 @@ const PAGE_SHOW_STEP: StepTypeSpec = {
     },
   ],
 };
+const ofPage = (key: string, of: "page" | "control"): ParamSpec => ({
+  key,
+  control: "picker",
+  of,
+  place: "shown",
+  required: true,
+  shape: true,
+});
+/** «Leer valores» (AU-134): **Página**, fixed. One row, with what each of its controls holds as the step runs. */
+const PAGE_READ_STEP: StepTypeSpec = {
+  type: PAGE_READ_TYPE,
+  category: PAGE_CATEGORY,
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: false,
+      outputs: [MAIN],
+      params: [ofPage(CONTROL_PARAMS.page, "page")],
+    },
+  ],
+};
+/**
+ * «Poner valor» (AU-134): **Página** and **Control**, fixed, and **Valor**, once with all the rows; none leaves the
+ * control with nothing. It changes what a page shows, never his data, so it asks nobody. The rows pass on as they came.
+ */
+const PAGE_SET_STEP: StepTypeSpec = {
+  type: PAGE_SET_TYPE,
+  category: PAGE_CATEGORY,
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: true,
+      outputs: [MAIN],
+      params: [
+        ofPage(CONTROL_PARAMS.page, "page"),
+        ofPage(CONTROL_PARAMS.control, "control"),
+        { key: CONTROL_PARAMS.value, control: "value", of: "any", place: "shown" },
+      ],
+    },
+  ],
+};
+const PAGE_STEPS: Readonly<Record<string, StepTypeSpec>> = {
+  [PAGE_SHOW_TYPE]: PAGE_SHOW_STEP,
+  [PAGE_READ_TYPE]: PAGE_READ_STEP,
+  [PAGE_SET_TYPE]: PAGE_SET_STEP,
+};
 /** The spec of a step that acts on a page, or undefined: only with `ValidationContext.pages`. */
 export const pageStep = (type: string): StepTypeSpec | undefined =>
-  type === PAGE_SHOW_TYPE ? PAGE_SHOW_STEP : undefined;
+  Object.hasOwn(PAGE_STEPS, type) ? PAGE_STEPS[type] : undefined;
 
 /** The spec of a reader step's type, or undefined. */
 export const readerStep = (type: string): StepTypeSpec | undefined =>

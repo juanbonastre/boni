@@ -1,5 +1,5 @@
 import { type ControlBlock, controlValueOk, isDay, type PageBlock, spanOf } from "@boni/views";
-import { type FocusEvent, useEffect, useState } from "react";
+import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { numberText, parseNumber } from "../core/answers.ts";
 import { FIRST_YEAR, impossibleYear, LAST_YEAR } from "../core/chartProblems.ts";
 import { loadRows, useStore } from "../store.ts";
@@ -9,7 +9,8 @@ import { loadRows, useStore } from "../store.ts";
  * as a Grafana dashboard's variable. An option is a list of a field's options or of the records a relation points to,
  * «Todas» first (nothing: everything counts); a month, a month picker; a period, two days («Desde», «Hasta», both
  * included; task 102); a number or a text, a box kept on Enter or when it is left. A change is a page write (the value is saved with the page, undoable, the same on every device);
- * the page's numbers, charts and tables that name it are asked again (the server computes them, never the app).
+ * the page's numbers, charts and tables that name it are asked again (the server computes them, never the app). One may
+ * also start an automation («Al cambiar», AU-116): only from here, by his hand (automations/pagePress.ts).
  */
 
 /** The control with a new value; null or "" takes it out. */
@@ -23,14 +24,22 @@ export function withValue(b: ControlBlock, value: string | number | null): PageB
 
 export function ControlView({
   block,
+  page,
   onValue,
 }: {
   block: ControlBlock;
+  page: string;
   onValue: (value: string | number | null) => void;
 }) {
   const id = `ctl-${block.id}`;
+  // What it starts as it changes (AU-116) is under way: it goes on being used.
+  const starting = useStore((s) => s.starting[`${page}:${block.id}`] === true);
   return (
-    <div className="control-field" data-boni-action="pages.set_value">
+    <div
+      className="control-field"
+      data-boni-action="pages.set_value"
+      aria-busy={starting || undefined}
+    >
       <label className="ctl-name" htmlFor={id}>
         {block.name}
       </label>
@@ -97,9 +106,15 @@ function PeriodPicker({
   const from = span?.start ?? "";
   const to = span?.end ?? "";
   const [draft, setDraft] = useState({ from, to });
-  useEffect(() => setDraft({ from, to }), [from, to]);
   // A year is written digit by digit (2, 20, 202…): it is only wrong once the days are left.
   const [writing, setWriting] = useState(false);
+  // A period an automation puts while he writes another stays out of his way (AU-134): his is kept once whole.
+  const shown = useRef({ from, to });
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = { from, to };
+    setDraft((d) => (writing && (d.from !== was.from || d.to !== was.to) ? d : { from, to }));
+  }, [from, to]);
   const why = `${id}-why`;
   const year = impossibleYear(draft.from) || impossibleYear(draft.to);
   const wrong =
@@ -239,8 +254,14 @@ function Typed({
   const saved =
     typeof block.value === "number" ? numberText(block.value, lang) : String(block.value ?? "");
   const [draft, setDraft] = useState(saved);
-  useEffect(() => setDraft(saved), [saved]);
+  // Whether what is in the box is being written, and not kept yet: a value an automation puts then (AU-134) stays out of
+  // his way, and his is kept as he leaves the box.
+  const typing = useRef(false);
+  useEffect(() => {
+    if (!typing.current) setDraft(saved);
+  }, [saved]);
   const keep = () => {
+    typing.current = false;
     const v = draft.trim();
     if (v === saved) return;
     if (!v) return onValue(null);
@@ -259,11 +280,17 @@ function Typed({
       inputMode={block.kind === "number" ? "decimal" : undefined}
       value={draft}
       placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        typing.current = true;
+        setDraft(e.target.value);
+      }}
       onBlur={keep}
       onKeyDown={(e) => {
         if (e.key === "Enter") keep();
-        if (e.key === "Escape") setDraft(saved);
+        if (e.key === "Escape") {
+          typing.current = false;
+          setDraft(saved);
+        }
       }}
     />
   );

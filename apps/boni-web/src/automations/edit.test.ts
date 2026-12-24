@@ -1,6 +1,6 @@
 // What the canvas and the step's view do to a draft (docs/automatizaciones.md §5.7), each test with its rule's id in
 // its name (`make check` reads them).
-import { type Automation, FORMAT, type Step } from "@boni/automations";
+import { type Automation, FORMAT, type ParamValue, type Step } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n.ts";
 import {
@@ -630,6 +630,21 @@ describe("a page and its automation (AU-133, AU-134)", () => {
       page: "p_1",
       block: "b_3",
       as: "number",
+    });
+  });
+  it("AU-134 · «Poner valor»: another page forgets the control and its fixed value, another control the fixed value, and an expression stays", () => {
+    const puts = (value: ParamValue) =>
+      step("s_poner", "pageSet", "Poner valor", { page: "p_1", control: "c_1", value });
+    const of = (value: ParamValue, at: Parameters<typeof showIn>[2]) =>
+      showIn(automation([trigger, puts(value)]), "s_poner", at).steps[1]?.params;
+    expect(of("o_1", { page: "p_2" })).toEqual({ page: "p_2" });
+    expect(of("o_1", { page: "p_1", control: "c_2" })).toEqual({ page: "p_1", control: "c_2" });
+    expect(of("o_1", { page: "p_1", control: "c_1" })).toEqual(puts("o_1").params);
+    const cited = { expr: "{{ $json.mes }}" };
+    expect(of(cited, { page: "p_1", control: "c_2" })).toEqual({
+      page: "p_1",
+      control: "c_2",
+      value: cited,
     });
   });
 });

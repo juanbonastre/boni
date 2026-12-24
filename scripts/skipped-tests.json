@@ -172,14 +172,6 @@
     {
       "file": "packages/automations/src/pageShow.test.ts",
       "kind": "todo",
-      "title": "AU-131 · a control starts an automation «Al cambiar» and a page «Al abrir», with the values the page holds then",
-      "task": 87,
-      "since": "2026-12-24",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/pageShow.test.ts",
-      "kind": "todo",
       "title": "AU-132 · every value of the page reaches the run in `$page`, beside the fields it asks for",
       "task": 87,
       "since": "2026-12-24",
@@ -188,7 +180,7 @@
     {
       "file": "packages/automations/src/pageShow.test.ts",
       "kind": "todo",
-      "title": "AU-134 · «Leer valores» gives the values of a page, «Poner valor» sets a control and «Abrir página» opens a page with its values",
+      "title": "AU-134 · «Abrir página» opens a page with its values",
       "task": 87,
       "since": "2026-12-24",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"

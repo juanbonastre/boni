@@ -5,7 +5,7 @@
  * are said is automations/pageWords.ts's. A server from before F17 has neither: `null`, and nothing of it is offered.
  */
 import type { BlockShown, ShownCell, ShownContent, ShownField } from "@boni/views";
-import { type CatalogueFlow, SHOWN_LIMITS } from "@boni/views";
+import { type CatalogueFlow, PAGE_EVENTS, type PageEventKind, SHOWN_LIMITS } from "@boni/views";
 
 /** An automation a page's button may start, as its panel offers it. */
 export interface Startable {
@@ -16,18 +16,26 @@ export interface Startable {
   inputs: { key: string; name: string; type: string }[];
   /** The blocks its published version shows something in (AU-132). */
   shows: { page: string; block: string }[];
+  /** The controls it puts a value in. */
+  sets: { page: string; block: string }[];
+  /** What it does that a page starts by itself only with his word: `writes`, `ai`, `tells`. */
+  does: string[];
 }
-/** A page's button that names an automation (AU-116). */
+/** What a page starts an automation with (AU-116): a button, or with `event` a control he changes or its opening. */
 export interface PageButton {
   page: string;
   title: string;
   block: string;
+  /** The button's label, or the control's name; "" when the page starts it as it opens. */
   button: string;
+  event?: PageEventKind;
 }
 export interface PageLinks {
   startable: Startable[];
   /** By the automation's id. */
   buttons: Record<string, PageButton[]>;
+  /** Whether the server knows what a page starts by itself, and the steps that work with its controls. */
+  events: boolean;
 }
 /** A page's results and the names of the automations that gave them, by id (none: it was deleted). */
 export interface PageShown {
@@ -42,8 +50,21 @@ const text = (x: unknown): string => (typeof x === "string" ? x : "");
 
 export function pageButtonOf(x: unknown): PageButton | null {
   if (!isObj(x) || typeof x.page !== "string" || typeof x.block !== "string") return null;
-  return { page: x.page, title: text(x.title), block: x.block, button: text(x.button) };
+  const event = PAGE_EVENTS.find((e) => e === x.event);
+  return {
+    page: x.page,
+    title: text(x.title),
+    block: x.block,
+    button: text(x.button),
+    ...(event && { event }),
+  };
 }
+const blocksOf = (x: unknown) =>
+  list(x).flatMap((s) =>
+    typeof s.page === "string" && typeof s.block === "string"
+      ? [{ page: s.page, block: s.block }]
+      : [],
+  );
 
 /** What `GET automations/pages` answers. */
 export function pageLinksOf(x: unknown): PageLinks {
@@ -61,11 +82,9 @@ export function pageLinksOf(x: unknown): PageLinks {
                   ? [{ key: i.key, name: text(i.name) || i.key, type: text(i.type) || "text" }]
                   : [],
               ),
-              shows: list(a.shows).flatMap((s) =>
-                typeof s.page === "string" && typeof s.block === "string"
-                  ? [{ page: s.page, block: s.block }]
-                  : [],
-              ),
+              shows: blocksOf(a.shows),
+              sets: blocksOf(a.sets),
+              does: (Array.isArray(a.does) ? a.does : []).filter((d) => typeof d === "string"),
             },
           ]
         : [],
@@ -76,6 +95,7 @@ export function pageLinksOf(x: unknown): PageLinks {
         (Array.isArray(b) ? b : []).flatMap((x) => pageButtonOf(x) ?? []),
       ]),
     ),
+    events: o.events === true,
   };
 }
 
@@ -168,11 +188,12 @@ export function buttonStarts(
   return [...mine, ...flows.filter((f) => !taken.has(String(f.value)))];
 }
 
-/** The blocks of `page` that the automation of a button shows something in (AU-132, «Actúa sobre»), each once. */
-export const actsOn = (links: PageLinks | null, automation: string, page: string): string[] => [
-  ...new Set(
-    (links?.startable.find((a) => a.id === automation)?.shows ?? [])
-      .filter((s) => s.page === page)
-      .map((s) => s.block),
-  ),
-];
+/** The blocks of `page` an automation shows something in, and the controls it changes («Actúa sobre», AU-132), each once. */
+export const actsOn = (links: PageLinks | null, automation: string, page: string): string[] => {
+  const a = links?.startable.find((x) => x.id === automation);
+  return [
+    ...new Set(
+      [...(a?.shows ?? []), ...(a?.sets ?? [])].filter((s) => s.page === page).map((s) => s.block),
+    ),
+  ];
+};

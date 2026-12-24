@@ -3903,6 +3903,13 @@ export interface MailInput {
   on?: boolean;
 }
 
+/** The run a page's button or event started, as `POST press` answers it. */
+const startedOf = (b: unknown): { id: string; name: string; run: string } | null => {
+  const a = isObj(b) && isObj(b.automation) ? b.automation : null;
+  const [id, run] = [str(a?.id, 80), str(a?.run, 80)];
+  return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
+};
+
 export class AgentApi {
   private readonly transport: Transport;
   constructor(transport: Transport) {
@@ -4285,9 +4292,22 @@ export class AgentApi {
     block: string,
   ): Promise<{ id: string; name: string; run: string } | null> => {
     const b = await this.call("POST", "press", { page, block });
-    const a = isObj(b) && isObj(b.automation) ? b.automation : null;
-    const [id, run] = [str(a?.id, 80), str(a?.run, 80)];
-    return id && run ? { id, run, name: str(a?.name, 200) ?? "" } : null;
+    return startedOf(b);
+  };
+  /**
+   * What the page starts by itself (AU-116): the automation of the control `block` he has just changed, or of the
+   * page he has just opened. Null when the server finds nothing to start.
+   */
+  startByPage = async (
+    page: string,
+    block: string | null,
+  ): Promise<{ id: string; name: string; run: string } | null> => {
+    const b = await this.call(
+      "POST",
+      "press",
+      block === null ? { page, event: "open" } : { page, block, event: "change" },
+    );
+    return startedOf(b);
   };
   /** What connects his pages and the automations (AU-116, AU-131); null: a server from before it. */
   pageLinks = async (): Promise<PageLinks | null> => {

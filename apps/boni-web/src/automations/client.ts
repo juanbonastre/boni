@@ -21,6 +21,7 @@ import type {
   Cell,
   CodeFailure,
   ConsoleLine,
+  ControlSetRecord,
   KeptNames,
   Look,
   NoticeRecord,
@@ -93,6 +94,8 @@ export interface StepTest {
   notices?: NoticeRecord;
   /** What a «Mostrar en un bloque» would show, or showed in its run (AU-134), in the words his page says it in. */
   shown?: { page: string; block: string; content: ShownContent; shown: boolean };
+  /** What a «Poner valor» would put in a control, or put in its run: `kept`, he had changed it, so it stayed. */
+  pageSet?: ControlSetRecord;
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -389,7 +392,7 @@ export interface RunSummary {
   held?: "waiting" | "past" | null;
   /** S4: when its steps and rows were let go (AU-103); its line stays. */
   pruned?: number | null;
-  /** The page's button that started it (AU-111); null for any other start, and from a server before it. */
+  /** The page's button, control or opening that started it (AU-111, AU-116); null for any other start, and from a server before it. */
   page?: PageButton | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
   until?: number | null;
@@ -414,6 +417,9 @@ export interface RunStep {
   /** A «Preguntar»'s questions and how they ended, and what an «Avisar» sent (AU-125, AU-201). */
   ask?: AskRecord;
   notices?: NoticeRecord;
+  /** What a step showed in a block, and what it put in a control (AU-134). */
+  shown?: StepTest["shown"];
+  pageSet?: ControlSetRecord;
 }
 
 /** `GET automations/:id/runs/:run`: one run, the version it ran and each step it reached. */

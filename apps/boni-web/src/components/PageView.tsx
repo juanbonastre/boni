@@ -42,7 +42,12 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { loadPageLinks, pressPageButton } from "../automations/pagePress.ts";
+import {
+  controlChanged,
+  loadPageLinks,
+  pageOpened,
+  pressPageButton,
+} from "../automations/pagePress.ts";
 import type { Page } from "../core/agent.ts";
 import { useBackLayer } from "../core/back.ts";
 import { blocksFor } from "../core/blockSearch.ts";
@@ -236,6 +241,11 @@ export function PageView({ after }: { after?: ReactNode }) {
   const name = useStore((s) => s.pages?.find((p) => p.id === asked)?.title);
   const failed = useStore((s) => s.notLoaded[`page:${asked}`]);
   usePageUndo();
+  // What it starts as it opens (AU-116): once for each time he comes to it, not when it is read again or set so.
+  useEffect(() => {
+    const now = useStore.getState().page;
+    return now ? pageOpened(now) : undefined;
+  }, [page?.id]);
   if (!page && failed)
     return (
       <div className="content page-doc">
@@ -619,13 +629,19 @@ export function Blocks({ page }: { page: Page }) {
       />
     ) : null;
   };
-  // With a button's panel open, the blocks its automation shows something in are outlined (AU-132, «Actúa sobre»).
+  // With the panel of what starts an automation open, the blocks it shows something in or changes are outlined (AU-132, «Actúa sobre»).
   const acted = useStore((s) => {
     const open = s.panel?.kind === "block" ? s.panel.id : null;
     const b = open ? blocks.find((x) => x.id === open) : undefined;
-    return b?.type === "action" && b.does === "flow" && b.flow
-      ? actsOn(s.pageLinks, b.flow, page.id).join(" ")
-      : "";
+    const flow =
+      s.panel?.kind === "opening"
+        ? page.spec.onOpen?.flow
+        : b?.type === "action" && b.does === "flow"
+          ? b.flow
+          : b?.type === "control"
+            ? b.onChange?.flow
+            : undefined;
+    return flow ? actsOn(s.pageLinks, flow, page.id).join(" ") : "";
   });
   const actedOn = useMemo(() => new Set(acted ? acted.split(" ") : []), [acted]);
   // Whole blocks selected (Notion's, decided 2026-10-30): drawn here, made by a drag across blocks, Shift+click, Esc,
@@ -856,9 +872,11 @@ export function Blocks({ page }: { page: Page }) {
       ) : b.type === "control" ? (
         <ControlView
           block={b}
-          onValue={(value) =>
-            setPageBlocks(page.spec.blocks.map((x) => (x.id === b.id ? withValue(b, value) : x)))
-          }
+          page={page.id}
+          onValue={(value) => {
+            setPageBlocks(page.spec.blocks.map((x) => (x.id === b.id ? withValue(b, value) : x)));
+            controlChanged(page, b, value);
+          }}
         />
       ) : b.type === "link" ? (
         <LinkBlock block={b} controls={controls} />

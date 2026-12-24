@@ -13,6 +13,8 @@ const calc = {
     { page: "p_1", block: "b_1" },
     { page: "p_2", block: "b_9" },
   ],
+  sets: [{ page: "p_2", block: "c_mes" }],
+  does: ["writes", 7],
 };
 
 describe("the pages and the automations", () => {
@@ -29,9 +31,10 @@ describe("the pages and the automations", () => {
     // A server from before pages says nothing of them: the flows, as they were.
     expect(buttonStarts(flows, null)).toEqual(flows);
   });
-  it("AU-132 · what a button acts on is the blocks of its own page, each once", () => {
+  it("AU-132 · what a button acts on is the blocks of its own page and the controls it changes, each once", () => {
     const links = pageLinksOf({ startable: [calc] });
     expect(actsOn(links, "a_calc", "p_1")).toEqual(["b_1"]);
+    expect(actsOn(links, "a_calc", "p_2")).toEqual(["b_9", "c_mes"]);
     expect(actsOn(links, "a_calc", "p_3")).toEqual([]);
     expect(actsOn(links, "a_other", "p_1")).toEqual([]);
     expect(actsOn(null, "a_calc", "p_1")).toEqual([]);
@@ -44,7 +47,14 @@ describe("the pages and the automations", () => {
       block: "b_1",
       button: "",
     });
-    expect(pageLinksOf(null)).toEqual({ startable: [], buttons: {} });
+    // A control he changes and a page that opens; an event of a newer server is read as a button.
+    expect(pageButtonOf({ page: "p_1", block: "", event: "open" })?.event).toBe("open");
+    expect(pageButtonOf({ page: "p_1", block: "b", event: "later" })?.event).toBeUndefined();
+    expect(pageLinksOf(null)).toEqual({ startable: [], buttons: {}, events: false });
+    expect(pageLinksOf({ startable: [calc], events: true })).toMatchObject({
+      startable: [{ does: ["writes"] }],
+      events: true,
+    });
     const [a] = pageLinksOf({
       startable: [{ id: "a", inputs: [{ key: "x" }, 3], shows: [{}] }, 4],
     }).startable;
@@ -54,6 +64,8 @@ describe("the pages and the automations", () => {
       enabled: true,
       inputs: [{ key: "x", name: "x", type: "text" }],
       shows: [],
+      sets: [],
+      does: [],
     });
   });
   it("AU-134 · a result is read as one of the four, within the limits, and anything else is no result", () => {

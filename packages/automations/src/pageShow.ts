@@ -8,6 +8,7 @@
 import { join, type Label, type Labeled } from "@boni/entities";
 import { SHOWN_LIMITS, type ShownAs, type ShownCell, type ShownContent } from "@boni/views";
 import type { Automation, Step } from "./format.ts";
+import type { ControlsPort, HeldValue } from "./pageControls.ts";
 import { asPlainText, cut, PeopleFault } from "./people.ts";
 import type { Cell, Row } from "./rows.ts";
 
@@ -48,6 +49,10 @@ export interface BlockShow {
   block: string;
   content: ShownContent;
   label: Label;
+  /** What the controls of that page held as the run read them: the result is of those too. */
+  held?: Record<string, HeldValue>;
+  /** What the run put in controls of that page: a control it started with is compared with this from then on. */
+  put?: Record<string, HeldValue>;
 }
 
 /** What a «Mostrar en un bloque» did in its run: shown or, in a test, what it would show. */
@@ -59,6 +64,8 @@ export interface PagesPort {
   blocks(page: string): readonly PageTarget[] | undefined;
   /** Keeps a result in its block, over the one it had. Never called in a test. False: the block is no longer there. */
   show(show: BlockShow): boolean | Promise<boolean>;
+  /** Its controls, for «Leer valores» and «Poner valor» (pageControls.ts). */
+  controls?: ControlsPort;
 }
 
 /** The page and the block a step names, when it names both. */

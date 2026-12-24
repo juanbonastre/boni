@@ -4593,6 +4593,24 @@ th.row-tools .add-col:hover {
   color: var(--text-2);
   font-size: 12px;
 }
+/* What it starts as it changes is under way (AU-116): beside its name, the control goes on being used. */
+.control-field[aria-busy="true"] > .ctl-name::after {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-left: 6px;
+  vertical-align: -1px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: decide-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .control-field[aria-busy="true"] > .ctl-name::after {
+    animation-duration: 2s;
+  }
+}
 .ctl-input {
   width: 100%;
   min-width: 0;

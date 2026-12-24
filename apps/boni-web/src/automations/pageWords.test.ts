@@ -37,6 +37,8 @@ describe("what an automation showed, in the reader's words", () => {
         "not-personal",
         "no-flow",
         "bad-value",
+        "too-often",
+        "needs-word",
       ]) {
         const words = notStartedWords(translator(lang), code, { name: "Mes" });
         expect(words, code).toBeTruthy();
