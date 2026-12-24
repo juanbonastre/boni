@@ -541,7 +541,8 @@ siempre lo mismo.
 
 **E3. Proponer y activar.**
 - Sesiones con **alcance** en `@boni/identity` (`read`, `write`, `extensions:propose`); `cli.ts token <name> <device>
-  --scope …`. El token de Claude actual pasa a `read` + `write` + `extensions:propose`.
+  --scope …`. El token de Claude actual pasa a `read` + `write` + `extensions:propose`. Una sesión con alcance
+  solo llega al MCP: las demás rutas son de la mano del dueño y le contestan 403 (`mcp-only`).
 - MCP: `extensions_describe` (el catálogo y las extensiones instaladas), `extensions_propose` (manifiesto y código: se
   valida, se pasan las pruebas y se ensaya en seco con los datos reales; devuelve el informe), `extensions_test`,
   `extensions_run` (una extensión ya activa, en seco o aplicada). Ninguna activa.
