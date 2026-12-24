@@ -503,6 +503,10 @@ export function makeApp(opts: ServerOptions): App {
     const { route, params } = routeOf(req.method, url.pathname, routes);
     // Before anything else, login included: on the public entry only the allow-list exists.
     if (!allowed(route, listener, routes)) return send(res, 404, { error: "not-found" });
+    // An assistant's token (one with a scope) is good for the MCP and nothing else: what it may do, what it is not shown and
+    // what waits for the owner are kept there, and these routes are his own hand's (A-10).
+    if (!route.endsWith(" /api/mcp") && sessionUser(db, tokenOf(req))?.scope)
+      return send(res, 403, { error: "mcp-only" });
     // A route that changes something reaches its actions through the policy engine first, as the owner's own hand on this
     // device (P25, docs/sistema.md §4.1); with no session, the route itself answers 401. One that runs its action
     // itself (`ROUTE_RUNS`) is decided there, with the real arguments: once.
