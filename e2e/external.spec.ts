@@ -28,7 +28,7 @@ const FEED = [
   "END:VCALENDAR",
 ].join("\r\n");
 
-async function open(page: Page) {
+async function open(page: Page, served = FEED) {
   await page.addInitScript((feed) => {
     const net = { fail: false, asked: [] as string[] };
     // biome-ignore lint/suspicious/noExplicitAny: test hooks
@@ -42,7 +42,7 @@ async function open(page: Page) {
         return { ok: true, value: feed };
       },
     };
-  }, FEED);
+  }, served);
   await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
   await page.waitForSelector(".ev");
   await page.waitForTimeout(300);
@@ -64,6 +64,22 @@ async function addCalendar(page: Page, name: string, url: string) {
   await form.locator("input").nth(1).fill(url);
   await form.getByRole("button", { name: "Añadir", exact: true }).click();
 }
+
+test("an event of a calendar kept in another zone is told in the one chosen (task 239)", async ({
+  page,
+}) => {
+  // Mondays and Thursdays at 7:00 in New York are 13:00 in Madrid.
+  const feed = FEED.replace("Madrid:20250915T190000", "NY:20250915T070000")
+    .replace("Madrid:20250915T200000", "NY:20250915T080000")
+    .replaceAll("Europe/NY", "America/New_York");
+  await open(page, feed);
+  await addCalendar(page, "Calendario de ejemplo", "https://example.com/ejemplo.ics");
+  await expect(page.locator(".ext-settings")).toContainText(/\d+ eventos/);
+  await page.keyboard.press("Escape");
+  await expect(taller(page).first()).toContainText("13:00");
+  await page.goto(`/?now=${NOW}&tz=Europe/London`);
+  await expect(taller(page).first()).toContainText("12:00");
+});
 
 test("an iCal calendar is added in Settings and shows read-only next to the others", async ({
   page,

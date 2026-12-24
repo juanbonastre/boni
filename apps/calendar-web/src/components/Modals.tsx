@@ -10,6 +10,7 @@ import {
   candidateColumns,
   civilFromDays,
   columnOfRole,
+  daysAround,
   formatMinute,
   isRequired,
   NAME_MAX,
@@ -24,6 +25,7 @@ import {
   timedSpan,
   toLocal,
   type When,
+  whenStartDay,
 } from "@boni/calendar";
 import { MAX_TEXT } from "@boni/entities";
 import { Plus, Search, Trash2, X } from "lucide-react";
@@ -849,12 +851,14 @@ export function Palette() {
     return nearestFirst(found, Date.now(), tz)
       .slice(0, 8)
       .map((e) => {
-        const first =
-          e.when.kind === "timed" ? toLocal(e.when.start, e.when.tz).day : e.when.startDay;
         // For a series, jump to its next occurrence from today (or its first one).
         const today = st.today();
-        const day = e.recurrence ? (occurrenceDays(e, today, today + 400)[0] ?? first) : first;
-        const target = e.recurrence ? occurrenceId(e.id, day) : e.id;
+        const dayOf = (id: string) => whenStartDay((st.getEvent(id) ?? e).when);
+        const next = occurrenceDays(e, ...daysAround(today, today + 400))
+          .map((d) => occurrenceId(e.id, d))
+          .find((id) => dayOf(id) >= today);
+        const target = e.recurrence ? (next ?? occurrenceId(e.id, whenStartDay(e.when))) : e.id;
+        const day = dayOf(target);
         return {
           id: `ev-${e.id}`,
           label: `${e.title} · ${dayText(day, st.settings.locale, civilFromDays(today).y, { bare: true })}`,

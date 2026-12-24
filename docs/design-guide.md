@@ -191,6 +191,9 @@ slate `#94a3b8`.
   grid to its day and, when its first half hour is out of view, to its hours (a third of the way down). While its detail
   is open, a new start out of view takes the grid along, with the detail; scrolled away by hand, the event stays away and
   its detail hides until it is back.
+- **Time zone** (task 239): an event keeps its real moment. In another zone («Ajustes» › «Zona horaria») it shows at the
+  hour it is there, on the day it falls there, in every view, in its detail and in its reminders; the detail says the
+  zone its hours are told in. An hour typed or dragged is of the zone chosen. An all-day event is the same day everywhere.
 - **Second time zone:** its hours sit on the lines of the first's from the moment it is added; both zones' offsets are
   those of the days in view (today's when today is), so the weeks between two changes of hour read right.
 - **Shortcuts:** `T` today, `D` `W` `M` views, `1` to `9` N days, arrows or `J`/`K` previous and next, `N` or `/` palette,
