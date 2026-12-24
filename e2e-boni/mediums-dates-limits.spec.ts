@@ -283,13 +283,13 @@ test("problem 320 · the calendar shows what lasts several days on each of them,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(NOON);
-  await openApp(page, "/?still");
-  for (const [name, type] of [
-    ["Acaba", "date"],
-    ["Hora", "time"],
-    ["Hora fin", "time"],
-  ])
-    await elsewhere(page, "POST", "api/data/types/t_libro/fields", { name, type });
+  await openApp(page, "/?still", {
+    bookColumns: [
+      ["Acaba", "date"],
+      ["Hora", "time"],
+      ["Hora fin", "time"],
+    ],
+  });
   await elsewhere(page, "PUT", "api/data/types/t_libro/roles", {
     roles: { date: "f_fin", endDate: "f_acaba", time: "f_hora", endTime: "f_hora_fin" },
   });

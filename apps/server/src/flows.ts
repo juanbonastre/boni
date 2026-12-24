@@ -24,6 +24,7 @@ import {
 
 export { manualInputs, newFlowId, originOf, triggerOk };
 
+import { DRAFT_MAX } from "@boni/automations";
 import { type FieldDef, rolesOf, type TypeDef } from "@boni/entities";
 import type { FlowRow, RunRow, UserStore } from "@boni/store";
 import { activeFunction, activeFunctions } from "./functionSteps.ts";
@@ -1144,9 +1145,6 @@ export function revertFlow(
 }
 
 // ------------------------------------------------------------------ the draft (task 80)
-
-/** How big a draft may be (its trigger and plan as JSON): a flow has at most a few dozen steps. */
-export const DRAFT_MAX = 200_000;
 
 /** A flow's draft as the editor reads it. */
 export interface DraftView {

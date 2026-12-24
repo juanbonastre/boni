@@ -125,7 +125,9 @@ export function CardControls({
               const d = draftRef.current;
               if (open) setDraft(spec);
               else {
-                if (d && JSON.stringify(d.filters) !== JSON.stringify(spec.filters)) change(d);
+                const filters = B.givenFilters(d?.filters ?? spec.filters);
+                if (d && JSON.stringify(filters) !== JSON.stringify(spec.filters))
+                  change({ ...d, filters });
                 setDraft(null);
               }
             }}

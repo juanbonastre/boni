@@ -57,6 +57,24 @@ async function openNotes(page: Page, list: Blk[], more: Options = {}) {
   await expect(blocks(page).first()).toBeVisible();
 }
 /** Two collections of files and neither chosen yet: the server asks which (`addFile`, apps/server/src/data.ts). */
+/** Those two collections, each with the column its files go in. */
+const TWO_PLACES: Options = {
+  collections: [
+    ["t_docs", "Documentos nuevos"],
+    ["t_fotos", "Fotos"],
+  ].map(([id, name]) => ({
+    type: {
+      id: id as string,
+      name: name as string,
+      titleField: "f_title",
+      fields: [
+        { id: "f_title", key: "title", name: "Título", type: "text" },
+        { id: "f_boni_file", key: "file", name: "Archivo", type: "file" },
+      ],
+    },
+    rows: [],
+  })),
+};
 const twoPlaces = (page: Page) =>
   page.evaluate(() => {
     type Request = (m: string, p: string, b?: { into?: string }) => Promise<unknown>;
@@ -216,7 +234,7 @@ test.describe("on a computer", () => {
   test("problem 163 · the question of where a file goes takes the keys: Tab stays in it, Esc says that it was not kept, and it can be asked again", async ({
     page,
   }) => {
-    await openNotes(page, [TEXT("b1", "Acta"), TEXT("b2", "Debajo")]);
+    await openNotes(page, [TEXT("b1", "Acta"), TEXT("b2", "Debajo")], TWO_PLACES);
     await twoPlaces(page);
     await lines(page).nth(1).click();
     await page.keyboard.press("End");
@@ -635,7 +653,7 @@ test.describe("on a phone, with a finger", () => {
   test("problems 158 and 163 · on the phone, a file from the sheet: asked where it goes once, in a sheet that closed says that it was not kept", async ({
     page,
   }) => {
-    await openPhone(page, [TEXT("b1", "Acta")]);
+    await openPhone(page, [TEXT("b1", "Acta")], TWO_PLACES);
     await twoPlaces(page);
     await lines(page).first().tap();
     const choose = async () => {

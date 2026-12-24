@@ -9,6 +9,7 @@
  * where things are is kept, so moving nothing never asks to save. Everything is the user's from a personal device; a
  * model only proposes flows (D-41). Docs: docs/design-guide.md «Flujos».
  */
+import { RUN_TEXT_MAX } from "@boni/automations";
 import {
   Background,
   BackgroundVariant,
@@ -1826,6 +1827,7 @@ export function FlowEditor({
               <span className="flow-setting-name">{k}</span>
               <input
                 value={v}
+                maxLength={RUN_TEXT_MAX}
                 onChange={(e) =>
                   setRunning({ ...running, values: { ...running.values, [k]: e.target.value } })
                 }

@@ -1876,6 +1876,16 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
           })
         ).status,
       ).toBe(403);
+      // An answer of no known shape is refused and puts nothing away: the question still waits.
+      expect(
+        (
+          await ask("POST /api/agent/requests/:id/answer", {
+            id: card,
+            body: { answer: "sí" },
+          })
+        ).status,
+      ).toBe(400);
+      expect(s.journal.request(card)?.status).toBe("pending");
       // A shared device answers it (decision 26), where it still cannot accept a proposal (above).
       const answered = await ask("POST /api/agent/requests/:id/answer", {
         id: card,
