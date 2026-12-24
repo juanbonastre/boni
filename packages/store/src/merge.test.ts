@@ -167,6 +167,15 @@ describe.each([{}, { history: "ops" as const }])("with the history as %o", (mode
     expect(s.get(e.id)?.entity.values.f_dia).toBe("2027-03-01");
   });
 
+  it("DT-15: a field said as it was read, changed by others since, is told: it holds theirs", () => {
+    const s = start(mode);
+    const e = task(s);
+    s.update(e.id, w({ f_dia: "2027-04-01" }), ana);
+    const r = s.merge(e.id, w({ f_dia: "2027-01-10", f_horas: 2 }), automation, { version: 1 });
+    expect(r).toMatchObject({ clashes: [], asRead: ["f_dia"], unseen: ["f_dia"] });
+    expect(r.stored.entity.values).toMatchObject({ f_dia: "2027-04-01", f_horas: 2 });
+  });
+
   it("DT-16: what both wrote the same, or one only repeats, is no clash", () => {
     const s = start(mode);
     const e = task(s);

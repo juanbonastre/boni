@@ -106,7 +106,7 @@ tests guard most of them.
   text over its limit (any other value its field cannot keep is left out alone and told in the answer's `left`, by row
   and property, which the app says if it was changed here: `sayLeft`), writes nothing of that request, and
   takes a removal of what is already removed. After a conflict, the waiting batches on the same records take the refused one's version (`staleSince`): they were made on
-  top of it. A request's version is the oldest of its batches. A record removed and brought back by an undo is taken
+  top of it. Batches of two versions never share a request. A record removed and brought back by an undo is taken
   out of the trash, the same record, and a device's own removal is no conflict for it.
   A move to another calendar leaves the queue as `diffRows` makes it (a removal, then the row in its new
   collection, same id); the server takes a batch's changes one per record, the last of each, so that pair is one

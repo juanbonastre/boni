@@ -93,7 +93,8 @@ export function undoBy(
         store,
         told.map((k) => seenAs(k.target, k.type, k.field && k.field !== BODY ? [k.field] : [])),
       ),
-      run: dry ? null : run,
+      // None either where what it took back left all as it was: there is nothing to put back.
+      run: dry || !store.runUndoable(run) ? null : run,
     };
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;

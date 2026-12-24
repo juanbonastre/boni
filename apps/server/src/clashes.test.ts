@@ -315,6 +315,39 @@ describe("two who change one record at once", () => {
     await call("POST", `/api/agent/proposals/${cards[0]?.id}/reject`, {});
   });
 
+  it("DT-15 · a step that writes what it had read, over what a person changed, hands on the person's", async () => {
+    const e = task();
+    const c = run("r21");
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [F.lugar as string]: "En casa" });
+    const one = await c.apply(
+      { kind: "update", row: read.origin, fields: { lugar: "Aula", horas: 3 } },
+      {},
+    );
+    expect([now(e.id, "lugar"), now(e.id, "horas")]).toEqual(["En casa", 3]);
+    expect(one.held).toEqual(["lugar"]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("DT-16 · a value that did not stay because it emptied the field is said on the card, as the apps of before paint it", async () => {
+    const e = task();
+    const c = run("r22");
+    const read = await c.get("tarea", e.id);
+    if (!read?.origin) throw new Error("no row");
+    await put(e.id, { [F.lugar as string]: "En casa", [F.horas as string]: 9 });
+    const fields = { lugar: null, horas: 4 };
+    await c.apply({ kind: "update", row: read.origin, fields }, {});
+    const [p] = await waiting();
+    const said = p?.view.rows.filter((r) => r.arg.startsWith("values."));
+    expect(said?.map((r) => [r.arg, String(r.value)]).toSorted()).toEqual([
+      ["values.horas", "4"],
+      ["values.lugar", ""],
+    ]);
+    await call("POST", `/api/agent/proposals/${p?.id}/accept`, {});
+    expect([now(e.id, "lugar"), now(e.id, "horas")]).toEqual([null, 4]);
+  });
+
   it("DT-15 · a first step on another field does not make the row read: the second gives way, and the trash is refused", async () => {
     const e = task();
     const c = run("r10");
@@ -531,6 +564,15 @@ describe("what one did since a moment, taken back", () => {
     const late = await ask({ by: "mcp:asistente", since: from });
     expect(late.body).toMatchObject({ records: 2, keptAll: 2 });
     expect([now(a.id, "dia"), now(a.id, "lugar")]).toEqual(["2027-10-10", "Aula"]);
+    // What it did and took back itself leaves nothing to put back, and none is offered.
+    const c = task();
+    await new Promise((r) => setTimeout(r, 2));
+    const then = Date.now();
+    await mcp("trash", { id: c.id });
+    store.restore(c.id, { actor: "agent", device: "asistente", run: "mcp-x", by: "mcp:asistente" });
+    await put(c.id, { [F.horas as string]: 2 });
+    const none = await ask({ by: "mcp:asistente", since: then });
+    expect(none.body).toMatchObject({ kept: [], run: null });
     // Nothing else: Boni's own upkeep, a moment to come, a run that is not one of these.
     for (const bad of [
       { by: "system", since },
