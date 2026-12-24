@@ -7,6 +7,142 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixty-fifth) — server 0.8.141 · Boni desktop 0.4.106 · Boni Calendar desktop 0.8.36 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, automations that start when a collection changes or a file is uploaded, and that the
+assistant runs when it is asked; functions saved once and templates; and what two write at once, joined field by field.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day. Boni
+  Calendar matters more than other times: with one from before, on a very slow connection, an event changed twice in a row
+  can, very rarely, take back what another changed.
+- **It goes straight over 0.8.136 (release 60) or 0.8.140 (release 64)**, and nothing in between has to be installed first.
+- What waits until the server and every app are updated, also those of a computer or a phone used little: «Al cambiar», «Al
+  abrir», the blocks fed by an automation, the names given to tables, and of the automations' steps «Llamar automatización»,
+  «Esperar», «Por tandas», «Falla una automatización», and the new «Cuando cambia una colección», «Al subir un archivo», «El
+  asistente» and «Funciones». An app or a server before release 62 shows a page with them empty, and what is written in it
+  there replaces the page.
+- Coming from 0.8.136, one thing to look at before the server, in the automations already published: a field set as «Fijo»
+  and left blank under «Modificar» or «Crear o modificar», when the field is not a text. In 0.8.136 it fails and changes
+  nothing; from 0.8.137 it **empties that field** in each row it modifies. If the blank was an oversight, write the value or
+  take the field out, and publish, before updating.
+- The server, 0.8.141. It replaces 0.8.140 or 0.8.136, or any from 0.8.133. From «Ajustes → Servidor», also on the phone,
+  or by asking an assistant for it, with the owner's one-time code. No copy by hand, because the piece copies the databases
+  with the server stopped. It takes about 65 MB more of memory.
+- **Coming from 0.8.139 or before, the first start moves the history to its new form, by itself**, with free disk for twice
+  the store; without it nothing is moved, the server works the same and tries again every hour. First it copies the whole
+  store, and while it copies the apps get no answer: 6 seconds with an invented store of 1 GB on a fast disk, and some
+  minutes on a slow one. Then it converts and compares while it answers. Until that ends, best not to restart it; if it is
+  cut, it goes on where it was. Coming from 0.8.140 that is done already, and it starts as any other day.
+- **Seven days after that move, at night, the old form of the history is emptied** (decided 2026-12-24), after another copy
+  of the store; the next restart after that makes the store smaller. Until then it takes up to half as much again. The seven
+  days count from the first start with 0.8.140 or with this one, whichever came first: installing this one over 0.8.140 does
+  not start them again.
+- **Going back to 0.8.139 or before, 0.8.136 included, is possible until that night, and not after it.** In those seven days
+  they open the store, write in it and undo, and this release takes in what they wrote. Once emptied they show the rows
+  without their history and cannot save anything: what is left is the copy made just before, kept 30 days, without what was
+  written since. **Going back to 0.8.140 is possible before and after that night.**
+- Before going back to any of them, with this release still running: turn off the automations that start with «Cuando cambia
+  una colección» or «Al subir un archivo» (what changes meanwhile starts them when this one is back), unmark «El asistente»
+  and take the functions out of those that call one, and publish, because an earlier server does not run them; and answer the
+  «Dos valores a la vez» of the Bandeja, whose «Aceptar» does nothing there.
+- Before going back to 0.8.139 or before, also: «Ninguna» in «Al cambiar» of each control and in «Al abrir» of each page
+  (only for 0.8.136), «Una colección» in the blocks fed by an automation, no name in the tables, and turn off the automations
+  with «Llamar automatización», «Esperar», «Por tandas» or «Falla una automatización». Answer first what an automation called
+  by another asks: that server fails it, and the one that called it waits until «Cancelar la espera». A run halfway through
+  «Esperar» fails there too.
+- Automations converted from flows that were run by asking Boni need «El asistente» marked once, and published.
+- **After the update, mail lost in the last 30 days is read by itself**, coming from 0.8.138 or before: what no model could be
+  asked about, or what a restart cut. Its cards arrive in the Bandeja at the next checks, within the day's limits.
+- Some minutes after the update, «Ajustes → Servidor → Medidas», «Copias», says whether each copy would come back whole. A
+  copy is of use only with its key: keep both `backups/` and `secret.key` somewhere that is not the server too.
+- Boni desktop 0.4.106 and Boni Calendar desktop 0.8.36, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.98 to 0.4.105 and 0.8.30 to 0.8.35. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.586 and Boni Calendar Android 0.1.209, from main, through Obtainium, on the same day.
+
+Not verified: the apps on a real phone; a real model; a real mailbox; the owner's own store and disk, and so how long the
+copy at the first start takes there.
+
+What it brings:
+- **An automation can start when a collection changes.** «Cuando cambia una colección» hears a row made, modified (any field,
+  or only those chosen) or deleted, among «Solo estas filas», and gives it with what it held before. A notice for each
+  expense over 100 €, or a repeated task that makes the next one when it is marked done.
+- **An automation can start when a file is uploaded.** «Al subir un archivo», in a collection and for a kind of file if
+  wanted. What is read of a file counts as from outside.
+- **Once per row, and never in a circle.** The changes of a row are joined until it has been still for some seconds. Nothing
+  starts by its own writes, by «Deshacer», by an import or by what comes from outside by itself; three automations in a
+  chain at most, ten starts a minute, and past a hundred rows waiting one line of «Ejecuciones» says how many were left out.
+  A server that restarts neither loses a start nor repeats it.
+- «Publicar» says which automations its writes can start, the Mapa draws it, and a run has «Ver la fila».
+- **The assistant can run your automations when you ask.** Mark «El asistente» in «La pueden iniciar» of one, publish it,
+  and tell Boni in the conversation «ejecuta el cierre de noviembre». A card says which one it is and what each of its
+  fields will hold («Sin valor» when none), and it runs only after your «Sí». Its answer, and what it asks, come in that
+  same turn; what it proposes waits in the Bandeja. «Deshacer» in the turn takes back what the automation did too. One
+  automation a message, as the last thing of what you ask.
+- **Your yes on the card starts it, and nothing more.** Each of its steps keeps its own «Permiso», nothing from a mail or
+  a page can start one, and a page's chat runs none.
+- Asked for one that is off, not published, already running or not open to it, Boni says so and what to do.
+- «Ejecuciones» says «La ejecutó el asistente», and the Mapa draws it. The assistants connected by the MCP see what can
+  start each automation and what in your pages uses it.
+- A turn of the conversation that ends with nothing to show says «Hecho.» instead of staying empty.
+- **The card of an automation Boni runs for you says what it really uses.** A date with an hour is read in your time zone
+  and shown as a day and an hour, never as a long number, and a box as «Sí» or «No». «Llamar automatización» reads such
+  a date the same way.
+- **Your «Sí» is for the version you saw.** If another one is published meanwhile, Boni shows a new card instead of
+  running it. If it was already waiting behind other automations, it does not start, and Boni says why.
+- **If the connection is cut as you say «Sí»**, Boni says how it went. It used to say that it could not be done, though it
+  had been, and to offer to try again. A card that no longer waits (answered, too old, or from before a restart) now
+  says so in words, and to look whether it was done before asking again.
+- An automation that starts when your data changes goes on starting if the server's clock is put back.
+- **«Funciones».** Code with a name, its inputs and its tests, written once in the «⋯» of «Automatizaciones» (or of an
+  automation's editor) and called from a «Código», an expression or an «Agente»'s code as `$fn('iva', { importe: 100 })`.
+  «Probar» runs its tests in the box without saving anything. An «Agente» can also have one as a code tool («Añadir de
+  «Funciones»»).
+  - A function calculates and reads, with the connections of the step that calls it. It does not save, and it does not
+    call another function.
+  - Changing one changes nothing that already runs: each published version carries its own copy. The screen says which
+    automations go on with the earlier one, and publishing them again brings it up to date.
+- **Templates in «Nueva».** The empty canvas offers five, under the triggers: a daily notice about some rows, a summary of
+  the week, sorting rows with AI, asking before saving, and a notice when an automation fails. Choosing one copies its
+  steps to a draft; it names none of the collections, and marks what is left to choose.
+- Still to come of this phase: packages with automations, «Pedir a Boni» and «Escribir con IA».
+- **What two change at once is joined field by field, and yours always stays** (task 262, third part of «Datos»). Change a
+  task's title while an automation changes its date: both stay.
+  - If both change the same field, yours stays, whoever came first, and the other waits in the Bandeja as «Dos valores a la
+    vez», with «Poner lo suyo» and «Dejar lo mío». Until now the last one won, or the automation failed.
+  - In a note's text, two changes in different places both go in.
+  - In the calendar, an event's title changed in one window and its hour in another: both stay. The same thing changed in
+    both still asks.
+  - An assistant connected to Boni is told what was not written over yours, and can ask only for what changed since the last time.
+- **«Deshacer lo que hizo…», in Auditoría**: choose since when and who (an assistant, an automation, yourself), and Boni says
+  how many changes it takes back and which stay because someone changed them after. It can be taken back too.
+- **What two change at once was tried until it broke, before you get it** (task 264): thousands of invented lives of a
+  calendar in three windows, assistants and automations at the same time, answers lost, servers killed, and the apps and
+  servers of releases 60 and 64. What it found is put right:
+  - In the calendar, an event changed twice in a row on a slow connection no longer takes back in silence what an
+    assistant or another device had changed in it meanwhile.
+  - Going back on your own change is no longer ignored after the server starts again, nor when something else had written
+    the same; and changing an event's hour no longer takes back the title an assistant gave it later.
+  - «Deshacer lo que hizo…» leaves a column or a collection the assistant made if you put something in it, and says so. It
+    also says when some of its words stay inside a text you went on writing.
+  - A card of «Dos valores a la vez» that would empty a field says it in the apps of before too.
+- Boni goes on answering while it makes the daily copy, an export or «Comprobar registro», and while an assistant or the
+  app reads a whole collection: another thread of the server reads them. With an invented store of your size, whoever
+  asked for something meanwhile waited up to 6 seconds, and now about a hundredth of one; on a NAS those seconds were
+  minutes. The copy and the export themselves take as long as before, and nothing changes on the screen.
+- A run that waits has «Cancelar la espera» in «Ejecuciones» also when it had saved something: it stops there and what it
+  saved stays, with «Deshacer lo que hizo» beside it. Until now only undoing everything stopped it.
+- A page that a called automation opens is opened, or offered, when the one you started ends. It was opened by nobody.
+- The «Tiempo» limit of an automation that calls another no longer counts what the other one takes; the two together stop
+  at 10 minutes.
+- «Llamar automatización» inside «Por tandas» fails before calling when the other one has come to wait for something. It
+  was called first, and what it did stayed.
+- «Reintentar» pressed again because its answer was lost gives the run it had started, not a second one.
+- A page shown as the device kept it, while the server is reached, starts its «Al abrir» even when that was set on another
+  device since.
+- «Duplicar» of «Aviso del presupuesto» gives a copy whose text finds its figures, asked for by name when it is run.
+- «Comprobar registro» may take up to 3 minutes, as the server's measures; it was cut at 30 seconds.
+
 ## 2026-12-24 (sixty-fourth) — server 0.8.140 · Boni desktop 0.4.105 · Boni Calendar desktop 0.8.35 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, automations that call others, wait and hear failures; blocks of a page that take their data
