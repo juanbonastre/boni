@@ -1,10 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import {
-  closeSync,
   existsSync,
-  fsyncSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -58,11 +55,12 @@ import {
   openFiles,
   SHA_IN_TEXT,
   type StoredFile,
+  syncDir,
   UNCITED_KEEP_MS,
 } from "./files.ts";
 import { type Content, type HistoryMode, type HistoryStore, openHistory } from "./history.ts";
 import { type Journal, openJournal } from "./journal.ts";
-import { open, openFile, seal, sealFile } from "./keys.ts";
+import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
 import { migrate, migrated } from "./migrations.ts";
 
 /**
@@ -396,6 +394,7 @@ export interface UserStore {
   /**
    * An encrypted copy of the whole store, coherent while it is in use. Its files on disk are sealed into `filesTo`,
    * only those it lacks (DT-04), and the copy's list of them goes beside it (`<path>.files`, for `pruneBackupFiles`).
+   * The plain copy it is made from is beside the store, never in the copies' folder, which leaves the machine.
    */
   backupTo(path: string, key: Buffer, filesTo?: string): BackupFiles;
   /**
@@ -488,7 +487,7 @@ export interface BackupFiles {
   files: number;
   /** Of them, sealed now (the rest were there from an earlier copy). */
   added: number;
-  /** Named by the copy but gone from disk (swept between the copy and its files). */
+  /** Named by the copy but gone from disk, or no longer the bytes their hash says. */
   missing: number;
 }
 
@@ -1915,36 +1914,46 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       files.linkInto(filesDirOf(dest));
     },
     backupTo(dest, key, filesTo) {
-      const tmp = `${dest}.tmp-${process.pid}`;
+      const tmp = path === ":memory:" ? `${dest}.tmp-${process.pid}` : copyingPath(path);
+      const partial = `${dest}.partial`;
+      const list = `${dest}.files`;
       rmSync(tmp, { force: true });
-      db.prepare("VACUUM INTO ?").run(tmp);
       const out: BackupFiles = { files: 0, added: 0, missing: 0 };
       try {
+        db.prepare("VACUUM INTO ?").run(tmp);
         // The files the copy names whose bytes are on disk only, from the copy itself: what restoring it needs.
         const names: string[] = [];
         if (filesTo) {
-          for (const sha256 of diskOnly(tmp)) {
+          for (const { sha256 } of diskOnly(tmp)) {
             out.files++;
             const name = sealedName(key, sha256);
             names.push(name);
             const to = joinPath(filesTo, name);
             if (existsSync(to)) continue;
             const from = joinPath(files.dir, sha256.slice(0, 2), sha256);
-            if (!existsSync(from)) {
+            // Bytes that are not its hash's are not sealed as if they were: the check would find them out for ever.
+            if (hashOnDisk(from)?.sha256 !== sha256) {
               out.missing++;
               continue;
             }
             mkdirSync(filesTo, { recursive: true, mode: 0o700 });
             sealFile(key, from, `${to}.partial`, `boni-file:${sha256}`);
-            syncFile(`${to}.partial`);
             renameSync(`${to}.partial`, to);
             out.added++;
           }
         }
-        sealFile(key, tmp, dest, "boni-backup");
-        if (filesTo) writeFileSync(`${dest}.files`, names.join("\n"), { mode: 0o600 });
+        sealFile(key, tmp, partial, "boni-backup");
+        // Its list first, and only then its name (A-58): a copy cut at any point never looks done, and one that looks
+        // done always has the list that keeps its files (`pruneBackupFiles`).
+        if (filesTo) {
+          writeFileSync(`${list}.partial`, names.join("\n"), { mode: 0o600, flush: true });
+          renameSync(`${list}.partial`, list);
+        }
+        renameSync(partial, dest);
+        if (filesTo && existsSync(filesTo)) syncDir(filesTo);
+        syncDir(dirname(dest));
       } finally {
-        rmSync(tmp, { force: true });
+        for (const f of [tmp, partial, `${list}.partial`]) rmSync(f, { force: true });
       }
       return out;
     },
@@ -1987,37 +1996,41 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 const sealedName = (key: Buffer, sha256: string) =>
   createHmac("sha256", key).update(`boni-file:${sha256}`).digest("hex");
 
-const syncFile = (path: string) => {
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-};
-
-/** The hashes of the files a database names whose bytes are not inside it (on disk only). */
-function diskOnly(dbPath: string): string[] {
+/** The files a database names whose bytes are not inside it (on disk only). */
+function diskOnly(dbPath: string): { sha256: string }[] {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const cols = db.prepare("SELECT name FROM pragma_table_info('files')").all() as {
       name: string;
     }[];
     if (!cols.some((c) => c.name === "inside")) return [];
-    return (
-      db.prepare("SELECT sha256 FROM files WHERE inside = 0 ORDER BY sha256").all() as {
-        sha256: string;
-      }[]
-    ).map((r) => r.sha256);
+    return db.prepare("SELECT sha256 FROM files WHERE inside = 0 ORDER BY sha256").all() as {
+      sha256: string;
+    }[];
   } finally {
     db.close();
   }
 }
 
+/** The plain copy a store's sealed one is made from, and the one a sealed copy is opened at to check it, beside the store. */
+export const copyingPath = (storePath: string) => `${storePath}.copying`;
+export const checkingPath = (storePath: string) => `${storePath}.checking`;
+/** The same for a copy made before a move (fileMoves.ts), which may be opened while the day's is being checked. */
+export const beforePath = (storePath: string) => `${storePath}.before`;
+
+/** Whether an error is the disk's own (full, read-only, not allowed): it says nothing of the copy that was being read. */
+export const noRoom = (e: unknown): boolean => {
+  const x = e as { code?: unknown; errcode?: unknown } | null;
+  // Node's codes, and SQLite's SQLITE_FULL.
+  return ["ENOSPC", "EDQUOT", "EROFS", "EACCES"].includes(String(x?.code)) || x?.errcode === 13;
+};
+
 /**
  * A sealed copy back into a database file, a megabyte at a time (`openFile`); nothing is written on a bad key. With
  * `filesFrom` (the folder `backupTo` sealed its files into), every file the copy names on disk is opened into the
- * restored store's folder (`filesDirOf(dest)`) and its hash checked, so the copy gives the whole store (DT-04).
+ * restored store's folder (`filesDirOf(dest)`) and its hash checked, so the copy gives the whole store (DT-04). A file
+ * that is not there or is damaged is listed in `missing` and the rest still come back (A-58); without `filesFrom`, all are.
+ * The database gets its name last: one cut short (a full disk) leaves no store that looks finished, and is asked for again.
  */
 export function restoreBackup(
   src: string,
@@ -2025,38 +2038,109 @@ export function restoreBackup(
   dest: string,
   filesFrom?: string,
 ): { files: number; missing: string[] } {
-  openFile(key, src, dest, "boni-backup");
+  const restoring = `${dest}.restoring`;
   const out = { files: 0, missing: [] as string[] };
-  if (!filesFrom) return out;
-  const dir = filesDirOf(dest);
-  for (const sha256 of diskOnly(dest)) {
-    const to = joinPath(dir, sha256.slice(0, 2), sha256);
-    const from = joinPath(filesFrom, sealedName(key, sha256));
-    if (existsSync(to) || !existsSync(from)) {
-      if (!existsSync(to)) out.missing.push(sha256);
-      else out.files++;
-      continue;
+  try {
+    openFile(key, src, restoring, "boni-backup");
+    const dir = filesDirOf(dest);
+    for (const { sha256 } of diskOnly(restoring)) {
+      const to = joinPath(dir, sha256.slice(0, 2), sha256);
+      const from = filesFrom ? joinPath(filesFrom, sealedName(key, sha256)) : null;
+      if (hashOnDisk(to)?.sha256 === sha256) {
+        out.files++;
+        continue;
+      }
+      if (from && existsSync(from)) {
+        mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+        try {
+          openFile(key, from, to, `boni-file:${sha256}`);
+        } catch (e) {
+          // A disk that cannot read this file is as a damaged one; any other refusal of the disk (full, not allowed) is
+          // not the file's fault, and whoever restores has to hear it.
+          const x = e as NodeJS.ErrnoException;
+          if (x.syscall && x.code !== "EIO") throw e;
+        }
+      }
+      if (hashOnDisk(to)?.sha256 === sha256) out.files++;
+      else {
+        rmSync(to, { force: true });
+        out.missing.push(sha256);
+      }
     }
-    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-    openFile(key, from, to, `boni-file:${sha256}`);
-    if (hashOnDisk(to)?.sha256 !== sha256) {
-      rmSync(to, { force: true });
-      out.missing.push(sha256);
-    } else out.files++;
+    renameSync(restoring, dest);
+    syncDir(dirname(dest));
+  } finally {
+    rmSync(restoring, { force: true });
   }
   return out;
 }
 
+/** What a sealed copy gives back, looked at without restoring it (`checkBackup`). */
+export interface BackupCheck {
+  records: number;
+  /** Files it names whose bytes are in the copies' files folder, not inside it. */
+  files: number;
+  /** Of them, those that would not come back, by their sha256, and their path in that folder when a damaged one is there. */
+  missing: { sha256: string; damaged: string | null }[];
+}
+
+/**
+ * Opens a sealed copy the way a restore does, into `tmp` (removed at the end), and checks its database; it throws when it
+ * does not open or does not check. Each of its files is opened and hashed too, with nothing of it written (once for all
+ * the copies that name it, with the same `known`).
+ */
+export function checkBackup(
+  src: string,
+  key: Buffer,
+  filesFrom: string,
+  tmp: string,
+  known: Map<string, boolean> = new Map(),
+): BackupCheck {
+  const whole = (from: string, sha256: string): boolean => {
+    try {
+      return sealedHash(key, from, `boni-file:${sha256}`) === sha256;
+    } catch (e) {
+      if (noRoom(e)) throw e; // not allowed to read it: that is not damage
+      return false;
+    }
+  };
+  try {
+    openFile(key, src, tmp, "boni-backup");
+    const db = new DatabaseSync(tmp, { readOnly: true });
+    let records: number;
+    try {
+      const ok = (db.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
+      if (ok !== "ok") throw new Error(`the copy does not check: ${ok}`);
+      records = Number((db.prepare("SELECT count(*) AS n FROM entities").get() as { n: number }).n);
+    } finally {
+      db.close();
+    }
+    const named = diskOnly(tmp);
+    rmSync(tmp, { force: true });
+    const out: BackupCheck = { records, files: named.length, missing: [] };
+    for (const { sha256 } of named) {
+      const from = joinPath(filesFrom, sealedName(key, sha256));
+      const there = existsSync(from);
+      const ok = there && (known.get(from) ?? whole(from, sha256));
+      known.set(from, ok);
+      if (!ok) out.missing.push({ sha256, damaged: there ? from : null });
+    }
+    return out;
+  } finally {
+    for (const f of [tmp, `${tmp}.partial`, `${tmp}-wal`, `${tmp}-shm`]) rmSync(f, { force: true });
+  }
+}
+
 /**
  * Removes from a copies folder's files those no kept copy names (each copy's list is `<copy>.files`): run after the
- * copies themselves are pruned. Gives how many went.
+ * copies themselves are pruned. A copy without its list may name any of them, so then nothing goes. Gives how many went.
  */
 export function pruneBackupFiles(filesDir: string, copies: string[]): number {
   if (!existsSync(filesDir)) return 0;
   const kept = new Set<string>();
   for (const c of copies) {
     const list = `${c}.files`;
-    if (!existsSync(list)) continue;
+    if (!existsSync(list)) return 0;
     for (const n of readFileSync(list, "utf8").split("\n")) if (n) kept.add(n);
   }
   let n = 0;

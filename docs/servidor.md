@@ -155,7 +155,7 @@ Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuar
   `no-referrer`, HSTS. Tiempo maximo para recibir una peticion (30 s).
 - **Copias de la base de datos** (`backups.ts`): una al dia en `backups/` junto a la base de datos, coherente aunque el
   servidor este escribiendo (`VACUUM INTO`), se guardan las ultimas `BONI_BACKUPS` (14). La clave `secret.key` no se copia
-  ahi: guardala aparte (Vaultwarden).
+  ahi: guardala aparte (Vaultwarden). Volver a poner Boni desde ellas: «Recuperar Boni desde sus copias», mas abajo.
 - Revision de seguridad hecha antes de abrirlo: tokens solo como hash y comparacion en tiempo constante; mismas respuestas
   y tiempos para usuario inexistente o contrasena mala; CORS abierto pero sin cookies (token bearer); el servidor nunca
   descarga direcciones privadas (tampoco tras redirecciones) ni publica en hosts no permitidos; los cambios de filas solo
@@ -279,12 +279,59 @@ espejo genérico, se abre en Obsidian), `csv/<tipo>.csv`, `views.json` (gráfica
 - **Copias:** además de `system.db`, cada día una copia de cada cuenta (`backups/user-<id>-<día>.db.sealed`, su almacén:
   elementos, procedencia, registro y diario del agente) y del estado de su espejo (`mirror-<id>-<día>.db.sealed`), cifradas
   con la clave de datos de la cuenta, que se guarda envuelta en `system.db` y se abre con `secret.key`. Sin `secret.key` no
-  se pueden abrir: guárdala aparte (Vaultwarden). Se conservan `BONI_BACKUPS` (14). Abrir una:
-  `node src/cli.ts restore <cuenta> backups/user-<id>-<día>.db.sealed <nuevo.db>` (nunca sobre un archivo que exista).
+  se pueden abrir: guárdala aparte (Vaultwarden). Se conservan `BONI_BACKUPS` (14; `0` las apaga y el registro lo dice).
 - **`BONI_TRUSTED_PROXIES`:** con una entrada detrás del sidecar de su nodo por una red interna de Docker, la conexión
   llega desde la IP de ese sidecar y no desde 127.0.0.1. Esa IP se pone aquí para que el servidor se fíe de su
   `X-Forwarded-For` y los límites de inicio de sesión vean la IP real de cada cliente. Desde 2026-12-21 las dos
   entradas van así, cada una por su red, y aquí van las IP de los dos sidecars.
+
+## Recuperar Boni desde sus copias (2026-12-24, tarea 259, A-58)
+La carpeta `backups/` y `secret.key` bastan para tener Boni entero en una máquina vacía. Las dos hacen falta, y cada una tiene
+que estar también **fuera de la máquina del servidor**: si se pierde su disco, se pierden con él las copias que solo están ahí.
+
+| En `backups/` | Qué es |
+|---|---|
+| `boni-calendar-<día>.db` | `system.db` de ese día: cuentas, dispositivos, sesiones, ajustes y la clave de cada cuenta (envuelta con `secret.key`). Su nombre es de cuando era otra base: vuelve como `system.db`, no como `boni-calendar.db` |
+| `user-<id>-<día>.db.sealed` y `….files` | El almacén de una cuenta ese día, cifrado, y la lista de los archivos que nombra |
+| `user-<id>-files/` | Los archivos de esa cuenta, cifrados, una vez cada uno para todas sus copias: sin esta carpeta vuelve todo menos los adjuntos |
+| `user-<id>-before-…-<día>.db.sealed` | La copia de antes de un cambio grande de los datos; se guarda 30 días |
+
+**Saber si servirían**, sin tocar nada (se puede con el servidor en marcha; necesita sitio para un almacén más en la carpeta
+temporal del contenedor): `docker exec <contenedor> node apps/server/src/cli.ts check-backups`. Abre todas las copias y todos
+sus archivos como lo haría una recuperación, solo con esa carpeta y `secret.key`: una línea por copia (`ok` o `BAD` y por qué)
+y una por cuenta, con el día de su copia entera más nueva (`BAD` si no tiene o es de hace más de dos días). Termina con error si
+hay algún `BAD`. Para otra carpeta (la copia que está en otro sitio, montada en el contenedor, aunque sea solo para leer) se
+le da su ruta detrás.
+
+**Desde cero**, en una carpeta de datos nueva que pueda escribir el usuario del contenedor (el 1000):
+1. Poner en ella `backups/` y `secret.key` (o dar `BONI_SECRET_KEY` a cada orden). No arrancar todavía el servidor.
+2. `cp backups/boni-calendar-<día>.db system.db`, con el día más nuevo.
+3. `docker run --rm -v <carpeta>:/data <imagen> node apps/server/src/cli.ts users` dice las cuentas y su número.
+4. Por cada cuenta: `docker run --rm -v <carpeta>:/data <imagen> node apps/server/src/cli.ts restore <cuenta>
+   /data/backups/user-<id>-<día>.db.sealed /data/users/<id>.db`. Sus archivos van solos a `users/<id>/files`. Si se corta
+   (falta sitio), se repite la misma orden: el almacén no recibe su nombre hasta el final.
+5. Arrancar el servidor como siempre con esa carpeta. Los dispositivos siguen con su sesión.
+
+**Volver una cuenta a un día anterior**, en el servidor de siempre: el paso 4 con el servidor parado, después de apartar (sin
+borrar) `users/<id>.db`, `users/<id>.db-wal`, `users/<id>.db-shm` y la carpeta `users/<id>`. Se pierde lo escrito desde ese día.
+
+Una copia se abre con la versión que la hizo o con una más nueva, que pone el almacén al día al arrancar; con una anterior, no.
+
+**Cuando falla**
+- **Límites**: hacer o abrir una copia necesita sitio para otro almacén mientras dura, junto a los almacenes y no en
+  `backups/`: ahí nunca hay un almacén sin cifrar. Hacerla para al servidor lo que tarda; abrirla va en otro hilo, media
+  hora como mucho.
+- **Errores**: una copia recibe su nombre cuando está entera y en el disco, así que un corte o un disco lleno no dejan media
+  copia con el nombre de una buena. La más nueva se abre como en una recuperación, con sus archivos, después de hacerse y en
+  cada arranque (`backup checked …` en el registro). Si no vuelve entera se hace otra, una vez al día, y si tampoco, se avisa
+  (A-53): «no se puede abrir», o «le faltan archivos» si no están bien tampoco en el disco del servidor. Las antiguas solo se
+  borran cuando una nueva se ha abierto bien; si a la nueva le faltan archivos, se guardan el doble. Si al arrancar falta el
+  almacén de una cuenta que tiene copias, el servidor abre uno vacío y se avisa al momento: hay que recuperarlo antes de que
+  las copias del vacío echen a las buenas, `BONI_BACKUPS` días después del siguiente arranque. Al recuperar,
+  un archivo dañado o que falta se nombra y los demás vuelven; la orden termina con error.
+- **Conflicto**: `restore` nunca escribe sobre un almacén que esté, ni al lado del registro (`-wal`) de otro.
+- **Vacío**: sin `system.db`, sin la clave de la cuenta o sin `secret.key`, `restore` dice cuál falta y no crea nada en su sitio.
+- **Lo que Boni no ve**: que `backups/` salga de la máquina. Eso lo hace y lo vigila otra cosa.
 
 ## Lo que ve la IA (2026-10-20)
 Por colección: "La ve", "Solo sabe que existe" o "No la ve" (diseño en `docs/nucleo.md`, 7.3). `GET /api/agent/visibility` lista
@@ -306,7 +353,7 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
 | Descargar los calendarios externos | Nada: se veía la última copia | Tras una hora; mientras fallan, el servidor los prueba cada diez minutos |
 | Llamar a modelos | Fallaba cada automatización que los usa | Clave, saldo, límite de gasto o modelo retirado: al momento, una vez para todas. Sin respuesta, o un modelo que no deja usar: tras una hora |
 | El presupuesto del mes | Avisaba al acercarse (D-53), no al gastarse | Al gastarse, aunque «Aviso del presupuesto» esté apagado; y cuando vuelve a haber |
-| La copia diaria | Una línea en el registro | Disco lleno: al momento. Lo demás: al fallar otra vez, 65 minutos después |
+| La copia diaria | Una línea en el registro | Disco lleno, o falta el almacén de una cuenta que tiene copias: al momento. Lo demás, también una que se hace y no se abre o a la que le faltan archivos (A-58): al fallar otra vez, 65 minutos después |
 | Los avisos al móvil (ntfy) | Una línea en el registro | En el ordenador: clave rechazada, al momento; sin respuesta, tras una hora |
 | Una automatización con hora | Avisaba al fallar, una vez por racha | Igual, y además cuando vuelve a acabar bien (como mucho una vuelta cada seis horas) |
 | Lo que queda del motor anterior de flujos y pasar los archivos al disco | Una línea en el registro | Igual: los flujos con hora ya son automatizaciones, y los archivos se siguen leyendo donde estaban |

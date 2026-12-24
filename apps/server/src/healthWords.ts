@@ -176,15 +176,30 @@ function why(s: Said, en: boolean): string {
         "The month's budget is spent. Raise it in Settings → Models, or wait until next month.",
       );
     case "copies":
-      return s.code === "disk-full"
-        ? t(
-            "No queda sitio en el disco del servidor. Haz sitio: Boni la repite sola.",
-            "The server's disk is full. Make room: Boni does it again by itself.",
-          )
-        : t(
-            "El servidor no puede hacerla. El motivo está en su registro, en la línea «backup failed»; Boni lo sigue intentando.",
-            "The server cannot make it. The reason is in its log, in the line «backup failed»; Boni keeps trying.",
-          );
+      if (s.code === "disk-full")
+        return t(
+          "No queda sitio en el disco del servidor. Haz sitio: Boni la repite sola.",
+          "The server's disk is full. Make room: Boni does it again by itself.",
+        );
+      if (s.code === "store-gone")
+        return t(
+          "Al arrancar, el almacén de una cuenta no estaba y Boni ha abierto uno vacío. Sus copias siguen en el servidor: recupéralo antes de dos semanas (docs/servidor.md, «Recuperar Boni desde sus copias»).",
+          "At the start an account's store was not there and Boni opened an empty one. Its copies are still on the server: recover it within two weeks (docs/servidor.md, «Recuperar Boni desde sus copias»).",
+        );
+      if (s.code === "damaged")
+        return t(
+          "Se hace, pero no se puede abrir; puede ser el disco del servidor. El motivo está en su registro, en la línea «backup failed». Las copias anteriores siguen guardadas.",
+          "It is made, but it does not open; it may be the server's disk. The reason is in its log, in the line «backup failed». The earlier copies are still kept.",
+        );
+      if (s.code === "incomplete")
+        return t(
+          "Se hace, pero le faltan archivos que ya no están en el disco del servidor. Cuáles, en su registro, en la línea «backup checked».",
+          "It is made, but it lacks files that are no longer on the server's disk. Which ones, in its log, in the line «backup checked».",
+        );
+      return t(
+        "El servidor no puede hacerla. El motivo está en su registro, en la línea «backup failed»; Boni lo sigue intentando.",
+        "The server cannot make it. The reason is in its log, in the line «backup failed»; Boni keeps trying.",
+      );
     case "push":
       return s.code === "push-refused"
         ? t(

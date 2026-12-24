@@ -5,7 +5,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -14,12 +16,19 @@ import { join } from "node:path";
 import { label } from "@boni/entities";
 import { wrappedKeysIn } from "@boni/identity";
 import { openUserStore, restoreBackup, wrappedKeyProvider } from "@boni/store";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser, SESSION_IDLE_MS } from "./auth.ts";
-import { backupNow, backupStoresNow } from "./backups.ts";
+import {
+  backupNow,
+  backupStoresNow,
+  backupsKept,
+  type CheckCopy,
+  startBackups,
+} from "./backups.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
+import { AT_ONCE } from "./health.ts";
 import { makeServer } from "./http.ts";
 import { clientAddress, LoginGuard } from "./limits.ts";
 import { calendarDef, seed } from "./seed.test-util.ts";
@@ -258,5 +267,354 @@ describe("backups", () => {
     expect(restored.getFile(second)).toBeNull();
     restored.close();
     store.close();
+  });
+
+  /** A server's folder with one account that has a store and a file, and rounds of copies run on it. */
+  const copying = () => {
+    const root = mkdtempSync(join(tmpdir(), "boni-copies-"));
+    const users = join(root, "users");
+    mkdirSync(users);
+    const sys = openDb(join(root, "system.db"));
+    addUser(sys, "ejemplo", "ejemplo-largo-1234");
+    const store = openUserStore(join(users, "1.db"));
+    const sha = store.putFile(new Uint8Array(200_000).fill(7), "image/png");
+    const out = join(root, "backups");
+    const master = randomBytes(32);
+    const o = { usersDir: users, accounts: () => [1], store: () => store, master };
+    const today = new Date().toISOString().slice(0, 10);
+    /** One round, as the server's start runs it: its code once every copy is made and opened. */
+    const round = (keep = 14, check?: CheckCopy) =>
+      new Promise<string | null>((done) => {
+        const stop = startBackups(
+          sys,
+          out,
+          keep,
+          o,
+          (code) => {
+            setImmediate(() => stop());
+            done(code);
+          },
+          check,
+        );
+      });
+    const names = {
+      system: join(out, `boni-calendar-${today}.db`),
+      sealed: join(out, `user-1-${today}.db.sealed`),
+      files: join(out, "user-1-files"),
+    };
+    const keyIn = (db: ReturnType<typeof openDb>) =>
+      wrappedKeyProvider(master, wrappedKeysIn(db)).dataKey("1");
+    /** The day's copy opened with the key in the day's system.db, as from nothing. */
+    let n = 0;
+    const back = () => {
+      const copy = openDb(names.system);
+      try {
+        return restoreBackup(names.sealed, keyIn(copy), join(root, `back-${n++}.db`), names.files);
+      } finally {
+        copy.close();
+      }
+    };
+    const close = () => {
+      store.close();
+      sys.close();
+      rmSync(root, { recursive: true, force: true });
+    };
+    return { sys, store, sha, out, users, names, o, round, back, close };
+  };
+
+  const whole = { records: 0, files: 0, missing: [] };
+
+  it("A-58 · the first day's copies open with that day's system.db; an account made later that day has its key in it too", async () => {
+    const c = copying();
+    try {
+      expect(await c.round()).toBeNull();
+      expect(c.back()).toEqual({ files: 1, missing: [] });
+      const n = () => {
+        const d = openDb(c.names.system);
+        const r = (d.prepare("SELECT count(*) AS n FROM data_keys").get() as { n: number }).n;
+        d.close();
+        return r;
+      };
+      expect(n()).toBe(1);
+      addUser(c.sys, "otra", "ejemplo-largo-1234");
+      wrappedKeyProvider(randomBytes(32), wrappedKeysIn(c.sys)).dataKey("2");
+      await c.round();
+      expect(n()).toBe(2);
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · a copy cut half way, or whose file is damaged, is not taken as the day's: it is opened, made again whole, and what a stop left is cleared", async () => {
+    const c = copying();
+    try {
+      await c.round();
+      truncateSync(c.names.sealed, 5000);
+      rmSync(`${c.names.sealed}.files`);
+      truncateSync(c.names.system, 5000);
+      for (const f of [".tmp-99", ".tmp-99-journal"]) writeFileSync(c.names.sealed + f, "plain");
+      for (const f of [".copying", ".copying-journal", ".checking", ".checking.partial"])
+        writeFileSync(join(c.users, `1.db${f}`), "plain");
+      writeFileSync(`${c.names.sealed}.partial`, "half");
+      expect(await c.round()).toBeNull();
+      expect(c.back()).toEqual({ files: 1, missing: [] });
+      expect(readdirSync(c.out).filter((n) => /tmp|partial/.test(n))).toEqual([]);
+      expect(readdirSync(c.users).filter((n) => /copying|checking/.test(n))).toEqual([]);
+      // Cut short, and with one byte changed and its size the same: sealed again from the server's own file.
+      const one = join(c.names.files, readdirSync(c.names.files)[0] as string);
+      for (const hurt of [
+        () => truncateSync(one, 5000),
+        () => {
+          const b = readFileSync(one);
+          b[5000] = (b[5000] as number) ^ 1;
+          writeFileSync(one, b);
+        },
+      ]) {
+        hurt();
+        expect(await c.round()).toBeNull();
+        expect(c.back()).toEqual({ files: 1, missing: [] });
+      }
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · a disk that fills while a copy is made leaves none with the day's name; one that never opens, or lacks a file the server lost, is said; and no older copy goes until a new one opens", async () => {
+    const c = copying();
+    try {
+      await c.round();
+      // Two earlier days, whole.
+      const day = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+      const older = [-2, -1].map((d) => join(c.out, `user-1-${day(d)}.db.sealed`));
+      for (const f of older) {
+        renameSync(c.names.sealed, f);
+        renameSync(`${c.names.sealed}.files`, `${f}.files`);
+        await c.round();
+      }
+      rmSync(c.names.sealed);
+      const full = vi.spyOn(c.store, "backupTo").mockImplementation(() => {
+        throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+      });
+      expect(await c.round(1)).toBe("disk-full");
+      expect([existsSync(c.names.sealed), ...older.map((f) => existsSync(f))]).toEqual([
+        false,
+        true,
+        true,
+      ]);
+      full.mockRestore();
+      const never: CheckCopy = async () => {
+        throw new Error("Unsupported state or unable to authenticate data");
+      };
+      expect(await c.round(1, never)).toBe("damaged");
+      expect(older.map((f) => existsSync(f))).toEqual([true, true]);
+      // No room to open it: that says nothing of the copy, and it is told as what it is.
+      const noRoom: CheckCopy = async () => {
+        throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+      };
+      expect(await c.round(1, noRoom)).toBe("disk-full");
+      expect(older.map((f) => existsSync(f))).toEqual([true, true]);
+      expect(await c.round(1)).toBeNull();
+      expect(older.map((f) => existsSync(f))).toEqual([false, false]);
+      // The file gone from the server's disk and from the copies: nothing can mend it, and it is said.
+      rmSync(join(c.store.files.dir, c.sha.slice(0, 2), c.sha));
+      rmSync(c.names.files, { recursive: true });
+      expect(await c.round()).toBe("incomplete");
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · with several accounts the worst is what is said, whoever has it; what cannot be mended is said again within the hour, so that it is told", async () => {
+    const c = copying();
+    try {
+      const other = openUserStore(join(c.users, "2.db"));
+      addUser(c.sys, "otra", "ejemplo-largo-1234");
+      c.o.accounts = () => [1, 2];
+      c.o.store = (a?: number) => (a === 2 ? other : c.store);
+      const lacks: CheckCopy = async (file) => {
+        if (file.includes("user-1-")) throw new Error("Unsupported state");
+        return { records: 0, files: 1, missing: [{ sha256: "0".repeat(64), damaged: null }] };
+      };
+      expect(await c.round(14, lacks)).toBe("damaged");
+      expect(
+        await c.round(14, async (f, ...r) => (f.includes("user-1-") ? whole : lacks(f, ...r))),
+      ).toBe("incomplete");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+      const codes: (string | null)[] = [];
+      const stop = startBackups(
+        c.sys,
+        c.out,
+        14,
+        c.o,
+        (x) => codes.push(x),
+        async (f, ...r) => (f.includes("user-1-") ? whole : lacks(f, ...r)),
+      );
+      try {
+        await vi.advanceTimersByTimeAsync(66 * 60_000);
+        expect(codes).toEqual(["incomplete", "incomplete"]);
+      } finally {
+        stop();
+        vi.useRealTimers();
+      }
+      other.close();
+    } finally {
+      vi.useRealTimers();
+      c.close();
+    }
+  });
+
+  it("A-58 · an account with copies whose store is gone is said at once and until the next start, and the copies of the empty one opened in its place push none out meanwhile", async () => {
+    const c = copying();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      await c.round();
+      const good = join(c.out, "user-1-2026-01-02.db.sealed");
+      renameSync(c.names.sealed, good);
+      renameSync(`${c.names.sealed}.files`, `${good}.files`);
+      const db = join(c.users, "1.db");
+      renameSync(db, `${db}.away`);
+      const codes: (string | null)[] = [];
+      const stop = startBackups(
+        c.sys,
+        c.out,
+        1,
+        c.o,
+        (x) => codes.push(x),
+        async () => whole,
+      );
+      // As main.ts does right after: the store is opened, and it is a new one.
+      renameSync(`${db}.away`, db);
+      await vi.advanceTimersByTimeAsync(3 * 66 * 60_000);
+      stop();
+      expect(codes.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(codes)).toEqual(new Set(["store-gone"]));
+      expect(AT_ONCE.has("store-gone")).toBe(true);
+      expect([existsSync(c.names.sealed), existsSync(good)]).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+      c.close();
+    }
+  });
+
+  it("A-58 · a damaged file that cannot be sealed again now (a full disk) stays, and is mended once there is room; one the server has damaged too is never thrown away; a copy that lacks a file lets a whole one stay", async () => {
+    const c = copying();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      await c.round();
+      const one = join(c.names.files, readdirSync(c.names.files)[0] as string);
+      truncateSync(one, 5000);
+      const real = c.store.backupTo.bind(c.store);
+      let full = true;
+      vi.spyOn(c.store, "backupTo").mockImplementation((...a) => {
+        if (full) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+        return real(...a);
+      });
+      const codes: (string | null)[] = [];
+      const until = async (n: number) => {
+        while (codes.length < n) await new Promise((r) => setImmediate(r));
+      };
+      const stop = startBackups(c.sys, c.out, 1, c.o, (x) => codes.push(x));
+      await until(1);
+      expect(codes).toEqual(["disk-full"]);
+      expect(readdirSync(c.names.files)).toHaveLength(1);
+      full = false;
+      vi.advanceTimersByTime(66 * 60_000);
+      await until(2);
+      stop();
+      expect(codes).toEqual(["disk-full", null]);
+      expect(c.back()).toEqual({ files: 1, missing: [] });
+
+      const older = join(c.out, "user-1-2026-01-02.db.sealed");
+      renameSync(c.names.sealed, older);
+      renameSync(`${c.names.sealed}.files`, `${older}.files`);
+      truncateSync(one, 5000);
+      const own = join(c.store.files.dir, c.sha.slice(0, 2), c.sha);
+      truncateSync(own, 5000);
+      vi.useRealTimers();
+      expect(await c.round(1)).toBe("incomplete");
+      expect([existsSync(one), existsSync(older)]).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+      c.close();
+    }
+  });
+
+  it("A-58 · a copy that never opens is made again once a day, not every hour", async () => {
+    const c = copying();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      const made = vi.spyOn(c.store, "backupTo");
+      const codes: (string | null)[] = [];
+      const stop = startBackups(
+        c.sys,
+        c.out,
+        14,
+        c.o,
+        (x) => codes.push(x),
+        async () => {
+          throw new Error("Unsupported state");
+        },
+      );
+      await vi.advanceTimersByTimeAsync(4 * 66 * 60_000);
+      stop();
+      expect(codes.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(codes)).toEqual(new Set(["damaged"]));
+      expect(made).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      c.close();
+    }
+  });
+
+  it("A-58 · a restore stopped by a full disk leaves no store that looks finished, and asked again it ends", async () => {
+    const c = copying();
+    try {
+      await c.round();
+      const to = join(c.out, "..", "again", "1.db");
+      mkdirSync(join(to, ".."));
+      const key = wrappedKeyProvider(c.o.master, wrappedKeysIn(c.sys)).dataKey("1");
+      // Where its file goes, something that is not a folder: the disk refuses, as a full one does.
+      mkdirSync(join(to, "..", "1", "files", c.sha.slice(0, 2), `${c.sha}.partial`), {
+        recursive: true,
+      });
+      expect(() => restoreBackup(c.names.sealed, key, to, c.names.files)).toThrow();
+      expect(existsSync(to)).toBe(false);
+      expect(readdirSync(join(to, ".."))).toEqual(["1"]);
+      rmSync(join(to, "..", "1"), { recursive: true });
+      expect(restoreBackup(c.names.sealed, key, to, c.names.files)).toEqual({
+        files: 1,
+        missing: [],
+      });
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · a copy kept apart from the daily ones keeps its files, whatever the daily ones name", async () => {
+    const c = copying();
+    try {
+      await c.round();
+      const apart = join(c.out, "user-1-before-d9-2026-01-01.db.sealed");
+      renameSync(c.names.sealed, apart);
+      renameSync(`${c.names.sealed}.files`, `${apart}.files`);
+      c.store.files.sweep(Date.now() - 40 * 86_400_000);
+      expect(c.store.files.sweep(Date.now()).removed).toBe(1);
+      expect(await c.round()).toBeNull();
+      expect(readdirSync(c.names.files)).toHaveLength(1);
+      rmSync(`${apart}.files`);
+      expect(await c.round()).toBeNull();
+      expect(readdirSync(c.names.files)).toHaveLength(0);
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · BONI_BACKUPS empty or mistyped keeps the 14 copies; only 0 turns them off, and it is said", () => {
+    const said: string[] = [];
+    const kept = [undefined, "", " ", "7", "0", "siete", "-1"].map((v) =>
+      backupsKept(v, (l) => said.push(l)),
+    );
+    expect(kept).toEqual([14, 14, 14, 7, 0, 14, 14]);
+    expect(said).toHaveLength(3);
   });
 });
