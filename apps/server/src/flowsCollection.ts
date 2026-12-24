@@ -21,6 +21,7 @@ import { automationRowTarget, flowRowTarget, SYS } from "@boni/views";
 import { BONI_AUTHOR, boniOf } from "./automations/boni.ts";
 import { callersOf } from "./automations/calls.ts";
 import { boniWaiting } from "./automations/convert.ts";
+import { packageBy, packageNames } from "./automations/packages.ts";
 import { type PageButton, pageButtons } from "./automations/pages.ts";
 import { cancelWaits } from "./automations/runs.ts";
 import { PAGE_BY } from "./automations/service.ts";
@@ -166,6 +167,7 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
   const pressed = pageButtons(store);
   const called = callersOf(store);
   const asked = openToAssistant(store);
+  const packages = packageNames(store);
   const autos: Entity[] = store.journal.automations().map((a, i) => {
     const runs = counted.get(a.id);
     return {
@@ -188,11 +190,11 @@ export function flowsCollection(store: UserStore): { type: TypeDef; rows: Entity
         ...(runs?.last != null ? { [F.last]: new Date(runs.last).toISOString() } : {}),
         // «De: Boni» for Boni's own (AU-221, by its author as `boniOf` reads it), else the user's; one of Boni's
         // with a newer version of Boni's waiting says so.
-        // One made from a page says which (AU-133).
+        // One made from a page says which (AU-133), and one that came in a package, which (AU-145).
         [F.by]: a.by.startsWith(PAGE_BY)
           ? pageOption(store, a.by.slice(PAGE_BY.length), whose)
           : a.by !== BONI_AUTHOR
-            ? F.user
+            ? packageOption(packages, packageBy(a.by), whose)
             : boniWaiting(store, a.id)
               ? F.boniNew
               : F.boni,
@@ -239,6 +241,18 @@ function whoseFlow(store: UserStore, f: FlowRow, pages: Map<string, SelectOption
 function pageOption(store: UserStore, page: string, pages: Map<string, SelectOption>): string {
   const id = F.page + page;
   if (!pages.has(id)) pages.set(id, opt(id, `Página «${getPage(store, page)?.title || "—"}»`));
+  return id;
+}
+/** «Paquete «Facturas»», an option of «De» while it is installed; one that is not any more is his, as any other. */
+function packageOption(
+  names: ReadonlyMap<string, string>,
+  pack: string | null,
+  whose: Map<string, SelectOption>,
+): string {
+  const name = pack === null ? undefined : names.get(pack);
+  if (name === undefined) return F.user;
+  const id = F.page + pack;
+  if (!whose.has(id)) whose.set(id, opt(id, `Paquete «${name}»`));
   return id;
 }
 /** «Botón «Calcular» de «Gastos»», «Control «Mes» de …» or «Al abrir «Gastos»», and how many more; undefined with none. */

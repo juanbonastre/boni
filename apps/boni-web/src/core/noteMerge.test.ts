@@ -186,6 +186,63 @@ describe("a note's text joined with the one the server has", () => {
     );
   });
 
+  it("a paragraph taken to another place on one side and gone on with on the other is there once (task 267)", () => {
+    const base = "Uno.\n\nDos.\n\nTres.\n\nLlamar al taller.";
+    const moved = "Llamar al taller.\n\nUno.\n\nDos.\n\nTres.";
+    const typed = base.replace("taller.", "taller el lunes.");
+    const both = moved.replace("taller.", "taller el lunes.");
+    expect(joined(base, moved, typed).said).toBe(both);
+    expect(joined(base, typed, moved).said).toBe(both);
+  });
+
+  it("a line added at the end by the assistant while its last paragraph is written here (task 267)", () => {
+    const base = "Uno.\n\nComprar pan.\n";
+    const theirs = `${base}Un aviso bastante más largo que el párrafo al que se añade.`;
+    const said =
+      "Uno.\n\nComprar pan y leche.\nUn aviso bastante más largo que el párrafo al que se añade.";
+    expect(joined(base, base.replace("pan", "pan y leche"), theirs).said).toBe(said);
+    // The same with that paragraph sent from here and its answer lost.
+    const r = mergeNote(
+      "Uno.\n",
+      opened("Uno.\n", "Uno.\n\nComprar pan y leche.\n"),
+      theirs,
+      newId,
+      blocksSent("Uno.\n", base),
+    );
+    expect(r.text.trimEnd()).toBe(said);
+    // The same line changed on both sides: both.
+    expect(
+      joined(base, base.replace("pan", "pan y leche"), base.replace("pan", "fruta")).said,
+    ).toBe("Uno.\n\nComprar pan y leche.\n\nComprar fruta.");
+  });
+
+  it("a save refused for what was added elsewhere: a line taken out or made a paragraph here stays so (task 267)", () => {
+    const base = "Uno.\nDos.\n\nFin.\n";
+    const theirs = `${base}\nAviso.\n`;
+    const sent = (mine: string) =>
+      mergeNote(base, opened(base, mine), theirs, newId, blocksSent(base, mine)).text.trimEnd();
+    expect(sent("Uno.\n\nDos.\n\nFin.\n")).toBe("Uno.\n\nDos.\n\nFin.\n\nAviso.");
+    expect(sent("Uno.\n\nFin.\n")).toBe("Uno.\n\nFin.\n\nAviso.");
+    const more = theirs.replace("Dos.", "Dos.\nTres.");
+    expect(
+      mergeNote(
+        base,
+        opened(base, "Uno.\n\nFin.\n"),
+        more,
+        newId,
+        blocksSent(base, "Uno.\n\nFin.\n"),
+      ).text.trimEnd(),
+    ).toBe("Uno.\nTres.\n\nFin.\n\nAviso.");
+  });
+
+  it("words written again in another place are not lost with those deleted on the other side (task 267)", () => {
+    const base = "Pan\n\nAceite de oliva\n\nFin.";
+    const here = "Merluza congelada\n\nAceite de oliva\n\nFin.\n\nPan";
+    const theirs = "Aceite de oliva\n\nFin.";
+    expect(joined(base, here, theirs).said).toContain("Fin.\n\nPan");
+    expect(joined(base, theirs, here).said).toContain("Fin.\n\nPan");
+  });
+
   it("the paragraphs a save takes are those that changed, in a code block too, in a moment", () => {
     const mark = (x: string) => blocksSent("", x)[0];
     const long = Array.from({ length: 4000 }, (_, i) => `Línea ${i} de una nota larga.`);

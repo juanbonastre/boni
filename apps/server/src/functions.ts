@@ -36,7 +36,8 @@ export type Runner = (req: RunRequest) => Promise<RunResponse>;
 /** The rows a function read: id → its collection (key) and the version it was given. */
 export type Read = Map<string, { collection: string; version: number }>;
 
-type Failure = { ok: false; error: string; message: string };
+/** `label`: what the function had read when it failed, since its message may say it. */
+type Failure = { ok: false; error: string; message: string; label?: Label };
 
 const typeByKey = (store: UserStore, key: string): TypeDef | undefined =>
   Object.values(store.schema().types).find((t) => t.key === key && !t.archived && !t.system);
@@ -161,18 +162,20 @@ export async function callFunction(
     ...(fn.limits ? { limits: fn.limits } : {}),
     output: CHANGE_SET_SCHEMA,
   });
-  if (!res.ok) return { ok: false, error: res.error, message: res.message };
+  const from = derivedLabel(got.label, ext.id, fn.name);
+  if (!res.ok) return { ok: false, error: res.error, message: res.message, label: from };
   const errs = changeSetErrors(res.output, fn, got.read);
   if (errs.length)
     return {
       ok: false,
       error: "scope",
       message: `ha devuelto lo que no declaró: ${errs.slice(0, 5).join("; ")}`,
+      label: from,
     };
   return {
     ok: true,
     changeSet: res.output as ChangeSet,
-    label: derivedLabel(got.label, ext.id, fn.name),
+    label: from,
     read: got.read,
   };
 }

@@ -284,7 +284,8 @@ export const untilOf = (e: Execution): number =>
 /**
  * The cards of a run that waits (AU-125, AU-203): with «Bandeja» in its step's «Por dónde» (AU-246; a step kept
  * before it has both), one per question not yet in the Bandeja, painted by code, each waiting until its step's limit.
- * Gives how many it added.
+ * `left`: the conversation that showed them is gone (AU-222), so those it says still have no answer are put there
+ * whatever its «Por dónde», as nowhere else shows them. Gives how many it added.
  */
 export function addAskCards(
   store: UserStore,
@@ -292,11 +293,13 @@ export function addAskCards(
   run: string,
   e: Execution,
   now: number,
+  left?: (step: string, i: number) => boolean,
 ): number {
   let added = 0;
   for (const [step, ask] of waitingAsks(e)) {
-    if (!(ask.via ?? VIA_BORN.ask).includes("inbox")) continue;
+    if (!left && !(ask.via ?? VIA_BORN.ask).includes("inbox")) continue;
     ask.questions.forEach((q, i) => {
+      if (left && !left(step, i)) return;
       const card = askCardId(run, step, i);
       if (store.journal.request(card)) return;
       store.journal.addRequest({

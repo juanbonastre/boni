@@ -127,6 +127,7 @@ describe("one list of actions (D-41, F10)", () => {
       "automations.enable",
       "automations.function",
       "automations.learn",
+      "automations.package",
       "automations.pin",
       "automations.publish",
       "automations.restore",

@@ -183,8 +183,9 @@ test("problem 101 · the mail extension says its name and what it does in Englis
     language: "en",
     agent: { ...AI, "GET api/agent/extensions": [EXTENSIONS] },
   });
-  await page.locator(".sidebar").getByRole("button", { name: "Settings" }).click();
-  await page.locator(".modal").getByRole("tab", { name: "Extensions" }).click();
+  await page.locator(".sidebar").getByRole("button", { name: "Automations" }).click();
+  await page.locator(".flows-more").click();
+  await page.getByRole("menuitem", { name: "Packages" }).click();
   await expect(page.locator(".modal").getByRole("checkbox", { name: "Mail" })).toBeChecked();
   await expect(page.locator(".modal")).toContainText("Brings in the mail of your mailbox");
   // One the user changed or made keeps its own words.

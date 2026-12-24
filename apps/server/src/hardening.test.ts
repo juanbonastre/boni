@@ -14,6 +14,7 @@ import {
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { label } from "@boni/entities";
 import { wrappedKeysIn } from "@boni/identity";
 import { checkBackup, openUserStore, restoreBackup, wrappedKeyProvider } from "@boni/store";
@@ -288,6 +289,13 @@ describe("backups", () => {
     const copyHere = () => {
       o.copy = async (_, ...to) => store.backupTo(...to);
     };
+    /** The store as a newer server leaves it: with one migration more than this one knows. */
+    const newer = () => {
+      const file = new DatabaseSync(join(users, "1.db"));
+      const v = file.prepare("PRAGMA user_version").get() as { user_version: number };
+      file.exec(`CREATE TABLE later (id TEXT); PRAGMA user_version = ${v.user_version + 1}`);
+      file.close();
+    };
     const today = new Date().toISOString().slice(0, 10);
     /** One round, as the server's start runs it: its code once every copy is made and opened. */
     const round = (keep = 14, check?: CheckCopy) =>
@@ -326,7 +334,7 @@ describe("backups", () => {
       sys.close();
       rmSync(root, { recursive: true, force: true });
     };
-    return { sys, store, sha, out, users, names, o, copyHere, round, back, close };
+    return { sys, store, sha, out, users, names, o, copyHere, newer, round, back, close };
   };
 
   const whole = { records: 0, files: 0, missing: [] };
@@ -407,6 +415,17 @@ describe("backups", () => {
         expect(await c.round()).toBeNull();
         expect(c.back()).toEqual({ files: 1, missing: [] });
       }
+    } finally {
+      c.close();
+    }
+  });
+
+  it("A-58 · A-59 · a server from before still makes the day's copy of a store that a newer one has opened", async () => {
+    const c = copying();
+    try {
+      c.newer();
+      expect(await c.round()).toBeNull();
+      expect(c.back()).toEqual({ files: 1, missing: [] });
     } finally {
       c.close();
     }

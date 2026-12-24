@@ -102,14 +102,25 @@ function alike(a: string, b: string): number {
 const ALIKE = 0.3;
 /** The score of the same words: more than any run of others that are only alike. */
 const SAME = 1000;
+const grown = (a: string, b: string) => b.startsWith(`${a}\n`) || b.endsWith(`\n${a}`);
 /** How much of two blocks is the same, from 0 to 1. */
 function likeness(x: Block, y: Block): number {
   const [a, b] = [textOf(x), textOf(y)];
+  // Only lines more at its start or its end, however many.
+  if (a && b && (grown(a, b) || grown(b, a))) return 1;
   return a === null || b === null ? (sameThing(x, y) ? 1 : 0) : alike(a, b);
 }
 
-/** The id each block of `other` has in `known`, by its own: only those that are the same block there. */
-export function sameBlocks(known: readonly Block[], other: readonly Block[]): Map<string, string> {
+/**
+ * The id each block of `other` has in `known`, by its own: only those that are the same block there. `stays`: whether
+ * a block found in another place (its id in `known` and in `other`) is still on the third side; one deleted there and
+ * written here again is new.
+ */
+export function sameBlocks(
+  known: readonly Block[],
+  other: readonly Block[],
+  stays: (known: string, other: string) => boolean = () => true,
+): Map<string, string> {
   const ids = new Map<string, string>();
   const a = known.map(says);
   const b = other.map(says);
@@ -137,6 +148,21 @@ export function sameBlocks(known: readonly Block[], other: readonly Block[]): Ma
       take(fi + i, fj + j);
     if (i1 < n || j1 < m) take(s + i1, s + j1);
     [i0, j0] = [i1 + 1, j1 + 1];
+  }
+  // What is left, there once on each side: a block taken to another place (task 267: changed on the other side, it
+  // stayed twice, once where it was and once where it went).
+  const found = new Set(ids.values());
+  const once = (list: readonly Block[], as: readonly string[]) => {
+    const at = new Map<string, Block | null>();
+    list.forEach((x, i) => {
+      if (textOf(x) !== "") at.set(as[i] as string, at.has(as[i] as string) ? null : x);
+    });
+    return at;
+  };
+  const there = once(other, b);
+  for (const [words, x] of once(known, a)) {
+    const y = there.get(words);
+    if (x && y && !found.has(x.id) && !ids.has(y.id) && stays(x.id, y.id)) ids.set(y.id, x.id);
   }
   return ids;
 }
@@ -185,7 +211,7 @@ export function blocksSent(base: string, text: string): string[] {
 function sameAdded(
   mine: readonly Block[],
   there: readonly Block[],
-  sent: (b: Block) => boolean,
+  sent: (b: Block) => Block | null,
 ): Map<string, string> {
   const here = new Set(mine.map((b) => b.id));
   const shared = new Set(there.flatMap((b) => (here.has(b.id) ? [b.id] : [])));
@@ -202,12 +228,13 @@ function sameAdded(
   const ids = new Map<string, string>();
   for (const [after, own] of runs(mine)) {
     const others = theirs.get(after) ?? [];
-    const [a, b] = [own.map(says), others.map(says)];
     const from = others.map(sent);
+    const [a, b] = [own.map(says), others.map((x, j) => says(from[j] ?? x))];
     /** The same words before any that are only alike. */
     const score = (i: number, j: number) => {
       if (a[i] === b[j]) return SAME;
-      const near = from[j] ? likeness(own[i] as Block, others[j] as Block) : 0;
+      const was = from[j];
+      const near = was ? likeness(own[i] as Block, was) : 0;
       return near >= ALIKE ? near : 0;
     };
     for (const [i, j] of a.length * b.length > PAIRS
@@ -216,6 +243,23 @@ function sameAdded(
       ids.set((others[j] as Block).id, (own[i] as Block).id);
   }
   return ids;
+}
+
+/** The most lines looked at of what was added after a paragraph sent from here. */
+const LINES_AFTER = 50;
+/**
+ * A block of theirs as a save from here took it there (`known`: whether one was sent), or null: also with lines the
+ * assistant added after it since, which are of the same paragraph (task 267).
+ */
+function asSent(b: Block, known: (b: Block) => boolean): Block | null {
+  if (known(b)) return b;
+  let text = textOf(b) ?? "";
+  for (let n = 0; n < LINES_AFTER && text.includes("\n"); n++) {
+    text = text.slice(0, text.lastIndexOf("\n"));
+    const before = { ...b, text } as Block;
+    if (known(before)) return before;
+  }
+  return null;
 }
 
 /**
@@ -229,7 +273,7 @@ function withSent(
   base: readonly Block[],
   mine: readonly Block[],
   there: readonly Block[],
-  sent: (b: Block) => boolean,
+  sent: (b: Block) => Block | null,
   cut: (b: Block) => boolean,
 ): Block[] {
   const here = new Map(mine.map((b) => [b.id, b]));
@@ -239,17 +283,22 @@ function withSent(
     const [m, s] = [here.get(b.id), now.get(b.id)];
     // Deleted from here, and there again here (Undo).
     if (!s) return m && cut(b) ? [] : [b];
-    if (!m || textOf(s) === textOf(b)) return [m && says(m) !== says(b) && sent(s) ? s : b];
-    if (sent(s)) return [s];
+    const got = sent(s);
+    // Lines after what was sent that were there from the start are not added since: that save did not get there.
+    const more = got !== s && `${textOf(s)}\n`.startsWith(`${textOf(b)}\n`);
+    const ours = more ? null : got;
+    if (!m || textOf(s) === textOf(b)) return [m && says(m) !== says(b) && ours ? ours : b];
+    if (ours) return [ours];
     // The words of the start, brought back here (Undo), and others there in their place: both stay.
     return cut(b) && !textOf(s)?.includes(textOf(b) ?? "") ? [] : [b];
   });
   there.forEach((b, i) => {
-    if (has.has(b.id) || !here.has(b.id) || !sent(b)) return;
+    const ours = here.has(b.id) && !has.has(b.id) && sent(b);
+    if (!ours) return;
     let at = 0;
     for (let j = i - 1; j >= 0 && !at; j--)
       at = out.findIndex((x) => x.id === (there[j] as Block).id) + 1;
-    out.splice(at, 0, b);
+    out.splice(at, 0, ours);
   });
   return out;
 }
@@ -259,9 +308,10 @@ function readAs(
   text: string,
   known: readonly Block[],
   newId: () => string,
+  stays: (known: string, read: string) => boolean,
 ): { blocks: Block[]; source: MarkdownSource } {
   const { blocks, source } = readMarkdown(text);
-  const ids = sameBlocks(known, blocks);
+  const ids = sameBlocks(known, blocks, stays);
   // One that says its own id (a block of Boni's, which others may name) keeps it; `md<N>` is only its place.
   const taken = new Set(known.map((b) => b.id));
   const own = blocks.map(
@@ -300,10 +350,12 @@ export function mergeNote(
   newId: () => string,
   own: readonly string[] = [],
 ): NoteMerged {
-  const from = readAs(base, mine, newId);
-  const there = readAs(theirs, from.blocks, newId);
+  const kept = sameBlocks(readMarkdown(theirs).blocks, readMarkdown(base).blocks);
+  const here = new Set(mine.map((b) => b.id));
+  const from = readAs(base, mine, newId, (_, b) => kept.has(b));
+  const there = readAs(theirs, from.blocks, newId, (id) => here.has(id));
   const marks = new Set(own);
-  const sent = (b: Block) => marks.size > 0 && marks.has(blockMark(b));
+  const sent = (b: Block) => (marks.size ? asSent(b, (x) => marks.has(blockMark(x))) : null);
   const cut = (b: Block) => marks.size > 0 && marks.has(`-${blockMark(b)}`);
   // What both sides wrote the same is one block, whether or not it was in the text they started from.
   const added = sameAdded(mine, there.blocks, sent);

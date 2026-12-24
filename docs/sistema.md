@@ -819,6 +819,19 @@ solo (A-10), el código de una función sigue en la caja (A-08) y nunca escribe 
 - **Bancos** (la 4b): el conector Bancos, la colección Banco y el flujo «Traer del banco» (dos veces al día), en el
   paquete de Conciliación o en el suyo.
 
+**Lo que hay (tarea 89, 2026-12-24).** Dos cosas con el mismo nombre para el dueño y el mismo sitio, «Paquetes» en el
+«⋯» de «Automatizaciones»:
+- **El que se comparte**: un archivo con automatizaciones, sus colecciones, páginas, funciones y plantillas. Se crea, se
+  mira, se instala y se quita (`docs/automatizaciones.md`, AU-145).
+- **El de antes** (el correo y lo que se propone por el MCP): por dentro sigue siendo una extensión, con su manifiesto,
+  sus versiones y su permiso (A-10). Lo que cambia es dónde se ve: Ajustes → Extensiones ya no está.
+
+En el Mapa, «Por paquete» agrupa el conector, la colección y las tres automatizaciones del correo en «De Correo», y lo
+que trajo cada paquete instalado con su nombre; lo suyo y lo propuesto van sueltos, sin un grupo «Tuyos» ni «Propuestos».
+Un paquete que se comparte no lleva ajustes propios. Falta: que las funciones de una extensión pasen a las funciones guardadas,
+versiones de un paquete que se comparte, y la conciliación (E4b, C6), que espera a que se compruebe sobre una copia de
+los datos del dueño.
+
 ### 4.6 Páginas conectadas
 
 - **Valores de una página**, como las variables de un panel de Grafana o los filtros enlazados de Metabase: una página
@@ -1353,7 +1366,7 @@ con sus datos (`AGENTS.md`, paso 4).
 | F10 Una lista de acciones (la 86; adelantada el 2026-11-06 una: «¿De dónde viene?», en el menú de una fila, en la conversación con `entities.origin` e `inbox.pending` y en el MCP con `origin` e `inbox`) | Por áreas (datos, páginas y vistas, Bandeja, flujos, calendarios, conectores), cada una a la vez en la app, en «Añadir paso», en Boni sobre la pantalla y en el MCP; la prueba de paridad | «Hazme una página Gastos con el gasto por categoría» la hace, con Deshacer; «acepta estas dos» pinta su tarjeta. **Hecha en sus tres partes** (§4.1 «Lo que hay»): registro por áreas, páginas y vistas, Bandeja, la prueba de paridad; datos y flujos (colecciones, campos, «Mover a», corregir una propuesta, encender, borrar y probar un flujo); calendarios, las pestañas y el árbol de una colección, el correo y las extensiones, con Deshacer de lo que queda fuera del registro (`runUndo.ts`). Ninguna ruta ni acción queda pendiente: la prueba de paridad sola guarda D-41. Las acciones de pantalla van con §4.7 |
 | F11 Páginas conectadas (la 87; primera parte en un PR el 2026-11-12: valores con el bloque «Control», cifras, gráficas y tablas que los leen, enlaces que los pasan y `pages.set_value`, D-59; segunda, en otro PR el mismo día: botones que corren una acción o un flujo con los valores de la página, o abren otra con ellos, D-60; tercera, el mismo día: el chat de la página, un flujo con disparador «Chat» y un paso «Agente», D-61; cuarta, el mismo día: «Ver en el mapa» en un bloque y, del chat, añadir un bloque con confirmación, el clic en la cifra y el número de filas, D-62 y P27; la 102, el mismo día: el periodo, la regla de tabla sobre una relación, las tablas filtradas por el servidor y el valor fijo de un enlace en su panel, D-63; falta lo de «Falta» en §4.6, punto 6) | Valores y el bloque «Control»; botones con acción o flujo; enlaces con valores; el chat de la página (la 79, C5) | En Gastos, cambiar Categoría cambia las gráficas; en su chat, «¿cuánto gasté en restaurantes en octubre?» pone los valores y contesta con la cifra |
 | F12 Disparadores por colección (la 88) | «Cambia una colección»; los topes; lo que puede hacer solo (decisión 5) | «Cuando se crea un movimiento de más de 100 €, avísame» llega una vez por movimiento; un ciclo no se puede encender |
-| F13 Paquetes (la 89) | Las extensiones pasan a paquetes; la Conciliación (E4b, C6) como el primer paquete nuevo | En el mapa, «De Correo» agrupa su conector, su colección y sus tres flujos; Ajustes → Extensiones ya no está |
+| F13 Paquetes (la 89) | Las extensiones pasan a paquetes; la Conciliación (E4b, C6) como el primer paquete nuevo | En el mapa, «De Correo» agrupa su conector, su colección y sus tres automatizaciones; Ajustes → Extensiones ya no está. En main desde la tarea 89 (2026-12-24), con paquetes que se comparten como archivo; falta la Conciliación (§4.5) |
 
 ## 9. La cola, adaptada (aplicada en Boni el 2026-11-05)
 

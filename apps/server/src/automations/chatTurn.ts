@@ -57,6 +57,7 @@ import { chatCardOf } from "./proposal.ts";
 import {
   answerRunGoing,
   askGivenOf,
+  askInInbox,
   type RunHand,
   type RunQuestion,
   runAsks,
@@ -224,7 +225,7 @@ const valOf = (value: Cell, l: Label): Val => leaf(value as Json, l, true);
  * the one it names as «Valor», and for one it does not name, each row's first text or first number. Nothing of it is
  * read as code: the screen paints every part as plain text.
  */
-export function replyOf(e: Execution | null): HistoryTurn["replies"] {
+export function replyOf(e: Stood | null): HistoryTurn["replies"] {
   const r = e?.reply;
   if (!r) return [];
   const caption: Record<string, Val> = r.text ? { caption: valOf(r.text, r.label) } : {};
@@ -376,11 +377,14 @@ export function askCard(
   return null;
 }
 
+/** What a turn reads of how its run stands. */
+export type Stood = Pick<Execution, "state" | "error" | "reply">;
+
 /** What a run's answer is as the chat's turn: done, waiting or stopped, its reply, and its card. */
 function turnOf(
   store: UserStore,
   run: string,
-  e: Execution | null,
+  e: Stood | null,
   trust: RunHand["trust"],
 ): {
   status: TurnResult["status"];
@@ -439,7 +443,7 @@ export async function chatTurn(
   if ("refused" in r) return { status: 409, body: { error: r.refused } };
   const kept = replyOf(r.execution);
   const t = turnOf(store, r.run, r.execution, hand.trust);
-  recordTurn(store, {
+  const turn = recordTurn(store, {
     id: null,
     conversation: c.id,
     request: text,
@@ -452,6 +456,8 @@ export async function chatTurn(
     at: hand.now,
     device: hand.device,
   });
+  // Its conversation was deleted while it ran: what it asks goes to the Bandeja.
+  if (!turn) askInInbox(store, r.run, hand.now);
   return {
     result: {
       run: r.run,
@@ -592,17 +598,30 @@ export async function chatAskAnswered(
  * was answered in «Ejecuciones». Its turn, still «waiting», is kept as the run ended: what it answered, or why it
  * stopped, the card gone. A turn its card already keeps (`chatAskAnswered`) is left as it is, and so is one whose run
  * still waits, unless after an «Esperar» or a call (AU-119, AU-112) it now asks: then its question's card comes to the
- * turn. `e`: what the run gave as it ended; null when it was cancelled.
+ * turn. `e`: what the run gave as it ended; null when it was cancelled. `back`: its conversation came back from the trash,
+ * and the question it kept may have been answered meanwhile.
  */
-export function chatRunEnded(store: UserStore, run: string, e: Execution | null, at: number): void {
+export function chatRunEnded(
+  store: UserStore,
+  run: string,
+  e: Stood | null,
+  at: number,
+  back = false,
+): void {
   const turn = turnByRun(store, run);
   if (!turn) return;
   const kept = turnViews(store, turn.conversation).find((t) => t.run === run);
-  if (kept?.status !== "waiting" || (e?.state === "waiting" && kept.pending)) return;
+  if (kept?.status !== "waiting" || (e?.state === "waiting" && kept.pending && !back)) return;
   const before =
     history(store, turn.conversation, Number.MAX_SAFE_INTEGER).find((h) => h.run === run)
       ?.replies ?? [];
   const t = e ? turnOf(store, run, e, "personal") : null;
+  const now = replyOf(e);
+  const same = new Set(now.map((x) => JSON.stringify(x)));
+  // Brought back, what it had answered before it waited stays: how it ended says nothing of it.
+  const stays = before.filter((x) =>
+    back ? !same.has(JSON.stringify(x)) : x.component === "asked",
+  );
   const state = store.journal.automationRun(run)?.state;
   recordTurn(store, {
     id: turn.id,
@@ -610,7 +629,7 @@ export function chatRunEnded(store: UserStore, run: string, e: Execution | null,
     request: turn.request,
     run,
     status: t ? t.status : "stopped",
-    replies: [...before.filter((x) => x.component === "asked"), ...replyOf(e)],
+    replies: [...stays, ...now],
     pending: t?.pending ?? null,
     error: t ? t.error : state === "cancelled" ? "run-cancelled" : "run-failed",
     at,

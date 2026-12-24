@@ -302,6 +302,7 @@ export {
   type RecordOrigin,
   type RunAsks,
   readStore,
+  readWhole,
   type ToolDef,
   ToolError,
   ToolRegistry,

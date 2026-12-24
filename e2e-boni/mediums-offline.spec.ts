@@ -179,6 +179,44 @@ test("problem 100 · a page opened from the device's copy, written in and loaded
     .toBe("Una idea a medias");
 });
 
+for (const phone of [false, true])
+  test(`task 267 · offline in a browser with no room left, what is written is not said to be kept${phone ? " (phone, in English)" : ""}`, async ({
+    page,
+  }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await browser(page, {}, phone ? "en" : "es");
+    if (phone) {
+      await page.locator(".m-tabs").getByRole("button", { name: "Pages" }).click();
+      await page.locator(".m-item-main", { hasText: "Ideas" }).click();
+    } else await openInTree(page, "Ideas");
+    const first = page.locator(".doc-blocks .blk-input").first();
+    await expect(first).toHaveText("Una idea");
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.startsWith("boni:unsent:")) throw new DOMException("full", "QuotaExceededError");
+        setItem.call(this, key, value);
+      };
+    });
+    await network(page, false);
+    await first.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" nueva");
+    await expect(toast(page)).toContainText(
+      phone
+        ? "What you write does not fit in this browser: keep this tab open until it is saved"
+        : "Lo escrito no cabe en este navegador: no cierres esta pestaña hasta que se guarde",
+    );
+    await expect(first).toHaveText("Una idea nueva");
+    await network(page, true);
+    await expect
+      .poll(
+        async () =>
+          (await elsewhere(page, "GET", "api/pages/p2")).body.page.spec.blocks[0].text as string,
+      )
+      .toBe("Una idea nueva");
+  });
+
 test("problem 100 · a row and a server that fails: it is not «Sin conexión», and «Reintentar» opens it", async ({
   page,
 }) => {
@@ -288,7 +326,6 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
       "GET api/agent/visibility": [
         { types: [{ id: "t_libro", name: "Libros", level: "visible", count: 3 }] },
       ],
-      "GET api/agent/extensions": [{ extensions: [] }],
       "GET api/agent/decisions": [{ areas: [], learning: true }],
       "GET api/mail": [{ mail: null }],
     },
@@ -298,7 +335,7 @@ test("problem 236 · without a connection every section of «Ajustes» says so, 
   await page.keyboard.press("Control+,");
   const pane = page.locator(".settings-pane");
   const tab = (name: string) => page.locator(".modal").getByRole("tab", { name }).click();
-  for (const name of ["Modelos", "Privacidad", "Decisiones", "Extensiones", "Correo"]) {
+  for (const name of ["Modelos", "Privacidad", "Decisiones", "Correo"]) {
     await tab(name);
     await expect(pane.locator(".load-failed")).toContainText("Sin conexión");
     await expect(pane).not.toContainText("El agente está apagado");

@@ -544,8 +544,10 @@ siempre lo mismo.
   --scope …`. El token de Claude actual pasa a `read` + `write` + `extensions:propose`.
 - MCP: `extensions_describe` (el catálogo y las extensiones instaladas), `extensions_propose` (manifiesto y código: se
   valida, se pasan las pruebas y se ensaya en seco con los datos reales; devuelve el informe), `extensions_test`,
-  `extensions_run` (una extensión ya activa, en seco o aplicada). Ninguna activa.
-- En Boni: Ajustes → Extensiones → la propuesta como tarjeta pintada por código: qué pide de más, los permisos de lo
+  `extensions_run` (una extensión ya activa, en seco o aplicada). Ninguna activa. Lo que se prueba para
+  un asistente se prueba sin las filas que los modelos no leen enteras (A-04): el código lo escribe él, y su respuesta las
+  contaría.
+- En Boni: Automatizaciones → «⋯» → Paquetes (hasta la tarea 89, Ajustes → Extensiones) → la propuesta como tarjeta pintada por código: qué pide de más, los permisos de lo
   privado (en grande), el hash del código, las pruebas y el ensayo. Activar solo desde un dispositivo personal. Lista
   de versiones; volver a la anterior es un clic.
 - P16 en el motor de políticas: nada con integridad `external` ni `model` sin un turno del dueño crea o cambia una

@@ -276,6 +276,21 @@ export interface Options {
    * «Probar» answers of each is `window.__functionResults`, since no code runs here.
    */
   functions?: { id: string; rev?: number; fn: unknown; usedBy?: unknown[] }[] | null;
+  /**
+   * «Paquetes» (AU-145): those installed, what looking at a file says (`plan`, without its `seen`), what making one gives
+   * (`made`) and what «Quitar» leaves; null: a server from before them. `window.__packageSeen` changed while he looks is
+   * his data changed since.
+   */
+  packages?: {
+    installed?: Record<string, unknown>[];
+    plan?: {
+      name: string;
+      collections: Record<string, unknown>[];
+      automations: { name: string; template: boolean }[];
+    } & Record<string, unknown>;
+    made?: Record<string, unknown>;
+    stays?: unknown[];
+  } | null;
   /** F16 P1 (AU-225): when the band was closed (the account's setting), or absent while it shows. */
   conversionClosed?: number;
   /** A server from before phase F17 (up to 0.8.136): it knows nothing of pages that start automations. */
@@ -362,6 +377,8 @@ export interface Options {
    * «Restaurar», and a relation that names it takes no change.
    */
   purgeUnsaid?: boolean;
+  /** By conversation, the questions (as `GET agent/requests` lists them) an automation waits on in it (task 267). */
+  chatAsks?: Record<string, { id: string }[]>;
   /** How long a dropped file takes to go up (ms; default 600), in six steps. */
   uploadMs?: number;
   /** The account's collection of files in the sidebar («Archivos», task 213); "notes": it keeps a note beside them. */
@@ -1540,6 +1557,93 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         f.deleted = !back;
         return [200, '{"ok":true}'];
       };
+      /** The functions a document calls, by name, each with its print (`publish.ts`): what runs of it, as text. */
+      const printsOf = (doc: unknown): Record<string, string> => {
+        const text = JSON.stringify(doc);
+        return Object.fromEntries(
+          functions
+            .filter((f) => !f.deleted && text.includes(`$fn('${f.fn.name}'`))
+            .map((f) => {
+              const { about: _a, tests: _t, ...runs } = f.fn as Record<string, unknown>;
+              return [f.fn.name, JSON.stringify(runs)];
+            }),
+        );
+      };
+      const packages = (opts.packages?.installed ?? []).map((p) => ({ deleted: false, ...p }));
+      /** «Paquetes» (apps/server/src/automations/packages.ts); a file that is none was refused before (T-28). */
+      const packageAnswer = (
+        method: string,
+        at: string,
+        back: boolean,
+        body: unknown,
+      ): [number, string] => {
+        record("__automations", `${method} packages${at && `/${at}`}${back ? "/restore" : ""}`);
+        if (w.__automationsDown) return [503, '{"error":"unavailable"}'];
+        const no: [number, string] = [404, '{"error":"not-found"}'];
+        if (opts.packages === null) return no;
+        const ok = (x: unknown): [number, string] => [200, JSON.stringify(x)];
+        if (method === "GET")
+          return ok({
+            packages: packages.filter((p) => !p.deleted),
+            offer: {
+              automations: autos
+                .filter((a) => !a.deleted && !a.boni)
+                .map((a) => ({ id: a.id, name: a.doc.name })),
+              pages: pages.map((p) => ({ id: p.id, title: p.title, icon: p.icon ?? "" })),
+            },
+          });
+        if (opts.sharedDevice) return ok({ refused: "not-personal" });
+        const b = (body ?? {}) as { choose?: string[]; seen?: string };
+        const nothing = {
+          automations: [],
+          templates: [],
+          collections: [],
+          functions: [],
+          pages: [],
+        };
+        if (at === "file")
+          return ok(opts.packages?.made ?? { text: "{}", holds: nothing, left: [] });
+        const seen = `${(w as { __packageSeen?: string }).__packageSeen ?? "visto"}:${(b.choose ?? []).join()}`;
+        const plan = opts.packages?.plan;
+        if (at === "preview")
+          return ok({
+            about: "",
+            functions: [],
+            pages: [],
+            before: null,
+            automations: [],
+            ...plan,
+            collections: (plan?.collections ?? []).map((c) =>
+              b.choose?.includes(c.id as string)
+                ? { ...c, use: "new", as: `${c.name as string} (2)` }
+                : c,
+            ),
+            seen,
+          });
+        if (!at) {
+          if (b.seen !== seen) return ok({ refused: "stale" });
+          const made = {
+            deleted: false,
+            id: `k_01jejemplo${packages.length + 1}`,
+            name: plan?.name ?? "Ejemplo",
+            about: "",
+            installed: Date.now(),
+            automations: (plan?.automations ?? [])
+              .filter((a) => !a.template)
+              .map((a, i) => ({ id: `a_01jpaquete${i}`, name: a.name, state: "unpublished" })),
+            pages: [],
+            functions: [],
+            collections: [],
+            templates: [],
+          };
+          packages.unshift(made);
+          return ok(made);
+        }
+        const p = packages.find((x) => (x as { id?: string }).id === at && x.deleted === back);
+        if (!p) return no;
+        p.deleted = !back;
+        return ok(back ? p : { stays: opts.packages?.stays ?? [] });
+      };
       let conversionClosed = opts.conversionClosed ?? null;
       for (const [i, a] of autos.entries()) {
         const p = opts.automations?.[i]?.published;
@@ -2324,6 +2428,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               looks: [],
               abilities: [],
               outside: [],
+              ...(old ? {} : { functions: printsOf(a.doc) }),
               ...(running
                 ? {
                     diff: {
@@ -2344,7 +2449,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         // `window.__autoStale` naming it: another device saves its draft as it is published. `window.__autoBlocks`:
         // what the server finds that stops it from then on (S1 validates again when it publishes).
         if (rest === "/publish" && method === "POST") {
-          const req = (body ?? {}) as { rev?: unknown; version?: unknown };
+          const req = (body ?? {}) as {
+            rev?: unknown;
+            version?: unknown;
+            functions?: Record<string, string>;
+          };
           record("__autoPublish", JSON.stringify(req));
           // «Volver a esta» (AU-98): that version's document again, as a new one; the draft untouched.
           if (typeof req.version === "number") {
@@ -2361,6 +2470,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             a.rev++;
           }
           if (req.rev !== a.rev) return [200, JSON.stringify({ refused: "stale", rev: a.rev })];
+          const now = printsOf(a.doc);
+          const seen = req.functions ?? now;
+          const names = [...new Set([...Object.keys(now), ...Object.keys(seen)])].filter(
+            (n) => now[n] !== seen[n],
+          );
+          if (names.length)
+            return [200, JSON.stringify({ refused: "function-changed", names: names.sort() })];
           const blocks = (w.__autoBlocks ?? a.publish?.blocks) as unknown[] | undefined;
           if (blocks?.length)
             return [200, JSON.stringify({ refused: "blocked", problems: blocks })];
@@ -3931,7 +4047,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (target[1] === "agent/conversations") {
             if (back) goneChats.delete(id);
             else goneChats.add(id);
-            return [200, "{}"];
+            // What an automation asked in it goes to the Bandeja (`deletedChats.ts`).
+            const asks = opts.chatAsks?.[id] ?? [];
+            if (!back && asks.length) asked = [...(asked ?? []), ...asks];
+            return [200, back ? "{}" : JSON.stringify({ asks: asks.length })];
           }
           if (
             target[1] === "data/rows" &&
@@ -4229,6 +4348,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         if (started) return started;
         const saved = /^api\/agent\/automations\/functions(?:\/([^/]+))?(\/restore)?$/.exec(p);
         if (saved) return functionAnswer(method, saved[1] ?? "", !!saved[2], body);
+        const packed = /^api\/agent\/automations\/packages(?:\/([^/]+))?(\/restore)?$/.exec(p);
+        if (packed) return packageAnswer(method, packed[1] ?? "", !!packed[2], body);
         const automation =
           /^api\/agent\/automations(?:\/([^/]+))?(\/draft|\/layout|\/duplicate|\/restore|\/test(?:\/rows|\/sample|\/preview)?|\/publish|\/versions(?:\/\d+)?|\/enabled|\/run|\/runs(?:\/[^/]+(?:\/rows|\/retry|\/undo|\/pin|\/asked|\/answer)?)?|\/pins\/[^/]+|\/learning|\/conversion)?$/.exec(
             p,

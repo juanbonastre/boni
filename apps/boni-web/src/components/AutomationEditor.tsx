@@ -169,7 +169,7 @@ export function AutomationPage({
   const library = useLibrary();
   const made = !!state?.id;
   useEffect(() => {
-    // An empty canvas asks the server for nothing (AU-61).
+    // An empty canvas asks the server for none of this (AU-61).
     if (made) void loadFunctions();
   }, [made]);
   const [functions, setFunctions] = useState(false);
@@ -686,9 +686,19 @@ export function AutomationPage({
     const { view, draft: sent, version } = publishing;
     setRunning(true);
     try {
-      const r = await client.publish(s.id, version !== undefined ? { version } : { rev: view.rev });
+      const { rev, functions } = view;
+      const r = await client.publish(
+        s.id,
+        version !== undefined ? { version } : { rev, ...(functions ? { functions } : {}) },
+      );
       if (isRefused(r)) {
-        toast(refusedWords(t, r.refused));
+        toast(refusedWords(t, r.refused, r.names));
+        // A saved function is another since (AU-147): the screen again, with what it changes, for him to look at.
+        if (r.refused === "function-changed") {
+          setPublishing(null);
+          void loadFunctions();
+          void openPublish();
+        }
         // Another device changed the draft, or the server found what stops it: the screen is asked again.
         if (r.refused === "stale" || r.refused === "blocked") {
           setPublishing(null);

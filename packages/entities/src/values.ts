@@ -23,7 +23,8 @@ export const MAX_OPTIONS = 200;
  * a letter of its own.
  */
 export const sameName = (a: string, b: string) => plainName(a) === plainName(b);
-const plainName = (s: string) =>
+/** A name as `sameName` compares it: without case or accents. */
+export const plainName = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")

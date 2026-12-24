@@ -30,7 +30,7 @@
  */
 
 import { EventEmitter } from "node:events";
-import type { Trust } from "@boni/agent";
+import { type Trust, turnByRun } from "@boni/agent";
 import {
   type AnyAsked,
   type AskRecord,
@@ -1151,8 +1151,10 @@ function wait(
   alone = false,
 ): void {
   // A run a chat started asks in that chat, as a card of its turn (AU-222): never in the Bandeja, nor notified. One the
-  // assistant started asks in its conversation (AU-142), and where its step says too once he is no longer there.
-  const inChat = startedInChat(store, run, e) || (!alone && asksInTurn(store, run));
+  // assistant started asks in its conversation (AU-142), and where its step says too once he is no longer there. A
+  // chat's that had waited already has its turn kept: with none, its conversation was deleted meanwhile.
+  const deleted = !!store.journal.automationWait(run) && !turnByRun(store, run);
+  const inChat = (startedInChat(store, run, e) && !deleted) || (!alone && asksInTurn(store, run));
   if (!inChat) {
     const r = store.journal.automationRun(run);
     notifyAsks(store, id, run, e, automationLabel(id), (r && docOf(store, r)?.name) || "");
@@ -1178,6 +1180,20 @@ function wait(
     store.journal.setAutomationWaitAnswers(run, answers, true);
     void goOn(store, run, going);
   }
+}
+
+/**
+ * The conversation where a waiting run asks is gone: what still has no answer goes to the Bandeja (AU-222), with no
+ * notification, since he is there as he deletes it. How many of its questions wait there, those it had there before too.
+ */
+export function askInInbox(store: UserStore, run: string, now: number): number {
+  const r = store.journal.automationRun(run);
+  const w = r?.state === "waiting" ? store.journal.automationWait(run) : null;
+  if (!r || !w) return 0;
+  const given = keptAnswers(w.answers);
+  const e = JSON.parse(w.execution) as Execution;
+  addAskCards(store, r.automation, run, e, now, (step, i) => !(String(i) in (given[step] ?? {})));
+  return store.journal.requests("pending").filter((x) => x.run === run && askPlace(x.view)).length;
 }
 
 /** Whether a run started in its automation's «Mensaje de chat» (AU-222): its trigger, in the version it runs. */
