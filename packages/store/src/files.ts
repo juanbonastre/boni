@@ -340,7 +340,7 @@ export function openFiles(
       db.exec("COMMIT");
       return out;
     } catch (e) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK"); // on a full disk SQLite has already gone back by itself
       throw e;
     }
   };

@@ -557,12 +557,15 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
 
   // How deep in `batch` we are: inside one, every method's transaction is part of it (all or nothing).
   let depth = 0;
+  /** What a server from before the facts wrote meanwhile (history.ts): it makes none, so it is converted first. */
+  let catchUp = () => {};
   function tx<T>(fn: () => T): T {
     if (depth > 0) return fn();
     db.exec("BEGIN IMMEDIATE");
     depth++;
     fresh(); // with the write lock held: nobody else can change it now
     try {
+      catchUp(); // looked at in every one: a read may already have taken note that another connection wrote
       const out = fn();
       const t0 = slowCommit ? performance.now() : 0;
       db.exec("COMMIT");
@@ -572,7 +575,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       }
       return out;
     } catch (e) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK"); // on a full disk SQLite has already gone back by itself
       schema = loadSchema(); // a failed schema change must not linger in memory
       throw e;
     } finally {
@@ -581,6 +584,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   }
 
   const history = openHistory(db, { now, tx, mode: opts.history, readOnly });
+  catchUp = history.catchUp;
 
   /** `left`: for a collection's change, the values it left in its records (`before` says those they had). */
   function logOp(

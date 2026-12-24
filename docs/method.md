@@ -1,7 +1,7 @@
 # The method this project follows
 
 Method: metodo at fa27492 (set up 2026-12-04)
-Last audit: 2026-12-24 · method fa27492 · release 2026-12-24 (sixty-third) · 32 done, 8 partly, 0 missing, 0 does not apply
+Last audit: 2026-12-24 · method fa27492 · release 2026-12-24 (sixty-fourth) · 32 done, 8 partly, 0 missing, 0 does not apply
 
 The method is the owner's way of working written as text: numbered practices (M-01 to M-40), each with its rule, its
 why, the layer that imposes it and the fact that checks it, plus the audit and the procedures to start a project and
@@ -82,12 +82,12 @@ after a semicolon, why. When in doubt, `method`. A folder ending in `/` covers e
 ## Last audit
 
 
-The audit of the sixty-third release, by the session that prepared it, on this repository's commit `57d0547`, against the
-method's `fa27492`: the method has not moved. The release audit and not the full one, with no agent: the one line added
-under «Changes» since the last audit is about Boni Calendar's series and no practice, so only the rows whose facts
-changed and the eight that were partly done were looked at again; the rest keep their state with the script's facts. The
-method was read from a private copy, so the release pass was not run: the eleven `method` lines above without `sent`
-still wait for a session that may write where the original is.
+The audit of the sixty-fourth release, by the session that prepared it, on this repository's commit `0b48c0e`, against the
+method's `fa27492`: the method has not moved. The release audit and not the full one, with no agent: the two lines added
+under «Changes» since the last audit are about the map of the designs and Boni Calendar's peek and no practice, so only
+the rows whose facts changed and the eight that were partly done were looked at again; the rest keep their state with the
+script's facts. The method was read from a private copy, so the release pass was not run: the eleven `method` lines above
+without `sent` still wait for a session that may write where the original is.
 
 Against the last audit (32 done, 8 partly): the same. The eight are task 226 of the queue.
 
@@ -95,11 +95,11 @@ Against the last audit (32 done, 8 partly): the same. The eight are task 226 of 
 |---|---|---|---|
 | M-01 | done | `AGENTS.md` 169 lines; `CLAUDE.md` exists and imports it with `@AGENTS.md`, which the check allows; test «AGENTS.md stays short» | |
 | M-02 | done | `make map` and its 2 tests; 9 lines in `map-pending.json` (10 before) | |
-| M-03 | done | 211 rules with a row (208 before); test «principles name files that exist» | |
+| M-03 | done | 219 rules with a row (211 before); test «principles name files that exist» | |
 | M-04 | done | `AGENTS.md` names the MCP 3 times; hosts and home paths 0; machine names not looked for in this clone (M-25) | |
 | M-05 | partly | 3 of 4 guides named in `AGENTS.md`; `docs/agents/project.md` only in `CLAUDE.md` | one line in `AGENTS.md` naming `docs/agents/project.md` and when to read it |
-| M-06 | partly | nine open tasks read (87, 104, 130, 167, 173, 174, 180, 253, 254): 87, 104, 167, 253 and 254 agree with what happened but for a merge minutes old; the first lines of 173, 174 and 180 still wait for deploys made since, and 130's for task 184, which is in main | the first line of 130, 173, 174 and 180 rewritten |
-| M-07 | done | hooks path `scripts/git-hooks`; 14 T-14 tests; protection with administrators, no force push; CI green on `57d0547` | |
+| M-06 | partly | nine open tasks read (87, 88, 130, 170, 173, 174, 255, 256, 261): only 255's first line agrees with what happened; 256 and 261 still say «en curso» minutes or hours after their merge, 87, 88 and 170 say what they were waiting for before they were built, 130 waits for task 184, which is in main, and 173 and 174 for deploys made since | the first line of 87, 88, 130, 170, 173, 174, 256 and 261 rewritten |
+| M-07 | done | hooks path `scripts/git-hooks`; 14 T-14 tests; protection with administrators, no force push; CI green on `0b48c0e` | |
 | M-08 | done | `make -n check`: lint, typecheck, tests behind the queue; CI runs the same. By decision (T-25) the timed tests run in CI's `timed` job, required through `e2e`, and a branch of documents gets a short check | |
 | M-09 | done | `commit-rules` 4 times in the Makefile; three hooks; 19 T-15 tests | |
 | M-10 | partly | probes: `--no-verify` → 2, `-c core.hooksPath=` → 2, `git status` → 0; cloud threads, the default since 2026-12-22, do not load the session hook: there the rule is only written | the refusal acting in cloud threads, or that limit accepted in the practice's text |
@@ -108,26 +108,26 @@ Against the last audit (32 done, 8 partly): the same. The eight are task 226 of 
 | M-13 | done | auto-merge allowed; the last 20 merged had it | |
 | M-14 | done | rule in `AGENTS.md`; no red run on main since the last release | |
 | M-15 | done | both desktop suites in CI; seed `e2e/server-data.ts`; `runs.test.ts` bounds requests over a year of hourly runs; guide `docs/agents/tests.md` | |
-| M-16 | done | 39 tests that do not run (as before), all listed; 15 T-16 tests; `counts` exits 0 | |
+| M-16 | done | 31 tests that do not run (39 before), all listed; 15 T-16 tests; `counts` exits 0 | |
 | M-17 | done | `ci-plan.mjs`; 14 tests; the new `desktop.yml` runs only when a release writes the changelog | |
 | M-18 | done | required checks `check,e2e`; 10 of 10 jobs of `ci.yml` with a time limit, and the 2 of `desktop.yml`; only pull requests' runs are cancelled | |
 | M-19 | done | the queue in the Makefile; 2 tests of the order | |
 | M-20 | done | `packages/pace`; T-11 in 2 test files; no test with its own clock | |
 | M-21 | done | `screens.yml`; 19 captures | |
 | M-22 | done | no evaluation in the workflows; the cap rows A-33, A-38 and D-53 name their tests | |
-| M-23 | done | `counts` exits 0; tests alone 2; accessibility 68, date arithmetic 116, both as before (T-26) | |
-| M-24 | done | 211 rules: 112 named by a running test (109 before), 99 held by the baseline (as before) | |
+| M-23 | done | `counts` exits 0; tests alone 2; accessibility 68, date arithmetic 115 (116 before) (T-26) | |
+| M-24 | done | 219 rules: 120 named by a running test (112 before), 99 held by the baseline (as before) | |
 | M-25 | done | personal data, secrets and quotes 0; 14 T-17 tests; mail addresses and machine names not looked for in this clone, which lacks the private file | |
 | M-26 | done | the texts of 10 of the last 20 pull requests say what they extend (8 before) | |
 | M-27 | done | `make rules` exits 0 | |
-| M-28 | partly | the three pull requests merged since the last audit (82, 83 and 84) were compared by an agent that did not build them and carry its table or its points; nothing says yet which kinds of change need none | a line in `docs/agents/conformance.md` saying which kinds need no table |
+| M-28 | partly | of the twelve pull requests merged since the last audit (81, 86 to 94, 97 and 98), eleven carry the table of what can go wrong and ten name a review by an agent that did not build them; nothing says yet which kinds of change need none | a line in `docs/agents/conformance.md` saying which kinds need no table |
 | M-29 | done | the 10 ids cited under «Hard rules» are outside the baseline of unnamed rules | |
 | M-30 | done | rule in `AGENTS.md`; a cloud thread has its own machine | |
 | M-31 | partly | `AGENTS.md` says at most four sessions in the cloud and two that build on one computer (2026-12-22); the practice asks for two in all | the practice's text adapted, or the difference accepted in writing |
 | M-32 | done | `conformance-reviewer` Opus 5.6 medium, `explorer` Sonnet 5.6 low; test «every agent names its model and effort». By decision (T-06) not the practice's roles | |
 | M-33 | partly | the 5 documents over 100,000 characters open with an index (pull request 3); `explorer` on Sonnet 5.6 low, by decision (T-06), where the check asks for the cheapest model | the practice's text brought to T-06 by the unsent line of 2026-12-22 on models |
 | M-34 | done | `AGENTS.md` and `docs/agents/project.md`: the report's first line and where the rest lives | |
-| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; the release collects 3 fragments, none left | |
+| M-35 | done | `scripts/changelog.mjs` from `lint`; T-20 tests; the release collects 11 fragments, none left | |
 | M-36 | done | version step in `ci.yml`, for both web apps, and both went up once in the batch; `desktop.yml` publishes each version once (T-24) | |
 | M-37 | done | `docs/method.md` with its 2 lines and 4 headings | |
 | M-38 | done | `scripts/method.mjs` from `lint`; no change without its line; 34 «Changes» lines | |

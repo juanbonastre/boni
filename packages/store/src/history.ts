@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { Label, Value } from "@boni/entities";
+import { opHashInput } from "./audit.ts";
 import { StoreError } from "./errors.ts";
 import { forwards, type Splice, splices } from "./textDiff.ts";
 
@@ -94,8 +95,11 @@ export interface HistoryStore {
   begin(): void;
   /** One step of the phase the move is in, some milliseconds long. */
   step(ms?: number): HistoryProgress;
-  /** Whether both forms have been kept for `keep` ms, so the old one may go. */
-  emptyingDue(now: number, keep: number): boolean;
+  /**
+   * How long both forms have been kept, in ms: each look adds what passed since the last one, `most` at most, so a clock
+   * that was wrong for a while never makes it days (0 while they are not both kept).
+   */
+  keptBoth(now: number, most: number): number;
   /** The form of before may go: its copy is made. */
   beginEmptying(): void;
   /** How many there are, how many are a text whole, and the bytes of the facts. */
@@ -124,6 +128,9 @@ export interface Content {
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const print = (text: string) => sha(text).slice(0, 16);
+/** What an update says of before and after, and a creation of its record. */
+const STATE_KEYS = ["values", "labels", "body", "type", "version"];
+const ENTITY_KEYS = ["id", "type", "values", "body", "created", "updated", "version"];
 const parse = (x: unknown) => (typeof x === "string" ? JSON.parse(x) : null);
 /** A value as a fact keeps it: null when there is none. */
 const json = (v: unknown): string | null =>
@@ -178,6 +185,8 @@ function labelsAsView(db: DatabaseSync): void {
 
 /** What the store's own code uses besides `HistoryStore`. */
 export interface History extends HistoryStore {
+  /** Another connection wrote: what a server from before the facts left is converted first. Inside a transaction. */
+  catchUp(): void;
   /** Whether a change's values are still written in `ops` (the form of before). */
   keepsOps(): boolean;
   /**
@@ -209,6 +218,8 @@ export interface History extends HistoryStore {
   broken(purged: ReadonlyMap<string, number>, left: ReadonlyMap<string, string>): string | null;
   /** The last change this move emptied: those before it have a hash of what `ops` no longer says. */
   emptiedUpTo(): number;
+  /** The first change emptied whose own hash did not hold before (0: none). */
+  unsound(): number;
 }
 
 interface FactRow {
@@ -258,11 +269,14 @@ export function openHistory(
   );
   const behind = () => Number(lastOp.get()?.n) > Number(lastChange.get()?.n);
 
-  // A new store whose owner wants the form of before starts with it; one an older server wrote in since goes back to
-  // converting what came (its changes are whole in `ops`).
-  if (!o.readOnly) {
+  // A new store whose owner wants the form of before starts with it; one an older server wrote in since, or
+  // while this one is open, goes back to converting what came (its changes are whole in `ops`).
+  const catchUp = () => {
     const p = phase();
-    if (mode === "ops" && p === "facts" && !Number(lastOp.get()?.n))
+    if (p !== "ops" && p !== "converting" && behind()) setPhase("converting");
+  };
+  if (!o.readOnly) {
+    if (mode === "ops" && phase() === "facts" && !Number(lastOp.get()?.n))
       o.tx(() => {
         db.exec(`DROP VIEW field_prov;
           CREATE TABLE field_prov (
@@ -272,7 +286,7 @@ export function openHistory(
         setKey.run("view", "0");
         setPhase("ops");
       });
-    else if (p !== "ops" && p !== "converting" && behind()) o.tx(() => setPhase("converting"));
+    else if (behind()) o.tx(catchUp);
   }
 
   /**
@@ -725,6 +739,19 @@ export function openHistory(
   // ------------------------------------------------------------ the move
 
   const json2 = (v: unknown) => json(v) ?? "null";
+  /** What a change's before or after says besides what its facts keep, by its key: it would go with the emptying. */
+  function saysMore(kind: string, c: Content): string | undefined {
+    const keys = (x: unknown, known: readonly string[]) =>
+      Object.keys(x ?? {}).find((k) => !known.includes(k));
+    if (kind === "create")
+      return (
+        keys(c.before, []) ??
+        keys(c.after, ["entity", "labels"]) ??
+        keys(c.after?.entity, ENTITY_KEYS)
+      );
+    const known = kind === "update" ? STATE_KEYS : ["version"];
+    return keys(c.before, known) ?? keys(c.after, known);
+  }
   /** Why the facts of a change do not say what `ops` says of it; null when they do (fields it did not change aside). */
   function differs(r: Raw, read: Reader): string | null {
     const c = changeRow.get(r.seq as number);
@@ -734,23 +761,27 @@ export function openHistory(
     if (labelAt(c.label) !== r.label) return "has another label";
     const version = r.kind === "create" ? 1 : ((parse(r.after) as State | null)?.version ?? null);
     if (c.version !== version) return "has another version";
+    const raw = wholeOf(r);
+    const more = saysMore(r.kind as string, raw);
+    if (more) return `says something no fact keeps (${more})`;
     if (r.kind !== "create" && r.kind !== "update") return null;
     let got: Content | null;
     try {
       got = fromFacts(r, read);
     } catch (e) {
+      if (e instanceof SyntaxError || e instanceof TypeError) return "cannot be read";
       return e instanceof Error ? e.message : String(e);
     }
     const flat = (x: Raw | null): State => {
       const s = (x ?? {}) as State & { entity?: State };
       return s.entity ? { ...s.entity, labels: s.labels } : s;
     };
-    const raw = wholeOf(r);
     const [a, b, x, y] = [raw.before, raw.after, got?.before ?? null, got?.after ?? null].map(
       flat,
     ) as [State, State, State, State];
+    // A record made with an empty text says only where that came from.
     const has = (s: State, f: string) =>
-      f === BODY ? s.body !== undefined : f in (s.values ?? {});
+      (f === BODY && s.body !== undefined) || f in (s.values ?? {}) || f in (s.labels ?? {});
     const say = (s: State, f: string) =>
       `${json2(f === BODY ? asKept(s.body) : s.values?.[f])} ${json2(s.labels?.[f])}`;
     const keys = (s: State) => [...Object.keys(s.values ?? {}), ...Object.keys(s.labels ?? {})];
@@ -780,6 +811,10 @@ export function openHistory(
   const current = q<{ type: string; vals: string; body: string | null }>(
     "SELECT type, vals, body FROM entities WHERE id = ?",
   );
+  /** The change being looked at, or (0) the record: what cannot be read is said by its number, or by its last change's. */
+  let looking = 0;
+  let record = "";
+  const lastOpOf = q<{ n: number | null }>("SELECT max(seq) AS n FROM ops WHERE target = ?");
   /** Runs `each` over the changes after `from` until the time is up; whether none was left. */
   const over = (from: number, until: number, each: (r: Raw) => boolean | undefined): boolean => {
     let at = from;
@@ -788,6 +823,7 @@ export function openHistory(
       for (const r of nextOps.iterate(at) as Iterable<Raw>) {
         n++;
         at = r.seq as number;
+        looking = at;
         if (each(r) === false) return false;
         if (performance.now() >= until) return false;
       }
@@ -819,7 +855,9 @@ export function openHistory(
     // Every change is here: what a column's change left where nothing changed since is what is there now.
     for (let some = pending.all(); some.length; some = pending.all()) {
       for (const f of some) {
-        const e = current.get(f.record);
+        looking = 0;
+        record = f.record;
+        const e = current.get(record);
         const v = e ? ((JSON.parse(e.vals) as Record<string, Value>)[f.field] ?? null) : null;
         const [kind, value] = whole(v);
         settle.run(kind, value, f.record, f.field, f.change);
@@ -910,6 +948,7 @@ export function openHistory(
     if (!at) setKey.run("wrong", "0");
     for (const e of nextRecords.iterate(from) as Iterable<Raw>) {
       at = Number(e.n);
+      record = e.id as string;
       if (!check(e, read)) setKey.run("wrong", String(num("wrong") + 1));
       left = performance.now() >= until;
       if (left) break;
@@ -923,10 +962,16 @@ export function openHistory(
       stop();
       return;
     }
-    setKey.run("since", String(o.now()));
+    const at0 = String(o.now());
+    setKey.run("since", at0);
+    setKey.run("looked", at0);
+    setKey.run("kept", "0");
     setPhase("both");
   }
 
+  const hashBefore = q<{ hash: string }>(
+    "SELECT hash FROM ops WHERE seq < ? ORDER BY seq DESC LIMIT 1",
+  );
   const emptyOp = q("UPDATE ops SET before = NULL, after = NULL, label = NULL WHERE seq = ?");
   const lessHistory = q("UPDATE storage_history SET bytes = bytes - ? WHERE target = ?");
   const counted = q<{ upto: number }>("SELECT upto FROM storage_sums WHERE part = 'ops'");
@@ -947,6 +992,9 @@ export function openHistory(
           stop();
           return false;
         }
+        // A change its own hash did not hold for goes on being found by `verify`, which can no longer tell.
+        if (!num("unsound") && r.hash !== sha(opHashInput(hashBefore.get(seq)?.hash ?? "", r)))
+          setKey.run("unsound", String(seq));
         emptyOp.run(seq);
         // What the storage figures counted of it leaves its sum (A-28).
         if (seq <= upto)
@@ -989,6 +1037,7 @@ export function openHistory(
   const history: History = {
     mode,
     phase,
+    catchUp,
     keepsOps: () => !emptied(phase()),
     status: () => ({
       phase: phase(),
@@ -1020,7 +1069,9 @@ export function openHistory(
         setKey.run("stopped", "0");
       }),
     step(ms = HISTORY_STEP_MS) {
-      if (mode === "facts" && !num("stopped"))
+      if (mode !== "facts" || num("stopped")) return history.status();
+      looking = 0;
+      try {
         o.tx(() => {
           const until = performance.now() + ms;
           const p = phase();
@@ -1028,10 +1079,26 @@ export function openHistory(
           else if (p === "checking") checking(until);
           else if (p === "emptying") empty(until);
         });
+      } catch (e) {
+        // What `ops` holds of that change, or its record, is no JSON, or none of ours: the same every time, so it is
+        // said (never what it holds). Anything else (a full disk) is tried again.
+        if (!(e instanceof SyntaxError || e instanceof TypeError)) throw e;
+        o.tx(() => {
+          if (looking) bad(looking, "cannot be read");
+          else bad(Number(lastOpOf.get(record)?.n ?? 0), "left a record that cannot be read");
+          stop();
+        });
+      }
       return history.status();
     },
-    emptyingDue: (now, keep) =>
-      mode === "facts" && phase() === "both" && now - num("since") >= keep,
+    keptBoth: (now, most) =>
+      o.tx(() => {
+        if (mode !== "facts" || phase() !== "both") return 0;
+        const kept = num("kept") + Math.min(Math.max(now - num("looked"), 0), most);
+        setKey.run("kept", String(kept));
+        setKey.run("looked", String(now));
+        return kept;
+      }),
     beginEmptying: () =>
       o.tx(() => {
         if (mode !== "facts" || phase() !== "both" || behind()) return;
@@ -1165,8 +1232,11 @@ export function openHistory(
         body: names.includes(BODY),
       };
     },
-    goneSql: `CASE WHEN o.kind IN ('schema', 'purge') THEN 0 ELSE coalesce((SELECT c.gone FROM changes c WHERE c.seq = o.seq),
-      o.after IS NULL AND o.before IS NULL) END`,
+    // A purge an earlier server made is not in `changes` yet: looked for only where `ops` says nothing, and only among
+    // what came after the last one there.
+    goneSql: `CASE WHEN o.kind IN ('schema', 'purge') OR o.before IS NOT NULL OR o.after IS NOT NULL THEN 0
+      ELSE coalesce((SELECT c.gone OR EXISTS (SELECT 1 FROM ops p WHERE p.target = o.target AND p.kind = 'purge'
+        AND p.seq > max(o.seq, (SELECT max(seq) FROM changes))) FROM changes c WHERE c.seq = o.seq), 1) END`,
     purge: forget,
     unlabel(id) {
       if (!isView()) db.prepare("DELETE FROM field_prov WHERE entity = ?").run(id);
@@ -1227,6 +1297,7 @@ export function openHistory(
       return null;
     },
     emptiedUpTo: () => num("emptied"),
+    unsound: () => num("unsound"),
   };
   return history;
 }

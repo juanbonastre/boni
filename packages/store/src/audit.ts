@@ -338,7 +338,7 @@ export function auditWriter(db: DatabaseSync) {
 export function openAudit(
   db: DatabaseSync,
   tx: <T>(fn: () => T) => T,
-  history: Pick<History, "broken" | "emptiedUpTo">,
+  history: Pick<History, "broken" | "emptiedUpTo" | "unsound">,
   /** Opened only to read (`StoreOptions.readOnly`): the kept sums are not caught up, who writes does it. */
   readOnly = false,
 ): Audit {
@@ -962,11 +962,13 @@ export function openAudit(
       }
       const earlier = db.prepare("SELECT * FROM ops WHERE target = ? AND seq < ? ORDER BY seq");
       const upto = history.emptiedUpTo();
+      const unsound = history.unsound();
       const asLeft = (r: Record<string, unknown>) =>
         r.kind === "schema"
           ? edited.get(String(r.seq)) === editedDigest(r)
           : // Deleted for good, or emptied once its facts were compared with it (§6.2): their chain says the rest.
             emptied(r) &&
+            Number(r.seq) !== unsound &&
             (Number(r.seq) <= upto || Number(r.seq) < (purged.get(r.target as string) ?? 0));
       // Operations from before the chain (migration 10 chained them all, so none is left without a hash).
       for (const r of db.prepare("SELECT * FROM ops ORDER BY seq").iterate() as Iterable<

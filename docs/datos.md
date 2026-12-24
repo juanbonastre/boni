@@ -467,19 +467,26 @@ prueba. El estado es una fila de la base (`history_store`: `ops`, `converting`, 
 (`apps/server/src/fileMoves.ts`; el almacén, en `packages/store/src/history.ts`), en tramos de 25 ms:
 
 - el paso 1 deja `user-<id>-before-d2-<día>.db.sealed`, y otra igual justo antes del paso 5, con lo escrito en los
-  7 días; las dos se borran a los 30 días de su fecha. Se hacen como las diarias (`backupTo`): con la base van los
+  7 días; las dos se borran a los 30 días. Se hacen como las diarias (`backupTo`): con la base van los
   ficheros del disco, sellados en `user-<id>-files` y nombrados en `<copia>.files`, y no se borra de ahí lo que una de
   ellas nombra. Cada vez que el paso 5 empieza o sigue, la última se abre y se cuenta: si no está o no abre se hace
-  otra, y sin ella no se vacía nada;
+  otra, y sin ella no se vacía nada. Lo que dejó a medias una copia cortada se quita al hacer la siguiente;
+- los 7 días, y los 30 de cada copia (`before-copies.json`, a su lado), son tiempo visto pasar, no una fecha: cada vuelta
+  suma lo que pasó desde la anterior, un día como mucho, y nada si el reloj fue hacia atrás. Un reloj que salta, o que se
+  corrige, no adelanta el vaciado ni borra una copia; un servidor parado los alarga, y
+  mientras ese fichero no se pueda escribir no se borra ninguna copia, y lo dice el log;
 - el paso 2 compara además **cada cambio** con lo que `ops` dice de él, campo a campo, y el paso 5 lo compara otra vez
   justo antes de vaciarlo. Lo que no cuadra para la migración donde está sin perder nada (ese cambio, y los que le
   siguen, conservan su forma antigua): lo dicen el log, `diagnose` y `server_measures`, y se mira otra vez en el
-  siguiente arranque, o a la hora si aún estaba comparando;
+  siguiente arranque, o a la hora si aún estaba comparando. También para, dicho por su número y nunca por lo que
+  contiene, el cambio que no se puede leer y el que dice algo que ningún hecho guarda. El que ya no daba su hash antes
+  de vaciarse se vacía, pero su número queda apuntado y la comprobación de la cadena sigue fallando en él;
 - mientras se convierte, lo que se escribe va solo a `ops` y entra en su turno; desde `checking`, a las dos formas en
   la misma transacción;
-- si un servidor anterior escribió entre medias, al abrir se nota (hay cambios sin su fila en `changes`) y se
-  convierten esos antes de seguir. Lo que él borró para siempre pierde también sus hechos; mientras `field_prov` es una tabla manda ella, así que una etiqueta que él
-  quitó no vuelve;
+- si un servidor anterior escribió entre medias, se nota (hay cambios sin su fila en `changes`) al abrir, o en la
+  siguiente escritura si los dos lo tenían abierto a la vez, y se convierten esos antes de seguir. Lo que él borró para
+  siempre pierde también sus hechos entonces, no antes; mientras `field_prov` es una tabla manda ella, así que una
+  etiqueta que él quitó no vuelve;
 - lo que `ops` ya no dice se lee siempre de los hechos, también si un servidor anterior escribió con parte vaciada y la
   migración vuelve a convertir;
 - el paso 5 empieza entre las 2 y las 6 de la madrugada (o a cualquier hora, si lleva dos días de retraso), porque la
@@ -504,7 +511,8 @@ antes: un guardado suelto sigue por debajo de su cota (`store.test.ts`, A-15).
 **Para desplegarlo**: nada que hacer a mano. El log lo cuenta (`history 1: …`, una línea por paso con lo que tardó). El
 almacén crece un poco los 7 días y adelgaza en el primer reinicio después de vaciar (`store 1: compacted …`). Volver
 atrás antes de vaciar: `BONI_HISTORY=ops` y reiniciar (lee la forma de antes y no mueve nada), o un servidor anterior,
-que encuentra `ops` y `field_prov` como los dejó. Después de vaciar, un servidor anterior no puede escribir en ese
+que encuentra `ops` y `field_prov` como los dejó (la versión 63 lo lee y lo escribe todo, menos `server_measures`, que ahí da
+error: su lector no abre un almacén de una versión posterior). Después de vaciar, un servidor anterior no puede escribir en ese
 almacén (sí borrar y restaurar, y al volver este servidor lo convierte) ni deshacer un cambio vaciado: solo queda la copia de antes de vaciar,
 perdiendo lo escrito desde entonces. Una cuenta que se crea ya con
 este servidor nace con la forma nueva y no tiene esa vuelta atrás.
@@ -514,7 +522,8 @@ este servidor nace con la forma nueva y no tiene esa vuelta atrás.
 - **Límites**: la historia no tiene tope (decisión 3). Entre dos textos enteros hay como mucho 24 diferencias, así que
   leer cualquier versión aplica 24. Sin disco libre para dos veces el almacén no empieza, ni vacía: lo dice el log y
   lo intenta cada hora.
-- **Errores**: un corte a medias sigue donde iba, porque cada tramo es una transacción. Lo que no cuadra para la
+- **Errores**: un corte a medias sigue donde iba, porque cada tramo es una transacción; con el disco lleno también, sin
+  reiniciar, en cuanto hay sitio. Lo que no cuadra para la
   migración sin borrar nada (arriba); mientras tanto el historial se lee de la forma de antes. Un texto cuyas
   diferencias no dan su huella no se enseña como si fuera bueno: se lee de `ops` si aún está, y si no, ese historial
   da error; el registro se sigue leyendo y editando, porque no depende de sus hechos.
@@ -525,8 +534,14 @@ este servidor nace con la forma nueva y no tiene esa vuelta atrás.
 - **Móvil**: no cambia ninguna pantalla; «Recuperar» y Deshacer hacen lo mismo que antes, y el historial de una fila
   también, salvo que ya no nombra un campo que se escribió con lo que ya tenía.
 
+**Puesto a prueba (tarea 260)** contra el código de las versiones 55, 60 y 63: unas 300 vidas al azar, con vueltas a la 63
+y a `BONI_HISTORY=ops` por medio, y un servidor entero con 25.000 cambios y 265 MB, matado 46 veces por el camino, con el
+disco lleno y con el reloj movido. Lo que contesta (1.572 preguntas y la exportación) es lo mismo con las dos formas, al
+acabar (33 MB) y desde las copias restauradas, salvo: los campos escritos con lo que ya tenían, y de quién es una línea
+con medio emoji, que ahora conserva su autor. De lo borrado para siempre no queda nada en ninguna tabla, en ninguna fase.
+
 **Lo que falta**: medirlo con sus datos y en su servidor (§8), y comprobar allí que Deshacer una ejecución antigua hace lo
-mismo (aquí, con datos inventados: vidas al azar en CI, y más de 300 comparadas a mano con el código de antes); la copia de los pasos 1 y 5 sigue siendo síncrona, como la
+mismo; la copia de los pasos 1 y 5 sigue siendo síncrona, como la
 de D1; y el espacio que ocupan los índices de `ops` no se ha tocado.
 
 ## 7. Lo que se queda como está, y por qué

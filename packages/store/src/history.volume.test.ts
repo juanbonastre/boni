@@ -3,8 +3,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TIMED, under } from "@boni/pace";
+import { label } from "@boni/entities";
+import { cpu, TIMED, under } from "@boni/pace";
 import { afterAll, describe, expect, it } from "vitest";
+import { openUserStore } from "./store.ts";
 
 /** The container's memory (512 MB): Node's heap is half of it (DT-07) and no stage may need more than all of it. */
 const LIMIT_MB = 512;
@@ -62,6 +64,54 @@ function quick(r: Reads, form: string) {
 }
 
 describe("the move of a real-size history (docs/datos.md §6.2)", () => {
+  it(
+    "DT-14 · who has not changed anything is answered at once in every phase, with one record changed 5,000 times",
+    TIMED,
+    () => {
+      const own = label("user", "personal", [{ kind: "turn", id: "t1" }]);
+      const s = openUserStore(join(dir, "one.db"), { history: "ops" });
+      const field = { id: "f_t", key: "t", name: "Título", type: "text", label: own } as const;
+      s.applySchema(
+        {
+          op: "create_type",
+          type: {
+            id: "t_nota",
+            key: "nota",
+            name: "Notas",
+            fields: [field],
+            titleField: "f_t",
+            sensitivity: "personal",
+            schemaVersion: 1,
+            label: own,
+          },
+        },
+        { actor: "system" },
+      );
+      const w = (i: number) => ({ f_t: { value: `Uno ${i}`, label: own } });
+      const id = s.create("t_nota", w(0), { actor: "user" }).entity.id;
+      s.batch(() => {
+        for (let i = 1; i <= 5000; i++) s.update(id, w(i), { actor: "user" });
+      });
+      s.close();
+      const moved = openUserStore(join(dir, "one.db"));
+      const ask = () => {
+        const t = cpu();
+        expect(moved.handOps({ limit: 50, by: "user:nadie" })).toEqual([]);
+        under(cpu() - t, 100, "cpu", `the changes by hand of nobody, ${moved.history.phase()}`);
+      };
+      ask();
+      moved.history.begin();
+      for (let i = 0; i < 10_000 && moved.history.phase() !== "compact"; i++) {
+        const p = moved.history.phase();
+        if (p === "both") moved.history.beginEmptying();
+        moved.history.step(25);
+        if (moved.history.phase() !== p) ask();
+      }
+      expect(moved.history.phase()).toBe("compact");
+      moved.close();
+    },
+  );
+
   it("DT-13, DT-14 · becomes facts, is checked, emptied and compacted under the container's memory, goes on after a cut, is read as quickly, and undoes a run of before", {
     ...TIMED,
     timeout: 900_000,

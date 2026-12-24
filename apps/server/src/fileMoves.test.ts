@@ -115,8 +115,9 @@ describe("the server's move of the files (docs/datos.md §6.1)", () => {
     release();
     const sealed = copyBefore(o, 1, o.now?.()) as string;
     expect(sealed).toBe(join(o.backupsDir, "user-1-before-d1-2026-12-02.db.sealed"));
-    // Only the sealed copy and its list are left: no plain copy, no file of the check.
+    // Only the sealed copy, its list and its time are left: no plain copy, no file of the check.
     expect(readdirSync(o.backupsDir).sort()).toEqual([
+      "before-copies.json",
       "user-1-before-d1-2026-12-02.db.sealed",
       "user-1-before-d1-2026-12-02.db.sealed.files",
     ]);
@@ -138,13 +139,18 @@ describe("the server's move of the files (docs/datos.md §6.1)", () => {
     dirs.push(dir);
     const names = [
       "user-1-before-d1-2026-11-01.db.sealed",
-      "user-1-before-d2-2026-11-03.db.sealed",
+      "user-1-before-d2-2026-11-10.db.sealed",
       "user-1-2026-11-01.db.sealed",
     ];
     for (const n of names) writeFileSync(join(dir, n), "x");
     writeFileSync(join(dir, `${names[0]}.files`), "x");
-    expect(pruneBefore(dir, Date.UTC(2026, 11, 2, 12))).toEqual([names[0]]);
-    expect(readdirSync(dir).sort()).toEqual([names[2], names[1]].sort());
+    // From before their time was counted: the age their name says, but a day left at least.
+    const day = (n: number) => pruneBefore(dir, Date.UTC(2026, 11, n, 12));
+    expect(day(2)).toEqual([]);
+    expect(day(3)).toEqual([names[0]]);
+    expect(readdirSync(dir).sort()).toEqual(["before-copies.json", names[2], names[1]].sort());
+    for (let n = 4; n < 10; n++) expect(day(n)).toEqual([]);
+    expect(day(10)).toEqual([names[1]]);
   });
 
   it("DT-05 · moves the files in steps that give the loop back, logs each phase with its time, and the next start compacts", async () => {
@@ -258,14 +264,22 @@ function serverOfBefore(now: { t: number }) {
   return { o, path, id, key, lines, reopen };
 }
 
+const DAY = 86_400_000;
+/** `days` gone by with the server looking each day, as its hourly round does; the time left over at the end, unseen. */
+const pass = (o: FileMoves, now: { t: number }, days: number, left = 0) => {
+  for (let i = 0; i < days; i++) {
+    now.t += DAY;
+    o.store(1).history.keptBoth(now.t, DAY);
+  }
+  now.t += left;
+};
+
 const sealedIn = (o: FileMoves) =>
   readdirSync(o.backupsDir)
     .filter((n) => n.endsWith(".sealed"))
     .sort();
 
 describe("the server's move of the history (docs/datos.md §6.2)", () => {
-  const DAY = 86_400_000;
-
   it("DT-13 · copies the store, moves it to facts, keeps both forms seven days, copies it again and empties the old one at night, and the next start compacts", async () => {
     const now = { t: Date.UTC(2026, 11, 25, 12) };
     const { o, path, id, key, lines, reopen } = serverOfBefore(now);
@@ -283,7 +297,7 @@ describe("the server's move of the history (docs/datos.md §6.2)", () => {
     o.store(1).update(id, { f_titulo: { value: "Durante el plazo", label: OWN } }, me);
     const kept = o.store(1).log();
     expect(kept.slice(0, 32)).toEqual(log);
-    now.t += 6 * DAY;
+    pass(o, now, 6);
     expect(await moveHistory({ ...o, quiet }, 1)).toBe("both");
     now.t += DAY;
     expect(await moveHistory({ ...o, quiet }, 1)).toBe("both");
@@ -317,7 +331,7 @@ describe("the server's move of the history (docs/datos.md §6.2)", () => {
     expect(await moveHistory({ ...o, store: () => stay }, 1)).toBe("ops");
     stay.close();
     expect(await moveHistory(o, 1)).toBe("both");
-    now.t += 8 * DAY;
+    pass(o, now, 8);
     const change = (sql: string) => {
       const db = new DatabaseSync(path);
       db.exec(sql);
@@ -353,8 +367,6 @@ describe("the server's move of the history (docs/datos.md §6.2)", () => {
 });
 
 describe("the server's move of the history, when something is in its way", () => {
-  const DAY = 86_400_000;
-
   it("DT-13 · the copy before the emptying brings the files on disk back too, and without one that opens at that moment nothing is emptied", async () => {
     const now = { t: Date.UTC(2026, 11, 25, 2) };
     const { o, path, id, key, lines } = serverOfBefore(now);
@@ -363,7 +375,7 @@ describe("the server's move of the history, when something is in its way", () =>
     // On disk only, as every file is since D1.
     expect(o.store(1).files.phase()).toBe("disk");
     expect(await moveHistory(o, 1)).toBe("both");
-    now.t += 8 * DAY;
+    pass(o, now, 8);
     const change = (value: string) => {
       const db = new DatabaseSync(path);
       db.prepare("UPDATE facts SET value = ? WHERE field = 'f_titulo' AND change = 9").run(value);
@@ -407,10 +419,56 @@ describe("the server's move of the history, when something is in its way", () =>
     const { o } = serverOfBefore(now);
     const day = { ...o, quiet: () => false };
     expect(await moveHistory(day, 1)).toBe("both");
-    now.t += 9 * DAY - 1;
+    pass(o, now, 8, DAY - 1);
     expect(await moveHistory(day, 1)).toBe("both");
     now.t += 1;
     expect(await moveHistory(day, 1)).toBe("compact");
+  });
+
+  it("DT-13 · a clock that jumps neither empties the old form nor removes a copy of before, however long it stays wrong; time that goes by does", async () => {
+    const now = { t: Date.UTC(2020, 0, 1, 2) };
+    const { o } = serverOfBefore(now);
+    // The copy is made with the clock years behind, and then it is put right.
+    expect(await moveHistory(o, 1)).toBe("both");
+    const made = sealedIn(o);
+    expect(made).toEqual(["user-1-before-d2-2020-01-01.db.sealed"]);
+    now.t = Date.UTC(2026, 11, 25, 2);
+    for (let i = 0; i < 5; i++) {
+      expect(await moveHistory(o, 1)).toBe("both");
+      expect(pruneBefore(o.backupsDir, now.t)).toEqual([]);
+      now.t += 3_600_000;
+    }
+    // What goes by after it, and nothing of the jump.
+    const nextDay = () => {
+      now.t += DAY;
+      return pruneBefore(o.backupsDir, now.t);
+    };
+    for (let i = 0; i < 29; i++) expect(nextDay()).toEqual([]);
+    expect(nextDay()).toEqual(made);
+    expect(sealedIn(o)).toEqual([]);
+  });
+
+  it("DT-13 · what a copy cut in two left goes at the next one, of another day too, and nothing else does", async () => {
+    const now = { t: Date.UTC(2026, 11, 25, 12) };
+    const { o } = serverOfBefore(now);
+    mkdirSync(o.backupsDir);
+    const cut = [
+      "user-1-before-d2-2026-12-23.db.sealed.partial",
+      "user-1-before-d2-2026-12-23.db.sealed.partial.files",
+      "user-1-before-d2-2026-12-23.db.sealed.partial.tmp-77",
+      "user-1-before.check.db",
+      "user-1-before.check.db.partial",
+    ];
+    const kept = [
+      "user-1-2026-12-24.db.sealed",
+      "user-1-before-d1-2026-12-20.db.sealed",
+      "user-11-before-d2-2026-12-23.db.sealed.partial",
+    ];
+    for (const n of [...cut, ...kept]) writeFileSync(join(o.backupsDir, n), "x");
+    expect(await moveHistory(o, 1)).toBe("both");
+    const left = readdirSync(o.backupsDir);
+    expect(left).toEqual(expect.arrayContaining(kept));
+    expect(left.filter((n) => cut.includes(n))).toEqual([]);
   });
 
   it("DT-13 · an account whose history cannot be moved is said, and the others go on", async () => {
