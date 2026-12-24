@@ -7,6 +7,100 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixty-first) — server 0.8.137 · Boni desktop 0.4.102 · Boni Android
+
+What it brings is, above all, pages and automations connected: a button of a page starts an automation with what the
+page's controls hold, and its result shows in a block of that page. Then, faults fixed in what an automation writes,
+and every turn of the assistant on the new engine.
+
+Needs:
+- **Before the server, one thing to look at**, in the automations already published: a field set as «Fijo» and left blank
+  under «Modificar» or «Crear o modificar» (or in what an «Agente» may modify), when the field is not a text: a number,
+  a day, an amount, a box, an option. Until now it failed, or could not be accepted, and changed nothing. From this release it does what it
+  says and **empties that field** in each row it modifies, the first time it runs, by itself if it has a schedule. The
+  same for an «Expresión» that comes to an empty text. If the blank was an oversight, write the value or take the field
+  out, and publish, before updating. After it, «Modificar» says so in the step: «Deja «Día» vacío».
+- In this order: the server, Boni's desktop app, Boni's Android app, all on the same day. Boni Calendar does not change
+  (its desktop 0.8.33 and its Android 0.1.199 stay as they are). With the server before, the new apps offer nothing of
+  the pages' part and go on as they did; the old apps work with this server.
+- The server, 0.8.137, after that. It replaces 0.8.136, or any from 0.8.133, with nothing to install in between. From
+  «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's one-time code. It brings a
+  store migration, one more table and one more column, by itself at the start and in an instant; no copy by hand,
+  because the piece copies the databases with the server stopped.
+- Boni desktop 0.4.102, after the server, with one button: «Actualizar», in Boni's «Ajustes → Escritorio». It replaces
+  0.4.98 to 0.4.101. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.564, from main, through Obtainium, on the same day as the desktop.
+- Going back: the server 0.8.136 opens the data this release leaves, with nothing to put back (checked in both
+  directions on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). While it runs, a button
+  that starts an automation answers that it cannot, an automation that shows in a block does not run, «Medidas» in
+  «Ajustes → Servidor» gives an error, and a blank «Fijo» fails again without writing. The pages,
+  their buttons, the automations and their results are still there when this one is back.
+
+Not verified: the app on a real phone; a real model; the owner's own store and disk.
+
+What it brings:
+- **Pages and automations** (task 87, first part of phase F17). In a page, a button starts an automation with the values
+  of the page's controls, and what it computes shows in a block of the page. To try it:
+  - In a page with a «Mes» and a «Categoría» control, add a button, open its panel and choose «Hace: Automatización» and
+    «Nueva automatización». It opens in the editor with a field for each control.
+  - Add «Contar o sumar», with «Mes» and «Categoría» in its conditions, and then «Mostrar en un bloque» (in
+    «Actuar en una página») with a chart of the page. Publish it and press the button: the chart shows the result.
+  - Another button with an «Agente» and «Mostrar en un bloque» over a text shows its answer under that text.
+- A result says which automation gave it and when, and «Con otros valores» when the controls the
+  button passes have changed since. «×»
+  puts it away and the block shows its own data again. The page itself is not changed.
+- «Disparado por el usuario» says who else may start it («La pueden iniciar»: «Páginas»; nobody else until it is ticked)
+  and which buttons do. The button's panel says on which blocks it acts, and the page outlines them.
+- «Contar o sumar» over an amount of money or a date gave no value to the next steps. Now it does.
+- Left for later: reading and setting a page's values from an automation, opening a page, starting one when a control
+  changes or a page opens, all the page's values at once (`$page`), blocks that take their data from an automation,
+  starting one from a table's row, naming any block by hand, the pages in the map, the one list of what can start or be
+  acted on, and saying which automations start another (phase F18).
+- **Automations: faults found by using the AI steps** (task 249):
+  - An «Agente» with every field «Fijo» or «Expresión» could never create or modify a row. Now it does.
+  - A «Fijo» left blank in a day, a number or an option was proposed and could not be accepted: the card said that the
+    data had changed. Now it leaves the field empty, and under «Modificar» the step says so («Deja «Día» vacío»).
+    A proposal that waits from before is still not accepted: discard it.
+  - A «Fijo» in a field of several options, of money or of a day and hour was never saved. Now it is; an amount is in
+    euros.
+  - An automation published with such a blank under «Modificar» failed; with this release it runs and empties the field.
+  - «Crear o modificar» by an amount of money could modify another row that had an amount; now only the one with that
+    amount in that currency. A table's filter «es» finds an amount too.
+  - A value a field does not take is no longer proposed: the step fails and says the field and its collection. When a
+    model gave it, it is told and may give another.
+  - In the Bandeja, «Corregir» showed a proposed box as not ticked and its options empty, and the card said `true` or
+    `["o_…"]`. Now each shows as it is.
+  - With the Bandeja open beside a step, its controls were too narrow to read. Now each takes the column's width.
+  - On the phone, the number on «Bandeja» left out the suggestions that Inicio counted.
+- «Medidas» called «Ejecuciones» the plans of the assistant's turns: now «Planes de los turnos»; the automations' runs
+  are in «Índices, búsqueda y ejecuciones».
+- What an assistant adds at the end of a note whose last code block was never closed is no longer more of that code.
+- **«Guardar» on a rehearsal of the assistant writes only what the rules let it, and never leaves the turn stuck.** Four
+  older faults:
+  - what a reader (a summary, a classification) said in the rehearsal, when after «Guardar» something from outside decides
+    it or reaches it, now goes to the Bandeja; it was written with no question;
+  - the same card answered from two devices at once, with the data changed since, no longer writes what was only being
+    rehearsed: the second answer waits for the first;
+  - a reader that depends on a row the plan makes now runs after «Guardar»; the turn stopped there;
+  - if a row the rehearsal needs was deleted before «Guardar», the turn stops and says so with nothing done, and «Descartar»
+    discards; it gave an error and the card stayed there for ever.
+- **The assistant's turns run on the new engine.** Turns that kept the old engine (an answer that
+  names the row just created, a list without a title, a count, a condition on the second row found, a list a search
+  gave, a question by a property or with computed options) now run on the new one step by step, and give the same
+  rows, proposals, cards and answers. Nothing in the apps changes. «Parar» also stops, before its next step, a turn
+  that calls no model.
+- `server_measures` and `diagnose` say how many turns run step by step, and why.
+- **A rehearsal runs on the new engine too, so no turn of the assistant uses the old one.** What it shows, its card and
+  what «Guardar» does are the same as before. A reader (a summary, a classification) inside a rehearsal is not asked
+  again when «Guardar» checks the card, so the card no longer comes back only because the model answered with other
+  words. A rehearsal now has the ten minutes of work of any turn on the new engine.
+- **An answer that says a date shows it as a date again** («24 dic 2026», not «2026-12-24»), and one that says something
+  come from outside marks it again. Since most turns moved to the new engine, some of those answers reached the app as
+  one text already written.
+- A turn the new engine refuses stops with `engine-invalid` and nothing done, where it used to go on in the old one. The
+  old engine is still there: `BONI_TURN_ENGINE=before` goes back to it.
+- What the old engine leaves after each plan of the comparison is kept in the repository, so the comparison outlives it.
+
 ## 2026-12-24 (sixtieth) — server 0.8.136 · Boni desktop 0.4.101 · Boni Calendar desktop 0.8.33 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, notes and the calendar keeping what is written in two places at once or without a
