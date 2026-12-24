@@ -41,6 +41,7 @@ describe("a page's shown results", () => {
       held: null,
       ...over,
     });
+    expect(store.journal.pageShownMark()).toBeNull();
     store.journal.showInPage(row({}));
     store.journal.showInPage(row({ block: "b_2" }));
     store.journal.showInPage(row({ run: "r_2", held: JSON.stringify({ month: "2026-11" }) }));
@@ -49,7 +50,14 @@ describe("a page's shown results", () => {
       ["b_1", "r_2", '{"month":"2026-11"}'],
       ["b_2", "r_1", null],
     ]);
+    // What a page back in front asks: whether any result came or went since.
+    const mark = store.journal.pageShownMark();
+    expect(store.journal.pageShownMark()).toBe(mark);
     expect(store.journal.dropPageShown(id, "b_2")).toBe(true);
+    expect(store.journal.pageShownMark()).not.toBe(mark);
+    const dropped = store.journal.pageShownMark();
+    store.journal.showInPage(row({ run: "r_3", at: 2000, held: '{"month":"2026-11"}' }));
+    expect(store.journal.pageShownMark()).not.toBe(dropped);
     expect(store.journal.dropPageShown(id, "b_2")).toBe(false);
     // In the trash it is still his page; deleted for good, nothing of it stays.
     store.remove(id, me);

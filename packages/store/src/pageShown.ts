@@ -36,6 +36,8 @@ export interface PageShownJournal {
   pageShown(page: string): PageShownRow[];
   /** Puts a block's result away. False when it had none. */
   dropPageShown(page: string, block: string): boolean;
+  /** Changes when any page's results do, which `version()` does not say; null with none. One row per block: it is small. */
+  pageShownMark(): string | null;
 }
 
 /** Its migration (see above). It may run again on a database that has it: a test rewinds the version. */
@@ -67,5 +69,12 @@ export function pageShownJournal(db: DatabaseSync): PageShownJournal {
       Number(
         db.prepare("DELETE FROM page_shown WHERE page = ? AND block = ?").run(page, block).changes,
       ) > 0,
+    pageShownMark: () => {
+      const { n, at } = db.prepare("SELECT COUNT(*) AS n, MAX(at) AS at FROM page_shown").get() as {
+        n: number;
+        at: number | null;
+      };
+      return n ? `${n}.${at}` : null;
+    },
   };
 }

@@ -1650,6 +1650,7 @@ async function reloadAll() {
     startPages(),
   ]);
   charts.invalidate();
+  set((s) => ({ shownTick: s.shownTick + 1 }));
   refresh();
 }
 
@@ -9628,6 +9629,8 @@ function takeChanges(type: string, c: RowChanges["types"][string]) {
 
 /** The server's version this window's lists were read at; null until it said one. */
 let listsAt: number | null = null;
+/** The mark of what the automations show in the pages, as that answer said it (AU-134). */
+let shownMark: string | undefined;
 /** Some of the lists could not be read since then: the next time reads them all again, whatever the version says. */
 let listsMissed = false;
 let catchingUp = false;
@@ -9639,6 +9642,7 @@ async function learnVersion() {
   // Past any version: it answers its own and reads nothing.
   const got = await agent.dataChanges([], Number.MAX_SAFE_INTEGER).catch(() => null);
   listsAt = got?.version ?? null;
+  shownMark = got?.shown;
 }
 
 /**
@@ -9657,6 +9661,10 @@ async function catchUp() {
   try {
     const rows = get().recent.filter((r) => r.kind === "row");
     const got = await agent.dataChanges([...new Set(rows.map((r) => r.type))], listsAt);
+    if (got && got.shown !== shownMark) {
+      shownMark = got.shown;
+      set((s) => ({ shownTick: s.shownTick + 1 }));
+    }
     if (!got || (got.version === listsAt && !listsMissed)) return;
     listsAt = got.version;
     listsMissed = false;

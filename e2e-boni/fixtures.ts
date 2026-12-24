@@ -1801,6 +1801,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const shown = [...last.values()].filter((s) => !putAway.has(`${s.run}/${s.block}`));
         return [200, JSON.stringify({ shown, names })];
       };
+      /** `shown` of `GET api/data/changes`: another one when a page's results change; nothing with none. */
+      const shownMark = (): { shown?: string } => {
+        if (opts.beforePages) return {};
+        const all = autos.flatMap((a) =>
+          a.runs.flatMap((r) =>
+            r.page && runState(a, r).done && r.state !== "failed"
+              ? (r.shows ?? []).map((s) => `${r.id}/${s.block}`)
+              : [],
+          ),
+        );
+        const left = all.filter((x) => !putAway.has(x));
+        return left.length ? { shown: left.join(" ") } : {};
+      };
       const runViewOf = (a: AutoHere, r: AutoHere["runs"][number]) => {
         const now = runState(a, r);
         const doc = r.test
@@ -3798,7 +3811,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             Number(new URLSearchParams(path.split("?")[1] ?? "").get("since")),
           );
           if (since.includes("$types"))
-            return [200, JSON.stringify({ version: rowLog.length, full: true, types: {} })];
+            return [
+              200,
+              JSON.stringify({ version: rowLog.length, full: true, types: {}, ...shownMark() }),
+            ];
           const ids = since.filter((id) => !id.startsWith("$"));
           const t_libro = {
             rows: rows.filter((r) => ids.includes(r.id)),
@@ -3809,7 +3825,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           };
           return [
             200,
-            JSON.stringify({ version: rowLog.length, types: ids.length ? { t_libro } : {} }),
+            JSON.stringify({
+              version: rowLog.length,
+              types: ids.length ? { t_libro } : {},
+              ...shownMark(),
+            }),
           ];
         }
         if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))

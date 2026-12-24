@@ -40,11 +40,11 @@ export interface PageResults {
 
 /**
  * What the automations showed in this page: asked when it opens, after one of its buttons, when a run ends (the
- * computer's app hears of it) and when the window is seen again. Without the server the page shows its own data.
+ * computer's app hears of it) and when the window comes back and the one question it asks says that some result changed
+ * (`catchUp`, A-15). Without the server the page shows its own data.
  */
 export function usePageShown(page: string, blocks: readonly PageBlock[]): PageResults {
   const tick = useStore((s) => s.shownTick);
-  const seen = useStore((s) => s.refreshTick);
   const takes = !isNote(page) && blocks.some((b) => shownAs(b) !== null);
   const [got, setGot] = useState<{ page: string } & PageShown>({ page, ...NOTHING });
   const asked = useRef(0);
@@ -57,7 +57,7 @@ export function usePageShown(page: string, blocks: readonly PageBlock[]): PageRe
       .catch(() => {
         // Out of reach, or not his own device: what was painted stays.
       });
-  }, [page, takes, tick, seen]);
+  }, [page, takes, tick]);
   useEffect(() => {
     if (!takes) return;
     let timer: ReturnType<typeof setTimeout> | undefined;

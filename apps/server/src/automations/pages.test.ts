@@ -368,9 +368,18 @@ describe("a page's button starts an automation, and its result shows in the page
 
   it("AU-134 · a result is put away, and one whose block became something else is not shown", async () => {
     const { page, id } = await connected();
+    // The one question of a page back in front says it changed, whichever way (A-15).
+    const mark = async () =>
+      (await call("GET", `/api/data/changes?types=&since=${store().version()}`)).body.shown;
+    const before = await mark();
     await press(page);
     await settled(store());
+    const both = await mark();
+    expect(both).toEqual(expect.any(String));
+    expect(both).not.toBe(before);
+    expect(await mark()).toBe(both);
     expect((await call("DELETE", `/api/pages/${page}/shown/b_texto`)).status).toBe(200);
+    expect(await mark()).not.toBe(both);
     expect((await call("DELETE", `/api/pages/${page}/shown/b_texto`)).status).toBe(404);
     expect((await shown(page)).shown.map((s: { block: string }) => s.block)).toEqual(["b_grafica"]);
     const spec = specOf(id);

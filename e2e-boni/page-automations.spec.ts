@@ -18,7 +18,7 @@ import {
   salida,
   view,
 } from "./automations-kit.ts";
-import { type FakePage, type FakeRun, fault, openApp, recorded } from "./fixtures.ts";
+import { elsewhere, type FakePage, type FakeRun, fault, openApp, recorded } from "./fixtures.ts";
 import { CATS, F, MOV } from "./money-records.ts";
 
 const [COFFEE] = CATS.map(([id]) => id) as [string];
@@ -228,6 +228,54 @@ test("AU-134 · a result says when the page's values changed since, a click on i
   await expect(shown).toHaveCount(0);
   await expect(block(page, "b_grafica").locator(".data-blk-chart")).toBeVisible();
   expect(await noted(page, "__shownDropped")).toEqual(["p_gastos/b_grafica"]);
+});
+
+test("AU-134 · a page back in front asks for its results only when one changed: put away in another tab, it goes here", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "Calcular" }).click();
+  const shown = block(page, "b_grafica").locator(".blk-shown");
+  await expect(shown).toBeVisible();
+  const asked = async (on: string) =>
+    (await recorded(page)).requests.filter((r) => r.startsWith(on)).length;
+  const RESULTS = "GET api/pages/p_gastos/shown";
+  /** The window comes back to the front, and its one question is answered. */
+  const answered = async () =>
+    (await recorded(page)).answered.filter((r) => r.includes("api/data/changes")).length;
+  const front = async () => {
+    const before = await answered();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(answered).toBe(before + 1);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+  };
+  /** How many times it asked, once it asks no more: the run's end is heard a moment after the press sees it (250 ms). */
+  const settled = async () => {
+    let last = -1;
+    await expect
+      .poll(
+        async () => {
+          const was = last;
+          last = await asked(RESULTS);
+          return last === was;
+        },
+        { intervals: [600] },
+      )
+      .toBe(true);
+    return last;
+  };
+  // The first time learns of the result this page already painted.
+  const painted = await settled();
+  await front();
+  expect(await settled()).toBe(painted + 1);
+  await front();
+  await front();
+  expect(await settled()).toBe(painted + 1);
+  await elsewhere(page, "DELETE", `api/pages/p_gastos/shown/b_grafica`);
+  await front();
+  await expect(shown).toHaveCount(0);
 });
 
 test("AU-134 · a number, a bar list and a table take a result too, and one with no row says so", async ({

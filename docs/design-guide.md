@@ -901,7 +901,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   `Workflow` icon and the automation's name (opens that run), when, «200 de 350» with more rows than are shown, «Con otros
   valores» in the text's colour while the controls the button passes no longer hold what it was made with, and «×» («Quitar resultado», which gives the block its own data back). A click on a result lists no rows:
   it has none behind it. A notice «Calcular: …» with «Ver» comes only when the run wrote, replied, failed or waits
-  for an answer, or did not start («Automatización apagada»): what is seen in the page is not said again. In the editor,
+  for an answer, or did not start («Automatización apagada»): what is seen in the page is not said again. Back in front, the page
+  asks for its results again only when the one question the window asks says that some result changed (A-15). In the editor,
   «Disparado por el usuario» has «La pueden iniciar» («Páginas») with «Botones que la inician» under it, each a link to
   its page; «Mostrar en un bloque» (`PanelTop`, in «Actuar en una página») has «Página», «Bloque» and only what that
   block takes, its card says «Gastos · Gasto por tipo», and a test says «Mostraría en «…»». On the phone the buttons

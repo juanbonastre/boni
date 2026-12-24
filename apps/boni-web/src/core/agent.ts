@@ -3281,6 +3281,8 @@ export interface RowChanges {
   /** Too much, or a collection itself changed: read them again. */
   full: boolean;
   types: Record<string, ReturnType<typeof rowList> & { gone: string[] }>;
+  /** Another one when what the automations show in the pages changed (AU-134); none with nothing shown. */
+  shown?: string;
 }
 
 /** The server refused a row's write because these fields changed since they were read, and the row as it is now. */
@@ -4969,6 +4971,7 @@ export class AgentApi {
     const by = isObj(b.types) ? Object.entries(b.types) : [];
     return {
       version,
+      ...(typeof b.shown === "string" ? { shown: b.shown } : {}),
       full: b.full === true,
       types: Object.fromEntries(
         by.map(([type, c]) => [

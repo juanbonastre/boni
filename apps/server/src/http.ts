@@ -1069,7 +1069,13 @@ export function makeApp(opts: ServerOptions): App {
             if (ids.length) recordUserRead(store, s.device, "data.rows", type, ids, false, now());
             return [type, { ...c, columns: systemColumns(store, ids) }];
           });
-          return send(res, 200, { ...got, types: Object.fromEntries(shown) });
+          // What the automations show in his pages is not in the version: its own mark, for a page back in front (AU-134).
+          const mark = store.journal.pageShownMark();
+          return send(res, 200, {
+            ...got,
+            types: Object.fromEntries(shown),
+            ...(mark === null ? {} : { shown: mark }),
+          });
         }
         if (route === "POST /api/data/types/:type/rows" && params.type === SYS_FLOWS) {
           // «Nuevo» in «Flujos»: a flow by hand, off; its row back.
