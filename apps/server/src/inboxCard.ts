@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { calibrate, historyConfidence, type Json, levelsOf, resolve } from "@boni/agent";
+import { EXAMPLE_SOURCE } from "@boni/automations";
 import { fromLocal, isoToDay, likeTitle, occurrenceKey, todayIn } from "@boni/calendar";
 import { branch, rolesOf, type Schema, type TypeDef } from "@boni/entities";
 import type { ProposalRow, UserStore } from "@boni/store";
@@ -9,6 +10,9 @@ import { calendarDefs, taskDoneField } from "./calendarStore.ts";
 import { TAKE_OTHER, takenTitle } from "./clashes.ts";
 import type { ExternalItem } from "./externalItems.ts";
 import { mailOfRun } from "./mailReview.ts";
+
+/** The source of the «Ejemplos» of a «Lectora» (packages/automations ai.ts), as a proposal keeps it. */
+export const EXAMPLE = `${EXAMPLE_SOURCE.kind}:${EXAMPLE_SOURCE.id}`;
 
 /**
  * What the inbox shows of a proposal, made by code from its real arguments (decided 2026-10-22): what it does in
@@ -206,6 +210,7 @@ interface TimeDetail {
   startKey: string;
   endKey: string | null;
 }
+/** The decision of a suggested time on a proposal, or null. */
 const timeDecisionOf = (store: UserStore, p: ProposalRow) =>
   store.journal
     .decisionsOf(p.run)
@@ -267,6 +272,13 @@ export function timeOnAccept<E extends { values?: Record<string, Json | null> }>
       ...(det.endKey ? { [det.endKey]: det.end } : {}),
     },
   };
+}
+
+/** The values by field key a time suggested on a proposal would set: taking it corrects nothing of it. */
+export function timeSuggested(store: UserStore, p: ProposalRow): Record<string, string> {
+  const det = timeDecisionOf(store, p)?.detail as TimeDetail | null | undefined;
+  if (!det) return {};
+  return { [det.startKey]: det.start, ...(det.endKey ? { [det.endKey]: det.end } : {}) };
 }
 
 /** What the owner made of the suggested time, once he accepted the proposal: kept or taken is right; else wrong. */
@@ -633,10 +645,11 @@ function assistantOf(store: UserStore, p: ProposalRow): string | null {
 /**
  * The proposal's source as a key ("mail:<sender>"): what "like it" compares. A mail's proposal carries other sources
  * before its sender's (the reading's extension, the code: 2026-11-05, F7, its first source was the extension's, so
- * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions).
+ * every mail's proposals of a collection were "like" each other and «Solo» never found the owner's decisions). The
+ * «Ejemplos» of the «Lectora»'s panel are a source from outside too, and name no sender: passed over.
  */
 const sourceKey = (p: ProposalRow) =>
-  (p.sources.find((s) => s.startsWith("mail:")) ?? p.sources[0] ?? "").replace(
+  (p.sources.find((s) => s.startsWith("mail:") && s !== EXAMPLE) ?? p.sources[0] ?? "").replace(
     /@[0-9a-f]{12}$/,
     "",
   );

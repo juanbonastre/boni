@@ -40,6 +40,7 @@ import {
   CONNECTION,
   type FlowRow,
   open,
+  type ProposalRow,
   reaches,
   seal,
   type UserStore,
@@ -74,6 +75,7 @@ import { drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP, mailCapLeft, mailSender } from "./automations/mailCap.ts";
 import {
   authenticatedMail,
+  fromItsSender,
   type MailHooks,
   mailLabel,
   senderOf,
@@ -157,7 +159,7 @@ import { type MailPieces, PIECES } from "./pieces.ts";
 import { type Named, ownText, type Prefill, prefillOf } from "./prefill.ts";
 import { ReadingWork } from "./readingWork.ts";
 import { decrypt, type SecretKey } from "./secret.ts";
-import { likeTitle, normalizeSubject, threadIdOf, whenOf, whenParts } from "./thread.ts";
+import { likeTitle, normalizeSubject, repeated, threadIdOf, whenOf, whenParts } from "./thread.ts";
 
 /**
  * Mail as a source (docs/nucleo.md, decision of 2026-10-20; plan PR 15b). An account may connect one mailbox
@@ -1315,7 +1317,16 @@ export class Mails {
         const st = store();
         const made = proposals.filter((p) => st.journal.proposal(p)?.status !== "stale");
         if (!made.length || !autoOn(st, AUTO_AREA)) return leaf(0, CODE);
-        return leaf(await acceptAlone(st, this.o.host.agent(account), made, this.now()), CODE);
+        return leaf(
+          await acceptAlone(
+            st,
+            this.o.host.agent(account),
+            made,
+            this.now(),
+            this.itsSender(account),
+          ),
+          CODE,
+        );
       },
       reviewDecisions: (dry) => {
         // An «Agente»'s review under way (AU-211, part 2b): its cases, from outside; its step's collections.
@@ -3020,7 +3031,7 @@ export class Mails {
         );
       const p = kept?.proposal ? store.journal.proposal(kept.proposal) : null;
       const cards = this.cardsOf(store, kept);
-      if (r.state !== "failed" && !again) this.foldCards(account, store, id, cards);
+      if (r.state !== "failed" && !again) this.foldCards(account, store, id, cards, asked);
       const n = cards.length
         ? cards.filter((x) => store.journal.proposal(x.id)?.status === "pending").length
         : p && p.status === "pending"
@@ -3049,7 +3060,13 @@ export class Mails {
    * «Plegar hilo» (AU-251): the earlier card of the thread gives way only now that the new one is proposed, and only
    * when the run did not fail; its step's days are the published version's.
    */
-  private foldCards(account: number, store: UserStore, mail: string, cards: { id: string }[]) {
+  private foldCards(
+    account: number,
+    store: UserStore,
+    mail: string,
+    cards: { id: string }[],
+    asked = false,
+  ) {
     const fold = publishedOf(store, MAIL_FLOW)?.automation.steps.find(
       (x) => x.type === "boni.fold",
     );
@@ -3062,6 +3079,7 @@ export class Mails {
       e,
       cards.map((x) => x.id),
       days,
+      asked,
     );
   }
 
@@ -3438,7 +3456,7 @@ export class Mails {
       // «Solo» on for the mail's proposals (docs/fiabilidad.md §3.4): the ones like those the owner always kept are
       // accepted here, each a decision he judges by leaving it or undoing it.
       if (!pieces && made.length && autoOn(c.store, AUTO_AREA))
-        await acceptAlone(c.store, c.agent, made, this.now());
+        await acceptAlone(c.store, c.agent, made, this.now(), this.itsSender(account));
       return { n: made.length, stopped, already: 0, decided: mine.decided.length, asks: 0 };
     } catch (err) {
       console.error(`mail ${account}: ${(err as Error).message}`);
@@ -3942,7 +3960,8 @@ export class Mails {
    * whoever it comes; what it changes (another day or hour) takes the place of the earlier pending proposal, and
    * the new one keeps what it was (`before`), so the card says «Antes: …». Decided by code over the thread's
    * proposals of the last `days` (60, or what the step «Plegar hilo» says), never by the reader. A mail read after a
-   * later one of its thread (it waited for his answer, or its reading failed) is the one that gives way.
+   * later one of its thread (it waited for his answer, or its reading failed) is the one that gives way. `asked`: his
+   * hand asked for this mail's («Proponer tarea»): only a card that still waits takes its place.
    */
   private foldThread(
     account: number,
@@ -3950,6 +3969,7 @@ export class Mails {
     e: NonNullable<ReturnType<UserStore["get"]>>,
     made: string[],
     days = FOLD_DAYS,
+    asked = false,
   ): number {
     const hilo = e.entity.values.f_hilo;
     if (typeof hilo !== "string" || !hilo || !made.length) return 0;
@@ -3996,23 +4016,45 @@ export class Mails {
       if (!n || n.status !== "pending") continue;
       const title = titleOf(n);
       const like = earlier.filter((o) => {
+        if (asked && o.status !== "pending") return false;
         if (likeTitle(titleOf(o), title)) return true;
         const from = store.get(mailOfProposal(j, o));
         return again(from) && event(o, from) && event(n, e);
       });
       if (!like.length) continue;
       const when = whenOf(rowsOf(n));
+      // Another hour of the invitation that still waits was never his: back at the one he accepted, it is that one
+      // again, and what was said in between is no longer so (task 278). Not what a later mail said, which is newer.
+      const between = like.filter((o) => {
+        const from = mailOfProposal(j, o);
+        return (
+          o.status === "pending" &&
+          whenOf(rowsOf(o)) !== when &&
+          !later.has(from) &&
+          again(store.get(from))
+        );
+      });
       const same =
-        like.find((o) => whenOf(rowsOf(o)) === when) ??
-        like.find((o) => later.has(mailOfProposal(j, o)));
+        repeated(
+          like
+            .filter((o) => !between.includes(o))
+            .map((o) => {
+              const from = mailOfProposal(j, o);
+              const at = store.get(from, { body: false })?.entity.created ?? 0;
+              const said = {
+                mail: from,
+                at,
+                when: whenOf(rowsOf(o)),
+                stands: o.status === "pending",
+              };
+              return { ...said, status: o.status };
+            }),
+          when,
+        ) ?? like.find((o) => later.has(mailOfProposal(j, o)));
       if (same) {
         j.setProposal(id, "stale", now);
         changed++;
-        // Back to what he accepted: what the invitation said in between, still waiting, is no longer so (task 278).
-        if (!later.has(mailOfProposal(j, same)))
-          for (const o of like)
-            if (o !== same && o.status === "pending" && again(store.get(mailOfProposal(j, o))))
-              j.setProposal(o.id, "stale", now);
+        for (const o of between) j.setProposal(o.id, "stale", now);
         console.log(
           `mail ${account}: «${title.slice(0, 60)}» again in its thread (already ${same.status}): not proposed`,
         );
@@ -4028,6 +4070,13 @@ export class Mails {
     }
     if (changed) this.o.host.emit(account, "proposals", { n: 0 });
     return changed;
+  }
+
+  /** Whether a proposal's mail is from who it says (AU-250): a forged one of a sender he knows is never accepted alone. */
+  private itsSender(account: number): (p: ProposalRow) => boolean {
+    const store = this.o.host.store(account);
+    const hooks = this.hooksFor(account);
+    return (p) => fromItsSender(store, hooks, mailOfProposal(store.journal, p));
   }
 
   /** The name of the account's external calendar that already holds the event `uid`, or null. */

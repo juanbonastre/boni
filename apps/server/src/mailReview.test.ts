@@ -110,13 +110,16 @@ describe("what the reviewer may suggest (docs/nucleo.md 7.4b)", () => {
     expect(rules(ds, empty, new Set(["jefa@example.com"]))).toEqual([
       ["@lista.example.com", "skip", null],
     ]);
-    // A domain's rule covers its senders' own.
+    // One sender's three say nothing of the rest of its domain, whoever suggests the rule: only that sender's.
     const one = [
       d("d1", "a@lista.example.com", false),
       d("d2", "a@lista.example.com", false),
       d("d3", "a@lista.example.com", false),
     ];
-    expect(rules(one)).toEqual([["@lista.example.com", "skip", null]]);
+    expect(rules(one)).toEqual([["a@lista.example.com", "skip", null]]);
+    const all = { from: "@lista.example.com", action: "skip", collection: null };
+    expect(checkRule(all, one, targets, empty)).toBeNull();
+    expect(checkRule(all, ds, targets, empty)).toMatchObject({ from: "@lista.example.com" });
   });
 
   it("measures by what a reading gives again: accepted found, rejected not", () => {

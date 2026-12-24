@@ -43,15 +43,17 @@ export function androidHost(native: AndroidNative): Host {
     }
     done(answer);
   };
-  w.__boniEvent = (json: string) => {
+  // Says whether the page was listening yet: a tap that comes before (the app keeps it) is asked for by `takeLaunch`.
+  w.__boniEvent = (json: string): boolean => {
     let e: ShellEvent;
     try {
       e = JSON.parse(json) as ShellEvent;
     } catch {
-      return;
+      return false;
     }
-    if (e.type === "upload") return void sending.get(e.key)?.(e.sent);
-    for (const l of listeners) l(e);
+    if (e.type === "upload") sending.get(e.key)?.(e.sent);
+    else for (const l of listeners) l(e);
+    return listeners.size > 0;
   };
   const call = <T>(method: string, ...args: unknown[]): Promise<T> =>
     new Promise((resolve, reject) => {

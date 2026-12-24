@@ -193,9 +193,10 @@ export const BONI_PIECES: readonly BoniPieceDef[] = [
 export const CREATE_CHOSEN = "boni.createChosen";
 /**
  * The fields of a row «Crear en la elegida» creates from: the collection's key (one of its cells) and the values by
- * field id. Boni's code («Rellenadora») writes them; the engine reads them and asks its cell.
+ * field id. Boni's code («Rellenadora») writes them; the engine reads them and asks its cell. `before`: what «Plegar
+ * hilo» found was already asked or made of the same thing, which this row changes or repeats.
  */
-export const CHOSEN = { collection: "collection", values: "values" } as const;
+export const CHOSEN = { collection: "collection", values: "values", before: "before" } as const;
 
 const PIECE_BY_TYPE = new Map(BONI_PIECES.map((p) => [p.type, p]));
 /** The piece of a type, or undefined. */

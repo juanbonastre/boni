@@ -1096,6 +1096,13 @@ describe("what Boni learns from the answers to an automation (F15)", () => {
     markSuggested(h.s, Date.now() - DAY - 1000);
     await answer(b.id, b.step("Inicio"));
     expect(said.of("suggested").map((n) => n.automation)).toEqual([a.id, b.id]);
+    // Turned off with them waiting in the Bandeja, nothing is suggested there either; on again, they are back.
+    const waiting = async () => (await h.learning()).map((n) => n.kind);
+    expect(await waiting()).toEqual(["suggested", "suggested"]);
+    setLearning(h.s, false);
+    expect(await waiting()).toEqual([]);
+    setLearning(h.s, true);
+    expect(await waiting()).toEqual(["suggested", "suggested"]);
     expect(h.host.onFor(1)).toBe(false);
   });
 });
