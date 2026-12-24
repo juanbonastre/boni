@@ -1,9 +1,13 @@
 package io.github.juanbonastre.boni
 
 import com.google.crypto.tink.apps.fixed_webpush.WebPushHybridDecrypt
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.Base64
 
 /** Boni's notices by UnifiedPush (task 62, A-17): what shows, and that the phone opens what the server seals. */
@@ -62,6 +66,121 @@ class NoticesTest {
         assertEquals("BTBZ", body?.getJSONObject("keys")?.getString("auth"))
         assertNull(NoticeRules.registration("https://ntfy.example.com/upBoni?up=1", null, null))
         assertNull(NoticeRules.registration("", "BCVx", "BTBZ"))
+    }
+
+    // ---------- the run it opens and the question it answers (AU-102, AU-247; task 148) ----------
+    private val about = "\"about\":{\"automation\":\"a_1\",\"run\":\"r_1\"}"
+    private fun notice(more: String) =
+        NoticeRules.parse(bytes("{\"kind\":\"notice\",\"id\":\"n1\",\"text\":\"¿Sigo?\",\"at\":5$more}"), true)
+    private fun asking(ask: String) = notice(",$about,\"ask\":{$ask}")
+
+    @Test
+    fun aNoticeOfARunOpensItAndOneOfAServerFromBeforeOpensBoni() {
+        assertEquals(About("a_1", "r_1"), notice(",$about")?.about)
+        // Server 0.8.133 and before: the text alone.
+        assertEquals(Notice("n1", "¿Sigo?", 5L, null, null), notice(""))
+        // Ids that are not a server's open nothing of it, and answer nothing.
+        val odd = notice(",\"about\":{\"automation\":\"../x\",\"run\":\"r_1\"},\"ask\":{\"step\":\"s_1\",\"i\":0}")
+        assertEquals(Notice("n1", "¿Sigo?", 5L, null, null), odd)
+    }
+
+    @Test
+    fun aQuestionHasButtonsOnlyWhenTheySayWhatTheyAnswer() {
+        assertEquals(
+            Ask("s_1", 0, null, "Revisar facturas", false),
+            asking("\"step\":\"s_1\",\"i\":0,\"from\":\"Revisar facturas\"")?.ask,
+        )
+        val one = asking("\"step\":\"s_1\",\"i\":0,\"from\":\"\",\"options\":[\"Casa\",\"Trabajo\"],\"outside\":true")
+        assertEquals(Ask("s_1", 0, listOf("Casa", "Trabajo"), "", true), one?.ask)
+        for (bad in listOf(
+            "\"i\":0",
+            "\"step\":\"s_1\"",
+            "\"step\":\"s_1\",\"i\":0,\"options\":[]",
+            "\"step\":\"s_1\",\"i\":0,\"options\":\"Casa\"",
+            "\"step\":\"s_1\",\"i\":0,\"options\":[\"1\",\"2\",\"3\",\"4\"]",
+            "\"step\":\"s_1\",\"i\":0,\"options\":[\"Casa\",\" \"]",
+        )) {
+            assertNull(bad, asking(bad)?.ask)
+            // It still shows, and opens its run.
+            assertEquals(About("a_1", "r_1"), asking(bad)?.about)
+        }
+        // The buttons carry the notice whole.
+        assertEquals(one, NoticeRules.parse(bytes(NoticeRules.json(one!!)), true))
+    }
+
+    /** The body and the path the server's test posts (apps/server/src/reminders.test.ts, AU-247). */
+    @Test
+    fun aButtonAnswersItsQuestion() {
+        val yesNo = Ask("s_1", 0, null, "", false)
+        assertEquals(listOf("Sí", "No"), NoticeRules.labels(yesNo, "Sí", "No"))
+        fun sent(ask: Ask, choice: Int) = NoticeRules.answerBody(ask, choice)?.toString()?.let { JSONObject(it) }
+        assertEquals(true, sent(yesNo, 0)?.getJSONObject("answer")?.getBoolean("yes"))
+        assertEquals(false, sent(yesNo, 1)?.getJSONObject("answer")?.getBoolean("yes"))
+        val one = Ask("s_1", 0, listOf("Casa", "Trabajo"), "", false)
+        assertEquals(listOf("Casa", "Trabajo"), NoticeRules.labels(one, "Sí", "No"))
+        val body = sent(one, 1)
+        assertEquals("s_1", body?.getString("step"))
+        assertEquals(0, body?.getInt("i"))
+        assertEquals(1, body?.getJSONObject("answer")?.getInt("choice"))
+        assertNull(NoticeRules.answerBody(one, 2))
+        assertNull(NoticeRules.answerBody(yesNo, -1))
+        val path = NoticeRules.answerPath(About("a_1", "r_1"))
+        assertEquals("api/agent/automations/a_1/runs/r_1/answer", path)
+        assertTrue(Paths.apiRequest("POST", path))
+    }
+
+    @Test
+    fun aLockedPhoneAnswersNothing() {
+        // Before Android 12 the app looks; from it the system asks to unlock before the touch counts.
+        assertFalse(NoticeRules.unlocked(30, locked = true))
+        assertTrue(NoticeRules.unlocked(30, locked = false))
+        assertTrue(NoticeRules.unlocked(31, locked = true))
+    }
+
+    @Test
+    fun whatTheServerSaysOfAnAnswer() {
+        fun said(status: Int, body: String) =
+            NoticeRules.outcome(JSONObject().put("ok", true).put("status", status).put("body", body))
+        assertEquals(NoticeRules.Outcome.SENT, said(200, "{\"run\":\"r_1\"}"))
+        assertEquals(NoticeRules.Outcome.GONE, said(200, "{\"gone\":true,\"cancelled\":true}"))
+        assertEquals(NoticeRules.Outcome.PERSONAL_ONLY, said(403, "{\"error\":\"personal-device-only\"}"))
+        assertEquals(NoticeRules.Outcome.SIGNED_OUT, said(401, "{}"))
+        assertEquals(NoticeRules.Outcome.UNREACHED, said(503, "nada"))
+        assertEquals(NoticeRules.Outcome.REFUSED, said(400, "{\"error\":\"bad-answer\"}"))
+        // Its automation deleted: nothing is left to answer or to open.
+        assertEquals(NoticeRules.Outcome.GONE, said(404, "{\"error\":\"not-found\"}"))
+        assertEquals(NoticeRules.Outcome.REFUSED, said(404, "{\"detail\":\"Not Found\"}"))
+        // Only a server not reached gives the buttons back.
+        assertEquals(listOf(NoticeRules.Outcome.UNREACHED), NoticeRules.Outcome.values().filter { it.again })
+        // Some other page's answer is not an answer taken.
+        assertEquals(NoticeRules.Outcome.REFUSED, said(200, "<html></html>"))
+        assertEquals(
+            NoticeRules.Outcome.UNREACHED,
+            NoticeRules.outcome(JSONObject().put("ok", false).put("offline", true)),
+        )
+        assertEquals(
+            NoticeRules.Outcome.SIGNED_OUT,
+            NoticeRules.outcome(JSONObject().put("ok", false).put("offline", false).put("notConfigured", true)),
+        )
+    }
+
+    /** What the notice says of an answer, in the phone's language; and nobody else's app can press its buttons. */
+    @Test
+    fun theNoticeSpeaksBothLanguagesAndOnlyItsOwnButtonsAnswer() {
+        fun said(folder: String) =
+            Regex("<string name=\"((?:answer|notice)_\\w+)\">([^<]+)</string>")
+                .findAll(File("src/main/res/$folder/strings.xml").readText())
+                .associate { it.groupValues[1] to it.groupValues[2] }
+        val es = said("values")
+        val en = said("values-en")
+        assertEquals(es.keys, en.keys)
+        assertEquals(listOf("Sí", "No"), listOf(es["answer_yes"], es["answer_no"]))
+        assertEquals(listOf("Yes", "No"), listOf(en["answer_yes"], en["answer_no"]))
+        assertEquals("Boni does not answer: tap your answer again", en["answer_unreached"])
+        // The answer's place, in both.
+        for (key in listOf("answer_sending", "answer_sent")) for (all in listOf(es, en)) assertTrue(key, "%1\$s" in all[key]!!)
+        val receiver = Regex("<receiver[^>]*\\.AnswerReceiver\"[^>]*>").find(File("src/main/AndroidManifest.xml").readText())
+        assertTrue("exported=\"false\"" in receiver!!.value)
     }
 
     private companion object {

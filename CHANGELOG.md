@@ -7,6 +7,86 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (fifty-eighth) — server 0.8.134 · Boni desktop 0.4.99 · Boni Calendar desktop 0.8.31 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, that the trash can be emptied for good, that what is pasted keeps its format, that Boni
+Calendar keeps each event's real moment in another time zone and shows a phone's week as a list of days, and that a
+question of an automation is answered on the phone's notice. It also closes a privacy gap: what is remembered from a
+collection closed to the models no longer reaches one.
+
+Needs:
+- In this order: the server, the two desktop apps, the two Android apps. No app needs the new server to go on working:
+  with 0.8.133 the new ones only do not show what it brings, and the old ones work with this server.
+- The server, 0.8.134, first; it replaces 0.8.133. From «Ajustes → Servidor», also on the phone, or by asking an
+  assistant for it, with the owner's one-time code. No store migration and no copy by hand: the piece copies the
+  databases with the server stopped.
+- Boni desktop 0.4.99 and Boni Calendar desktop 0.8.31, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.98 and 0.8.30. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.547 and Boni Calendar Android 0.1.191, from main, through Obtainium, last. Answering on the notice
+  needs both this server and this Boni Android.
+- Going back: the server's 0.8.133 opens the data this release leaves, with nothing to put back (checked in both
+  directions on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). What was deleted for good
+  does not come back with it, and the rest of the trash can still be restored there. Its «Comprobar registro» says the
+  log is broken from the first thing deleted for good, without anything being lost; with this release it is whole again.
+  The privacy fix is lost while the older one runs.
+
+For him to look at, because it changes his data for good:
+- **«Borrar para siempre» and «Vaciar»** have no «Deshacer», and the only way back is a backup from before.
+
+Not verified: the apps on a real phone, the notice's buttons and the lock screen among them; a real trip to another time
+zone; pasting from Word itself; the owner's own store and disk.
+
+What it brings:
+- **«Borrar para siempre» and «Vaciar» in «Papelera».** Each thing in it has a bin beside «Restaurar», and the trash a
+  «Vaciar». Both are pressed twice and have no «Deshacer»: what is deleted so also goes from its history, where only
+  that each change happened, when and by whom stays. Only you can, from a device of your own; no assistant can.
+  - What a conversation, an automation's run, a proposal or an assistant's request in «Auditoría» quoted of it stays in
+    them, and the backups made before keep it until they expire. Deleted columns stay in the trash as before.
+- **What you paste keeps its format.** Headings, lists, boxes to tick, quotes, tables, code, bold, italics and links from
+  a web page, Word or a mail come into a page or a note as such. Ctrl+Mayús+V pastes the text alone, as until now.
+- A file whose name Boni does not take (a dot before, a slash, too long) now goes into a table and into a message to
+  Boni with its name put right, as it already did in a page.
+- «Borrar» on a collection in the diagram of «Mis datos» can always be pressed, and says why it cannot delete it.
+- Boni Calendar: with another «Zona horaria», every event shows at the hour it is there: one at 11:00 in Madrid is at 10:00
+  in London, on the grid, in its detail, in «Hoy» and in its reminders. Changed or made from there, it is kept at that
+  moment. At home nothing changes and no saved event is rewritten. An event of an outside calendar written in another zone
+  (a meeting at 7:00 in New York) now shows at its hour here too.
+- Boni Calendar on the phone: «Semana» is a list of its days, where each event is read whole with its hours and its
+  place, instead of seven columns with a letter each. A finger sideways goes to another week, a tap on a date opens
+  that day with its hours, and a long press on a day makes an event there. On the computer the week is as it was.
+- **A notice on the phone opens what it is about** (task 148): touching «… falló en …», or the notice of an «Avisar» or a
+  «Preguntar», opens that run, with the app closed or on any other screen. Before, it only opened Boni.
+- **A «Preguntar» is answered on the notice itself**, on the phone: «Sí» and «No», or up to three short options, each a
+  button, with the phone unlocked. With more options, longer ones, a text or several questions, a touch opens the run to
+  answer there. If Boni cannot be reached the notice says so and keeps its buttons. An «Avisar» has nothing to answer.
+  - Not verified on a real phone, and by no test that draws the notice: how the buttons look there, and that the lock
+    screen asks to unlock.
+  - Needs both the server and Boni Android of this release; either one alone works as before.
+- An automation or a run opened with no connection says «Sin conexión» with «Reintentar», and comes by itself when Boni
+  is back; before, it stayed on the error.
+- On the computer, a form half typed stays beside the run its notice opens; before, it was dropped.
+- What Boni learns of each automation (task 129):
+  - Ajustes → Decisiones has «Automatizaciones»: for each thing a step may do in a collection, how often what it asks
+    is accepted, whether it is paused and the last answer, with «Quitar pausa» or «Deshacer» and «Abrir».
+  - «Abrir» on a «Sugerencia» or an «En pausa» of the Bandeja goes to the exact permission of the step, on the phone too
+    (where it opened nothing before).
+  - «No» and «Quitar pausa» can be undone: from their notice, with Ctrl+Z or later from Ajustes → Decisiones. Each one is
+    a line of «Auditoría».
+  - Still missing: the card's own words of the design («¿Quieres que guarde sin preguntar?»).
+- What was left to decide between Boni and Boni Calendar (task 236):
+  - Boni Calendar offers under the calendars a collection of tasks that is not one yet («Tareas» no está en el
+    calendario), with «Añadir» and a cross to put it away. Nothing is added by itself.
+  - In Boni Calendar the Evento / Tarea selector has no name beside it, so an event of a collection with its own «Tipo»
+    no longer shows two.
+  - Boni on the computer has «Hoy» at the top of the sidebar: what the calendars hold today, as the phone's Inicio.
+    It still opens on the page it was left on.
+  - «Apuntar gasto» asks for each relation the movements have with another collection (add a «Proyecto» column to them in
+    «Mis datos»), and a chart's «Proyecto o evento» filters by it.
+  - In a browser, «Hoy» and the phone's Inicio open Boni Calendar, at `/calendar/` of the same server.
+  - The apps work with a server not updated yet: the calendar's offer and the expense's new fields are simply not there.
+- What Boni remembers from a collection you keep from the models («Opaca») no longer reaches one, not even after your
+  «Sí» to «¿Lo recuerdo?»; closing the collection later has the same effect at once. Nothing remembered is lost.
+
 ## 2026-12-23 (fifty-seventh) — server 0.8.133 · Boni desktop 0.4.98 · Boni Calendar desktop 0.8.30 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, that a row opens beside its table, that what stops working says so once, that Boni asks

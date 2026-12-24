@@ -1,4 +1,6 @@
+import { NOTIFY_LIMITS } from "@boni/automations";
 import { describe, expect, it } from "vitest";
+import { NOTICE_BUTTONS } from "./automations/waits.ts";
 import { decrypt, deviceKeys } from "./webpush.test-util.ts";
 import { encrypt, RECORD_SIZE, validKeys } from "./webpush.ts";
 
@@ -67,6 +69,23 @@ describe("Web Push encryption (RFC 8291)", () => {
       at: 0,
     });
     expect(encrypt(Buffer.from(longest), phone.keys).length).toBeLessThanOrEqual(RECORD_SIZE);
+    // The longest question with its buttons too (waits.ts `noticeAsk`), whose control characters JSON writes in six.
+    const id = "x".repeat(80);
+    const question = JSON.stringify({
+      kind: "notice",
+      id: "x".repeat(36),
+      text: "\u0001".repeat(NOTIFY_LIMITS.chars),
+      at: Date.now(),
+      about: { automation: id, run: id },
+      ask: {
+        step: id,
+        i: 0,
+        options: ["😀".repeat(NOTICE_BUTTONS.chars), "", ""],
+        from: "😀".repeat(NOTICE_BUTTONS.from),
+        outside: true,
+      },
+    });
+    expect(encrypt(Buffer.from(question), phone.keys).length).toBeLessThanOrEqual(RECORD_SIZE);
     expect(() => encrypt(Buffer.alloc(RECORD_SIZE), phone.keys)).toThrow("push-too-long");
   });
 

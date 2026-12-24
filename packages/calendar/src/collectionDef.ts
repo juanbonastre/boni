@@ -263,14 +263,14 @@ const pick = <T extends Record<string, string | undefined>>(o: T) =>
     [K in keyof T]?: string;
   };
 
-const viewOf = (def: CollectionDef, readOnly: boolean): CalendarView => ({
+const viewOf = (def: CollectionDef, readOnly: boolean, tz = def.tz): CalendarView => ({
   id: def.id,
   collectionId: def.id,
   accountId: `acc-${def.account.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
   color: def.color,
   visible: true,
   ...(readOnly || def.readOnly ? { readOnly: true } : {}),
-  ...(def.tz ? { tz: def.tz } : {}),
+  ...(tz ? { tz } : {}),
   mapping: def.mapping,
   ...(def.reminders ? { reminders: def.reminders } : {}),
   ...(def.group ? { group: def.group } : {}),
@@ -278,14 +278,17 @@ const viewOf = (def: CollectionDef, readOnly: boolean): CalendarView => ({
   ...(def.split ? { split: def.split } : {}),
 });
 
-/** Collections, calendar views and sidebar accounts for a set of definitions. */
+/**
+ * Collections, calendar views and sidebar accounts for a set of definitions. `tz`: the zone of the hours of a
+ * definition that names none; without it they follow whoever reads them.
+ */
 export function defsToModel(
   defs: readonly CollectionDef[],
-  opts: { readOnly: boolean },
+  opts: { readOnly: boolean; tz?: string },
 ): { collections: Collection[]; views: CalendarView[]; accounts: Account[] } {
   const accounts = new Map<string, Account>();
   const views = defs.map((d) => {
-    const v = viewOf(d, opts.readOnly);
+    const v = viewOf(d, opts.readOnly, d.tz ?? opts.tz);
     if (!accounts.has(v.accountId)) {
       accounts.set(v.accountId, { id: v.accountId, name: d.account, email: d.account });
     }

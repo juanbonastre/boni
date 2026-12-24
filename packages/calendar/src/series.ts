@@ -1,6 +1,7 @@
 import type { CalEvent, Recurrence } from "./model.ts";
 import { occurrenceDays } from "./recurrence.ts";
 import { moveSeriesWhen, type Scope } from "./recurrenceEdit.ts";
+import { shiftRule } from "./seen.ts";
 import { shiftWhenByDays, whenStartDay } from "./shift.ts";
 import { addMonths, type CivilDay } from "./time.ts";
 
@@ -155,11 +156,15 @@ export function editSeries(
   const removedProps = rest.props
     ? Object.keys(target.props).filter((k) => !(k in (rest.props ?? {})))
     : [];
+  const dayDelta = newWhen ? whenStartDay(newWhen) - day : 0;
   return events.map((e) => {
     if (!inScope(e)) return e;
     const { props: _p, ...generic } = rest;
     const next: CalEvent = { ...e, ...generic, updated: ctx.now };
     if (newWhen) next.when = e === target ? newWhen : moveSeriesWhen(e.when, target.when, newWhen);
+    // Its rule goes to the days it moved to, or the notes made later would fall on the old ones.
+    if (e.series?.rule && scope !== "this" && dayDelta)
+      next.series = { ...e.series, rule: shiftRule(e.series.rule, dayDelta) };
     if (changedProps) {
       const props = { ...e.props, ...changedProps };
       for (const k of removedProps) delete props[k];

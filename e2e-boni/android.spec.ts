@@ -702,6 +702,16 @@ test("Boni's circle on the home screen opens the conversation: at start, and ove
   expect(await audit(page, "android widget conversation")).toEqual([]);
 });
 
+test("a notice touched with the app closed opens its run: the app starts on it (task 148)", async ({
+  page,
+}) => {
+  await openAndroid(page, { launch: "run:a_01jx8p3k5m7n9q2r4t6v8w0y1z:r_01jespera" });
+  await expect(page.locator(".m-tab.on .m-tab-label")).toHaveText("Páginas");
+  await expect
+    .poll(async () => (await calls(page)).filter((c) => c.startsWith("request ")).join("\n"))
+    .toContain("api/agent/automations/a_01jx8p3k5m7n9q2r4t6v8w0y1z");
+});
+
 test("a home-screen widget's picture: the chart card alone, and the app is told when it is drawn", async ({
   page,
 }) => {

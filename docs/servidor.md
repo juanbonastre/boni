@@ -136,6 +136,10 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   por ejemplo). Las direcciones de Boni Calendar siguen recibiendo solo «reminders». Como mucho diez avisos por hora y
   cuenta; el log dice a cuántos dispositivos fue cada uno (`push 1: notice sent to 1 of 1 devices`). `system.db` guarda
   de cada dirección para qué es (`kind`), la clave pública del dispositivo (`p256dh`) y su secreto (`auth`).
+  Dentro de lo cifrado, el aviso de una ejecución lleva además `about` (la automatización y la ejecución que abre al
+  tocarlo) y, si es una pregunta que cabe en botones, `ask` (el paso, sus opciones y quién pregunta), solo para un
+  dispositivo que puede contestarla (AU-102, AU-247; tarea 148). La respuesta no pasa por el distribuidor: va de la app
+  al servidor con su sesión. Una app de antes no mira esos campos y enseña el texto.
 
 ## Abierto a internet (fase 6)
 Decidido el 2026-10-17: Funnel con protecciones, un solo vault (sin varios usuarios por ahora).
@@ -208,7 +212,9 @@ error. Solo en la entrada tailnet (como el servidor de Boni, que nunca fue publi
   el filtro `related` de las graficas las lee (tarea 236).
 - Graficas, atajos, widgets (por dispositivo), preferencias y capturas viven en `system.db`, por cuenta.
 - `BONI_TZ` (por defecto `Europe/Madrid`): el "hoy" de las graficas, de las reglas que cierran registros a la IA
-  por su fecha y de la exportación, el mes del gasto en modelos y la hora de una captura.
+  por su fecha y de la exportación, el mes del gasto en modelos y la hora de una captura. También es la zona de las
+  horas de un evento que no guarda la suya (D-74): Boni Calendar las enseña en la que se elija en cada dispositivo.
+  Cambiarla mueve esos eventos; no se cambia al viajar.
 - Traer lo del servidor antiguo: `node src/cli.ts import-boni <boni.sqlite3> <usuario>` ensaya y dice que moveria;
   con `--apply` lo mueve (cuentas y sesiones, asi los dispositivos siguen conectados, y graficas, atajos, widgets,
   preferencias y capturas). Repetirlo no duplica nada.

@@ -8,7 +8,8 @@ import { expandedCache, useApp } from "./store.ts";
 export function useEffectiveEvents(): CalEvent[] {
   const stored = useApp((s) => s.data.events);
   const win = useApp((s) => s.win);
-  const events = useMemo(() => expandedCache(stored, win), [stored, win]);
+  const tz = useApp((s) => s.settings.tz);
+  const events = useMemo(() => expandedCache(stored, win, tz), [stored, win, tz]);
   const drag = useApp((s) => s.drag);
   const calendars = useApp((s) => s.data.calendars);
   return useMemo(() => {
