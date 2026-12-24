@@ -517,12 +517,31 @@ describe("D-86 · what the money counts does not change with a name or a deletio
     rename(cafe, "comida/cafe");
     rename(cena, "comida/cena");
     expect(said(of)).toEqual([["comida"], 321]);
-    // Its categories gone to two groups: neither is the one it was.
+    // All of them taken into a group that was there: the chart does not become the other group's.
     store.restore(old, meta);
+    for (const [id, name] of [
+      [old, "vieja"],
+      [cafe, "cafe"],
+      [cena, "cena"],
+    ] as const)
+      rename(id, `ocio/${name}`);
+    expect(said(of)[0]).toEqual(["comida"]);
+    // Its categories gone to two new groups: neither is the one it was.
+    rename(old, "comida/vieja");
+    rename(cafe, "comida/cafe");
+    rename(cena, "comida/cena");
     rename(old, "varios/vieja");
     rename(cafe, "varios/cafe");
-    rename(cena, "ocio/cena");
+    rename(cena, "salidas/cena");
     expect(said(of)[0]).toEqual(["comida"]);
+    // One that went to another group before is not in the way of the rest, renamed together.
+    rename(old, "comida/vieja");
+    rename(cafe, "comida/cafe");
+    rename(cena, "ocio/cena");
+    expect(said(of)).toEqual([["comida"], 301]);
+    rename(old, "alimentación/vieja");
+    rename(cafe, "alimentación/cafe");
+    expect(said(of)).toEqual([["alimentación"], 301]);
   });
 
   it("a category deleted or taken into a group: what names it follows its own rename, never another's", () => {

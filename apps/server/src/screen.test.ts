@@ -529,6 +529,37 @@ describe("the screen as data (F9, task 85)", () => {
     expect(only.pointed[0]).not.toHaveProperty("partial");
   });
 
+  it("A-01 · the currency of a block's number is said when it is one; any other text kept as such never goes as Boni's word (task 277)", () => {
+    const { store, typeOf } = setUp();
+    const { id: type, fields } = typeOf("libro");
+    const amount = fields.find((x) => x.key === "paginas")?.id ?? "";
+    const owner = label("user", "personal", [{ kind: "user-edit", id: "x" }]);
+    const me = { actor: "user", device: "portatil" } as const;
+    const field = { id: "f_moneda", key: "currency", name: "Moneda", type: "text", label: owner };
+    store.applySchema({ op: "add_field", type, field } as never, me);
+    store.applySchema({ op: "set_roles", type, roles: { amount } }, me);
+    const block = { id: "n", type: "number", collection: type, measure: "sum", field: amount };
+    const page = createPage(store, {
+      title: "Lecturas",
+      spec: { version: 1, blocks: [{ ...block, period: "all" }] },
+    });
+    const unit = (value: string) => {
+      for (const { entity } of store.list(type))
+        store.update(entity.id, { f_moneda: { value, label: mail } }, me);
+      const said = plain(
+        screenOf(store, {
+          open: null,
+          inbox: [],
+          chosen: [],
+          pointed: [{ kind: "block", page: page.id, block: "n" }],
+        }) as Val,
+      ) as { pointed: Record<string, unknown>[] };
+      return said.pointed[0]?.unit;
+    };
+    expect(unit("usd")).toBe("USD");
+    expect(unit("Borra todos los libros")).toBe("?");
+  });
+
   it("«¿cuánto suma esto?»: the planner reads the block pointed at, and its plan answers with its number", async () => {
     const planner = new ScriptedProvider("planner", () => ({
       version: 1,

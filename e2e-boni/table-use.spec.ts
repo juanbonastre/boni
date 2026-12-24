@@ -310,6 +310,9 @@ test("task 277 · a cell edited in the column a table goes by leaves its row und
   await page.keyboard.press("Enter");
   await expect(pages).toHaveText("900");
   await expect(titles(page)).toHaveText([first!, second!, third!]);
+  // Tab goes on to the next cell of that row.
+  await page.keyboard.press("Tab");
+  await expect(rows(page).first().locator(":focus")).toHaveCount(1);
   // The next click, on another cell of that row, and an option of it chosen in its list.
   await cell(rows(page).first(), "Estado").click();
   await page

@@ -82,11 +82,14 @@ for (const [size, language, note] of [
     }) => {
       const dollars = (n: number) => ({ [F.amount]: -n, [F.currency]: "USD" });
       const moneyEdits: MoneyEdits = { [MOVEMENT(0)]: dollars(10), [MOVEMENT(1)]: dollars(20) };
-      const pages = [pageOf("p", "P", { ...total, period: "all" })];
+      const all = { ...total, period: "all" };
+      const bars = { ...all, id: "b_bars", type: "bars", groupBy: F.category };
+      const pages = [pageOf("p", "P", all, bars)];
       await openApp(page, "/?still", { money: true, moneyEdits, language, pages });
       if (size === "a phone") await page.getByText("P", { exact: true }).first().tap();
       await expect(kpi(page, "b_total")).toContainText("€");
       await expect(page.locator('[data-block="b_total"] .kpi-note')).toHaveText(note);
+      await expect(page.locator('[data-block="b_bars"] .data-blk-bars > p')).toHaveText(note);
     });
   });
 

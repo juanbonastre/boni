@@ -209,7 +209,7 @@ export function DataBlockView({
             {title}
           </button>
         </h2>
-        {note && <p className="muted small">{note}</p>}
+        {(note ?? (foreign ? sub : null)) && <p className="muted small">{note ?? sub}</p>}
         <BarList
           rows={points.map((p) => ({ key: p.key, label: p.label, values: [p.value] }))}
           series={[{ name: title, color: "var(--accent)" }]}

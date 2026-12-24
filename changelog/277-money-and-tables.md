@@ -5,7 +5,8 @@
 - Money says its own currency: a statement's movement kept in another one, and a page's numbers and charts, which go by the
   currency most of their rows are in and say how many they leave out («sin contar 2 en otra moneda»).
 - In «Descargar .zip», the columns of each CSV are called as in the table.
-- A chart filtered by a group of categories («comida») follows it when all its categories are renamed to another group.
+- A chart filtered by a group of categories («comida») follows it when all its categories are renamed to a new group; taken
+  into a group that was there already, it stays as it was.
 - A ring («Anillo») whose values are all negative is drawn.
 
 Needs:

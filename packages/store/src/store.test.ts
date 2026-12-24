@@ -1203,6 +1203,10 @@ describe("the store", () => {
     store.undoRun("r1", agent("r2"));
     expect(names("f_una")).toEqual(["o_1", "o_2", "o_3"]);
     expect(of("f_una")).toEqual(["o_1", "o_3", "o_1", "o_3"]);
+    // Chosen by hand since in a row the undo gave nothing back to: doing it again does not take it from there.
+    write(changed, "f_una", "o_1");
+    expect(() => store.undoRun("r2", me)).toThrow(/changed since/);
+    write(changed, "f_una", "o_3");
     // Done again, after another edit: the option goes from who has it, and only that.
     write(emptied, "f_una", "o_2");
     store.undoRun("r2", me);

@@ -253,8 +253,10 @@ export class StoreMoney implements MoneySource {
   }
 
   /**
-   * Where each group's categories went, when all went to the same one (task 277). One in the trash keeps its group's old
-   * name: those that had left before it came had nothing to do with that group, which is another's by the same name.
+   * Where each group's categories went, when all went to the same new one (task 277). One that joined a group that was
+   * there already changed its group, and says nothing of the others: a chart never becomes the one of another group. One
+   * in the trash keeps its group's old name: those that had left before it came had nothing to do with that group, which
+   * is another's by the same name.
    */
   renamedGroups(groups: readonly string[]): Map<string, string> {
     const { store } = this;
@@ -273,7 +275,12 @@ export class StoreMoney implements MoneySource {
           return was ? [{ name: was, seq: op.seq }] : [];
         });
         const since = Math.max(ops[0]?.seq ?? 0, ...had.map((x) => x.seq));
-        return { name: text(e.values.f_nombre), gone: e.deleted !== undefined, had, since };
+        const name = text(e.values.f_nombre);
+        const first = ops[0]?.seq ?? 0;
+        /** What it was called when that operation came; nothing before it was made. */
+        const at = (seq: number) =>
+          first < seq ? (had.find((x) => x.seq > seq)?.name ?? name) : "";
+        return { name, gone: e.deleted !== undefined, had, since, at };
       });
     for (const group of groups) {
       const under = (name: string) => inGroup(name, group);
@@ -283,13 +290,23 @@ export class StoreMoney implements MoneySource {
       const to = new Set<string>();
       const itself = new Set<string>();
       for (const c of all.filter((x) => !x.gone && x.name)) {
-        const was = c.had.filter((x) => x.seq > since && under(x.name)).at(-1)?.name;
-        if (was === undefined) continue;
-        const rest = was.slice(group.length);
-        if (!rest) itself.add(c.name);
-        else if (c.name.endsWith(rest)) to.add(c.name.slice(0, -rest.length));
+        const left = c.had.filter((x) => x.seq > since && under(x.name)).at(-1);
+        if (!left) continue;
+        const rest = left.name.slice(group.length);
         // Its own name changed too: a whole group's new one is the start of it; of one inside another, it is not known.
-        else to.add(group.includes("/") ? "" : (c.name.split("/")[0] ?? ""));
+        const now = !rest
+          ? c.name
+          : c.name.endsWith(rest)
+            ? c.name.slice(0, -rest.length)
+            : group.includes("/")
+              ? ""
+              : (c.name.split("/")[0] ?? "");
+        // Another's group already when it came: one that was in it and had not left this one.
+        const joined = all.some(
+          (x) =>
+            !x.gone && now && inGroup(x.at(left.seq), now) && !x.had.some((y) => under(y.name)),
+        );
+        if (!joined) (rest ? to : itself).add(now);
       }
       const [name] = to.size ? to : itself;
       const agree = to.size ? to.size === 1 : itself.size === 1;

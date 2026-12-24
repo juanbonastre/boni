@@ -1180,7 +1180,8 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         const was = before.values[e.id]?.[field.id];
         // One an undo gave back its options holds them because of it.
         const put = undid?.values[e.id]?.[field.id];
-        if (put === undefined && holdsAny(v, going) && !undoneMaking(e)) return { way: e.id };
+        if ((put === undefined || was === undefined) && holdsAny(v, going) && !undoneMaking(e))
+          return { way: e.id };
         if (was === undefined) continue;
         const mine = put !== undefined && JSON.stringify(v) === JSON.stringify(put);
         if (mine || JSON.stringify(v) === JSON.stringify(without(was, coming)))
