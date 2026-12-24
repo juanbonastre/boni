@@ -75,6 +75,7 @@ import { isFileRow } from "../fileActions.ts";
 import { MAIL_FLOW } from "../flows.ts";
 import { getPage } from "../pages.ts";
 import { runRowOf } from "./acceptRunName.ts";
+import { asksInTurn, keepRan, turnRunEnded } from "./assistantRuns.ts";
 import { boniTestRow } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import {
@@ -88,6 +89,8 @@ import {
   type FailedStart,
   failedStartOf,
   startedByFailure,
+  type TurnStart,
+  turnStartOf,
 } from "./calls.ts";
 import { chatRunEnded } from "./chatTurn.ts";
 import { closedLabel, closedSince, closeKept } from "./closed.ts";
@@ -219,6 +222,8 @@ export interface RunSummary {
   page?: PageStartView | null;
   /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
   from?: { automation: string; name: string; run: string };
+  /** The assistant started it, in a turn of his (AU-142); one repeated by his hand after is his. */
+  assistant?: true;
 }
 
 /** The event a run sends as it goes, on the account's stream (agent.ts): never its rows. */
@@ -422,6 +427,7 @@ export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>)
     pruned: r.pruned,
     ...(page ? { page } : {}),
     ...(from ? { from } : {}),
+    ...(turnStartOf(r)?.run ? { assistant: true as const } : {}),
   };
 }
 
@@ -557,6 +563,9 @@ export async function startRun(
     /** «Reintentar» of one that another called (AU-112) or of one a failure started (AU-118): what it had. */
     call?: CallStart;
     failed?: FailedStart;
+    /** The assistant starts it, as he asked in a conversation (AU-142); `seen` is told what the run did. */
+    turn?: TurnStart;
+    seen?: (e: Execution) => void;
     ended?: () => void;
     /** The app's word for this start (once.ts): sent again with no answer, it is the run it started. */
     once?: string;
@@ -748,13 +757,23 @@ async function enqueue(
     page?: PageStart;
     call?: CallStart;
     failed?: FailedStart;
+    turn?: TurnStart;
+    seen?: (e: Execution) => void;
     ended?: () => void;
   },
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
   const version = store.journal.automation(id)?.published ?? null;
   const run = newRunId();
   const box = o.box ?? sandboxBox();
-  const from = o.page ?? (o.call ? { call: o.call } : o.failed ? { failed: o.failed } : null);
+  const from =
+    o.page ??
+    (o.call
+      ? { call: o.call }
+      : o.failed
+        ? { failed: o.failed }
+        : o.turn
+          ? { turn: o.turn }
+          : null);
   store.journal.createAutomationRun({
     id: run,
     automation: id,
@@ -772,6 +791,7 @@ async function enqueue(
     ...(o.slot !== undefined ? { slot: o.slot } : {}),
     ...(from ? { page: JSON.stringify(from) } : {}),
   });
+  if (o.turn?.run) keepRan(store, o.turn.run, run);
   const lane = laneOf(store);
   lane.with = { zone: hand.zone, box };
   const waiting = lane.pending > 0;
@@ -782,6 +802,7 @@ async function enqueue(
         execute(store, id, run, request, hand, o.startedBy, box, waiting, resolve, {
           ...(o.boni ? { boni: o.boni } : {}),
           ...(o.chat ? { chat: o.chat } : {}),
+          ...(o.seen ? { seen: o.seen } : {}),
         }),
       )
       .catch((e) => {
@@ -812,7 +833,7 @@ async function execute(
   box: Box,
   queued: boolean,
   begun: (refused: RunRefusal | ServiceError | null) => void,
-  { boni, chat }: { boni?: BoniStart; chat?: ChatRun } = {},
+  { boni, chat, seen }: { boni?: BoniStart; chat?: ChatRun; seen?: (e: Execution) => void } = {},
 ): Promise<void> {
   const started = Date.now();
   store.journal.startAutomationRun(run, started);
@@ -885,6 +906,7 @@ async function execute(
     return;
   }
   chat?.seen(result);
+  seen?.(result);
   if (result.state === "waiting") return wait(store, id, run, result, ended - started, ended);
   finish(store, id, run, result, ended - started, ended);
 }
@@ -966,7 +988,8 @@ async function callInside(
  * A run reached a «Preguntar» (AU-203): it waits, keeping what it needs to go on, and its turn let go (the lane goes
  * on with the next). Its questions are in the run, and in the Bandeja and notified as each step's «Por dónde» says
  * (AU-246, AU-247: one notification per run of a step, marked in what it keeps). Nothing is proposed yet: its
- * proposal is made once, as it ends.
+ * proposal is made once, as it ends. `alone`: it had gone on by itself, after an hour or another automation, so
+ * nobody is before it.
  */
 function wait(
   store: UserStore,
@@ -975,9 +998,11 @@ function wait(
   e: Execution,
   ms: number,
   now: number,
+  alone = false,
 ): void {
-  // A run a chat started asks in that chat, as a card of its turn (AU-222): never in the Bandeja, nor notified.
-  const inChat = startedInChat(store, run, e);
+  // A run a chat started asks in that chat, as a card of its turn (AU-222): never in the Bandeja, nor notified. One the
+  // assistant started asks in its conversation (AU-142), and where its step says too once he is no longer there.
+  const inChat = startedInChat(store, run, e) || (!alone && asksInTurn(store, run));
   if (!inChat) {
     const r = store.journal.automationRun(run);
     notifyAsks(store, id, run, e, automationLabel(id), (r && docOf(store, r)?.name) || "");
@@ -1076,7 +1101,7 @@ export function goOn(
   const going = lane.tail
     .then(() => carryOn(store, run, o.zone, box))
     .then((e) => {
-      if (e) chatEnded(store, run, e);
+      if (e || store.journal.automationRun(run)?.state === "failed") chatEnded(store, run, e);
       return e;
     })
     .catch((e) => {
@@ -1190,7 +1215,7 @@ async function carryOn(
     // to another question stays, with its own turn behind this one.
     const left = keptAnswers(store.journal.automationWait(run)?.answers ?? "{}");
     for (const step of Object.keys(answers)) delete left[step];
-    wait(store, id, run, result, result.ms, ended);
+    wait(store, id, run, result, result.ms, ended, !waitingAsks(kept).length);
     const whole = waitingAsks(result).some(([step, ask]) =>
       ask.questions.every((_, i) => String(i) in (left[step] ?? {})),
     );
@@ -1483,6 +1508,7 @@ function cancelWait(store: UserStore, r: AutomationRunRow, now: number): void {
 function chatEnded(store: UserStore, run: string, e: Execution | null): void {
   const r = store.journal.automationRun(run);
   if (r && startedInChat(store, run, r)) chatRunEnded(store, run, e, r.ended ?? Date.now());
+  else if (r) turnRunEnded(store, r, e);
 }
 
 /** Every waiting run of an automation is cancelled: it was turned off or deleted (AU-203). */
@@ -1541,6 +1567,8 @@ export function interruptRuns(store: UserStore, now = Date.now()): string[] {
   for (const run of ids) {
     // Cut while it went on after a wait: its questions left go with it.
     endAskCards(store, run, "expired", now);
+    // The conversation it was started from stops waiting for it.
+    chatEnded(store, run, null);
     const notice = keepNotice(store, run);
     if (notice) told(store, { automation: notice.automation, run, state: "interrupted", notice });
     // What it had called and waits goes with it; the one that called it goes on, and what hears a failure starts, once
@@ -1609,6 +1637,13 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
     cancelWait(store, r, hand.now);
     return null;
   }
+  undone(store, whole, hand);
+  if (waiting) cancelWait(store, r, hand.now);
+  return null;
+}
+
+/** What goes with runs just undone: they say so, Boni learns of it, and what they proposed is no longer there to accept. */
+function undone(store: UserStore, whole: readonly string[], hand: Hand): void {
   for (const run of whole) {
     const one = store.journal.automationRun(run);
     if (!one || one.undone !== null) continue;
@@ -1616,7 +1651,6 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
     // His hand undid it (a personal device: `undoAutomationRun`, `retryRun`): what it saved was wrong (AU-207).
     tellLearned(store, learnUndo(store, run, hand.now));
   }
-  if (waiting) cancelWait(store, r, hand.now);
   // What it still proposed goes with it: accepting it would save into a run undone (AU-193); each row's card of it
   // (AU-251) too, not only the one the run names.
   for (const run of whole) {
@@ -1628,7 +1662,42 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
       if (p && store.journal.proposal(p.id)?.status === "pending")
         store.journal.setProposal(p.id, "stale", hand.now);
   }
-  return null;
+}
+
+/**
+ * A turn of the conversation taken back with the runs it started (AU-142): all that it and they saved, in one
+ * transaction or nothing, as a run is with the ones it called. Those that wait are cancelled, and what they proposed
+ * goes. How many changes came back; null when none of its runs has anything to take back.
+ */
+export function undoWithTurn(
+  store: UserStore,
+  turn: string,
+  runs: readonly string[],
+  hand: Hand,
+): number | RunRefusal | null {
+  const rows = runs.flatMap((id) => {
+    const r = store.journal.automationRun(id);
+    return r && r.undone === null && !r.test ? [r] : [];
+  });
+  const whole = rows.flatMap((r) => wholeOf(store, r.id));
+  const going = goingIn(store, whole);
+  if (going) return { refused: "running", run: going };
+  const waiting = rows.filter((r) => r.state === "waiting");
+  const proposed = whole.some((id) => store.journal.automationRun(id)?.proposal);
+  if (!waiting.length && !proposed && !(whole.length && store.runUndoable(whole))) return null;
+  let n = 0;
+  // The turn's own changes are tried first also when its runs saved nothing: refused, no question nor proposal goes.
+  if (store.runUndoable([turn, ...whole]))
+    try {
+      n = store.undoRun([turn, ...whole], { actor: "user", device: hand.device }).length;
+    } catch (e) {
+      if (e instanceof StoreError && e.code === "conflict" && e.target)
+        return { refused: "changed", row: e.target, title: titleOf(store, e.target) };
+      if (!(e instanceof StoreError && e.code === "undo")) throw e;
+    }
+  undone(store, whole, hand);
+  for (const r of waiting) cancelWait(store, r, hand.now);
+  return n;
 }
 
 /** «Deshacer lo que hizo» (AU-18, AU-100): all it saved, in one transaction, or nothing and why. */
@@ -1685,6 +1754,7 @@ export async function retryRun(
   const button = pageStartOf(store, r.id);
   const call = callStartOf(r);
   const failed = failedStartOf(r);
+  const turn = turnStartOf(r);
   if (o.undo && r.undone === null && undoable(store, r.id)) {
     const refused = undoAll(store, r, hand);
     if (refused) return refused;
@@ -1700,6 +1770,8 @@ export async function retryRun(
     // One that another called gets what it was given, with its labels; one a failure started, that failure.
     ...(call ? { call: closedSince(store, r.at) ? closedCall(call) : call } : {}),
     ...(failed ? { failed } : {}),
+    // One the assistant started keeps the labels of what it was given; it is his press now, so it asks in the Bandeja.
+    ...(turn ? { turn: { ...(closedSince(store, r.at) ? closedCall(turn) : turn), run: "" } } : {}),
     ...(box ? { box } : {}),
   });
   if ("refused" in started || isError(started)) return started;
@@ -1713,7 +1785,7 @@ export async function retryRun(
 }
 
 /** What a call was given, closed to the models: he closed something since, and nothing says which of it that was (AU-166). */
-const closedCall = (c: CallStart): CallStart => ({
+const closedCall = <T extends Pick<CallStart, "label" | "fields">>(c: T): T => ({
   ...c,
   label: closedLabel(c.label),
   fields: Object.fromEntries(

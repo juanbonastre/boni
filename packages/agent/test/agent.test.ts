@@ -2215,7 +2215,7 @@ describe("a flow run from a turn (flows.run, docs/flujos.md F4)", () => {
     expect(child?.id).not.toBe(res.run);
   });
 
-  it("AU-225 · a converted flow is started as its automation: the hook gets what was typed, the flow of before does not run, and a value of a model or from outside is not passed as typed", async () => {
+  it("AU-225 · a converted flow is only its automation: a turn is not offered it nor runs it as a flow, and a page's button that names it starts the automation with what was typed", async () => {
     env = makeEnv();
     save({ id: "cuenta", trigger: { manual: true, inputs: [{ name: "titulo" }] } });
     env.store.journal.adoptFlow({
@@ -2247,15 +2247,16 @@ describe("a flow run from a turn (flows.run, docs/flujos.md F4)", () => {
         },
       ],
     });
-    // The planner still sees it among the flows it may run, though `flows()` no longer lists it.
+    // The assistant runs an automation only by `automations.run`, which asks whether it lets it (AU-142).
     const planner = fakePlanner([runIt(lit("hoy"))]);
     const agent = env.agent(planner, undefined, { runAutomation });
     const res = await agent.turn({ text: "ejecuta la cuenta de tareas", origin: PERSONAL });
-    expect(JSON.stringify(planner.requests[0])).toContain('"id":"cuenta"');
-    const pending = res.pending as { id: string };
-    // The planner's literal is a model's: never passed on as what he typed (the new trigger labels it as his).
-    const refused = await agent.confirm(res.run, pending.id, "personal");
-    expect(refused.error).toBe("tool-flow-input-outside");
+    expect(planner.requests[0]?.input).not.toHaveProperty("flows");
+    expect(res).toMatchObject({
+      status: "stopped",
+      pending: null,
+      error: "tool-flow-converted",
+    });
     expect(started).toEqual([]);
     // A page's button is its writer's: its literals are his, and they are passed on as typed.
     const own = env.agent(fakePlanner([]), undefined, { runAutomation });

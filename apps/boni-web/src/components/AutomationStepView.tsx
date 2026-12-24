@@ -22,6 +22,7 @@ import {
   CREATE_CHOSEN,
   callKindOf,
   FAILURE_TYPE,
+  FROM_ASSISTANT,
   FROM_AUTOMATIONS,
   isBoniTrigger,
   isExpr,
@@ -488,12 +489,19 @@ function ManyControl({
   );
 }
 
-/** A closed list without one of its options, unless it is chosen. */
-const without = (param: ParamSpec, option: string, value: ParamValue | undefined): ParamSpec =>
-  param.control === "choice" &&
-  Array.isArray(param.options) &&
-  !(Array.isArray(value) && value.includes(option))
-    ? { ...param, options: param.options.filter((o) => o !== option) }
+/** A closed list without some of its options, but for those chosen. */
+const without = (
+  param: ParamSpec,
+  gone: readonly string[],
+  value: ParamValue | undefined,
+): ParamSpec =>
+  param.control === "choice" && Array.isArray(param.options)
+    ? {
+        ...param,
+        options: param.options.filter(
+          (o) => !gone.includes(o) || (Array.isArray(value) && value.includes(o)),
+        ),
+      }
     : param;
 
 /** Yes or no. */
@@ -1256,6 +1264,8 @@ export function AutomationStepView({
   const whole = useMemo(() => wholeDraft(state.draft, library), [state.draft, library]);
   const linked = useStore((s) => s.pageLinks !== null);
   const callable = useCallable();
+  // «El asistente» of «La pueden iniciar» (AU-142), with a server that lets it run one.
+  const assisted = useStore((s) => s.pageLinks?.knows.includes(FROM_ASSISTANT) === true);
   const places = usePlaces(state.draft);
   const pageFields = usePageFields(NO_FIELDS);
   /** Whether the step says who may start the automation (AU-131). */
@@ -1793,10 +1803,18 @@ export function AutomationStepView({
                   />
                 ) : (
                   <Painted
-                    // «Otras automatizaciones» (AU-112) only with a server that has it: another would not publish it.
+                    // «Otras automatizaciones» (AU-112) and «El asistente» (AU-142) only with a server that has them:
+                    // another would not publish it.
                     param={
-                      param.key === START_FROM && !callable
-                        ? without(param, FROM_AUTOMATIONS, row.value)
+                      param.key === START_FROM
+                        ? without(
+                            param,
+                            [
+                              ...(callable ? [] : [FROM_AUTOMATIONS]),
+                              ...(assisted ? [] : [FROM_ASSISTANT]),
+                            ],
+                            row.value,
+                          )
                         : param
                     }
                     value={row.value}

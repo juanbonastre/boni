@@ -122,8 +122,12 @@ export const startedByWords = (t: T, b: PageButton): string =>
     { button: b.button, page: b.title || t("page.untitled") },
   );
 
-/** What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), its hour, or his hand. */
-function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from">): string {
+/**
+ * What started it when it was not a page: the one that called it (AU-112) or failed (AU-118), the assistant (AU-142), its
+ * hour, or his hand.
+ */
+function byWords(t: T, r: Pick<RunSummary, "startedBy" | "from" | "assistant">): string {
+  if (r.assistant) return t("auto.run.by.assistant");
   if (r.from && (r.startedBy === "automation" || r.startedBy === "failure"))
     return t(`auto.run.by.${r.startedBy}`, { name: r.from.name || t("auto.call.gone") });
   return t(r.startedBy === "schedule" ? "auto.run.by.schedule" : "auto.run.by.user");
