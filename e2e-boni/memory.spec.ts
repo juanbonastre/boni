@@ -48,6 +48,9 @@ const pick = async (page: Page, text: string, what: string) => {
     .getByRole("button", { name: `Más opciones: ${text}` })
     .click();
   await page.getByRole("menuitem", { name: what, exact: true }).click();
+  // The box takes the focus a frame later: a key pressed before then, as only a test does, would have it taken back.
+  if (what === "Cambiarlo…")
+    await expect(screen(page).getByRole("textbox", { name: "Qué recordar" })).toBeFocused();
 };
 const undo = (page: Page) => page.locator(".toast").getByRole("button", { name: "Deshacer" });
 const asked = async (page: Page, what: string) =>
