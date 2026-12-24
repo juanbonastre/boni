@@ -219,6 +219,22 @@ describe("external calendars and the account", () => {
     expect(server.fetch).not.toHaveBeenCalled();
   });
 
+  it("A-61 · logging out, or another account logging in, signs out the small window of the notes too (task 280)", async () => {
+    const server = fakeServer({ ana: [], bea: [] });
+    const { app, storage } = await start({}, [], server);
+    const signedOut = vi.fn(async () => ({ ok: true as const, value: null }));
+    const { setHost } = await import("./host.ts");
+    setHost({ notes: { signedOut }, storage, keys: "window" });
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    // The same account again, in the same place.
+    await app.getState().connectServer(URL_, "ana", PASSWORD);
+    expect(signedOut).not.toHaveBeenCalled();
+    await app.getState().connectServer(URL_, "bea", PASSWORD);
+    expect(signedOut.mock.calls).toEqual([[URL_]]);
+    await app.getState().disconnectServer();
+    expect(signedOut.mock.calls).toEqual([[URL_], [URL_]]);
+  });
+
   for (const [from, to, mine, theirs] of [
     ["ana", "bea", ANA, BEA],
     ["bea", "ana", BEA, ANA],

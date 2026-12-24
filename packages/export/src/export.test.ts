@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ensureSystemTypes } from "@boni/agent";
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
 import { openUserStore, type UserStore, type Writes } from "@boni/store";
+import { templatePage } from "@boni/views";
 import { afterEach, describe, expect, it } from "vitest";
 import { exportChunks, exportFiles, exportZip, jsonSchemaOf } from "./export.ts";
 import { ExportFormatError, importExport } from "./reimport.ts";
@@ -307,6 +308,27 @@ describe("the export", () => {
   });
 });
 
+describe("task 277 · a CSV's columns are called as in the table", () => {
+  it("by their names, a renamed one by its new one, and a name is a cell like any other", () => {
+    const s = store();
+    const id = makeType(s, "recado", "Recado", [field("nota", "text"), field("extra", "text")]);
+    const rename = (at: string, name: string) => {
+      const f = s.schema().types[id]?.fields.find((x) => x.key === at);
+      if (!f) throw new Error(`no field ${at}`);
+      s.applySchema(
+        { op: "rename_field", type: id, field: f.id, key: f.key, name, label: f.label },
+        { actor: "user" },
+      );
+    };
+    rename("nota", 'Nota "larga", con comas');
+    rename("extra", "=Extra");
+    entry(s, id, "recados/uno.md", { title: "Recado inventado", nota: "Uno", extra: "Dos" });
+    const [head] = text(readZip(exportZip(s, { now: NOW })), "csv/recado.csv").split("\r\n");
+    const title = s.schema().types[id]?.fields.find((f) => f.key === "title")?.name;
+    expect(head).toBe(`\ufeffid,${title},"Nota ""larga"", con comas",'=Extra,Nota del vault,body`);
+  });
+});
+
 describe("a list with no options yet", () => {
   it("is exported with a schema any validator takes (an `enum` is never empty), and comes back", () => {
     const s = store();
@@ -387,6 +409,234 @@ describe("the export comes back", () => {
     b.access.setGrant("mcp:lector", "t_persona", "none", "user:portatil");
     importExport(withChoice, b, { apply: true });
     expect(b.access.grants().map((g) => g.level)).toEqual(["none"]);
+  });
+
+  /** An account with a page and one under it, a conversation with a turn that waits, a memory and an extension. */
+  function withOwn(): UserStore {
+    const a = filled();
+    ensureSystemTypes(a);
+    const own = (type: string, id: string, values: Record<string, string>) =>
+      a.create(
+        type,
+        Object.fromEntries(
+          Object.entries(values).map(([k, value]) => [`f_${k}`, { value, label: SCHEMA }]),
+        ),
+        { actor: "system" },
+        id,
+      );
+    const words = (text: string, more = {}) =>
+      JSON.stringify({ version: 1, ...more, blocks: [{ id: "b1", type: "text", text }] });
+    const onOpen = { flow: "a_01flujo", acts: true };
+    own("page", "e_01pagina", {
+      title: "Viaje",
+      spec: words("Tres días", { onOpen }),
+    });
+    own("page", "e_01dentro", { title: "Maleta", parent: "e_01pagina", spec: words("Botas") });
+    own("page", "e_01registro", {
+      title: "Registro",
+      spec: words("De Boni", { template: "registro" }),
+    });
+    own("page", "e_01debajo", { title: "Mía", parent: "e_01registro", spec: words("Apunte") });
+    own("conversation", "e_01charla", { title: "Charla", last: "5" });
+    const said = { integrity: "user", sensitivity: "public", thirdParty: false, sources: [] };
+    own("turn", "e_01turno", {
+      request: "hola",
+      conversation: "e_01charla",
+      run: "r1",
+      status: "waiting",
+      replies: JSON.stringify([
+        { component: "text", data: { text: { t: "v", value: "Hecho", label: said } } },
+      ]),
+      pending: JSON.stringify({ kind: "confirm" }),
+    });
+    own("memory", "e_01memoria", { text: "Prefiere el tren" });
+    own("extension", "e_01ext", { key: "inventada", name: "Inventada", state: "on" });
+    return a;
+  }
+  const zipOf = (s: UserStore) =>
+    new Map(exportFiles(s, { now: NOW }).map((e) => [e.path, entryData(e)]));
+
+  it("A-27 · with the pages, the conversations, what Boni remembers and the extensions, once each (task 274)", () => {
+    const a = withOwn();
+    const files = zipOf(a);
+    const b = store();
+    const dry = importExport(files, b);
+    expect(dry).toMatchObject({ created: 13, failed: [] });
+    expect(importExport(files, b, { apply: true, trustLabels: true })).toMatchObject({
+      created: 13,
+      failed: [],
+    });
+    for (const type of ["page", "conversation", "memory", "extension"])
+      expect(
+        b.list(type).map((s) => [s.entity.id, s.entity.values]),
+        type,
+      ).toEqual(a.list(type).map((s) => [s.entity.id, s.entity.values]));
+    // What a turn waited for ran on the other server: it comes ended.
+    const { f_pending: _, ...turn } = a.get("e_01turno")?.entity.values ?? {};
+    expect(b.get("e_01turno")?.entity.values).toEqual({ ...turn, f_status: "stopped" });
+    expect(b.search("botas")).toEqual(["e_01dentro"]);
+    expect(importExport(files, b, { apply: true })).toMatchObject({ created: 0, failed: [] });
+    // Only the code writes them, and the log says that an import asked for it.
+    expect(b.log({ target: "e_01pagina" }).at(-1)).toMatchObject({ actor: "system", by: "import" });
+  });
+
+  it("A-27 · a file that may have been changed gives a page no word to start anything, nor an extension its place (task 274)", () => {
+    const b = store();
+    importExport(zipOf(withOwn()), b, { apply: true });
+    const page = b.get("e_01pagina");
+    expect(page?.entity.values.f_spec).not.toContain("acts");
+    expect(page?.entity.values.f_spec).toContain("a_01flujo");
+    expect(page?.labels.f_spec?.integrity).toBe("imported");
+    expect(b.get("e_01ext")?.entity.values.f_state).toBe("off");
+    const replies = JSON.parse(String(b.get("e_01turno")?.entity.values.f_replies));
+    expect(replies[0].data.text).toMatchObject({
+      value: "Hecho",
+      label: { integrity: "imported" },
+    });
+  });
+
+  it("A-27 · nor has a page or a turn that this version does not read as it is, and a broken record is named and does not stop the rest (task 274)", () => {
+    const files = zipOf(withOwn());
+    const edit = (
+      type: string,
+      change: (r: { id: string; values: Record<string, unknown> }) => void,
+    ) => {
+      const path = `json/${type}.ndjson`;
+      const rows = text(files, path).trim().split("\n");
+      files.set(
+        path,
+        Buffer.from(
+          rows
+            .map((l) => {
+              const r = JSON.parse(l);
+              change(r);
+              return `${JSON.stringify(r)}\n`;
+            })
+            .join(""),
+        ),
+      );
+    };
+    const start = { flow: "a_01flujo", acts: true };
+    const said = { integrity: "user", sensitivity: "public" };
+    edit("page", (r) => {
+      // A kind of block that is no more: refused as it is, read without it.
+      if (r.id === "e_01pagina")
+        r.values.spec = JSON.stringify({
+          version: 1,
+          onOpen: start,
+          blocks: [
+            { id: "m", type: "models" },
+            { id: "c", type: "control", kind: "text", name: "Ciudad", onChange: start },
+          ],
+        });
+      if (r.id === "e_01registro")
+        r.values.spec = JSON.stringify({ version: 1, template: "registro", blocks: [null] });
+      if (r.id === "e_01dentro") delete (r as { values?: unknown }).values;
+    });
+    edit("turn", (r) => {
+      r.values.replies = JSON.stringify([
+        { component: "text", data: { a: { t: "v", value: "x", label: said }, b: { t: "v" } } },
+      ]);
+    });
+    const b = store();
+    expect(importExport(files, b, { apply: true })).toMatchObject({
+      created: 12,
+      failed: [{ id: "e_01dentro", error: "no values" }],
+    });
+    expect(b.get("e_01pagina")?.entity.values.f_spec).not.toContain("acts");
+    const [reply] = JSON.parse(String(b.get("e_01turno")?.entity.values.f_replies));
+    for (const v of Object.values(reply.data))
+      expect(v).toMatchObject({ label: { integrity: "imported" } });
+    edit("turn", (r) => {
+      r.values.replies = "{}";
+    });
+    const c = store();
+    importExport(files, c, { apply: true, trustLabels: true });
+    expect(c.get("e_01turno")?.entity.values.f_replies ?? "").toBe("");
+  });
+
+  it("A-27 · what Boni made by itself here takes what comes, and what was changed here stays (task 274)", () => {
+    const a = withOwn();
+    const registro = templatePage("registro");
+    const put = (s: UserStore, type: string, values: Record<string, string>, id?: string) =>
+      s.create(
+        type,
+        Object.fromEntries(
+          Object.entries(values).map(([k, value]) => [`f_${k}`, { value, label: SCHEMA }]),
+        ),
+        { actor: "system" },
+        ...(id ? [id] : []),
+      ).entity.id;
+    const page = {
+      title: registro.title,
+      icon: registro.icon,
+      spec: JSON.stringify(registro.spec),
+    };
+    const preset = { key: "inventada", name: "De Boni", manifest: "{}", state: "on", preset: "2" };
+    const server = (his = false) => {
+      const s = store();
+      const title = his ? { title: "La mía" } : {};
+      const name = his ? { name: "La mía", preset: "" } : {};
+      return {
+        s,
+        page: put(s, "page", { ...page, ...title }),
+        ext: put(s, "extension", { ...preset, ...name }),
+      };
+    };
+    // Its own of both: they take his, whole, and what was under the page goes under it.
+    const b = server();
+    const files = zipOf(a);
+    const r = importExport(files, b.s, { apply: true, trustLabels: true });
+    expect(r).toMatchObject({ created: 13, existing: [], failed: [] });
+    expect(b.s.list("page")).toHaveLength(4);
+    expect(b.s.get(b.page)?.entity.values.f_spec).toContain("De Boni");
+    expect(b.s.get("e_01debajo")?.entity.values.f_parent).toBe(b.page);
+    expect(b.s.list("extension")).toHaveLength(1);
+    expect(b.s.get(b.ext)?.entity.values).toMatchObject({ f_name: "Inventada" });
+    expect(Number(b.s.get(b.ext)?.entity.values.f_preset || 0)).toBe(0);
+    // Again, nothing twice.
+    expect(importExport(files, b.s, { apply: true, trustLabels: true })).toMatchObject({
+      created: 0,
+    });
+    expect(b.s.list("page")).toHaveLength(4);
+    // Changed here: the page that comes is another, and the extension stays and is named.
+    const c = server(true);
+    const kept = importExport(files, c.s, { apply: true, trustLabels: true });
+    expect(kept.failed.map((f) => f.id)).toEqual(["e_01ext"]);
+    expect(c.s.list("page")).toHaveLength(5);
+    expect(c.s.get(c.page)?.entity.values.f_title).toBe("La mía");
+    expect(c.s.get(c.ext)?.entity.values.f_name).toBe("La mía");
+    // And a file that may have been changed never goes over an extension that is here.
+    const d = server();
+    expect(importExport(files, d.s, { apply: true }).failed.map((f) => f.id)).toEqual(["e_01ext"]);
+    expect(d.s.get(d.ext)?.entity.values.f_name).toBe("De Boni");
+  });
+
+  it("a note leads to the files it shows, and a file's own says which one it is (task 274)", () => {
+    const s = store();
+    const t = makeType(s, "archivo", "Archivos", [
+      { id: "f_file", key: "fichero", name: "Fichero", type: "file", label: SCHEMA },
+    ]);
+    const sha = s.putFile(new TextEncoder().encode("inventado"), "image/png");
+    const id = s.create(
+      t,
+      { f_title: { value: "plano.png", label: SCHEMA }, f_file: { value: sha, label: SCHEMA } },
+      META,
+    ).entity.id;
+    s.create(
+      t,
+      {
+        f_title: { value: "Nota", label: SCHEMA },
+        $body: { value: `![plano](boni:${id}) y [otro](boni:e_01nada)`, label: SCHEMA },
+      },
+      META,
+    );
+    const files = zipOf(s);
+    expect(text(files, "archivo/Nota.md")).toContain(
+      `![plano](../files/${sha}) y [otro](boni:e_01nada)`,
+    );
+    expect(text(files, "archivo/plano.png.md")).toContain(`files/${sha}`);
+    expect(text(files, "README.md")).toContain("`files/`");
   });
 
   it("carries a zone's attachments and keeps the zone when re-imported", () => {

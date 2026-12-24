@@ -188,6 +188,28 @@ test("AU-147 · a function is written and tried in the box, an automation calls 
   await expect.poll(() => notes(w), { timeout: 30_000 }).toEqual(["Hay 2", "Hay 2", "Hay 300"]);
 });
 
+test("AU-61 AU-146 · reloaded right after choosing a template, its steps are there and it was made once (task 275)", async () => {
+  const w = await (app as ElectronApplication).firstWindow();
+  const list = async () => {
+    await w
+      .locator(".sidebar")
+      .getByRole("button", { name: "Automatizaciones", exact: true })
+      .click();
+    const back = w.getByRole("button", { name: "Volver a Automatizaciones" });
+    if (await back.isVisible()) await back.click();
+  };
+  await list();
+  await w.locator(".content").getByRole("button", { name: "Nueva", exact: true }).first().click();
+  await w.locator(".auto-panel").getByRole("button", { name: "Avisarme si algo falla" }).click();
+  await expect(w.locator(".auto-card")).toHaveCount(2);
+  // At once: its creation is on its way, or done and not yet answered.
+  await w.reload();
+  await expect(w.locator(".auto-card")).toHaveCount(2);
+  await expect(head(w)).toContainText("Guardado");
+  await list();
+  await expect(w.getByText("Avisarme si algo falla", { exact: true })).toHaveCount(1);
+});
+
 test("AU-146 · a template of «Nueva» is made his: it says what is left, and published it runs", async () => {
   test.setTimeout(120_000);
   const w = await (app as ElectronApplication).firstWindow();

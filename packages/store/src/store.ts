@@ -65,6 +65,7 @@ import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealedHash, sealFile } from "./keys.ts";
 import { type Merger, openMerger } from "./merge.ts";
 import { migrate, migrated } from "./migrations.ts";
+import { searchTerms, searchText } from "./searchText.ts";
 import { openUndoBy, type UndoBy } from "./undoBy.ts";
 
 /**
@@ -306,7 +307,10 @@ export interface UserStore extends ChangesStore, Merger, UndoBy {
    * aside: those with them all in the title first (task 169: a title with the words in its middle came after notes
    * that only mentioned them), then those with them in the text; `in: "title"`, the first alone.
    */
-  search(text: string, opts?: { type?: TypeId; limit?: number; in?: "title" }): EntityId[];
+  search(
+    text: string,
+    opts?: { type?: TypeId; types?: readonly TypeId[]; limit?: number; in?: "title" },
+  ): EntityId[];
   /** The last operation's number: the version devices sync from. */
   version(): number;
   changesSince(version: number): {
@@ -844,7 +848,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       const insert = db.prepare("INSERT INTO links (src, field, dst, pos) VALUES (?, ?, ?, ?)");
       for (const [pos, dst] of ids.entries()) insert.run(e.id, f.id, dst, pos);
     }
-    // The search index: title and every text, nothing of deleted entities. A record's entry is found by its rowid
+    // The search index: title and what it says (searchText.ts), nothing of deleted entities. A record's entry is found by its rowid
     // (`fts_rows`, migration 31): FTS5 does not key `entity`, so finding it by that column read the whole index and a
     // write cost more the more records the store had (task 137). The entry keeps its rowid when it is rewritten.
     const at = db.prepare("SELECT rid FROM fts_rows WHERE entity = ?").get(e.id) as
@@ -853,17 +857,13 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     if (at) db.prepare("DELETE FROM entities_fts WHERE rowid = ?").run(at.rid);
     if (e.deleted === undefined && def) {
       const title = e.values[def.titleField];
-      const texts = def.fields
-        .filter((f) => (f.type === "text" || f.type === "longtext") && f.id !== def.titleField)
-        .map((f) => e.values[f.id])
-        .filter((v): v is string => typeof v === "string");
       const put = db
         .prepare("INSERT INTO entities_fts (rowid, entity, title, text) VALUES (?, ?, ?, ?)")
         .run(
           at?.rid ?? null,
           e.id,
           typeof title === "string" ? title : "",
-          [...texts, e.body ?? ""].join("\n"),
+          searchText(def, e.values, e.body),
         );
       if (!at)
         db.prepare("INSERT INTO fts_rows (entity, rid) VALUES (?, ?)").run(
@@ -1141,44 +1141,70 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       (db.prepare("SELECT after FROM ops WHERE seq = ?").get(seq) as { after: string }).after,
     ).op;
 
+  /** Whether a record is in the trash because its making was undone. */
+  function undoneMaking(e: Entity): boolean {
+    if (e.deleted === undefined) return false;
+    const made = db.prepare("SELECT seq FROM ops WHERE target = ? AND kind = 'create'").get(e.id) as
+      | { seq: number }
+      | undefined;
+    return made !== undefined && !active(Number(made.seq));
+  }
+
+  /**
+   * A change of a list's options taken back (task 219): the value each record it touched goes back to, or the record in
+   * its way, which chose since an option that goes with it. One written since is not in the way (task 277): it stays as
+   * it is, and in a list of several the options that come back join it.
+   */
+  function optionsBack(op: OpRow, before: SchemaBefore): { way: string } | SchemaBefore["values"] {
+    const back = before.op as Extract<SchemaOp, { op: "set_options" }>;
+    const field = schema.types[back.type]?.fields.find((f) => f.id === back.field);
+    if (!field) return before.values;
+    const ids = (o: readonly { id: string }[] | undefined) => (o ?? []).map((x) => x.id);
+    const [had, has] = [ids(back.options), ids(field.options)];
+    const [coming, going] = [
+      had.filter((id) => !has.includes(id)),
+      has.filter((id) => !had.includes(id)),
+    ];
+    if (!going.length && !Object.keys(before.values).length) return before.values;
+    // An undo itself: the values it put back are what the change it undid had kept.
+    const undid =
+      op.undoes === null
+        ? undefined
+        : (history.read("WHERE seq = ?", [op.undoes])[0]?.content.before as unknown as
+            | SchemaBefore
+            | undefined);
+    const out: SchemaBefore["values"] = {};
+    for (const t of branch(schema, back.type))
+      for (const { entity: e } of readType(t, true, false)) {
+        const v = e.values[field.id] ?? null;
+        const was = before.values[e.id]?.[field.id];
+        // One an undo gave back its options holds them because of it.
+        const put = undid?.values[e.id]?.[field.id];
+        if ((put === undefined || was === undefined) && holdsAny(v, going) && !undoneMaking(e))
+          return { way: e.id };
+        if (was === undefined) continue;
+        const mine = put !== undefined && JSON.stringify(v) === JSON.stringify(put);
+        if (mine || JSON.stringify(v) === JSON.stringify(without(was, coming)))
+          out[e.id] = { [field.id]: was };
+        else if (Array.isArray(was)) {
+          const now = Array.isArray(v) ? (v as string[]) : [];
+          const more = (was as string[]).filter((x) => coming.includes(x) && !now.includes(x));
+          if (more.length) out[e.id] = { [field.id]: [...now, ...more] };
+        }
+      }
+    return out;
+  }
+
   /**
    * A record whose value of a field was written after that field's change of kind (task 209), or null: one the change
-   * touched holds something else than what it left there, or another holds a value; after a change of its options (task
-   * 219), one it took an option from, or one with an option added then. Taking the change back would
+   * touched holds something else than what it left there, or another holds a value. Taking the change back would
    * overwrite or empty it. Not one made later whose making was undone (a run's own, undone newest first).
    */
   function writtenSince(op: OpRow, before: SchemaBefore): string | null {
     const back = before.op;
-    if (back.op !== "change_field_type" && back.op !== "set_options") return null;
+    if (back.op !== "change_field_type") return null;
     const now = schema.types[back.type]?.fields.find((f) => f.id === back.field);
     if (!now) return null;
-    const undoneMaking = (e: Entity) => {
-      if (e.deleted === undefined) return false;
-      const made = db
-        .prepare("SELECT seq FROM ops WHERE target = ? AND kind = 'create'")
-        .get(e.id) as { seq: number } | undefined;
-      return made !== undefined && !active(Number(made.seq));
-    };
-    if (back.op === "set_options") {
-      // Its options as they were: in the way, a value it took one from that is another by now, and one that has an
-      // option which taking it back would remove.
-      const ids = (o: readonly { id: string }[] | undefined) => new Set((o ?? []).map((x) => x.id));
-      const [had, has] = [ids(back.options), ids(now.options)];
-      const taken = [...had].filter((id) => !has.has(id));
-      const added = [...has].filter((id) => !had.has(id));
-      if (!added.length && !Object.keys(before.values).length) return null;
-      for (const t of branch(schema, back.type))
-        for (const { entity: e } of readType(t, true, false)) {
-          const v = e.values[now.id] ?? null;
-          const was = before.values[e.id]?.[now.id];
-          const same =
-            was === undefined
-              ? !holdsAny(v, added)
-              : JSON.stringify(v) === JSON.stringify(without(was, taken));
-          if (!same && !undoneMaking(e)) return e.id;
-        }
-      return null;
-    }
     const { options: _o, ...rest } = now;
     const was = {
       ...rest,
@@ -1280,9 +1306,16 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
     const back = op.kind === "schema" ? (before as unknown as SchemaBefore).op : null;
     const kindOf =
       back?.op === "change_field_type" || back?.op === "set_options" ? back.field : null;
-    const changed = laterInEffect(op, kindOf)
+    const later = laterInEffect(op, kindOf);
+    const options =
+      !later && back?.op === "set_options"
+        ? optionsBack(op, before as unknown as SchemaBefore)
+        : null;
+    const changed = later
       ? op.target
-      : kindOf !== null && writtenSince(op, before as unknown as SchemaBefore);
+      : options && typeof options.way === "string"
+        ? options.way
+        : kindOf !== null && writtenSince(op, before as unknown as SchemaBefore);
     if (changed)
       throw new StoreError("conflict", `"${changed}" changed since operation ${seq}`, changed);
     switch (op.kind) {
@@ -1303,7 +1336,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
           (before as unknown as SchemaBefore).op,
           meta,
           seq,
-          (before as unknown as SchemaBefore).values,
+          (options as SchemaBefore["values"] | null) ?? (before as unknown as SchemaBefore).values,
         );
       case "purge":
         throw new StoreError("undo", `"${op.target}" was deleted for good`, op.target);
@@ -1616,20 +1649,18 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         field: string;
       }[],
     search(text, o = {}) {
-      // Every word as a quoted prefix: the text is never FTS syntax (no operators, no columns). Composed (NFC), so a
-      // decomposed accent does not split a word; the index folds accents and case (unicode61).
-      const words = text.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
-      if (!words.length) return [];
-      const terms = words.map((w) => `"${w}"*`).join(" ");
+      const terms = searchTerms(text);
+      if (terms === null) return [];
       const limit = o.limit ?? 50;
+      const of = o.type ? [o.type] : (o.types ?? null);
       const found = (q: string) =>
         (
           db
             .prepare(
               `SELECT f.entity AS id FROM entities_fts f JOIN entities e ON e.id = f.entity
-               WHERE entities_fts MATCH ? AND e.deleted IS NULL ${o.type ? "AND e.type = ?" : ""} ORDER BY rank LIMIT ?`,
+               WHERE entities_fts MATCH ? AND e.deleted IS NULL ${of ? `AND e.type IN (${of.map(() => "?").join(", ")})` : ""} ORDER BY rank LIMIT ?`,
             )
-            .all(...([q, ...(o.type ? [o.type] : []), limit] as (string | number)[])) as {
+            .all(...([q, ...(of ?? []), limit] as (string | number)[])) as {
             id: string;
           }[]
         ).map((r) => r.id);

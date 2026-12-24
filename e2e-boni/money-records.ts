@@ -14,6 +14,7 @@ export const F = {
   catName: "f_01m6cnombre",
   date: "f_01m6mfecha",
   amount: "f_01m6mimporte",
+  currency: "f_01m6currency",
   category: "f_01m6mcategoria",
   merchant: "f_01m6mcomercio",
   account: "f_01m6mcuenta",
@@ -64,6 +65,7 @@ const types: Record<string, TypeDef> = {
       field(F.category, "category", "Categoría", "relation", {
         relation: { target: CAT, many: false },
       }),
+      field(F.currency, "currency", "Moneda", "text"),
       field(F.account, "account", "Cuenta", "select", { options: ACCOUNTS.map((o) => ({ ...o })) }),
     ],
   } as unknown as TypeDef,
@@ -117,14 +119,17 @@ export function moneyTypes() {
     name: t.name,
     icon: "",
     titleField: t.titleField,
-    fields: t.fields.map((f) => ({
-      id: f.id,
-      key: f.key,
-      name: f.name,
-      type: f.type,
-      ...(f.relation ? { relation: f.relation } : {}),
-      ...(f.options ? { options: f.options.map((o) => ({ id: o.id, name: o.name })) } : {}),
-    })),
+    // The currency is there for the engine only: no screen of these specs has a column of it.
+    fields: t.fields
+      .filter((f) => f.id !== F.currency)
+      .map((f) => ({
+        id: f.id,
+        key: f.key,
+        name: f.name,
+        type: f.type,
+        ...(f.relation ? { relation: f.relation } : {}),
+        ...(f.options ? { options: f.options.map((o) => ({ id: o.id, name: o.name })) } : {}),
+      })),
     ...((t as { roles?: object }).roles ? { roles: (t as { roles?: object }).roles } : {}),
     count: 0,
     level: "visible",

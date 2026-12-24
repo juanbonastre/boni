@@ -1,4 +1,4 @@
-import { controlsOf, runRowTarget, withPassed } from "@boni/views";
+import { controlsOf, currencyOf, runRowTarget, withPassed } from "@boni/views";
 import { type ReactNode, useEffect, useState } from "react";
 import type { DataRow, DataType, DataValue } from "../core/agent.ts";
 import type { ChartRows } from "../core/api.ts";
@@ -226,7 +226,8 @@ function RowList({
     type.roles?.date ??
     type.roles?.start ??
     type.fields.find((f) => f.type === "date" || f.type === "datetime")?.id;
-  const words = (id: string | undefined, v: DataValue | undefined): string => {
+  const words = (id: string | undefined, all: DataRow["values"]): string => {
+    const v = all[id ?? ""];
     const f = type.fields.find((x) => x.id === id);
     if (!f || v === undefined || v === null || v === "") return "";
     if (f.type === "relation" || f.options) {
@@ -236,9 +237,9 @@ function RowList({
           : (f.options?.find((o) => o.id === x)?.name ?? String(x));
       return (Array.isArray(v) ? v : [v]).map(name).join(", ");
     }
-    // The amount of a collection of money is euros, a number or not, as everywhere it is added up.
+    // The amount of a collection of money is money, a number or not, as everywhere it is added up.
     if (typeof v === "number" && type.roles?.amount === f.id)
-      return showValue(f, { amount: v, currency: "EUR" }, locale);
+      return showValue(f, { amount: v, currency: currencyOf(type.fields, all, v) }, locale);
     return showValue(f, v, locale);
   };
   if (!rows.length) return <p className="muted">{t("rows.none")}</p>;
@@ -251,11 +252,9 @@ function RowList({
               {titleShown(type, String(r.values[type.titleField] ?? "")) || t("page.untitled")}
             </span>
             <span className="muted small rows-panel-sub">
-              {[words(dateField, r.values[dateField ?? ""]), words(group, r.values[group ?? ""])]
-                .filter(Boolean)
-                .join(" · ")}
+              {[words(dateField, r.values), words(group, r.values)].filter(Boolean).join(" · ")}
             </span>
-            {field && <span className="rows-panel-value">{words(field, r.values[field])}</span>}
+            {field && <span className="rows-panel-value">{words(field, r.values)}</span>}
           </>
         );
         return (

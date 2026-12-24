@@ -707,10 +707,11 @@ describe("the record of a run (F14d)", () => {
     async () => {
       const { first, year } = yearOfRuns();
       const F = SYS.flows;
-      // The heap settled before it: collecting the setup took some 200 ms inside it, and the list takes about 6.
-      const listed = measure(() => flowsCollection(store).rows, { on: "clock" });
-      under(listed, 60);
-      const list = listed.value;
+      // Collected first and on this thread's CPU, as the map below: the year's garbage fell in this read now and then in
+      // CI, 122 to 138 ms for what takes about 13 (task 277).
+      const read = measure(() => flowsCollection(store).rows, { on: "cpu" });
+      under(read, 60, "the list of 200 automations and a year of runs");
+      const list = read.value;
       const row = list.find((r) => r.id === `${F.automation}${first.id}`);
       expect(row?.values[F.runs]).toBe(year);
       expect(row?.values[F.last]).toBe(new Date(NOW - HOUR).toISOString());

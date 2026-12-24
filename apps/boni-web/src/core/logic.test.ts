@@ -27,7 +27,7 @@ describe("chart math", () => {
   it("Spanish money and numbers", () => {
     expect(M.euros(1234.56)).toBe("1.234,56 €");
     expect(M.euros(82.14)).toBe("82,14 €");
-    expect(M.eurosAuto(1260.56)).toBe("1.261 €");
+    expect(M.formatAuto(1260.56)).toBe("1.261 €");
     expect(M.euros(-60)).toBe("-60,00 €");
     expect(M.compact(2500)).toBe("2,5 mil");
     expect(M.compact(1000)).toBe("1 mil");

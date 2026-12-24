@@ -455,7 +455,7 @@ type Missing = "closed" | "gone";
 
 /** What a chart's numbers are, to tell whether two of them say the same. */
 const numbersOf = (d: ChartData) =>
-  JSON.stringify([d.total, d.series.map((x) => x.points.map((p) => [p.key, p.value]))]);
+  JSON.stringify([d.unit, d.total, d.series.map((x) => x.points.map((p) => [p.key, p.value]))]);
 
 /** The label of everything read, joined a few at a time: a collection has thousands of rows. */
 function joined(first: Label, rest: readonly Label[]): Label {
@@ -545,7 +545,9 @@ function screenReader(
 
   /** A chart's numbers as the planner may use them: its total, and its points as names and values, in their order. */
   const figures = (data: ChartData, l: Label): Record<string, Val> => {
-    const out: Record<string, Val> = { unit: leaf(data.unit, code) };
+    // A currency column may hold any text: only what reads as a unit is code's, never what somebody wrote there.
+    const unit = /^(|min|[A-Z]{3})$/.test(data.unit) ? data.unit : "?";
+    const out: Record<string, Val> = { unit: leaf(unit, code) };
     // What it says under its name: the days it counts, in words («octubre 2026»).
     if (data.subtitle) out.span = leaf(data.subtitle, l);
     if (data.total !== null) out.total = leaf(data.total, l);

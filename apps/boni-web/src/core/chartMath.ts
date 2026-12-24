@@ -18,13 +18,16 @@ export function ticks(max: number, count = 4, min = 0): number[] {
 }
 
 /** Money: "1.234,56 €", "€1,234.56"; or without decimals ("1.235 €") when `decimals` is false. */
-export const euros = (value: number, decimals = true): string =>
-  plain(F.money(value, { decimals }));
+export const euros = (value: number, decimals = true): string => amount(value, "EUR", decimals);
+/** The same in any currency; one by a word of the owner's («yenes») after its number. */
+const amount = (value: number, currency: string, decimals: boolean): string => {
+  const text = F.money(value, { currency, decimals });
+  return plain(/^[A-Z]{3}$/.test(currency) ? text : `${text} ${currency}`);
+};
+/** A chart's unit is a time ("min"), a plain count ("") or the currency of its amounts. */
+export const isMoney = (unit: string) => unit !== "" && unit !== "min";
 /** An axis measures a label by its letters: a plain space, not the one that never breaks. */
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
-
-/** Best format for a label: no decimals from 100 up. */
-export const eurosAuto = (value: number) => euros(value, Math.abs(value) < 100);
 
 /** Plain number, with one decimal at most: 1.234 or 2,5; "1,234" or "2.5" in English. */
 export const number = (value: number): string => F.number(value, 1);
@@ -35,13 +38,13 @@ const minutes = (value: number) => {
   return `${value < 0 && whole ? "-" : ""}${durationText(whole)}`;
 };
 
-/** A value in the chart's unit: money ("EUR"), a time in minutes ("min") or a plain count (""). */
+/** A value in the chart's unit: money (its currency), a time in minutes ("min") or a plain count (""). */
 export const format = (value: number, unit = "EUR", decimals = true) =>
-  unit === "EUR" ? euros(value, decimals) : unit === "min" ? minutes(value) : number(value);
+  isMoney(unit) ? amount(value, unit, decimals) : unit === "min" ? minutes(value) : number(value);
 
-/** Best format for a label in the chart's unit. */
+/** Best format for a label in the chart's unit: money has no decimals from 100 up. */
 export const formatAuto = (value: number, unit = "EUR") =>
-  unit === "EUR" ? eurosAuto(value) : format(value, unit);
+  format(value, unit, Math.abs(value) < 100);
 
 /**
  * How the values shown together (a chart's labels, a bar list) are written, all with the same decimals: «90,00 €» beside
@@ -53,9 +56,9 @@ export function alike(
   unit = "EUR",
   { short = false, digits = 1 } = {},
 ): (value: number) => string {
-  if (unit === "EUR") {
+  if (isMoney(unit)) {
     const cents = !short || values.every((v) => Math.abs(v) < 100);
-    return (v) => euros(v, cents);
+    return (v) => amount(v, unit, cents);
   }
   if (unit === "min") return minutes;
   const own = (v: number) => String(Number(v.toFixed(digits))).split(".")[1]?.length ?? 0;

@@ -110,7 +110,7 @@ import { optionColor } from "../core/optionColor.ts";
 import { isOwnType } from "../core/ownNames.ts";
 import { firstRows, phoneSections } from "../core/phoneList.ts";
 import { chipTitle, pointAttrs } from "../core/pointing.ts";
-import { sortRows } from "../core/rowOrder.ts";
+import { keepOrder, sortRows } from "../core/rowOrder.ts";
 import type { RowsLeft } from "../core/rowParts.ts";
 import { type CalcResult, calcValue, groupable, groupRows } from "../core/tableCalc.ts";
 import { forgetUnread, keepUnread, unreadOf } from "../core/unreadTyping.ts";
@@ -208,6 +208,29 @@ const LAYOUTS: Layouts = [
 const NO_CONTROLS: readonly ControlBlock[] = [];
 const isList = (layout: DatabaseView["layout"]) => layout === "table" || layout === "list";
 export const PageControls = createContext<readonly ControlBlock[]>(NO_CONTROLS);
+
+/** What opens over a table while it is used, drawn elsewhere on the page: pressing in it is not leaving the table. */
+const OVER = ".pop-box, .modal, .toast, .db-selinfo";
+/** Its head and the bar of what it asks: going there is leaving its rows, and puts them in order. */
+const HEAD = ".db-head, .db-bar";
+/** Whether the person is in its rows: the last thing pressed, or that took the focus, is of them. */
+function useInUse(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [inUse, setInUse] = useState(false);
+  useEffect(() => {
+    const at = (e: Event) => {
+      const el = e.target;
+      if (!(el instanceof Element) || el.closest(OVER)) return;
+      setInUse(!!ref.current?.contains(el) && !el.closest(HEAD));
+    };
+    document.addEventListener("pointerdown", at, true);
+    document.addEventListener("focusin", at, true);
+    return () => {
+      document.removeEventListener("pointerdown", at, true);
+      document.removeEventListener("focusin", at, true);
+    };
+  }, []);
+  return inUse;
+}
 
 export function DatabaseBlock({
   source,
@@ -336,12 +359,23 @@ export function DatabaseBlock({
   // value («mayor que 10») would hide it, and an order could leave it below the rows loaded.
   const asks = JSON.stringify([source, view.filter, view.sort, view.layout, q, ask]);
   const [added, setAdded] = useState<{ asks: string; ids: string[] }>({ asks, ids: [] });
+  // While it is being used, its rows stay where they were seen: one edited in the column it goes by would leave from
+  // under the next click (task 277). It is put in order again when the person goes elsewhere, or asks it another thing.
+  const inUse = useInUse(section);
+  const seen = useRef<{ asks: string; ids: string[] }>({ asks, ids: [] });
+  const steady = useMemo(
+    () => (inUse && seen.current.asks === asks ? keepOrder(kept, seen.current.ids) : kept),
+    [kept, inUse, asks],
+  );
+  useLayoutEffect(() => {
+    seen.current = { asks, ids: steady.map((r) => r.id) };
+  }, [steady, asks]);
   const sorted = useMemo(() => {
     const news = (added.asks === asks ? added.ids : []).flatMap(
       (id) => found.find((r) => r.id === id) ?? [],
     );
-    return news.length ? [...news, ...kept.filter((r) => !news.includes(r))] : kept;
-  }, [added, asks, found, kept]);
+    return news.length ? [...news, ...steady.filter((r) => !news.includes(r))] : steady;
+  }, [added, asks, found, steady]);
   // Back from a row's page, that row is loaded, however far down it was, and has the focus (task 219).
   const left = useRef(rowJustLeft());
   const at = left.current ? sorted.findIndex((r) => r.id === left.current) : -1;

@@ -270,9 +270,9 @@ export function serve(app: App, listener: Listener): Server {
   const handle = app.handler(listener);
   // A slow client cannot hold a connection open forever while sending its request (the live stream's
   // answer is long, its request is not): 30 s to send it whole. A file dropped on Boni's window may be 1 GB
-  // (A-24): it may take as long as it keeps arriving, and stops after a minute with nothing.
+  // (A-24), and a pasted one goes as slowly as the connection: it may take as long as it keeps arriving, and stops after a minute with nothing.
   const server = createServer((req, res) => {
-    if (req.method === "POST" && (req.url ?? "").startsWith(UPLOAD_PATH)) {
+    if (carriesFile(req.method, req.url ?? "")) {
       req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.socket.destroy());
       res.once("close", () => req.socket.setTimeout(0));
     } else {
@@ -291,7 +291,13 @@ export function serve(app: App, listener: Listener): Server {
 /** How long a request may take to arrive whole; an upload instead, how long it may stall (A-24). */
 export const REQUEST_MS = 30_000;
 export const UPLOAD_IDLE_MS = 60_000;
-const UPLOAD_PATH = "/api/data/files/upload";
+/**
+ * Whether a request brings a file, dropped (`/api/data/files/upload`) or pasted into a page (`/api/data/files`, up to 7 MB):
+ * it is not cut while it keeps arriving. A pasted one had 30 s, never enough on a slow connection however many times it
+ * was tried (task 274).
+ */
+export const carriesFile = (method: string | undefined, url: string): boolean =>
+  method === "POST" && /^\/api\/data\/files(\/upload)?(\?|$)/.test(url);
 
 /**
  * The server's state and routes. The tailnet entry and the public one are two servers over the same
@@ -634,10 +640,11 @@ export function makeApp(opts: ServerOptions): App {
         }
         case "POST /api/agent/automations": {
           const b = await bodyOf(req);
-          return automation("automations.create", {
-            automation: b.automation,
-            ...(typeof b.page === "string" ? { page: b.page } : {}),
-          });
+          return automation(
+            "automations.create",
+            { automation: b.automation, ...(typeof b.page === "string" ? { page: b.page } : {}) },
+            startWord(b.once),
+          );
         }
         case "PUT /api/agent/automations/:id/draft": {
           const b = await bodyOf(req);

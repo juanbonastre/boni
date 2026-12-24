@@ -1,4 +1,5 @@
 // What a chip under a record's title says on the phone (docs/design-guide.md, «El móvil»): which field, and its value.
+import { currencyOf } from "@boni/views";
 import { Check } from "lucide-react";
 import type { DataField, DataType, DataValue } from "../core/agent.ts";
 import { moneyText } from "../core/recordLine.ts";
@@ -7,13 +8,13 @@ import { moneyText } from "../core/recordLine.ts";
 export function RowChip({
   type,
   field,
-  value,
+  values,
   text,
   lang,
 }: {
   type: DataType;
   field: DataField;
-  value: DataValue | undefined;
+  values: Readonly<Record<string, DataValue>>;
   text: string;
   lang: string;
 }) {
@@ -26,11 +27,14 @@ export function RowChip({
     );
   // Already says whose it is («Fecha: vacío»).
   if (text.startsWith(`${field.name}:`)) return <>{text}</>;
+  const value = values[field.id];
   const amount = field.id === type.roles?.amount && typeof value === "number";
   return (
     <>
       <span className="m-chip-name">{field.name}</span>{" "}
-      {amount ? moneyText({ amount: value, currency: "EUR" }, lang) : text}
+      {amount
+        ? moneyText({ amount: value, currency: currencyOf(type.fields, values, value) }, lang)
+        : text}
     </>
   );
 }

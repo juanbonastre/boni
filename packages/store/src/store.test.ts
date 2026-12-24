@@ -1153,6 +1153,84 @@ describe("the store", () => {
     expect([kind(), value(b), value(empty), value(own)]).toEqual(["number", 12.5, 7, 8]);
   });
 
+  it("an option deleted comes back to the rows that had it after one of them was edited, and what was written since stays, also when it is done again (task 277)", () => {
+    const { store } = fresh();
+    const options = ["Uno", "Dos", "Tres"].map((name, i) => ({
+      id: `o_${i + 1}`,
+      name,
+      label: OWNER,
+    }));
+    const add = (id: string, type: "select" | "multiselect") =>
+      store.applySchema(
+        {
+          op: "add_field",
+          type: "t_libro",
+          field: { id, key: id.slice(2), name: id, type, label: OWNER, options },
+        },
+        me,
+      );
+    add("f_una", "select");
+    add("f_varias", "multiselect");
+    const write = (id: string, f: string, value: string | string[] | null) =>
+      store.update(id, { [f]: { value, label: OWNER } }, me);
+    const make = (una: string | null, varias: string[]) => {
+      const { id } = store.create("t_libro", { f_titulo: { value: "A", label: OWNER } }, me).entity;
+      write(id, "f_una", una);
+      write(id, "f_varias", varias);
+      return id;
+    };
+    const rows = [
+      make("o_1", ["o_1", "o_2"]),
+      make("o_1", ["o_2", "o_1"]),
+      make("o_1", ["o_1"]),
+      make("o_2", ["o_2"]),
+    ];
+    const [, changed, emptied, other] = rows as [string, string, string, string];
+    const of = (f: string) => rows.map((id) => store.get(id)?.entity.values[f] ?? null);
+    const names = (f: string) =>
+      store
+        .schema()
+        .types.t_libro?.fields.find((x) => x.id === f)
+        ?.options?.map((o) => o.id);
+    const drop = (f: string, run: string) =>
+      store.applySchema(
+        { op: "set_options", type: "t_libro", field: f, options: options.slice(1) },
+        agent(run),
+      );
+    drop("f_una", "r1");
+    write(changed, "f_una", "o_3");
+    write(other, "f_una", "o_3");
+    store.undoRun("r1", agent("r2"));
+    expect(names("f_una")).toEqual(["o_1", "o_2", "o_3"]);
+    expect(of("f_una")).toEqual(["o_1", "o_3", "o_1", "o_3"]);
+    // Chosen by hand since in a row the undo gave nothing back to: doing it again does not take it from there.
+    write(changed, "f_una", "o_1");
+    expect(() => store.undoRun("r2", me)).toThrow(/changed since/);
+    write(changed, "f_una", "o_3");
+    // Done again, after another edit: the option goes from who has it, and only that.
+    write(emptied, "f_una", "o_2");
+    store.undoRun("r2", me);
+    expect(names("f_una")).toEqual(["o_2", "o_3"]);
+    expect(of("f_una")).toEqual([null, "o_3", "o_2", "o_3"]);
+
+    drop("f_varias", "r3");
+    write(changed, "f_varias", ["o_2", "o_3"]);
+    write(emptied, "f_varias", ["o_3"]);
+    store.undoRun("r3", agent("r4"));
+    expect(of("f_varias")).toEqual([
+      ["o_1", "o_2"],
+      ["o_2", "o_3", "o_1"],
+      ["o_3", "o_1"],
+      ["o_2"],
+    ]);
+    // The option chosen by hand in another row since: doing it again would take it from there unasked.
+    write(other, "f_varias", ["o_1"]);
+    expect(() => store.undoRun("r4", me)).toThrow(/changed since/);
+    write(other, "f_varias", ["o_2"]);
+    store.undoRun("r4", me);
+    expect(of("f_varias")).toEqual([["o_2"], ["o_2", "o_3"], ["o_3"], ["o_2"]]);
+  });
+
   it("a removed field keeps its values, so undoing the removal gives them back", () => {
     const { store } = fresh();
     const a = store.create(

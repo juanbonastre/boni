@@ -505,7 +505,8 @@ any interface is the vault note `wiki/temas/diseno-de-interfaces.md`. Here, what
     opened after that says «Página en la papelera» or «Fila borrada» in a toast and leaves what was open.
     The cells of the notice are kept on the device until decided, also when «Sobrescribir» is refused. In a browser,
     closing or loading the page again asks first while something typed is kept nowhere (`core/leaving.ts`): a form's
-    panel, a cell that does not read, an automation changed elsewhere, a proposal being corrected.
+    panel, a cell that does not read, an automation changed elsewhere, a proposal being corrected, a file still going up
+    (task 274: a table's, the conversation's or one pasted into a text).
   - **Over a limit** (task 217). No field cuts in silence. A paste or a drop that does not fit in a field with a limit
     says «Texto cortado: aquí caben 120 caracteres» in a toast (`core/cutPaste.ts`, one listener for every field, now
     and later). Where cutting would lose what was meant (a message to Boni, 8,000; a note, 1,000,000; a collection's
@@ -839,7 +840,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   has no place for these, says how many they are after its period («Desde siempre · 3 sin fecha»). A period is written
   one way everywhere, the whole of it, as it is counted: «diciembre 2026», «2026», «22 nov 2026 - 21 dic 2026»; only
   beside what it is compared with does it add « - hasta hoy», since there both stop at the same day; and the money's charts,
-  when some movement of it is in another currency, « - sin contar 2 en otra moneda» (task 257). A number is always
+  when some movement of it is in another currency, « - sin contar 2 en otra moneda» (task 257); a page's
+  number or chart is in the currency most of its rows are in, and says the same of the rest (task 277). A number is always
   read whole: in a narrow column it is written smaller, never cut, and a bar list puts each label over its bar (task
   223). «Fecha que cuenta»
   shows the field in use, never «—» when there is one. A page computes 50 of them: the ones after say «Máximo 50
@@ -924,7 +926,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   never empty. Why one was not run is a sentence that says what to do («marca «El asistente» en «La pueden iniciar»…»),
   never a code. In «Ejecuciones» its third line says «La ejecutó el asistente». Deleting a conversation where one waits, or
   a page's chat, takes its question to the Bandeja, and the notice says it after «Conversación en la papelera ·», with
-  «Deshacer»; a file, only answered in its conversation, says so on its card and has nothing to write in (task 267).
+  «Deshacer»; one that asks for a file takes it on its card there too (task 275).
 - **Automations that a change starts** (task 88, F18, AU-113, AU-117, D-90; `components/AutomationStepView.tsx`,
   `components/AutomationTest.tsx`). The trigger asks for its collection first, then when, and its conditions are the
   table's filter («Solo estas filas») with fixed values only. What a field held before is dragged as «Importe (antes)»,
@@ -1052,7 +1054,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   chip (the order's says its columns; a filter's says itself, «Estado es Leído»). Ordenar shows it with
   the order's chip open: each column it sorts by, in the order they count, with Ascendente or Descendente and its
   cross, and «Ordenar también por» for one more, which breaks the ties of those before (task 219); a list sorts by its
-  values' own order; Filtro with «+ Filtro» open (the
+  values' own order. While its rows are being used they stay where they were seen, so one edited in a column of the order
+  does not leave from under the next click: they are put in order on pressing anywhere else (its head and its bar
+  too; task 277). Filtro with «+ Filtro» open (the
   properties): a property chosen adds its rule and opens its chip for the condition and the value; a rule without
   its value yet filters nothing. Under the properties, after a line, **«Filtro avanzado»** (Notion's «Add advanced
   filter»; task 75): a filter of several rules in one chip, «2 reglas» (its rules in words on hover and for a screen
@@ -1403,7 +1407,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   Boni", in the right-button menu and the detail, opens the note in Boni's main window instead). In Boni Calendar it is always the calendar's own window (I-48) with Boni's note page, from
   Boni's address (Settings → Escritorio) or, with none, from the calendar's own server. It asks once for the user and
   password (no address field: it is the page's own) and hides at once on a click in the calendar, and with it; it sits
-  above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). A single click waits 300 ms before the event's detail where a double click
+  above the calendar's window only, never over other apps. A page that does not load is said («No se pudo abrir la nota»). Signed out of the calendar's server, or
+  with another account in it, the peek asks for its user and password again (A-61). A single click waits 300 ms before the event's detail where a double click
   opens the peek, so a double click never flashes the detail. It shows in a small frameless
   window, centred where the pointer is: a thin head (its collection, "Abrir en Boni" to take it to the main window,
   ×) that moves the window, and the row as a page below. Esc, × or a click in Boni Calendar put it away (it stays,
@@ -1468,6 +1473,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   path) and the **records of every collection** and pages of any depth (task 169: from the server's index,
   `GET /api/data/search`, 150 ms after typing pauses; those with every word in the title first, then those with them
   only in their text, each with its collection's name; titles of mail and anything written by others as plain text).
+  Their text is all they say (D-93): the phones, addresses and webs of a record, and every word of a page's blocks.
   It finds the **collections** and **Boni's own screens** too (task 221), and Enter opens them. The best first: the whole
   title, the start of it or of a word, the rest; pages and collections before a record whose title is a code. Two
   records with one title say what tells them apart («Agenda · 12 nov»; else the first words of their text, or when they
@@ -1503,7 +1509,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   highest; `core/chartLabels.ts`, task 223), what is negative drawn from the zero line down (to the left in horizontal
   bars, with its value at the line's right; stacked under it in a stack, whose value is all it adds up to; task 245), a band behind
   the column under the pointer (no dimming of the rest), a 1.75 px line with a soft gradient under it, a thin donut
-  ring with the total big in its centre. Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
+  ring with the total big in its centre (what is negative has no slice, unless nothing is over zero: then each has its own,
+  by its size; task 277). Its **style** (`ChartStyle`, `@boni/views`, kept in the chart's definition
   only when it differs from the defaults): height S/M/L/XL (240/340/440/560 px), grid lines (horizontal, vertical,
   both, none), axis names, data labels, colour (one from the palette, painted by its name's token, `--tone-amber`: the
   light theme has darker tones, 3 to 1 at least, and the picker shows them; or "Colorido", one per bar), running total
@@ -2388,10 +2395,12 @@ AU-222). Who answers it or puts it away is what the server
   opciones», «Texto», «Un número», «Una fecha», «Una fila de…», «Un archivo») and «Días de espera»; «Opciones» only with «Una opción» or «Varias opciones», one input per
   option («Opción 1»…) with «Borrar» beside it and «Añadir» below; «Colección» (the collections' select) only with
   «Una fila de…» (AU-222): its options are the rows of it that reach the step, by their titles, as radios in the test
-  panel, the Bandeja and «Ejecuciones», at most 50. «Un archivo» is answered only in a chat: under any other trigger
+  panel, the Bandeja and «Ejecuciones», at most 50. «Un archivo» is asked only in a chat: under any other trigger
   it is the problem ««Un archivo» solo se puede pedir en una automatización que empieza en «Mensaje de chat»», in a
-  test the step fails with «Un archivo solo se pide en una conversación», and in «Ejecuciones» the question says
-  «Se contesta en su conversación, subiendo el archivo» in `--muted` with no control. «Se ejecuta» of «Preguntar» and «Avisar», and «Dónde» of «Avisar»
+  test the step fails with «Un archivo solo se pide en una conversación», and in the
+  Bandeja and «Ejecuciones» the question has the chat's own control (`AskFile.tsx`): «Subir un archivo…» with «o arrástralo
+  aquí» under it, which gives way to the
+  upload's progress with the button disabled, and why it failed under them. «Se ejecuta» of «Preguntar» and «Avisar», and «Dónde» of «Avisar»
   («Ordenador y móvil», «Solo ordenador», «Solo móvil») are behind «Añadir opción». A test that reaches a «Preguntar»
   waits: «Registro» says «… · esperando respuesta», and the questions open in a 420 px box on `--surface` with
   `--shadow` just above the bar (the bar's whole width on the phone), never in the Bandeja: the step's name with

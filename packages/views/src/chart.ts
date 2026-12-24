@@ -118,6 +118,8 @@ export interface ChartData {
   stale: boolean;
   /** Records in the total that no point of a time axis can place: they have no date. Only when there are some. */
   undated?: number;
+  /** Records of its period not in the total, for being in another currency than its unit. Only when there are some. */
+  foreign?: number;
 }
 
 /** What the engine needs to know about one kind of record. */
@@ -661,6 +663,7 @@ export function computeChart<R>(
     stale: !!o.stale,
     drill,
     ...(undated ? { undated } : {}),
+    ...(ready.leftOut ? { foreign: ready.leftOut } : {}),
   };
 
   if (spec.kind === "number") {
@@ -755,7 +758,9 @@ export function computeChart<R>(
     if (spec.sort === "label")
       xKeys.sort((a, b) => byText(fold(labels.get(a)), fold(labels.get(b))));
     else {
-      const asc = spec.sort === "value_asc";
+      // A ring of negative values goes by their size: «Resto» gathers its smallest slices, as in any other (task 277).
+      const under = spec.kind === "donut" && xKeys.every((k) => mv(byX.get(k) as R[]) < 0);
+      const asc = (spec.sort === "value_asc") !== under;
       xKeys.sort((a, b) =>
         asc
           ? mv(byX.get(a) as R[]) - mv(byX.get(b) as R[])

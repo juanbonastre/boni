@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide, fakePlanner, type Origin, ToolRegistry } from "@boni/agent";
 import { FORMAT } from "@boni/automations";
+import { newId } from "@boni/entities";
 import { startBox } from "@boni/sandbox-runner/src/server.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACTIONS, ROUTE_ACTIONS, ROUTE_RUNS } from "../actions.ts";
@@ -154,6 +155,32 @@ describe("C1's and C2's routes (AU-168, AU-62, AU-05)", () => {
     expect(await name()).toBe("La otra");
     expect(await save("Esta", 2)).toEqual({ status: 200, body: { rev: 3, stale: [] } });
     expect(await name()).toBe("Esta");
+  });
+
+  it("AU-61 · the first draft sent again with its word, its answer lost, is the automation it made; with another word, or none, it is a new one (task 275)", async () => {
+    const call = await signedIn(await start());
+    const make = async (name: string, once?: unknown) => {
+      const r = await call("POST", "/api/agent/automations", {
+        automation: { ...first, name },
+        ...(once === undefined ? {} : { once }),
+      });
+      expect(r.status).toBe(200);
+      return { id: r.body.id, name: (r.body.automation as { name: string }).name };
+    };
+    const [word, another] = [newId("e"), newId("e")];
+    const made = await make("La primera", word);
+    // What was written since is no part of it: the app sends it as its next save, over what it is given.
+    expect(await make("Con más cosas", word)).toEqual(made);
+    const others = [
+      await make("La primera", another),
+      await make("La primera"),
+      await make("La primera", 7),
+    ];
+    expect(new Set([made, ...others].map((x) => x.id)).size).toBe(4);
+    // Deleted meanwhile, the word makes no other.
+    await call("DELETE", `/api/agent/automations/${made.id}`);
+    const again = await call("POST", "/api/agent/automations", { automation: first, once: word });
+    expect(again.status).toBe(404);
   });
 
   it("AU-62 · create, read, keep the draft and its boxes, duplicate, delete and restore, as the editor calls them", async () => {

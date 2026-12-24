@@ -48,6 +48,14 @@ describe("values shown together", () => {
     expect(shares.map(M.shares(shares))).toEqual(["51.6%", "30.0%", "18.4%"]);
   });
 
+  it("task 277 · in another currency are written in it, one Intl does not know after its number", () => {
+    expect(all([4952.5, 12], "USD")).toEqual(["4.952,50 US$", "12,00 US$"]);
+    expect(all([4952.5, 12], "JPY", { short: true })).toEqual(["4.953 JPY", "12 JPY"]);
+    expect(M.formatAuto(1260.5, "GBP")).toBe("1.261 GBP");
+    expect(M.formatAuto(3, "yenes de viaje")).toBe("3,00 yenes de viaje");
+    expect(M.formatAuto(3, "")).toBe("3");
+  });
+
   it("problem 406 · of a time are hours and minutes, never bare minutes", () => {
     expect(all([2160, 90, 45, 0, -90, 62.4], "min")).toEqual([
       "36h",

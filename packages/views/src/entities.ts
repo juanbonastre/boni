@@ -1,6 +1,7 @@
 import type { Entity, FieldDef, TypeDef } from "@boni/entities";
 import { type Profile, timeKey } from "./chart.ts";
 import { chartWords } from "./chartWords.ts";
+import { currencyOf, EURO } from "./currency.ts";
 import { type Day, wallClock } from "./dates.ts";
 import { pySum } from "./pyround.ts";
 
@@ -20,6 +21,17 @@ export interface EntityProfileOptions {
   zone: string;
   /** Titles of related entities, for labels ("" when unknown). */
   titleOf?: (id: string) => string | null;
+  /** The field that plays the amount's part, when it is not the collection's own that says it (her mother's: D-20). */
+  amount?: string;
+  /** The currency its amounts are added up in, euros when not said: one in another is left out, and said (D-86). */
+  currency?: string;
+}
+
+/** The field of money a measure adds up or averages, if it is one: a money field, or the number that is the amount. */
+export function moneyMeasured(def: TypeDef, measure: string, amount?: string): FieldDef | null {
+  const [fn, id] = measure.split(":");
+  const f = fn === "count" ? undefined : def.fields.find((x) => x.id === id);
+  return f && (f.type === "money" || f.id === (amount ?? def.roles?.amount)) ? f : null;
 }
 
 const asDay = (v: unknown, zone: string): Day | null =>
@@ -39,6 +51,17 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
   const parseMeasure = (m: string): [string, FieldDef | undefined] => {
     const [fn = "count", id = ""] = m.split(":");
     return [fn, field(id)];
+  };
+  const currency = o.currency ?? EURO;
+  /** Whether a record takes part in a measure, whatever its currency; and whether that is another than the measure's. */
+  const takesPart = (e: Entity, m: string) => {
+    if (e.deleted !== undefined) return false;
+    const [fn, f] = parseMeasure(m);
+    return fn === "count" || !f || numberOf(f, e.values[f.id]) !== null;
+  };
+  const foreign = (e: Entity, m: string) => {
+    const f = moneyMeasured(def, m, o.amount);
+    return !!f && currencyOf(def.fields, e.values, e.values[f.id]) !== currency;
   };
   return {
     day: (e) =>
@@ -80,17 +103,13 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
       const total = pySum(nums);
       return fn === "avg" ? (nums.length ? total / nums.length : 0) : total;
     },
-    relevant(e, m) {
-      if (e.deleted !== undefined) return false;
-      const [fn, f] = parseMeasure(m);
-      return fn === "count" || !f || numberOf(f, e.values[f.id]) !== null;
-    },
+    relevant: (e, m) => takesPart(e, m) && !foreign(e, m),
+    leftOut: (e, m) => takesPart(e, m) && foreign(e, m),
     unit: (m) => {
       const [fn, f] = parseMeasure(m);
-      // A collection of money keeps its amount as a number too: it is euros all the same.
-      const money = f && (f.type === "money" || f.id === def.roles?.amount);
       if (fn === "count") return "";
-      return money ? "EUR" : f?.type === "duration" ? "min" : "";
+      // A collection of money keeps its amount as a number too: it is money all the same.
+      return moneyMeasured(def, m, o.amount) ? currency : f?.type === "duration" ? "min" : "";
     },
     allStart: "2000-01-01",
     isAverage: (m) => m.startsWith("avg:"),

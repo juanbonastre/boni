@@ -64,7 +64,6 @@ import {
   agentErrorText,
   answerAsk,
   answerInWords,
-  answerWithFile,
   answerWithNew,
   answerWithNewOption,
   attachFiles,
@@ -122,8 +121,8 @@ import {
   useStore,
 } from "../store.ts";
 import { ActionIcon } from "./ActionIcon.tsx";
+import { AskFile } from "./AskFile.tsx";
 import { RenameInput } from "./CollectionTree.tsx";
-import { FileButton } from "./FileButton.tsx";
 import {
   InboxEmpty,
   learningKey,
@@ -2351,76 +2350,12 @@ function Typed({
 function FileAnswer({ entryId, closed }: { entryId: string; closed: boolean }) {
   const t = useStore((s) => s.t);
   const busy = useStore((s) => s.chatBusy);
-  const [up, setUp] = useState<{ sent: number; size: number } | null>(null);
-  const [word, setWord] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
   const [out, setOut] = useState<Out | null>(null);
-  const drops = canDrop();
-  const picks = hostPicks();
-  const send = async (f: Outgoing | null) => {
-    if (!f || busy || up) return;
-    setWord(null);
-    setUp({ sent: 0, size: f.size });
-    const failed = await answerWithFile(entryId, f, (sent) => setUp({ sent, size: f.size }));
-    setUp(null);
-    if (failed) setWord(t(`drop.state.${failed}`));
-  };
-  const button = picks ? (
-    <button
-      type="button"
-      className="pill"
-      disabled={busy || !!up}
-      onClick={() => void chooseOne().then(send)}
-    >
-      {t("ask.file")}
-    </button>
-  ) : (
-    <FileButton className="pill" disabled={busy || !!up} onFile={(f) => void send(outgoing(f))}>
-      {t("ask.file")}
-    </FileButton>
-  );
-  const going = up
-    ? `${t("drop.uploading")} ${percent({ key: "", name: "", state: "uploading", ...up })} %`
-    : null;
   return (
     <>
-      {drops || picks ? (
-        <div
-          className={`ask-file${over ? " over" : ""}`}
-          onDragOver={(e) => {
-            if (!drops || !e.dataTransfer.types.includes("Files")) return;
-            // Its own drop: the file is the answer, not a chip for the bar.
-            e.preventDefault();
-            e.stopPropagation();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            if (!drops) return;
-            e.preventDefault();
-            e.stopPropagation();
-            setOver(false);
-            const f = e.dataTransfer.files[0];
-            if (f) void send(outgoing(f));
-          }}
-        >
-          <div className="ask-options">
-            {button}
-            {!closed && <OutPill kind="other" out={out} setOut={setOut} label={t("ask.other")} />}
-          </div>
-          {(going || drops) && <span className="muted small">{going ?? t("ask.fileDrop")}</span>}
-          {word && <span className="turn-state">{word}</span>}
-        </div>
-      ) : (
-        <>
-          <p className="muted small">{t("ask.noFile")}</p>
-          {!closed && (
-            <div className="ask-options">
-              <OutPill kind="other" out={out} setOut={setOut} label={t("ask.other")} />
-            </div>
-          )}
-        </>
-      )}
+      <AskFile busy={busy} answer={(file) => answerAsk(entryId, { file })}>
+        {!closed && <OutPill kind="other" out={out} setOut={setOut} label={t("ask.other")} />}
+      </AskFile>
       {out && (
         <OutLine
           out={out}

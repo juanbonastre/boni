@@ -1,9 +1,9 @@
 import { neutralize } from "@boni/agent";
 import type { PropValue } from "@boni/calendar";
 import type { Schema } from "@boni/entities";
-import type { StoredEntity, UserStore } from "@boni/store";
+import type { StoredEntity } from "@boni/store";
 import { blocksToMarkdown, headingLine, type PageBlock, withoutRetired } from "@boni/views";
-import { ID_KEY, INTEGRITY_KEY, notDevice, safeName } from "./markdown.ts";
+import { ID_KEY, INTEGRITY_KEY, type Links, notDevice, safeName, withFiles } from "./markdown.ts";
 
 /**
  * The user's pages as Markdown notes, `paginas/<title>.md`: pages are a type of Boni's own, whose rows go only to
@@ -44,10 +44,10 @@ function blocksOf(spec: string): PageBlock[] {
 
 /** A page's note: what it is inside of, its title as its first line and its blocks. */
 export function pageNote(
-  store: UserStore,
   schema: Schema,
   s: StoredEntity,
   paths: ReadonlyMap<string, string>,
+  fileOf: Links["fileOf"],
 ): { props: Record<string, PropValue>; body: string } {
   const v = s.entity.values;
   const label = s.labels.f_spec;
@@ -64,19 +64,7 @@ export function pageNote(
     }
     return b;
   });
-  /** A file of the user's by its content, where the zip has it. */
-  const fileOf = (id: string): string | null => {
-    const e = store.get(id)?.entity;
-    const f = e && schema.types[e.type]?.fields.find((x) => x.type === "file" && e.values[x.id]);
-    return f ? text(e.values[f.id]) : null;
-  };
-  const written = blocksToMarkdown(blocks).replace(
-    /\]\(boni:([a-z0-9][a-z0-9_-]{0,63})\)/gi,
-    (whole, id: string) => {
-      const sha = fileOf(id);
-      return sha ? `](../files/${sha})` : whole;
-    },
-  );
+  const written = withFiles(blocksToMarkdown(blocks), fileOf);
   const title = text(v.f_title).trim() || "Sin título";
   const body = `${headingLine(1, [text(v.f_icon), title].filter(Boolean).join(" "))}\n\n${written}`;
   const parent = nameIn(paths.get(text(v.f_parent)));

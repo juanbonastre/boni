@@ -300,6 +300,47 @@ test("AU-116 · with no connection a page opened as the device has it starts not
   expect(await pressed(page)).toEqual([{ event: "open", fields: { mes: "2026-11" } }]);
 });
 
+test("AU-116 · «Al abrir» he sets himself on a page shown as the device has it starts nothing once the server's copy is read (task 275)", async ({
+  page,
+}) => {
+  const network = async (on: boolean) => {
+    await page.evaluate((off) => {
+      (window as unknown as { __offline: boolean }).__offline = off;
+    }, !on);
+    await page.context().setOffline(!on);
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await inBrowser(page);
+  await open(page, {
+    pages: [gastos(), { id: "p_otra", title: "Otra", spec: { version: 1, blocks: [] } }],
+  });
+  const side = page.locator(".sidebar").getByRole("list", { name: "Páginas" });
+  const panel = page.locator(".side-panel");
+  const which = panel.getByRole("combobox", { name: "Iniciar una automatización" });
+  const opening = async () => {
+    await page.getByRole("button", { name: "Más opciones", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Al abrir" }).click();
+  };
+  // Looked at with the network, so the app knows what may be started.
+  await opening();
+  await expect(which.locator("option", { hasText: "Dibujar el mes" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await side.getByText("Otra", { exact: true }).click();
+  await expect(month(page)).toHaveCount(0);
+  await network(false);
+  await side.getByText("Gastos", { exact: true }).click();
+  await expect(month(page)).toHaveValue("2026-11");
+  await opening();
+  await which.selectOption({ label: "Dibujar el mes" });
+  await network(true);
+  await expect
+    .poll(async () => (await lastSpec(page))?.onOpen?.flow, { timeout: 15_000 })
+    .toBe(DRAW);
+  await quiet(page);
+  expect(await pressed(page)).toEqual([]);
+  await expect(which.locator("option:checked")).toHaveText("Dibujar el mes");
+});
+
 test("AU-116 · a control's panel sets what it starts, fills it from the page, and one that changes his data starts only once ticked", async ({
   page,
 }) => {
