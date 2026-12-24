@@ -86,9 +86,14 @@ test.describe("a table that goes on to the right", () => {
       await page.setViewportSize({ width: 700, height: 720 });
       await expect.poll(over).toBeGreaterThan(10);
       await expect(more).toBeVisible();
-      const [m, w] = [(await more.boundingBox())!, (await wrap.boundingBox())!];
-      expect(m.x + m.width).toBeCloseTo(w.x + w.width, 0);
-      expect(m.height).toBeGreaterThanOrEqual(w.height - 1);
+      // Both read in one go: the page still moves for a frame after its window changes, and they move together.
+      const edge = await block.evaluate((e) => {
+        const m = e.querySelector(".db-more-right")!.getBoundingClientRect();
+        const w = e.querySelector(".db-table-wrap")!.getBoundingClientRect();
+        return { apart: m.right - w.right, shorter: w.height - m.height };
+      });
+      expect(edge.apart).toBeCloseTo(0, 0);
+      expect(edge.shorter).toBeLessThanOrEqual(1);
       await page.screenshot({ path: `${SHOTS}/table-more-${theme}.png` });
       // At its end there is no more; back, there is. The bar below follows a frame later, as with a hand.
       const slide = async (to: number) => {
@@ -102,10 +107,10 @@ test.describe("a table that goes on to the right", () => {
       await slide(0);
       await expect(more).toBeVisible();
       // It takes no click: what is under it is reached.
-      const under = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x!, y!)?.className ?? "",
-        [m.x + m.width / 2, m.y + m.height / 2],
-      );
+      const under = await more.evaluate((e) => {
+        const m = e.getBoundingClientRect();
+        return document.elementFromPoint(m.x + m.width / 2, m.y + m.height / 2)?.className ?? "";
+      });
       expect(under).not.toContain("db-more-right");
       // The collection itself in a window wide enough for it all: nothing.
       await page.setViewportSize({ width: 2200, height: 720 });
