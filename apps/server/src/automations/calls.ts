@@ -57,6 +57,18 @@ export const callerOf = (run: string): string | null => {
 /** The run at the start of the chain this one is in: itself when nothing called it. */
 export const firstOf = (run: string): string => run.split(".")[0] as string;
 
+/** An automation among the actors (DT-19). */
+export const actorOfAutomation = (id: string): string => `automation:${id}`;
+/** Those that called a run, the nearest first: it does no more than the least of them may (DT-21). */
+export function callersOfRun(store: UserStore, run: string): string[] {
+  const out: string[] = [];
+  for (let at = callerOf(run); at !== null; at = callerOf(at)) {
+    const r = store.journal.automationRun(at);
+    if (r) out.push(actorOfAutomation(r.automation));
+  }
+  return out;
+}
+
 /** What a called run keeps of who called it (`automation_runs.page`, as `{ call }`). */
 export interface CallStart {
   automation: string;

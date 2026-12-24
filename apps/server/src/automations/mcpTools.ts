@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import type { ToolRegistry } from "@boni/agent";
 import { CATALOGUE, type ParamSpec, type StepTypeSpec } from "@boni/automations";
 import type { Label } from "@boni/entities";
-import type { AutomationRunRow, UserStore } from "@boni/store";
+import { type AutomationRunRow, type Level, reaches, type UserStore } from "@boni/store";
+import { declared } from "../accessList.ts";
 import { proposalDoc, proposeAutomation } from "./assistant.ts";
 import { boniOwn, stepErrorCode } from "./boni.ts";
 import { libraryOf } from "./library.ts";
@@ -19,11 +20,27 @@ import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
 import { linksOf } from "./starts.ts";
 
+/** The collections that do not exist for who asks («nada»): what names one is not said (DT-22). */
+export function hidden(
+  c: McpAutomationsCtx,
+  /** The least that lets it be named. */
+  need: Level = "know",
+): { ids: ReadonlySet<string>; keys: ReadonlySet<string> } {
+  const shut = Object.values(c.store.schema().types).filter(
+    (t) => !reaches(c.store.access.granted(c.as, t.id), need),
+  );
+  return { ids: new Set(shut.map((t) => t.id)), keys: new Set(shut.map((t) => t.key)) };
+}
+
 /** At most this many runs in one answer (AU-144: «hasta 20 ejecuciones»). */
 export const MAX_AUTOMATION_RUNS = 20;
 
 export interface McpAutomationsCtx {
   store: UserStore;
+  /** The collection the account's mails go to. */
+  mailType: string | null;
+  /** The assistant among the actors: a test reads no more than it may (DT-21). */
+  as: readonly string[];
   device: string;
   now: () => number;
   run: string;
@@ -64,10 +81,11 @@ const paramOf = (p: ParamSpec): Record<string, unknown> => ({
  * `automations_describe`: the catalogue of steps, the collections by key (given by the caller, as the editor reads
  * them), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
  * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
- * and what of his pages it acts on (starts.ts, AU-139).
+ * and what of his pages it acts on (starts.ts, AU-139). One that uses a collection closed to who asks is named alone.
  */
 export function describeAutomations(c: McpAutomationsCtx, collections: unknown) {
   const links = linksOf(c.store);
+  const { ids } = hidden(c);
   return {
     format:
       'An automation is {"name", "steps": [{"id", "name", "type", "params": {<key>: value}}], "arrows": [{"from": {"step", "output"}, "to": {"step", "input"}}]}: a trigger first, then steps of the catalogue joined by arrows (output "main", "yes", "no", "other" or "error"; input "main", or "a" and "b" of «Combinar»). A step\'s write may be "yes", "ask" or "no": a proposal always comes as "ask", and only the owner sets "yes" in Boni.',
@@ -82,15 +100,17 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
     })),
     automations: c.store.journal.automations().map((r) => {
       const p = boniOwn(r.by) ? null : publishedOf(c.store, r.id);
+      const shut =
+        !!p && [...declared(c.store, p.automation, c.mailType).keys()].some((t) => ids.has(t));
       return {
         id: r.id,
         name: p?.automation.name ?? r.name,
         by: r.by,
         enabled: r.enabled,
         published: p ? p.n : null,
-        ...(p ? { automation: p.automation } : {}),
+        ...(p && !shut ? { automation: p.automation } : {}),
         // What starts it and what of his pages it acts on (AU-139), Boni's own too: keys and ids.
-        ...(links.get(r.id) ?? {}),
+        ...(shut ? {} : (links.get(r.id) ?? {})),
       };
     }),
   };
@@ -119,7 +139,13 @@ export async function proposeForMcp(
     now,
     label: c.said,
     id: randomUUID(),
-    dry: { now, zone: c.tz, device: c.device, ...(fields ? { fields: fields as never } : {}) },
+    dry: {
+      now,
+      zone: c.tz,
+      device: c.device,
+      as: c.as,
+      ...(fields ? { fields: fields as never } : {}),
+    },
   });
   if ("problems" in r) return { proposed: false, problems: r.problems };
   return {
@@ -154,7 +180,7 @@ export async function testForMcp(
         ...(input.trigger ? { trigger: input.trigger } : {}),
         ...(input.fields ? { fields: input.fields as never } : {}),
       },
-      { device: c.device, now: c.now(), trust: "personal", zone: c.tz },
+      { device: c.device, now: c.now(), trust: "personal", zone: c.tz, as: c.as },
       c.said,
     );
     if (isError(r)) return { state: "invalid", problems: [`automation:${r.error}`], ...none };
@@ -168,7 +194,7 @@ export async function testForMcp(
       ...(input.trigger ? { trigger: input.trigger } : {}),
       ...(input.fields ? { fields: input.fields as never } : {}),
     },
-    { device: c.device, now: c.now(), trust: "personal", zone: c.tz },
+    { device: c.device, now: c.now(), trust: "personal", zone: c.tz, as: c.as },
     c.said,
   );
   if (isError(r)) return { state: "invalid", problems: [`automation:${r.error}`], ...none };
@@ -176,10 +202,17 @@ export async function testForMcp(
 }
 
 /** A run as the MCP says it: ids, states, times and counts; never a text (its error's message, its reply, notice). */
-export function runForMcp(r: AutomationRunRow, held?: ReadonlyMap<string, Held>) {
+export function runForMcp(
+  r: AutomationRunRow,
+  held?: ReadonlyMap<string, Held>,
+  /** Collections, by key, that are not named to who asks. */
+  hiddenKeys: ReadonlySet<string> = new Set(),
+) {
   const s = summaryOf(r, held);
   const counts = (xs: readonly { collection: string; action: string; n: number }[] = []) =>
-    xs.map((x) => ({ collection: x.collection, action: x.action, n: x.n }));
+    xs
+      .filter((x) => !hiddenKeys.has(x.collection))
+      .map((x) => ({ collection: x.collection, action: x.action, n: x.n }));
   return {
     id: s.id,
     automation: s.automation,
@@ -216,5 +249,7 @@ export function runsForMcp(c: McpAutomationsCtx, input: { id?: string | null; li
     .sort((a, b) => b.at - a.at)
     .slice(0, n);
   const held = heldOf(c.store, rows);
-  return { runs: rows.map((r) => runForMcp(r, held)) };
+  // How many rows of one it may not read were written is not said either.
+  const { keys } = hidden(c, "read");
+  return { runs: rows.map((r) => runForMcp(r, held, keys)) };
 }

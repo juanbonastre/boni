@@ -12,8 +12,10 @@ import { branch, type FieldDef, type Label, label, ownFields, type TypeDef } fro
 import {
   type AiLevel,
   BODY,
+  type Level,
   levelRank,
   type OpMeta,
+  reaches,
   titleColumn,
   type UserStore,
   type Writes,
@@ -127,6 +129,8 @@ export interface ReshapeReport {
 interface Saved {
   calendarDefs: string | null;
   rules: string[];
+  /** What each actor's own level was, where the reshape lowered it; null when it had none. */
+  grants?: { actor: string; type: string; level: Level | null }[];
 }
 
 const SAVED = (run: string) => `reshape/${run}`;
@@ -424,7 +428,11 @@ export function reshape(
     store.batch(() => {
       r.go(plan as ReshapePlan);
       if (r.problems.length || !o.apply) throw DRY;
-      const saved: Saved = { calendarDefs: r.calendarsBefore, rules: r.rulesMade };
+      const saved: Saved = {
+        calendarDefs: r.calendarsBefore,
+        rules: r.rulesMade,
+        grants: r.grantsMade,
+      };
       store.setSetting(SAVED(run), JSON.stringify(saved));
     });
   } catch (e) {
@@ -440,6 +448,9 @@ export function undoReshape(store: UserStore, run: string, device = "reshape"): 
   if (!text) throw new Error(`no reshape ${run} to undo`);
   const saved = JSON.parse(text) as Saved;
   return store.batch(() => {
+    // First, while the collections it made are still there.
+    for (const g of saved.grants ?? [])
+      store.access.setGrant(g.actor, g.type, g.level, `user:${device}`);
     const undone = store.undoRun(run, { actor: "user", device });
     store.setSetting(CALENDAR_DEFS, saved.calendarDefs);
     for (const id of saved.rules) store.removeAiRule(id, device, { unlock: true });
@@ -453,6 +464,7 @@ class Reshape {
   readonly problems: string[] = [];
   calendarsBefore: string | null = null;
   readonly rulesMade: string[] = [];
+  readonly grantsMade: { actor: string; type: string; level: Level | null }[] = [];
   private made = new Map<string, string>();
   private l: Label;
   private store: UserStore;
@@ -703,6 +715,17 @@ class Reshape {
             this.meta.device ?? "reshape",
           );
           this.rulesMade.push(id);
+        }
+      // Nor does an assistant or an automation get, where they go, more than the owner let it where they were (DT-22).
+      const { access } = this.store;
+      const grants = access.grants();
+      for (const actor of new Set(grants.map((g) => g.actor)))
+        for (const t of alt ? [to, alt] : [to]) {
+          const was = access.granted([actor], from);
+          if (reaches(was, access.granted([actor], t))) continue;
+          const own = grants.find((g) => g.actor === actor && g.type === t)?.level ?? null;
+          this.grantsMade.push({ actor, type: t, level: own });
+          access.setGrant(actor, t, was, `user:${this.meta.device ?? "reshape"}`);
         }
       const count = new Map<string, number>();
       // What every record moved gets, as each target keeps it (one operation per record).

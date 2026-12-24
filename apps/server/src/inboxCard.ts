@@ -51,6 +51,8 @@ export interface InboxCard {
    * model's words are never trusted to be a quote).
    */
   why: { text: string; verbatim: boolean } | null;
+  /** The assistant that proposes it through the MCP, where the owner lets it only propose (DT-20); null: not one. */
+  by: string | null;
   /** Proposals like it (same collection and source) the owner accepted before. */
   familiar: number;
   /** It has what an entry of its kind needs (a title; a day for tasks and events). */
@@ -580,6 +582,14 @@ export function inboxContext(
   };
 }
 
+/** The origin of a run that is an assistant's proposal, through the MCP (DT-20). */
+export const ASSISTANT_RUN = "assistant";
+/** The assistant that made a proposal, by its name; null when another did. */
+function assistantOf(store: UserStore, p: ProposalRow): string | null {
+  const run = store.journal.run(p.run);
+  return run?.origin === ASSISTANT_RUN ? run.device : null;
+}
+
 /**
  * The proposal's source as a key ("mail:<sender>"): what "like it" compares. A mail's proposal carries other sources
  * before its sender's (the reading's extension, the code: 2026-11-05, F7, its first source was the extension's, so
@@ -828,6 +838,7 @@ export function inboxCard(
     end,
     source,
     why,
+    by: assistantOf(store, p),
     familiar,
     complete,
     canMarkDone: action === "create" && !!def && !!taskDoneField(store, def.id),

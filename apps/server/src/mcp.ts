@@ -6,6 +6,7 @@ import {
   plain,
   proposeFlow,
   readStore,
+  rec,
   type ToolDef,
   ToolError,
   type ToolRegistry,
@@ -13,6 +14,7 @@ import {
 } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import {
+  branch,
   type FieldDef,
   type FieldType,
   type Interface,
@@ -31,8 +33,10 @@ import { DEFAULT_LIMITS as BOX_LIMITS, MAX_LIMITS as BOX_MAX } from "@boni/sandb
 import {
   BODY,
   closedToAi,
+  type Level,
   MAX_FILE_BYTES,
   type RecentOp,
+  reaches,
   type Seen,
   type StoredEntity,
   StoreError,
@@ -52,6 +56,7 @@ import {
 import { ACTIONS } from "./actions.ts";
 import {
   describeAutomations,
+  hidden,
   MAX_AUTOMATION_RUNS,
   type McpAutomationsCtx,
   proposeForMcp,
@@ -68,14 +73,16 @@ import { flowCatalog, stepsOf, type TestView, testFacts } from "./flows.ts";
 import { applyChangeSet, callFunction, decideApply, dryRun, runTests } from "./functions.ts";
 import { type InboxCard, type InboxContext, inboxCard, inboxContext } from "./inboxCard.ts";
 import { modelMeasures, type StoreMeasures } from "./measures.ts";
+import { BOOK, CATEGORIES } from "./money/book.ts";
+import { RULES } from "./money/collections.ts";
 import { type MoneyFiles, reconcileClose, reconcileImport } from "./money/service.ts";
-import { storeFiles } from "./money/storeFiles.ts";
+import { FILES, storeFiles } from "./money/storeFiles.ts";
 import { charCount, charSlice, fitOutline, headed, outlineOf, PART, startOf } from "./noteParts.ts";
 import { originFacts, pendingFacts } from "./origin.ts";
 import { FILE_FIELD, FOLDER_FIELD, mimeOf } from "./paths.ts";
 import { proposals, propose } from "./proposals.ts";
 import type { McpRead } from "./reads.ts";
-import { undoKept } from "./runUndo.ts";
+import { keptTypes, undoKept } from "./runUndo.ts";
 import { codeHash } from "./sandbox.ts";
 import type { Slow, SlowView } from "./slowDays.ts";
 import { type ServerUpdate, UpdateError, type UpdateRun, VERSION } from "./update.ts";
@@ -103,13 +110,22 @@ const PROTOCOL = "2025-06-18";
 const INSTRUCTIONS = "mcp/instructions";
 /** Several notes trashed in one call (one run, undone together). */
 const MAX_BATCH = 500;
+/** The same where the owner lets it only propose: a card each in his Bandeja. */
+const MAX_ASKED = 20;
 const MAX_TEXT = 200_000;
 
 interface Ctx {
+  /** The owner's store as this assistant has it (`access.as`, DT-22): what he keeps from it is closed here. */
   store: UserStore;
+  /** The owner's store itself, for what the server keeps of it while it runs (its automations, its Undo). */
+  base: UserStore;
   device: string;
+  /** Leaves a change in the owner's Bandeja, where he lets this assistant only propose; none without the agent. */
+  propose?: ProposeWrite;
   /** The account's mailbox, so a reading of mail from before flows is still known as «Leer correo»'s. */
   mailAccount: string | null;
+  /** The collection its mails go to. */
+  mailType: string | null;
   now: () => number;
   /** What this session may do (an assistant's token, `cli.ts token --scope`); null: everything. */
   scope: readonly Scope[] | null;
@@ -132,6 +148,8 @@ interface Ctx {
   /** Another thread's reading of a tool that is `aside`; null, or none: it is read here (readThreads.ts). */
   aside?: AsideRead;
 }
+/** Leaves one change waiting for the owner's «Sí» and gives its id: the action, with its arguments as the policy reads them. */
+export type ProposeWrite = (action: string, args: Record<string, Val>) => string;
 /** Asks another thread for a tool's answer; null when it is not there. */
 export type AsideRead = (
   tool: string,
@@ -169,6 +187,36 @@ const str = (v: unknown, name: string, max = 2000): string => {
   if (v.length > max) throw new ToolFail(`${name}: too long`);
   return v;
 };
+/** This assistant among the actors (DT-19). */
+const whoOf = (c: Pick<Ctx, "device">) => `mcp:${c.device}` as const;
+const LETS: Record<Level, string> = {
+  none: "nothing",
+  know: "know that it exists",
+  read: "read",
+  propose: "read and propose",
+  write: "read and write notes",
+  admin: "everything",
+};
+/**
+ * Whether the owner lets this assistant do it in a collection, `write` in its notes or `admin` its columns (DT-20):
+ * the change itself, or, where he lets it only propose, its proposal. Refused otherwise, saying what he does let.
+ */
+function may(c: Ctx, t: TypeDef, need: "write" | "admin" = "write"): "do" | "propose" {
+  const level = c.store.access.granted([whoOf(c)], t.id);
+  if (reaches(level, need)) return "do";
+  if (need === "write" && reaches(level, "propose") && c.propose) return "propose";
+  throw new ToolFail(
+    `${t.name}: the owner lets this assistant ${LETS[level]} there, no more (Boni, Ajustes → Privacidad)`,
+  );
+}
+/** The same for what has no proposal: refused where he lets it only propose. */
+function mustDo(c: Ctx, t: TypeDef, need: "write" | "admin" = "write"): void {
+  if (may(c, t, need) === "propose")
+    throw new ToolFail(
+      `${t.name}: the owner lets this assistant only propose there, and this is not proposed`,
+    );
+}
+
 const optStr = (v: unknown, name: string, max = MAX_TEXT): string | undefined =>
   v === undefined || v === null ? undefined : str(v, name, max);
 
@@ -411,6 +459,16 @@ function writeNote(
 ) {
   const last = read ?? readLast(c, id);
   const itself = (x: { by: string }) => x.by === w.meta.by;
+  const t = c.store.schema().types[c.store.typesOf([id]).get(id) ?? ""] as TypeDef;
+  if (may(c, t) === "propose") {
+    // What it is made on has to be what the owner sees when he says «Sí»: no proposal over something it has not read.
+    if (
+      last !== undefined &&
+      c.store.unseen(id, { version: last }, itself).some((f) => f in writes)
+    )
+      throw new ToolFail("changed since you read it: read again");
+    return proposed(c, "entities.update", t, id, writes);
+  }
   const over = read ?? c.store.get(id, { body: false })?.entity.version ?? 0;
   // What a change made on the text as it is now (`old_text`) does not say: what else others wrote since it was read.
   const before =
@@ -422,7 +480,7 @@ function writeNote(
     const own = (x: { by: string }) => itself(x) && !(BODY in writes);
     return c.store.batch(() => {
       const r = c.store.merge(id, writes, w.meta, { version: over }, { own });
-      offerClashes(c.store, id, r.clashes, w.meta);
+      offerClashes(c.base, id, r.clashes, w.meta);
       return r;
     });
   });
@@ -443,6 +501,33 @@ function writeNote(
           why: "the owner wrote there since you read it: his stays, and yours waits in his Bandeja for him to choose. Do not write it again",
         }
       : {}),
+  };
+}
+
+/** A change left for the owner (`may` said «propose»): its values checked as the store would, by their columns' keys. */
+function proposed(
+  c: Ctx,
+  action: "entities.create" | "entities.update" | "entities.delete",
+  t: TypeDef,
+  id: string | null,
+  writes: Writes = {},
+) {
+  const said = saidBy(c);
+  const values: Record<string, Val> = {};
+  for (const [field, w] of Object.entries(writes)) {
+    const f = t.fields.find((x) => x.id === field);
+    const why = f ? c.store.misfit(t.id, f.id, w.value, id ?? undefined) : null;
+    if (why !== null) throw new ToolFail(`${f?.name}: ${why}`);
+    values[f?.key ?? BODY] = leaf(w.value as never, w.label);
+  }
+  const proposal = (c.propose as ProposeWrite)(action, {
+    ...(action === "entities.create" ? { type: leaf(t.key, said) } : { id: leaf(id, said) }),
+    ...(action === "entities.delete" ? {} : { values: rec(values, said) }),
+  });
+  return {
+    proposed: proposal,
+    waits_for:
+      "the owner: he lets this assistant only propose there. It waits in his Bandeja and nothing is written until he says yes: tell him, and do not send it again",
   };
 }
 
@@ -499,6 +584,11 @@ function writer(c: Ctx) {
     const cur = def(t).fields.find((x) => x.id === f.id) as FieldDef;
     const o = cur.options?.find((x) => x.name === name || x.id === name);
     if (o) return o.id;
+    // A new option changes the collection: it is not for one who may only propose.
+    if (!reaches(c.store.access.granted([whoOf(c)], t), "write"))
+      throw new ToolFail(
+        `${f.name}: no option "${name}" (there are: ${(cur.options ?? []).map((x) => x.name).join(", ")})`,
+      );
     const id = `o_${name
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
@@ -558,17 +648,36 @@ function writer(c: Ctx) {
 
 // ------------------------------------------------------------------ the tools
 
+/** How many notes a collection has; not said to one that may only know that it exists. */
+const countOf = (c: Ctx, type: string) =>
+  c.store.aiFloor()[type] ? {} : { notes: c.store.count(type) };
+
 /** What the owner keeps from the models: a closed or opaque Movimientos or Deudas is not reconciled here either. */
-function moneyOpen(c: Ctx): void {
+function moneyOpen(c: Ctx, apply: boolean): void {
   const levels = c.store.aiAccess();
-  for (const t of ["t_movimiento", "t_deuda"])
+  for (const t of ["t_movimiento", "t_deuda"]) {
     if (closedToAi(levels[t]) || levels[t] === "opaque")
       throw new ToolFail("Movimientos or Deudas are kept from the models (Privacidad)");
+    const def = c.store.schema().types[t];
+    if (def && apply) mustDo(c, def);
+  }
+  // What the owner lets this one do, in all it goes through: what is inside them, the names and rules it goes by, the
+  // statements (DT-20).
+  const schema = c.store.schema();
+  for (const [root, writes] of [
+    ...BOOK.map((t) => [t, apply] as const),
+    ...[CATEGORIES, RULES, FILES].map((t) => [t, false] as const),
+  ])
+    for (const id of schema.types[root] ? branch(schema, root) : [])
+      if (!reaches(c.base.access.granted([whoOf(c)], id), writes ? "write" : "read"))
+        throw new ToolFail(
+          `${schema.types[id]?.name ?? id}: the owner does not let this assistant ${writes ? "write" : "read"} there, and the reconciliation goes through it`,
+        );
 }
 
 /** The reconciliation's statements, read-only here. */
-function moneyFiles(c: Ctx): MoneyFiles {
-  moneyOpen(c);
+function moneyFiles(c: Ctx, apply: boolean): MoneyFiles {
+  moneyOpen(c, apply);
   return storeFiles(c.store);
 }
 
@@ -771,7 +880,9 @@ const saidBy = (c: Ctx): Label =>
   label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
 /** What the automations' tools get of a call (automations/mcpTools.ts): the model's words as its own. */
 const automationsCtx = (c: Ctx): McpAutomationsCtx => ({
-  store: c.store,
+  store: c.base,
+  mailType: c.mailType,
+  as: [whoOf(c)],
   device: c.device,
   now: c.now,
   run: c.run,
@@ -810,6 +921,7 @@ export function mcpDecision(
  */
 function openToModels(c: Ctx, def: ToolDef, a: Args): void {
   const v = view(c);
+  const changes = def.effect !== "read";
   for (const [k, x] of Object.entries(def.args)) {
     const given = a[k];
     if (typeof given !== "string") continue;
@@ -819,6 +931,7 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
       );
       if (t && v.level(t.id) !== "visible")
         throw new ToolFail(`${t.name} is not writable for a model`);
+      if (t && changes) mustDo(c, t, def.name === "entities.move" ? "write" : "admin");
     }
     if (k === "calendar") {
       const p = calendarDefs(c.store).find(
@@ -826,6 +939,8 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
       );
       if (p && v.level(p.type) !== "visible")
         throw new ToolFail("that calendar is not writable for a model");
+      const t = p && c.store.schema().types[p.type];
+      if (t && changes) mustDo(c, t, "admin");
     }
     if (x.role === "entity") {
       const e = v.ro.get(given);
@@ -834,6 +949,8 @@ function openToModels(c: Ctx, def: ToolDef, a: Args): void {
         (v.level(e.entity.type) !== "visible" || Object.values(e.labels).some((l) => l.noModel))
       )
         throw new ToolFail("that note is not writable for a model");
+      const t = e && c.store.schema().types[e.entity.type];
+      if (t && changes && !t.system) mustDo(c, t);
     }
   }
 }
@@ -871,7 +988,7 @@ function actionTool(t: (typeof ACTION_TOOLS)[number]): Tool {
       const meta = { actor: "agent" as const, run: c.run, device: c.device, by: `mcp:${c.device}` };
       try {
         const out = await def.run(
-          { store: readStore(c.store, c.now, c.tz), service: { store: c.store, meta } } as never,
+          { store: readStore(c.store, c.now, c.tz), service: { store: c.base, meta } } as never,
           args,
           said,
         );
@@ -998,7 +1115,7 @@ const TOOLS: Tool[] = [
             name: t.name,
             ...(v.mother(t) ? { inside: v.mother(t) } : {}),
             ...(about ? { description: about } : {}),
-            notes: c.store.count(t.id),
+            ...countOf(c, t.id),
             level: v.level(t.id),
           };
         }),
@@ -1030,7 +1147,7 @@ const TOOLS: Tool[] = [
           name: t.name,
           ...(v.mother(t) ? { inside: v.mother(t) } : {}),
           ...(v.description(t) ? { description: v.description(t) } : {}),
-          notes: c.store.count(t.id),
+          ...countOf(c, t.id),
           level: v.level(t.id),
           ...(does.length ? { can: does } : {}),
           properties: fields.map((f) => {
@@ -1226,12 +1343,31 @@ const TOOLS: Tool[] = [
         const l = v.level(t);
         return !closedToAi(l) && l !== "opaque" && !!v.ro.schema().types[t];
       };
+      // One about a record (a change, a deletion) is there only when the record is.
+      const aboutOf = (id: string): string | null => {
+        const args = c.base.journal.proposal(id)?.args as
+          | { values?: { id?: { value?: unknown } } }
+          | undefined;
+        const about = args?.values?.id?.value;
+        // The id may be of something else (an automation's): only a record is held to its own level.
+        return typeof about === "string" && c.base.get(about) ? about : null;
+      };
+      const open = (id: string | null) => {
+        const e = id === null ? null : v.ro.get(id);
+        return id === null || (!!e && !Object.values(e.labels).some((l) => l.noModel));
+      };
       // Each card checked again now, as the Bandeja shows it (task 73): its day and its state word.
       const ctx = c.inbox?.() ?? inboxContext(c.store, { now: c.now() });
       return (
         pendingFacts(c.store, { mailAccount: c.mailAccount })
           // One that carries what the models may not have is not there, as one of an opaque collection.
-          .filter((p) => !p.closed && seen(p.type) && words.every((w) => fold(p.title).includes(w)))
+          .filter(
+            (p) =>
+              !p.closed &&
+              seen(p.type) &&
+              open(aboutOf(p.id)) &&
+              words.every((w) => fold(p.title).includes(w)),
+          )
           .slice(0, limit)
           .map((p) => {
             const input = p.input ? v.ro.get(p.input) : null;
@@ -1282,6 +1418,7 @@ const TOOLS: Tool[] = [
       writes[t.titleField] = { value: str(a.title, "title", 300), label: w.lbl(t.id, null) };
       const body = optStr(a.body, "body");
       if (body) writes[BODY] = { value: body, label: w.lbl(t.id, null) };
+      if (may(c, t) === "propose") return proposed(c, "entities.create", t, null, writes);
       const made = c.store.create(t.id, writes, w.meta);
       return { id: made.entity.id, run: w.run };
     },
@@ -1299,6 +1436,7 @@ const TOOLS: Tool[] = [
       const v = view(c);
       const t = v.typeNamed("Archivos");
       if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
+      mustDo(c, t);
       const path = str(a.path, "path", 500);
       const name = path.split("/").pop() ?? "";
       if (
@@ -1395,7 +1533,9 @@ const TOOLS: Tool[] = [
       const text = str(a.text, "text", MAX_TEXT);
       const next = appendMarkdown(now, text);
       const w = writer(c);
-      c.store.update(s.entity.id, { [BODY]: { value: next, label: w.lbl(t.id, null) } }, w.meta);
+      const writes = { [BODY]: { value: next, label: w.lbl(t.id, null) } };
+      if (may(c, t) === "propose") return proposed(c, "entities.update", t, s.entity.id, writes);
+      c.store.update(s.entity.id, writes, w.meta);
       return { id: s.entity.id, run: w.run };
     },
   },
@@ -1485,6 +1625,18 @@ const TOOLS: Tool[] = [
       for (const s of targets)
         if (v.level(s.entity.type) !== "visible" || Object.values(s.labels).some((l) => l.noModel))
           throw new ToolFail(`${s.entity.id}: not writable for a model`);
+      const types = c.store.schema().types;
+      const typeOf = (s: StoredEntity) => types[s.entity.type] as TypeDef;
+      const asks = targets.filter((s) => may(c, typeOf(s)) === "propose");
+      if (asks.length) {
+        if (targets.length > MAX_ASKED)
+          throw new ToolFail(`ids: at most ${MAX_ASKED} where you may only propose`);
+        // One card each, and none goes by itself: what he lets it trash and what he does not are not mixed.
+        const all = targets.map((s) => proposed(c, "entities.delete", typeOf(s), s.entity.id));
+        return all.length === 1
+          ? all[0]
+          : { proposed: all.map((x) => x.proposed), waits_for: all[0]?.waits_for };
+      }
       const w = writer(c);
       for (const s of targets) c.store.remove(s.entity.id, w.meta);
       return targets.length === 1
@@ -1506,6 +1658,7 @@ const TOOLS: Tool[] = [
       const t = v.typeNamed(String(a.collection));
       if (v.level(t.id) !== "visible") throw new ToolFail(`${t.name} is not writable for a model`);
       const text = typeof a.description === "string" ? a.description.trim() : "";
+      mustDo(c, t, "admin");
       if (text.length > MAX_DESCRIPTION)
         throw new ToolFail(`description: at most ${MAX_DESCRIPTION} characters`);
       const w = writer(c);
@@ -1541,6 +1694,7 @@ const TOOLS: Tool[] = [
         throw new ToolFail(`there is a collection "${name}" already`);
       const about = str(a.description, "description", MAX_DESCRIPTION).trim();
       const mother = a.inside === undefined ? null : v.typeNamed(str(a.inside, "inside", 80));
+      if (mother) mustDo(c, mother, "admin");
       const w = writer(c);
       const lbl = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }], false);
       const taken = c.store.schema().types;
@@ -1617,10 +1771,11 @@ const TOOLS: Tool[] = [
     call(c, a) {
       const apply = a.dry_run === false;
       const run = apply ? `mcp-${randomUUID()}` : undefined;
-      const r = reconcileImport(c.store, moneyFiles(c), {
+      const r = reconcileImport(c.store, moneyFiles(c, apply), {
         apply,
         today: dayToIso(todayIn(c.tz, c.now())),
         ...(run ? { run } : {}),
+        by: whoOf(c),
       });
       return {
         output: r.report.join("\n"),
@@ -1649,8 +1804,8 @@ const TOOLS: Tool[] = [
       if (!/^\d{4}-\d{2}$/.test(month)) throw new ToolFail("month: YYYY-MM");
       const apply = a.dry_run === false;
       const run = apply ? `mcp-${randomUUID()}` : undefined;
-      moneyOpen(c);
-      const r = reconcileClose(c.store, { month, apply, ...(run ? { run } : {}) });
+      moneyOpen(c, apply);
+      const r = reconcileClose(c.store, { month, apply, ...(run ? { run } : {}), by: whoOf(c) });
       return {
         output: r.report.join("\n"),
         ready: r.ready.length,
@@ -1666,6 +1821,7 @@ const TOOLS: Tool[] = [
       "What Boni's extensions may be made of and what is installed: the catalogue (connectors, reading modules, plans, model roles), the limits of functions and of the box they run in, each installed extension (its version, whether it is on, its functions with their hashes and what they read and write) and the versions waiting for the owner.",
     inputSchema: obj({}),
     call(c) {
+      const nothing = hidden(automationsCtx(c)).keys;
       return {
         catalogue: CATALOGUE,
         functions: {
@@ -1681,8 +1837,8 @@ const TOOLS: Tool[] = [
           functions: (i.manifest.functions ?? []).map((f) => ({
             name: f.name,
             hash: f.hash,
-            reads: f.reads,
-            writes: f.writes,
+            reads: f.reads.filter((r) => !nothing.has(r.collection)),
+            writes: f.writes.filter((w) => !nothing.has(w.collection)),
           })),
         })),
         waiting: proposals(c.store).map((p) => ({ id: p.id, version: p.version, at: p.at })),
@@ -1711,7 +1867,8 @@ const TOOLS: Tool[] = [
         a.data && typeof a.data === "object" && !Array.isArray(a.data)
           ? (a.data as Record<string, unknown>)
           : undefined;
-      return propose(c.store, a.manifest, `mcp:${c.device}`, {
+      return propose(c.store, a.manifest, whoOf(c), {
+        callers: [whoOf(c)],
         ...(data ? { data } : {}),
         now: c.now,
         zone: c.tz,
@@ -1756,6 +1913,7 @@ const TOOLS: Tool[] = [
       // What an assistant passes may come from anywhere: it counts as external (P4 makes it wait for the owner).
       const outside = label("external", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
       const r = await callFunction(c.store, ext.manifest, name, {
+        callers: [whoOf(c)],
         day: dayToIso(todayIn(c.tz, c.now())),
         ...(a.data !== undefined ? { data: { value: a.data, label: outside } } : {}),
       });
@@ -1770,6 +1928,7 @@ const TOOLS: Tool[] = [
       if (d.kind !== "allow") return { applied: false, waitsForJuan: d.rule, dryRun: plan };
       const done = applyChangeSet(c.store, ext.manifest, name, r.changeSet, r.label, r.read, {
         device: c.device,
+        callers: [whoOf(c)],
       });
       if (!done.ok) throw new ToolFail(done.message);
       return {
@@ -1872,6 +2031,7 @@ const TOOLS: Tool[] = [
     inputSchema: obj({}),
     call(c) {
       const catalog = flowCatalog(ACTIONS, c.store, ["tasks", "events"]);
+      const nothing = hidden(automationsCtx(c)).keys;
       return {
         ...describeAutomations(automationsCtx(c), catalog.collections),
         language: {
@@ -1896,15 +2056,18 @@ const TOOLS: Tool[] = [
           how: '«Función» is {"op": "call", "tool": "function.run", "args": {"funcion": {"lit": "<id>"}, "datos": <what it gets as its data>}}: it runs the function in the box and gives back what it would change (nuevas, cambiadas, preguntas, resumen), writing nothing; «Aplicar cambios» is {"op": "call", "tool": "function.apply", "args": {"cambios": {"ref": "$<that step\'s id>"}}}, a write the policy decides (in the background, one proposal for the whole set).',
           active: catalog.functions.map((f) => ({ id: f.id, name: f.name, tests: f.tests })),
         },
-        flows: c.store.journal.flows().map((f) => ({
-          id: f.id,
-          name: f.name,
-          enabled: f.enabled,
-          version: f.version,
-          trigger: f.trigger,
-          steps: stepsOf(f.plan).length,
-          plan: f.plan,
-        })),
+        flows: c.store.journal.flows().map((f) => {
+          const doc = JSON.stringify([f.trigger, f.plan]);
+          const shut = [...nothing].some((key) => doc.includes(`"${key}"`));
+          return {
+            id: f.id,
+            name: f.name,
+            enabled: f.enabled,
+            version: f.version,
+            // One that uses a collection closed to who asks is named alone.
+            ...(shut ? {} : { trigger: f.trigger, steps: stepsOf(f.plan).length, plan: f.plan }),
+          };
+        }),
       };
     },
   },
@@ -1955,6 +2118,9 @@ const TOOLS: Tool[] = [
       if (!c.store.journal.automation(id) && c.store.journal.flow(id)) {
         if (!c.tryFlow) throw new ToolFail("the agent is off");
         const said = label("model", "personal", [{ kind: "model", id: `mcp:${c.device}` }]);
+        // It reads as the owner's code does: not for one he keeps something from.
+        if (c.base.access.limited([whoOf(c)]))
+          throw new ToolFail("not while the owner keeps something from this assistant");
         const r = await c.tryFlow(id, inputs, said);
         if (r.status !== 200)
           throw new ToolFail(String((r.body as { error?: unknown }).error ?? r.status));
@@ -2111,11 +2277,14 @@ const TOOLS: Tool[] = [
     call(c, a) {
       const run = str(a.run, "run", 80);
       if (!run.startsWith("mcp-")) throw new ToolFail("only this server's runs");
+      // A collection's tabs, tree or calendar it takes back only while it may change the collection.
+      for (const id of keptTypes(c.base, run))
+        mustDo(c, c.base.schema().types[id] as TypeDef, "admin");
       // Its operations, then the settings it rewrote (a calendar, a collection's tabs or tree: runUndo.ts).
-      const ops = c.store.runUndoable(run)
-        ? c.store.undoRun(run, { actor: "agent", device: c.device, by: `mcp:${c.device}` }).length
+      const ops = c.base.runUndoable(run)
+        ? c.base.undoRun(run, { actor: "agent", device: c.device, by: `mcp:${c.device}` }).length
         : 0;
-      return { undone: ops + undoKept(c.store, run) };
+      return { undone: ops + undoKept(c.base, run) };
     },
   },
 ];
@@ -2152,6 +2321,13 @@ async function answered(tool: Tool, c: Ctx, args: Args) {
   try {
     return written(await tool.call(c, args));
   } catch (e) {
+    // What no check above foresaw, the store refuses (DT-21): said as theirs, never as a fault.
+    if (e instanceof StoreError && e.code === "forbidden")
+      return refusal(
+        new ToolFail(
+          "the owner does not let this assistant do that there (Boni, Ajustes → Privacidad)",
+        ),
+      );
     return refusal(e);
   }
 }
@@ -2166,14 +2342,17 @@ export function mcpRead(
   args: Args,
   now: number,
   tz: string,
+  device: string,
 ): McpRead {
   const tool = TOOLS.find((t) => t.name === name && t.aside);
   if (!tool) throw new Error(`${name} is not read aside`);
   const seen: Seen[] = [];
   const c: Ctx = {
-    store,
-    device: "",
+    store: store.access.as([whoOf({ device })]),
+    base: store,
+    device,
     mailAccount: null,
+    mailType: null,
     now: () => now,
     scope: null,
     run: "",
@@ -2295,23 +2474,30 @@ export async function mcpAnswer(
   update?: ServerUpdate,
   measures?: McpMeasures,
   aside?: AsideRead,
+  propose?: ProposeWrite,
+  mailType: string | null = null,
 ): Promise<unknown | null> {
   const c: Ctx = {
     ...(actions ? { actions } : {}),
     ...(inbox ? { inbox } : {}),
     tz,
-    store,
+    store: store.access.as([whoOf({ device })]),
+    base: store,
     device,
     now,
     run: "",
     seen: [],
     scope,
     mailAccount,
+    mailType,
     ...(tryFlow ? { tryFlow } : {}),
     ...(update ? { update } : {}),
     ...(measures ? { measures } : {}),
     ...(aside ? { aside } : {}),
+    ...(propose ? { propose } : {}),
   };
+  // It is there to be given its permissions from its first call on, before it writes anything (DT-19).
+  store.access.nameActor(whoOf(c), device);
   if (Array.isArray(body)) {
     const out: unknown[] = [];
     for (const m of body) {

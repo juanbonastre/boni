@@ -158,6 +158,8 @@ export interface DryHand {
   now: number;
   zone: string;
   device: string;
+  /** The assistant that proposes it (`Hand.as`). */
+  as?: readonly string[];
   /** What the trigger is given (the MCP's `fields`); a turn's proposal gives none. */
   fields?: Record<string, Cell>;
 }
@@ -177,7 +179,13 @@ export async function tryProposal(
     store,
     { automation: doc },
     dry.fields ? { fields: dry.fields } : {},
-    { device: dry.device, now: dry.now, trust: "personal", zone: dry.zone },
+    {
+      device: dry.device,
+      now: dry.now,
+      trust: "personal",
+      zone: dry.zone,
+      ...(dry.as ? { as: dry.as } : {}),
+    },
     said,
   );
   if (isError(r)) return { problems: [`automation:test-${r.error}`] };

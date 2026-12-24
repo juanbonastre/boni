@@ -721,6 +721,11 @@ export function limitCases(automation: string): LimitCase[] {
     { level: "secreto" },
     no("bad-level"),
   );
+  add("PUT", "agent/access/t_libro")(
+    "what an assistant may do, at a level there is not",
+    { actor: "mcp:lector", level: "secreto" },
+    no("bad-level"),
+  );
   add("PUT", "mail")("a mail server that is not one", { host: "un servidor" }, no("bad-server"))(
     "a port there is not",
     { host: "imap.example.com", port: 70_000 },

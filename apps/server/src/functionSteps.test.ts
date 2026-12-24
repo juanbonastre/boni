@@ -351,6 +351,18 @@ describe("the step «Función» (task 93)", () => {
       expect(deepLabel(said.fields[k] as Val).noModel).toBe(true);
   });
 
+  it("DT-21: what the owner does not let the extension write is not made, whatever it declared", async () => {
+    const { host, store } = await setUp();
+    const type = typeOf(store, "movimiento").id;
+    const before = store.list(type).length;
+    store.access.setGrant("extension:banco", type, "read", "user:portatil");
+    expect(JSON.stringify(await byHand(host, ["cena"]))).toContain("function-closed");
+    expect(store.list(type)).toHaveLength(before);
+    store.access.setGrant("extension:banco", type, null, "user:portatil");
+    expect((await byHand(host, ["cena"])).status).toBe("done");
+    expect(store.list(type)).toHaveLength(before + 1);
+  });
+
   it("just past midnight, the day a function is given is the owner's, not UTC's", async () => {
     const { host } = await setUp();
     const days: string[] = [];

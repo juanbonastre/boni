@@ -48,6 +48,7 @@ import {
   consentOf,
   type Decision,
   type Labelled,
+  NOT_PERMITTED,
   type Notice,
   PAGE_ACTIONS,
   type PageAbility,
@@ -57,6 +58,7 @@ import {
   type WriteAction,
 } from "@boni/automations";
 import { join, type Label } from "@boni/entities";
+import { type Level, reaches } from "@boni/store";
 
 /** The run's counters, as `decide` reads them. */
 export interface RunCount {
@@ -571,15 +573,34 @@ export function turnPolicy(
 
 /**
  * The policy of one run of `doc`, or of its test (P28): the origin `automation`, the «Sí» read from `doc` as the
- * server keeps it. Make one per run, never share it between two.
+ * server keeps it. Make one per run, never share it between two. `allowed`: what the owner lets it do in a collection,
+ * by its key (DT-20); it is the floor, and `decide` still judges every call that it lets through (A-01).
  */
 export function automationPolicy(
   doc: Automation | undefined,
   own: Label,
   from?: ReachStore,
   page?: PageScope,
+  allowed: (collection: string) => Level = () => "admin",
 ): Policy & { count: RunCount } {
-  return runPolicy(AUTOMATION, own, consentIn(doc), from ? reachIn(doc, from) : undefined, (call) =>
-    pageRequest(doc, page, call, own),
+  const yes = consentIn(doc);
+  const policy = runPolicy(
+    AUTOMATION,
+    own,
+    // Where the owner lets it only propose, its «Sí» asks (DT-21: the less of what it declares and what it may).
+    (call) => yes(call) && reaches(allowed(call.collection), "write"),
+    from ? reachIn(doc, from) : undefined,
+    (call) => pageRequest(doc, page, call, own),
   );
+  return {
+    ...policy,
+    decide(call) {
+      if (
+        call.page === undefined &&
+        !reaches(allowed(call.collection), call.effect === "read" ? "read" : "propose")
+      )
+        return { kind: "deny", rule: NOT_PERMITTED, reason: "the owner does not let it" };
+      return policy.decide(call);
+    },
+  };
 }

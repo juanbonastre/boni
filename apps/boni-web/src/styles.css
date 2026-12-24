@@ -1969,6 +1969,31 @@ button.refused {
 .disclosure-body > .setting:last-child {
   border-bottom: 0;
 }
+/* Privacidad: a collection's level and who else reaches it are one row, with one line under both. */
+.access {
+  border-bottom: 1px solid var(--line-soft);
+}
+.access > .setting,
+.access > .disclosure {
+  border-bottom: 0;
+}
+.access > .setting {
+  min-height: 40px;
+}
+.access > .disclosure > .disclosure-head {
+  min-height: 32px;
+  padding: 0 0 6px;
+}
+.access .disclosure-title {
+  color: var(--muted);
+  font-weight: 400;
+}
+@media (max-width: 639px), (max-device-height: 500px) and (pointer: coarse) {
+  .access > .disclosure > .disclosure-head {
+    min-height: 44px; /* a finger's */
+    padding: 0;
+  }
+}
 /* A short list of notes under a setting (what each level means, what an extension uses). */
 .notes-list {
   margin: 4px 0 8px;

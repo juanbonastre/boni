@@ -871,7 +871,7 @@ function failureOf(e: unknown, step: Step): StepFailure {
   if (e instanceof LimitPassed)
     return { code: "run.limit", detail: { limit: e.limit, max: e.max, got: e.got } };
   if (e instanceof StopRun) return { code: "stopped", detail: { message: e.message } };
-  if (e instanceof Denied) return { code: e.waits ? "policy.waits" : "policy.denied" };
+  if (e instanceof Denied) return { code: e.code };
   if (e instanceof CiteError) {
     const param = citedIn(step, e.cite);
     return {
@@ -2739,10 +2739,9 @@ class Run {
     // A read the policy refused: the unit fails with `policy.denied` or `policy.waits` and the policy's rule, never
     // with its reason, which may say what the code could not read (decided 2026-11-16).
     const deniedOf = (d: Denied) => {
-      const code = d.waits ? "policy.waits" : "policy.denied";
       const f = new Denied(
         d.rule,
-        `a read of the step's JavaScript was refused (${code})`,
+        `a read of the step's JavaScript was refused (${d.code})`,
         d.waits,
       );
       decided.add(f);
@@ -3347,11 +3346,7 @@ class Run {
       } catch (e) {
         if (e instanceof AiFault) return e;
       }
-    return new Denied(
-      d.rule,
-      `a read of the step's code was refused (${d.waits ? "policy.waits" : "policy.denied"})`,
-      d.waits,
-    );
+    return new Denied(d.rule, `a read of the step's code was refused (${d.code})`, d.waits);
   }
 
   /**

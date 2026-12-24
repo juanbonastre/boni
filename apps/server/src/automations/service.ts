@@ -93,7 +93,7 @@ import { getPage } from "../pages.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
-import { calledNow, calledShape } from "./calls.ts";
+import { actorOfAutomation, calledNow, calledShape, callersOfRun } from "./calls.ts";
 import { changeTestRow } from "./changedRow.ts";
 import { closeKept } from "./closed.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
@@ -119,6 +119,8 @@ export const ROWS_PAGE = 50;
 export interface Hand {
   device: string;
   now: number;
+  /** Who else a test is for: an assistant that tries it, the automations that call it. It does no more than they may (DT-21). */
+  as?: readonly string[];
 }
 
 /** One output of a step in its last test: how many rows, never the rows (they are asked by page: `testRows`). */
@@ -762,26 +764,32 @@ export function runDeps(
   // Boni's steps (AU-127, AU-223): today's code through the account's agent, when the host wired it.
   const boni = boniPortFor(store, id, doc);
   // «Esta página» (AU-137): the page the version's «Mensaje de chat» names, for its port and for the policy's P26.
+  // It does no more than the owner lets it, nor than he lets any that called it.
+  const actors = [actorOfAutomation(id), ...(run ? callersOfRun(store, run) : (hand.as ?? []))];
+  const typeIds = new Map(Object.values(store.schema().types).map((t) => [t.key, t.id]));
+  const allowed = (key: string) => store.access.granted(actors, typeIds.get(key) ?? "");
   const paged = pageOfRun(
     store,
     doc,
     { actor: "user", device: hand.device, ...(run ? { run } : {}) },
     hand.zone,
+    actors,
   );
   return {
-    policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope),
+    policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope, allowed),
     ...(paged ? { page: paged.port } : {}),
     ...(ai ? { ai } : {}),
     ...(boni ? { boni } : {}),
     // «Avisar» and «Preguntar» (AU-201, AU-203): a test's never notifies, and its waits are not counted.
     people: peoplePort(store, id, own, run ?? null),
     // «Mostrar en un bloque» (AU-134): a test's shows nothing.
-    pages: pagesPort(store, id, run ?? null, doc, hand.device),
+    pages: pagesPort(store, id, run ?? null, doc, hand.device, actors),
     collections: storeCollections(store, {
       actor: "user",
       device: hand.device,
       zone: hand.zone,
       own,
+      actors,
       ...(run ? { run } : {}),
     }),
     clock: {
@@ -833,7 +841,7 @@ export async function testAutomation(
   const boniRow: TestInput["fields"] | null =
     boniTestRow(store, id, triggerType, request.fields) ??
     failureTestRow(store, a, request.trigger, hand.now) ??
-    changeTestRow(store, a, request.trigger, request.fields, hand.zone);
+    changeTestRow(store, a, request.trigger, request.fields, hand);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : scheduled && request.fields.date === undefined
@@ -959,7 +967,7 @@ export async function tryOnly(
   const boniRow: TestInput["fields"] | null =
     (unsaved ? null : boniTestRow(store, id, triggerType, given)) ??
     failureTestRow(store, a, trigger, hand.now) ??
-    changeTestRow(store, a, trigger, given, hand.zone);
+    changeTestRow(store, a, trigger, given, hand);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined
@@ -1080,7 +1088,9 @@ function testCalls(
       const to = c.automation;
       const { automation } = version;
       const tried = { id: to, automation, names: version.names };
-      const own = runDeps(store, tried, hand, box);
+      const callers = [...chain.map(actorOfAutomation), ...(hand.as ?? [])];
+      const caller = { ...hand, as: callers };
+      const own = runDeps(store, tried, caller, box);
       let e: Execution;
       try {
         e = await runAutomation(

@@ -505,6 +505,7 @@ export const OWNER_ONLY: Readonly<Record<string, string>> = {
   "PUT /api/push": "sus dispositivos",
   "DELETE /api/push": "sus dispositivos",
   "PUT /api/agent/visibility/:type": "el nivel de una colección para la IA (A-04)",
+  "PUT /api/agent/access/:type": "quién llega a una colección y con qué nivel (DT-20)",
   "POST /api/data/types/:type/rules": "el nivel de una parte de una colección para la IA (A-04)",
   "PUT /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",
   "DELETE /api/data/rules/:id": "el nivel de una parte de una colección para la IA (A-04)",

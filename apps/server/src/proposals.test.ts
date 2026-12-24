@@ -264,6 +264,33 @@ describe("through the MCP with the real box", () => {
       kept: true,
       report: { dryRuns: [{ function: "importar", ok: true, creates: { movimiento: 3 } }] },
     });
+    // Its try reads what the assistant may read, and no more: what it answers may say what it read (DT-22).
+    const code =
+      'function importar(input) { return { summary: "x", changes: input.rows.movimiento.map((r) => ({ op: "create", collection: "movimiento", values: { concepto: String(r.values && r.values.importe) } })) }; }';
+    const copies = manifest(1, {
+      id: "copia",
+      tests: [
+        {
+          function: "importar",
+          name: "sin filas no hace nada",
+          input: { rows: { movimiento: [] } },
+          expect: { summary: "x", changes: [] },
+        },
+      ],
+    });
+    Object.assign(copies.functions?.[0] as object, { code, hash: codeHash(code) });
+    const tried = async () =>
+      (await call("extensions_propose", { manifest: copies })).report.dryRuns[0];
+    const type = Object.values(store.schema().types).find((t) => t.key === "movimiento")?.id ?? "";
+    expect(await tried()).toMatchObject({ ok: true, creates: { movimiento: 1 } });
+    store.access.setGrant("mcp:claude-ejemplo", type, "know", "t");
+    expect(await tried()).toEqual({
+      function: "importar",
+      ok: false,
+      message: "«Movimiento» está cerrada a las extensiones",
+    });
+    store.access.setGrant("mcp:claude-ejemplo", type, null, "t");
+    reject(store, "copia", "portatil");
     expect((await call("extensions_describe", {})).waiting).toEqual([
       expect.objectContaining({ id: "banco", version: 1 }),
     ]);

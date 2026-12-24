@@ -12,7 +12,10 @@ import {
   AI_LEVELS,
   type AiLevel,
   BODY,
+  canLimit,
   type FileWriter,
+  LEVELS,
+  type Level,
   type OpMeta,
   StoreError,
   type UserStore,
@@ -102,6 +105,7 @@ interface Schema {
   version?: number;
   types: TypeDef[];
   aiAccess?: Record<string, string>;
+  access?: { actor: string; name: string | null; type: string; level: string }[];
   zones?: Record<string, string>;
   files?: Record<string, string>;
 }
@@ -262,6 +266,17 @@ function importRecords(
       )
         store.setAiAccess(type, level as AiLevel, "import");
     }
+  // And what each assistant, automation and extension may do, the same way: before the records, which none of them
+  // reads more open than they were.
+  if (apply) {
+    const chosen = new Set(store.access.grants().map((g) => `${g.type} ${g.actor}`));
+    for (const { actor, name, type, level } of schema.access ?? []) {
+      if (!have()[type] || chosen.has(`${type} ${actor}`)) continue;
+      if (!canLimit(actor) || !(LEVELS as readonly string[]).includes(level)) continue;
+      store.access.setGrant(actor, type, level as Level, "import");
+      if (name) store.access.nameActor(actor, name);
+    }
+  }
 
   // Entities: first without relations, then the relations.
   const later: { id: string; writes: Writes }[] = [];

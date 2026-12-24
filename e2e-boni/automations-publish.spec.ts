@@ -999,6 +999,36 @@ test.describe("the settings", () => {
     await expect(screen(page)).toHaveAccessibleName("Ajustes");
     await expect(screen(page).getByLabel("Filas escritas")).toBeFocused();
   });
+  test("DT-21 · a step stopped by what the owner lets the automation do says so on its card, and where it is changed", async ({
+    page,
+  }) => {
+    const denied = {
+      ...ALL_DONE,
+      s_01jmodificar: {
+        ...ALL_DONE.s_01jmodificar,
+        state: "failed",
+        error: { failure: { code: "permission.denied" } },
+      },
+    };
+    for (const [language, words] of [
+      ["es", "No tiene permiso en esa colección. Se cambia en Ajustes → Privacidad."],
+      ["en", "It has no permission in that collection. Change it in Settings → Privacy."],
+    ] as const) {
+      await openApp(page, "/?still", {
+        language,
+        automations: [{ ...testOf(denied, { kept: FIVE_MIN }), id: NEVER.id, name: NEVER.name }],
+        agent: BEFORE(),
+      });
+      const list = language === "es" ? "Automatizaciones" : "Automations";
+      await page.locator(".sidebar").getByRole("button", { name: list, exact: true }).click();
+      await page.getByRole("button", { name: NEVER.name }).first().click();
+      await expect(card(page, "s_01jmodificar")).toContainText(words);
+      // On the phone too.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(card(page, "s_01jmodificar")).toContainText(words);
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
 });
 
 test.describe("«Permiso»", () => {

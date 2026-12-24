@@ -1047,6 +1047,39 @@ export const VISIBILITY = {
   ],
 };
 
+/** Who reaches each of those collections (docs/datos.md §6.4). */
+const reached = (
+  actor: string,
+  kind: string,
+  name: string | null,
+  most: string,
+  options: string[],
+  more: { set?: string; level?: string } = {},
+) => ({ actor, kind, name, most, set: null, level: more.set ?? most, options, ...more });
+const ASSISTANT = ["none", "know", "read", "propose", "write"];
+export const ACCESS = {
+  types: [
+    {
+      id: "t_diario",
+      actors: [reached("mcp:lector", "assistant", "lector", "admin", ASSISTANT, { level: "none" })],
+    },
+    { id: "t_movimiento", actors: [] },
+    {
+      id: "t_proyecto",
+      actors: [
+        reached("mcp:lector", "assistant", "lector", "admin", ASSISTANT),
+        reached("mcp:portatil", "assistant", "portatil", "admin", ASSISTANT, { set: "read" }),
+        reached("automation:a_ejemplo", "automation", "Revisar proyectos", "write", [
+          "none",
+          "read",
+          "propose",
+        ]),
+        reached("connector", "connection", null, "write", ["none"]),
+      ],
+    },
+  ],
+};
+
 /** The account's mailbox as the server shows it (invented). */
 export const MAIL = {
   mail: {

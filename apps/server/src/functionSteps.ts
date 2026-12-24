@@ -18,9 +18,9 @@ import { createHash } from "node:crypto";
 import { deepLabel, leaf, plain, rec, ToolError, type ToolRegistry, type Val } from "@boni/agent";
 import { join, label } from "@boni/entities";
 import type { ChangeSet, ExtensionManifest, FunctionSpec } from "@boni/extensions";
-import { levelRank, type UserStore } from "@boni/store";
+import { levelRank, reaches, type UserStore } from "@boni/store";
 import { installed } from "./extensions.ts";
-import { callFunction, dryRun, type Runner } from "./functions.ts";
+import { callFunction, dryRun, extensionActor, type Runner } from "./functions.ts";
 
 /** What the server gives these steps for one account (AgentHost): its store, and the box (a stand-in in tests). */
 export interface FunctionsHost {
@@ -224,6 +224,9 @@ export function withFunctionSteps(r: ToolRegistry): ToolRegistry {
           const key = ch.op === "create" ? ch.collection : (got.read.get(ch.id)?.collection ?? "");
           const def = types.find((t) => t.key === key && !t.system && !t.archived);
           if (!def) throw new ToolError("no-such-collection");
+          // What the owner lets the extension do is the floor, whatever it declared (DT-21).
+          if (!reaches(store.access.granted([extensionActor(found.manifest.id)], def.id), "write"))
+            throw new ToolError("function-closed");
           // What no model may read never lands where a model could read it (A-09: nothing more open to the AI).
           if (made.noModel && levelRank(levels[def.id]) < levelRank("opaque"))
             throw new ToolError("function-more-open");

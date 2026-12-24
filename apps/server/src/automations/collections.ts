@@ -56,6 +56,7 @@ import {
   BODY,
   entityLabel,
   type OpMeta,
+  reaches,
   type StoredEntity,
   StoreError,
   type UserStore,
@@ -89,6 +90,11 @@ export interface CollectionsFor {
    * the Bandeja is the change he saw, never a part of it.
    */
   strict?: true;
+  /**
+   * The actors it reads as (DT-21): the automation and those that called it. The policy refuses what they may not do; here,
+   * what comes with a row and is not asked of it («Incluir relacionadas», a relation by its name) stays as its id.
+   */
+  actors?: readonly string[];
   /**
    * Rows the query's `sort` leaves tied stay in the order the store keeps them (created, then as written) instead of
    * by id: a turn on the new engine (AU-143), so «the first row» of a query is the one the old engine's tools gave.
@@ -182,7 +188,7 @@ const NAMES_ONE: ReadonlySet<string> = new Set(["is", "is_not", "contains", "not
  * «Ejecutar», read as the id the rows hold (AU-131). Exact, capitals aside; an id is left as it is, and so is a name
  * nothing has or two have, which then finds nothing.
  */
-function byWord(store: UserStore, t: TypeDef) {
+function byWord(store: UserStore, t: TypeDef, mayRead: (type: string) => boolean) {
   const fold = (v: unknown) =>
     String(v ?? "")
       .trim()
@@ -199,7 +205,7 @@ function byWord(store: UserStore, t: TypeDef) {
     }
     const target = f?.type === "relation" && f.relation ? f.relation.target : undefined;
     const title = target && store.schema().types[target]?.titleField;
-    if (!target || !title || store.get(r.value)) return r;
+    if (!target || !title || !mayRead(target) || store.get(r.value)) return r;
     const id = only(
       store
         .list(target, { body: false })
@@ -237,6 +243,7 @@ export function storeCollections(
     return t && !t.archived && !t.system && !SYSTEM.has(t.id) ? t : undefined;
   };
   const live = (t: TypeDef): FieldDef[] => t.fields.filter((f) => !f.archived);
+  const mayRead = (type: string) => reaches(store.access.granted(who.actors ?? [], type), "read");
   const keyOfType = (id: string) => store.schema().types[id]?.key;
 
   /** A record as a row: its fields by key; the record's label, and each field's own where it differs. */
@@ -270,7 +277,7 @@ export function storeCollections(
       ...r,
       field: idOf.get(r.field) ?? r.field,
     });
-    const word = byWord(store, t);
+    const word = byWord(store, t, mayRead);
     const byIds = where.map((x) =>
       isFilterGroup(x) ? { ...x, rules: x.rules.map((r) => word(rule(r))) } : word(rule(x)),
     );
@@ -301,7 +308,7 @@ export function storeCollections(
     for (const f of live(t)) {
       if (f.type !== "relation" || !f.relation) continue;
       const target = store.schema().types[f.relation.target];
-      if (!target) continue;
+      if (!target || !mayRead(target.id)) continue;
       const one = (id: Cell): StoredRow | null => {
         const e = typeof id === "string" ? store.get(id) : null;
         return e && e.entity.deleted === undefined ? rowOf(target, e, closed) : null;
@@ -331,6 +338,8 @@ export function storeCollections(
     ...(who.device ? { device: who.device } : {}),
     ...(who.run ? { run: who.run } : {}),
     ...(who.action?.() !== undefined ? { action: who.action() } : {}),
+    // «Sí» in the Bandeja: his, whatever he lets the automation do by itself since (DT-21).
+    ...(who.strict ? { accepted: true as const } : {}),
   });
   const writesOf = (t: TypeDef, fields: Record<string, Cell>, values: Labelled): Writes => {
     const out: Writes = {};

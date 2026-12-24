@@ -5520,6 +5520,8 @@ export class Agent {
     tool: string;
     args: Record<string, Val>;
     origin: string;
+    /** Who proposes it, when it is one of the account's devices or assistants. */
+    device?: string;
     title?: string;
     rows?: ConfirmView["rows"];
   }): string {
@@ -5529,7 +5531,13 @@ export class Agent {
     const id = randomUUID();
     const at = this.now();
     const journal = this.o.store.journal;
-    journal.startRun({ id: run, turn: null, origin: p.origin, device: null, started: at });
+    journal.startRun({
+      id: run,
+      turn: null,
+      origin: p.origin,
+      device: p.device ?? null,
+      started: at,
+    });
     const view = this.viewOf(tool, p.args, run);
     journal.addProposal({
       id,

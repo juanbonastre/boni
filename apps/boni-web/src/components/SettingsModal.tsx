@@ -1,6 +1,7 @@
 import { ChevronRight, Eye, EyeOff, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  type AccessLevel,
   AI_LEVELS,
   type AiLevel,
   type AreaAccuracy,
@@ -20,6 +21,7 @@ import {
   addWidget,
   agentApi,
   answerSuggestion,
+  changeAccess,
   changeExtension,
   changeVisibility,
   checkMail,
@@ -47,6 +49,7 @@ import {
   useStore,
   useVisibleCharts,
 } from "../store.ts";
+import { AccessList } from "./AccessList.tsx";
 import { AppsUpdate } from "./AppsUpdate.tsx";
 import { ACCENT } from "./Chart.tsx";
 import { whoName } from "./Dash.tsx";
@@ -425,11 +428,14 @@ function DesktopSettings() {
  */
 export function Disclosure({
   title,
+  label,
   summary,
   defaultOpen = false,
   children,
 }: {
   title: string;
+  /** Its name for a screen reader, where several have the same title. */
+  label?: string;
   summary?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
@@ -441,6 +447,7 @@ export function Disclosure({
         type="button"
         className="disclosure-head"
         aria-expanded={open}
+        aria-label={label}
         onClick={() => setOpen((o) => !o)}
       >
         <ChevronRight className="disclosure-chevron" size={14} strokeWidth={2} />
@@ -737,6 +744,12 @@ function useRead<V>(read: () => Promise<V>) {
   }, []);
   return { value, setValue, failed: value === undefined ? failed : null, again };
 }
+/** `null` from a server without these permissions yet, whose list says nothing of them. */
+const beforeIsNull = <V,>(asked: Promise<V>): Promise<V | null> =>
+  asked.catch((e: unknown) => {
+    if (e instanceof ApiError && (e.status === 404 || e.code === "agent-off")) return null;
+    throw e;
+  });
 /** `null` when the server says its agent is off (503 «agent-off»); any other failure is the caller's to say. */
 const offIsNull = <V,>(asked: Promise<V>): Promise<V | null> =>
   asked.catch((e: unknown) => {
@@ -745,8 +758,9 @@ const offIsNull = <V,>(asked: Promise<V>): Promise<V | null> =>
   });
 
 /**
- * «Privacidad» (what the AI sees): per collection, what the models may see (docs/nucleo.md 7.3). The owner's choice only:
- * the agent has no tool for it, and the server takes it from a personal device only.
+ * «Privacidad»: per collection, what the models may see (docs/nucleo.md 7.3) and who else reaches it, each up to where
+ * (docs/datos.md §6.4). The owner's choice only: the agent has no tool for it, and the server takes it from a personal
+ * device only.
  */
 function AiVisibility() {
   const t = useStore((s) => s.t);
@@ -756,41 +770,71 @@ function AiVisibility() {
     failed,
     again,
   } = useRead(() => offIsNull(agentApi.visibility()));
+  const access = useRead(() => beforeIsNull(agentApi.access()));
   const choose = async (id: string, level: AiLevel) => {
     const before = types;
     setTypes((ts) => ts?.map((x) => (x.id === id ? { ...x, level } : x)) ?? ts);
     if (!(await changeVisibility(id, level))) setTypes(before);
+    // What the assistants reach follows it.
+    else void access.again();
+  };
+  const limit = async (id: string, actor: string, level: AccessLevel | null) => {
+    const before = access.value;
+    access.setValue(
+      (all) =>
+        all &&
+        new Map(all).set(
+          id,
+          (all.get(id) ?? []).map((a) =>
+            a.actor === actor ? { ...a, set: level, level: level ?? a.most } : a,
+          ),
+        ),
+    );
+    if (!(await changeAccess(id, actor, level))) access.setValue(before);
+    // Its own level and that of the collections inside, as the server has them now, whoever changed them.
+    void access.again();
   };
   return (
     <>
+      {access.failed && !failed && <LoadFailed failed={access.failed} again={access.again} />}
       {failed ? (
         <LoadFailed failed={failed} again={again} />
       ) : types === undefined ? null : types === null ? (
         <p className="muted small setting-note">{t("ai.off")}</p>
       ) : (
         types.map((v) => (
-          <div className="setting" key={v.id}>
-            <div className="setting-label">
-              <span>{v.name}</span>
-              <span className="muted small">{t("ai.count", { n: v.count })}</span>
+          <div className="access" key={v.id}>
+            <div className="setting">
+              <div className="setting-label">
+                <span>{v.name}</span>
+                <span className="muted small">{t("ai.count", { n: v.count })}</span>
+              </div>
+              <div className="setting-control">
+                <select
+                  className="input auto-width"
+                  aria-label={v.name}
+                  disabled={v.level === "private"}
+                  // What the level chosen means, said nowhere else here (problem 445).
+                  title={t(
+                    v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`,
+                  )}
+                  value={v.level}
+                  onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
+                >
+                  {AI_LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {t(`ai.level.${l}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="setting-control">
-              <select
-                className="input auto-width"
-                aria-label={v.name}
-                disabled={v.level === "private"}
-                // What the level chosen means, said nowhere else here (problem 445).
-                title={t(v.level === "private" ? "protect.lockedHere" : `ai.level.${v.level}.help`)}
-                value={v.level}
-                onChange={(e) => void choose(v.id, e.target.value as AiLevel)}
-              >
-                {AI_LEVELS.map((l) => (
-                  <option key={l} value={l}>
-                    {t(`ai.level.${l}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <AccessList
+              collection={v.name}
+              seen={v.level}
+              actors={access.value?.get(v.id) ?? []}
+              choose={(actor, level) => void limit(v.id, actor, level)}
+            />
           </div>
         ))
       )}

@@ -7,7 +7,14 @@ import { mcpRead } from "./mcp.ts";
 /** What is asked of the thread, about one account's store. */
 export type Ask =
   | { read: "rows"; type: string; after: string | null }
-  | { read: "mcp"; tool: string; args: Record<string, unknown>; now: number; tz: string };
+  | {
+      read: "mcp";
+      tool: string;
+      args: Record<string, unknown>;
+      now: number;
+      tz: string;
+      device: string;
+    };
 
 /** A collection's rows as the app gets them, already written as JSON, and which they are (the audit's). */
 export interface RowsRead {
@@ -32,7 +39,7 @@ export function rowsRead(store: UserStore, type: string, after: string | null) {
 /** One read, of the store as it is at one moment. */
 export function readFor(store: UserStore, ask: Ask): RowsRead | McpRead {
   return store.still(() => {
-    if (ask.read === "mcp") return mcpRead(store, ask.tool, ask.args, ask.now, ask.tz);
+    if (ask.read === "mcp") return mcpRead(store, ask.tool, ask.args, ask.now, ask.tz, ask.device);
     const { ids, body } = rowsRead(store, ask.type, ask.after);
     return { ids, json: new TextEncoder().encode(JSON.stringify(body)) };
   });

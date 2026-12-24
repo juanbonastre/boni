@@ -1,7 +1,7 @@
 # Datos: cómo guarda Boni lo que sabe
 
 **Propuesta del 2026-12-01, con las decisiones tomadas ese mismo día (§9). Construidas las fases D1 (ficheros), D2
-(historial) y D3 (varios escritores); D4 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
+(historial), D3 (varios escritores) y D4 (actores y permisos); D5 a D7 están pendientes** (§6), y ninguna empieza sin su tarea en la cola. Sale de la tarea 177 (el análisis) y de sus dos
 medidas: la 176 (qué pesa el almacén real) y la 178 (dónde guardar observaciones; `docs/rendimiento.md`, «Dónde
 guardar las observaciones»).
 
@@ -210,16 +210,17 @@ pregunta se hace campo a campo. Cómo está hecho, y lo que se decidió al hacer
 
 ### 4.5 Actores y permisos
 
-- **DT-19** (D4, pendiente) · Persona, asistente, automatización, conexión y sistema son filas de una tabla de
+- **DT-19** (D4, hecho) · Persona, asistente, automatización, conexión y sistema son filas de una tabla de
   actores, cada una con su nombre y su dueño; cada cambio cita la suya. Los cinco textos de hoy se convierten.
-- **DT-20** (D4, pendiente) · Un permiso es (actor, ámbito, nivel). El ámbito es un espacio, una colección, un campo,
+- **DT-20** (D4, en parte) · Un permiso es (actor, ámbito, nivel). El ámbito es un espacio, una colección, un campo,
   una serie o un filtro; los niveles van en orden: nada, sabe que existe, lee, propone, escribe, administra. Lo que
   hoy ven los modelos (`ai_access`, `zones`, `ai_rules`) se traduce a estas filas sin cambiar lo que ve cada uno: una
-  prueba compara antes y después, colección por colección.
-- **DT-21** (D4, pendiente) · Lo que declara una automatización o una extensión se recorta por su permiso: vale el
+  prueba compara antes y después, colección por colección. Falta el nivel de cada actor en un campo o en una parte con
+  filtro (los modelos ya tienen el suyo por partes), y el de espacios (D6) y series (D5), que aún no existen.
+- **DT-21** (D4, hecho) · Lo que declara una automatización o una extensión se recorta por su permiso: vale el
   menor de los dos. El motor de políticas sigue decidiendo cada llamada (A-01); el permiso es el suelo, no lo
   sustituye.
-- **DT-22** (D4, pendiente) · Lo derivado hereda el permiso más estricto de aquello de lo que sale: ni la búsqueda ni
+- **DT-22** (D4, hecho) · Lo derivado hereda el permiso más estricto de aquello de lo que sale: ni la búsqueda ni
   un resumen ni una suma enseñan lo que el actor no puede leer.
 
 «Propone» ya existe (la Bandeja); para una persona de un equipo es «comenta». La escalera es la misma para todos.
@@ -391,7 +392,7 @@ hecha un agente que no la construyó compara su sección con el cambio (`docs/ag
 | **D1** Ficheros | Los ficheros, fuera de la base de datos; la copia diaria, solo lo nuevo; los topes calculados | Su almacén pasa de 787 a unos 375 MB; «Mis datos» dice lo que pesan sus ficheros; la copia diaria y la exportación tardan menos; sus adjuntos abren como siempre | en main |
 | **D2** Historial | El historial como hechos, el texto como diferencias, la procedencia dentro | Su almacén queda en unos 120–150 MB; editar una nota larga ya no lo engorda; el historial de un registro dice qué campo cambió, quién y cuándo; Deshacer hace lo mismo que hoy | en main |
 | **D3** Varios escritores | Mezcla por campo, Deshacer por actor y por campo, «los cambios desde N», las lecturas largas fuera del hilo del servidor (estas, en la tarea 174) | Cambia el título de una tarea mientras una automatización le cambia la fecha: quedan los dos. «Deshacer lo que hizo este asistente desde ayer» | en main |
-| **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | pendiente |
+| **D4** Actores y permisos | Una tabla de actores y un sistema de permisos; lo que ven los modelos, traducido | En Privacidad, una lista por colección: quién (asistentes, automatizaciones, conexiones) y con qué nivel; cada modelo ve lo mismo que veía | en main |
 | **D5** Observaciones | Series, meses, el proceso de análisis, interfaces en las series, retención, promover; lo derivado aparte | Una primera serie (la elige él al abrir la fase) sale en el día junto a sus eventos; en Privacidad, cuánto se guarda de ella y un «borrar este tramo» | pendiente |
 | **D6** Espacios | Espacios con miembros; compartir una colección | Crea un espacio, entra una segunda cuenta y los dos editan la misma colección; lo demás suyo no lo ve la otra | pendiente |
 | **D7** Copia en el dispositivo | La copia local y su sincronía | Abre la app sin red, busca y edita; al volver, lo suyo entra mezclado por campo | pendiente |
@@ -626,6 +627,85 @@ que otro siguió escribiendo (tarea 264). Lo que cambió antes en esa colección
 
 **Lo que falta**: de las lecturas largas (DT-36, tarea 174), las que se quedan en el hilo del servidor porque lo paran
 poco.
+
+### 6.4 D4: quién llega a cada colección, y hasta dónde
+
+**Los actores** (`packages/store/src/access.ts`, tabla `actors`). Cada uno es una fila con su nombre y su dueño: la
+persona y cada dispositivo suyo, cada asistente conectado, el asistente de Boni con los modelos que usa, cada
+automatización, cada extensión, el correo, y Boni (`system`, `import`). Qué actor es el de un cambio se calcula de lo que el
+registro ya guardaba (actor, dispositivo, quién llamó y la ejecución), así que ninguna operación se reescribe, la cadena de
+hashes no cambia, y lo que escriba un servidor anterior sobre el mismo almacén también tiene su actor. Lo que cambia una
+automatización es de ella, no del dispositivo donde se inició.
+
+**Los permisos** (tabla `grants`, y la vista `permissions` con todos). Lo que ven los modelos sigue guardado donde estaba
+(`ai_access`, `zones`, `ai_rules`), para que se pueda volver a un servidor anterior sin perder nada, y la vista lo da
+traducido en la misma lista, como el actor `models`: `visible` es «administra», `opaque` «sabe que existe», lo demás
+«nada». Una fila de otro actor solo puede quitar: sin ella llega a lo de siempre. El nivel de una colección vale también
+en las que tiene dentro, y gana el más cerrado (A-06).
+
+| Nivel | Un asistente conectado | Una automatización |
+|---|---|---|
+| Nada | Como si no existiera; una automatización que la usa se le nombra, sin su contenido | El paso que la usa falla y lo dice |
+| Sabe que existe | Su nombre y sus columnas; ni registros, ni títulos, ni cuántos hay, y ni una búsqueda ni un filtro encuentran nada | Lo mismo que «nada» |
+| Lee | Todo, sin cambiar nada | Sus pasos de lectura |
+| Propone | Cada cambio espera en la Bandeja, con «Lo propone…»; lo que no tiene tarjeta (mover, subir un archivo, la conciliación) se rechaza | Sus «Sí» se leen como «Preguntar» |
+| Escribe | Sus registros y las opciones de sus listas | Lo que declara |
+| Administra | También sus columnas y su descripción: lo de antes | No aplica |
+
+**Dónde se decide.** Tres sitios, del que explica al que no se puede saltar: la herramienta o el paso, que lo dice con sus
+palabras; el motor de políticas, que sigue juzgando lo que el permiso deja pasar (A-01); y el almacén, que rechaza la
+escritura de un actor sin permiso venga de donde venga (`forbidden`). Para leer, el asistente recibe el almacén con sus
+niveles (`access.as`), y todo lo que ya preguntaba «¿puede verlo un modelo?» contesta por él: la búsqueda, una lista, el
+título de una fila relacionada, una suma. Una regla que abre una parte a los modelos no se la abre a quien él ha cerrado la
+colección.
+
+**Varios a la vez.** Vale el menor (la regla de la intersección, la que recomiendan quienes han estudiado la delegación en
+agentes: [NHI Mgmt Group](https://nhimg.org/articles/delegated-access-for-ai-agents-why-the-intersection-rule-matters/),
+[WorkOS](https://workos.com/blog/ai-agent-delegation-multi-agent-security); la trampa es que un actor con menos use a otro
+con más). Una automatización que llama a otra le pone su techo, y también el asistente que prueba una o que ejecuta una
+extensión. Para un asistente conectado, lo que ven los modelos es el suyo.
+
+**Elegido al construirlo** (fácil de cambiar):
+
+- Todos empiezan como estaban. Nada se cierra al actualizar.
+- El asistente de Boni no sale en la lista: lo suyo es el nivel de la colección, el de siempre. Tampoco las
+  automatizaciones de Boni, que tienen su interruptor.
+- Una extensión no tiene «propone»: lo que devuelve ya se enseña antes de guardarlo. El correo solo tiene «escribe» o
+  «nada»; con «nada» no se mira el buzón, así que al volver a dejarlo no se ha perdido ningún correo.
+- Añadir una opción a una lista es escribir un registro, no cambiar la colección. Quien solo propone no la añade.
+- Lo que una persona acepta en la Bandeja se escribe aunque después haya bajado el nivel de quien lo propuso: el «Sí» es
+  suyo.
+- Una automatización que no puede leer una colección no empieza por sus cambios ni por sus correos, y al dejarla otra vez
+  oye desde entonces, no lo de antes. De una fila relacionada que no puede leer le llega solo el id.
+- Mover registros a otra colección con una reorganización baja el nivel de cada actor en la de llegada, si era más abierto.
+- La conciliación del banco pide a un asistente leer todo lo que usa (movimientos, deudas, categorías, reglas y extractos) y,
+  para guardar, escribir en movimientos y deudas. Lo que guarda es suyo en el registro, no del banco.
+- En Privacidad sale todo lo que una automatización alcanza: sus pasos, lo que la inicia (un cambio, un correo), lo que
+  trae «Incluir relacionadas» y las cifras de la página en la que contesta.
+- Un asistente deshace lo que hizo solo mientras su nivel le dejaría hacerlo.
+- La lista contesta aunque los modelos de Boni estén apagados: un asistente conectado no los usa.
+- Lo que cambia para quien no tiene ningún nivel puesto, y cierra algo: la Bandeja que ve un asistente ya no lleva las
+  propuestas sobre un registro que una regla cierra a los modelos. Y al reescribir un texto, un modelo ya no estropea
+  las imágenes de las líneas que deja igual; las que añade o cambia siguen quedando en texto (P17).
+- Sin cambiar, porque cada modelo ve lo mismo que veía: en una colección que **los modelos** solo saben que existe, una
+  búsqueda o un filtro aún dicen qué registros casan, sin su contenido. Está en la cola.
+- La exportación lleva los niveles, y al volver a importarla no cambian uno ya elegido.
+
+**Cuando falla (D4):**
+
+- **Límites**: un nivel por actor y colección. Quien solo propone manda a la papelera como mucho 20 registros por llamada, uno
+  por tarjeta; con más se rechaza entera y se le dice. Los demás topes de cada herramienta no cambian.
+- **Errores**: si el servidor no guarda el nivel, o no hay red, la lista vuelve a lo que había y lo dice. Una automatización
+  que choca con su permiso falla en ese paso con «No tiene permiso en esa colección. Se cambia en Ajustes → Privacidad», sin
+  escribir ese paso; lo que guardó antes se deshace como siempre. A un asistente se le dice qué le deja el dueño ahí. Con un
+  servidor anterior la lista no aparece y lo demás de Privacidad funciona.
+- **Conflicto**: el nivel se lee en cada llamada y en cada paso: bajarlo a mitad de una ejecución vale desde el paso
+  siguiente. Cambiado en dos dispositivos, vale el último, y cada uno lo ve al abrir Privacidad. Volver a un servidor
+  anterior conserva lo que ven los modelos, pero ese servidor no sabe de los niveles de los demás: mientras corra, llegan a lo
+  de antes.
+- **Vacío**: una colección a la que nadie más llega no enseña la lista. Un asistente sale en ella desde su primera llamada.
+  Uno al que se le quitó el acceso deja de salir, salvo que tenga un nivel elegido.
+- **Móvil**: la lista se abre tocando «Quién llega», y cada nivel se elige en la lista del sistema.
 
 ## 7. Lo que se queda como está, y por qué
 

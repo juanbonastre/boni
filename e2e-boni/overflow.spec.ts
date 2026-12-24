@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  ACCESS,
   ASK_TURN,
   AUDIT_ACTIONS,
   AUDIT_DETAIL,
@@ -97,6 +98,7 @@ for (const language of ["es", "en"] as const) {
         language,
         agent: {
           "GET api/agent/visibility": [VISIBILITY],
+          "GET api/agent/access": [ACCESS],
           "GET api/mail": [MAIL_SUGGESTED],
           "GET api/mail/guide": [GUIDE],
           "GET api/agent/extensions": [EXTENSIONS],
@@ -308,6 +310,7 @@ test.describe("on a phone", () => {
         today: LONG_TODAY,
         agent: {
           "GET api/agent/visibility": [VISIBILITY],
+          "GET api/agent/access": [ACCESS],
           "GET api/mail": [MAIL_SUGGESTED],
           "GET api/mail/guide": [GUIDE],
           "GET api/agent/extensions": [EXTENSIONS],

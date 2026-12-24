@@ -662,7 +662,7 @@ describe("what one did since a moment, taken back", () => {
     const e = task();
     // The thread's answer comes after his change, and is what there was before it.
     const slow: AsideRead = async (tool, args, at) => {
-      const read = mcpRead(store, tool, args, at, "Europe/Madrid");
+      const read = mcpRead(store, tool, args, at, "Europe/Madrid", "asistente");
       await put(e.id, { [F.lugar as string]: "Despacho" });
       return read;
     };

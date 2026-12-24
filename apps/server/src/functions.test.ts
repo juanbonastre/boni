@@ -11,7 +11,7 @@ import {
   type TypeDef,
 } from "@boni/entities";
 import type { ExtensionManifest, FunctionInput, FunctionSpec } from "@boni/extensions";
-import { openUserStore, type UserStore } from "@boni/store";
+import { type Level, openUserStore, type UserStore } from "@boni/store";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyChangeSet,
@@ -131,6 +131,39 @@ const importa = box({
   }),
 });
 const turn = { kind: "turn", trust: "personal" } as const;
+
+describe("what the owner lets an extension do", () => {
+  const let_ = (level: Level, key: string, actor = "extension:banco") =>
+    store.access.setGrant(actor, `t_${key}`, level, "user:portatil");
+  const called = () => callFunction(store, ext(), "importar", { day: DAY, run: importa });
+
+  it("DT-21: a function is given nothing of a collection its extension may not read, or whoever calls it may not", async () => {
+    let_("know", "deuda");
+    expect(await called()).toMatchObject({ ok: false, error: "closed" });
+    let_("read", "deuda");
+    expect((await called()).ok).toBe(true);
+    let_("none", "movimiento", "mcp:lector");
+    const by = { day: DAY, run: importa, callers: ["mcp:lector"] };
+    expect(await callFunction(store, ext(), "importar", by)).toMatchObject({ error: "closed" });
+  });
+
+  it("DT-21: what it gives back is not applied where it may only read, and nothing of it is written", async () => {
+    let_("read", "deuda");
+    const got = await called();
+    if (!got.ok) throw new Error(got.message);
+    const before = store.version();
+    const apply = (callers: string[] = []) =>
+      applyChangeSet(store, ext(), "importar", got.changeSet, got.label, got.read, { callers });
+    expect(apply()).toMatchObject({ ok: false, error: "closed" });
+    expect(store.version()).toBe(before);
+    let_("write", "deuda");
+    let_("read", "movimiento", "mcp:lector");
+    expect(apply(["mcp:lector"])).toMatchObject({ ok: false, error: "closed" });
+    expect(apply().ok).toBe(true);
+    const last = store.version();
+    expect(store.access.actorsOf([last]).get(last)).toBe("extension:banco");
+  });
+});
 
 describe("what a function gets", () => {
   it("its declared fields of its declared collections, each row with its id and version", () => {

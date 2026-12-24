@@ -892,8 +892,11 @@ export function makeApp(opts: ServerOptions): App {
               args,
               now: at,
               tz: (opts.agent as AgentHost).tz,
+              device: s.device,
             }),
           ),
+        (action, args) => (opts.agent as AgentHost).proposeFor(s.user.id, s.device, action, args),
+        opts.agent.mailTypeOf?.(s.user.id) ?? null,
       );
       if (out === null) {
         res.writeHead(202, { ...CORS, ...SAFE });

@@ -10,7 +10,7 @@ import {
   sameName,
   type TypeDef,
 } from "@boni/entities";
-import { BODY, type UserStore, type Writes } from "@boni/store";
+import { BODY, type By, type UserStore, type Writes } from "@boni/store";
 
 /**
  * Records Boni writes itself by property name (a captured movement, a statement's line): each property into the
@@ -75,12 +75,13 @@ export function createByName(
   rec: ByName,
   device: string,
   /** Where the values came from when it is not the user typing them (a bank statement: `imported`, its file). */
-  o: { from?: { integrity: "imported"; source: SourceRef }; run?: string } = {},
+  o: { from?: { integrity: "imported"; source: SourceRef }; run?: string; by?: By } = {},
 ): string {
   const meta = {
     actor: o.from ? ("import" as const) : ("user" as const),
     device,
     ...(o.run ? { run: o.run } : {}),
+    ...(o.by ? { by: o.by } : {}),
   };
   const def = () => store.schema().types[typeId] as TypeDef;
   if (!def()) throw new Error(`no type ${typeId}`);

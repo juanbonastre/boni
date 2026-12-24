@@ -1,0 +1,255 @@
+/**
+ * Who reaches each collection and up to where (Ajustes → Privacidad, docs/datos.md §6.4, DT-20): the assistants, the
+ * automations, the extensions and the mail's connection, each with what the owner let it do and what it can do now. What
+ * the models see is not here: it is the collection's own level, beside this list, and every assistant's ceiling.
+ */
+import {
+  AGENT_PARAMS,
+  type Automation,
+  abilities,
+  BONI_TRIGGERS,
+  chatPageOf,
+  pageAbilitiesOf,
+  parseAutomation,
+  watchOf,
+} from "@boni/automations";
+import type { TypeDef } from "@boni/entities";
+import {
+  type ActorKind,
+  CONNECTION,
+  LEVELS,
+  type Level,
+  least,
+  reaches,
+  StoreError,
+  type UserStore,
+} from "@boni/store";
+import { boniOwn } from "./automations/boni.ts";
+import { actorOfAutomation } from "./automations/calls.ts";
+import { collectionNamed } from "./automations/collections.ts";
+import { installed } from "./extensions.ts";
+import { extensionActor } from "./functions.ts";
+import { pageTypes } from "./pageChat.ts";
+import { getPage } from "./pages.ts";
+
+export interface Reached {
+  actor: string;
+  kind: ActorKind;
+  /** Null for the mail: the app says it in its language. */
+  name: string | null;
+  /** What it does here by itself: an assistant, whatever it is asked; the rest, what they declare. */
+  most: Level;
+  /** What the owner chose; null while he has not, which is `most`. */
+  set: Level | null;
+  /** What it can do now: the least of its own, of the collections above this one and of what the models see. */
+  level: Level;
+  /** The levels below `most` he can choose. */
+  options: Level[];
+}
+
+/** An extension's functions save what the owner accepts already seen, so it has no «propone»; the mail only writes. */
+const CHOICES: Partial<Record<ActorKind, readonly Level[]>> = {
+  assistant: LEVELS,
+  automation: ["none", "read", "propose", "write"],
+  extension: ["none", "read", "write"],
+  connection: ["none", "write"],
+};
+const optionsOf = (kind: ActorKind, most: Level): Level[] =>
+  (CHOICES[kind] ?? []).filter((l) => l !== most && reaches(most, l));
+
+/**
+ * The most an automation does in each collection, by its id, as its document says: what its steps read and write, what
+ * starts it, what «Incluir relacionadas» brings and what the page it answers in shows it in figures.
+ */
+export function declared(store: UserStore, a: Automation, mailType: string | null) {
+  const out = new Map<string, Level>();
+  const types = store.schema().types;
+  const byKey = new Map(Object.values(types).map((t) => [t.key, t]));
+  const put = (id: string | null, level: Level) => {
+    const was = id === null ? undefined : out.get(id);
+    if (id !== null && types[id] && (!was || reaches(level, was))) out.set(id, level);
+  };
+  const add = (key: string, level: Level) => put(byKey.get(key)?.id ?? null, level);
+  for (const x of abilities(a, { collectionNamed: collectionNamed(store) }))
+    add(x.collection, x.action === "read" ? "read" : x.how === "asks" ? "propose" : "write");
+  for (const s of a.steps) {
+    const watch = watchOf(s);
+    if (watch) add(watch.collection, "read");
+    if (s.type === BONI_TRIGGERS.mail) put(mailType, "read");
+    if (s.params.related === true && typeof s.params.collection === "string")
+      for (const f of byKey.get(s.params.collection)?.fields ?? [])
+        if (f.type === "relation" && !f.archived) put(f.relation?.target ?? null, "read");
+  }
+  const page = chatPageOf(a);
+  if (
+    page &&
+    a.steps.some((s) => pageAbilitiesOf(s.params[AGENT_PARAMS.page])?.includes("figures"))
+  )
+    for (const id of pageTypes(store, getPage(store, page)?.spec.blocks ?? [])) put(id, "read");
+  return out;
+}
+
+interface Source {
+  actor: string;
+  kind: ActorKind;
+  name: string | null;
+  /** By the collection's id; every collection when it is one level. */
+  most: Level | Map<string, Level>;
+}
+
+/** The automations as they run (the published version) and as they are being written (the draft), together. */
+function automationsOf(store: UserStore, mailType: string | null): Source[] {
+  const j = store.journal;
+  return j.automations().flatMap((row) => {
+    // Boni's own have their switch, and he sees what they do in their page.
+    if (boniOwn(row.by)) return [];
+    const docs = [
+      row.published === null ? null : j.automationVersion(row.id, row.published)?.doc,
+      j.automationDraft(row.id)?.doc,
+    ];
+    const most = new Map<string, Level>();
+    for (const doc of docs) {
+      if (!doc) continue;
+      let a: Automation;
+      try {
+        a = parseAutomation(JSON.parse(doc));
+      } catch {
+        continue;
+      }
+      for (const [id, level] of declared(store, a, mailType)) {
+        const was = most.get(id);
+        if (!was || reaches(level, was)) most.set(id, level);
+      }
+    }
+    return [
+      { actor: actorOfAutomation(row.id), kind: "automation" as const, name: row.name, most },
+    ];
+  });
+}
+
+function extensionsOf(store: UserStore, idOf: (key: string) => string | undefined): Source[] {
+  return installed(store).flatMap(({ manifest }) => {
+    const most = new Map<string, Level>();
+    for (const f of manifest.functions ?? []) {
+      for (const r of f.reads) {
+        const id = idOf(r.collection);
+        if (id && !most.has(id)) most.set(id, "read");
+      }
+      for (const w of f.writes) {
+        const id = idOf(w.collection);
+        if (id) most.set(id, "write");
+      }
+    }
+    const actor = extensionActor(manifest.id);
+    return most.size ? [{ actor, kind: "extension" as const, name: manifest.name, most }] : [];
+  });
+}
+
+/** What the server knows beside the store. */
+export interface Around {
+  /** The devices that can still ask in the account's name; null when it is not known, and none is left out. */
+  devices: ReadonlySet<string> | null;
+  /** The collection the account's mailbox writes in. */
+  mailType: string | null;
+}
+
+function sourcesOf(store: UserStore, around: Around): Source[] {
+  const types = Object.values(store.schema().types);
+  const byKey = new Map(types.map((t) => [t.key, t.id]));
+  const idOf = (key: string) => byKey.get(key);
+  const set = new Set(store.access.grants().map((g) => g.actor));
+  const assistants = store.access
+    .actors()
+    .filter((a) => a.kind === "assistant" && a.id.startsWith("mcp:"))
+    // One whose access was taken away has nothing to be given, unless something was chosen for it.
+    .filter((a) => !around.devices || around.devices.has(a.id.slice(4)) || set.has(a.id))
+    .map((a) => ({
+      actor: a.id,
+      kind: a.kind,
+      name: a.name ?? a.id.slice(4),
+      most: "admin" as const,
+    }));
+  return [
+    ...assistants.sort((a, b) => a.name.localeCompare(b.name, "es")),
+    ...automationsOf(store, around.mailType).sort((a, b) =>
+      (a.name ?? "").localeCompare(b.name ?? "", "es"),
+    ),
+    ...extensionsOf(store, idOf),
+    ...(around.mailType
+      ? [
+          {
+            actor: CONNECTION,
+            kind: "connection" as const,
+            name: null,
+            most: new Map<string, Level>([[around.mailType, "write"]]),
+          },
+        ]
+      : []),
+  ];
+}
+
+const listed = (t: TypeDef) => !t.system && !t.archived;
+
+/** The list of each of his collections, by its id. */
+export function accessList(store: UserStore, around: Around): { id: string; actors: Reached[] }[] {
+  const sources = sourcesOf(store, around);
+  // A collection the models do not see is given to no extension either (E5), whatever was chosen for it.
+  const models = store.aiAccess();
+  const shut = (type: string) => models[type] === "restricted" || models[type] === "private";
+  const rows = new Map(store.access.grants().map((g) => [`${g.type} ${g.actor}`, g.level]));
+  return Object.values(store.schema().types)
+    .filter(listed)
+    .map((t) => ({
+      id: t.id,
+      actors: sources.flatMap((s) => {
+        const set = rows.get(`${t.id} ${s.actor}`) ?? null;
+        const most = typeof s.most === "string" ? s.most : s.most.get(t.id);
+        // One he limited here stays in sight when it no longer asks for this collection.
+        if (!most && !set) return [];
+        const top = most ?? "write";
+        return [
+          {
+            actor: s.actor,
+            kind: s.kind,
+            name: s.name,
+            most: top,
+            set,
+            level:
+              s.kind === "extension" && shut(t.id)
+                ? ("none" as const)
+                : least(top, store.access.level([s.actor], t.id)),
+            options: optionsOf(s.kind, top),
+          },
+        ];
+      }),
+    }));
+}
+
+/** He chooses what one of them can do in a collection (from a personal device); `level` null leaves it as it came. */
+export function setAccess(
+  store: UserStore,
+  type: string,
+  body: Record<string, unknown>,
+  device: string,
+  around: Around,
+): { id: string; actors: Reached[] } | { status: number; error: string } {
+  const { actor, level } = body;
+  const bad = { status: 400, error: "bad-level" };
+  if (level !== null && !(LEVELS as readonly unknown[]).includes(level)) return bad;
+  const at = () => accessList(store, around).find((x) => x.id === type);
+  const row = at()?.actors.find((x) => x.actor === actor);
+  if (!row) return { status: 404, error: "not-found" };
+  if (level !== null && !row.options.includes(level as Level) && level !== row.most) return bad;
+  try {
+    store.access.setGrant(
+      row.actor,
+      type,
+      level === row.most ? null : (level as Level | null),
+      `user:${device}`,
+    );
+  } catch (e) {
+    if (e instanceof StoreError && e.code === "not-found") return { status: 404, error: e.code };
+    throw e;
+  }
+  return at() as { id: string; actors: Reached[] };
+}

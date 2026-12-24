@@ -1,4 +1,20 @@
 export {
+  type Access,
+  type ActorKind,
+  type ActorRow,
+  actorOf,
+  CONNECTION,
+  canLimit,
+  type Grant,
+  kindOf,
+  LEVELS,
+  type Level,
+  least,
+  MODELS,
+  type Permission,
+  reaches,
+} from "./access.ts";
+export {
   type AccessRow,
   type ActionInput,
   type ActionRow,

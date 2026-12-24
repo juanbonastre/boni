@@ -82,6 +82,27 @@ function keptAt(s: unknown): { store: UserStore; run: string | undefined } | nul
   return { store: x.store, run };
 }
 
+/** The collections whose settings the run rewrote and its Undo would put back: their tabs, their tree, their calendar. */
+export function keptTypes(store: UserStore, run: string): string[] {
+  const parts = (v: string | null): string[] => {
+    const x: unknown = v === null ? null : JSON.parse(v);
+    return x && typeof x === "object" ? Object.values(x).map((y) => JSON.stringify(y)) : [];
+  };
+  const named = listOf(store, run).flatMap((k) => {
+    if (!("setting" in k)) return [];
+    const [was, now] = [parts(k.before), parts(k.after)];
+    // One setting may hold every calendar: only those that the run changed.
+    return [
+      `"${k.setting.split("/").pop()}"`,
+      ...was.filter((x) => !now.includes(x)),
+      ...now.filter((x) => !was.includes(x)),
+    ];
+  });
+  return Object.values(store.schema().types)
+    .filter((t) => named.some((x) => x.includes(`"${t.id}"`) || x.includes(`"${t.key}"`)))
+    .map((t) => t.id);
+}
+
 /** Whether the run kept something its Undo has not taken back yet. */
 export function undoable(store: UserStore, run: string): boolean {
   return listOf(store, run).length > 0;
