@@ -1,7 +1,7 @@
 import { label, type TypeDef } from "@boni/entities";
 import { describe, expect, it } from "vitest";
 import { catalogueData } from "./blockData.ts";
-import { buttonArgsOk, buttonDoes, buttonRefs, buttonValues } from "./buttons.ts";
+import { buttonArgsOk, buttonDoes, buttonRefs, buttonValues, pressedAs } from "./buttons.ts";
 import {
   catalogueErrors,
   catalogueForAI,
@@ -250,5 +250,33 @@ describe("a page's buttons (D-60)", () => {
     expect(catalogueForAI(data)).toContain("starts a flow");
     // The AI is told it cannot write one: a page's button is the user's (pageActions.ts `blockFrom`).
     expect(catalogueForAI(data)).toContain("never by you");
+  });
+
+  it("what a press says it saw is the same whatever order it was kept in, and another as soon as what it runs or a control changes (task 252)", () => {
+    const b = {
+      id: "b",
+      type: "action",
+      label: "Calcular",
+      does: "flow",
+      flow: "a_uno",
+      inputs: { mes: "$b_mes", nota: "x" },
+    } as const;
+    const month = (value?: string) =>
+      ({ id: "b_mes", type: "control", name: "Mes", kind: "month", value }) as ControlBlock;
+    const text = { id: "b_t", type: "control", name: "Busca", kind: "text" } as ControlBlock;
+    const seen = pressedAs(b, [month("2026-11"), text]);
+    const { inputs: _i, ...rest } = b;
+    expect(
+      pressedAs({ inputs: { nota: "x", mes: "$b_mes" }, ...rest }, [text, month("2026-11")]),
+    ).toBe(seen);
+    // Nothing held is the same however it is kept.
+    expect(pressedAs(b, [month("2026-11"), { ...text, value: "" } as ControlBlock])).toBe(seen);
+    for (const [other, controls] of [
+      [b, [month("2026-10"), text]],
+      [b, [month("2026-11"), { ...text, value: "pan" } as ControlBlock]],
+      [{ ...b, flow: "a_dos" }, [month("2026-11"), text]],
+      [{ ...b, inputs: { mes: "$b_mes" } }, [month("2026-11"), text]],
+    ] as const)
+      expect(pressedAs(other, controls)).not.toBe(seen);
   });
 });

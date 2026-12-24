@@ -11,6 +11,7 @@ import {
   controlsOf,
   heldValue,
   type PageBlock,
+  pressedAs,
   refTo,
 } from "@boni/views";
 import type { Page } from "../core/agent.ts";
@@ -29,6 +30,7 @@ import {
   pageSaved,
   pageStored,
   pressButton,
+  pressedOther,
   setPageBlocks,
   showAutomation,
   toast,
@@ -71,30 +73,33 @@ async function isAutomation(id: string): Promise<boolean> {
 export async function pressPageButton(page: string, b: Button): Promise<void> {
   const key = `${page}:${b.id}`;
   if (get().starting[key]) return;
-  if (b.does !== "flow" || !b.flow) return pressButton(page, b.id, b.label);
+  const open = get().page;
+  const as = open?.id === page ? pressedAs(b, controlsOf(open.spec.blocks)) : undefined;
+  if (b.does !== "flow" || !b.flow) return pressButton(page, b.id, b.label, as);
   const { flow } = b;
   set((s) => ({ starting: { ...s.starting, [key]: true } }));
   let before = false;
   try {
     before = !(await isAutomation(flow));
-    if (!before) await start(page, b);
+    if (!before) await start(page, b, as);
   } finally {
     set((s) => {
       const { [key]: _done, ...starting } = s.starting;
       return { starting };
     });
   }
-  if (before) await pressButton(page, b.id, b.label);
+  if (before) await pressButton(page, b.id, b.label, as);
 }
 
-async function start(page: string, b: Button) {
+async function start(page: string, b: Button, as?: string) {
   try {
     await pageSaved(page);
-    const made = await agentApi.startAutomation(page, b.id);
+    const made = await agentApi.startAutomation(page, b.id, as);
     if (!made) return;
     const view = await seen(page, made.id, made.run);
     if (view) say(b.label, page, made.id, view);
   } catch (e) {
+    if (e instanceof ApiError && e.code === "page-changed") return pressedOther(page);
     notStarted(e, b.flow as string);
     // One of before still runs (started elsewhere, or lost sight of): the button waits for that one, and what it shows
     // is painted.
@@ -194,8 +199,12 @@ async function startEvent(a: Ask): Promise<void> {
   set((s) => ({ starting: { ...s.starting, [key]: true } }));
   try {
     if (!get().pageLinks) await loadPageLinks();
-    // What the server would read is the page as it was: the page says that it is not saved.
-    if (!(await pageStored(a.page))) return;
+    // What the server would read is the page as it was.
+    if (!(await pageStored(a.page))) {
+      // His change did not reach it, and it starts nothing once it does: said, or he would wait for a result.
+      if (a.block !== null) toast(get().t("page.start.not-saved", { name: a.label }));
+      return;
+    }
     for (let turn = 1; ; turn++) {
       try {
         const made = await agentApi.startByPage(a.page, a.block);

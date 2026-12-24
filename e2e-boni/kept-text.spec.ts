@@ -1,5 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { elsewhere, type FakePage, fault, type Options, openApp, openInTree } from "./fixtures.ts";
+import {
+  elsewhere,
+  type FakePage,
+  fault,
+  type Options,
+  openApp,
+  openInTree,
+  recorded,
+} from "./fixtures.ts";
 
 /**
  * What is typed, pasted or dropped in a page, a note, a name or a message is kept whole, or Boni says what did not go
@@ -351,3 +359,37 @@ test("problem 73 · a file dropped with no connection: the notice says that it i
   await expect(blocks(page)).toHaveCount(2);
   await expect(blocks(page).nth(1)).toHaveAttribute("data-boni-title", "Archivo: nota.txt");
 });
+
+for (const [language, said] of [
+  ["es", "Esta página se guardó con una versión más nueva de Boni"],
+  ["en", "This page was saved with a newer version of Boni"],
+] as const)
+  test(`D-80 · a page a newer Boni wrote says so and is not written in, never shown as an empty one (task 252, ${language})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(
+      language === "en" ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    );
+    const spec = { version: 1, blocks: [{ id: "a", type: "de-otra-version" }] };
+    await openApp(page, "/?still", {
+      language,
+      pages: [{ id: "p_manana", title: "De mañana", spec }],
+    });
+    if (language === "en") {
+      await page.locator(".m-tabs, nav").getByText("Pages").first().click();
+      await page.getByText("De mañana", { exact: true }).first().click();
+    }
+    const body = page.locator(".content.page-doc");
+    await expect(body.getByRole("status")).toContainText(said);
+    await expect(body.getByRole("heading", { name: "De mañana" })).toBeVisible();
+    await expect(body.locator("textarea, input, [contenteditable=true], .doc-tail")).toHaveCount(0);
+    if (language === "es") {
+      // What its menu changes of the page would write an empty one over it.
+      await page.getByRole("button", { name: "Más opciones", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "Ancho completo" }).click();
+      await page.waitForTimeout(1_500);
+    }
+    expect((await recorded(page)).requests.filter((r) => r.startsWith("PUT api/pages"))).toEqual(
+      [],
+    );
+  });

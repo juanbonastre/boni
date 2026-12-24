@@ -37,8 +37,11 @@ export interface ControlsRead {
 export type ControlSet =
   /** It holds it (in a test, it would); `said`: as he reads it. `kept`: he changed it meanwhile, so it stays as it was. */
   | { held: HeldValue; said: string; kept?: true }
-  /** The page or its control is not there, the value is none of the control's, or it is a text from outside. */
-  | { refused: "noControl" | "value" | "outside" };
+  /**
+   * The page or its control is not there, the value is none of the control's, it is a text from outside, or it is of what
+   * the owner keeps from the models (`closed`).
+   */
+  | { refused: "noControl" | "value" | "outside" | "closed" };
 
 /** How these steps reach the controls: part of `PagesPort`. */
 export interface ControlsPort {
@@ -93,6 +96,7 @@ export function readControls(port: ControlsPort, step: Step): ControlsRead & { p
 /**
  * Puts `value` in the control a step names. A text from outside goes into no control: the page's text would be taken for
  * the owner's from his next change of the page on; an option, a month, a period or a number is one of a closed kind.
+ * Nothing he keeps from the models goes into one either: they read his pages (AU-166).
  */
 export function setControl(
   port: ControlsPort,
@@ -112,7 +116,7 @@ export function setControl(
     });
   if ("refused" in got)
     throw new PeopleFault("the control does not take that value", {
-      code: got.refused === "outside" ? "set.outside" : "set.value",
+      code: `set.${got.refused as "value" | "outside" | "closed"}`,
       param: CONTROL_PARAMS.value,
     });
   return { page, control, ...got, set: !o.test && !got.kept };

@@ -16,7 +16,7 @@ import {
 } from "@boni/automations";
 import { label } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
-import { SYS } from "@boni/views";
+import { controlsOf, pressedAs, SYS } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AgentHost } from "../agent.ts";
 import { addUser } from "../auth.ts";
@@ -331,6 +331,28 @@ describe("a page's button starts an automation, and its result shows in the page
     expect(
       (await shown(page)).shown.find((s: { block: string }) => s.block === "b_grafica").content,
     ).toEqual({ as: "chart", points: [] });
+  });
+
+  it("AU-131 · a button pressed on a page that changed since he saw it starts nothing; an app that does not say what it saw starts it (task 252)", async () => {
+    const { page, id } = await connected();
+    const asSeen = () => {
+      const blocks = getPage(store(), page)?.spec.blocks ?? [];
+      const b = blocks.find((x) => x.id === "b_calcular");
+      return b?.type === "action" ? pressedAs(b, controlsOf(blocks)) : "";
+    };
+    const seen = asSeen();
+    const send = (as?: string) =>
+      call("POST", "/api/agent/press", { page, block: "b_calcular", ...(as ? { as } : {}) });
+    expect((await send(seen)).status).toBe(200);
+    await settled(store());
+    // Another device, or an automation, put another month: what he is looking at is not what would be calculated.
+    updatePage(store(), page, { spec: specOf(id, CAFE, "2026-10") }, "salon-ejemplo");
+    const before = (await runsOf(id)).length;
+    expect(await send(seen)).toEqual({ status: 409, body: { error: "page-changed" } });
+    expect(await runsOf(id)).toHaveLength(before);
+    expect((await send(asSeen())).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    await settled(store());
   });
 
   it("AU-111 · one not open to pages, off or never published is not started, and the answer says which", async () => {
@@ -805,6 +827,63 @@ describe("«Leer valores» and «Poner valor» over his pages (F17)", () => {
       port.set({ page, control: "b_t", value: "café" }, l, { test: false });
     expect(put(outside)).toEqual({ refused: "outside" });
     expect(put(own)).toEqual({ held: "café", said: "café" });
+  });
+
+  it("AU-134, AU-166 · nothing he keeps from the models goes into a control but the record itself, whose title comes out closed (task 252)", () => {
+    const page = fresh();
+    const spec = specOf("a_nada");
+    const blocks = [...spec.blocks, { id: "b_t", type: "control", name: "Busca", kind: "text" }];
+    updatePage(store(), page, { spec: { ...spec, blocks } }, "movil-ejemplo");
+    const shut = { ...own, noModel: true as const };
+    const port = controlsPort(store(), null, "movil-ejemplo");
+    const put = (control: string, value: unknown) =>
+      port.set({ page, control, value: value as never }, shut, { test: false });
+    expect(put("b_t", "lo que nadie más lee")).toEqual({ refused: "closed" });
+    expect(put("b_mes", "2026-10")).toEqual({ refused: "closed" });
+    expect(held(page, "b_mes")).toBe("2026-11");
+    store().setAiAccess(CAT, "opaque", "movil-ejemplo");
+    try {
+      expect(put("b_cat", "Supermercado")).toEqual({ held: SUPER, said: "Supermercado" });
+      // The page is no more closed than it was; what it says of the record is.
+      expect(passLabel(store(), page).noModel).toBeUndefined();
+      expect(port.read(page)?.fields.b_cat?.label.noModel).toBe(true);
+      expect(put("b_mes", null)).toEqual({ held: "", said: "" });
+    } finally {
+      store().setAiAccess(CAT, "visible", "movil-ejemplo");
+    }
+    expect(port.read(page)?.fields.b_cat?.label.noModel).toBeUndefined();
+  });
+
+  it("AU-166 · the name of an option a control holds is closed with a collection the models do not know is there, and not with one they only know the shape of (task 252)", () => {
+    const page = fresh();
+    const kind = {
+      id: "b_tipo",
+      type: "control",
+      name: "Tipo",
+      kind: "option",
+      collection: MOV,
+      field: "f_mov_tipo",
+      value: "o_01kfijo",
+    };
+    updatePage(store(), page, { spec: { version: 1, blocks: [kind] } }, "movil-ejemplo");
+    const port = controlsPort(store(), null, "movil-ejemplo");
+    try {
+      for (const [level, shut] of [
+        ["visible", undefined],
+        ["opaque", undefined],
+        ["restricted", true],
+      ] as const) {
+        store().setAiAccess(MOV, level, "movil-ejemplo");
+        const read = port.read(page);
+        expect([
+          read?.json.b_tipo,
+          read?.label.noModel,
+          read?.fields.b_tipo?.label.noModel,
+        ]).toEqual(["Fijo", undefined, shut]);
+      }
+    } finally {
+      store().setAiAccess(MOV, "visible", "movil-ejemplo");
+    }
   });
 
   it("AU-134 · what he changed after the run began stays as he left it; what the run itself put does not count as his", () => {

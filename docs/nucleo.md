@@ -498,7 +498,8 @@ type Expr =
   momento, también a lo ya leído (2026-12-24, tarea 243): las respuestas anteriores de la conversación llegan al
   planificador con lo que se cerró después como asas (`historyNow`), y una memoria sacada de una nota cerrada no
   vuelve aunque la nota se elimine para siempre (`closedNow`: de lo eliminado decide su colección). Un total no dice
-  de qué registros es: va por las colecciones que nombra el plan de su turno, si se cerró algo en ellas después.
+  de qué registros es: va por las colecciones que nombra el plan de su turno, si se cerró algo en ellas después. Lo que
+  un turno leyó y se cerró mientras esperaba al dueño no llega a ningún lector al contestar (`closedSinceRead`, tarea 252).
   Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y `restricted/`
   siguen sin entrar en Boni de ninguna forma.
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,

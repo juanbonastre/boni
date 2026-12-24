@@ -41,6 +41,11 @@ export interface Page extends PageInfo {
    * («stale», task 209), so two windows never write over each other's text without knowing.
    */
   version: number;
+  /**
+   * What it keeps is not a page this version reads (one a newer Boni wrote, before going back to this): `spec` is empty
+   * and nothing is written over what is kept (D-80).
+   */
+  unreadable?: true;
 }
 
 export class PageError extends Error {
@@ -78,12 +83,16 @@ function toPage(e: {
 }): Page {
   const x = e.values;
   let spec: PageSpec = emptyPage();
+  let unreadable = !!x.f_spec;
   try {
     // Blocks of a kind that is no more are left out as it is read (the stored text changes on the next save).
     const s = withoutRetired(JSON.parse(String(x.f_spec ?? "")));
-    if (!pageErrors(s).length) spec = s as PageSpec;
+    if (!pageErrors(s).length) {
+      spec = s as PageSpec;
+      unreadable = false;
+    }
   } catch {
-    // An unreadable spec shows as an empty page; the stored text is left as it was.
+    // Not even JSON: the same.
   }
   return {
     id: e.id,
@@ -95,10 +104,11 @@ function toPage(e: {
     ...(spec.template ? { template: spec.template } : {}),
     spec,
     version: e.version,
+    ...(unreadable ? { unreadable } : {}),
   };
 }
 
-const info = ({ spec: _s, version: _v, ...rest }: Page): PageInfo => rest;
+const info = ({ spec: _s, version: _v, unreadable: _u, ...rest }: Page): PageInfo => rest;
 
 export function listPages(store: UserStore): PageInfo[] {
   if (!store.schema().types.page) return [];
@@ -213,6 +223,7 @@ export function updatePage(
     w.f_position = v(String(input.position));
   }
   if (input.spec !== undefined) {
+    if (now.unreadable) throw new PageError("unreadable");
     if (pageErrors(input.spec).length) throw new PageError("bad-spec");
     w.f_spec = v(JSON.stringify(input.spec));
   }
@@ -266,6 +277,7 @@ export function copyPage(store: UserStore, id: string, device?: string): string[
   const from = [id];
   for (const at of from)
     for (const p of all) if (p.parent === at && !from.includes(p.id)) from.push(p.id);
+  if (from.some((x) => getPage(store, x)?.unreadable)) throw new PageError("unreadable");
   const beside = all.filter((p) => p.parent === src.parent);
   const next = beside[beside.findIndex((p) => p.id === id) + 1];
   const name = copyName(src.title, new Set(beside.map((p) => p.title)));

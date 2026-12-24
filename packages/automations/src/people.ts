@@ -348,6 +348,7 @@ export const PEOPLE_FAILURES = [
   "set.noControl", // the control went. `param` is `control`
   "set.value", // the value is none of the control's kind. `param` is `value`
   "set.outside", // a text from outside, for a control of text. `param` is `value`
+  "set.closed", // a value of what the owner keeps from the models. `param` is `value`
 ] as const;
 export type PeopleFailureCode = (typeof PEOPLE_FAILURES)[number];
 export interface PeopleFailure {

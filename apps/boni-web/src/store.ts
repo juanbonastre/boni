@@ -2841,6 +2841,7 @@ export const modelSilent = (code: string): boolean =>
 /** Why a run stopped, in words: a fixed code from the server, never its data. */
 export function agentErrorText(t: T, code: string): string {
   if (code === "agent-off") return t("agent.error.off");
+  if (code === "page-changed") return t("button.start.page-changed");
   if (code === "declined") return t("agent.error.declined");
   if (code === "plan-invalid") return t("agent.error.planInvalid");
   // A card accepted from the conversation whose state changed since it was seen (task 73).
@@ -3661,16 +3662,17 @@ export async function runFlowInChat(id: string, name: string, inputs: Record<str
  * by hand does. An action done at once says so where the owner is, with «Deshacer»; a turn that waits on him (a
  * confirmation, a question), answers or fails opens Boni's window on it.
  */
-export async function pressButton(page: string, block: string, name: string) {
+/** `as`: the button and the controls he pressed it with (`pressedAs`): the server runs it with no others. */
+export async function pressButton(page: string, block: string, name: string, as?: string) {
   if (get().chatBusy || get().pressing) return;
   set({ pressing: `${page}:${block}` });
   try {
-    await pressed(page, block, name);
+    await pressed(page, block, name, as);
   } finally {
     set({ pressing: null });
   }
 }
-async function pressed(page: string, block: string, name: string) {
+async function pressed(page: string, block: string, name: string, as?: string) {
   const t = get().t;
   await pageSaved(page);
   const request = `«${name}»`;
@@ -3687,7 +3689,14 @@ async function pressed(page: string, block: string, name: string) {
     conversationId: conversation ?? null,
     chat: [{ id: entry, request, result: null, error: null }],
   });
-  await agentCall(entry, (live) => agent.press(page, block, conversation, live));
+  let changed = false;
+  await agentCall(entry, (live) =>
+    agent.press(page, block, as, conversation, live).catch((e) => {
+      changed = e instanceof ApiError && e.code === "page-changed";
+      throw e;
+    }),
+  );
+  if (changed) return pressedOther(page);
   const done = entryOf(entry);
   const r = done?.result;
   if (r && !done?.error && r.status === "done" && !r.pending && !r.replies.length) {
@@ -3701,6 +3710,15 @@ async function pressed(page: string, block: string, name: string) {
   // Another conversation opened meanwhile: the answer was said there (`sayAnswered`), and that one stays.
   if (conversation && get().conversationId !== conversation) return;
   openBoniWindow("float");
+}
+/**
+ * The server's page is not what he was looking at as he pressed: nothing ran. Said why, and the page read again: a change
+ * of his that is not saved, or one made elsewhere (another device, an automation).
+ */
+export async function pressedOther(page: string) {
+  const stored = await pageStored(page);
+  toast(get().t(stored ? "button.start.page-changed" : "button.start.not-saved"));
+  await pageChanged(page);
 }
 /** «Parar» (docs/conversacion.md 3.5): the turn stops before its next step, or where it waits. */
 export function stopTurn() {
@@ -5226,6 +5244,8 @@ export function setBlockView(id: string, view: DatabaseView) {
 
 /** A document's blocks kept: a page on the server; a row's text as Markdown, its row's body. */
 function putSpec(page: Page, spec: PageSpec) {
+  // Shown empty because it is not read here, not because it is (D-80).
+  if (page.unreadable) return;
   if (isNote(page.id)) {
     const doc = { ...page, spec };
     set((s) => (s.side && docSlot(page.id) ? { side: { ...s.side, doc } } : { rowDoc: doc }));
@@ -5301,7 +5321,7 @@ export function pageBackTo({ blocks, redo }: PutSlash): boolean {
 /** The reading column or the window's whole width. */
 export function setPageFull(full: boolean) {
   const page = get().page;
-  if (!page) return;
+  if (!page || page.unreadable) return;
   const { blocks, onOpen } = page.spec;
   const spec: PageSpec = {
     version: 1,
@@ -5316,7 +5336,7 @@ export function setPageFull(full: boolean) {
 /** What the open page starts as it opens (AU-116); null, nothing. Undoable, as any change of the page. */
 export function setPageOpening(start: PageEvent | null) {
   const page = get().page;
-  if (!page) return;
+  if (!page || page.unreadable) return;
   remember(page);
   const { onOpen: _was, ...rest } = page.spec;
   putSpec(page, { ...rest, ...(start ? { onOpen: start } : {}) });
@@ -7871,6 +7891,7 @@ async function stillEmpty(it: Made): Promise<boolean> {
     const page = await agent.page(it.id);
     return (
       !!page &&
+      !page.unreadable &&
       !page.title.trim() &&
       !page.icon &&
       page.spec.blocks.every((b) => b.type === "text" && !b.text)

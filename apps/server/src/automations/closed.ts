@@ -8,13 +8,15 @@ import {
   type Automation,
   arrowAncestors,
   BONI_TRIGGERS,
+  PAGE_READ_TYPE,
   parseAutomation,
   permissions,
   type Row,
+  START_FROM,
   type StepRecord,
   touches,
 } from "@boni/automations";
-import type { Label } from "@boni/entities";
+import { join, type Label, label } from "@boni/entities";
 import type { StoredEntity, UserStore } from "@boni/store";
 
 /** One object per label, as the rows of a collection share theirs (AU-162). */
@@ -71,6 +73,27 @@ function closedAtSteps(store: UserStore, a: Automation): Map<string, number> {
 const recordOf = (row: Row, boni: boolean): string | null =>
   row.origin?.id ?? (boni && typeof row.json.id === "string" ? row.json.id : null);
 
+/** The steps of `a` whose rows hold what a page's controls held: «Leer valores», and the trigger pages start. */
+const pageSteps = (a: Automation) =>
+  new Set(
+    a.steps
+      .filter((s) => s.type === PAGE_READ_TYPE || s.params[START_FROM] !== undefined)
+      .map((s) => s.id),
+  );
+
+/** Says in a label which record's title a control held (`heldWords`): the row of a page names none (AU-166). */
+export const titleOf = (l: Label, record: string): Label =>
+  join(l, label(l.integrity, "public", [{ kind: "code", id: `${HELD}${record}` }]));
+const HELD = "title:";
+
+/** The records whose titles a page's row holds. */
+const heldIn = (row: Row): string[] =>
+  [row.label, ...Object.values(row.fields ?? {}).map((f) => f.label)].flatMap((l) =>
+    l.sources.flatMap((s) =>
+      s.kind === "code" && s.id.startsWith(HELD) ? [s.id.slice(HELD.length)] : [],
+    ),
+  );
+
 /** The steps of `a` whose rows Boni's code makes at the start (a mail, a chat's message). */
 const boniTriggers = (a: Automation) => {
   const types = new Set<string>(Object.values(BONI_TRIGGERS));
@@ -96,6 +119,7 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
   const at = closedAtSteps(store, a);
   const latest = Math.max(0, ...store.aiClosedAt().values());
   const boni = boniTriggers(a);
+  const pages = pageSteps(a);
   const chats = new Set(a.steps.filter((s) => s.type === BONI_TRIGGERS.chat).map((s) => s.id));
   const related = new Set(a.steps.filter((s) => s.params.related === true).map((s) => s.id));
   /** The steps with a row kept open whose record is closed now, whenever it was closed. */
@@ -111,6 +135,7 @@ export function closeKept<R extends Pick<StepRecord, "out">>(
       shut.set(row, yes);
       if (yes && !row.label.noModel) stale.add(step);
     });
+    if (pages.has(step) && closed.any(rows.flatMap(heldIn))) stale.add(step);
   }
   /** Whether `step` had something closed after `when`: a chat's message brings the answers before it, of anything. */
   const tainted = (step: string, when: number) =>
@@ -160,8 +185,11 @@ export function runReadClosed(store: UserStore, run: string): boolean {
   const a = parseAutomation(JSON.parse(v.doc));
   const at = closedAtSteps(store, a);
   const boni = boniTriggers(a);
+  const pages = pageSteps(a);
   const when = r.started ?? r.at;
-  const steps = j.automationRunSteps(run).filter((s) => at.has(s.step) || boni.has(s.step));
+  const steps = j
+    .automationRunSteps(run)
+    .filter((s) => at.has(s.step) || boni.has(s.step) || pages.has(s.step));
   if (steps.some((s) => (at.get(s.step) ?? 0) >= when)) return true;
   // Closed before it ran, or by what a record says now: the rows it kept open are asked one by one.
   return steps.some((s) => {
@@ -170,7 +198,10 @@ export function runReadClosed(store: UserStore, run: string): boolean {
       closed.any(
         (j.automationRunRows(run, s.step, name, 0, n) as Row[])
           .filter((x) => !x.label.noModel)
-          .flatMap((x) => recordOf(x, boni.has(s.step)) ?? []),
+          .flatMap((x) => [
+            ...(pages.has(s.step) ? heldIn(x) : []),
+            ...[recordOf(x, boni.has(s.step))].filter((id) => id !== null),
+          ]),
       ),
     );
   });

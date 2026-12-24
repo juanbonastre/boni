@@ -301,6 +301,7 @@ const CONFLICTS = new Set([
   "body-changed",
   "text-changed",
   "stale",
+  "unreadable",
 ]);
 
 export function makeApp(opts: ServerOptions): App {
