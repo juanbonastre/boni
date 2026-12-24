@@ -396,7 +396,8 @@ slate `#94a3b8`.
   were left. Without a connection, or with a server that fails (5xx), what is typed stays on the screen and on the device: one toast says «Sin conexión:
   lo escrito queda en este equipo y se guardará al volver la red», the page or note opens with it on that device
   (offline too), and it reaches the server when the app opens again or as the server is reached again.
-  Nothing returns to the server's version. Quitting waits a second at most for answers in flight. A write the server
+  In a browser with no room left for it, the toast is «Lo escrito no cabe en este navegador: no cierres esta pestaña hasta
+  que se guarde» (task 267). Nothing returns to the server's version. Quitting waits a second at most for answers in flight. A write the server
   keeps failing (5xx to five resends in a row, at the start and each minute; the saves made while typing do not count)
   gets a second toast, once, naming it: «El servidor no guarda «Reunión»: queda en este equipo» (no name at hand: «El
   servidor no guarda lo escrito: queda en este equipo»); from then on it is tried once an hour and at every start,

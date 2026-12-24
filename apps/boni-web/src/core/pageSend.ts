@@ -31,7 +31,7 @@ import {
 } from "./unsent.ts";
 
 /** How many saves' marks a write keeps while their answers have not come (one is in flight at a time). */
-const SENT_KEPT = 4;
+const SENT_KEPT = 20;
 /** How many times a save refused as stale is merged and sent again before it is said as refused. */
 const STALE_TRIES = 3;
 
@@ -149,7 +149,7 @@ export function pageSender(d: PageSendDeps): PageSender {
       if (!w) return d.bases.get(id) ?? null;
       if (limited(id)) return null;
       const { base } = w;
-      const mark = pageMark(w.patch);
+      const mark = pageMark(w.patch, base?.spec);
       if (base) change(id, (x) => ({ ...x, sent: marked(x.sent, [mark]) }));
       const at = d.now();
       try {
@@ -257,7 +257,7 @@ export function pageSender(d: PageSendDeps): PageSender {
     },
     sentFor(id, patch) {
       large.delete(id);
-      const mark = pageMark(patch);
+      const mark = pageMark(patch, (entry(id)?.base ?? d.bases.get(id))?.spec);
       if (entry(id)) return change(id, (x) => ({ ...x, sent: marked(x.sent, [mark]) }));
       loose.set(id, marked(loose.get(id), [mark]));
       release(id);

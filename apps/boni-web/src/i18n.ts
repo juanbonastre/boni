@@ -45,6 +45,8 @@ const es = {
   "submit.queuedServer": "Pendiente de guardar",
   "submit.queuedOffline": "Sin conexión: se enviará al volver",
   "save.offline": "Sin conexión: lo escrito queda en este equipo y se guardará al volver la red",
+  "save.noRoom":
+    "Lo escrito no cabe en este navegador: no cierres esta pestaña hasta que se guarde",
   "limit.message": "{n} de {max} caracteres",
   "note.tooLong": "Sin guardar: {n} de {max} caracteres",
   "limit.cut": "Texto cortado: aquí caben {max} caracteres",
@@ -4943,6 +4945,8 @@ const en: Record<Key, string> = {
   "submit.queuedOffline": "Offline: it will be sent once back",
   "save.offline":
     "Offline: what you write stays on this computer and is saved when the network is back",
+  "save.noRoom":
+    "What you write does not fit in this browser: keep this tab open until it is saved",
   "limit.message": "{n} of {max} characters",
   "note.tooLong": "Not saved: {n} of {max} characters",
   "limit.cut": "Text cut: {max} characters fit here",
