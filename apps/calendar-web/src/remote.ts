@@ -293,6 +293,8 @@ export class Remote {
     );
   }
 
+  /** The stream says something every 25 s at most (`: ping`): silent for this long, nobody is there (task 280). */
+  static readonly SILENT_MS = 70_000;
   /**
    * Follows the live stream until `stop` is called: `onChanges` for every new version. When the
    * connection drops it waits (longer each time, up to a minute, or until `again`) and connects again;
@@ -311,11 +313,13 @@ export class Remote {
     let wake = () => {};
     const run = async () => {
       while (!stopped) {
-        ctrl = new AbortController();
+        const mine = new AbortController();
+        ctrl = mine;
+        let silence: ReturnType<typeof setTimeout> | undefined;
         try {
           const r = await fetch(`${this.url}/api/stream`, {
             headers: this.auth(),
-            signal: ctrl.signal,
+            signal: mine.signal,
           });
           if (r.status === 401) {
             onState(false, new RemoteError("unauthorized", "unauthorized"));
@@ -330,6 +334,8 @@ export class Remote {
           const decoder = new TextDecoder();
           let buf = "";
           for (;;) {
+            clearTimeout(silence);
+            silence = setTimeout(() => mine.abort(), Remote.SILENT_MS);
             const { value, done } = await reader.read();
             if (done) break;
             buf += decoder.decode(value, { stream: true });
@@ -356,6 +362,8 @@ export class Remote {
               ? e
               : new RemoteError("network", e instanceof Error ? e.message : String(e)),
           );
+        } finally {
+          clearTimeout(silence);
         }
         if (stopped) return;
         onState(false);

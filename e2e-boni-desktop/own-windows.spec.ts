@@ -1,4 +1,5 @@
 import { type ChildProcess, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,8 +16,8 @@ import { startServer } from "./server.ts";
 
 /**
  * A page or a collection of Boni's desktop app in a window of its own (task 170, I-47, D-83): several at once, each
- * keeping what is typed in it, the conversation and Ajustes in the main one. The app and the server for real, an
- * invented account.
+ * keeping what is typed in it, the conversation and Ajustes in the main one. And what is left when a window goes, by
+ * itself or with its account, or when there is none (task 280). The app and the server for real, an invented account.
  */
 const ROOT = join(import.meta.dirname, "..");
 const SHOTS = join(ROOT, "e2e", "screenshots");
@@ -58,6 +59,7 @@ async function launch() {
       XDG_CONFIG_HOME: join(dir, "config"),
       XDG_DATA_HOME: join(dir, "data"),
       TMPDIR: join(dir, "tmp"),
+      BONI_TEST_FILES: "1", // an attachment is saved, not opened in a viewer
     },
   });
   return app;
@@ -95,6 +97,8 @@ const tree = (w: Page) => w.locator(".sidebar").getByRole("list", { name: "Pági
 const pageText = (w: Page) => w.locator(".doc-blocks .blk-input");
 const inWindow = (w: Page) =>
   w.locator(".topbar").getByRole("button", { name: "Abrir en una ventana" });
+/** A file of the invented account. */
+const PDF = "%PDF-1.7 inventado";
 /** What is typed and not on the server yet, of every window. A file gone since it was listed had been sent: it is removed. */
 const waiting = () => {
   const store = join(dir, "data", "boni", "store");
@@ -150,10 +154,18 @@ test.beforeAll(async () => {
   mkdirSync(join(dir, "users"), { recursive: true });
   mkdirSync(join(dir, "tmp"));
   const store = openUserStore(join(dir, "users", "1.db"));
-  seed(store, [{ key: "apunte", name: "Apuntes", folder: "apuntes/", fields: { lugar: "text" } }], {
-    "apuntes/Reunión de ejemplo.md": '---\nlugar: "Sala 1"\n---\nPrimera línea.\n',
-    "apuntes/Visita de ejemplo.md": '---\nlugar: "Museo"\n---\nLlevar la guía.\n',
-  });
+  seed(
+    store,
+    [
+      { key: "apunte", name: "Apuntes", folder: "apuntes/", fields: { lugar: "text" } },
+      { key: "papel", name: "Papeles", folder: "papeles/", files: true },
+    ],
+    {
+      "apuntes/Reunión de ejemplo.md": '---\nlugar: "Sala 1"\n---\nPrimera línea.\n',
+      "apuntes/Visita de ejemplo.md": '---\nlugar: "Museo"\n---\nLlevar la guía.\n',
+      "papeles/ejemplo.pdf": PDF,
+    },
+  );
   store.close();
   await serverUp();
   const login = await fetch(`${SERVER}/api/login`, {
@@ -165,14 +177,14 @@ test.beforeAll(async () => {
   await w.setViewportSize({ width: 1280, height: 860 });
   await signIn(w);
 });
-async function signIn(w: Page) {
-  await w.getByRole("button", { name: "Configurar servidor" }).click();
+async function signIn(w: Page, from = "Configurar servidor") {
+  await w.getByRole("button", { name: from, exact: true }).click();
   await w.getByPlaceholder("https://boni.example.ts.net").fill(SERVER);
   const form = w.locator(".server-form");
   await form.locator("input").nth(1).fill("ejemplo");
   await form.locator('input[type="password"]').fill(PASSWORD);
   await form.locator("input").nth(3).fill("portatil-ejemplo");
-  await w.getByRole("button", { name: "Entrar" }).click();
+  await form.getByRole("button", { name: "Entrar" }).click();
   await w.keyboard.press("Escape");
   await expect(
     w.locator(".sidebar").getByRole("button", { name: "Nueva página" }).first(),
@@ -351,6 +363,168 @@ test("D-83 · the same note written in two windows with the server gone, one clo
       timeout: 20_000,
     })
     .toEqual(["De la principal.", "De la suya.", "Llevar la guía."]);
+});
+
+/** Every window there is, and whether it is seen. */
+const allWindows = () =>
+  (app as ElectronApplication).evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((b) => ({
+      kind: /[?&](peek|window|widget)=/.exec(b.webContents.getURL())?.[1] ?? "main",
+      seen: b.isVisible(),
+      dead: b.webContents.isCrashed(),
+    })),
+  );
+const kinds = async () => (await allWindows()).map((b) => b.kind).toSorted();
+/** What the shell is asked as a page asks it. */
+const shell = (w: Page, name: "openPeek" | "logout", ...args: string[]) =>
+  w.evaluate(
+    ([n, a]) =>
+      void (
+        window as unknown as { boniDesktop: Record<string, (...x: string[]) => unknown> }
+      ).boniDesktop[n as string]?.(...(a as string[])),
+    [name, args] as const,
+  );
+const peek = () =>
+  (app as ElectronApplication)
+    .windows()
+    .find((p) => !p.isClosed() && p.url().includes("peek=1")) as Page;
+
+test("D-94 · written without the server and the window closed: with Boni only in the tray it goes once the server is back, and no window is seen (task 280)", async () => {
+  const w = await main();
+  await newPage(w, "Escrito antes de cerrar", "Uno.");
+  await serverDown();
+  await writeAfter(w, "Uno.", " Sin conexión.");
+  await expect.poll(waiting).toContain("Sin conexión.");
+  await w.close();
+  const run = app as ElectronApplication;
+  await run.evaluate(({ app: a }) => {
+    const g = globalThis as unknown as { shown: number };
+    g.shown = 0;
+    a.on("browser-window-created", (_e, b) => b.on("show", () => g.shown++));
+  });
+  await serverUp();
+  await expect.poll(waiting, { timeout: 90_000 }).toBe("");
+  expect(await onServer("Escrito antes de cerrar")).toEqual(["Uno. Sin conexión."]);
+  // The window that sent it goes by itself.
+  await expect.poll(kinds, { timeout: 20_000 }).not.toContain("main");
+  expect(await run.evaluate(() => (globalThis as unknown as { shown: number }).shown)).toBe(0);
+  await run.evaluate(({ app: a }) => void a.emit("second-instance", {}, ["boni"], "/"));
+  await main();
+  await expect
+    .poll(async () => (await allWindows()).find((b) => b.kind === "main")?.seen, {
+      timeout: 20_000,
+    })
+    .toBe(true);
+});
+
+test("I-49 · a page that ends by itself does not leave its window dead: the main one is loaded again, the peek made again (task 280)", async () => {
+  const run = app as ElectronApplication;
+  const w = await main();
+  const { rows } = (await askServer("/api/data/search?q=Visita")) as { rows: { id: string }[] };
+  await shell(w, "openPeek", `note:${rows[0]?.id}`);
+  const seen = async (kind: string) =>
+    (await allWindows()).filter((b) => b.kind === kind && b.seen && !b.dead).length;
+  await expect.poll(() => seen("peek"), { timeout: 20_000 }).toBe(1);
+  const end = (part: string) =>
+    run.evaluate(({ BrowserWindow }, of) => {
+      for (const b of BrowserWindow.getAllWindows())
+        if (b.webContents.getURL().endsWith(of)) b.webContents.forcefullyCrashRenderer();
+    }, part);
+  await end("peek=1");
+  await expect.poll(kinds, { timeout: 20_000 }).not.toContain("peek");
+  await shell(w, "openPeek", `note:${rows[0]?.id}`);
+  await expect.poll(() => seen("peek"), { timeout: 20_000 }).toBe(1);
+
+  await end("index.html");
+  // Its page again, with the account's pages in it.
+  const says = () =>
+    run.evaluate(async ({ BrowserWindow }) => {
+      const b = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().endsWith("index.html"),
+      );
+      if (!b || b.webContents.isCrashed()) return "";
+      // Asked while its page is only starting, the question may never be answered: the next one is.
+      const sees = b.webContents
+        .executeJavaScript("String(document.querySelectorAll('.sidebar button').length > 5)")
+        .catch(() => "");
+      return Promise.race([sees, new Promise((r) => setTimeout(() => r(""), 1000))]);
+    });
+  await expect.poll(says, { timeout: 30_000 }).toBe("true");
+  // A page that crashed is lost for the test's tool, not for the app: started again for the tests after this one.
+  await quit();
+  await launch();
+});
+
+test("A-61 · signed out, nothing of the account stays: its widgets, the peek and what was opened from it go; what was typed in the peek waits (task 280)", async () => {
+  const w = await main();
+  // A widget, and an attachment opened (its copy, in a folder of this start's).
+  await w.evaluate(async () => {
+    const b = (window as unknown as { boniDesktop: Record<string, (...x: unknown[]) => unknown> })
+      .boniDesktop;
+    await b.request?.("POST", "api/v1/widgets", {
+      chart_id: "spending-by-category",
+      size: "medium",
+    });
+    b.broadcastRefresh?.();
+  });
+  await expect.poll(kinds, { timeout: 30_000 }).toContain("widget");
+  const file = await w.evaluate(
+    (sha) =>
+      (
+        window as unknown as { boniDesktop: { openFile(s: string, n: string): Promise<string> } }
+      ).boniDesktop.openFile(sha, "ejemplo.pdf"),
+    createHash("sha256").update(PDF).digest("hex"),
+  );
+  expect(file).toBe("opened");
+  const copies = () => readdirSync(join(dir, "tmp")).filter((n) => n.startsWith("boni-files-"));
+  expect(copies()).toHaveLength(1);
+
+  const { rows } = (await askServer("/api/data/search?q=Reuni")) as { rows: { id: string }[] };
+  await shell(w, "openPeek", `note:${rows[0]?.id}`);
+  await expect.poll(() => Boolean(peek()), { timeout: 20_000 }).toBe(true);
+  const p = peek();
+  await expect(p.locator(".blk-input").last()).toHaveText("Primera línea.");
+  await serverDown();
+  await p.locator(".blk-input").last().click();
+  await p.keyboard.press("End");
+  await p.keyboard.type(" Desde la vista previa.");
+  // Another attachment, still on its way when the account goes.
+  await (app as ElectronApplication).evaluate(({ net }) => {
+    const g = globalThis as unknown as { answer(): void };
+    const real = net.fetch.bind(net);
+    net.fetch = (url, init) =>
+      String(url).includes("/api/data/files/")
+        ? new Promise((ok) => {
+            g.answer = () => ok(new Response("%PDF-1.7 tarde"));
+          })
+        : real(url, init);
+  });
+  const late = w.evaluate(() =>
+    (
+      window as unknown as { boniDesktop: { openFile(s: string, n: string): Promise<string> } }
+    ).boniDesktop.openFile("a".repeat(64), "tarde.pdf"),
+  );
+  await expect
+    .poll(() =>
+      (app as ElectronApplication).evaluate(
+        () => typeof (globalThis as unknown as { answer?: unknown }).answer,
+      ),
+    )
+    .toBe("function");
+  await shell(w, "logout");
+  await (app as ElectronApplication).evaluate(() =>
+    (globalThis as unknown as { answer(): void }).answer(),
+  );
+  expect(await late).toBe("error");
+  await expect.poll(kinds, { timeout: 30_000 }).toEqual(["main"]);
+  expect(copies()).toEqual([]);
+  expect(waiting()).toContain("Desde la vista previa.");
+  await serverUp();
+  await signIn(w, "Entrar");
+  await expect.poll(waiting, { timeout: 30_000 }).toBe("");
+  expect(JSON.stringify(await askServer(`/api/data/rows/${rows[0]?.id}`))).toContain(
+    "Primera línea. Desde la vista previa.",
+  );
 });
 
 test("signed out, the windows of their own go with the account; what was typed waits for it", async () => {
