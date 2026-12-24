@@ -22,6 +22,8 @@ import {
   cannotTest,
   conditionFields,
   controlFieldsOf,
+  FAILURE_FIELDS,
+  failureFields,
   fieldsOut,
   knownFields,
   labelsOf,
@@ -586,6 +588,34 @@ describe("«Parámetros»", () => {
       ["value", false],
     ]);
     expect(summaryOf(chart, (_, v) => String(v))).toEqual(["Por año"]);
+  });
+  it("AU-118, AU-119 · «Falla una automatización» gives its six fields by their names, and «Esperar», «Por tandas» and «Devolver» let the rows pass as they are", () => {
+    const at = (id: string, type: string) => ({ id, name: id, type, params: {} });
+    const ids = ["s_falla", "s_esperar", "s_tandas", "s_devolver"];
+    const doc = {
+      format: FORMAT,
+      id: "a_1",
+      version: 0,
+      name: "Avisar",
+      steps: ["failure", "wait", "batch", "return"].map((type, i) => at(ids[i] as string, type)),
+      arrows: ids.slice(1).map((to, i) => ({
+        from: { step: ids[i] as string, output: "main" },
+        to: { step: to, input: "main" },
+      })),
+      settings: {},
+    } as Automation;
+    const given = failureFields(translator("es"));
+    expect(given.map((f) => f.key)).toEqual([
+      "automation",
+      "name",
+      "step",
+      "reason",
+      "date",
+      "run",
+    ]);
+    expect(given.every((f) => f.name && !f.name.startsWith("auto."))).toBe(true);
+    const of = (name: string) => (name === FAILURE_FIELDS ? given : undefined);
+    for (const id of ids) expect(fieldsOut(doc, id, of), id).toEqual(given);
   });
 });
 

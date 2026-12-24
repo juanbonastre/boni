@@ -1229,6 +1229,39 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     return made.map((x) => x.id);
   }
 
+  it("AU-222 · AU-119 · a chat's run that waits for an hour leaves its turn waiting with no card; if it then asks, the question's card comes to the turn, and answered, the turn says what it answered", async () => {
+    const t = server();
+    const c = converted(t);
+    between(t, c.flow, [
+      { name: "Esperar", type: "wait", params: { how: "for", amount: 1, unit: "hours" } },
+      { name: "Preguntar", type: "ask", params: { question: "¿Sigo?", answer: "yesNo" } },
+    ]);
+    t.answers.plan = say("Visto", "2026-12");
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "¿cómo va?", conversation: c.conversation },
+    });
+    expect(turnOf(sent)).toMatchObject({ status: "waiting", pending: null, error: null });
+    const run = turnOf(sent).run as string;
+    const kept = async () => {
+      const got = await serve(t.host, "GET /api/agent/conversations/:id", { id: c.conversation });
+      return (got.json.turns as TurnResult[]).find((x) => x.run === run);
+    };
+    const until = t.s.journal.automationWait(run)?.until as number;
+    vi.useFakeTimers({ toFake: ["Date"], now: until + 1 });
+    try {
+      await Promise.all(expireWaits(t.s, { now: until + 1, zone: OWNER.zone }));
+      const asks = await kept();
+      expect(asks).toMatchObject({ status: "waiting", pending: { kind: "ask" } });
+      const done = await serve(t.host, "POST /api/agent/answer", {
+        body: { run, ask: asks?.pending?.id, yes: true },
+      });
+      expect(done.status, JSON.stringify(done.json)).toBe(200);
+      expect(await kept()).toMatchObject({ status: "done", error: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("AU-222 · «Una fila de…» in a chat: its card offers his orders that reached it by their titles, closed; the one chosen is answered by its row's id and said by its title", async () => {
     const t = server();
     const c = converted(t);

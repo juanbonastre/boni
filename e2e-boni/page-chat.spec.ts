@@ -397,6 +397,22 @@ test("the chat's figure says how many movements it is, and a click lists them wi
   await page.screenshot({ path: "e2e-boni/screenshots/page-chat-rows.png" });
 });
 
+test("AU-112 · AU-119 · a turn whose automation waits for an hour or for another one says so, with nothing to press", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openApp(page, "/?still", {
+    money: true,
+    pages: [gastosPage],
+    agent: { ...chatRoutes, "POST api/agent/turn": [turnOf({ status: "waiting" })] },
+  });
+  await page.locator(".pchat").getByRole("button", { name: "El súper" }).click();
+  const win = page.getByRole("dialog", { name: "Boni" });
+  await expect(win).toContainText("En espera: la respuesta saldrá aquí.");
+  await expect(win.locator(".confirm-card")).toHaveCount(0);
+  await page.screenshot({ path: "e2e-boni/screenshots/page-chat-waits.png" });
+});
+
 test("a block the chat would add is shown on a card first, by what it counts, and added only on «Sí» (§4.6 point 7, P27)", async ({
   page,
 }) => {

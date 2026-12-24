@@ -501,6 +501,8 @@ export type DateUnit = "minutes" | "hours" | "days" | "weeks" | "months" | "year
 export interface Dates {
   /** The civil day ("YYYY-MM-DD") an instant falls on in `zone`: «hoy» for a condition (AU-11). */
   day(instant: number, zone: string): string;
+  /** The instant a civil day ("YYYY-MM-DD") reaches an hour ("HH:MM") in `zone`: «Esperar» until it (AU-119). */
+  at(day: string, time: string, zone: string): number;
   add(date: Cell, amount: number, unit: DateUnit, zone: string): Cell;
   /** Whole units from `date` until `until`, negative when `until` is before. */
   diff(date: Cell, until: Cell, unit: DateUnit, zone: string): number;

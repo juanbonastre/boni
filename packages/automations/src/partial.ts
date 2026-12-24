@@ -18,6 +18,7 @@
  * The server keeps, per automation, the last test of each step (`Kept`), and decides with the prints what a test
  * reuses and what is «puede estar vieja» (AU-92). The app never computes a print.
  */
+import { BATCH_TYPE } from "./calls.ts";
 import { actionOf, inputsOf, isTrigger } from "./catalogue.ts";
 import { CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { agentFixed } from "./connections.ts";
@@ -40,7 +41,7 @@ import {
   SETTINGS_DEFAULTS,
   type Step,
 } from "./format.ts";
-import { arrowsInto, byCodeUnit, executionOrder } from "./graph.ts";
+import { arrowsInto, byCodeUnit, downstream, executionOrder } from "./graph.ts";
 import { readCode, renameInCode } from "./javascript.ts";
 import type { Cell } from "./rows.ts";
 import { canonical } from "./steps.ts";
@@ -309,11 +310,15 @@ export async function runTest(input: TestInput, deps: RunDeps): Promise<TestExec
     const pin = input.pinned?.[id];
     if (pin) reuse.set(id, pin);
   }
+  // What a «Por tandas» and the steps inside it kept is all its groups together: it runs again, group by group (AU-119).
+  const batches = automation.steps.filter((s) => s.type === BATCH_TYPE).map((s) => s.id);
+  const down = batches.length ? downstream(automation) : undefined;
+  const byGroups = new Set(batches.flatMap((b) => [b, ...(down?.get(b) ?? [])]));
   if (step !== undefined) {
     const byId = new Map(automation.steps.map((s) => [s.id, s]));
     const idOf = new Map(automation.steps.map((s) => [s.name, s.id]));
     for (const id of order) {
-      if (id === step || reuse.has(id)) continue;
+      if (id === step || reuse.has(id) || byGroups.has(id)) continue;
       const k = input.kept?.[id];
       if (k?.record.state !== "done" || k.print !== input.prints[id]) continue;
       const s = byId.get(id) as Step;

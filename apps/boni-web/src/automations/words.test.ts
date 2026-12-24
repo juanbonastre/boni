@@ -22,6 +22,7 @@ import {
   catalogueKeys,
   choiceNames,
   DO,
+  entryWords,
   fieldNames,
   namedCell,
   namedRow,
@@ -235,6 +236,22 @@ describe("the words of «Automatizaciones»", () => {
         expr: "{{ $json.sum_importe }}",
       }),
     ).toBe("Suma de Importe");
+  });
+  it("AU-112, AU-118 · the automation a step names is said by its name, on its card and in the list of «Falla una automatización»; one not known yet by nothing, never by its id", () => {
+    const t = translator("es");
+    const calls = { id: "s", name: "Llamar", type: "call", params: {} } as Step;
+    const places = (of: string, id: string) =>
+      of === "automation" && id === "a_1" ? "Cerrar el mes" : undefined;
+    const picker = { key: "automation", control: "picker", of: "automation", place: "shown" };
+    const say = summaryWords(t, {}, calls, undefined, "es", places);
+    expect([say(picker as never, "a_1"), say(picker as never, "a_2")]).toEqual([
+      "Cerrar el mes",
+      "",
+    ]);
+    const fails = { ...calls, type: "failure" } as Step;
+    expect(entryWords(t, fails, [picker] as never, { automation: "a_1" }, places)).toContain(
+      "Cerrar el mes",
+    );
   });
   it("problem 134 · a step called by its id is said by its type, and a text with citations by their fields' names, never as code", () => {
     const en = translator("en");

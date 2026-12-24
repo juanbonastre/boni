@@ -42,6 +42,7 @@ import {
   takesResult,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { type Callable, callables } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
 import { collectionNamed } from "./collections.ts";
 import { controlsPort } from "./controls.ts";
@@ -85,12 +86,13 @@ export function passedNow(store: UserStore, p: PageStart): Record<string, FieldL
   );
 }
 
-/** The button a run was started by, or null. */
+/** The button a run was started by, or null: another automation may have (calls.ts), and is kept in the same place. */
 export function pageStartOf(store: UserStore, run: string): PageStart | null {
   const text = store.journal.automationRun(run)?.page;
   if (!text) return null;
   try {
-    return JSON.parse(text) as PageStart;
+    const p = JSON.parse(text) as PageStart;
+    return typeof p.page === "string" ? p : null;
   } catch {
     return null;
   }
@@ -101,6 +103,7 @@ export type PageStartView = Pick<PageStart, "page" | "title" | "block" | "button
 export function startView(text: string | null): PageStartView | null {
   if (!text) return null;
   const { page, title, block, button, event } = JSON.parse(text) as PageStart;
+  if (typeof page !== "string") return null;
   return { page, title, block, button, ...(event ? { event } : {}) };
 }
 
@@ -355,12 +358,6 @@ export const inputsOf = (v: Cell | undefined): Startable["inputs"] =>
       : [];
   });
 
-/** Whether `id` is a row of the collection with that key, out of the trash. */
-export function isRowOf(store: UserStore, id: string, collection: string | undefined): boolean {
-  const e = store.get(id)?.entity;
-  return !!e && e.deleted === undefined && store.schema().types[e.type]?.key === collection;
-}
-
 /** A block that takes its data from an automation (AU-135). */
 export type FedBlock = Pick<PageStartView, "page" | "title" | "block">;
 interface Uses {
@@ -414,6 +411,8 @@ export const KNOWS = ["rows", "feeds", "open", "names"] as const;
 export function pagesAndAutomations(store: UserStore): {
   startable: Startable[];
   buttons: Record<string, PageButton[]>;
+  /** Every automation that runs, as the others may call it: with it, this server knows F18's steps (AU-112). */
+  callable: Callable[];
   /** This server starts automations as a control changes and as a page opens: an app offers it only then. */
   events: true;
   knows: readonly string[];
@@ -422,6 +421,7 @@ export function pagesAndAutomations(store: UserStore): {
 } {
   return {
     events: true,
+    callable: callables(store),
     knows: KNOWS,
     feeds: Object.fromEntries(fedBlocks(store)),
     startable: store.journal

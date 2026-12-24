@@ -24,6 +24,7 @@ import { handTriggers } from "../automations/runWords.ts";
 import { change, type EditorState } from "../automations/state.ts";
 import { amountOf, DO, localeOf } from "../automations/words.ts";
 import { useStore } from "../store.ts";
+import { useCallNames } from "./AutomationCalls.tsx";
 import { useCollectionNames } from "./AutomationCanvas.tsx";
 import { Modal } from "./AutomationModal.tsx";
 import { TrialFields, triggerFields } from "./AutomationTest.tsx";
@@ -65,9 +66,11 @@ export function PublishScreen({
   const changes = view.diff ? diffLines(t, view.diff, nameOf, locale) : [];
   const checks = checkLines(t, view, locale, (k) => collections[k], lostNames(types));
   const blocked = checks.some((c) => c.block);
-  const can = view.abilities.map((a) =>
-    abilityLine(t, a, (k) => collections[k] ?? k, draft, locale),
-  );
+  const calls = useCallNames(draft);
+  const can = [
+    ...view.abilities.map((a) => abilityLine(t, a, (k) => collections[k] ?? k, draft, locale)),
+    ...calls.map((name) => t("auto.call.can", { name })),
+  ];
   const stepLink = (step: string | undefined) =>
     step && has(step) ? (
       <button type="button" className="link-btn auto-pub-step" onClick={() => onStep(step)}>

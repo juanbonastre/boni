@@ -12,6 +12,7 @@ import {
   type Automation,
   type AutomationDiff,
   abilities,
+  BATCH_TYPE,
   diffAutomations,
   isSame,
   type KeptNames,
@@ -206,7 +207,7 @@ function mostOf(draft: Automation, a: Ability): number | undefined {
 
 /**
  * The limits «Ajustes» lists (AU-17): «Tiempo» always, «Filas escritas» when a step writes, «Llamadas a modelos» when
- * a step calls a model (AU-206); a step that repeats arrives with F18. `named`: a collection by its name, for what a
+ * a step calls a model (AU-206), and «Pasos» when a «Por tandas» makes some run once per group (AU-119). `named`: a collection by its name, for what a
  * «Código» cites.
  */
 export function shownLimits(
@@ -217,8 +218,13 @@ export function shownLimits(
     (WRITE_ACTIONS as readonly string[]).includes(a.action),
   );
   const calls = draft.steps.some((s) => specOf(s.type)?.category === AI_CATEGORY);
+  const groups = draft.steps.some((s) => s.type === BATCH_TYPE);
   return RUN_LIMIT_KEYS.filter(
-    (k) => k === "ms" || (k === "rowsWritten" && writes) || (k === "modelCalls" && calls),
+    (k) =>
+      k === "ms" ||
+      (k === "rowsWritten" && writes) ||
+      (k === "modelCalls" && calls) ||
+      (k === "steps" && groups),
   );
 }
 

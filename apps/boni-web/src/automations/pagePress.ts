@@ -55,12 +55,20 @@ type Button = Extract<PageBlock, { type: "action" }>;
 
 /** What connects his pages and the automations, asked again; what was known stays when the server cannot be reached. */
 export async function loadPageLinks() {
+  await askPageLinks();
+  return get().pageLinks;
+}
+
+/** The same, telling a server that has none of it (`links` null) from one that did not answer (null). */
+export async function askPageLinks() {
   try {
-    set({ pageLinks: await agentApi.pageLinks() });
+    const links = await agentApi.pageLinks();
+    set({ pageLinks: links });
+    return { links };
   } catch {
     // Offline, or not his own device: the page's buttons say so when pressed.
+    return null;
   }
-  return get().pageLinks;
 }
 
 /** Whether `id` is an automation and not a flow of before: one the server says nothing of is one it can refuse. */

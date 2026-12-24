@@ -347,10 +347,3 @@ describe("«Mostrar en un bloque» (F17)", () => {
     expect(e.error?.people?.code).toBe("show.noBlock");
   });
 });
-
-/** What is left of the phase F17 (docs/automatizaciones.md §5.11): each runs when its rule is built (T-10). */
-describe("the rest of the pages and the whole app (F17)", () => {
-  it.todo(
-    "AU-116 · «Disparado por el usuario» says which automations start it, with the buttons that do (with AU-112, F18)",
-  );
-});
