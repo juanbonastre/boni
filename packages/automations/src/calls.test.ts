@@ -312,7 +312,7 @@ describe("«Llamar automatización» (AU-112)", () => {
     ]);
   });
 
-  it("AU-112 · D-81 · three deep at most, whoever is above and below, and never back to one of the chain", () => {
+  it("AU-112 · D-83 · three deep at most, whoever is above and below, and never back to one of the chain", () => {
     const calls = new Map([
       ["a", ["b"]],
       ["b", ["c"]],
@@ -527,6 +527,23 @@ describe("«Por tandas» (AU-119)", () => {
     const e = await runRows(a, listed(2), { calls: o.port, people: people() });
     expect(e.state).toBe("failed");
     expect(e.error?.failure?.code).toBe("batch.waits");
+    // The same with so few rows that there is one group.
+    const one = await runRows(batch(5, call()), listed(2), { calls: o.port, people: people() });
+    expect(one.state).toBe("failed");
+    expect(one.error?.failure?.code).toBe("batch.waits");
+  });
+
+  it("AU-119 · a size it cannot work with fails saying the most there can be: past it, nothing and part of a row", async () => {
+    for (const size of [1001, 0, 2.5]) {
+      const a = batch(1);
+      const step = a.automation.steps.find((s) => s.id === a.id("Tandas"));
+      if (step) step.params = { size: cite("$('Filas').first().size") };
+      const e = await runRows(a, listed(2, { json: { size } }), {});
+      expect(e.error?.failure, String(size)).toMatchObject({
+        code: "batch.size",
+        detail: { max: 1000 },
+      });
+    }
   });
 
   it("AU-119 AU-91 · «Probar paso» of one inside runs the groups again, and never takes them as one", async () => {

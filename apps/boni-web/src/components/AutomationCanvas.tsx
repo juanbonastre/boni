@@ -76,7 +76,7 @@ import {
   setSetting,
 } from "../automations/edit.ts";
 import { lostOf, saidNames } from "../automations/lost.ts";
-import { loadPageLinks } from "../automations/pagePress.ts";
+import { askPageLinks, loadPageLinks } from "../automations/pagePress.ts";
 import {
   type ConditionField,
   cannotTest,
@@ -1343,9 +1343,9 @@ function AddPanel({
   const without = empty && !links ? [] : missingTypes(links);
   const choose = async (e: PanelEntry) => {
     if (links || !missingTypes(null).includes(e.type)) return onChoose(e);
-    const now = await loadPageLinks();
+    const now = await askPageLinks();
     // With no answer it cannot be known: it is added, and publishing says if the server has it.
-    if (now && missingTypes(now).includes(e.type)) return toast(t("auto.notHere"));
+    if (now && missingTypes(now.links).includes(e.type)) return toast(t("auto.notHere"));
     onChoose(e);
   };
   // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).

@@ -202,11 +202,19 @@ export const callTrigger = (a: Pick<Automation, "steps">): Step | undefined =>
   });
 
 /** The «Campos que pide» of a trigger, by key. */
-export const askedFields = (trigger: Step | undefined): { key: string; type: string }[] =>
+export const askedFields = (
+  trigger: Step | undefined,
+): { key: string; type: string; collection?: string }[] =>
   (Array.isArray(trigger?.params.fields) ? trigger.params.fields : []).flatMap((f) => {
     const o = f as Record<string, unknown> | null;
     return o && typeof o === "object" && typeof o.key === "string"
-      ? [{ key: o.key, type: typeof o.type === "string" ? o.type : "text" }]
+      ? [
+          {
+            key: o.key,
+            type: typeof o.type === "string" ? o.type : "text",
+            ...(typeof o.collection === "string" ? { collection: o.collection } : {}),
+          },
+        ]
       : [];
   });
 

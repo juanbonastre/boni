@@ -4,11 +4,13 @@
  * part is in packages/automations/src/calls.test.ts.
  */
 import { join } from "node:path";
+import { label } from "@boni/entities";
 import { measure, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flowMap } from "../flowMap.ts";
 import { flowsCollection } from "../flowsCollection.ts";
+import { typeId } from "../seed.test-util.ts";
 import { callables, calledShape } from "./calls.ts";
 import { pagesAndAutomations } from "./pages.ts";
 import { publishView, setEnabled } from "./publish.ts";
@@ -23,6 +25,7 @@ import {
   notes,
   OWNER,
   ok,
+  PEDIDO,
   ran,
   SCHEDULE,
   type StepSpec,
@@ -50,6 +53,11 @@ afterAll(() => files.done());
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
 afterEach(() => void vi.useRealTimers());
 const store = () => files.store(() => Date.now());
+
+const SEED = label("imported", "public", [{ kind: "vault", id: "seed" }]);
+const BY_HAND = { actor: "user" as const, device: "d_portatil" };
+const field = (s: UserStore, type: string, key: string) =>
+  s.schema().types[type]?.fields.find((x) => x.key === key)?.id as string;
 
 /** «Disparado por el usuario» that other automations may start, asking for a text and a number. */
 const OPEN: StepSpec = [
@@ -154,7 +162,57 @@ describe("one automation calls another (AU-112)", () => {
     expect(undoAutomationRun(s, b.id, `${r.id}.1`, OWNER)).toEqual({ refused: "nothing" });
   });
 
-  it("AU-112 · D-81 · it is not published when the other one does not let it, is not there, closes a circle or is the fourth of a chain", () => {
+  it("AU-112 AU-138 · one that asks for a row is given one of its collection, and fails with another's, one in the trash or what is no row", async () => {
+    const s = store();
+    const fields = [{ key: "pedido", name: "Pedido", type: "row", collection: "pedido" }];
+    const b = made(s, [
+      ["Inicio", "manual", { startFrom: ["automation"], fields }],
+      ["Leer", "collection", { collection: "pedido", action: "get", row: cite("$json.pedido") }],
+      BACK,
+    ]);
+    ok(b.publish());
+    expect(callables(s).find((c) => c.id === b.id)?.fields).toEqual(fields);
+    const nota = field(s, PEDIDO, "nota");
+    const [one, two] = s.list(PEDIDO).map((e) => e.entity);
+    const client = s.list(typeId("cliente"))[0]?.entity;
+    if (!one || !two || !client) throw new Error("no rows");
+    const go = async (pedido: string) => {
+      const a = made(s, [
+        BEGIN,
+        CALL(b.id, { pedido }),
+        CREATE({ expr: "Leída: {{ $json.nota }}" }),
+      ]);
+      ok(a.publish());
+      return ran(s, a.id, a.step("Empieza"));
+    };
+    const r = await go(one.id);
+    expect(r.state, JSON.stringify(r.error)).toBe("done");
+    expect(notes(s)).toContain(`Leída: ${one.values[nota]}`);
+    s.remove(two.id, BY_HAND);
+    for (const id of [client.id, two.id, "nada"])
+      expect((await go(id)).error?.failure, id).toMatchObject({
+        code: "call.fields",
+        detail: { field: "pedido" },
+      });
+  });
+
+  it("AU-112 · «Deshacer lo que hizo» undoes none of it when a row one of the called made changed since", async () => {
+    const s = store();
+    const b = called(s, CREATE(cite("$json.texto")));
+    const a = made(s, [BEGIN, CREATE("la primera"), CALL(b.id, { texto: "la segunda" })]);
+    ok(a.publish());
+    const r = await ran(s, a.id, a.step("Empieza"));
+    const nota = field(s, PEDIDO, "nota");
+    const row = s.list(PEDIDO).find((e) => e.entity.values[nota] === "la segunda");
+    if (!row) throw new Error("the called one made no row");
+    s.update(row.entity.id, { [nota]: { value: "cambiada", label: SEED } }, BY_HAND);
+    const after = notes(s);
+    expect(undoAutomationRun(s, a.id, r.id, OWNER)).toMatchObject({ refused: "changed" });
+    expect(notes(s)).toEqual(after);
+    expect(ok(runsOf(s, a.id, {})).runs[0]?.undone).toBeNull();
+  });
+
+  it("AU-112 · D-83 · it is not published when the other one does not let it, is not there, closes a circle or is the fourth of a chain", () => {
     const s = store();
     const codes = (id: string) => ok(publishView(s, id)).blocks.map((p) => p.code);
     const shut = made(s, [["Inicio", "manual", { fields: [] }]]);
@@ -393,6 +451,35 @@ describe("one automation calls another (AU-112)", () => {
 });
 
 describe("«Esperar» (AU-119)", () => {
+  it("AU-119 · «Por tandas» saves group by group; one that fails stops the next, what the earlier ones saved stays, and it is undone with the run", async () => {
+    const s = store();
+    const before = notes(s);
+    const copies = () => notes(s).filter((x) => String(x).startsWith("Copia de"));
+    const steps: StepSpec[] = [
+      BEGIN,
+      ["Buscar", "collection", { collection: "pedido", action: "find", limit: 3 }],
+      ["Tandas", "batch", { size: 1 }],
+      CREATE({ expr: "Copia de {{ $json.nota }}" }),
+    ];
+    const a = made(s, steps);
+    ok(a.publish());
+    const r = await ran(s, a.id, a.step("Empieza"));
+    expect(r.state, JSON.stringify(r.error)).toBe("done");
+    const at = a.step("Tandas");
+    expect(ok(runView(s, a.id, r.id)).steps[at]?.batch).toEqual({ size: 1, groups: 2 });
+    expect(copies()).toHaveLength(2);
+    ok(undoAutomationRun(s, a.id, r.id, OWNER));
+    expect(notes(s).sort()).toEqual(before.sort());
+
+    const b = made(s, [...steps, FAIL]);
+    ok(b.publish());
+    const failed = await ran(s, b.id, b.step("Empieza"));
+    expect(failed.state).toBe("failed");
+    expect(copies()).toHaveLength(1);
+    ok(undoAutomationRun(s, b.id, failed.id, OWNER));
+    expect(notes(s).sort()).toEqual(before.sort());
+  });
+
   it("AU-119 · its run waits, the lane goes on with others, and at its hour it goes on where it was, though the server was restarted", async () => {
     const path = join(files.dir, "restart.db");
     const s = openUserStore(path, { now: () => Date.now() });
@@ -500,7 +587,7 @@ describe("«Falla una automatización» (AU-118)", () => {
     expect(runs(s, h.id)).toHaveLength(1);
   });
 
-  it("AU-118 · D-82 · a failure makes no chain: neither its own, nor another's this trigger started, nor one that one calls", async () => {
+  it("AU-118 · D-84 · a failure makes no chain: neither its own, nor another's this trigger started, nor one that one calls", async () => {
     const s = store();
     const inner = called(s, FAIL);
     const one = made(s, [HEARS(), CALL(inner.id)]);
@@ -601,6 +688,54 @@ describe("«Falla una automatización» (AU-118)", () => {
     expect(t.state).toBe("done");
     const row = s.journal.automationTestRows(h.id, trigger, "main", 0, 1)[0];
     expect(row).toMatchObject({ json: { step: "Falla", automation: bad.id } });
+  });
+
+  it("AU-118 · it hears no test, nothing cancelled and nothing repeated by hand of what a failure started; «Probar» takes none of those", async () => {
+    const s = store();
+    const inner = called(s, FAIL);
+    const first = made(s, [HEARS(), CALL(inner.id)]);
+    ok(first.publish());
+    const waits = made(s, [BEGIN, WAIT(60)]);
+    ok(waits.publish());
+    const h = made(s, [HEARS(), noted]);
+    ok(h.publish());
+    const bad = made(s, [BEGIN, FAIL]);
+    ok(bad.publish());
+    ok(await testAutomation(s, bad.id, { trigger: bad.step("Empieza"), fields: {} }, OWNER));
+    await ran(s, waits.id, waits.step("Empieza"));
+    ok(setEnabled(s, waits.id, false, OWNER));
+    await settled(s);
+    expect(states(s, waits.id)).toEqual(["cancelled"]);
+    expect(runs(s, h.id)).toEqual([]);
+    const r = await ran(s, bad.id, bad.step("Empieza"));
+    expect(runs(s, h.id)).toHaveLength(1);
+    // Later than that one: the called one, started by a failure, repeated by his hand, and it fails again.
+    vi.setSystemTime(NOW + MINUTE);
+    const [was] = runs(s, inner.id);
+    ok(await retryRun(s, inner.id, was?.id ?? "", {}, OWNER));
+    await settled(s);
+    expect(states(s, inner.id)).toEqual(["failed", "failed"]);
+    expect(runs(s, h.id)).toHaveLength(1);
+    const trigger = h.step("Oye");
+    ok(await testAutomation(s, h.id, { trigger, fields: {} }, OWNER));
+    const row = s.journal.automationTestRows(h.id, trigger, "main", 0, 1)[0];
+    expect(row).toMatchObject({ json: { run: r.id } });
+  });
+
+  it("AU-118 · with its run under way when others fail, each failure waits its turn and none is lost", async () => {
+    const s = store();
+    const bad = made(s, [BEGIN, FAIL]);
+    ok(bad.publish());
+    const h = made(s, [HEARS(), CREATE(cite("$json.run"))]);
+    ok(h.publish());
+    const trigger = bad.step("Empieza");
+    const going = [];
+    for (let i = 0; i < 3; i++) going.push(startRun(s, bad.id, { trigger, fields: {} }, OWNER));
+    await Promise.all(going);
+    await settled(s);
+    const failed = runs(s, bad.id).map((r) => r.id);
+    expect(notes(s)).toEqual(expect.arrayContaining(failed));
+    expect(states(s, h.id)).toEqual(failed.map(() => "done"));
   });
 
   it("AU-118 · a flood of failures starts it so many times a minute and no more", async () => {

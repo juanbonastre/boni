@@ -374,7 +374,7 @@ describe("editSeries: deletions", () => {
     const last = events.at(-1) as CalEvent;
     const out = editSeries(events, last.id, "this", { remove: true }, ctx());
     expect(out).toHaveLength(4);
-    expect(out.every((e) => e.series?.rule?.until === monday + 28 - 1)).toBe(true);
+    expect(out.every((e) => e.series?.rule?.until === monday + 21)).toBe(true);
     expect(extendSeries(out, ctx({ today: D(2027, 12, 1) }))).toEqual([]);
   });
 
@@ -389,7 +389,7 @@ describe("editSeries: deletions", () => {
     );
     expect(days(out)).toEqual([monday, monday + 7]);
     expect(
-      out.every((e) => e.series?.rule?.until === monday + 14 - 1 && e.series.rule.count === null),
+      out.every((e) => e.series?.rule?.until === monday + 7 && e.series.rule.count === null),
     ).toBe(true);
   });
 
@@ -398,7 +398,7 @@ describe("editSeries: deletions", () => {
     const todayCtx = ctx({ today: monday + 15 }); // two notes lie in the past
     const out = editSeries(events, (events[3] as CalEvent).id, "all", { remove: true }, todayCtx);
     expect(days(out)).toEqual([monday, monday + 7, monday + 14]);
-    expect(out.every((e) => e.series?.rule?.until === monday + 21 - 1)).toBe(true);
+    expect(out.every((e) => e.series?.rule?.until === monday + 14)).toBe(true);
   });
 
   it("ignores events that are not in a series, and other series", () => {
@@ -452,5 +452,173 @@ describe("seriesGroups and inSeries", () => {
     expect(inSeries(events, "a0")).toBe(true);
     expect(inSeries([events[0] as CalEvent], "a0")).toBe(false);
     expect(inSeries([base()], "a0")).toBe(false);
+  });
+});
+
+describe("a series changed from one of its notes on goes on where it was left (task 254)", () => {
+  const open = (rule: Recurrence = weekly) => makeSeries(base(), rule, "s1", ctx());
+  const edit = (events: CalEvent[], i: number, scope: "this" | "following" | "all", by: number) =>
+    editSeries(
+      events,
+      (events[i] as CalEvent).id,
+      scope,
+      { patch: { when: shiftWhenByDays((events[i] as CalEvent).when, by) } },
+      ctx(),
+    );
+  /** The days made for `events` five weeks later, by what the server remembers of them (`made`) or by nothing. */
+  const later = (events: CalEvent[], made = {}) =>
+    days(extendSeries(events, ctx({ today: today + 35 }), made));
+  const lastOf = (events: CalEvent[]) => Math.max(...days(events));
+  const next = (events: CalEvent[], every = 7) =>
+    [1, 2, 3, 4, 5].map((k) => lastOf(events) + k * every);
+
+  it("D-82 · on the days of a rule given midway, not on the first notes' ones", () => {
+    const events = open();
+    const third = events[2] as CalEvent;
+    const fortnight = setSeriesRule(events, third.id, { ...weekly, interval: 2 }, "s1", ctx());
+    expect(extendSeries(fortnight, ctx())).toEqual([]);
+    // Moved a week by the note it was changed from: the weeks of the first notes are the others.
+    const moved = edit(fortnight, 2, "following", 7);
+    expect(extendSeries(moved, ctx())).toEqual([]);
+    expect(later(moved).slice(0, 2)).toEqual([lastOf(moved) + 14, lastOf(moved) + 28]);
+  });
+
+  it("on the days «this and the following» was moved to, with nothing skipped or made twice", () => {
+    const events = open();
+    for (const by of [1, 3, -2]) {
+      const moved = edit(events, 2, "following", by);
+      expect(later(moved, seriesMade(events, ctx())).slice(0, 5)).toEqual(next(moved));
+    }
+  });
+
+  it("on its own days when only its first note, or one of the last, was moved or taken out", () => {
+    const events = open();
+    const made = seriesMade(events, ctx());
+    const all = next(events);
+    expect(later(edit(events, 0, "this", 2), made)).toEqual(all);
+    expect(later(events.slice(1), made)).toEqual(all);
+    expect(later(edit(events, events.length - 1, "this", -2), made)).toEqual(all);
+    expect(later(edit(events, events.length - 2, "this", 1), made)).toEqual(all);
+  });
+
+  it("what was deleted at its end is not made again, by itself or because its last note was moved earlier", () => {
+    const events = open();
+    const made = seriesMade(events, ctx());
+    // The fourth taken out alone, and then the ones after it.
+    const hole = editSeries(events, (events[3] as CalEvent).id, "this", { remove: true }, ctx());
+    const cut = editSeries(hole, (hole[3] as CalEvent).id, "following", { remove: true }, ctx());
+    expect(days(cut)).toEqual([monday, monday + 7, monday + 14]);
+    expect(extendSeries(cut, ctx())).toEqual([]);
+    // The third moved a day earlier, and then the ones after it deleted.
+    const early = edit(events, 2, "this", -1);
+    const ended = editSeries(
+      early,
+      (early[3] as CalEvent).id,
+      "following",
+      { remove: true },
+      ctx(),
+    );
+    expect(extendSeries(ended, ctx(), made)).toEqual([]);
+  });
+
+  it("copies the note that follows the rule, never the link to an outside event", () => {
+    const linked = base({ external: "ext:campus:u1" });
+    const events = makeSeries(linked, weekly, "s1", ctx());
+    expect(events[0]?.external).toBe("ext:campus:u1");
+    expect(events.slice(1).every((e) => !e.external)).toBe(true);
+  });
+});
+
+describe("a series that ends after some times has as many (task 254)", () => {
+  const times = (count: number, n = 3) =>
+    makeSeries(base(), { ...weekly, count }, "s1", ctx()).map((e, i) =>
+      i === 0 ? { ...e, when: shiftWhenByDays(e.when, n) } : e,
+    );
+
+  it("also with its first one moved alone, beyond the year it is made for too", () => {
+    expect(extendSeries(times(5, 1), ctx())).toEqual([]);
+    expect(extendSeries(times(5, -1), ctx())).toEqual([]);
+    const long = times(60, 1);
+    const more = extendSeries(long, ctx({ today: today + 400 }), seriesMade(long, ctx()));
+    expect(long.length + more.length).toBe(60);
+  });
+
+  it("also given to one whose later notes were moved with «this and the following»", () => {
+    const monthly = makeSeries(base(), { freq: "monthly", interval: 1 }, "s1", ctx());
+    const fourth = monthly[3] as CalEvent;
+    const patch = { when: shiftWhenByDays(fourth.when, 2) };
+    const moved = editSeries(monthly, fourth.id, "following", { patch }, ctx());
+    const rule: Recurrence = { freq: "monthly", interval: 1, count: 4 };
+    const out = setSeriesRule(moved, "a0", rule, "s1", ctx());
+    expect(days(out)).toEqual(days(moved).slice(0, 4));
+    expect(extendSeries(out, ctx({ today: today + 60 }))).toEqual([]);
+  });
+});
+
+describe("a series that only ends at another time keeps its notes (task 254)", () => {
+  const written = () =>
+    makeSeries(base(), weekly, "s1", ctx()).map((e, i) =>
+      i === 3 ? { ...e, title: "Clase con examen", description: "Temas 1 y 2" } : e,
+    );
+  const third = (events: CalEvent[]) => (events[2] as CalEvent).id;
+
+  it("D-82 · an end by day or by times takes out only the later ones, and the others are the same notes", () => {
+    const events = written();
+    for (const end of [{ until: monday + 28 }, { count: 3 }]) {
+      const out = setSeriesRule(events, third(events), { ...weekly, ...end }, "s1", ctx());
+      expect(out.map((e) => e.id)).toEqual(events.slice(0, 5).map((e) => e.id));
+      expect(out[3]).toMatchObject({ title: "Clase con examen", description: "Temas 1 y 2" });
+      expect(extendSeries(out, ctx({ today: today + 60 }))).toEqual([]);
+    }
+  });
+
+  it("without an end again, only the missing ones are made", () => {
+    const events = written();
+    const short = setSeriesRule(
+      events,
+      third(events),
+      { ...weekly, until: monday + 28 },
+      "s1",
+      ctx(),
+    );
+    const out = setSeriesRule(short, third(short), weekly, "s1", ctx());
+    expect(days(out)).toEqual(days(events));
+    expect(out.slice(0, 5).map((e) => e.id)).toEqual(short.map((e) => e.id));
+    expect(out[3]?.title).toBe("Clase con examen");
+  });
+
+  it("those moved to another day with «this and the following» stay on it, before and after the end", () => {
+    const events = makeSeries(base(), { ...weekly, byWeekday: [1] }, "s1", ctx());
+    const fourth = events[3] as CalEvent;
+    const patch = { when: shiftWhenByDays(fourth.when, 1) };
+    const moved = editSeries(events, fourth.id, "following", { patch }, ctx()).map((e) =>
+      e.id === fourth.id ? { ...e, title: "Clase con examen" } : e,
+    );
+    const second = (moved[1] as CalEvent).id;
+    const rule: Recurrence = { ...weekly, byWeekday: [1], until: monday + 40 };
+    const out = setSeriesRule(moved, second, rule, "s1", ctx());
+    expect(out.map((e) => e.id)).toEqual(moved.slice(0, 6).map((e) => e.id));
+    expect([days(out), out[3]?.title]).toEqual([days(moved).slice(0, 6), "Clase con examen"]);
+    const open = setSeriesRule(out, second, { ...weekly, byWeekday: [1] }, "s1", ctx());
+    expect(days(open)).toEqual(days(moved));
+  });
+
+  it("a weekday chosen on a note that was moved to it alone is another rule", () => {
+    const events = makeSeries(base(), weekly, "s1", ctx());
+    const third = events[2] as CalEvent;
+    const patch = { when: shiftWhenByDays(third.when, 2) };
+    const moved = editSeries(events, third.id, "this", { patch }, ctx());
+    const out = setSeriesRule(moved, third.id, { ...weekly, byWeekday: [3] }, "s1", ctx());
+    expect(days(out).slice(0, 5)).toEqual([0, 7, 16, 23, 30].map((d) => monday + d));
+  });
+
+  it("the same rule again changes nothing, and another one remakes them as before", () => {
+    const events = written();
+    expect(
+      setSeriesRule(events, third(events), { ...weekly, byWeekday: [1] }, "s1", ctx()),
+    ).toEqual(events);
+    const out = setSeriesRule(events, third(events), { ...weekly, interval: 2 }, "s1", ctx());
+    expect(days(out).slice(0, 5)).toEqual([0, 7, 14, 28, 42].map((d) => monday + d));
+    expect(out.some((e) => e.title === "Clase con examen")).toBe(false);
   });
 });

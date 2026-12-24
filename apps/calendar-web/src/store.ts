@@ -687,20 +687,26 @@ function applyEdits(
 ): CalEvent[] {
   let out = events;
   const ctx: SeriesContext = { newId: () => newEventId(now), now, today };
-  // Several of one series moved together, each with the ones after it: the first one takes them all, the others chosen
-  // among them, which would move them again.
+  // Several of one series changed together, each with the ones after it or with all: the first one takes them all, the
+  // others chosen among them, which would move them again or, of a master, cut it again.
   const first = new Map<string, { id: string; at: number }>();
-  const seriesOf = (id: string) => events.find((e) => e.id === id)?.series?.id;
-  if (scope === "following")
+  const byId = items.length > 1 ? new Map(events.map((e) => [e.id, e])) : null;
+  const seriesOf = (id: string, change: EventChange): string | undefined => {
+    const master = byId?.get(parseOccurrenceId(id)?.seriesId ?? "");
+    if (master?.recurrence) return master.id;
+    return change.patch?.when ? byId?.get(id)?.series?.id : undefined;
+  };
+  if (scope !== "this")
     for (const { id, change } of items) {
-      const [sid, ev] = [seriesOf(id), events.find((e) => e.id === id)];
-      if (!sid || !ev || !change.patch?.when) continue;
-      const at = whenStartDay(ev.when);
+      const sid = seriesOf(id, change);
+      const ev = byId?.get(id);
+      if (!sid) continue;
+      const at = ev ? whenStartDay(ev.when) : (parseOccurrenceId(id)?.day ?? 0);
       const had = first.get(sid);
       if (!had || at < had.at) first.set(sid, { id, at });
     }
   for (const { id, change } of items) {
-    const head = change.patch?.when && first.get(seriesOf(id) ?? "");
+    const head = first.get(seriesOf(id, change) ?? "");
     if (head && head.id !== id) continue;
     const prev = out;
     // Changed as the screen shows it, kept in the event's own zone.
@@ -2316,9 +2322,12 @@ export const useApp = create<AppState>((set, get) => {
         const e = resolveOccurrence(s.data.events, id);
         if (!e || isProposalId(e.id)) continue;
         // A copy of an occurrence is a plain, single event.
-        const { seriesId: _a, occurrenceDay: _b, exdates: _c, series: _d, ...rest } = e;
+        const { seriesId: _a, occurrenceDay: _b, exdates: _c, series: _d, ...own } = e;
+        // Nor is it the outside event its original is: it would stay at that one's time (task 254).
+        const { linked: _l, linkLost: _k, ...rest } = own;
         copies.push({
           ...rest,
+          external: null,
           recurrence: null,
           id: newEventId(now),
           // Within what a title takes, or the server would refuse the copy (task 209).

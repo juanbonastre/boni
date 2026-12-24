@@ -21,7 +21,7 @@ import {
   controlValueOk,
   type PageBlock,
   type ShownAs,
-  shownAs,
+  takesResult,
 } from "@boni/views";
 import { useCallback, useEffect, useMemo } from "react";
 import type { StepTest } from "../automations/client.ts";
@@ -71,7 +71,7 @@ export function placeChosen(
   const page = textOf(step.params.page);
   if (key === CONTROL_PARAMS.control) return { page, control: value };
   const b = useStore.getState().pageBlocksOf[page]?.find((x) => x.id === value);
-  const as = b && shownAs(b);
+  const as = b && takesResult(b);
   return as ? { page, block: value, as } : { page };
 }
 
@@ -105,7 +105,7 @@ export function PlacePicker({
     of === "page"
       ? (pages ?? []).map((p) => ({ id: p.id, name: p.title || t("page.untitled") }))
       : (blocks ?? [])
-          .filter((b) => (of === "control" ? b.type === "control" : shownAs(b) !== null))
+          .filter((b) => (of === "control" ? b.type === "control" : takesResult(b) !== null))
           .map((b) => ({ id: b.id, name: names[b.id] ?? "" }));
   const lost = known && !!value && !choices.some((c) => c.id === value);
   if (of !== "page" && blocks && !choices.length && !value)
@@ -269,6 +269,21 @@ export function PutOut({ step, test }: { step: Step; test: StepTest | undefined 
     <section className="auto-did auto-people" aria-label={title}>
       <h4 className="auto-did-title">{title}</h4>
       <p className="auto-did-head auto-people-reply">{put.said || t("auto.page.nothing")}</p>
+    </section>
+  );
+}
+
+/** Which page an «Abrir página» would open in a test, or opened for whoever followed its run. */
+export function OpenOut({ test }: { test: StepTest | undefined }) {
+  const t = useStore((s) => s.t);
+  const at = test?.pageOpen;
+  const title = useStore((s) => s.pages?.find((p) => p.id === at?.page)?.title);
+  if (!at) return null;
+  const page = title || t("page.untitled");
+  const head = t(at.open ? "auto.page.opens" : "auto.page.wouldOpen", { page });
+  return (
+    <section className="auto-did auto-people" aria-label={head}>
+      <h4 className="auto-did-title">{head}</h4>
     </section>
   );
 }

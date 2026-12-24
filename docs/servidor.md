@@ -135,7 +135,7 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   lleva el texto, pero cifrado para ese dispositivo con las claves que dio al registrarse (Web Push, RFC 8291,
   `webpush.ts`): ntfy guarda bytes que no puede leer, y el móvil lo enseña aunque no llegue a la tailnet (con Mullvad,
   por ejemplo). Las direcciones de Boni Calendar siguen recibiendo solo «reminders». Como mucho diez avisos por hora y
-  cuenta; el log dice a cuántos dispositivos fue cada uno (`push 1: notice sent to 1 of 1 devices`). `system.db` guarda
+  cuenta; los que no caben se cuentan en uno en cuanto la hora lo permite (tarea 253), y ese también ocupa su sitio; el log dice a cuántos dispositivos fue cada uno (`push 1: notice sent to 1 of 1 devices`). `system.db` guarda
   de cada dirección para qué es (`kind`), la clave pública del dispositivo (`p256dh`) y su secreto (`auth`).
   Dentro de lo cifrado, el aviso de una ejecución lleva además `about` (la automatización y la ejecución que abre al
   tocarlo) y, si es una pregunta que cabe en botones, `ask` (el paso, sus opciones y quién pregunta), solo para un

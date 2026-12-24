@@ -201,6 +201,7 @@ test("rows chosen by their box, the margin, Ctrl and Shift; deleted together wit
     "Cambiar nombre",
     "Duplicar",
     "Mover a…",
+    "Ejecutar automatización…",
     "Copiar enlace",
     "Borrar",
   ]);
@@ -252,6 +253,7 @@ test("the right button on a card (task 42): the board's, the gallery's and the l
       "Cambiar nombre",
       "Duplicar",
       "Mover a…",
+      "Ejecutar automatización…",
       "Copiar enlace",
       "Borrar",
     ]);

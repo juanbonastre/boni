@@ -36,6 +36,7 @@ import {
   type Problem,
   paramsOf,
   READER_PARAMS,
+  ROW_FIELD,
   START_FROM,
   type Step,
   type StepSettings,
@@ -133,6 +134,7 @@ import {
 } from "./AutomationMail.tsx";
 import {
   FixedHeld,
+  OpenOut,
   PlacePicker,
   PutOut,
   placeChosen,
@@ -376,6 +378,7 @@ function FixedValue({
 /** One of its options (the action too), or one field of those it can name; with none known, a field by its key. */
 function ChoiceControl(p: ControlProps) {
   const v = useView();
+  const rows = useStore((s) => s.pageLinks?.knows.includes("rows") === true);
   const { param, value, set, label, marked } = p;
   if (param.control !== "choice") return null;
   const current = value ?? param.default;
@@ -400,11 +403,14 @@ function ChoiceControl(p: ControlProps) {
         onChange={(e) => set(e.target.value)}
       >
         {!now && <option value="">{v.t("auto.view.choose")}</option>}
-        {param.options.map((o) => (
-          <option key={o} value={o}>
-            {word(o)}
-          </option>
-        ))}
+        {param.options
+          // «Una fila» of a trigger's field (AU-138), with a server that knows it.
+          .filter((o) => rows || o === now || o !== ROW_FIELD)
+          .map((o) => (
+            <option key={o} value={o}>
+              {word(o)}
+            </option>
+          ))}
       </select>
     );
   }
@@ -1542,6 +1548,7 @@ export function AutomationStepView({
       <ShownOut step={step} test={state.tests[step.id]} />
       <PutOut step={step} test={state.tests[step.id]} />
       <CalledOut test={state.tests[step.id]} />
+      <OpenOut test={state.tests[step.id]} />
       <StepOutput
         key={step.id}
         state={state}

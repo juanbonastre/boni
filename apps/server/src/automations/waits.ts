@@ -121,6 +121,8 @@ export const noticeText = (n: Notice): string =>
 export interface NoticeMore {
   about?: { automation: string; run: string };
   ask?: NoticeAsk;
+  /** Who sends it sends it again when it does not fit in the hour: it is never counted as lost (`Push.notice`). */
+  again?: true;
 }
 
 /** A question answered with buttons on the phone's notice itself (AU-247, task 148): what they say and where it points. */

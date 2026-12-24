@@ -7,8 +7,12 @@ import { codeLabel } from "@boni/agent";
 import { type Automation, type Cell, FAILURE_ROW, FAILURE_TYPE } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
-import { hearsOf } from "./calls.ts";
+import { hearsOf, mayHear } from "./calls.ts";
+import { noRoom } from "./mailAgain.ts";
 import { failureOf, NOTICE_REASONS } from "./notices.ts";
+
+/** How many of an automation's last failures «Probar» looks through for one this trigger would have heard. */
+const LOOKED = 20;
 
 /** What a run that failed gives the ones that hear it. */
 export function failureRow(store: UserStore, r: AutomationRunRow): Record<string, Cell> {
@@ -36,8 +40,10 @@ export function failureTestRow(
   let last: AutomationRunRow | null = null;
   for (const { id } of store.journal.automations()) {
     if (id === a.id || (of && !of.has(id))) continue;
-    const [r] = store.journal.automationRuns(id, { filter: "failed", limit: 1 });
-    if (r && !r.test && (!last || r.at > last.at)) last = r;
+    const r = store.journal
+      .automationRuns(id, { filter: "failed", limit: LOOKED })
+      .find((x) => !noRoom(x) && mayHear(store, x, of));
+    if (r && (!last || r.at > last.at)) last = r;
   }
   const json = last
     ? failureRow(store, last)

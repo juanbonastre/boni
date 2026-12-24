@@ -70,7 +70,7 @@ describe("the panel «Añadir un paso»", () => {
     );
     expect(searchPanel("bloque", "steps", say)).toEqual([{ type: "pageShow" }]);
     expect(searchPanel("bloque", "steps", say, missingTypes(null))).toEqual([]);
-    const links = { startable: [], buttons: {}, events: false, callable: [] };
+    const links = { startable: [], buttons: {}, events: false, knows: [], feeds: {}, callable: [] };
     expect(searchPanel("bloque", "steps", say, missingTypes(links))).toEqual([
       { type: "pageShow" },
     ]);
@@ -79,9 +79,23 @@ describe("the panel «Añadir un paso»", () => {
       { type: "pageRead" },
       { type: "pageSet" },
     ]);
+    // «Abrir página» came later still.
+    expect(searchPanel("abrir", "steps", say, missingTypes({ ...links, events: true }))).toEqual(
+      [],
+    );
+    expect(searchPanel("abrir", "steps", say, missingTypes({ ...links, knows: ["open"] }))).toEqual(
+      [{ type: "pageOpen" }],
+    );
   });
   it("AU-112 AU-118 AU-119 · with a server that has none of the steps of calls.ts they are neither listed nor found, the trigger too; with one that has them, they are «Decidir el camino»'s last", () => {
-    const before = missingTypes({ startable: [], buttons: {}, events: true, callable: null });
+    const before = missingTypes({
+      startable: [],
+      buttons: {},
+      events: true,
+      knows: [],
+      feeds: {},
+      callable: null,
+    });
     for (const [q, type] of [
       ["llamar", "call"],
       ["devolver", "return"],
@@ -97,7 +111,14 @@ describe("the panel «Añadir un paso»", () => {
       kind: "triggers",
       entries: [{ type: "manual" }, { type: "schedule" }],
     });
-    const now = missingTypes({ startable: [], buttons: {}, events: true, callable: [] });
+    const now = missingTypes({
+      startable: [],
+      buttons: {},
+      events: true,
+      knows: ["open"],
+      feeds: {},
+      callable: [],
+    });
     const list = panelList("steps", now);
     if (list.kind !== "steps") throw new Error("steps");
     expect(list.sections.find((s) => s.category === "logic")?.entries.slice(-4)).toEqual([
@@ -126,13 +147,13 @@ describe("the panel «Añadir un paso»", () => {
     const cats = new Set(searchPanel("a", "steps", say).map((e) => specOf(e.type)?.category));
     expect(cats.size).toBe(PANEL_CATEGORIES.length);
     expect(searchPanel("zzzz", "steps", say)).toEqual([]);
-    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar», the three
-    // of «Actuar en una página» and the four of calls.ts beside the catalogue (AU-30); over the triggers when the panel
+    // Empty, it is the whole list, with «Código», the five of «Usar IA», the three of «Preguntar o avisar», the four of
+    // «Actuar en una página» and the four of calls.ts beside the catalogue (AU-30); over the triggers when the panel
     // lists them.
     expect(searchPanel("", "steps", say)).toHaveLength(
       CATALOGUE.filter((s) => s.category !== "trigger").reduce(
         (n, s) => n + (s.type === "collection" ? s.actions.length : 1),
-        16,
+        17,
       ),
     );
     expect(searchPanel("código", "steps", say)).toEqual([{ type: "code" }]);

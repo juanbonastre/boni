@@ -167,6 +167,8 @@ export interface StepTestView {
   called?: KeptRecord["called"];
   wait?: KeptRecord["wait"];
   batch?: KeptRecord["batch"];
+  /** Which page an «Abrir página» would open, or opens. */
+  pageOpen?: KeptRecord["pageOpen"];
 }
 
 /**
@@ -436,6 +438,7 @@ function views(
       ...(k.called ? { called: k.called } : {}),
       ...(k.wait ? { wait: k.wait } : {}),
       ...(k.batch ? { batch: k.batch } : {}),
+      ...(k.pageOpen ? { pageOpen: k.pageOpen } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
   }
@@ -711,8 +714,9 @@ export function runDeps(
   if (run && unsaved) throw new Error("a document kept nowhere is only tried, never run for real");
   const own = automationLabel(id);
   // A run that goes on after a wait runs the version it started with, its «Sí» lowered (runs.ts `carryOn`).
-  const version = run ? (kept ?? publishedOf(store, id)) : null;
-  const doc = run ? version?.automation : (unsaved ?? open(store, id)?.automation);
+  // One that only reads for a block of a page (publish.ts `runToFeed`) is a test of the version published.
+  const version = kept ?? (run ? publishedOf(store, id) : null);
+  const doc = version?.automation ?? (run ? undefined : (unsaved ?? open(store, id)?.automation));
   if (run && !doc)
     throw new Error(`automation ${id} has no published version: nothing runs for real`);
   // A collection a step's code cites by name: in a run of a published version, first by the name that version kept

@@ -6,7 +6,7 @@
  * the next day (mail.ts).
  */
 
-import { BONI_TRIGGERS } from "@boni/automations";
+import { AGENT_TYPE, BONI_TRIGGERS, DAY_MS, isReaderType } from "@boni/automations";
 import type { UserStore } from "@boni/store";
 import { type BoniRow, boniOf } from "./boni.ts";
 import { mailCapLeft } from "./mailCap.ts";
@@ -18,6 +18,8 @@ export interface MailAutomation {
   id: string;
   name: string;
   trigger: string;
+  /** Whether a step of it asks a model: with none to ask, a mail waits for its turn with it. */
+  asks: boolean;
 }
 
 /**
@@ -30,9 +32,37 @@ export function mailAutomations(store: UserStore): MailAutomation[] {
     if (a.deleted || !a.enabled || a.published === null || boniOf(store, a.id)) continue;
     const doc = publishedOf(store, a.id)?.automation;
     const trigger = doc?.steps.find((s) => s.type === BONI_TRIGGERS.mail);
-    if (trigger) out.push({ id: a.id, name: a.name, trigger: trigger.id });
+    const asks = !!doc?.steps.some(
+      (s) =>
+        s.type === AGENT_TYPE ||
+        isReaderType(s.type) ||
+        (s !== trigger && s.type.startsWith("boni.")),
+    );
+    if (trigger) out.push({ id: a.id, name: a.name, trigger: trigger.id, asks });
   }
   return out;
+}
+
+/** Whether `automation` already has a run that started with `mail`, asked from `from` on. */
+export function startedWith(store: UserStore, automation: string, mail: string, from = 0): boolean {
+  return startedMails(store, automation, [mail], from).has(mail);
+}
+
+/** Those of `mails` that `automation` already has a run with, asked from `from` on. */
+export function startedMails(
+  store: UserStore,
+  automation: string,
+  mails: readonly string[],
+  from = 0,
+): Set<string> {
+  if (!mails.length) return new Set();
+  const created = Math.min(...mails.map((x) => store.get(x)?.entity.created ?? Infinity));
+  const since = Math.max(from, (Number.isFinite(created) ? created : 0) - DAY_MS);
+  const of = new Set(mails);
+  const started = store.journal
+    .automationRunsSince(automation, since)
+    .map((r) => (JSON.parse(r.fields) as { id?: unknown }).id);
+  return new Set(started.filter((x): x is string => typeof x === "string" && of.has(x)));
 }
 
 /**

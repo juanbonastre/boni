@@ -31,6 +31,7 @@ import {
   undoHand,
 } from "./audit.ts";
 import { listUsers, login, logout, sessionUser, tokenHash, type User, userOf } from "./auth.ts";
+import { feedPage } from "./automations/pageFeed.ts";
 import { shownOn } from "./automations/pages.ts";
 import { SHARED_DEVICE_ROUTES } from "./automations/routes.ts";
 import { BlocksError, blockRowsOf, computeBlocks, listedRows } from "./blocks.ts";
@@ -367,10 +368,10 @@ export function makeApp(opts: ServerOptions): App {
       waited.set(res, (waited.get(res) ?? 0) + performance.now() - t0);
     }
   };
+  const external = new ExternalItems(opts.feeds, tz);
   if (opts.agent) {
     // Task 51: the inbox crosses each proposal with the account's external calendars, and a card accepted with
     // «Enlazar» needs the field its record keeps the link in (the calendar's, made if missing).
-    const external = new ExternalItems(opts.feeds, tz);
     const agentHost = opts.agent;
     // F10: the actions of «Conectores» run on the accounts' mailboxes, as Ajustes does.
     agentHost.mails = opts.mails ?? null;
@@ -906,7 +907,13 @@ export function makeApp(opts: ServerOptions): App {
             res,
             200,
             calendar
-              ? await todayOf(store, calendar, { tz, now: now(), device: s.device })
+              ? await todayOf(store, calendar, {
+                  tz,
+                  now: now(),
+                  device: s.device,
+                  linked: (own) =>
+                    external.linked(s.user.id, readAccount(db, key, s.user.id).externals, own),
+                })
               : { day: null, items: [], total: 0 },
           );
         }
@@ -1371,6 +1378,16 @@ export function makeApp(opts: ServerOptions): App {
         return getPage(store, id)
           ? send(res, 200, shownOn(store, id))
           : send(res, 404, missing(store, id));
+      // The automations its blocks take their data from, run now only to read (AU-135).
+      if (route === "POST /api/pages/:id/feed") {
+        const fed = await feedPage(store, id, {
+          device: s.device,
+          now: Date.now(),
+          trust: s.trust,
+          zone: opts.agent.tz,
+        });
+        return fed ? send(res, 200, fed) : send(res, 404, missing(store, id));
+      }
       if (route === "DELETE /api/pages/:id/shown/:block")
         return store.journal.dropPageShown(id, params.block ?? "")
           ? send(res, 200, {})
@@ -1516,7 +1533,12 @@ export function makeApp(opts: ServerOptions): App {
         try {
           // Task 54: what happened («proposals» made; «already» waiting; «decided» taken), and again on demand.
           const r = await mails.proposeFor(id, String(b.id ?? ""), b.again === true);
-          return send(res, 200, { proposals: r.n, already: r.already, decided: r.decided });
+          return send(res, 200, {
+            proposals: r.n,
+            already: r.already,
+            decided: r.decided,
+            ...(r.asks ? { asks: r.asks } : {}),
+          });
         } catch (e) {
           if (!(e instanceof MailError)) throw e;
           const status = e.code === "not-found" ? 404 : e.code === "agent-off" ? 503 : 409;

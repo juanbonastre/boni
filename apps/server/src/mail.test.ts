@@ -12,12 +12,20 @@ import {
   type ModelProvider,
   type ModelRequest,
   OpenAIProvider,
+  ProviderError,
   plain,
   readStore,
   rec,
   ScriptedProvider,
 } from "@boni/agent";
-import { type Automation, BONI_TRIGGERS, cellPrint, newConnection } from "@boni/automations";
+import {
+  ASK_PARAMS,
+  ASK_TYPE,
+  type Automation,
+  BONI_TRIGGERS,
+  cellPrint,
+  newConnection,
+} from "@boni/automations";
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
 import { measureAsync, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
@@ -37,11 +45,11 @@ import { wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, onNewEngine, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { revertFlow as backToFlow, convertBoniFlows } from "./automations/convert.ts";
 import { CELL_AREA, cellArea, learnAnswer } from "./automations/learning.ts";
-import { AGAIN, notFailures, unreadMails } from "./automations/mailAgain.ts";
+import { AGAIN, downUntil, notFailures, unreadMails } from "./automations/mailAgain.ts";
 import { drawReadMail } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
 import { runsForMcp } from "./automations/mcpTools.ts";
-import { setEnabled as setAutomationEnabled } from "./automations/publish.ts";
+import { publish, setEnabled as setAutomationEnabled } from "./automations/publish.ts";
 import {
   dropInstructions,
   instructionsNotices,
@@ -50,9 +58,18 @@ import {
   takeInstructions,
 } from "./automations/review.ts";
 import { cite, made, OWNER, ok, ran, START, type StepSpec } from "./automations/run.test-util.ts";
-import { retryRun, runsOf, runView, settled } from "./automations/runs.ts";
+import {
+  answerAsk,
+  expireWaits,
+  interruptRuns,
+  retryRun,
+  runsOf,
+  runView,
+  settled,
+} from "./automations/runs.ts";
 import {
   duplicateAutomation,
+  keepDraft,
   open as openAutomation,
   publishedOf,
   sha256,
@@ -252,6 +269,8 @@ const box = {
   archived: new Map<number, string>(),
   /** The UID whose fetch drops the connection (0: none), as a mailbox that hangs up in the middle. */
   dropOn: 0,
+  /** Whether every message is older than any day a search asks for. */
+  old: false,
   /** The UIDs the owner opened (\Seen). */
   seen: new Set<number>(),
 };
@@ -317,7 +336,7 @@ function fakeImap(): Promise<void> {
         } else if (cmd.startsWith("EXAMINE ")) {
           all = cmd === 'EXAMINE "[Gmail]/Todos"';
           s.write(
-            `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n${tag} OK\r\n`,
+            `* ${uids.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] x\r\n* OK [UIDNEXT ${(uids.at(-1) ?? 0) + 1}] x\r\n${tag} OK\r\n`,
           );
         } else if (cmd.startsWith("UID SEARCH UID ")) {
           const from = Number(/UID (\d+):/.exec(cmd)?.[1]);
@@ -327,7 +346,7 @@ function fakeImap(): Promise<void> {
             `* SEARCH ${(found.length ? found : last ? [last] : []).join(" ")}\r\n${tag} OK\r\n`,
           );
         } else if (cmd.startsWith("UID SEARCH SINCE "))
-          s.write(`* SEARCH ${uids.join(" ")}\r\n${tag} OK\r\n`);
+          s.write(`* SEARCH ${(box.old ? [] : uids).join(" ")}\r\n${tag} OK\r\n`);
         else if (cmd.startsWith("UID FETCH ")) {
           const uid = Number(/UID FETCH (\d+)/.exec(cmd)?.[1]);
           if (box.dropOn && uid === box.dropOn) {
@@ -991,10 +1010,20 @@ describe("tasks a mail asks for", () => {
     expect(ofInforme("pending")).toBe(2);
     const staleBefore = ofInforme("stale");
     // Already proposed by the mailbox's own reading: said, not read again (task 54)...
-    expect(await m.proposeFor(1, informe)).toEqual({ n: 0, already: 2, decided: 0 });
+    expect(await m.proposeFor(1, informe)).toEqual({
+      n: 0,
+      already: 2,
+      decided: 0,
+      asks: 0,
+    });
     expect(readers.slice(before)).toEqual([]);
     // ...unless the owner asks again: the two waiting give way, the mail is read afresh, two new ones wait.
-    expect(await m.proposeFor(1, informe, true)).toEqual({ n: 2, already: 0, decided: 0 });
+    expect(await m.proposeFor(1, informe, true)).toEqual({
+      n: 2,
+      already: 0,
+      decided: 0,
+      asks: 0,
+    });
     expect(readers.slice(before)).toEqual(["read_message", "classify"]);
     expect([ofInforme("stale") - staleBefore, ofInforme("pending")]).toEqual([2, 2]);
     // The mails closed to the models (AU-166): asked again, no reader gets this one, nor its decision to learn from.
@@ -4552,7 +4581,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
                 if (o.fail) throw new Error("ejemplo: 404 model not found");
                 if (o.answers)
                   return {
-                    json: o.answers(),
+                    json: await o.answers(),
                     usage: { input: 100, output: 10, cost: 0.001 },
                     model: v.model,
                   };
@@ -4675,9 +4704,9 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       notices,
       said,
       /** A new mail in the mailbox, read by the next check. */
-      arrive(subject: string, body: string) {
+      arrive(subject: string, body: string, from?: string) {
         n++;
-        box.mails.set(n, mail(n, subject, body));
+        box.mails.set(n, mail(n, subject, body, from));
       },
       runs: () => store.journal.automationRuns(MAIL_FLOW, { filter: "all", limit: 20 }),
       pending: () => m.state(1).pending ?? [],
@@ -4985,7 +5014,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     a.store.journal.automationRuns(id, { filter: "all", limit: 50 });
 
   it("AU-220 · each new mail goes through his automations that start with «Llega un correo», one run per mail, once «Leer correo» has read it; a mail read again does not go through them again", async () => {
-    const a = await account();
+    const a = await clocked({});
     try {
       const mine = his(a);
       // Neither one of his that starts otherwise nor one that is off.
@@ -5396,7 +5425,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
     }
   });
 
-  it("AU-253 · which failures pass and which are final: an answer that is not JSON and an AI step's own codes are read again, a key or a model that is not there is not; runs his hand started and those before «Volver a leer» take no tries", async () => {
+  it("AU-253 · which failures pass and which are final: an answer that is not JSON and an AI step's own codes are read again, a key refused is once a model answers, a model that is not there is not; runs his hand started and those before «Volver a leer» take no tries", async () => {
     const a = await clocked({});
     try {
       const boni = (code: string) => ({ message: `boni: ${code}`, failure: { code: "other" } });
@@ -5447,6 +5476,7 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
         ["cuerpo", "answer", 1],
         ["paso-tope", "cap", 1],
         ["paso-respuesta", "answer", 1],
+        ["clave", "down", 1],
         ["mano", "cap", 1],
       ];
       expect(of()).toEqual(left);
@@ -5483,6 +5513,499 @@ describe("«Leer correo» converted at start, on the server's «Modelos» (task 
       expect(await retryRun(a.store, MAIL_FLOW, failed?.id as string, {}, hand)).toEqual({
         error: "not-found",
       });
+    } finally {
+      a.done();
+    }
+  });
+
+  // What task 253 found by using it: answers and mail that were lost, and questions asked twice.
+  const OWN = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+  /** An account with a doubt in each mail, whose fields a model fills, and what each of its models is asked. */
+  async function asking(answers: (n: number) => unknown = () => ONE_TASK) {
+    let n = 0;
+    const a = await clocked({ doubts: true, answers: () => answers(++n) });
+    a.host.mails = a.m;
+    a.store.applySchema(
+      {
+        op: "add_field",
+        type: "t_citas",
+        field: { id: "t_citas_h", key: "hecha", name: "Hecha", type: "checkbox", label: OWN },
+      },
+      { actor: "user" },
+    );
+    const questions = () => a.store.journal.requests("pending");
+    return {
+      ...a,
+      questions,
+      /** The titles of the cards that wait, with their collection. */
+      cards: () =>
+        a.store.journal.proposals("pending").map((p) => {
+          const [x] = (p.view as { run: { first: { collection: string; values: object }[] } }).run
+            .first;
+          return [x?.collection, ...Object.values(x?.values ?? {}).map((v) => v.value)];
+        }),
+      async answer(option: string, card = questions().at(-1)) {
+        const { options } = (card as { view: unknown }).view as { options: { value: string }[] };
+        const choice = options.findIndex((x) => x.value === option);
+        const hand = { ...OWNER, now: Date.now() };
+        const r = answerAsk(a.store, card?.id ?? "", { choice }, hand);
+        expect(r).toHaveProperty("run");
+        await settled(a.store);
+      },
+      /** What the scheduler does at each tick: the waits that are over go on. */
+      async goesOn() {
+        await Promise.all(expireWaits(a.store, { now: Date.now(), zone: "Europe/Madrid" }));
+      },
+    };
+  }
+  const fault = (code: string) => {
+    throw new ProviderError(code);
+  };
+
+  it("AU-252 · what he answered is proposed also when no model can fill its fields: they stay empty (task 253)", async () => {
+    const a = await asking((n) => (n === 1 ? ONE_TASK : fault("overloaded")));
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      await a.answer("Citas");
+      expect(a.states()).toEqual(["done"]);
+      expect(a.cards()).toEqual([["citas", "Enviar el informe", "2026-10-23"]]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-252 · an answer past the day's cap is proposed all the same (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      a.spend(NOW, "mail-cap", MAIL_CAP.perDay);
+      await a.answer("Citas");
+      expect(a.states()).toEqual(["done"]);
+      expect(a.cards()).toEqual([["citas", "Enviar el informe", "2026-10-23"]]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-252 · a collection renamed, or closed to the models, while its question waits still takes the answer, and no model is told of a closed one (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW);
+      const [first, second] = a.questions();
+      a.store.applySchema(
+        { op: "rename_type", type: "t_agenda", key: "agenda", name: "Pendientes", label: OWN },
+        { actor: "user" },
+      );
+      await a.answer("Agenda", first);
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-23"]]);
+      a.store.setAiAccess("t_citas", "private", "portatil-ejemplo");
+      const calls = a.sent.length;
+      await a.answer("Citas", second);
+      expect(a.cards()).toContainEqual(["citas", "Enviar el informe", "2026-10-23"]);
+      expect(a.sent).toHaveLength(calls);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-252 · with the question's options in an order of his own, one of a collection renamed since is taken for that one (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const doc = publishedOf(a.store, MAIL_FLOW)?.automation as Automation;
+      const steps = doc.steps.map((x) => {
+        if (x.type !== ASK_TYPE) return x;
+        const [one, two, ...rest] = x.params[ASK_PARAMS.options] as string[];
+        return {
+          ...x,
+          params: { ...x.params, [ASK_PARAMS.options]: [two, one, ...rest] as never },
+        };
+      });
+      const { rev } = ok(keepDraft(a.store, MAIL_FLOW, { ...doc, steps }, OWNER));
+      ok(publish(a.store, MAIL_FLOW, { rev }, OWNER));
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + 1);
+      a.store.applySchema(
+        { op: "rename_type", type: "t_agenda", key: "agenda", name: "Pendientes", label: OWN },
+        { actor: "user" },
+      );
+      await a.answer("Agenda");
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-23"]]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · a mail whose run cannot go on after his answer, its version not valid any more, is read again (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const id = JSON.parse(a.runs()[0]?.fields ?? "{}").id as string;
+      a.store.applySchema({ op: "remove_type", type: "t_citas" }, { actor: "user" });
+      await a.answer("Agenda");
+      expect(a.states()).toEqual(["failed"]);
+      expect(unreadMails(a.store, MAIL_FLOW, Date.now()).map((m) => [m.mail, m.why])).toEqual([
+        [id, "cut"],
+      ]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-203 AU-253 · a mail whose question waits is not read again by «Proponer tarea»; «Otra vez» and «Volver a leer» withdraw the question before asking again (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const id = JSON.parse(a.runs()[0]?.fields ?? "{}").id as string;
+      expect(await a.m.proposeFor(1, id)).toEqual({ n: 0, already: 1, decided: 0, asks: 0 });
+      expect(a.states()).toEqual(["waiting"]);
+      const old = a.questions()[0]?.id;
+      expect(await a.m.proposeFor(1, id, true)).toEqual({ n: 0, already: 0, decided: 0, asks: 1 });
+      expect(a.states()).toEqual(["waiting", "cancelled"]);
+      expect(a.questions()).toHaveLength(1);
+      expect(a.questions()[0]?.id).not.toBe(old);
+      expect(await a.m.reread(1, 60)).toMatchObject({ withdrawn: 1 });
+      await a.checkAt(NOW + HOUR);
+      expect(a.states()).toEqual(["waiting", "cancelled", "cancelled"]);
+      expect(a.questions()).toHaveLength(1);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-203 AU-253 · a mail still in the queue that his hand has read, or that asks him already, is not read again when its turn comes (task 253)", async () => {
+    let down = true;
+    const a = await asking(() => (down ? fault("overloaded") : ONE_TASK));
+    try {
+      a.arrive("Uno", "Envíame el informe, por favor.");
+      a.arrive("Dos", "Y el del lunes, también.");
+      await a.checkAt(NOW);
+      const [second, first] = a.pending() as [string, string];
+      down = false;
+      vi.setSystemTime(NOW + 1000);
+      expect(await a.m.proposeFor(1, second)).toMatchObject({ asks: 1 });
+      await a.checkAt(NOW + HOUR);
+      expect(a.pending()).toEqual([]);
+      const read = a.questions().map((q) => a.store.journal.request(q.id)?.id);
+      expect(read).toHaveLength(2);
+      const mails = a.runs().map((r) => JSON.parse(r.fields).id);
+      expect(mails.filter((x) => x === second)).toHaveLength(1);
+      expect(mails.filter((x) => x === first)).toHaveLength(2);
+    } finally {
+      a.done();
+    }
+  });
+
+  /** A run of «Leer correo» over a mail, kept as one that began and no more, or ended with an error. */
+  const row = (
+    a: { store: UserStore },
+    id: string,
+    mail: string,
+    at: number,
+    error: object | null = null,
+  ) => {
+    a.store.journal.createAutomationRun({
+      id,
+      automation: MAIL_FLOW,
+      version: 1,
+      test: false,
+      state: "queued",
+      trigger: "trigger",
+      fields: JSON.stringify({ id: mail, subject: "Ejemplo" }),
+      startedBy: "schedule",
+      device: null,
+      retryOf: null,
+      at,
+      started: null,
+      doc: null,
+    });
+    a.store.journal.startAutomationRun(id, at);
+    if (error) ended(a, id, at, error);
+  };
+  /** Ends one: failed with its error, or done with none; `answered`, once a model answered it. */
+  const ended = (
+    a: { store: UserStore },
+    id: string,
+    at: number,
+    error: object | null,
+    answered = false,
+  ) => {
+    if (answered)
+      a.store.journal.modelCall({
+        run: id,
+        role: "reader",
+        provider: "ejemplo",
+        model: "ejemplo:lectora",
+        promptHash: "",
+        request: {},
+        response: { items: [] },
+        usage: { input: 1, output: 1 },
+        at,
+      });
+    a.store.journal.endAutomationRun(id, {
+      state: error ? "failed" : "done",
+      ended: at,
+      ms: 1,
+      step: error ? "p-reader" : null,
+      error: error && JSON.stringify(error),
+      line: null,
+    });
+  };
+
+  it("AU-203 AU-190 · his answer survives a restart that cuts the run as it goes on with it, three times and no more (task 253)", async () => {
+    const a = await asking();
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const run = a.runs()[0]?.id as string;
+      const j = a.store.journal;
+      // As a server that stops there leaves it: his answer kept, the run going on.
+      const given = { value: "Agenda", by: label("user", "personal", []) };
+      j.setAutomationWaitAnswers(run, JSON.stringify({ "p-ask": { 0: given } }), true);
+      for (const _ of [1, 2, 3]) {
+        j.resumeAutomationRun(run);
+        interruptRuns(a.store, NOW + 1);
+        expect(a.states()).toEqual(["waiting"]);
+      }
+      await a.goesOn();
+      expect(a.runs().map((r) => [r.id, r.state])).toEqual([[run, "done"]]);
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-23"]]);
+
+      a.arrive("Otra entrega", "Y el del lunes, también.");
+      await a.checkAt(NOW + HOUR);
+      const other = a.runs()[0]?.id as string;
+      j.setAutomationWaitAnswers(other, JSON.stringify({ "p-ask": { 0: given } }), true);
+      for (const state of ["waiting", "waiting", "waiting", "interrupted"]) {
+        j.resumeAutomationRun(other);
+        interruptRuns(a.store, NOW + HOUR);
+        expect(a.states()[0]).toBe(state);
+      }
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-190 AU-253 · a mail a restart cut as it was read is read again by itself, three times and no more, and goes then through his automations (task 253)", async () => {
+    const a = await clocked({});
+    try {
+      const mine = his(a);
+      a.spend(NOW, "mail-cap", MAIL_CAP.perDay);
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      const [id] = a.pending();
+      // Out of the queue as its run began, and the server stopped there.
+      const inside = a.m as unknown as { saveState(a: number, s: object): void };
+      inside.saveState(1, { ...a.m.state(1), pending: [] });
+      row(a, "r_cortado", id as string, NOW + 1);
+      interruptRuns(a.store, NOW + 2);
+      await a.checkAt(NOW + DAY);
+      expect(a.states()).toEqual(["done", "interrupted"]);
+      expect(a.store.journal.proposals("pending")).toHaveLength(1);
+      expect(hisRuns(a, mine.id)).toHaveLength(1);
+      await a.checkAt(NOW + DAY + HOUR);
+      expect(a.states()).toHaveLength(2);
+      expect(hisRuns(a, mine.id)).toHaveLength(1);
+
+      const cut = (n: number) => {
+        row(a, `r_cortado_${n}`, "cortado", NOW + 2 * DAY + n);
+        interruptRuns(a.store, NOW + 2 * DAY + n);
+        return unreadMails(a.store, MAIL_FLOW, NOW + 3 * DAY).map((m) => [m.why, m.tries]);
+      };
+      expect([cut(1), cut(2), cut(3)]).toEqual([[["cut", 1]], [["cut", 2]], []]);
+      // One that failed otherwise before keeps why, and stops the server no more than three times either.
+      row(a, "r_malo", "malo", NOW + 2 * DAY + 9, {
+        message: "boni: model-bad-answer",
+        failure: { code: "other" },
+      });
+      const again = (n: number) => {
+        row(a, `r_malo_${n}`, "malo", NOW + 2 * DAY + 9 + n);
+        interruptRuns(a.store, NOW + 2 * DAY + 9 + n);
+        return unreadMails(a.store, MAIL_FLOW, NOW + 3 * DAY).map((m) => [m.why, m.tries]);
+      };
+      expect([again(1), again(2), again(3)]).toEqual([[["answer", 1]], [["answer", 1]], []]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · with no model to ask every mail waits, tried less and less often, and all are read once one answers (task 253)", async () => {
+    let down = true;
+    const a = await clocked({ answers: () => (down ? fault("overloaded") : ONE_TASK) });
+    try {
+      const mine = his(a);
+      // One of his that asks a model waits for one too.
+      const asks = made(a.store, [
+        ["Llega un correo", BONI_TRIGGERS.mail],
+        ["Redactar", "write", { instructions: "Resume.", text: cite("$json.subject") }],
+      ]);
+      ok(asks.publish());
+      for (const x of ["Uno", "Dos", "Tres"]) a.arrive(x, "Envíame el informe, por favor.");
+      await a.checkAt(NOW);
+      expect(a.states()).toEqual(["failed"]);
+      expect(a.pending()).toHaveLength(3);
+      // Every five minutes for a day: tried at 5, 15, 35, 75 minutes and then each hour, never by all of them.
+      for (let i = 1; i <= 288; i++) await a.checkAt(NOW + i * 5 * 60_000);
+      expect(a.runs().length).toBe(20);
+      const tried = a.store.journal.automationRunsSince(MAIL_FLOW, 0).length;
+      expect(tried).toBeLessThan(30);
+      expect(a.pending()).toHaveLength(3);
+      expect(hisRuns(a, mine.id)).toHaveLength(3);
+      expect(hisRuns(a, asks.id)).toEqual([]);
+      down = false;
+      await a.checkAt(NOW + 26 * HOUR);
+      expect(a.states().slice(0, 3)).toEqual(["done", "done", "done"]);
+      expect(a.pending()).toEqual([]);
+      expect(a.store.journal.proposals("pending")).toHaveLength(3);
+      expect(hisRuns(a, mine.id)).toHaveLength(3);
+      expect(hisRuns(a, asks.id)).toHaveLength(3);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · one mail no model can read is left as failed after three tries, and one that failed with the rest is not (task 253)", async () => {
+    const a = await clocked({});
+    try {
+      const bad = { message: "boni: model-server-error", failure: { code: "other" } };
+      let n = 0;
+      const next = (mail: string, error: object) => row(a, `r_${++n}`, mail, NOW + n, error);
+      const left = () => unreadMails(a.store, MAIL_FLOW, NOW + DAY).map((m) => [m.mail, m.tries]);
+      // Nothing answers: the first counts, the rest and what comes back do not.
+      for (const m of ["uno", "dos", "uno", "dos", "uno", "dos", "uno"]) next(m, bad);
+      expect(left()).toEqual([
+        ["dos", 0],
+        ["uno", 1],
+      ]);
+      expect(downUntil(a.store, MAIL_FLOW, NOW + DAY)).toBe(NOW + n + AGAIN.waitMs);
+      // With another mail read between, each counts.
+      for (const m of ["uno", "uno"]) {
+        row(a, `r_${++n}`, "otro", NOW + n);
+        ended(a, `r_${n}`, NOW + n, null, true);
+        expect(downUntil(a.store, MAIL_FLOW, NOW + DAY)).toBe(0);
+        next(m, bad);
+      }
+      expect(left()).toEqual([["dos", 0]]);
+      // One that asked no model (a sender's rule skipped its mail) says nothing of whether they answer.
+      for (let i = 0; i < 3; i++) {
+        next("dos", bad);
+        row(a, `r_${++n}`, "boletin", NOW + n);
+        ended(a, `r_${n}`, NOW + n, null);
+        expect(downUntil(a.store, MAIL_FLOW, NOW + DAY)).toBeGreaterThan(NOW + n);
+      }
+      expect(left()).toEqual([["dos", 0]]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-251 · what he answers is folded into its thread: the earlier card gives way, and an older mail answered last does not undo a newer one (task 253)", async () => {
+    const day = (due: string) => ({ items: [{ ...ONE_TASK.items[0], due }] });
+    const answers = ["2026-10-23", "2026-10-26", "2026-10-27"].map(day);
+    const a = await asking((n) => answers[n - 1] ?? {});
+    try {
+      a.arrive("Entrega del informe", "Envíame el informe el viernes, por favor.");
+      await a.checkAt(NOW);
+      a.arrive("Re: Entrega del informe", "Mejor el lunes.");
+      await a.checkAt(NOW + 1);
+      const [first, second] = a.questions();
+      await a.answer("Agenda", second);
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-26"]]);
+      // The older one, answered last: what the newer one says stays.
+      await a.answer("Agenda", first);
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-26"]]);
+      a.arrive("Re: Entrega del informe", "Al final, el martes.");
+      await a.checkAt(NOW + HOUR);
+      expect(a.cards()).toHaveLength(1);
+      await a.answer("Agenda");
+      expect(a.cards()).toEqual([["agenda", "Enviar el informe", "2026-10-27"]]);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("each mail brought is said in the state at once, so a server that stops in the middle brings none twice and reads them all (task 253)", async () => {
+    const a = await account();
+    try {
+      const inside = a.m as unknown as { keepOne(...x: unknown[]): string | null };
+      const keep = inside.keepOne.bind(a.m);
+      const seen: [number, number, number][] = [];
+      vi.spyOn(inside, "keepOne").mockImplementation((...x) => {
+        const st = a.m.state(1);
+        seen.push([st.count, st.pending?.length ?? 0, st.fresh?.length ?? 0]);
+        return keep(...x);
+      });
+      a.arrive("Una", "Hola.");
+      await a.m.check(1);
+      const uid = a.m.state(1).lastUid;
+      for (const x of ["Dos", "Tres", "Cuatro"]) a.arrive(x, "Hola.");
+      await a.m.check(1);
+      expect(seen.slice(1)).toEqual([
+        [1, 0, 0],
+        [2, 1, 1],
+        [3, 2, 2],
+      ]);
+      expect(a.m.state(1).lastUid).toBe(uid + 3);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("a mailbox numbered anew with more mail than one check brings in brings none twice (task 253)", async () => {
+    const a = await account();
+    try {
+      a.store.journal.setAutomationEnabled(MAIL_FLOW, false, NOW);
+      for (let i = 0; i < 60; i++) a.arrive(`Correo ${i}`, "Hola.");
+      for (let i = 0; i < 2; i++) await a.m.check(1);
+      const type = a.m.state(1).type as string;
+      expect(a.store.list(type)).toHaveLength(60);
+      box.uidValidity++;
+      for (let i = 0; i < 3; i++) await a.m.check(1);
+      expect(a.store.list(type)).toHaveLength(60);
+      a.arrive("Uno nuevo", "Hola.");
+      await a.m.check(1);
+      expect(a.store.list(type)).toHaveLength(61);
+      expect(a.m.state(1).overlap).toBeUndefined();
+      // With nothing recent in it, neither: it goes on from its last mail.
+      box.uidValidity++;
+      box.old = true;
+      for (let i = 0; i < 2; i++) await a.m.check(1);
+      expect(a.store.list(type)).toHaveLength(61);
+      box.old = false;
+      a.arrive("Otro nuevo", "Hola.");
+      await a.m.check(1);
+      expect(a.store.list(type)).toHaveLength(62);
+    } finally {
+      a.done();
+    }
+  });
+
+  it("AU-253 · mail of a sender past its day's share does not keep the rest of the queue from being read (task 253)", async () => {
+    const a = await clocked({});
+    try {
+      a.spend(NOW, "mail-cap", 0);
+      a.store.journal.spend(
+        dayOf(NOW, "Europe/Madrid"),
+        `mail-cap\u0000${MAIL_FLOW}\u0000lucia.ejemplo@example.com`,
+        MAIL_CAP.perSender,
+      );
+      for (let i = 0; i < 55; i++) a.arrive(`Correo ${i}`, "Hola.");
+      for (let i = 0; i < 2; i++) await a.checkAt(NOW + i);
+      expect(a.pending()).toHaveLength(55);
+      a.arrive(
+        "Entrega del informe",
+        "Envíame el informe, por favor.",
+        "marta.ejemplo@example.com",
+      );
+      await a.checkAt(NOW + HOUR);
+      expect(a.states()).toEqual(["done"]);
+      expect(a.pending()).toHaveLength(55);
     } finally {
       a.done();
     }

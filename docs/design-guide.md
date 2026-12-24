@@ -285,6 +285,9 @@ slate `#94a3b8`.
   changes that note; changing the repetition rule replaces the later notes with the ones the new rule makes. The server
   makes each note of a series once: the last ones deleted, in Boni too, or moved to an earlier day are not made again,
   and «This and following events» moved to another calendar ends the series in the one they leave (task 244).
+  Under «Repetir», only «No se repite» ends a series: the repetition it has, picked again, changes nothing, and
+  «Personalizado…» always opens its dialog. Changing only when it ends keeps the later events, with what was written in
+  each (task 254).
 - **Recurrence:** editing, moving or deleting an occurrence asks "Only this event / This and following events / All
   events" (cancel is always possible), or, with several chosen, "Only the selected events" and so on; the notice says how many
   went when a series is deleted (one with no end has no number). Several of one series dragged with «…and the following of
@@ -888,7 +891,7 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   answer. A link's panel has «Con valores»: for each control of the page it opens, a select with «—», this page's
   controls of the same kind and «Valor»; with «Valor», that control's own input beside it (under it for a period),
   saved as the link's own value.
-- **Automations that call, wait or hear a failure** (task 88, F18, AU-112, AU-118, AU-119, D-81, D-82;
+- **Automations that call, wait or hear a failure** (task 88, F18, AU-112, AU-118, AU-119, D-83, D-84;
   `components/AutomationCalls.tsx`). An automation is chosen from a plain select by its name, «Abrir» beside it, as wide
   as the column; in a list («Falla una automatización») its name goes over it. Only what can be chosen is listed, and
   with none the select gives way to one muted line that says how to have one. What the other one asks for is painted as
@@ -928,6 +931,23 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   (`SlidersHorizontal`) has «Página», and «Poner valor» (`SquarePen`) «Página», «Control» and «Valor», set with the control's
   own input or «{ }»; its card says «Gastos · Mes · 2026-12», its test «Pondría en «Mes»», its run «Puesto en «Mes»» or «Mes»
   se quedó como lo cambiaste.
+  **A block that takes its data from an automation** (third part, AU-135, D-81; `components/BlockFeed.tsx`,
+  `components/BlockShown.tsx` `usePageFeeds`). The panel of a chart, bars, a figure or a table has a choice of two,
+  «Una colección · Una automatización». With the second, the settings of the collection go and in their place come the
+  automation (only those that fit; with none, one muted line says what one needs), its «Valores», «Abrir» and «Nueva
+  automatización»; the first brings the settings back as they were. The block looks as with a result, with the same foot, but
+  has no «×»: its data is the automation's. What stops it is one muted line under the last data, «Automatización apagada»
+  with «Modifícalo», which opens the panel; there is no notice, and nothing moves while it is asked.
+  **A block's name** (AU-130): «Nombre» is the first field of the panel of a block that shows one, over the sections, so the
+  panel opens with the focus in it. It is the title, the label or the name the block already shows; a table's shows
+  in its head, in the place of its collection's. Another block called the same: a muted line under it, «En las listas se llama «Total 2»: …».
+  **From a table's row** (AU-138; `components/RowStart.tsx`): «Ejecutar automatización…» (`Workflow`) after «Mover a…» in a row's menu
+  changes the menu for the list of those that take a row of that collection and, last, «Nueva automatización»; one that asks for
+  more shows its fields there, as wide as the menu, with «Ejecutar». On the phone it is one more row of the sheet of a record held
+  down, only with something to run. The links are asked for as the menu opens, never by the table.
+  **«Abrir página»** (AU-134) opens the page as a click on it would. If he went elsewhere or is writing, a notice «Página
+  preparada: «Detalle»» with «Abrir» instead: a page never goes from under his hands. Its card says the page's name, a test
+  «Abriría «Detalle»», a run «Abrió «Detalle»», both links. In the map its arrow says «abre».
   **A page this version cannot read** (D-80, task 252; `components/PageView.tsx`): in place of its blocks, one muted line that says
   it was saved with a newer Boni, that nothing is lost and that updating shows it; no «+», no empty-page suggestions and
   nothing to press; its name stays above. The same on the phone.
@@ -1665,7 +1685,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   in the side panel (the type's name as the panel's title, «Agrandar» takes it to its page), anything else as its
   page. A mail's line has a second small button, «Proponer tarea» (a list with a plus): the mail is read now by its
   plan, a spinner meanwhile, and a toast says what came of it («2 propuestas en la Bandeja»; «En la Bandeja» or
-  «Apuntada» when the mail's tasks already wait or were taken; «Sin tareas para ti» when the reader found none;
+  «Apuntada» when the mail's tasks already wait or were taken; «Una pregunta en la Bandeja» when it asks where one goes
+  first (task 253); «Sin tareas para ti» when the reader found none;
   or where to choose the collections when there are none); when nothing new came of it, the toast's button «Otra
   vez» reads the mail afresh, the waiting ones giving way (task 54, 2026-11-04: the user can have it
   proposed again).

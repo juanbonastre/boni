@@ -67,6 +67,10 @@ export const AUTOMATION_RUNS_IN_SQL = `SELECT count(*) AS n FROM automation_runs
 export const AUTOMATION_FAILED_IN_SQL = `SELECT count(*) AS n FROM automation_runs INDEXED BY automation_runs_count
   WHERE automation = ? AND test = 0 AND at >= ? AND at < ? AND state = 'failed'`;
 
+/** Whether any of an automation's real runs from an instant on failed or was cut by a restart. */
+export const AUTOMATION_UNFINISHED_SQL = `SELECT 1 FROM automation_runs INDEXED BY automation_runs_count
+  WHERE automation = ? AND test = 0 AND state IN ('failed', 'interrupted') AND at >= ? LIMIT 1`;
+
 /** Those of them a «Preguntar» ended by a code (`StepError.people.code`), without the ones of a list of ids. */
 export const AUTOMATION_FAILED_BY_SQL = `SELECT count(*) AS n FROM automation_runs INDEXED BY automation_runs_count
   WHERE automation = ? AND test = 0 AND at >= ? AND at < ? AND state = 'failed'
@@ -295,6 +299,8 @@ export interface AutomationRunsJournal {
     to: number,
     without?: { code: string; but: readonly string[] },
   ): number;
+  /** Whether any of its real runs asked from `since` on failed or was cut by a restart. */
+  automationUnfinished(automation: string, since: number): boolean;
   /**
    * A run starts to wait (AU-203): `waiting`, with how long it ran so far, its line and what it needs to go on. One
    * transaction.
@@ -305,6 +311,11 @@ export interface AutomationRunsJournal {
   ): void;
   /** A waiting run goes on: `running` again, its wait kept until it ends or waits again. */
   resumeAutomationRun(id: string): void;
+  /**
+   * One that went on and was cut by a restart waits again, its answers as they were and `execution` in place of what
+   * it kept: the scheduler goes on with it, its limit being over since it had its answers.
+   */
+  waitAutomationRunAgain(id: string, execution: string): void;
   automationWait(run: string): AutomationWaitRow | null;
   /**
    * The answers given so far to a waiting run's questions (JSON, `AutomationWaitRow.answers`). `due`: a step has all of
@@ -724,6 +735,8 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
             ).n,
           )
         : 0),
+    automationUnfinished: (automation, since) =>
+      db.prepare(AUTOMATION_UNFINISHED_SQL).get(automation, since) !== undefined,
     automationRun: (id) => {
       const r = db.prepare("SELECT * FROM automation_runs WHERE id = ?").get(id) as
         | Record<string, unknown>
@@ -750,6 +763,16 @@ export function automationRunsJournal(db: DatabaseSync): AutomationRunsJournal {
       void db
         .prepare("UPDATE automation_runs SET state = 'running' WHERE id = ? AND state = 'waiting'")
         .run(id),
+    waitAutomationRunAgain: (id, execution) =>
+      atomic(() => {
+        db.prepare(
+          "UPDATE automation_runs SET state = 'waiting', step = NULL WHERE id = ? AND state = 'running'",
+        ).run(id);
+        db.prepare("UPDATE automation_run_waits SET execution = ? WHERE run = ?").run(
+          execution,
+          id,
+        );
+      }),
     automationWait: (run) => {
       const r = db.prepare("SELECT * FROM automation_run_waits WHERE run = ?").get(run) as
         | Record<string, unknown>

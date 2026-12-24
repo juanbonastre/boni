@@ -9,6 +9,7 @@ import {
   type ControlBlock,
   controlsOf,
   controlsOfBlock,
+  feedOf,
   fitAfter,
   HEIGHTS,
   kindOf,
@@ -41,6 +42,7 @@ import {
   closePanel,
   deleteBlocks,
   editingDoc,
+  isNote,
   loadDataTypes,
   loadScreen,
   optionList,
@@ -53,6 +55,7 @@ import {
   useEditing,
   useStore,
 } from "../store.ts";
+import { BlockName, BlockSource, mayBeFed, nameSetting, takesFeed } from "./BlockFeed.tsx";
 import { namesOfBlocks } from "./blockNaming.ts";
 import { ControlInput } from "./ControlView.tsx";
 import { FormView } from "./FormView.tsx";
@@ -104,6 +107,12 @@ export function BlockPanel({ id }: { id: string }) {
       live = false;
     };
   }, [isButton]);
+  // What a block that shows data may take it from besides its collection, and a table's name (AU-130, AU-135).
+  const showsData = block !== undefined && mayBeFed(block);
+  useEffect(() => {
+    if (showsData) void loadPageLinks();
+  }, [showsData]);
+  const [choosing, setChoosing] = useState(false);
   const draft = useDraftName(block?.type === "action" ? block.flow : undefined, flows, links);
   // The setting of a control that cannot change while other blocks follow it, and which ones.
   const [held, setHeld] = useState<{ key: string; by: string[] } | null>(null);
@@ -181,7 +190,18 @@ export function BlockPanel({ id }: { id: string }) {
         )}
       </Fragment>
     );
-  const section = (sec: Setting["section"]) => settings.filter((s) => s.section === sec);
+  const naming = nameSetting(block);
+  const nameOf = naming && applies(naming, raw) ? naming : undefined;
+  // A table's own name, with a server that keeps it.
+  const table =
+    block.type === "database" &&
+    (block.name !== undefined || links?.knows.includes("names") === true) &&
+    page !== null &&
+    !isNote(page.id);
+  const section = (sec: Setting["section"]) =>
+    settings.filter((s) => s.section === sec && s !== nameOf);
+  const feedable = page !== null && takesFeed(block, page, links);
+  const fed = feedable && (choosing || feedOf(block) !== undefined);
   const look = section("look");
   const filter = section("filter");
   return (
@@ -192,10 +212,32 @@ export function BlockPanel({ id }: { id: string }) {
             <PageChatSettings key={block.flow} flow={block.flow} />
           </div>
         )}
-        {section("data").length > 0 && (
+        {page && (nameOf || table) && (
+          <BlockName
+            page={page}
+            block={block}
+            setting={nameOf}
+            value={
+              nameOf?.key === "title"
+                ? blockTitle(t, String(raw.title ?? ""), String(raw.collection ?? ""))
+                : String(raw[nameOf?.key ?? "name"] ?? "")
+            }
+            set={(v) => set(nameOf?.key ?? "name", nameOf || v.trim() ? v : undefined)}
+          />
+        )}
+        {(section("data").length > 0 || feedable) && (
           <div className="block-panel-sec">
             <h3 className="block-panel-head">{t("block.panel.data")}</h3>
-            {section("data").map((x) => (
+            {feedable && page && (
+              <BlockSource
+                page={page}
+                block={block}
+                links={links}
+                choosing={choosing}
+                setChoosing={setChoosing}
+              />
+            )}
+            {(fed ? [] : section("data")).map((x) => (
               <Fragment key={x.key}>
                 {control(x)}
                 {x.key === "flow" && block.type === "action" && page && (
@@ -234,7 +276,7 @@ export function BlockPanel({ id }: { id: string }) {
           )}
         </div>
         {block.type === "control" && page && <ChangeSettings page={page} block={block} />}
-        {filter.length > 0 && (
+        {filter.length > 0 && !fed && (
           <div className="block-panel-sec">
             <button
               type="button"

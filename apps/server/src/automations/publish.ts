@@ -41,11 +41,13 @@ import {
   diffAutomations,
   doesAlone,
   type Execution,
+  type FieldLabel,
   type GivenAnswer,
   isReaderType,
   type KeptNames,
   keptNames,
   type Look,
+  limitsOf,
   lowerYes,
   type Problem,
   parseAutomation,
@@ -497,6 +499,58 @@ const startLabel = (startedBy: StartedBy, hand: Hand): Label =>
   startedBy === "schedule" || startedBy === "failure"
     ? codeLabel(startedBy)
     : handLabel(hand.device);
+
+/** What a block of a page is fed from: the run, with the version it ran, or the step that failed. */
+export type FedRun = { run: Execution; automation: Automation } | { failed: string };
+
+/** The most a run that feeds a block takes, whatever its automation allows itself: somebody looks at the page. */
+const FEED_MS = 20_000;
+
+/**
+ * A run only to read, for a block of a page (AU-135, pageFeed.ts, which has seen that the version published now does
+ * nothing else): that version, read from the store as `runPublished` reads it, run as a test, so nothing it asked for
+ * could be written even if it changed meanwhile, and nothing is kept of it. `label`: what the page passes, as a button's.
+ */
+export async function runToFeed(
+  store: UserStore,
+  id: string,
+  request: RunRequest,
+  { label, fields }: { label: Label; fields: Record<string, FieldLabel> },
+  hand: Hand & { trust: Trust; zone: string },
+): Promise<FedRun> {
+  const version = publishedOf(store, id);
+  if (!version) return { failed: "" };
+  const { automation, names } = version;
+  const ms = Math.min(limitsOf(automation).ms, FEED_MS);
+  const held = {
+    ...automation,
+    settings: { ...automation.settings, limits: { ...automation.settings.limits, ms } },
+  };
+  try {
+    const run = await runAutomation(
+      {
+        automation: held,
+        trigger: request.trigger,
+        fields: {
+          json: request.fields,
+          label,
+          ...(Object.keys(fields).length ? { fields } : {}),
+        },
+        test: true,
+        feed: true,
+        // Nobody pressed anything: the restrictive side.
+        startedBy: "schedule",
+      },
+      runDeps(store, id, hand, sandboxBox(), undefined, { automation: held, names }),
+    );
+    if (run.state === "done") return { run, automation };
+    const at = run.error?.step;
+    return { failed: automation.steps.find((s) => s.id === at)?.name ?? "" };
+  } catch (e) {
+    if (e instanceof CannotRun) return { failed: "" };
+    throw e;
+  }
+}
 
 /** What a waiting run started with, as the store keeps it: its version's number, never a document (AU-95). */
 export interface ResumeRequest {

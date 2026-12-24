@@ -3,6 +3,7 @@ import { catalogueErrors, type Place } from "./catalogue.ts";
 import { DAY_GROUPS, type DayGroup } from "./dates.ts";
 import { filterErrors } from "./filter.ts";
 import { type PageEvent, pageEventOk } from "./pageEvents.ts";
+import { type PageFeed, pageFeedOk } from "./pageFeeds.ts";
 import { type ControlBlock, valueRefErrors } from "./pageValues.ts";
 
 /**
@@ -38,6 +39,8 @@ export interface DataBlock {
   shape?: "bar" | "hbar" | "line" | "area" | "donut";
   color?: string;
   bg?: boolean;
+  /** Its data comes from an automation (pageFeeds.ts, AU-135), not from what it counts. */
+  feed?: PageFeed;
 }
 export const DATA_BLOCKS = ["number", "bars", "graph"] as const;
 /** Blocks of Boni's own (a link to its screens), from the block catalogue. */
@@ -136,7 +139,16 @@ export type PageBlock = (
   | { id: string; type: "files"; files: FileShown[] }
   | { id: string; type: "chart"; chart: string }
   /** A collection of the user's shown as a Notion database view (plan PR 19). */
-  | { id: string; type: "database"; source: string; view: DatabaseView }
+  | {
+      id: string;
+      type: "database";
+      source: string;
+      view: DatabaseView;
+      /** What it is called where a block is chosen (AU-130): it has no words of its own to be known by. */
+      name?: string;
+      /** Its rows come from an automation (pageFeeds.ts, AU-135), not from its collection. */
+      feed?: PageFeed;
+    }
   | {
       id: string;
       type: "action";
@@ -739,9 +751,11 @@ export function pageErrors(spec: unknown): string[] {
         break;
       case "database": {
         if (
-          !only(b, ["at", "id", "type", "source", "view"]) ||
+          !only(b, ["at", "id", "type", "source", "view", "name", "feed"]) ||
           typeof b.source !== "string" ||
           !ID.test(b.source) ||
+          (b.name !== undefined && !text(b.name, PAGE_LIMITS.label)) ||
+          (b.feed !== undefined && !pageFeedOk(b.feed)) ||
           !databaseViewOk(b.view, true)
         )
           errors.push(`${w}: a database names its collection and a closed view`);

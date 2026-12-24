@@ -1,5 +1,6 @@
+import type { CalEvent } from "@boni/calendar";
 import { describe, expect, it } from "vitest";
-import { dayOf, ExternalItems } from "./externalItems.ts";
+import { dayOf, ExternalItems, itemOn } from "./externalItems.ts";
 import { Feeds } from "./feeds.ts";
 
 const FEED = [
@@ -95,4 +96,11 @@ it("tells an outside event's hours in the account's zone, not in the one its fil
   );
   const [night] = ext.items(1, CAMPUS, ["2025-09-19"]);
   expect(night).toMatchObject({ title: "Hasta la madrugada", start: "05:00" });
+});
+
+it("an all-day one of several days is on each of them, also the last (task 254)", () => {
+  const when = { kind: "allday", startDay: 100, endDay: 102 } as const;
+  const trip = { id: "ext:campus:viaje", title: "Viaje inventado", when } as CalEvent;
+  const on = (day: number) => itemOn(trip, day, "Europe/Madrid", "Campus") !== null;
+  expect([99, 100, 101, 102, 103].map(on)).toEqual([false, true, true, true, false]);
 });

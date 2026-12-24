@@ -27,6 +27,7 @@ import type {
   KeptNames,
   Look,
   NoticeRecord,
+  PageOpenRecord,
   Problem,
   RunReply,
   StepError,
@@ -103,6 +104,8 @@ export interface StepTest {
   called?: CalledRecord;
   wait?: WaitRecord;
   batch?: BatchRecord;
+  /** Which page an «Abrir página» would open, or opened. */
+  pageOpen?: PageOpenRecord;
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -435,6 +438,7 @@ export interface RunStep {
   called?: CalledRecord;
   wait?: WaitRecord;
   batch?: BatchRecord;
+  pageOpen?: PageOpenRecord;
 }
 
 /** `GET automations/:id/runs/:run`: one run, the version it ran and each step it reached. */

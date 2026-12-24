@@ -58,6 +58,11 @@ describe("a page's shown results", () => {
     const dropped = store.journal.pageShownMark();
     store.journal.showInPage(row({ run: "r_3", at: 2000, held: '{"month":"2026-11"}' }));
     expect(store.journal.pageShownMark()).not.toBe(dropped);
+    // What an automation feeds a block (AU-135) is asked for by each window as it needs it: it is not one that came.
+    const came = store.journal.pageShownMark();
+    store.journal.showInPage(row({ block: "b_3", run: "", at: 3000 }));
+    expect(store.journal.pageShownMark()).toBe(came);
+    expect(store.journal.dropPageShown(id, "b_3")).toBe(true);
     expect(store.journal.dropPageShown(id, "b_2")).toBe(false);
     // In the trash it is still his page; deleted for good, nothing of it stays.
     store.remove(id, me);

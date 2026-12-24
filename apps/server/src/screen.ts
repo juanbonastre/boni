@@ -47,6 +47,7 @@ import {
   type DataBlock,
   type DatabaseFilter,
   type DatabaseView,
+  feedOf,
   findPart,
   heldValue,
   isFilterGroup,
@@ -845,6 +846,12 @@ function screenReader(
         code,
       );
     const controls = controlsOf(page.blocks);
+    // What it shows comes from an automation (AU-135): not its collection's numbers, which are not on the screen.
+    if (feedOf(b))
+      return said(b.type === "graph" ? "chart" : b.type === "database" ? "view" : b.type, {
+        title: leaf("title" in b ? (b.title ?? "") : "", by),
+        from: leaf("automation", code),
+      });
     if (b.type === "number" || b.type === "bars" || b.type === "graph") {
       const more = dataBlock(b, by, controls);
       return more

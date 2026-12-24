@@ -4,7 +4,7 @@
  * task 59b and its hand-made `pipeline.ts`). The nodes: the mail connector, the collections, the flows (each with its
  * steps, for the app to unfold), the Bandeja (what is proposed waits there until it is accepted), Boni's own work
  * that is not a flow yet (the conversation, the guide's reviewer), the user, the assistants by the MCP, the pages (and
- * the blocks of each that paint a collection, with the values that control them) and
+ * the blocks of each that paint a collection, with the values that control them, and those that use an automation) and
  * the account's devices (where what Boni tells arrives).
  * The arrows: what the flows' saved plans name (a step's collection is a literal: D-48; an «Avisar» tells the
  * devices), what the journal says the runs proposed, told, what was accepted and what they changed, and what the
@@ -19,11 +19,14 @@ import {
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
+  type PageAct,
+  type PageDoes,
+  pageActsOf,
   parseAutomation,
   viaOf,
 } from "@boni/automations";
 import type { RunRow, UserStore } from "@boni/store";
-import { controlsOf, controlsOfBlock, type PageBlock } from "@boni/views";
+import { controlsOf, controlsOfBlock, feedOf, type PageBlock, pageUsesOf } from "@boni/views";
 import { AUTO_AREA } from "./autoAccept.ts";
 import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
@@ -72,6 +75,8 @@ export type MapEdgeKind =
   | "shows"
   /** A page's value to a block of that page that reads it («controla», §4.6 point 7). */
   | "controls"
+  /** An automation's «Abrir página» (docs/automatizaciones.md AU-134). */
+  | "opens"
   /** Out to the account's devices: what a flow's «Avisar» or a turn of the conversation told them. */
   | "tells";
 
@@ -173,11 +178,19 @@ function blockCollectionOf(b: PageBlock): string | null {
   if (b.type === "database") return b.source;
   return null;
 }
-/** A block's own name on the map (its title); null: the app names it by its kind. */
-const blockTitle = (b: PageBlock): string | null =>
-  "title" in b && typeof b.title === "string" && b.title.trim()
-    ? b.title.trim().slice(0, 120)
-    : null;
+/** A block's own name on the map (its title, its label, its control's name); null: the app names it by its kind. */
+function blockTitle(b: PageBlock): string | null {
+  const { title, label, name } = b as { title?: unknown; label?: unknown; name?: unknown };
+  const own = [title, label, name].find((x) => typeof x === "string" && x.trim());
+  return typeof own === "string" ? own.trim().slice(0, 120) : null;
+}
+/** What an arrow from an automation to a page says, by what it does there. */
+const ACTS: Readonly<Record<PageDoes, MapEdgeKind>> = {
+  shows: "shows",
+  sets: "controls",
+  reads: "reads",
+  opens: "opens",
+};
 
 /** The keys a page's blocks read: a data block's `collection`, a table's `source` (anywhere in its spec). */
 function collectionsOfSpec(spec: unknown, out = new Set<string>()): Set<string> {
@@ -576,6 +589,8 @@ function makeMap(
   const named = collectionNamed(store);
   /** The automations one starts, drawn once every one has its node. */
   const joined: { from: string; to: string; step: string }[] = [];
+  /** What the published versions do in his pages, by page. */
+  const actsIn = new Map<string, (PageAct & { from: string })[]>();
   for (const a of j.automations()) {
     if (a.published === null) continue;
     const v = j.automationVersion(a.id, a.published);
@@ -599,6 +614,8 @@ function makeMap(
       // What starts it, as its published version says: each trigger step, by id and kind.
       trigger: doc.steps.filter(isTrigger).map((s) => ({ step: s.id, type: s.type })),
     });
+    for (const act of pageActsOf(doc))
+      actsIn.set(act.page, [...(actsIn.get(act.page) ?? []), { ...act, from: id }]);
     // Its «Avisar» steps that notify the devices («Por dónde»: `notification`, AU-246): the arrow to the devices, as a
     // flow's «Avisar» drew it, so Boni's flows converted keep it (AU-221). Without its number: the period's notices
     // are counted from the old engine's runs only, and an arrow with no number says none was counted.
@@ -810,9 +827,14 @@ function makeMap(
   for (const p of listPages(store)) {
     const page = getPage(store, p.id);
     if (!page) continue;
-    const cols = [...collectionsOfSpec(page.spec)].filter((x) => known(x));
-    if (!cols.length) continue;
+    // One that takes its data from an automation shows nothing of its collection (AU-135).
+    const own = page.spec.blocks.filter((b) => !feedOf(b));
+    const cols = [...collectionsOfSpec(own)].filter((x) => known(x));
     const pageId = `page:${p.id}`;
+    // What of it uses an automation, and what an automation does in it (§5.11, AU-134, AU-139): each by its block.
+    const uses = pageUsesOf(page.spec).filter((u) => nodes.has(`auto:${u.flow}`));
+    const acts = actsIn.get(p.id) ?? [];
+    if (!cols.length && !uses.length && !acts.length) continue;
     node({ id: pageId, kind: "page", name: p.title, code: null, icon: p.icon });
     for (const c of cols)
       edge({ from: colId(c), to: pageId, kind: "shows", n: null, outside: false });
@@ -820,7 +842,7 @@ function makeMap(
     const blockId = (b: PageBlock) => `block:${p.id}:${b.id}`;
     const blockNode = (b: PageBlock, name: string | null) =>
       node({ id: blockId(b), kind: "block", name, code: b.type, page: pageId });
-    for (const b of blocks) {
+    for (const b of own) {
       const col = blockCollectionOf(b);
       if (!col || !known(col)) continue;
       blockNode(b, blockTitle(b));
@@ -832,6 +854,36 @@ function makeMap(
         edge({ from: blockId(control), to: blockId(b), kind: "controls", n: null, outside: false });
       }
     }
+    /** A block's own node, with the page in the arrow's other end when it has none (it went, or it is the page that opens). */
+    const drawn = (b: PageBlock | undefined) => {
+      if (!b) return null;
+      if (!nodes.has(blockId(b))) blockNode(b, blockTitle(b));
+      return blockId(b);
+    };
+    const both = (
+      block: PageBlock | undefined,
+      one: (end: string) => Omit<MapEdge, "n" | "outside">,
+    ) => {
+      for (const end of [pageId, drawn(block)])
+        if (end) edge({ ...one(end), n: null, outside: false });
+    };
+    for (const { how, flow, block } of uses) {
+      const id = `auto:${flow}`;
+      both(block, (end) =>
+        how === "feed"
+          ? { from: id, to: end, kind: "shows" }
+          : { from: end, to: id, kind: "starts" },
+      );
+    }
+    for (const { from, does, step, block } of acts)
+      both(
+        blocks.find((b) => b.id === block),
+        (end) => ({
+          ...(does === "reads" ? { from: end, to: from } : { from, to: end }),
+          kind: ACTS[does],
+          steps: [step],
+        }),
+      );
   }
 
   // Arrows only between nodes the map has.

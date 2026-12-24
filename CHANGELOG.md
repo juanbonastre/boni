@@ -7,6 +7,75 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixty-third) — server 0.8.139 · Boni desktop 0.4.104 · Boni Calendar desktop 0.8.34 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, «Leer correo» losing no mail or answer, Boni Calendar's repeated events keeping their later
+events, and Boni lighting up what it changes and the buttons it names.
+
+Needs:
+- In this order: the server, Boni's desktop app and Boni Calendar's, and both Android apps, all on the same day.
+- **What releases 61 and 62 ask for still holds**, and neither needs to be installed first. «Al cambiar» and «Al abrir»
+  wait until the server and every app are updated, also those of a computer or a phone used little: an app or a server
+  before release 62 shows a page set to start something by itself empty, and what is written in it there replaces the page.
+- Coming from 0.8.136, one thing to look at before the server (from 0.8.137 it is done already), in the automations
+  already published: a field set as «Fijo» and left blank under «Modificar» or «Crear o modificar», when the field is not
+  a text. In 0.8.136 it fails and changes nothing; from 0.8.137 it **empties that field** in each row it modifies. If the
+  blank was an oversight, write the value or take the field out, and publish, before updating.
+- The server, 0.8.139. It replaces 0.8.138 or 0.8.136, or any from 0.8.133. From «Ajustes → Servidor», also on the phone,
+  or by asking an assistant for it, with the owner's one-time code. No store migration of its own; over 0.8.136 it makes
+  release 61's, by itself at the start and in an instant. No copy by hand, because the piece copies the databases with the
+  server stopped.
+- **After the update, mail lost in the last 30 days is read by itself**: what no model could be asked about, or what a
+  restart cut. Its cards arrive in the Bandeja at the next checks of the mailbox, within the day's limits. A mail being
+  read just as the server restarts is read again by the new one, up to three times.
+- Boni desktop 0.4.104 and Boni Calendar desktop 0.8.34, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.98 to 0.4.103 and 0.8.30 to 0.8.33. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.569 and Boni Calendar Android 0.1.201, from main, through Obtainium, on the same day.
+- Going back: 0.8.138 opens the data this release leaves as it is. For 0.8.136, first choose «Ninguna», with this release
+  still running, in «Al cambiar» of each control and in «Al abrir» of each page that has them; without it the page shows
+  empty there. Either one loses again a mail being read as it stops, or read with no model to ask: look first that «Leer
+  correo» is not running. Checked in both directions on an invented account of 7,700 entries, 40,000 operations and 45,000
+  actions, and on one with an invented mailbox.
+
+Not verified: the apps on a real phone; a real model; a real mailbox; the owner's own store and disk.
+
+What it brings:
+- «Leer correo» no longer loses a mail or an answer:
+  - with no model to ask (the provider down, a key refused, no credit or budget), mail waits and is read by itself once
+    one answers; one a restart cut is read again too;
+  - what you answer in the Bandeja is proposed also when a model fails to fill its fields, when the collection was
+    renamed meanwhile, or when the server restarts right then;
+  - a sender with a lot of mail in a day no longer keeps everyone else's from being read;
+  - the same mail is not brought twice after the mailbox changes its numbering or the server stops halfway.
+- «Volver a leer» and «Otra vez» take back the question that was waiting, instead of asking it twice, and an older mail
+  of a thread answered later no longer replaces what a newer one proposed.
+- A collection closed to the models is never named to the one that decides where a mail goes: you are asked instead.
+- «Proponer tarea» says «Una pregunta en la Bandeja» when it has a doubt; it said there were no tasks.
+- What an answer in the Bandeja sets going shows in a few seconds, not up to a minute later, and a question already
+  answered on another device says it is closed, not that it expired.
+- When more than ten notices come within an hour, the phone says afterwards how many it did not show.
+- Boni Calendar, «Repetir» in an event's detail: picking the repetition it already has, or «Personalizado…» in one with
+  its own (one that ends some day, say), no longer takes the repetition away with the events after it.
+- A repeated event changed or deleted without a connection for some days: the events the server had added
+  to it meanwhile change or go with the rest. Before, one stayed and the series came back from it.
+- A repeated event whose repetition was changed midway, or moved with «Este y los siguientes», goes on on its new days a
+  year from now, with none missing, repeated or on the old days; one deleted alone just before deleting the ones after
+  it does not come back. What an earlier version already put on a wrong day is not touched.
+- Changing only when a repetition ends keeps its later events, with what was written in each. Before, they were made
+  again, empty.
+- Several events of one series dragged together with «Todos los eventos» move once; an event of the night the clocks
+  change, moved with its series, leaves the others their length.
+- Calendars from other services: a repetition Boni cannot follow whole («el último viernes», «los días 1 y 15») shows
+  once and is counted in Settings, not on days that are not its own; one that ends says its real last day.
+- «Hoy» and the phone's reminders tell an event linked to another service's calendar at the time it has there now, and
+  once; the inbox's cards count the last day of an outside event of several days. A copy of a linked event is not linked.
+- **What Boni changes lights up by itself.** When Boni writes something for you, the row, the block of a page or the new
+  collection it changed is outlined for a moment where you already see it, without you asking and without opening
+  anything. The page moves only when none of it is in view and you are not writing in it.
+- **Ask Boni what you can do here.** «¿Qué puedo hacer aquí?» names the buttons on your screen and outlines them;
+  «pulsa Nuevo» outlines that button and prepares what it does, asking for what is missing. What needs your «Sí», such
+  as deleting, still waits for it.
+
 ## 2026-12-24 (sixty-second) — server 0.8.138 · Boni desktop 0.4.103 · Boni Android
 
 What it brings is, above all, pages that start automations by themselves, when a control changes or as the page opens;

@@ -180,8 +180,8 @@ cada línea de un correo lleva también «Proponer tarea»: el correo pasa ahora
 (`POST /api/mail/propose`, `Mails.proposeFor`) y lo que propone va a la Bandeja; una regla de la guía que diga no leer
 a ese remitente no lo para, porque lo pide el dueño. Sin maqueta (I-13): los botones van en la línea del correo, no en
 una tarjeta aparte. Desde el 2026-11-04 (tarea 54) el aviso dice lo que pasó: cuántas propuestas nuevas, «En la
-Bandeja» o «Apuntada» si lo que pide ya espera o ya se aceptó (entonces no se vuelve a leer), «Sin tareas para
-ti» si el lector no encontró nada; y «Otra vez» lee el correo de nuevo a petición del dueño, retirando las pendientes
+Bandeja» o «Apuntada» si lo que pide ya espera o ya se aceptó (entonces no se vuelve a leer), «Una pregunta en la Bandeja»
+si duda dónde va (tarea 253), «Sin tareas para ti» si el lector no encontró nada; y «Otra vez» lee el correo de nuevo a petición del dueño, retirando las pendientes
 (`again` en `POST /api/mail/propose`).
 
 ### 4.5 El banco de pruebas (hecho en este PR)

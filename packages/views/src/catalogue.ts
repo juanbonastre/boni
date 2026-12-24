@@ -1,6 +1,7 @@
 import type { FieldType } from "@boni/entities";
 import { buttonArgsOk, RECORD_ACTIONS, VALUE_ACTIONS } from "./buttons.ts";
 import { EVENT_KEYS, pageEventOk } from "./pageEvents.ts";
+import { FEED_BLOCKS, pageFeedOk } from "./pageFeeds.ts";
 import {
   type ControlKind,
   controlValueOk,
@@ -767,6 +768,11 @@ export function catalogueErrors(block: unknown, data?: CatalogueData): BlockProb
     known.add(EVENT_KEYS.change);
     if (!pageEventOk(block[EVENT_KEYS.change]))
       out.push({ block: id, key: EVENT_KEYS.change, code: "bad" });
+  }
+  // Nor is the automation a block takes its data from (pageFeeds.ts).
+  if ((FEED_BLOCKS as readonly string[]).includes(kind.type) && block.feed !== undefined) {
+    known.add("feed");
+    if (!pageFeedOk(block.feed)) out.push({ block: id, key: "feed", code: "bad" });
   }
   for (const k of Object.keys(block))
     if (!known.has(k)) out.push({ block: id, key: k, code: "not-allowed" });

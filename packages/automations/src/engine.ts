@@ -200,6 +200,7 @@ import {
   readControls,
   setControl,
 } from "./pageControls.ts";
+import { OPEN_PARAMS, openedBy, PAGE_OPEN_TYPE, type PageOpenRecord } from "./pageOpen.ts";
 import {
   type BlockShow,
   PAGE_SHOW_TYPE,
@@ -395,6 +396,8 @@ export interface StepRecord {
   wait?: WaitRecord;
   /** The groups a «Por tandas» made (AU-119). The steps that hang from it keep, in their record, those of every group. */
   batch?: BatchRecord;
+  /** Which page an «Abrir página» opens or, in a test, would open (AU-134). */
+  pageOpen?: PageOpenRecord;
 }
 
 export interface Execution {
@@ -450,6 +453,12 @@ export const startedInTest = (trigger: string | undefined): StartedBy =>
 export const startedByOf = (input: Pick<RunInput, "startedBy">): StartedBy =>
   STARTED_BY.find((x) => x === input.startedBy) ?? "schedule";
 
+/** What `$run` says to its JavaScript (AU-34). */
+const runOf = (input: Pick<RunInput, "test" | "feed" | "startedBy">) => ({
+  test: input.test && !input.feed,
+  startedBy: startedByOf(input),
+});
+
 export interface RunInput {
   automation: Automation;
   /** The id of the trigger step this run starts in. */
@@ -463,6 +472,11 @@ export interface RunInput {
   fields: Pick<Row, "json" | "label" | "fields"> & { path?: Label | null };
   /** Runs everything and writes nothing (`PolicyCall.test`). */
   test: boolean;
+  /**
+   * It runs only to read, for a block of a page (pageFeed.ts, AU-135): as a test it writes nothing and leaves nothing, and
+   * its code is told that it is none (`$run.test`).
+   */
+  feed?: true;
   /**
    * How it started, as `$run.startedBy` gives it (AU-195, `STARTED_BY`): `schedule` is also Boni's code on its own. Not given, it is `schedule`, the restrictive side (`startedByOf`): only a
    * caller that knows his hand started it says `user`, since a hand is what lets a «Regla del remitente» «No leer»
@@ -987,6 +1001,10 @@ class Run {
   readonly noticed = new Map<string, number>();
   /** How many «Por tandas» with more than one group the walk is inside of (AU-119), and the pinned steps given in one. */
   inGroups = 0;
+  /** How many «Por tandas» it is in, one with a single group too: nothing waits there, however many rows came (AU-119). */
+  private inBatch = 0;
+  /** Which group it is in, for chance: a «Código» in each one draws its own (`seedOf`). */
+  private group = "";
   readonly given = new Set<string>();
   /** What stopped the run. */
   error: Execution["error"];
@@ -1301,11 +1319,18 @@ class Run {
     // A pinned one did not run, and still makes its groups.
     const size = whole.batch?.size ?? this.batchSize(step, whole);
     const rows = whole.out[OUT.main] ?? [];
-    if (this.error || whole.state !== "done" || !size || rows.length <= size)
-      return this.walk(inside);
+    if (this.error || whole.state !== "done" || !size || rows.length <= size) {
+      this.inBatch++;
+      await this.walk(inside);
+      this.inBatch--;
+      return;
+    }
     const together: Record<string, StepRecord> = {};
+    const outer = this.group;
+    this.inBatch++;
     this.inGroups++;
     for (let at = 0; at < rows.length && !this.error; at += size) {
+      this.group = `${outer}#${at / size}`;
       this.records[id] = { ...whole, out: { ...whole.out, [OUT.main]: rows.slice(at, at + size) } };
       await this.walk(inside);
       for (const x of inside) {
@@ -1315,6 +1340,8 @@ class Run {
       }
     }
     this.inGroups--;
+    this.inBatch--;
+    this.group = outer;
     this.records[id] = whole;
     for (const x of inside) {
       const record = together[x] as StepRecord;
@@ -1406,7 +1433,7 @@ class Run {
 
   /** Before the run waits (AU-203): never in the middle of a group, and at most `ASK_LIMITS.waiting` runs of one. */
   private async room(): Promise<void> {
-    if (this.inGroups)
+    if (this.inBatch)
       throw new StepFault("nothing waits inside a «Por tandas»", { code: "batch.waits" });
     if (((await this.deps.people?.waiting(this.input.automation.id)) ?? 0) >= ASK_LIMITS.waiting)
       throw new PeopleFault(`${ASK_LIMITS.waiting} runs already wait`, {
@@ -1551,7 +1578,7 @@ class Run {
         code: "ask.questions",
         detail: { got: count, max: ASK_LIMITS.questions },
       });
-    if (this.inGroups)
+    if (this.inBatch)
       throw new StepFault("nothing waits inside a «Por tandas»", { code: "batch.waits" });
     const port = this.deps.people;
     if (!port)
@@ -1723,6 +1750,19 @@ class Run {
       ...(mine !== undefined ? { mine } : {}),
       ...(read !== undefined ? { read } : {}),
     });
+  }
+
+  /** Says which page the app that follows the run opens as it ends (AU-134); a page that went fails the step. */
+  openPage(step: Step, record: StepRecord): void {
+    const page = openedBy(step);
+    if (!this.deps.pages)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    if (!page || !this.deps.pages.blocks(page))
+      throw new PeopleFault("the page is not there", {
+        code: "values.noPage",
+        param: OPEN_PARAMS.page,
+      });
+    record.pageOpen = { page, open: !this.input.test };
   }
 
   private controls(): ControlsPort {
@@ -1938,15 +1978,17 @@ class Run {
                   ? PAGE_READ_EXECUTOR
                   : step.type === PAGE_SET_TYPE
                     ? PAGE_SET_EXECUTOR
-                    : step.type === REPLY_TYPE
-                      ? REPLY_EXECUTORS[action.mode]
-                      : step.type === CREATE_CHOSEN
-                        ? CHOSEN_EXECUTORS[action.mode]
-                        : isBoniType(step.type)
-                          ? BONI_EXECUTORS[action.mode]
-                          : flowStep(step.type)
-                            ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
-                            : EXECUTORS[executorKey(step.type, action.key)]
+                    : step.type === PAGE_OPEN_TYPE
+                      ? PAGE_OPEN_EXECUTOR
+                      : step.type === REPLY_TYPE
+                        ? REPLY_EXECUTORS[action.mode]
+                        : step.type === CREATE_CHOSEN
+                          ? CHOSEN_EXECUTORS[action.mode]
+                          : isBoniType(step.type)
+                            ? BONI_EXECUTORS[action.mode]
+                            : flowStep(step.type)
+                              ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
+                              : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     const tries = 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
@@ -2180,9 +2222,11 @@ class Run {
               throw new StepFault("not a size for its groups", {
                 code: "batch.size",
                 param: BATCH_PARAMS.size,
+                detail: { max: BATCH_LIMITS.size.max },
               });
             record.batch = { size, groups: Math.ceil(all.length / size) };
           }
+          if (step.type === PAGE_OPEN_TYPE) ctx.openPage = () => this.openPage(step, record);
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
             const reads = boniPiece(step.type)?.reads;
@@ -2572,8 +2616,8 @@ class Run {
         zone: clock.zone,
         locale,
         today: dates.day(this.started, clock.zone),
-        seed: seedOf(this.seed, step.id),
-        run: { test: this.input.test, startedBy: startedByOf(this.input) },
+        seed: seedOf(this.seed, step.id + this.group),
+        run: runOf(this.input),
       },
       box,
       gate,
@@ -3180,8 +3224,8 @@ class Run {
         zone: clock.zone,
         locale,
         today: dates.day(this.started, clock.zone),
-        seed: seedOf(this.seed, step.id),
-        run: { test: this.input.test, startedBy: startedByOf(this.input) },
+        seed: seedOf(this.seed, step.id + this.group),
+        run: runOf(this.input),
         reader: state.reader,
       },
       box,
@@ -3577,6 +3621,8 @@ export interface StepContext {
   readPage?(): RowOut;
   /** A «Poner valor» only (AU-134): puts it in its control; in a test, keeps what it would put. */
   setPage?(value: Labeled<Cell>): void;
+  /** An «Abrir página» only (AU-134): says which page opens as the run ends. */
+  openPage?(): void;
   /**
    * A «Responder» only (AU-202): sets the run's answer, plain text with the label of what it cites; in a run that
    * started in a chat, painted as «Se ve como» says with the rows that came in (AU-222). False: «Número» with no
@@ -3745,6 +3791,16 @@ const FLOW_EXECUTORS: Readonly<Record<"all" | "perRow" | "pass", Executor>> = {
   all: { mode: "all", run: async (ctx, input) => callOf(ctx, passOn(input)) },
   perRow: { mode: "perRow", run: async (ctx, row) => callOf(ctx, row ? [copy(row)] : []) },
   pass: { mode: "all", run: async (_ctx, input) => ({ [OUT.main]: passOn(input) }) },
+};
+/** «Abrir página» (AU-134): once with all the rows, which pass on. */
+const PAGE_OPEN_EXECUTOR: Executor = {
+  mode: "all",
+  run: async (ctx, input) => {
+    if (!ctx.openPage)
+      throw new PeopleFault("nothing reaches his pages", { code: "show.unavailable" });
+    ctx.openPage();
+    return { [OUT.main]: passOn(input) };
+  },
 };
 const notifyOf = (ctx: StepContext) => {
   if (!ctx.notify)

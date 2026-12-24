@@ -176,7 +176,16 @@ export function withConnectorActions(r: ToolRegistry): ToolRegistry {
       const id = a.id ? plain(a.id) : null;
       if (typeof id !== "string" || !c.store.get(id)) throw new ToolError("not-found");
       const r = await wrap(() => m.mails.proposeFor(m.account, id, bool(a.again) === true));
-      return leaf({ proposals: r.n, already: r.already, decided: r.decided }, code);
+      return leaf(
+        {
+          proposals: r.n,
+          already: r.already,
+          decided: r.decided,
+          // It left a question in the Bandeja instead: what it proposes waits for the answer.
+          ...(r.asks ? { asks: r.asks } : {}),
+        },
+        code,
+      );
     },
   });
   r.register({

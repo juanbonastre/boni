@@ -32,6 +32,7 @@ import {
   READER_PARAMS,
   READER_TYPES,
   RETURN_TYPE,
+  ROW_FIELD,
   resultName,
   SETTINGS_DEFAULTS,
   type Step,
@@ -372,7 +373,20 @@ const ASKED: Readonly<Record<string, string>> = {
   checkbox: "checkbox",
   date: "date",
   datetime: "datetime",
+  [ROW_FIELD]: "relation",
 };
+/** One of «Campos que pide», as it is asked: a row of a collection (AU-138), by its key, chosen as a relation's record is. */
+export const askedField = (f: {
+  key: string;
+  name: string;
+  type: string;
+  collection?: string;
+}): ConditionField => ({
+  key: f.key,
+  name: f.name,
+  type: ASKED[f.type] ?? "text",
+  ...(f.type === ROW_FIELD ? { relation: { target: f.collection ?? "", many: false } } : {}),
+});
 
 /**
  * The fields of the rows that arrive by `input` at `step`, as far as the draft says before any test (what
@@ -455,11 +469,12 @@ function fieldWalk(
         return entries(p.fields).flatMap((f) =>
           typeof f.key === "string" && f.key
             ? [
-                {
+                askedField({
                   key: f.key,
                   name: typeof f.name === "string" && f.name ? f.name : f.key,
-                  type: ASKED[String(f.type ?? "text")] ?? "text",
-                },
+                  type: String(f.type ?? "text"),
+                  collection: String(f.collection ?? ""),
+                }),
               ]
             : [],
         );

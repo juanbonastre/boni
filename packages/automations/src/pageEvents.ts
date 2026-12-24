@@ -8,8 +8,7 @@ import { CALL_TYPE } from "./calls.ts";
 import { actionOf, flowStep, readerStep, stepType } from "./catalogue.ts";
 import { AGENT_TYPE, CODE_TYPE } from "./code.ts";
 import type { Automation, Step } from "./format.ts";
-import { PAGE_READ_TYPE, PAGE_SET_TYPE } from "./pageControls.ts";
-import { PAGE_SHOW_TYPE } from "./pageShow.ts";
+import { PAGE_ACTS } from "./pageActs.ts";
 import { ASK_TYPE, NOTIFY_TYPE, REPLY_TYPE } from "./people.ts";
 import { stepChanges } from "./writes.ts";
 
@@ -28,7 +27,8 @@ function ofStep(
   // What the other one does is not in this document: its word is asked as if it did all.
   if (step.type === CALL_TYPE) return DOES_ALONE;
   if (flowStep(step.type)) return [];
-  if ([PAGE_SHOW_TYPE, PAGE_READ_TYPE, PAGE_SET_TYPE, REPLY_TYPE].includes(step.type)) return [];
+  // A step that acts on a page changes what is on the screen, never his data.
+  if (Object.hasOwn(PAGE_ACTS, step.type) || step.type === REPLY_TYPE) return [];
   if (!stepType(step.type)) return ["writes", "ai"];
   return writes || actionOf(step)?.effect === "write" ? ["writes"] : [];
 }

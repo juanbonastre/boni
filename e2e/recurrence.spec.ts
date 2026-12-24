@@ -146,6 +146,10 @@ test("a single event can become a series and back", async ({ page }) => {
       true,
     );
   }
+  // Picked again, it is the same repetition: it does not end (task 254).
+  await row.locator(".choice-btn").click();
+  await page.locator(".choice-menu").getByRole("menuitemradio", { name: "Cada semana" }).click();
+  await expect(row).toContainText("Cada semana");
   await nextWeek(page);
   await expectOnScreen(page, "Dentista", 1);
   await prevWeek(page);

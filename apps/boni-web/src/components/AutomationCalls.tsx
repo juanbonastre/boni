@@ -18,7 +18,7 @@ import {
 import { type ReactNode, useEffect } from "react";
 import type { StepTest } from "../automations/client.ts";
 import { loadPageLinks } from "../automations/pagePress.ts";
-import type { ConditionField } from "../automations/panel.ts";
+import { askedField, type ConditionField } from "../automations/panel.ts";
 import { fullWhen } from "../automations/runWords.ts";
 import { DO } from "../automations/words.ts";
 import { deviceZone } from "../core/clock.ts";
@@ -171,7 +171,7 @@ export function CallFields({
           <div key={f.key} className="auto-entry-field">
             <span className="auto-param-name">{f.name}</span>
             {field({
-              field: { key: f.key, name: f.name, type: f.type },
+              field: askedField(f),
               value: given[i]?.value,
               set: (v, typing) => put(f.key, momentOf(f.type, v), typing),
               path: `${path}.${i < 0 ? given.length : i}.value`,

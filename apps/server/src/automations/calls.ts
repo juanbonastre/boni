@@ -26,6 +26,7 @@ import {
   mayWait,
   parseAutomation,
   RETURN_TYPE,
+  ROW_FIELD,
   type Row,
   returnedRows,
   type Step,
@@ -33,6 +34,7 @@ import {
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
 import type { AutomationRunRow, UserStore } from "@boni/store";
+import { isRowOf } from "./collections.ts";
 import { publishedOf } from "./published.ts";
 
 // ---------------------------------------------------------------- a run and its caller
@@ -176,7 +178,7 @@ export interface Callable {
   name: string;
   enabled: boolean;
   open: boolean;
-  fields: { key: string; name: string; type: string }[];
+  fields: { key: string; name: string; type: string; collection?: string }[];
   /** Its run may wait. */
   waits: boolean;
   calls: string[];
@@ -228,11 +230,13 @@ export function calledNow(
     throw callFault("call.off");
   const trigger = callTrigger(version.automation);
   if (!trigger) throw callFault("call.closed");
-  const asks = new Map(askedFields(trigger).map((f) => [f.key, f.type]));
+  const asks = new Map(askedFields(trigger).map((f) => [f.key, f]));
   for (const [key, value] of Object.entries(c.fields.json)) {
-    const type = asks.get(key);
-    if (type === undefined || !fieldFits(type, value))
-      throw callFault("call.fields", { field: key });
+    const f = asks.get(key);
+    // A row of his goes by its id (AU-138): one of the collection the field asks for, still there.
+    const noRow =
+      f?.type === ROW_FIELD && typeof value === "string" && !isRowOf(store, value, f.collection);
+    if (!f || !fieldFits(f.type, value) || noRow) throw callFault("call.fields", { field: key });
   }
   return { version, trigger: trigger.id };
 }
@@ -282,22 +286,36 @@ const returning = (doc: Pick<Automation, "steps">) =>
 // ---------------------------------------------------------------- what a failure starts
 
 /**
- * The «Falla una automatización» a run that ended badly starts (AU-118). None hears its own failure, nor anything that
- * comes from a run this same trigger started: a failure makes no chain. A called run is heard by the ones whose list
- * names its automation; «Todas» hears its caller, if that fails with it, and so one failure is told once.
+ * Whether the failure of `r` is one a «Falla una automatización» may hear (AU-118): `of`, its list, or null for any. None
+ * hears a test, nor anything that comes from a run a failure started, repeated by his hand or
+ * not: a failure makes no chain. A called run is heard by the ones whose list names its automation; «Todas» hears its
+ * caller, if that fails with it, and so one failure is told once.
  */
+export function mayHear(
+  store: UserStore,
+  r: AutomationRunRow,
+  of: ReadonlySet<string> | null,
+): boolean {
+  if (r.test || !(of ? of.has(r.automation) : callerOf(r.id) === null)) return false;
+  for (let at: AutomationRunRow | null = r; at; ) {
+    if (at.startedBy === "failure") return false;
+    const first: AutomationRunRow | null = store.journal.automationRun(firstOf(at.id));
+    if (first?.startedBy === "failure") return false;
+    const before: string | null = first?.retryOf ?? at.retryOf;
+    at = before ? store.journal.automationRun(before) : null;
+  }
+  return true;
+}
+
+/** The «Falla una automatización» a run that ended badly starts (AU-118). None hears its own failure. */
 export function startedByFailure(
   store: UserStore,
   r: AutomationRunRow,
 ): { automation: string; trigger: string }[] {
-  const first = store.journal.automationRun(firstOf(r.id));
-  if (r.test || r.startedBy === "failure" || first?.startedBy === "failure") return [];
-  const top = callerOf(r.id) === null;
   const out: { automation: string; trigger: string }[] = [];
-  const all = published(store);
-  for (const [id, v] of all) {
+  for (const [id, v] of published(store)) {
     if (id === r.automation || !v.hears.length || !store.journal.automation(id)?.enabled) continue;
-    const step = v.hears.find((h) => (h.of ? h.of.has(r.automation) : top));
+    const step = v.hears.find((h) => mayHear(store, r, h.of));
     if (step) out.push({ automation: id, trigger: step.step });
   }
   return out;

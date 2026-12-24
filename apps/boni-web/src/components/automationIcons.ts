@@ -39,6 +39,7 @@ import {
   Signpost,
   SlidersHorizontal,
   Split,
+  SquareArrowOutUpRight,
   SquarePen,
   Tags,
   TextCursorInput,
@@ -82,6 +83,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   wait: Hourglass,
   batch: Layers,
   failure: TriangleAlert,
+  pageOpen: SquareArrowOutUpRight,
   // «Leer correo»'s and «Traer correo»'s (AU-249); Boni's other steps take the default.
   "boni.mail": Mail,
   "boni.mailbox": Inbox,

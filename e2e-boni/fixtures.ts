@@ -236,6 +236,8 @@ export interface Options {
      * each time its view is asked); `refused`, refused with it.
      */
     run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
+    /** What a block that takes its data from it draws (AU-135), by its first value or by "" for any other. */
+    feeds?: Record<string, Record<string, unknown>>;
     /**
      * F14d P2: its runs, any order (the list gives them newest first, fifty a page). `manyRuns`: that many more,
      * hourly before the oldest given, each ended well with one row created (a year of hourly runs, A-15). A run
@@ -268,6 +270,8 @@ export interface Options {
   beforeEvents?: boolean;
   /** A server that has all of the pages and not the automations that call, wait or hear a failure (F18). */
   beforeCalls?: boolean;
+  /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
+  beforeFeeds?: boolean;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
   /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
@@ -1422,6 +1426,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         enabled: boolean;
         publish?: Record<string, unknown>;
         run?: { refused?: string; problems?: Record<string, unknown>[]; gives?: Partial<FakeRun> };
+        feeds?: Record<string, Record<string, unknown>>;
         /** F14d P2: its runs (each view asked counted, for `advancing`) and the draft's pins (AU-93). */
         runs: (FakeRun & { seenAt?: number })[];
         pins: Record<string, { at: number; out: Record<string, number>; stale: boolean }>;
@@ -1461,6 +1466,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         enabled: false,
         publish: a.publish,
         run: a.run,
+        feeds: a.feeds,
         runs: (a.runs ?? []).map((r) => ({ ...r })),
         pins: {},
         boni: a.boni,
@@ -1730,6 +1736,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                   key: x.key,
                   name: x.name,
                   type: x.type ?? "text",
+                  ...(x.collection ? { collection: x.collection } : {}),
                 })),
                 calls: doc.steps.flatMap((s) =>
                   s.type === "call" && params(s).automation ? [params(s).automation] : [],
@@ -1771,6 +1778,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ...(is("notify", "ask") ? ["tells"] : []),
         ];
       };
+      /** Whether a block may take its data from it (`onlyReads`). */
+      const onlyReads = (steps: { type: string }[]) =>
+        !doesAlone(steps).length &&
+        !steps.some((s) => ["pageShow", "pageSet", "pageOpen"].includes(s.type));
       const pagesAndAutomations = () => ({
         startable: autos.flatMap((a) => {
           const open = openToPages(a);
@@ -1784,6 +1795,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                 key: f.key,
                 name: f.name,
                 type: f.type ?? "text",
+                ...(f.type === "row" && !opts.beforeFeeds ? { collection: f.collection } : {}),
               })),
               shows: open.doc.steps.flatMap((s) => {
                 const { page, block } = (s as { params?: Record<string, unknown> }).params ?? {};
@@ -1799,12 +1811,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     }),
                     does: doesAlone(open.doc.steps),
                   }),
+              ...(opts.beforeEvents || opts.beforeFeeds
+                ? {}
+                : { feeds: onlyReads(open.doc.steps), trigger: open.from.id }),
             },
           ];
         }),
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
         ...(opts.beforeEvents ? {} : { events: true }),
         ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
+        ...(opts.beforeEvents || opts.beforeFeeds
+          ? {}
+          : { knows: ["rows", "feeds", "open", "names"] }),
       });
       /**
        * A button of a page that names an automation, pressed (buttons.ts), or with `event` what the page starts by itself
@@ -1885,6 +1903,55 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const started = { id: a.id, name: open.doc.name, run: run.id, state: "queued" };
         return [200, JSON.stringify({ automation: started })];
       };
+      /** The last each block was fed, by page and block. */
+      const fed = new Map<string, Record<string, unknown>>();
+      /** `POST /api/pages/:id/feed` (AU-135): what each block takes from its automation, and why another got none. */
+      const feedAnswer = (id: string): [number, string] => {
+        if (opts.beforePages || opts.beforeFeeds) return [404, '{"error":"not-found"}'];
+        if (opts.sharedDevice) return [403, '{"error":"personal-device-only"}'];
+        const spec = pageList.find((x) => x.id === id)?.spec as
+          | { blocks?: Record<string, unknown>[] }
+          | undefined;
+        if (!spec) return [404, '{"error":"not-found"}'];
+        const problems: Record<string, unknown>[] = [];
+        for (const b of spec.blocks ?? []) {
+          const feed = b.feed as { flow: string; inputs?: Record<string, unknown> } | undefined;
+          if (!feed) continue;
+          const a = autos.find((x) => x.id === feed.flow);
+          const open = a && openToPages(a);
+          const error =
+            !a || a.deleted
+              ? "no-flow"
+              : !a.versions.length
+                ? "unpublished"
+                : !open
+                  ? "not-for-pages"
+                  : !a.enabled
+                    ? "off"
+                    : !onlyReads(open.doc.steps)
+                      ? "not-reads"
+                      : null;
+          const values = Object.values(feed.inputs ?? {}).map((v) =>
+            typeof v === "string" && v.startsWith("$")
+              ? ((spec.blocks ?? []).find((x) => x.id === v.slice(1))?.value ?? "")
+              : v,
+          );
+          record("__fed", JSON.stringify({ block: b.id, values, ...(error ? { error } : {}) }));
+          const content = a?.feeds?.[String(values[0] ?? "")] ?? a?.feeds?.[""];
+          if (error || !a || !content) problems.push({ block: b.id, error: error ?? "failed" });
+          else
+            fed.set(`${id}/${b.id}`, {
+              block: b.id,
+              content,
+              at: Date.now(),
+              automation: a.id,
+              run: "",
+              values: {},
+            });
+        }
+        const [, shown] = shownAnswer("GET", id);
+        return [200, JSON.stringify({ ...JSON.parse(shown), problems })];
+      };
       /** The results put away with «Quitar», by run and block. */
       const putAway = new Set<string>();
       /** `GET /api/pages/:id/shown` and its DELETE: the last result of each block, of the runs that ended. */
@@ -1913,7 +1980,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           record("__shownDropped", `${id}/${block}`);
           return [200, '{"ok":true}'];
         }
-        const shown = [...last.values()].filter((s) => !putAway.has(`${s.run}/${s.block}`));
+        const blocks = (
+          pageList.find((x) => x.id === id)?.spec as { blocks?: unknown[] } | undefined
+        )?.blocks as { id: string; feed?: { flow: string } }[] | undefined;
+        const feedOf = (block: unknown) => blocks?.find((b) => b.id === block)?.feed?.flow;
+        const shown = [...last.values()].filter(
+          (s) => !putAway.has(`${s.run}/${s.block}`) && !feedOf(s.block),
+        );
+        for (const [at, f] of fed)
+          if (at.startsWith(`${id}/`) && feedOf(f.block) === f.automation) {
+            shown.push(f);
+            names[f.automation as string] =
+              autos.find((a) => a.id === f.automation)?.doc.name ?? "";
+          }
         return [200, JSON.stringify({ shown, names })];
       };
       /** `shown` of `GET api/data/changes`: another one when a page's results change; nothing with none. */
@@ -3973,7 +4052,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         if (method !== "GET" && /^api\/data\/types(\/[^/]+(\/fields.*)?)?$/.test(p))
           rowLog.push("$types");
-        if (method !== "GET" && p.startsWith("api/pages") && !p.includes("/shown"))
+        if (method !== "GET" && p.startsWith("api/pages") && !/\/(shown|feed)/.test(p))
           rowLog.push("$page");
         const remembered = memoryAnswer(method, p, path, body);
         if (remembered) return remembered;
@@ -3987,6 +4066,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         const shown = /^api\/pages\/([^/]+)\/shown(?:\/([^/]+))?$/.exec(p);
         if (shown) return shownAnswer(method, shown[1] as string, shown[2]);
+        const feeding = /^api\/pages\/([^/]+)\/feed$/.exec(p);
+        if (feeding && method === "POST") return feedAnswer(feeding[1] as string);
         if (p === "api/pages" || p.startsWith("api/pages/")) return pageAnswer(method, p, body);
         const started =
           p === "api/agent/press" && method === "POST" ? pressedAutomation(body) : null;
@@ -4094,6 +4175,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (item && typeof item === "object" && typeof item.__status === "number") {
             const { __status, ...rest } = item;
             return [__status as number, JSON.stringify(rest)];
+          }
+          // What the work an answer set going proposes, some time after it answered, as a run does (task 253):
+          // `__proposes: { after: ms, proposal }`, left out of the answer.
+          if (item && typeof item === "object" && item.__proposes) {
+            const { __proposes, ...rest } = item as {
+              __proposes: { after: number; proposal: { id: string } };
+            };
+            setTimeout(() => {
+              inbox = [...(inbox ?? []), __proposes.proposal];
+            }, __proposes.after);
+            return [200, JSON.stringify(rest)];
           }
           // What a turn set on a page's controls, as the server's pages.set_value would (a page's chat, D-61):
           // `__values: { page, values: { blockId: value } }`, applied to the pages kept here, then left out.

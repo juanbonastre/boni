@@ -58,6 +58,7 @@ import {
   pageStep,
   paramsOf,
   peopleStep,
+  ROW_FIELD,
   readerStep,
   resultName,
   stepType,
@@ -422,6 +423,8 @@ export const FIELD_VALUES: Readonly<Record<string, (v: unknown) => boolean>> = {
   checkbox: (v) => typeof v === "boolean",
   date: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
   datetime: (v) => typeof v === "number" && Number.isFinite(v),
+  // The row's id (AU-138): whether it is there, and of that collection, is seen where the run starts.
+  [ROW_FIELD]: (v) => typeof v === "string" && v !== "",
 };
 export const fieldFits = (type: string, v: unknown): boolean =>
   v === null || FIELD_VALUES[type]?.(v) === true;
@@ -1003,7 +1006,13 @@ class StepCheck {
         this.problem("param.value", at);
         continue;
       }
-      for (const c of p.columns) this.param(c, row[c.key], `${at}.${c.key}`);
+      // A column whose `when` does not hold is not asked for, and what was left in it says nothing.
+      const asked = (when: ParamSpec["when"]) => {
+        if (!when) return true;
+        const on = row[when.param] ?? p.columns.find((c) => c.key === when.param)?.default;
+        return typeof on === "string" && when.in.includes(on);
+      };
+      for (const c of p.columns) if (asked(c.when)) this.param(c, row[c.key], `${at}.${c.key}`);
       for (const k of Object.keys(row).sort(byCodeUnit))
         if (!p.columns.some((c) => c.key === k)) this.problem("param.unknown", `${at}.${k}`);
       for (const k of ids) {

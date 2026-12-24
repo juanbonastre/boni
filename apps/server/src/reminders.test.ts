@@ -8,7 +8,7 @@ import { fromLocal, todayIn } from "@boni/calendar";
 import { label } from "@boni/entities";
 import { setTrust } from "@boni/identity";
 import type { UserStore } from "@boni/store";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { made, ok, ran, START } from "./automations/run.test-util.ts";
@@ -416,6 +416,32 @@ describe("Boni's notices by UnifiedPush (task 62, A-17)", () => {
     const before = raw.length;
     expect(await p.notice(1, "uno de más")).toBe(0);
     expect(raw.length).toBe(before);
+    p.close();
+  });
+
+  it("those the hourly cap left out are counted in one notice as soon as the hour lets it (task 253)", async () => {
+    const mine = deviceKeys();
+    await call(await session("elena", "pixel-boni-3"), "PUT", "/api/push", {
+      endpoint: `http://${distributorHost}/upCuenta?up=1`,
+      for: "notices",
+      keys: mine.keys,
+    });
+    let now = 1_800_000_000_000;
+    const opts = { hosts: [distributorHost], log: () => {}, now: () => now };
+    const p = new Push(db, opts);
+    raw.length = 0;
+    await p.notice(1, "aviso 0");
+    // The rest almost an hour after: the first leaves its place in 50 ms.
+    now += 3_600_000 - 50;
+    for (let i = 1; i < NOTICES_PER_HOUR; i++) await p.notice(1, `aviso ${i}`);
+    for (const text of ["uno", "dos", "tres"]) expect(await p.notice(1, text)).toBe(0);
+    // One that is sent again by whoever sends it is not lost.
+    expect(await p.notice(1, "se repite", { again: true })).toBe(0);
+    now += 50;
+    await vi.waitFor(() => expect(opened("upCuenta", mine)).toHaveLength(NOTICES_PER_HOUR + 1));
+    expect(opened("upCuenta", mine).at(-1)?.text).toBe(
+      "3 avisos más no llegaron al móvil: hubo demasiados en una hora.",
+    );
     p.close();
   });
 });

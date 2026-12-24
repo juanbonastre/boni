@@ -56,6 +56,7 @@ import { useStore } from "../store.ts";
 import { ConsoleLines } from "./AutomationCode.tsx";
 import { AskPanel, waitingAsks } from "./AutomationPeople.tsx";
 import { type RowsAsk, type RowsShow, TestRows } from "./AutomationRows.tsx";
+import { RecordValue } from "./DatabaseBlock.tsx";
 import { MailToTry } from "./MailToTry.tsx";
 import { MenuRow, PopButton } from "./Popover.tsx";
 
@@ -173,6 +174,18 @@ export function TrialFields({
       {fields.map((f) => {
         const v = values[f.key];
         const id = `auto-trial-${f.key}`;
+        if (f.relation)
+          return (
+            <div key={f.key} className="auto-trial-field">
+              <span className="auto-trial-name">{f.name}</span>
+              <RecordValue
+                target={f.relation.target}
+                value={typeof v === "string" ? v : undefined}
+                onChange={(x) => set(f.key, x ?? null)}
+                label={f.name}
+              />
+            </div>
+          );
         return (
           <label key={f.key} className="auto-trial-field" htmlFor={id}>
             <span className="auto-trial-name">{f.name}</span>

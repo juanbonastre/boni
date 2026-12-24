@@ -131,6 +131,25 @@ test("AU-112 · «Llamar automatización»: only those that let others start the
   await expect(head(page).getByRole("textbox")).toHaveValue(MARKUP);
 });
 
+test("AU-112 · AU-138 · one that asks for a row of a collection is given it from a list of its rows, by name", async ({
+  page,
+}) => {
+  const libro = { key: "libro", name: "Libro", type: "row", collection: "libros" };
+  await open(page, [
+    closing({}, { automation: CHECK }),
+    checking(row([start({ fields: [libro], startFrom: ["automation"] })])),
+  ]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jllamar");
+  const rows = param(page, "fields").locator("select");
+  await expect.poll(async () => (await optionsIn(rows)).length).toBeGreaterThan(1);
+  const id = await rows.locator("option").nth(1).getAttribute("value");
+  await rows.selectOption(id);
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params.fields)
+    .toEqual([{ key: "libro", value: id }]);
+});
+
 test("AU-112 · a chain that would come back is not offered, one gone is said, and a field it no longer asks for is said and taken out", async ({
   page,
 }) => {
@@ -355,6 +374,80 @@ test("AU-112 · AU-119 · with a server from before them none of it is offered, 
     await expect(panel(page).getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 
+// An empty canvas asks the server nothing until one is chosen (AU-61): both servers of before, the one with F17 and the
+// one with no route at all, are told then.
+for (const before of ["beforeCalls", "beforePages"] as const)
+  test(`AU-118 · chosen on an empty canvas with a server from before (${before}), «Falla una automatización» says so and adds nothing`, async ({
+    page,
+  }) => {
+    await open(page, [{ id: WARN, name: "Vacía", updated: 1 }], { [before]: true });
+    await openCanvas(page, "Vacía", 0);
+    await pick(page, "Falla una automatización");
+    await expect(page.locator(".toast")).toContainText("Este paso necesita un servidor más nuevo");
+    await expect(page.locator(".auto-card")).toHaveCount(0);
+    await pick(page, "Disparado por el usuario");
+    await expect(page.locator(".auto-card")).toHaveCount(1);
+  });
+
+test("AU-112 · AU-119 · with none to call the list says how to open one; what is past the limit is said in its step; Esc keeps what was chosen and leaves the keys on the step", async ({
+  page,
+}) => {
+  const past = (id: string, key: string) => ({
+    code: "param.value",
+    severity: "error",
+    step: id,
+    param: key,
+  });
+  const steps = [
+    start(),
+    step("s_01jllamar", "Llamar automatización", "call", {}),
+    step("s_01jesperar", "Esperar", "wait", { how: "for", amount: 2, unit: "days" }),
+    step("s_01jtandas", "Por tandas", "batch", { size: 10 }),
+  ];
+  await open(page, [
+    {
+      ...closing(row(steps)),
+      publish: { blocks: [past("s_01jesperar", "amount"), past("s_01jtandas", "size")] },
+    },
+    alone,
+  ]);
+  await openCanvas(page, "Cerrar el mes", 4);
+  await openStep(page, "s_01jllamar");
+  await expect(view(page)).toContainText(
+    "Ninguna se puede llamar: publica una con «Otras automatizaciones» en «La pueden iniciar»",
+  );
+  await press(page, "Escape");
+  await openStep(page, "s_01jesperar");
+  await param(page, "amount").locator("input").first().fill("31");
+  await press(page, "Tab");
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+  await openStep(page, "s_01jesperar");
+  await expect(param(page, "amount").locator("input").first()).toHaveValue("31");
+  await press(page, "Escape");
+  await openStep(page, "s_01jtandas");
+  await param(page, "size").locator("input").first().fill("1001");
+  await press(page, "Tab");
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+  // The keys go on working on the step it left: Enter opens it again.
+  await press(page, "Enter");
+  await expect(param(page, "size").locator("input").first()).toHaveValue("1001");
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps.map((s) => s.params))
+    .toMatchObject([{}, {}, { amount: 31 }, { size: 1001 }]);
+  await head(page).getByRole("button", { name: "Publicar", exact: true }).click();
+  await expect(page.locator(".auto-modal").getByText("Este valor no vale aquí")).toHaveCount(2);
+  await press(page, "Escape");
+  await expect(page.locator(".auto-modal")).toHaveCount(0);
+  for (const id of ["s_01jesperar", "s_01jtandas"])
+    await expect(
+      card(page, id).getByRole("img", { name: "Este valor no vale aquí" }),
+    ).toBeVisible();
+});
+
 test("AU-112 · with the server down while it is chosen the change stays, and goes once it is back", async ({
   page,
 }) => {
@@ -418,10 +511,71 @@ test("AU-112 · AU-118 · in English, all of it", async ({ page }) => {
   await press(page, "Escape");
   await head(page).getByRole("tab", { name: "Runs" }).click();
   await expect(items(page).nth(1)).toContainText("Waiting for another automation");
+  await head(page).getByRole("tab", { name: "Editor" }).click();
+  await head(page).getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator(".auto-modal")).toContainText("Revisar un mes");
+  await expect(page.locator(".auto-modal")).not.toContainText("Llama a");
+});
+
+/** The ones that hear a failure, wait and make groups, in one row. */
+const hearing = {
+  id: WARN,
+  name: "Avisar de los fallos",
+  updated: 1761990000000,
+  ...row([
+    step("s_01joye", "Falla una automatización", "failure", {
+      which: "some",
+      automations: [{ automation: ALONE }],
+    }),
+    step("s_01jesperar", "Esperar", "wait", { how: "until", at: "08:30" }),
+    step("s_01jtandas", "Por tandas", "batch", { size: 10 }),
+  ]),
+};
+test("AU-118 · AU-119 · in English, the failure, the wait and the groups", async ({ page }) => {
+  await open(page, [hearing, alone], { language: "en" });
+  await page.locator(".sidebar").getByRole("button", { name: "Automations", exact: true }).click();
+  await page.locator(".db-table tbody tr").getByText(hearing.name, { exact: true }).click();
+  await openStep(page, "s_01joye");
+  await expect(view(page)).toContainText("Tested with the last failure");
+  await press(page, "Escape");
+  await openStep(page, "s_01jesperar");
+  await expect(view(page)).toContainText(
+    "With no day, the next time it is that hour. 30 days at most",
+  );
+  await press(page, "Escape");
+  await openStep(page, "s_01jtandas");
+  await expect(view(page)).toContainText("Rows per");
 });
 
 test.describe("on the phone", () => {
   test.use({ hasTouch: true, isMobile: true });
+  test("AU-118 · AU-119 · the failure, the wait and the groups are read whole within the screen", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    // Two cards are what the canvas of a phone fits: each of the three is opened from one of its own.
+    const [oye, esperar, tandas] = hearing.steps;
+    const cards = [
+      ["s_01joye", oye, "Copia de seguridad"],
+      ["s_01jesperar", esperar, "Como mucho, 30 días"],
+      ["s_01jtandas", tandas, "Filas por tanda"],
+    ] as const;
+    for (const [id, one, text] of cards) {
+      if (!one) throw new Error(id);
+      await open(page, [{ ...hearing, ...row(id === "s_01joye" ? [one] : [start(), one]) }, alone]);
+      await page
+        .locator(".m-tabs")
+        .getByRole("button", { name: /^Páginas/ })
+        .tap();
+      await page.locator(".m-item-main", { hasText: "Automatizaciones" }).tap();
+      await page.getByText(hearing.name, { exact: true }).first().tap();
+      await page.getByRole("button", { name: "Encajar" }).tap();
+      await card(page, id).tap();
+      await expect(view(page)).toContainText(text);
+      expect(await inside(page)).toBe(0);
+      await page.screenshot({ path: `${SHOTS}/movil-${id}.png` });
+    }
+  });
   test("AU-112 · AU-119 · a call, its fields and its runs are read whole within the screen", async ({
     page,
   }) => {

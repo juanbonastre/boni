@@ -1,7 +1,15 @@
 // What the app reads of the pages and the automations that act on each other (docs/automatizaciones.md §5.11).
 import { type CatalogueFlow, SHOWN_LIMITS } from "@boni/views";
 import { describe, expect, it } from "vitest";
-import { actsOn, buttonStarts, pageButtonOf, pageLinksOf, pageShownOf } from "./pageLinks.ts";
+import {
+  actsOn,
+  buttonStarts,
+  pageButtonOf,
+  pageFedOf,
+  pageLinksOf,
+  pageShownOf,
+  rowStarts,
+} from "./pageLinks.ts";
 
 const calc = {
   id: "a_calc",
@@ -61,6 +69,27 @@ describe("the pages and the automations", () => {
     ]);
     expect(pageLinksOf({ startable: [] }).callable).toBeNull();
   });
+  it("AU-138 · a row starts the automations that ask for one of its collection, by that field, with a server that knows it", () => {
+    const row = { key: "gasto", name: "Gasto", type: "row", collection: "gastos" };
+    const a = { ...calc, trigger: "s_1", inputs: [...calc.inputs, row] };
+    const other = { ...a, id: "a_otra", inputs: [{ ...row, collection: "libros" }] };
+    const links = pageLinksOf({ startable: [a, other, calc], knows: ["rows", 3] });
+    expect(rowStarts(links, "gastos").map((s) => [s.automation.id, s.field.key])).toEqual([
+      ["a_calc", "gasto"],
+    ]);
+    expect(rowStarts(pageLinksOf({ startable: [a] }), "gastos")).toEqual([]);
+    expect(rowStarts(null, "gastos")).toEqual([]);
+  });
+  it("AU-135 · what a page's automations feed its blocks comes with why each other got none", () => {
+    const fed = pageFedOf({
+      shown: [{ block: "b", at: 1, automation: "a", run: "", content: { as: "number", value: 2 } }],
+      names: { a: "Total" },
+      problems: [{ block: "c", error: "failed", detail: "Buscar" }, { block: "d" }, 4],
+    });
+    expect(fed.shown).toMatchObject([{ block: "b", run: "", content: { value: 2 } }]);
+    expect(fed.problems).toEqual([{ block: "c", error: "failed", detail: "Buscar" }]);
+    expect(pageFedOf(null)).toEqual({ shown: [], names: {}, problems: [] });
+  });
   it("AU-116 · what does not read as a button, an automation or its fields is left out", () => {
     expect(pageButtonOf({ page: "p_1" })).toBeNull();
     expect(pageButtonOf({ page: "p_1", block: "b_1" })).toEqual({
@@ -77,6 +106,8 @@ describe("the pages and the automations", () => {
       buttons: {},
       events: false,
       callable: null,
+      knows: [],
+      feeds: {},
     });
     expect(pageLinksOf({ startable: [calc], events: true })).toMatchObject({
       startable: [{ does: ["writes"] }],
@@ -93,6 +124,8 @@ describe("the pages and the automations", () => {
       shows: [],
       sets: [],
       does: [],
+      feeds: false,
+      trigger: "",
     });
   });
   it("AU-134 · a result is read as one of the four, within the limits, and anything else is no result", () => {

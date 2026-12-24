@@ -62,6 +62,7 @@ import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
 import { CONTROL_PARAMS, PAGE_READ_TYPE, PAGE_SET_TYPE } from "./pageControls.ts";
+import { OPEN_PARAMS, PAGE_OPEN_TYPE } from "./pageOpen.ts";
 import { PAGE_CATEGORY, PAGE_SHOW_TYPE, SHOW_PARAMS, START_FROM, STARTS_FROM } from "./pageShow.ts";
 import {
   ASK_ANSWERS,
@@ -347,6 +348,12 @@ const collectionAction = (
   destroys = false,
 ): ActionSpec => ({ key, effect, destroys, mode: "perRow", pairs: true, outputs: [MAIN], params });
 
+/**
+ * The type of a field of «Campos que pide» that takes a row of a collection of his (AU-138): its value is the row's id, which
+ * «Leer una fila» reads. The menu of a table's row starts with it the automations that ask for a row of that collection.
+ */
+export const ROW_FIELD = "row";
+
 export const CATALOGUE: readonly StepTypeSpec[] = [
   // ------------------------------------------------------------ Disparadores (§5.9)
   {
@@ -389,11 +396,21 @@ export const CATALOGUE: readonly StepTypeSpec[] = [
               {
                 key: "type",
                 control: "choice",
-                options: ["text", "number", "checkbox", "date", "datetime"],
+                options: ["text", "number", "checkbox", "date", "datetime", ROW_FIELD],
                 place: "shown",
                 required: true,
                 shape: true,
                 default: "text",
+              },
+              // Of which collection, for a row of one: what a table's row offers it by (AU-138).
+              {
+                key: "collection",
+                control: "picker",
+                of: "collection",
+                place: "shown",
+                required: true,
+                shape: true,
+                when: { param: "type", in: [ROW_FIELD] },
               },
             ],
           },
@@ -1649,10 +1666,29 @@ const PAGE_SET_STEP: StepTypeSpec = {
     },
   ],
 };
+/** «Abrir página» (AU-134): **Página**, fixed; once with all the rows, which pass on as they came. */
+const PAGE_OPEN_STEP: StepTypeSpec = {
+  type: PAGE_OPEN_TYPE,
+  category: PAGE_CATEGORY,
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: true,
+      outputs: [MAIN],
+      params: [ofPage(OPEN_PARAMS.page, "page")],
+    },
+  ],
+};
 const PAGE_STEPS: Readonly<Record<string, StepTypeSpec>> = {
   [PAGE_SHOW_TYPE]: PAGE_SHOW_STEP,
   [PAGE_READ_TYPE]: PAGE_READ_STEP,
   [PAGE_SET_TYPE]: PAGE_SET_STEP,
+  [PAGE_OPEN_TYPE]: PAGE_OPEN_STEP,
 };
 /** The spec of a step that acts on a page, or undefined: only with `ValidationContext.pages`. */
 export const pageStep = (type: string): StepTypeSpec | undefined =>
