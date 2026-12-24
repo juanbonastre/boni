@@ -532,8 +532,8 @@ export class AgentHost {
           box: () => this.turnBox,
         }),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
-        functions: () => ({
-          store: () => this.store(account),
+        functions: (store) => ({
+          store: () => store,
           today: () => this.today(),
           ...(this.sandboxRun ? { run: this.sandboxRun } : {}),
         }),

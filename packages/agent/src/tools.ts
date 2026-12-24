@@ -1459,10 +1459,75 @@ export function readStore(
     search: (text, o) => {
       const v = snapshot();
       if (o?.type && !typeShown(o.type, v)) return [];
-      return store
-        .search(text, o)
-        .filter((id) => asSeen(store.get(id, { body: false }), v) !== null);
+      return searchOnly(store, text, o, (s) => asSeen(s, v) !== null);
     },
+  };
+}
+
+/**
+ * The ids a search finds among the records `keep` lets through, as many as asked for: what it leaves out is left out
+ * before the limit, so closed records that match neither hide the others nor show by the gap they leave (task 266).
+ */
+function searchOnly(
+  store: UserStore,
+  text: string,
+  o: Parameters<UserStore["search"]>[1],
+  keep: (s: StoredEntity) => boolean,
+): string[] {
+  const limit = o?.limit ?? 50;
+  const known = new Map<string, boolean>();
+  const kept = (id: string) => {
+    let yes = known.get(id);
+    if (yes === undefined) {
+      const s = store.get(id, { body: false });
+      yes = s !== null && keep(s);
+      known.set(id, yes);
+    }
+    return yes;
+  };
+  for (let ask = limit; ; ask *= 4) {
+    const found = store.search(text, { ...o, limit: ask });
+    const out = found.filter(kept);
+    if (out.length >= limit || found.length < ask) return out.slice(0, limit);
+  }
+}
+
+/**
+ * The store with only the records the models read whole (level `visible`): the others are not found, listed nor
+ * searched, those they know only to exist (`opaque`) included. For what a model tries: it chooses the conditions and is told
+ * how many rows each step gave, so a row it may not read would say by those counts what it holds (task 266). Only what
+ * reads records changes; the schema, the levels and what is written stay the store's.
+ */
+export function readWhole(
+  store: UserStore,
+  now: () => number = Date.now,
+  zone = store.zone,
+): UserStore {
+  const whole = (v: Access) => (s: StoredEntity | null) =>
+    s !== null && levelOf(s, v) === "visible" ? s : null;
+  const moment = () => whole(accessNow(store, now, zone));
+  const known = <T extends { id: string }>(found: T[]): T[] => {
+    const seen = moment();
+    return found.filter((x) => seen(store.get(x.id, { body: false })) !== null);
+  };
+  return {
+    ...store,
+    get: (id, o) => moment()(store.get(id, o)),
+    list: (type, o) => {
+      const seen = moment();
+      return store.list(type, o).filter((s) => seen(s) !== null);
+    },
+    entities: (type, o) => {
+      const seen = moment();
+      const list = store.list(type, o).filter((s) => seen(s) !== null);
+      return list.map((s) => s.entity);
+    },
+    search: (text, o) => {
+      const seen = moment();
+      return searchOnly(store, text, o, (s) => seen(s) !== null);
+    },
+    findByValue: (field, value) => known(store.findByValue(field, value)),
+    findByTitle: (title) => known(store.findByTitle(title)),
   };
 }
 

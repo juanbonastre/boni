@@ -313,6 +313,27 @@ describe("the step «Función» (task 93)", () => {
     expect(store.runOps(done.run)).toHaveLength(25);
   });
 
+  it("tried by a model, a function gets only the rows the models read whole (task 266)", async () => {
+    const { host, store } = await setUp();
+    const rows: number[] = [];
+    host.sandboxRun = async (req) => {
+      rows.push((req.input as FunctionInput).rows.privado?.length ?? -1);
+      return { id: req.id, ok: true, output: { changes: [] }, steps: 1, ms: 1 };
+    };
+    store.setAiAccess(typeOf(store, "privado").id, "opaque", "portatil");
+    await propose(store, caja, "mcp:c", { run: box });
+    expect(activate(store, "caja", "portatil")).toBe(true);
+    const plan = {
+      version: 1,
+      steps: [
+        { id: "a", op: "call", tool: "function.run", args: { funcion: { lit: "caja/copiar" } } },
+      ],
+    };
+    for (const whole of [false, true])
+      expect((await host.agent(1).boniCall(plan, {}, true, whole)).error).toBeNull();
+    expect(rows).toEqual([1, 0]);
+  });
+
   it("what no model may read never lands where a model could read it, and nothing of the set is made (A-09)", async () => {
     const { host, store } = await setUp();
     store.setAiAccess(typeOf(store, "privado").id, "opaque", "portatil");

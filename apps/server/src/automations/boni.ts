@@ -188,9 +188,14 @@ export function mailHooksOf(store: UserStore): MailHooks | null {
  * The port of one run of automation `id` in `store`, or null when no agent is wired (Boni steps then do not validate).
  * `doc`: the version that runs, as stored (or the draft of a «Probar»). In «Leer correo», its pieces run the mail's
  * code over the row (`mailPieces.ts`, AU-249) and `known` answers «Solo conocidos» from his own decisions (AU-250);
- * every other Boni step runs as a plan of one step, as before.
+ * every other Boni step runs as a plan of one step, as before. `whole`: a test for a model (`Hand.whole`).
  */
-export function boniPortFor(store: UserStore, id: string, doc?: Automation): BoniPort | null {
+export function boniPortFor(
+  store: UserStore,
+  id: string,
+  doc?: Automation,
+  whole = false,
+): BoniPort | null {
   const w = wired;
   if (!w?.reaches(store)) return null;
   const automation = boniOf(store, id);
@@ -199,7 +204,7 @@ export function boniPortFor(store: UserStore, id: string, doc?: Automation): Bon
     ...(automation ? { automation } : {}),
     run: async (call) =>
       (mail ? await runMailPiece(store, mailHooksOf(store), call, doc) : null) ??
-      runUnit(w.agentOf(store), withReviewed(store, call)),
+      runUnit(w.agentOf(store), withReviewed(store, call), whole),
     ...(mail
       ? {
           known: async (row, collection) => knownSender(store, mailHooksOf(store), row, collection),
@@ -307,9 +312,9 @@ export function unitPlan(call: BoniCall): { plan: unknown; bind: Record<string, 
   };
 }
 
-async function runUnit(agent: Agent, call: BoniCall): Promise<BoniAnswer> {
+async function runUnit(agent: Agent, call: BoniCall, whole: boolean): Promise<BoniAnswer> {
   const { plan, bind } = unitPlan(call);
-  const r = await agent.boniCall(plan, bind, call.test);
+  const r = await agent.boniCall(plan, bind, call.test, whole);
   if (r.status !== "done") throw new BoniFault(r.error ?? r.status);
   // «Probar»: what it would do, by decision and tool (never its arguments, which may hold outside text).
   if (call.test && !r.value)

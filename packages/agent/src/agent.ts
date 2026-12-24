@@ -115,6 +115,7 @@ import {
   type ProposalWord,
   queryLabel,
   readStore,
+  readWhole,
   type StepWords,
   stepWords,
   type ToolDef,
@@ -601,8 +602,8 @@ export interface AgentOptions {
     origin: Origin;
     decision: Decision;
   }) => void;
-  /** What the steps that run an extension's function get (the server's, task 93). */
-  functions?: () => unknown;
+  /** What the steps that run an extension's function get (the server's, task 93), over the store the run reads. */
+  functions?: (store: UserStore) => unknown;
   /**
    * An automation's proposal as the server keeps it (AU-140, docs/automatizaciones.md): for a `flow_save` action
    * other than `flows.save`, the arguments to store (the document made, checked, its «Sí» lowered) or why it is
@@ -822,6 +823,8 @@ interface RunState {
    * write, a notice, a proposal or a confirmation is kept in `would` instead of done, a question ends the run.
    */
   dry?: boolean;
+  /** A test a model asked for: it reads only the records the models read whole (`readWhole`). */
+  whole?: boolean;
   would?: Map<string, Would[]>;
   /** A rehearsal's dry pass (§3.4): each call it would make also keeps its card's rows (`Would.view`). */
   rehearsing?: boolean;
@@ -2242,6 +2245,7 @@ export class Agent {
     bind: Record<string, Val>,
     origin: Origin,
     flow: { id: string; version: number; by: string; input?: string } | null,
+    whole = false,
   ): Promise<{ r: TurnResult; st: RunState }> {
     const run = randomUUID();
     this.o.store.journal.startRun({
@@ -2254,6 +2258,7 @@ export class Agent {
     });
     const st = this.newState(run, { id: run, text: "" }, origin, { version: 1, steps: [] }, null);
     st.dry = true;
+    if (whole) st.whole = true;
     st.would = new Map();
     st.flowRun = true;
     if (flow?.by === "user") st.litLabel = flowLabel(flow.id);
@@ -2378,12 +2383,14 @@ export class Agent {
    * not started from it). With `test` («Probar», A-19, D-43) it runs dry: nothing changes, and what it would do is
    * its `would`. `bind` gives each argument by its name with its label; the answer is the step's value with the
    * label the tool or the reader gave it, or null when it stopped (`error`, a fixed code). Kept in the journal as
-   * any background run, with no flow: it is no run of a flow of before.
+   * any background run, with no flow: it is no run of a flow of before. `whole`: a test a model asked for, which reads
+   * only the records the models read whole (`readWhole`).
    */
   async boniCall(
     plan: unknown,
     bind: Record<string, Val>,
     test: boolean,
+    whole = false,
   ): Promise<{
     status: TurnResult["status"];
     error: string | null;
@@ -2392,7 +2399,8 @@ export class Agent {
     would: Would[];
   }> {
     if (test) {
-      const d = await this.runDry(plan, bind, { kind: "background", trust: "personal" }, null);
+      const origin: Origin = { kind: "background", trust: "personal" };
+      const d = await this.runDry(plan, bind, origin, null, whole);
       return {
         status: d.r.status,
         error: d.r.error,
@@ -3491,8 +3499,9 @@ export class Agent {
     const action = writes
       ? this.audit(st, { by: "agent", tool: tool.name, decision: "allow", result: null })
       : null;
+    const store = st.whole ? readWhole(this.o.store, this.now, this.o.tz) : this.o.store;
     const caps = makeCaps({
-      store: this.o.store,
+      store,
       run: st.id,
       ...(action !== null ? { action } : {}),
       ...(st.origin.device ? { device: st.origin.device } : {}),
@@ -3516,7 +3525,7 @@ export class Agent {
             dry: !!st.dry,
           }
         : {}),
-      ...(tool.functions ? { functions: this.o.functions?.() ?? null } : {}),
+      ...(tool.functions ? { functions: this.o.functions?.(store) ?? null } : {}),
       ...(tool.service
         ? {
             service:
