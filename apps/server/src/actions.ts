@@ -461,6 +461,7 @@ export async function runAction(
     registry?: ToolRegistry;
     zone?: string;
     once?: string;
+    stopWaiting?: true;
   },
 ): Promise<{ out: unknown } | { refused: string } | { error: string }> {
   const def = (hand.registry ?? ACTIONS).get(name);
@@ -481,6 +482,7 @@ export async function runAction(
     trust: hand.trust,
     ...(hand.zone ? { zone: hand.zone } : {}),
     ...(hand.once ? { once: hand.once } : {}),
+    ...(hand.stopWaiting ? { stopWaiting: hand.stopWaiting } : {}),
   };
   try {
     const out = await def.run({ store: handStore(hand.store), service } as never, vals, typed);

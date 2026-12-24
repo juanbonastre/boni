@@ -31,7 +31,12 @@ import {
   type StepSpec,
 } from "./automations/run.test-util.ts";
 import { startRun } from "./automations/runs.ts";
-import { publishedOf, setDeleted, testAutomation } from "./automations/service.ts";
+import {
+  duplicateAutomation,
+  publishedOf,
+  setDeleted,
+  testAutomation,
+} from "./automations/service.ts";
 import { type Db, openDb } from "./db.ts";
 import { Feeds } from "./feeds.ts";
 import { flowMap } from "./flowMap.ts";
@@ -1153,6 +1158,40 @@ describe("«Aviso del presupuesto», Boni's flow (D-53)", () => {
       expect(s.told.map((n) => n.text)).toEqual([told("8,10")]);
       expect(s.runs()).toHaveLength(1);
       expect(autoRuns(s)).toEqual([]);
+    });
+
+    it("AU-62 AU-220 · its copy asks by name for the figures the code gave, and its notice says them (task 263)", async () => {
+      const s = serverOf();
+      wire(s);
+      s.models.keepFlowCurrent(1);
+      const copy = duplicateAutomation(s.store(), BUDGET_FLOW, "Aviso (copia)", OWNER);
+      if ("error" in copy) throw new Error(copy.error);
+      const [trigger] = copy.automation.steps;
+      expect(trigger).toMatchObject({
+        type: "manual",
+        params: {
+          fields: [
+            { key: "spent", name: "Gasto del mes" },
+            { key: "budget", name: "Presupuesto" },
+            { key: "notice", name: "Aviso" },
+          ],
+        },
+      });
+      const t = await testAutomation(
+        s.store(),
+        copy.id,
+        {
+          trigger: trigger?.id as string,
+          fields: { spent: "3", budget: "10", notice: "Llevas 3 € de 10 €" },
+        },
+        OWNER,
+        jsBox(),
+      );
+      if ("error" in t || "refused" in t) throw new Error(JSON.stringify(t));
+      const said = Object.values(t.tests).flatMap(
+        (x) => x.notices?.notices.map((n) => n.text) ?? [],
+      );
+      expect(said).toEqual(["Llevas 3 € de 10 €"]);
     });
 
     it("AU-221 · S2c: a new version of Boni's runs when the one that runs is Boni's, its draft following; one the owner published stays, Boni's waiting", async () => {

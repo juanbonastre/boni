@@ -168,6 +168,7 @@ import {
 import { type StepFailure, StepFault } from "./failures.ts";
 import {
   type Arrow,
+  AUTOMATION_LIMITS,
   type Automation,
   isExpr,
   limitsOf,
@@ -561,6 +562,8 @@ export interface RunDeps {
    * validation refuses it (`step.unknownType`).
    */
   calls?: CallPort;
+  /** The most it takes with what it calls (ms), when another called it: what is left to that one. Absent, the ceiling. */
+  mostMs?: number;
   /** A turn's confirmations, which wait inside it (`Confirms`). Without it, a write the policy confirms is asked. */
   confirms?: Confirms;
   /**
@@ -1023,6 +1026,8 @@ class Run {
   /** What ran before this part of the run (AU-203: its time limit counts what runs, not what waits), and when it began. */
   spent = 0;
   resumed = 0;
+  /** Of that time, what the automations it called took (AU-112): each has its own «Tiempo». */
+  inOthers = 0;
   /** By «Avisar» step: the notices sent so far, over every group of a «Por tandas» (AU-201). */
   readonly noticed = new Map<string, number>();
   /** How many «Por tandas» with more than one group the walk is inside of (AU-119), and the pinned steps given in one. */
@@ -1138,8 +1143,7 @@ class Run {
    */
   async retryCall(n: number): Promise<void> {
     await this.deps.clock.sleep(AI_RETRY.waitMs * n);
-    const elapsed = this.elapsed();
-    if (elapsed >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, elapsed);
+    this.inTime();
     this.modelCall();
   }
 
@@ -1150,12 +1154,27 @@ class Run {
       written: this.written,
       models: this.models,
       actionRows: Object.fromEntries(this.actionRows),
+      ...(this.inOthers ? { inOthers: this.inOthers } : {}),
     };
   }
 
   /** The run's time so far (AU-17): what ran before a wait, and this part's. */
   elapsed(): number {
     return this.spent + this.deps.clock.now() - this.resumed;
+  }
+
+  /**
+   * Stops the run past its «Tiempo» (AU-17), which counts its own steps and not the automations it called (AU-112); and
+   * past the ceiling with them, however deep (`mostMs`), since all of it goes in one turn of the account's lane.
+   */
+  inTime(): void {
+    const all = this.elapsed();
+    const own = all - this.inOthers;
+    if (own >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, own);
+    if (all >= this.mostMs) throw new LimitPassed("ms", AUTOMATION_LIMITS.ms.ceiling, all);
+  }
+  get mostMs(): number {
+    return this.deps.mostMs ?? AUTOMATION_LIMITS.ms.ceiling;
   }
 
   async go(): Promise<Execution> {
@@ -1174,6 +1193,7 @@ class Run {
         this.ran = counts.ran;
         this.written = counts.written;
         this.models = counts.models;
+        this.inOthers = counts.inOthers ?? 0;
         for (const [k, n] of Object.entries(counts.actionRows)) this.actionRows.set(k, n);
       }
       this.asked.push(...before.asked);
@@ -1518,12 +1538,15 @@ class Run {
       this.given.add(step.id);
       answer = await port.answer(pending.run);
     } else {
-      const elapsed = this.elapsed();
-      if (elapsed >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, elapsed);
+      this.inTime();
       const json: Record<string, Cell> = {};
       const fields: Record<string, FieldLabel> = {};
       const list = step.params[CALL_PARAMS.fields];
-      const asks = new Map(port.shape(automation)?.fields.map((f) => [f.key, f.type]));
+      const shape = port.shape(automation);
+      // One that came to wait since this was published (AU-119): refused before it does its first part, not after.
+      if (this.inBatch && !this.input.test && shape?.waits)
+        throw new StepFault("nothing waits inside a «Por tandas»", { code: "batch.waits" });
+      const asks = new Map(shape?.fields.map((f) => [f.key, f.type]));
       for (const f of Array.isArray(list) ? list : []) {
         const { key, value } = f as { key: string; value?: ParamValue };
         if (value === undefined) continue;
@@ -1534,18 +1557,22 @@ class Run {
         fields[key] = { label: v.label, derived: v.derived };
       }
       record.called.times++;
+      const from = this.deps.clock.now();
       try {
         answer = await port.call({
           automation,
           step: step.id,
           fields: { json, label: this.deps.own, fields },
           path,
+          left: this.mostMs - this.elapsed(),
         });
       } catch (e) {
         // One that failed left its run, and this step's record names it: that is where the reason is.
         const run = e instanceof StepFault ? e.failure.detail?.run : undefined;
         if (typeof run === "string") record.called.runs.push(run);
         throw e;
+      } finally {
+        this.inOthers += this.deps.clock.now() - from;
       }
       if (answer.run !== null) record.called.runs.push(answer.run);
     }
@@ -1968,8 +1995,7 @@ class Run {
     // a «Colección» that writes, the rows it would write, one per unit at most, before any is asked of the policy.
     // «Las que cumplan…» writes what it finds, known only once found: `StepContext.reserve` checks it then.
     try {
-      const elapsed = this.elapsed();
-      if (elapsed >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, elapsed);
+      this.inTime();
       // One that waited goes on: it started once.
       const was = this.from?.execution.steps[step.id];
       if (was?.state !== "waiting" || !(was.wait || was.called)) {

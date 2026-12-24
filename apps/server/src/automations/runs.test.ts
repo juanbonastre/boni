@@ -1916,6 +1916,22 @@ describe("the actions and their routes (F14d)", () => {
       expect(redo.status, JSON.stringify(redo.body)).toBe(200);
       await settled(own);
       expect(notes(own).filter((x) => x === "por http")).toHaveLength(1);
+      // Its answer lost, sent again with the same word it is the run it started; a new word is another (task 263).
+      const word = { once: "e_01reintentar0000000000" };
+      const sent = await call("POST", `${base}/runs/${first}/retry`, word);
+      await settled(own);
+      const resent = await call("POST", `${base}/runs/${first}/retry`, word);
+      expect((resent.body.run as RunSummary).id).toBe((sent.body.run as RunSummary).id);
+      expect(resent.body).toMatchObject({ version: 1, was: 1 });
+      expect(notes(own).filter((x) => x === "por http")).toHaveLength(2);
+      const other = { once: "e_01reintentar0000000001" };
+      const third = await call("POST", `${base}/runs/${first}/retry`, other);
+      expect((third.body.run as RunSummary).id).not.toBe((sent.body.run as RunSummary).id);
+      await settled(own);
+      // «Cancelar la espera» of one that no longer waits undoes nothing.
+      const stop = await call("POST", `${base}/runs/${first}/undo`, { wait: true });
+      expect(stop.body.refused).toBe("not-waiting");
+      expect((await call("POST", `${base}/runs/${first}/undo`, { wait: "sí" })).status).toBe(400);
       // «Fijar» a tested step's output and release it; «Abrir en el editor con estos datos» pins the trigger's.
       expect((await call("PUT", `${base}/pins/${trigger}`)).body.refused).toBe("untested");
       await call("POST", `${base}/test`, { trigger, fields: { nota: "de prueba" } });

@@ -141,6 +141,8 @@ export interface Call {
   fields: { json: Record<string, Cell>; label: Label; fields: Record<string, FieldLabel> };
   /** What decided that this call is made (AU-164): it goes on deciding in the one called. */
   path: Label | null;
+  /** How long it may take with all it calls (ms): what is left to this one, since they go in one turn of the lane. */
+  left: number;
 }
 export type CallAnswer =
   /** It ended well. `rows`: what reached its «Devolver»; null when it has none. */

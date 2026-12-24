@@ -1342,6 +1342,7 @@ export async function init(kind: "main" | "widget" | "peek" | "own", h: Host = d
     last?.page && cachedPages?.some((p) => p.id === last.page.id)
       ? overPage(pageSends.arrived(last.page), unsent)
       : null;
+  keptShown = lastPage?.id ?? null;
   // Reloaded, the window comes back to the screen it was on; a link says another.
   const was = role === "main" && !launch && !away && !h.embed ? placeKept(account) : null;
   const place = was && inLayout(was.at, onPhone());
@@ -5026,6 +5027,28 @@ async function startPages() {
   else if (v.kind === "page") await openPage(v.id, v);
 }
 
+/** The page this window shows as the device kept it, until the server's copy of it is read. */
+let keptShown: string | null = null;
+let firstRead: ((page: Page) => void) | null = null;
+/**
+ * `then` is told the server's copy of page `id`, shown as this device kept it, once it is read and before it is on the
+ * screen: what it starts as it opens (AU-116) may have been set elsewhere since. The answer takes it back.
+ */
+export function oncePageRead(id: string, then: (page: Page) => void): () => void {
+  if (keptShown !== id) return () => {};
+  firstRead = then;
+  return () => {
+    if (firstRead === then) firstRead = null;
+  };
+}
+function pageRead(page: Page) {
+  if (keptShown !== page.id) return;
+  keptShown = null;
+  const told = firstRead;
+  firstRead = null;
+  told?.(page);
+}
+
 export async function openPage(id: string, from?: View) {
   // What was being written goes, and is not waited for: with a server that does not answer, the page opens all the
   // same. Of this same page, what is on its way is still kept here, and joined with the copy that comes (below).
@@ -5040,6 +5063,7 @@ export async function openPage(id: string, from?: View) {
     const got = await agent.page(id);
     const v = get().view;
     if (!got || v.kind !== "page" || v.id !== id) return;
+    pageRead(got);
     // Typed while it came (the page read again after a reconnection): kept now, on the copy it was made on.
     if (pending?.id === id) flushPage();
     const known = pageBases.get(id);
@@ -5068,7 +5092,10 @@ export async function openPage(id: string, from?: View) {
     // One seen before opens as this device has it (task 220), and is read again once the server is there.
     const seen = unreached(e) ? (pageBases.get(id) ?? (await lastPageKept(id))) : null;
     if (!here()) return;
-    if (seen) return set({ page: overPage(pageSends.arrived(seen), unsent) });
+    if (seen) {
+      keptShown = id;
+      return set({ page: overPage(pageSends.arrived(seen), unsent) });
+    }
     sayLoaded(`page:${id}`, e);
   }
 }
@@ -10175,6 +10202,7 @@ async function pageAgain(v: Extract<View, { kind: "page" }>) {
   try {
     const got = await agent.page(v.id);
     if (get().view !== v || !got) return;
+    pageRead(got);
     notAway(v.id);
     if (got.version === undefined || got.version !== pageBases.get(v.id)?.version)
       await openPage(v.id, v);

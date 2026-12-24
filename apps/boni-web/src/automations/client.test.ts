@@ -173,6 +173,47 @@ describe("«Ejecuciones» asked of the server", () => {
     for (const p of asked) expect(allowed(p.split(" ")[1] as string), p).toBe(true);
     expect(new URLSearchParams(asked[0]?.split("?")[1]).get("filter")).toBe("failed");
   });
+  it("AU-100 · AU-111 · «Reintentar» pressed again after its answer was lost sends the same word, so the server gives the run it started (task 263)", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let lost = true;
+    const client = automationsClient({
+      automations: async (_method: string, _path: string, body: Record<string, unknown>) => {
+        sent.push(body);
+        if (lost) throw new Error("offline");
+        return { run: { id: "r_02", state: "running" } };
+      },
+    } as never);
+    await expect(client.retry("a_01", "r_01", true)).rejects.toThrow();
+    lost = false;
+    expect(await client.retry("a_01", "r_01", true)).toMatchObject({ run: { id: "r_02" } });
+    // Answered: pressed again, it is another run; and without undoing it is not the same thing.
+    await client.retry("a_01", "r_01", true);
+    await client.retry("a_01", "r_01", false);
+    expect(sent.map((x) => x.undo)).toEqual([true, true, true, undefined]);
+    const words = sent.map((x) => x.once);
+    expect(words[0]).toEqual(expect.any(String));
+    expect(words[1]).toBe(words[0]);
+    expect(new Set(words).size).toBe(3);
+  });
+  it("AU-203 · AU-134 · «Cancelar la espera» asks the undo's path to stop only, and a server of before offers neither that nor a called one's page", async () => {
+    const asked: unknown[] = [];
+    let view: Record<string, unknown> = { canStop: true, opens: "p_1", mayOpen: true };
+    const client = automationsClient({
+      automations: async (...x: unknown[]) => {
+        asked.push(x);
+        return x[0] === "GET" ? view : { refused: "not-waiting" };
+      },
+    } as never);
+    expect(await client.runView("a_01", "r_01")).toMatchObject(view);
+    expect(await client.stopWaiting("a_01", "r_01")).toEqual({ refused: "not-waiting" });
+    expect(asked[1]).toEqual(["POST", "a_01/runs/r_01/undo", { wait: true }]);
+    view = {};
+    expect(await client.runView("a_01", "r_01")).toMatchObject({
+      canStop: false,
+      opens: null,
+      mayOpen: false,
+    });
+  });
   it("AU-247 · a waiting run's question is answered by its own path, which both apps let through: one question a call, «Sin respuesta» with no answer, and what the server sends of the run's questions is read with nothing invented", async () => {
     const asked: { path: string; body: unknown }[] = [];
     const client = automationsClient({

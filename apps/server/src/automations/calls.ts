@@ -27,6 +27,7 @@ import {
   type FieldLabel,
   fieldFits,
   mayWait,
+  openedBy,
   type PageAct,
   pageActsOf,
   parseAutomation,
@@ -277,6 +278,20 @@ function waits(
 ): boolean {
   const v = all.get(id);
   return !!v && !seen.includes(id) && mayWait(v.doc, (to) => waits(all, to, [...seen, id]));
+}
+
+/** Whether a run of `doc` may open a page (AU-134), by a step of its own or of one it calls. */
+export function mayOpenPage(store: UserStore, doc: Pick<Automation, "steps">): boolean {
+  const all = published(store);
+  const seen = new Set<string>();
+  const opens = (a: Pick<Automation, "steps">): boolean =>
+    a.steps.some((s) => !s.settings?.off && openedBy(s) !== null) ||
+    callsOf(a).some((id) => {
+      const v = seen.has(id) ? undefined : all.get(id);
+      seen.add(id);
+      return !!v && opens(v.doc);
+    });
+  return opens(doc);
 }
 
 /** What `to` is to `from`, by the versions that run; undefined when there is no automation with that id. */

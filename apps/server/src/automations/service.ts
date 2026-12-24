@@ -32,6 +32,7 @@ import {
   arrowAncestors,
   arrowsInto,
   BONI_TRIGGER_OWNER,
+  BONI_TRIGGERS,
   type Box,
   bornParams,
   type CallPort,
@@ -64,6 +65,7 @@ import {
   type Row,
   type RunDeps,
   type RunReply,
+  renameStep,
   resume,
   returnedRows,
   run as runAutomation,
@@ -532,10 +534,20 @@ export function placeSteps(
   return { ok: true };
 }
 
+/** What a copy asks for in place of what Boni's code gave: the figures of «El gasto llega al aviso», as texts. */
+const COPY_ASKS: Readonly<Record<string, { key: string; name: string; type: string }[]>> = {
+  [BONI_TRIGGERS.spending]: [
+    { key: "spent", name: "Gasto del mes", type: "text" },
+    { key: "budget", name: "Presupuesto", type: "text" },
+    { key: "notice", name: "Aviso", type: "text" },
+  ],
+};
+
 /**
  * «Duplicar» (AU-62): a new automation named «<name> (copia)» with the same steps, arrows and places; no tests. A
  * trigger that exists only in one automation of Boni's («Llega correo al buzón», «Cuando tus decisiones lo piden»,
- * «El gasto llega al aviso») is born «Disparado por el usuario» in the copy, with its id, so its arrows stay (AU-220).
+ * «El gasto llega al aviso») is born «Disparado por el usuario» in the copy, with its id, so its arrows stay (AU-220),
+ * and what cites it cites the new one, which asks for what it gave.
  */
 export function duplicateAutomation(
   store: UserStore,
@@ -546,17 +558,21 @@ export function duplicateAutomation(
   const o = open(store, id);
   if (!o) return NOT_FOUND;
   if (typeof copyName !== "string" || !copyName.trim()) return BAD;
-  const steps = o.automation.steps.map((s) =>
-    BONI_TRIGGER_OWNER[s.type]
-      ? {
-          id: s.id,
-          name: TRIGGER_NAMES.manual ?? s.name,
-          type: "manual",
-          params: bornParams("manual", undefined),
-        }
-      : s,
-  );
-  const made = createAutomation(store, { ...o.automation, steps, name: copyName.trim() }, hand);
+  let doc = o.automation;
+  for (const { id: step, type, name } of o.automation.steps) {
+    if (!BONI_TRIGGER_OWNER[type]) continue;
+    // Renamed with its citations, so what the other steps take from it is still there to take.
+    doc = renameStep(doc, step, TRIGGER_NAMES.manual ?? name);
+    const fields = COPY_ASKS[type];
+    const params = { ...bornParams("manual", undefined), ...(fields ? { fields } : {}) };
+    doc = {
+      ...doc,
+      steps: doc.steps.map((s) =>
+        s.id === step ? { id: s.id, name: s.name, type: "manual", params } : s,
+      ),
+    };
+  }
+  const made = createAutomation(store, { ...doc, name: copyName.trim() }, hand);
   if (isError(made)) return made;
   store.journal.placeAutomationSteps(made.id, store.journal.automationLayout(id));
   return automationView(store, made.id);
@@ -1075,7 +1091,7 @@ function testCalls(
             test: true,
             startedBy: "automation",
           },
-          { ...own, calls: testCalls(store, [to, ...chain], hand, box) },
+          { ...own, calls: testCalls(store, [to, ...chain], hand, box), mostMs: c.left },
         );
       } catch (x) {
         if (x instanceof CannotRun) throw callFault("call.failed");

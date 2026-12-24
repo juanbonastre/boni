@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { timeouts } from "@boni/pace";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { scopeCss } from "./scopeCss.ts";
@@ -23,5 +24,10 @@ export default defineConfig({
         }
       : {}),
   },
-  test: { environment: "happy-dom", include: ["src/**/*.test.{ts,tsx}"] },
+  // vitest's limits by the machine's load (T-11), read only when the tests start, never for a build.
+  test: {
+    environment: "happy-dom",
+    include: ["src/**/*.test.{ts,tsx}"],
+    ...(process.env.VITEST ? timeouts() : {}),
+  },
 });

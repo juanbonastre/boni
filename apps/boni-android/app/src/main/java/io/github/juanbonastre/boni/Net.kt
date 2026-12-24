@@ -30,8 +30,8 @@ object Paths {
     }
 
     // How long a request may take: a turn of the agent's conversation runs plans and model calls (minutes at
-    // worst), and the server's measures read the whole store; anything else answers in seconds (apps/boni-desktop/paths.cjs `timeoutFor`, the same).
-    private val SLOW_PATH = Regex("^api/(agent/(turn|answer|confirm|decline)|data/server/measures)$")
+    // worst), and the server's measures and «Comprobar registro» read the whole store or its log; anything else answers in seconds (apps/boni-desktop/paths.cjs `timeoutFor`, the same).
+    private val SLOW_PATH = Regex("^api/(agent/(turn|answer|confirm|decline)|data/(server/measures|audit/verify))$")
 
     fun timeoutMs(path: String): Int = if (SLOW_PATH.matches(path)) 180_000 else 30_000
 

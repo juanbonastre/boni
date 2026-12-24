@@ -124,6 +124,8 @@ export interface FakeRun {
    * question goes on at its hour (`until`, AU-119), or once the one it called was answered (AU-112).
    */
   goesOn?: Partial<FakeRun>;
+  /** The page that one it called opened, once done, and that while it waits (AU-134), as the server's view says it. */
+  opens?: string;
 }
 
 export interface Options {
@@ -282,6 +284,8 @@ export interface Options {
   beforeEvents?: boolean;
   /** A server that has all of the pages and not the automations that call, wait or hear a failure (F18). */
   beforeCalls?: boolean;
+  /** A server from before task 263: a run's view says neither that its wait can be stopped nor the page a called one opened. */
+  beforeStop?: boolean;
   /** A server that has all of that and starts nothing by a change of his data (AU-113, AU-117; up to 0.8.140). */
   beforeChanges?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
@@ -2141,6 +2145,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           proposal: r.proposal ?? null,
           ...(r.reply ? { reply: r.reply } : {}),
           asks: r.asks ?? [],
+          ...(opts.beforeStop
+            ? {}
+            : r.state === "waiting"
+              ? { canStop: true, ...(r.opens ? { mayOpen: true } : {}) }
+              : r.opens && now.done
+                ? { opens: r.opens }
+                : {}),
         };
       };
       /**
@@ -2577,8 +2588,18 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           // «Reintentar» (AU-100): another run with its trigger and fields, by the version that runs now; with `undo`,
           // that one undone first. Every body: `window.__autoRetry`.
           if (what === "/retry" && method === "POST") {
-            const req = (body ?? {}) as { undo?: unknown };
+            const { once, ...req } = (body ?? {}) as { undo?: unknown; once?: unknown };
             record("__autoRetry", JSON.stringify({ run: fr.id, ...req }));
+            const again = startedOnce(a, once);
+            if (again)
+              return [
+                200,
+                JSON.stringify({
+                  run: runSummary(a, again),
+                  version: again.version,
+                  was: fr.version,
+                }),
+              ];
             if (fr.test) return [200, '{"refused":"test"}'];
             if (!running) return [200, '{"refused":"unpublished"}'];
             if (req.undo === true && runViewOf(a, fr).undoable) fr.undone = Date.now();
@@ -2594,6 +2615,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
               advancing: false,
             });
             if ("refused" in made) return [200, JSON.stringify(made)];
+            if (once) starts.set(`${a.id} ${once}`, made.id);
             return [
               200,
               JSON.stringify({ run: runSummary(a, made), version: running.n, was: fr.version }),
@@ -2601,7 +2623,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
           // «Deshacer lo que hizo» (AU-18): all or nothing; `changed`, a row that changed since stops it.
           if (what === "/undo" && method === "POST") {
-            record("__autoUndo", fr.id);
+            const { wait } = (body ?? {}) as { wait?: boolean };
+            record("__autoUndo", wait ? `${fr.id} wait` : fr.id);
+            // «Cancelar la espera»: what it saved stays.
+            if (wait && fr.state !== "waiting") return [200, '{"refused":"not-waiting"}'];
             if (fr.changed)
               return [
                 200,
@@ -2611,6 +2636,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (fr.state === "waiting") {
               fr.state = "cancelled";
               delete fr.until;
+              if (!wait && runWrote(fr)) fr.undone = Date.now();
               return [200, JSON.stringify({ run: runSummary(a, fr) })];
             }
             if (!runViewOf(a, fr).undoable) return [200, '{"refused":"nothing"}'];

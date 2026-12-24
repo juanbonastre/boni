@@ -280,12 +280,15 @@ export function withLimit(
 
 /**
  * The limit a test stopped at (AU-17: «Parar por un límite dice cuál fue y lleva a ese ajuste»), whose «Registro»
- * offers «Cambiar el límite»; null when it did not stop at one of the run's limits.
+ * offers «Cambiar el límite»; null when it did not stop at one of the run's limits, or at the ceiling of the time with the
+ * automations it called (AU-112), which no setting changes.
  */
 export function stoppedByLimit(state: EditorState): RunLimit | null {
   const step = failedAt(state);
   const failure = step ? state.tests[step]?.error?.failure : undefined;
   const limit = failure?.code === "run.limit" ? failure.detail?.limit : undefined;
+  const max = failure?.detail?.max;
+  if (limit === "ms" && typeof max === "number" && max > limitsOf(state.draft).ms) return null;
   return typeof limit === "string" && (RUN_LIMIT_KEYS as readonly string[]).includes(limit)
     ? (limit as RunLimit)
     : null;

@@ -102,6 +102,7 @@ describe("«Servidor lento» (I-44)", () => {
       "api/mail/reread",
       "api/mail/propose",
       "api/data/server/measures",
+      "api/data/audit/verify",
     ])
       expect(quick(p), p).toBe(false);
     expect(quick("api/agent/pages/p_1", { live: "l_1" })).toBe(false);

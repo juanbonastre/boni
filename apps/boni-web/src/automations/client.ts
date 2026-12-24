@@ -469,6 +469,12 @@ export interface RunView {
   asks: RunAsk[];
   /** Its «Responder»'s reply, whole and plain (AU-202). Null when it gave none, or from a server of before. */
   reply: { step: string; text: string } | null;
+  /** «Cancelar la espera» stops it and leaves what it saved. False when it does not wait, or from a server of before. */
+  canStop: boolean;
+  /** The page to open (AU-134), its own or one that a run it called opened. Null when none, or from a server of before. */
+  opens: string | null;
+  /** It waits, and it or one it calls may still open a page. */
+  mayOpen: boolean;
 }
 
 /**
@@ -629,6 +635,8 @@ export interface AutomationsClient {
   retry(id: string, run: string, undo: boolean): Promise<{ run: RunSummary } | Refused>;
   /** `POST automations/:id/runs/:run/undo` (AU-18): all it saved, or nothing. */
   undoRun(id: string, run: string): Promise<{ run: RunSummary } | Refused>;
+  /** The same route with `wait`: «Cancelar la espera» (AU-203), leaving what it saved. Only when its view says `canStop`. */
+  stopWaiting(id: string, run: string): Promise<{ run: RunSummary } | Refused>;
   /** `PUT` and `DELETE automations/:id/pins/:step` (AU-93). */
   pin(id: string, step: string): Promise<{ pins: Record<string, Pin> } | Refused>;
   unpin(id: string, step: string): Promise<{ pins: Record<string, Pin> } | Refused>;
@@ -832,6 +840,9 @@ export function runViewOf(x: unknown): RunView {
       isObj(o.reply) && typeof o.reply.step === "string" && typeof o.reply.text === "string"
         ? { step: o.reply.step, text: o.reply.text }
         : null,
+    canStop: o.canStop === true,
+    opens: typeof o.opens === "string" ? o.opens : null,
+    mayOpen: o.mayOpen === true,
   };
 }
 
@@ -1019,15 +1030,22 @@ export function automationsClient(api: AutomationsApi): AutomationsClient {
       };
     },
     retry: async (id, run, undo) => {
-      const r = await api.automations(
-        "POST",
-        path(id, `/runs/${encodeURIComponent(run)}/retry`),
-        undo ? { undo: true } : {},
+      const r = await startOnce(`retry ${id} ${run} ${undo}`, (once) =>
+        api.automations("POST", path(id, `/runs/${encodeURIComponent(run)}/retry`), {
+          ...(undo ? { undo: true } : {}),
+          once,
+        }),
       );
       return isRefused(r) ? r : { run: runSummaryOf(isObj(r) ? r.run : null) };
     },
     undoRun: async (id, run) => {
       const r = await api.automations("POST", path(id, `/runs/${encodeURIComponent(run)}/undo`));
+      return isRefused(r) ? r : { run: runSummaryOf(isObj(r) ? r.run : null) };
+    },
+    stopWaiting: async (id, run) => {
+      const r = await api.automations("POST", path(id, `/runs/${encodeURIComponent(run)}/undo`), {
+        wait: true,
+      });
       return isRefused(r) ? r : { run: runSummaryOf(isObj(r) ? r.run : null) };
     },
     pin: async (id, step) => {
