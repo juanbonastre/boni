@@ -4,7 +4,7 @@
  */
 import { type Label, modelMaySee, type TypeDef } from "@boni/entities";
 import type { ProposalRow, StoredEntity, UserStore } from "@boni/store";
-import { type ReadStore, readStore } from "./tools.ts";
+import { closedNow } from "./tools.ts";
 import { deepLabel, type From, type Val } from "./values.ts";
 
 /**
@@ -34,7 +34,7 @@ export interface Memory {
 
 /**
  * Whether a proposal carries something the models may not have: a value read as such, or, with `store`, one from a
- * record the owner has closed to them since (a record gone is not a closed one).
+ * record the owner has closed to them since, also once that record is deleted (`closedNow`).
  */
 export function closedToModels(p: Pick<ProposalRow, "args">, store?: UserStore): boolean {
   const { values, origins } = p.args as { values?: Record<string, unknown>; origins?: From[] };
@@ -44,14 +44,8 @@ export function closedToModels(p: Pick<ProposalRow, "args">, store?: UserStore):
   };
   if (Object.values(values ?? {}).some(closed)) return true;
   if (!store || !origins?.length) return false;
-  const seen = readStore(store).getMany(origins.map((o) => o.e));
-  return origins.some(
-    (o, i) => store.get(o.e, { body: false }) !== null && !readable(seen[i] ?? null),
-  );
+  return closedNow(store).any(origins.map((o) => o.e));
 }
-
-const readable = (s: ReturnType<ReadStore["get"]>) =>
-  s !== null && Object.values(s.labels).every(modelMaySee);
 
 /** The question whose «Sí» made this memory, or null: it was the owner's own words, or it is older than the question. */
 export function askedFor(store: UserStore, id: string): ProposalRow | null {

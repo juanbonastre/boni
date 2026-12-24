@@ -14,6 +14,7 @@ import {
   deepLabel,
   type HistoryTurn,
   history,
+  historyNow,
   type Json,
   leaf,
   list,
@@ -51,6 +52,7 @@ import type { ChatView } from "../pageChat.ts";
 import { getPage } from "../pages.ts";
 import { fileOnScreen } from "../screen.ts";
 import { refusalCode } from "./boni.ts";
+import { runReadClosed } from "./closed.ts";
 import { chatCardOf } from "./proposal.ts";
 import {
   answerRunGoing,
@@ -166,14 +168,18 @@ export function chatMemory(
   conversation: string,
   n = CHAT_MEMORY,
 ): Labeled<ChatLine[]> | undefined {
-  const turns = history(store, conversation, n).filter((t) => !t.corrected);
+  const turns = historyNow(store, conversation, n).filter((t) => !t.corrected);
   if (!turns.length) return undefined;
   const labels: Label[] = [label("own", "personal", [{ kind: "turn", id: conversation }])];
   const lines = turns.map((t) => {
     const his = t.requestLabel && t.requestLabel.integrity === "user" ? t.requestLabel : null;
     if (his) labels.push(his);
     const parts: string[] = [];
-    for (const r of t.replies) {
+    // An answer with something the owner has closed to the models since leaves its words out too (AU-166).
+    const closed =
+      t.replies.some((r) => Object.values(r.data).some((v) => deepLabel(v).noModel)) ||
+      (!!t.run && runReadClosed(store, t.run));
+    for (const r of closed ? [] : t.replies) {
       const text = replyText(r.data);
       if (text) parts.push(text);
       for (const v of Object.values(r.data)) labels.push(deepLabel(v));

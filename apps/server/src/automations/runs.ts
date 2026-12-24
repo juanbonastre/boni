@@ -66,6 +66,7 @@ import { runRowOf } from "./acceptRunName.ts";
 import { boniTestRow } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
 import { chatRunEnded } from "./chatTurn.ts";
+import { closeKept } from "./closed.ts";
 import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
 import { type Held, heldOf, notFailures } from "./mailAgain.ts";
@@ -833,7 +834,10 @@ async function carryOn(
     cancelWait(store, r, Date.now());
     return null;
   }
-  const kept = JSON.parse(w.execution) as Execution;
+  const had = JSON.parse(w.execution) as Execution;
+  // What he closed to the models while it waited is closed to the steps that are left (AU-166).
+  const steps = closeKept(store, parseAutomation(JSON.parse(v.doc)), had.steps, () => had.started);
+  const kept: Execution = { ...had, steps };
   // The steps whose every question has an entry go on; the rest stay as they were, past their limit or not.
   const given = keptAnswers(w.answers);
   const answers: Record<string, (GivenAnswer | null)[]> = {};

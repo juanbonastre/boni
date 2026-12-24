@@ -347,6 +347,11 @@ export interface UserStore {
    * (a personal device, `setAiAccess`); no tool of the agent can.
    */
   aiAccess(): Record<TypeId, AiLevel>;
+  /**
+   * When the owner last closed something of each type to the models: its level, its mother's, or a rule on either
+   * (epoch ms). Only the types with something closed now: what was read before that instant was read open.
+   */
+  aiClosedAt(): Map<TypeId, number>;
   /** Lowering a `private` type needs `unlock` (StoreError "locked" otherwise). */
   setAiAccess(type: TypeId, level: AiLevel, by: string, opts?: { unlock?: boolean }): void;
   /** The rules that give a part of a collection its own level, oldest first. */
@@ -1514,6 +1519,25 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
         for (const a of ancestors(schema, id))
           if (levelRank(own[a]) > levelRank(level)) level = own[a];
         if (level && level !== "visible") out[id] = level;
+      }
+      return out;
+    },
+    aiClosedAt() {
+      const at = new Map(
+        db
+          .prepare(
+            `SELECT type, max(at) AS at FROM (
+               SELECT type, at FROM ai_access WHERE level != 'visible'
+               UNION ALL SELECT type, at FROM ai_rules WHERE level != 'visible') GROUP BY type`,
+          )
+          .all()
+          .map((r) => [r.type as string, r.at as number]),
+      );
+      const out = new Map<TypeId, number>();
+      if (!at.size) return out;
+      for (const id of Object.keys(schema.types)) {
+        const line = [id, ...ancestors(schema, id)].flatMap((t) => at.get(t) ?? []);
+        if (line.length) out.set(id, Math.max(...line));
       }
       return out;
     },

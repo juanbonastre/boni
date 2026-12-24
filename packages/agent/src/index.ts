@@ -47,6 +47,7 @@ export {
   chatPlanErrors,
   chatTrigger,
 } from "./chat.ts";
+export { historyNow } from "./closedSince.ts";
 export { type ConfirmView, confirmHash, confirmView, marksOf } from "./confirm.ts";
 export {
   CONVERSATION,
@@ -266,6 +267,7 @@ export {
   ARG_ROLES,
   type Area,
   type Caps,
+  closedNow,
   coreTools,
   DESTINATION_ROLES,
   EFFECTS,
@@ -278,6 +280,7 @@ export {
   fieldByName,
   fieldName,
   type InboxDecider,
+  levelsNow,
   makeCaps,
   type Net,
   neutralize,

@@ -23,7 +23,7 @@ import {
   newConnection,
   parseAutomation,
 } from "@boni/automations";
-import { label } from "@boni/entities";
+import { type Label, label } from "@boni/entities";
 import { clock, TIMED, under } from "@boni/pace";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +36,7 @@ import { AccountModels } from "../models.ts";
 import { ROUTES } from "../routes.ts";
 import { seed, typeId } from "../seed.test-util.ts";
 import { isTransient, serverAi, wireAutomationModels } from "./ai.ts";
-import { reachStore } from "./collections.ts";
+import { reachStore, storeCollections } from "./collections.ts";
 import { automationPolicy } from "./policy.ts";
 import type { RunProposalView } from "./proposal.ts";
 import { publish, setEnabled } from "./publish.ts";
@@ -63,6 +63,7 @@ import {
   answerRun,
   interruptRuns,
   pinFromRun,
+  pinStep,
   retryRun,
   runAsks,
   runsOf,
@@ -70,6 +71,7 @@ import {
   settled,
   startRun,
   undoAutomationRun,
+  unpinStep,
 } from "./runs.ts";
 import { automationView, setDeleted, testAutomation } from "./service.ts";
 import {
@@ -821,6 +823,229 @@ describe("a collection no model may read (AU-166)", () => {
     expect(t.sent.map((x) => x.req.role)).toEqual(["planner"]);
     expect(JSON.stringify(t.sent)).not.toContain("primero");
     expect(JSON.stringify(runOf(t.s, a.id, r.id))).not.toContain("primero");
+  });
+
+  const SECRET = "algo que nadie más lee";
+  const DIARIO = typeId("diario");
+  const search = (collection: string, more: object = {}): StepSpec => [
+    "Buscar",
+    "collection",
+    { collection, action: "find", where: [], ...more },
+  ];
+  const write = (text: string): StepSpec => [
+    "Redactar",
+    "write",
+    { instructions: "Resume", text: cite(text), model: null },
+  ];
+  /** `pedido` with a relation to a day of the private diary, set in its row. */
+  const withDiary = (s: UserStore) => {
+    const own = s.schema().types[PEDIDO]?.label as Label;
+    s.applySchema(
+      {
+        op: "add_field",
+        type: PEDIDO,
+        field: {
+          id: "f_dia",
+          key: "dia",
+          name: "Día",
+          type: "relation",
+          relation: { target: DIARIO, many: false },
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const day = s.list(DIARIO)[0]?.entity.id as string;
+    for (const e of s.list(PEDIDO))
+      s.update(e.entity.id, { f_dia: { value: day, label: own } }, { actor: "user" });
+  };
+
+  it("AU-166 · what another step read of a collection closed to the models, its related rows included, reaches no reader: the row fails naming the collection; an «Agente» gets a handle; code goes on computing with it", async () => {
+    const t = server({ read: () => ({ text: "resumen" }), plan: () => plan(answer("s1")) });
+    for (const level of ["private", "restricted", "opaque"] as const) {
+      t.s.setAiAccess(DIARIO, level, OWNER.device, { unlock: true });
+      const a = made(t.s, [START, search("diario"), write("$json.texto")]);
+      ok(a.publish());
+      const r = await ran(t.s, a.id, a.step("Inicio"), { nota: "x" });
+      expect(r.state, level).toBe("failed");
+      expect(r.error).toMatchObject({
+        ai: { code: "ai.private", detail: { collection: "diario" } },
+      });
+    }
+    expect(t.sent).toEqual([]);
+    withDiary(t.s);
+    const b = made(t.s, [START, search("pedido", { related: true }), write("$json.dia.texto")]);
+    ok(b.publish());
+    const r = await ran(t.s, b.id, b.step("Inicio"), { nota: "x" });
+    expect(r.error).toMatchObject({ ai: { code: "ai.private" } });
+    expect(t.sent).toEqual([]);
+    const c = made(t.s, [START, search("diario"), AGENT([])]);
+    ok(c.publish());
+    expect((await ran(t.s, c.id, c.step("Inicio"), { nota: "x" })).state).toBe("done");
+    expect(t.sent.map((x) => x.req.role)).toEqual(["planner"]);
+    expect(JSON.stringify(t.sent)).not.toContain(SECRET);
+    // The row itself is whole for what is no model, its label saying what it is.
+    const [row] = await storeCollections(t.s, {
+      actor: "user",
+      device: null,
+      zone: ZONE,
+      own: SEED,
+    }).find({ collection: "diario", where: [], sort: [], limit: 1, related: false });
+    expect(row?.json.texto).toBe(SECRET);
+    expect(row?.label.noModel).toBe(true);
+  });
+
+  it("AU-166 · a rule that closes some records of a collection closes those alone, and a total that counts one", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    orders(t.s, 3);
+    const nota = fieldOf(t.s, PEDIDO, "nota");
+    t.s.setAiRule(
+      {
+        type: PEDIDO,
+        filter: [{ field: nota, op: "contains", value: "primero" }],
+        level: "opaque",
+      },
+      OWNER.device,
+    );
+    const cols = storeCollections(t.s, { actor: "user", device: null, zone: ZONE, own: SEED });
+    const rows = await cols.find({
+      collection: "pedido",
+      where: [],
+      sort: [],
+      limit: 10,
+      related: false,
+    });
+    expect(rows.filter((r) => r.label.noModel).map((r) => r.json.nota)).toEqual(["primero"]);
+    const [total] = await cols.aggregate({ collection: "pedido", where: [], measure: "count" });
+    expect(total?.label.noModel).toBe(true);
+    const [open] = await cols.aggregate({
+      collection: "pedido",
+      where: [{ field: "nota", op: "contains", value: "ejemplo" }],
+      measure: "count",
+    });
+    expect(open?.label.noModel).toBeUndefined();
+    // Not even that nothing of a collection closed whole was there.
+    t.s.setAiAccess(DIARIO, "visible", OWNER.device, { unlock: true });
+    const [none] = await cols.aggregate({
+      collection: "diario",
+      where: [{ field: "texto", op: "contains", value: "no está" }],
+      measure: "count",
+    });
+    expect(none?.label.noModel).toBeUndefined();
+    t.s.setAiAccess(DIARIO, "opaque", OWNER.device);
+    const [shut] = await cols.aggregate({
+      collection: "diario",
+      where: [{ field: "texto", op: "contains", value: "no está" }],
+      measure: "count",
+    });
+    expect(shut?.value).toBe(0);
+    expect(shut?.label.noModel).toBe(true);
+  });
+
+  it("AU-166 · a collection closed while the run waits at a «Preguntar» is closed to the steps that are left, also for what a step made of its rows", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    const ask: StepSpec = ["Preguntar", "ask", { question: "¿Sigo?", answer: "yesNo" }];
+    const goesOn = async (steps: StepSpec[]) => {
+      t.s.setAiAccess(PEDIDO, "visible", OWNER.device, { unlock: true });
+      const a = made(t.s, steps);
+      ok(a.publish());
+      const r = await ran(t.s, a.id, a.step("Inicio"), { nota: "x" });
+      expect(r.state).toBe("waiting");
+      t.s.setAiAccess(PEDIDO, "private", OWNER.device);
+      answerAsk(t.s, askCardId(r.id, a.step("Preguntar"), 0), { yes: true }, OWNER);
+      await settled(t.s);
+      return runOf(t.s, a.id, r.id).run;
+    };
+    const read = await goesOn([START, search("pedido"), ask, write("$json.nota")]);
+    expect(read.error).toMatchObject({ ai: { code: "ai.private" } });
+    const said: StepSpec = [
+      "Juntar",
+      "edit",
+      { keep: "none", fields: [{ field: "dicho", value: cite("$json.nota") }] },
+    ];
+    const remade = await goesOn([START, search("pedido"), said, ask, write("$json.dicho")]);
+    expect(remade.error).toMatchObject({ ai: { code: "ai.private" } });
+    expect(t.sent).toEqual([]);
+  });
+
+  it("AU-166 · closed during the wait, also what no row says where from: a total, by a rule too, and a related row; a collection closed long before, that nothing kept is of, closes nothing", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    withDiary(t.s);
+    const ask: StepSpec = ["Preguntar", "ask", { question: "¿Sigo?", answer: "yesNo" }];
+    const goesOn = async (steps: StepSpec[], meanwhile: () => void) => {
+      const a = made(t.s, steps);
+      ok(a.publish());
+      const r = await ran(t.s, a.id, a.step("Inicio"), { nota: "x" });
+      expect(r.state).toBe("waiting");
+      // A run's start is the machine's own clock: what he does meanwhile is told by it too.
+      t.at.now = Date.now();
+      meanwhile();
+      answerAsk(t.s, askCardId(r.id, a.step("Preguntar"), 0), { yes: true }, OWNER);
+      await settled(t.s);
+      return runOf(t.s, a.id, r.id).run;
+    };
+    const total: StepSpec = [
+      "Contar",
+      "collection",
+      { collection: "pedido", action: "aggregate", where: [], measure: "count" },
+    ];
+    const related = search("pedido", { related: true });
+    const closed = { ai: { code: "ai.private" } };
+    // «diario» is still open here.
+    t.s.setAiAccess(DIARIO, "visible", OWNER.device, { unlock: true });
+    const dia = await goesOn([START, related, ask, write("$json.dia.texto")], () =>
+      t.s.setAiAccess(DIARIO, "opaque", OWNER.device),
+    );
+    expect(dia.error).toMatchObject(closed);
+    expect(t.sent).toEqual([]);
+    // Closed the day before the run, and no row of it read: the step after the wait goes on.
+    t.at.now -= 86_400_000;
+    t.s.setAiAccess(DIARIO, "opaque", OWNER.device);
+    t.at.now += 86_400_000;
+    for (const e of t.s.list(PEDIDO))
+      t.s.update(
+        e.entity.id,
+        { f_dia: { value: null, label: e.labels.f_dia as Label } },
+        { actor: "user" },
+      );
+    const other = await goesOn([START, related, ask, write("$json.nota")], () => {});
+    expect(other.error).toBeNull();
+    expect(t.sent).toHaveLength(1);
+    const count = await goesOn([START, total, ask, write("$json.value")], () =>
+      t.s.setAiRule(
+        {
+          type: PEDIDO,
+          filter: [{ field: fieldOf(t.s, PEDIDO, "nota"), op: "contains", value: "primero" }],
+          level: "opaque",
+        },
+        OWNER.device,
+      ),
+    );
+    expect(count.error).toMatchObject(closed);
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("AU-166 · «Probar paso» over rows kept, or pinned, from before the collection was closed gives none of them to a reader", async () => {
+    const t = server({ read: () => ({ text: "resumen" }) });
+    const a = made(t.s, [START, search("pedido"), write("$json.nota")]);
+    const input = { trigger: a.step("Inicio"), fields: { nota: "x" } };
+    const last = async () => {
+      const r = ok(await testAutomation(t.s, a.id, { ...input, step: a.step("Redactar") }, OWNER));
+      if (!("tests" in r)) throw new Error("no test");
+      expect(r.ran).toEqual([a.step("Redactar")]);
+      return JSON.stringify(r.tests[a.step("Redactar")]);
+    };
+    ok(await testAutomation(t.s, a.id, { ...input, step: a.step("Buscar") }, OWNER));
+    ok(pinStep(t.s, a.id, a.step("Buscar"), OWNER));
+    t.s.setAiAccess(PEDIDO, "opaque", OWNER.device);
+    expect(await last()).toContain("ai.private");
+    ok(unpinStep(t.s, a.id, a.step("Buscar"), OWNER));
+    expect(await last()).toContain("ai.private");
+    expect(t.sent).toEqual([]);
+    // Opened again, the same kept rows are read.
+    t.s.setAiAccess(PEDIDO, "visible", OWNER.device);
+    expect(await last()).not.toContain("ai.private");
+    expect(t.sent).toHaveLength(1);
   });
 });
 

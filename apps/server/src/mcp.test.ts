@@ -595,6 +595,52 @@ describe("each tool through its registered action and the policy (A-26, P24)", (
   });
 });
 
+describe("a related note only known to exist («solo sabe que existe»)", () => {
+  it("is named by its id: its title is neither read nor found through the note that has it", async () => {
+    const store = host.store(1);
+    const own = store.schema().types.t_proyecto?.label as Label;
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_proyecto",
+        field: {
+          id: "f_dia_ligado",
+          key: "dia_ligado",
+          name: "Día ligado",
+          type: "relation",
+          relation: { target: "t_diario", many: false },
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const day = idOf("diario/2026-10-20.md");
+    const title = "Consulta con el doctor inventado";
+    const titled = store.schema().types.t_diario?.titleField as string;
+    store.update(day, { [titled]: { value: title, label: own } }, { actor: "user" });
+    const project = idOf("proyectos/otro.md");
+    store.update(project, { f_dia_ligado: { value: day, label: own } }, { actor: "user" });
+    const asked = async () => [
+      (await tool("read", { id: project })).text,
+      (
+        await tool("query", {
+          collection: "Proyecto",
+          filter: [{ property: "Día ligado", op: "contains", value: "doctor" }],
+        })
+      ).text,
+    ];
+    try {
+      store.setAiAccess("t_diario", "visible", "prueba", { unlock: true });
+      for (const said of await asked()) expect(said).toContain(title);
+      store.setAiAccess("t_diario", "opaque", "prueba");
+      for (const said of await asked()) expect(said).not.toContain("doctor");
+      expect((await asked())[0]).toContain(day);
+    } finally {
+      store.setAiAccess("t_diario", "restricted", "prueba");
+    }
+  });
+});
+
 describe("collections as classes through the MCP (docs/clases.md)", () => {
   it("a collection made inside another: it has her properties, and her queries include its notes", async () => {
     const made = await tool("create_collection", {

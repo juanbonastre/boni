@@ -44,6 +44,7 @@ import {
 import { MEASURE, sameThing } from "../mailReview.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { type BoniRow, boniEnabled, boniOf, onNewEngine, setReviewedText } from "./boni.ts";
+import { runReadClosed } from "./closed.ts";
 import { copiesOutside } from "./copies.ts";
 import { cellArea } from "./learning.ts";
 import { ACCEPT_RUN } from "./proposal.ts";
@@ -188,6 +189,8 @@ export function casesOf(store: UserStore, r: Pick<Reviewed, "areas">): AgentCase
     const key = `${d.run}\u0000${a.collection}\u0000${a.action}`;
     let c = byKey.get(key);
     if (!c) {
+      // What it read may be closed to the models since: the «Revisora» gets nothing of it (AU-166).
+      if (runReadClosed(store, d.run)) continue;
       if (!store.journal.automationRunSteps(d.run).some((s) => s.step !== ASKED_STEP)) continue;
       c = {
         run: d.run,

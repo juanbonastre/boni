@@ -168,8 +168,13 @@ function view(c: Ctx) {
     return t;
   };
   const fields = (t: TypeDef) => t.fields.filter((f) => !f.hidden && !f.archived);
-  const titleOf = (id: string) => {
+  // A related note only known to exist (its collection or a rule keeps it from the models) is named by its id alone.
+  const openGet = (id: string) => {
     const e = roGet(id);
+    return e && !Object.values(e.labels).some((l) => l.noModel) ? e : null;
+  };
+  const titleOf = (id: string) => {
+    const e = openGet(id);
     const t = e ? c.store.schema().types[e.entity.type] : undefined;
     return e && t ? String(e.entity.values[t.titleField] ?? "") : "";
   };
@@ -220,7 +225,7 @@ function view(c: Ctx) {
       for (const f of fields(t))
         if (f.type === "relation" && props[f.name] !== undefined)
           for (const id of [s.entity.values[f.id]].flat()) {
-            const r = roGet(String(id));
+            const r = openGet(String(id));
             const rt = r ? c.store.schema().types[r.entity.type] : undefined;
             if (r && rt)
               c.seen.push({

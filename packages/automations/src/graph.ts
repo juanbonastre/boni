@@ -172,3 +172,18 @@ export function touches(automation: Automation): Touch[] {
   }
   return out;
 }
+
+/** A step and every step an arrow path reaches it from (what «Probar paso» may take from its kept test). */
+export function arrowAncestors(a: Automation, step: string): Set<string> {
+  const seen = new Set([step]);
+  const queue = [step];
+  while (queue.length) {
+    const id = queue.pop() as string;
+    for (const arrow of a.arrows)
+      if (arrow.to.step === id && !seen.has(arrow.from.step)) {
+        seen.add(arrow.from.step);
+        queue.push(arrow.from.step);
+      }
+  }
+  return seen;
+}

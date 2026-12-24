@@ -14,6 +14,7 @@ import {
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
 import type { FlowRow, ProposalEdits, ProposalRow, RequestRow, Seen, UserStore } from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
+import { historyNow } from "./closedSince.ts";
 import {
   type ConfirmRow,
   type ConfirmView,
@@ -24,7 +25,7 @@ import {
   stillCurrent,
   trusted,
 } from "./confirm.ts";
-import { history, recordTurn, type TurnChip } from "./conversations.ts";
+import { recordTurn, type TurnChip } from "./conversations.ts";
 import { TURN_READER_INPUT, turnReaderAction } from "./convert.ts";
 import { checkAnswers, type DecisionQuestion } from "./decider.ts";
 import { calibrate, levelsOf, resolve, type Thresholds } from "./decisions.ts";
@@ -2123,7 +2124,7 @@ export class Agent {
         ]),
       ),
     }));
-    const turns = (st.conversation ? history(this.o.store, st.conversation, 11) : [])
+    const turns = (st.conversation ? historyNow(this.o.store, st.conversation, 11) : [])
       // This turn is already kept (running): the history is the turns before it.
       .filter((_h, i, all) => !(st.turnRecord && i === all.length - 1))
       .slice(-10);
@@ -2219,7 +2220,7 @@ export class Agent {
 
   /** What of the owner's entities the planner gets (the audit): the history as it sees it, and the memories. */
   private plannerSees(st: RunState): Seen[] {
-    const vals = (st.conversation ? history(this.o.store, st.conversation, 11) : [])
+    const vals = (st.conversation ? historyNow(this.o.store, st.conversation, 11) : [])
       .filter((_h, i, all) => !(st.turnRecord && i === all.length - 1))
       .slice(-10)
       .flatMap((h) => h.replies.flatMap((r) => Object.values(r.data)));

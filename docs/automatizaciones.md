@@ -5139,6 +5139,20 @@ depender de revisar el JavaScript: depende de dónde corre, de qué puede tocar 
   fallar la unidad con `ai.private` y la colección, la del código de «Las hace este código» con el parámetro. Al
   publicar, una colección así conectada a un «Agente» es un problema (`connection.notAllowed`, `why: "private"`) y
   no se publica. Falta: que el editor no la ofrezca entre las que se pueden conectar, y las palabras del problema (P1).
+  Hecho en la tarea 243 (2026-12-24): hasta entonces nada ponía `noModel` en lo que lee «Buscar» y los demás pasos de
+  código, así que las filas de una colección cerrada llegaban enteras a un lector o a un «Agente». Ahora lo pone
+  `storeCollections` en cada fila de un registro cerrado (por el nivel de su colección o por una regla), en las de
+  «Incluir relacionadas» y en los totales que cuentan una; y en el correo que «Leer correo» lee. Lo que se guardó
+  antes de cerrarla se vuelve a preguntar al usarlo (`apps/server/src/automations/closed.ts`): las filas de una
+  ejecución que esperaba, las de una prueba guardada, las fijadas, lo que ve la «Revisora» y la memoria del chat de una
+  página. Una fila con su registro va por él. Lo que no dice de qué registro es (un total, lo que hizo un paso, una
+  fila relacionada) va por la hora: si en una colección de un paso anterior se cerró algo después de que ese paso
+  corriera, queda cerrado (`UserStore.aiClosedAt`); lo leído después ya lleva su etiqueta.
+  Cuando falla: ante la duda queda cerrado, y la fila lo dice con `ai.private`; se arregla repitiendo la prueba o la
+  ejecución. Límites: lo que se copia de una colección cerrada a una abierta sigue cerrado allí aunque la primera se
+  abra; un registro que pasa a cumplir una regla antigua cierra sus filas, no los totales guardados que ya lo contaban;
+  y un «Agente» parado en mitad de su propio plan sigue con lo que ya tenía. Errores: los de AU-166. Conflicto,
+  vacío y móvil: no cambian (un total de cero de una colección cerrada también va cerrado).
   Hecho en P1 de la F15: «Conectar» no la ofrece (`agentConnectable`), y el problema dice «Gastos es privada:
   quítala de este paso», con el paso de enlace en «Antes de publicar» (`words.test.ts`, `automations-ai.spec.ts`).
 - **AU-167** (F14d, hecho) · Lo que una automatización escribe sola en segundo plano sigue la regla de la

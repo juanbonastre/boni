@@ -17,7 +17,7 @@ import {
   rec,
   ScriptedProvider,
 } from "@boni/agent";
-import { type Automation, BONI_TRIGGERS, newConnection } from "@boni/automations";
+import { type Automation, BONI_TRIGGERS, cellPrint, newConnection } from "@boni/automations";
 import { type FieldDef, label, type TypeDef } from "@boni/entities";
 import { measureAsync, TIMED, under } from "@boni/pace";
 import type { UserStore } from "@boni/store";
@@ -28,6 +28,7 @@ import { addUser } from "./auth.ts";
 import { AUTO_AREA, setAutoState } from "./autoAccept.ts";
 import {
   type AgentCase,
+  casesOf,
   measuredCases,
   reviewAfterAnswer,
   rightFor,
@@ -35,7 +36,7 @@ import {
 import { wireAutomationModels } from "./automations/ai.ts";
 import { boniEnabled, onNewEngine, stepErrorCode, wireBoni } from "./automations/boni.ts";
 import { revertFlow as backToFlow, convertBoniFlows } from "./automations/convert.ts";
-import { CELL_AREA, learnAnswer } from "./automations/learning.ts";
+import { CELL_AREA, cellArea, learnAnswer } from "./automations/learning.ts";
 import { AGAIN, notFailures, unreadMails } from "./automations/mailAgain.ts";
 import { drawReadMail } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP } from "./automations/mailCap.ts";
@@ -50,7 +51,12 @@ import {
 } from "./automations/review.ts";
 import { cite, made, OWNER, ok, ran, START, type StepSpec } from "./automations/run.test-util.ts";
 import { retryRun, runsOf, runView, settled } from "./automations/runs.ts";
-import { duplicateAutomation, open as openAutomation, publishedOf } from "./automations/service.ts";
+import {
+  duplicateAutomation,
+  open as openAutomation,
+  publishedOf,
+  sha256,
+} from "./automations/service.ts";
 import { saveCalendarDefs } from "./calendarStore.ts";
 import { type Db, openDb } from "./db.ts";
 import { ensurePresets, extension, installed, MAIL_EXTENSION, setEnabled } from "./extensions.ts";
@@ -991,6 +997,15 @@ describe("tasks a mail asks for", () => {
     expect(await m.proposeFor(1, informe, true)).toEqual({ n: 2, already: 0, decided: 0 });
     expect(readers.slice(before)).toEqual(["read_message", "classify"]);
     expect([ofInforme("stale") - staleBefore, ofInforme("pending")]).toEqual([2, 2]);
+    // The mails closed to the models (AU-166): asked again, no reader gets this one, nor its decision to learn from.
+    const mailType = m.state(1).type as string;
+    const asRead = [...readers];
+    expect(decisions(store, mailType, () => "to").length).toBeGreaterThan(0);
+    store.setAiAccess(mailType, "opaque", "portatil");
+    expect(decisions(store, mailType, () => "to")).toEqual([]);
+    expect(await m.proposeFor(1, informe, true)).toMatchObject({ n: 0 });
+    expect(readers).toEqual(asRead);
+    store.setAiAccess(mailType, "visible", "portatil");
     await expect(m.proposeFor(1, dni)).rejects.toMatchObject({ code: "not-found" });
     await expect(m.proposeFor(1, "e_nada")).rejects.toMatchObject({ code: "not-found" });
     // The collections a mail may go to are worked out once while nothing they read changes (task 43: each check
@@ -2593,6 +2608,14 @@ describe("«Revisar instrucciones», Boni's automation over «Leer correo»'s pa
       expect(publishedOf(store, a.id)?.hash).toBe(published?.hash);
       const kept = publishedOf(store, a.id)?.automation.steps.find((x) => x.type === "agent");
       expect(kept?.params.instructions).toBe(HIS_AGENT);
+      // «Docencia» closed to the models since: no case of a run that had it reaches the «Revisora» (AU-166).
+      const now = publishedOf(store, a.id)?.automation as Automation;
+      const on = { automation: a.id, step: a.step("Ordenar"), collection: "docencia" };
+      const cell = { ...on, action: "create" as const, print: cellPrint(now, on.step, sha256) };
+      const areas = [{ area: cellArea(cell), collection: cell.collection, action: cell.action }];
+      expect(casesOf(store, { areas })).toHaveLength(20);
+      store.setAiAccess("t_docencia", "opaque", "d_portatil");
+      expect(casesOf(store, { areas })).toEqual([]);
     } finally {
       close();
     }
