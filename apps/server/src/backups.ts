@@ -16,6 +16,7 @@ import { MS_DAY } from "@boni/calendar";
 import { wrappedKeysIn } from "@boni/identity";
 import {
   type BackupCheck,
+  type BackupFiles,
   beforePath,
   checkBackup,
   checkingPath,
@@ -27,7 +28,7 @@ import {
   wrappedKeyProvider,
 } from "@boni/store";
 import type { Db } from "./db.ts";
-import { timed } from "./perf.ts";
+import { noteBeside } from "./perf.ts";
 
 /** A day's copy of system.db, and a sealed copy of an account's store: the daily ones and those kept apart (`before-…`). */
 const SYSTEM = /^boni-calendar-\d{4}-\d{2}-\d{2}\.db$/;
@@ -136,20 +137,17 @@ export interface StoreBackups {
   store: (account: number) => UserStore;
   /** secret.key: it opens each account's data key, kept wrapped in system.db. */
   master: Buffer;
+  /** How `startBackups` makes an account's copy: in a thread of its own (DT-36); a test gives another. */
+  copy?: (account: number, file: string, key: Buffer, files: string) => Promise<BackupFiles>;
 }
 
 const storeAt = (o: StoreBackups, a: number) => existsSync(join(o.usersDir, `${a}.db`));
 const sealedAt = (dir: string, a: number, now: Date) =>
   join(dir, `user-${a}-${dayOf(now.getTime())}.db.sealed`);
 
-/** One account's copy of the day, over the one there if there is one. Gives what the log says of it. */
-function copyStore(dir: string, a: number, key: Buffer, o: StoreBackups, now: Date): string {
-  const file = sealedAt(dir, a, now);
-  const f = timed("the daily copy", 1000, () =>
-    o.store(a).backupTo(file, key, join(dir, `user-${a}-files`)),
-  );
-  return `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`;
-}
+/** What the log says of a copy made. */
+const madeLine = (file: string, f: BackupFiles) =>
+  `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`;
 
 /**
  * Copies of each account's store (its entities, labels, log and the agent's journal), one a day, encrypted with
@@ -171,8 +169,11 @@ export function backupStoresNow(
   const made: string[] = [];
   for (const a of o.accounts()) {
     if (!storeAt(o, a)) continue;
-    if (!existsSync(sealedAt(dir, a, now)))
-      made.push(copyStore(dir, a, keys.dataKey(String(a)), o, now));
+    const file = sealedAt(dir, a, now);
+    if (!existsSync(file)) {
+      const files = join(dir, `user-${a}-files`);
+      made.push(madeLine(file, o.store(a).backupTo(file, keys.dataKey(String(a)), files)));
+    }
     prune(dir, a, keep);
   }
   return made;
@@ -196,6 +197,8 @@ function clearLeftovers(dir: string, o: StoreBackups | undefined): void {
 const AGAIN_MS = 65 * 60_000;
 /** How long the thread that opens a copy may take: past it, that round is a failure and not the copy's fault. */
 const CHECK_MS = 30 * 60_000;
+/** And the one that makes it: the first one seals every file, gigabytes on a slow disk. */
+const COPY_MS = 3 * 60 * 60_000;
 
 /** Why a copy failed, as a fixed code. */
 export const backupCode = (e: unknown): string => {
@@ -215,34 +218,31 @@ export type CheckCopy = (
   tmp: string,
 ) => Promise<BackupCheck>;
 
-/** The check itself could not be made (it took too long): it says nothing of the copy. */
+/** The check, or the copy, could not be made (it took too long): it says nothing of a copy. */
 class NotChecked extends Error {}
 
-const inThread =
-  (threads: Set<Worker>): CheckCopy =>
-  (file, key, files, tmp) =>
-    new Promise((ok, no) => {
-      const worker = new Worker(new URL("./backupWorker.ts", import.meta.url), {
-        workerData: { file, key, files, tmp },
-      });
-      threads.add(worker);
-      const late = setTimeout(() => {
-        no(new NotChecked("opening the copy took too long"));
-        void worker.terminate();
-      }, CHECK_MS);
-      late.unref?.();
-      worker.once("message", ok);
-      worker.once("error", no);
-      worker.once("exit", () => {
-        clearTimeout(late);
-        threads.delete(worker);
-        no(new NotChecked("the thread that opens the copy ended without an answer"));
-      });
+/** The one answer of a thread of backupWorker.ts; `what` it was doing, for the log, when there is none. */
+const inThread = <T>(threads: Set<Worker>, workerData: unknown, ms: number, what: string) =>
+  new Promise<T>((ok, no) => {
+    const worker = new Worker(new URL("./backupWorker.ts", import.meta.url), { workerData });
+    threads.add(worker);
+    const late = setTimeout(() => {
+      no(new NotChecked(`${what} took too long`));
+      void worker.terminate();
+    }, ms);
+    late.unref?.();
+    worker.once("message", ok);
+    worker.once("error", no);
+    worker.once("exit", () => {
+      clearTimeout(late);
+      threads.delete(worker);
+      no(new NotChecked(`${what}: the thread ended without an answer`));
     });
+  });
 
 /**
  * A copy now (if today's is missing) and then every few hours, sooner after one that failed; returns the function
- * that stops it. Each account's newest copy is then opened as a restore would, once in the server's life (A-58): one
+ * that stops it. Each store is copied by a thread of its own, with a connection opened only to read (DT-36). Each account's newest copy is then opened as a restore would, once in the server's life (A-58): one
  * that does not come back whole is made again on the spot, and only one that does lets an older one go.
  * `onEnd`: how each round went, null or a code (task 208): `damaged`, made and it does not open; `incomplete`, it
  * opens and names files that are no longer on the server's disk either; `store-gone`, an account with copies had no store.
@@ -259,7 +259,28 @@ export function startBackups(
   let stopped = false;
   let running = false;
   const threads = new Set<Worker>();
-  const open = check ?? inThread(threads);
+  const open: CheckCopy =
+    check ??
+    ((file, key, files, tmp) =>
+      inThread(threads, { file, key, files, tmp }, CHECK_MS, "opening the copy"));
+  /** One account's copy of the day, over the one there if there is one. Gives what the log says of it. */
+  const copyStore = async (o: StoreBackups, a: number, key: Buffer): Promise<string> => {
+    const file = sealedAt(dir, a, new Date());
+    // The files its records name stay until it has sealed them.
+    const release = o.store(a).files.hold();
+    const t0 = performance.now();
+    try {
+      const files = join(dir, `user-${a}-files`);
+      const asked = { file, key, files, path: join(o.usersDir, `${a}.db`) };
+      const made = o.copy
+        ? o.copy(a, file, key, files)
+        : inThread<BackupFiles>(threads, asked, COPY_MS, "the copy");
+      return madeLine(file, await made);
+    } finally {
+      release();
+      noteBeside("the daily copy", performance.now() - t0, 1000);
+    }
+  };
   /** The copies opened already, with what each lacks. */
   const checked = new Map<string, "whole" | "incomplete">();
   /** The days' copies made a second time: a disk that spoils each one is not given a new one every hour. */
@@ -322,7 +343,7 @@ export function startBackups(
       }
       for (const f of aside) renameSync(f, `${f}.damaged`);
       try {
-        console.log(`backup ${copyStore(dir, a, key, o, new Date())}`);
+        console.log(`backup ${await copyStore(o, a, key)}`);
         remade.add(today);
       } finally {
         for (const f of aside)
@@ -383,22 +404,21 @@ export function startBackups(
       console.warn(`backup failed: account ${a} has copies and its store was not there`);
       say("store-gone");
     }
-    // One account's failure leaves the others their copy.
     const o = stores;
-    const good = !o
-      ? []
-      : due.filter(([a, key]) => {
-          try {
-            if (!existsSync(sealedAt(dir, a, new Date())))
-              console.log(`backup ${copyStore(dir, a, key, o, new Date())}`);
-            return true;
-          } catch (e) {
-            say(failed(e));
-            return false;
-          }
-        });
-    if (!o || !good.length) return end(code);
+    if (!o || !due.length) return end(code);
     void (async () => {
+      // One account's failure leaves the others their copy.
+      const good: typeof due = [];
+      for (const [a, key] of due) {
+        if (stopped) return;
+        try {
+          if (!existsSync(sealedAt(dir, a, new Date())))
+            console.log(`backup ${await copyStore(o, a, key)}`);
+          good.push([a, key]);
+        } catch (e) {
+          if (!stopped) say(failed(e));
+        }
+      }
       for (const [a, key] of good) {
         if (stopped) return;
         try {

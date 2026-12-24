@@ -20,6 +20,7 @@ import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
 import { note, noteBeside, watchSlowness } from "./perf.ts";
+import { ReadThreads } from "./readThreads.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { SlowDays } from "./slowDays.ts";
@@ -338,6 +339,9 @@ const stopSlowness = watchSlowness(console.warn, {
   keep: (minute) => slowDays.add(minute),
 });
 const measures = agent.hasData ? new ServerMeasures(agent, slowDays) : null;
+// Whole collections are read by a thread of its own (DT-36), started now: until it is ready, the server reads them.
+const reads = agent.hasData ? new ReadThreads(agent) : null;
+reads?.start();
 const checkpoints = onDisk
   ? startCheckpoints({
       paths: () => agent.storePaths(),
@@ -358,6 +362,7 @@ const app = makeApp({
   mails,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
   ...(measures ? { measures } : {}),
+  ...(reads ? { reads } : {}),
   trustedProxies: new Set(
     (process.env.BONI_TRUSTED_PROXIES ?? "")
       .split(",")

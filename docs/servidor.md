@@ -394,8 +394,8 @@ Cómo va el servidor se ve sin entrar en su máquina: en Ajustes → Servidor, �
 (también con un token solo de lectura). Sale de lo que ya había: las cuentas de `cli.ts diagnose` y la línea «slow in the last
 minute» del registro, que siguen donde estaban.
 - **Lentitud**: cada minuto lento se suma a su día en `slow-days.json`, junto a las bases de datos: qué tardó más de lo suyo
-  (una petición por su ruta, más de 1 s; un guardado, más de 250 ms; la copia diaria; pasar el WAL a la base, que lo hace
-  otro hilo y no para a nadie) y qué función tuvo parado al servidor más de medio segundo, con cuántas veces, lo peor y la
+  (una petición por su ruta, más de 1 s; un guardado, más de 250 ms; la copia diaria; pasar el WAL a la base; lo de
+  otro hilo se cuenta también, y `server_measures` lo marca con `beside`: no para a nadie) y qué función tuvo parado al servidor más de medio segundo, con cuántas veces, lo peor y la
   última. Se guardan 14 días y sobreviven a un reinicio; `since` dice desde cuándo, así que un día que no está no tuvo
   nada lento. Son nombres del código y números.
 - **Espacio**: cada colección con su historial, los ficheros, los textos de los modelos, la auditoría, los planes de los
@@ -421,6 +421,46 @@ minute» del registro, que siguen donde estaban.
 - **Conflicto**: dos a la vez comparten la misma lectura; una colección que se cierra mientras se mide ya no se dice.
 - **Vacío**: «Nada lento desde…», «Sin turnos». Un servidor de antes no tiene «Medidas».
 - **Móvil**: las mismas listas en una columna.
+
+## Lecturas largas (2026-12-24, tareas 173 y 174, DT-36, A-59)
+Lo que lee un almacén entero, o una colección entera, lo hace otro hilo con una conexión abierta solo para leer, y el
+servidor contesta a los demás mientras tanto. Extiende lo que ya hacían las medidas (A-56) y abrir una copia (A-58).
+- **Un hilo para cada una**: la copia diaria (`backupWorker.ts`), la exportación y «Comprobar registro» (`longWorker.ts`).
+  Empieza, contesta y se acaba. La exportación llega al servidor en cuatro trozos de 1 MB que se usan otra vez cuando se han
+  enviado, así que ni un hilo ni otro guardan más por lento que sea quien descarga.
+- **Un hilo que se queda** (`readWorker.ts`), para colecciones enteras: las filas que pide la app y `query`, `search` y
+  `read` por título de un asistente. Cargar su código tarda más que leer, por eso no se hace uno cada vez. Ocupa unos
+  65 MB. La política y la auditoría siguen en el servidor: el hilo solo lee, y dice qué leyó.
+- **Lo mismo que antes**: cada lectura ve el almacén en un solo momento (`UserStore.still`), con todo lo guardado hasta entonces.
+  La limpieza de ficheros espera a que acaben la copia y la exportación (`files.hold`), porque los leen después que los registros.
+
+Medido con almacenes inventados: uno del tamaño del real (5.900 registros, 25.000 cambios, 516 MB con ficheros) y otro del
+triple. Cada fila dice lo más que esperó otra petición mientras tanto, pidiendo una cada 10 ms. Un NAS tarda unas quince veces
+más que la máquina en la que se midió (una consulta parecida: 0,1 s aquí y 1,5 s allí).
+
+| Mientras se hace | Antes | Después | Antes, el triple | Después, el triple |
+|---|---|---|---|---|
+| La exportación | 3,8 s | 11 ms | 11,1 s | 16 ms |
+| La copia diaria | 3,8 s | 11 ms | 12,4 s | 34 ms |
+| «Comprobar registro» | 6,3 s | 6 ms | 22,7 s | 5 ms |
+| Las filas de una colección | 285 ms | 3 ms | 298 ms | 3 ms |
+| Una consulta de un asistente | 69 ms | 3 ms | 239 ms | 8 ms |
+
+Lo que se pide tarda lo mismo que antes; lo que cambia es que no espera nadie más. Sin medir: cuánto frena el disco de un NAS a
+un guardado mientras el hilo de la copia lee y escribe en él.
+
+**Cuando falla**
+- **Límites**: una lectura del hilo que se queda tiene un minuto desde que le toca, y la copia tres horas. Pasado ese tiempo el
+  hilo se acaba. Una exportación de la que no se descarga nada más en diez minutos se corta. Hacerla, y «Comprobar registro»,
+  no tienen límite de tiempo; pedir la comprobación dos veces a la vez hace una, y exportar dos veces a la vez, dos.
+- **Errores**: si el hilo que se queda no está listo, se acaba o no puede, el servidor lee él mismo, como antes, y nadie ve un
+  error; lo dice en su registro, y si el hilo se acabó no empieza otro hasta un minuto después. Solo falla la lectura que lo dejó
+  sin memoria o pasó de su minuto, también si se repite mientras no hay hilo: leerla en el servidor lo pararía entero. Una exportación que falla antes de empezar es un error, y una que se corta a medias se corta
+  también para quien descarga, que no la toma por entera. Una copia que falla se dice y se repite como siempre (A-58).
+- **Conflicto**: lo que se guarda durante una exportación o una copia no está en ella, tampoco en su registro de cambios; está en
+  la siguiente. Una mudanza que necesita su copia espera a que acabe la que se está haciendo, hasta la hora siguiente.
+- **Vacío**: una cuenta sin datos se lee igual.
+- **Móvil**: nada cambia en las apps, ni hace falta una versión nueva.
 
 ## Actualizarse (2026-12-23, tarea 230, A-51)
 Una versión publicada se instala desde la app (Ajustes → Servidor, también en el móvil) con el código de un solo uso del

@@ -129,6 +129,13 @@ export interface FileStore {
   status(): FilesProgress;
   /** Marks what no record cites and removes what has not been cited for 30 days (DT-03); only once on disk. */
   sweep(now: number): Swept;
+  /**
+   * No sweep removes a file until what this gives is called: a thread that copies or exports the store reads its files
+   * after its records, and one gone in between would be missing from the copy (DT-36). The sweep comes back the next hour.
+   */
+  hold(): () => void;
+  /** Whether a sweep would remove nothing now (`hold`). */
+  held(): boolean;
   /** Hard links of the files on disk into another store's folder (a copy's: `copyTo`); a copy where links fail. */
   linkInto(dir: string): number;
   /** Removes the folder of a store with no file of its own (`:memory:`). */
@@ -294,6 +301,8 @@ export function openFiles(
   const root = dir ?? mkdtempSync(join(tmpdir(), "boni-files-"));
   if (!o.readOnly) ensureDir(root);
   const at = (sha256: string) => pathIn(root, sha256);
+  /** Who reads the files for long now (`hold`). */
+  const holds = new Set<object>();
 
   const phaseQ = db.prepare("SELECT v FROM file_store WHERE k = 'phase'");
   const phase = (): FilesPhase => {
@@ -592,9 +601,15 @@ export function openFiles(
         bad,
       };
     },
+    hold() {
+      const one = {};
+      holds.add(one);
+      return () => void holds.delete(one);
+    },
+    held: () => holds.size > 0,
     sweep(t) {
       const out: Swept = { uncited: 0, removed: 0, orphans: 0 };
-      if (phase() !== "disk") return out;
+      if (phase() !== "disk" || holds.size) return out;
       // Every hash a record, a pending proposal or a setting names (a file field's value, an embed in a text): a
       // trashed record cites nothing, so Undo within the 30 days finds its file and after them does not (DT-03).
       const cited = new Set<string>();

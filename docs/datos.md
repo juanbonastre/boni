@@ -289,7 +289,7 @@ un tope de 512 MB) ya no vale. En igualdad de condiciones:
 | | SQLite por espacio (una carpeta) | Postgres como centro |
 |---|---|---|
 | Varios escritores | Un escritor por espacio con transacciones cortas: sobra para una persona, sus agentes y un equipo (su historia entera son 24.637 operaciones) | Muchos a la vez sin turnarse; se nota con muchas personas en el mismo espacio |
-| Lecturas largas | Paran el servidor si van en su hilo (tareas 173 y 174): hay que llevarlas a hilos de solo lectura (DT-36) | Fuera del hilo del servidor por construcción |
+| Lecturas largas | Paran el servidor si van en su hilo (tareas 173 y 174): las largas van en hilos de solo lectura (DT-36) | Fuera del hilo del servidor por construcción |
 | Corrección | Una transacción síncrona no se entrelaza con nada | Cada espera dentro de una transacción es un punto donde entra otra petición: una clase de errores nueva en todo el código que hoy da eso por hecho |
 | Permisos | En el código (DT-20 a DT-22); entre espacios aísla el fichero | Los mismos en el código, más reglas por fila como segunda barrera; un filtro mal puesto cruza espacios |
 | Observaciones, vectores, lugar, texto | SQLite más Parquet con DuckDB (medido); vectores y cercanía, sin medir | Extensiones maduras (series, vectores, geografía, búsqueda en español) en un solo motor; para sumar años enteros, Parquet con DuckDB sigue siendo más rápido |
@@ -316,10 +316,15 @@ no depende de ninguna app (A-02), y los hechos de D2 son filas que solo se añad
 esos motores replican. El modelo no cambia con el motor: hechos en una tabla, permisos como reglas de fila,
 observaciones en tablas partidas o en Parquet, ficheros en disco o en un almacén de objetos.
 
-- **DT-36** (D3, pendiente) · Las lecturas largas (una colección entera, la búsqueda, la exportación, `diagnose`, la
+- **DT-36** (D3, en parte) · Las lecturas largas (una colección entera, la búsqueda, la exportación, `diagnose`, la
   copia diaria) corren en hilos de solo lectura con su propia conexión; el hilo del servidor se queda con las
-  escrituras y con leer un registro. Es lo que piden las tareas 173 y 174; si llegan antes, traen este punto. Las
-  medidas del servidor ya van así (tarea 247, A-56: `openUserStore` con `readOnly`, `measureWorker.ts`).
+  escrituras y con leer un registro. Es lo que piden las tareas 173 y 174, que trajeron este punto antes que el resto
+  de D3 (2026-12-24, A-59; cómo y cuánto, en `docs/servidor.md`, «Lecturas largas»). Van así la copia diaria, la
+  exportación, «Comprobar registro», las filas de una colección que pide la app, y `query`, `search` y `read` por título
+  de un asistente de fuera; también las medidas del servidor (A-56), y `diagnose` es un proceso aparte. Se quedan en el
+  hilo del servidor, porque la medida dice que lo paran poco (con el almacén inventado de su tamaño, de 8 a 42 ms cada
+  una): Ctrl+K, las cifras y tablas de una página, y las colecciones que leen el planificador, el agente de Boni y las automatizaciones; y
+  la copia de antes de una mudanza, que se hace una vez.
 
 ## 5. Recursos del servidor
 

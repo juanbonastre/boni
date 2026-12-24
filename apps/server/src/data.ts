@@ -512,7 +512,10 @@ export function listRows(
   const def = userTypes(store).find((t) => t.id === type);
   if (!def) throw new DataError("not-found");
   // A mother's table has her daughters' rows too, each with its own collection (docs/clases.md §2.3; D-11).
-  const all = store.entities(type, { deep: true }).sort((a, b) => b.updated - a.updated);
+  // Their values alone, as a table shows them (A-49).
+  const all = store
+    .entities(type, { deep: true, body: false })
+    .sort((a, b) => b.updated - a.updated);
   const { page, total, next } = rowPage(all, after);
   return {
     ...asShown(store, def, page),

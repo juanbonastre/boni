@@ -24,6 +24,7 @@ import {
   backupStoresNow,
   backupsKept,
   type CheckCopy,
+  type StoreBackups,
   startBackups,
 } from "./backups.ts";
 import { type Db, openDb } from "./db.ts";
@@ -280,7 +281,11 @@ describe("backups", () => {
     const sha = store.putFile(new Uint8Array(200_000).fill(7), "image/png");
     const out = join(root, "backups");
     const master = randomBytes(32);
-    const o = { usersDir: users, accounts: () => [1], store: () => store, master };
+    const o: StoreBackups = { usersDir: users, accounts: () => [1], store: () => store, master };
+    /** Copies made here from now on, not by their thread: for a disk that refuses, and for a clock that is not real. */
+    const copyHere = () => {
+      o.copy = async (_, ...to) => store.backupTo(...to);
+    };
     const today = new Date().toISOString().slice(0, 10);
     /** One round, as the server's start runs it: its code once every copy is made and opened. */
     const round = (keep = 14, check?: CheckCopy) =>
@@ -319,10 +324,36 @@ describe("backups", () => {
       sys.close();
       rmSync(root, { recursive: true, force: true });
     };
-    return { sys, store, sha, out, users, names, o, round, back, close };
+    return { sys, store, sha, out, users, names, o, copyHere, round, back, close };
   };
 
   const whole = { records: 0, files: 0, missing: [] };
+
+  it("DT-36 · a store's copy is made by a thread of its own: the server's connection does none of it, goes on writing, and keeps the files it has to read", async () => {
+    const c = copying();
+    try {
+      const here = vi.spyOn(c.store, "backupTo");
+      const hold = vi.spyOn(c.store.files, "hold");
+      const going = c.round();
+      expect(c.store.files.held()).toBe(true);
+      // Written while it is copied: what the copy has is whole either way.
+      c.store.putFile(new Uint8Array(100_000).fill(9), "image/png");
+      expect(await going).toBeNull();
+      expect(here).not.toHaveBeenCalled();
+      expect(hold).toHaveBeenCalledTimes(1);
+      expect(c.store.files.held()).toBe(false);
+      expect(c.back().missing).toEqual([]);
+      // What the disk refuses its thread is told as what it is, and holds nothing afterwards.
+      rmSync(c.names.sealed);
+      rmSync(c.names.files, { recursive: true });
+      writeFileSync(c.names.files, "not a folder");
+      expect(await c.round()).toBe("failed");
+      expect(existsSync(c.names.sealed)).toBe(false);
+      expect(c.store.files.held()).toBe(false);
+    } finally {
+      c.close();
+    }
+  });
 
   it("A-58 · the first day's copies open with that day's system.db; an account made later that day has its key in it too", async () => {
     const c = copying();
@@ -392,6 +423,7 @@ describe("backups", () => {
         await c.round();
       }
       rmSync(c.names.sealed);
+      c.copyHere();
       const full = vi.spyOn(c.store, "backupTo").mockImplementation(() => {
         throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
       });
@@ -465,6 +497,7 @@ describe("backups", () => {
 
   it("A-58 · an account with copies whose store is gone is said at once and until the next start, and the copies of the empty one opened in its place push none out meanwhile", async () => {
     const c = copying();
+    c.copyHere();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       await c.round();
@@ -498,6 +531,7 @@ describe("backups", () => {
 
   it("A-58 · a damaged file that cannot be sealed again now (a full disk) stays, and is mended once there is room; one the server has damaged too is never thrown away; a copy that lacks a file lets a whole one stay", async () => {
     const c = copying();
+    c.copyHere();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       await c.round();
@@ -541,6 +575,7 @@ describe("backups", () => {
 
   it("A-58 · a copy that never opens is made again once a day, not every hour", async () => {
     const c = copying();
+    c.copyHere();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     try {
       const made = vi.spyOn(c.store, "backupTo");
