@@ -381,7 +381,7 @@ export function storeCollections(
         ...done.stored,
         entity: { ...done.stored.entity, version: seen },
       });
-      const held = [...done.clashes.map((x) => x.field), ...done.joined].flatMap(
+      const held = [...done.clashes.map((x) => x.field), ...done.joined, ...done.asRead].flatMap(
         (f) => t.fields.find((x) => x.id === f)?.key ?? [],
       );
       return held.length ? { ...row, held } : row;

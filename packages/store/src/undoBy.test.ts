@@ -238,6 +238,114 @@ describe.each([{}, { history: "ops" as const }])("with the history as %o", (mode
     expect(has()).toBe(true);
   });
 
+  it("DT-17: a column or a collection it made stays while another has something in it, also in the trash, and it is said whose", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1" }), ana).entity.id;
+    const since = now();
+    const field = { id: "f_nota", key: "nota", name: "Nota", type: "text" as const, label: OWNER };
+    s.applySchema({ op: "add_field", type: "t_tarea", field }, bot("r1"));
+    s.update(x, w({ nota: "del robot" }), bot("r1"));
+    s.update(x, w({ nota: "mía" }), ana);
+    s.remove(x, ana);
+    s.applySchema(
+      { op: "create_type", type: { ...tarea(), id: "t_nueva", key: "nueva", name: "Nueva" } },
+      bot("r2"),
+    );
+    const y = s.create("t_nueva", w({ a: "mía" }), ana).entity.id;
+    const kept = s.undoBy(BOT, since, back).kept;
+    expect(kept).toContainEqual({ target: "t_tarea", field: "f_nota", by: "user:portatil" });
+    expect(kept).toContainEqual({ target: "t_nueva", field: null, by: "user:portatil" });
+    expect(s.schema().types.t_tarea?.fields.find((f) => f.id === "f_nota")?.archived).toBeFalsy();
+    expect(s.schema().types.t_nueva?.archived).toBeFalsy();
+    expect(s.get(x)?.entity.values.f_nota).toBe("mía");
+    expect(values(s, y)).toBe("mía--");
+  });
+
+  it("DT-17: a column it made stays for what another wrote in it under its own last word, and its changes there before it are said", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1" }), ana).entity.id;
+    const since = now();
+    const field = { id: "f_nota", key: "nota", name: "Nota", type: "text" as const, label: OWNER };
+    const name = { op: "rename_field", type: "t_tarea", field: "f_b", key: "b" } as const;
+    s.applySchema({ ...name, name: "Otra", label: OWNER }, bot("r1"));
+    s.applySchema({ op: "add_field", type: "t_tarea", field }, bot("r2"));
+    s.update(x, w({ nota: "mía" }), ana);
+    s.update(x, w({ nota: null }), bot("r3"));
+    s.update(x, w({ c: "mía" }), ana);
+    const r = s.undoBy(BOT, since, back);
+    expect(r).toMatchObject({
+      changes: 1,
+      kept: [
+        { target: "t_tarea", field: "f_nota", by: "user:portatil" },
+        // The name it gave another column before: nothing of a collection goes back from under a later change.
+        { target: "t_tarea", field: null, by: null },
+      ],
+      runs: ["r3"],
+    });
+    const fields = s.schema().types.t_tarea?.fields.filter((f) => !f.archived);
+    expect(fields?.map((f) => f.name)).toEqual(["a", "Otra", "c", "Nota"]);
+    expect(s.get(x)?.entity.values.f_nota).toBe("mía");
+  });
+
+  it("DT-17: of a text, what is left of its words though another wrote among them is said; of a value, nothing is", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1", b: "2027-01-01", [BODY]: "Uno." }), ana).entity.id;
+    const since = now();
+    const said = "Uno.\n\nLa reserva es a las nueve.";
+    s.update(x, w({ b: "2027-03-01", [BODY]: said }), bot("r1"));
+    s.update(x, w({ b: "2027-03-05", [BODY]: said.replace("nueve", "diez") }), ana);
+    s.update(
+      x,
+      w({ b: "2027-04-01", [BODY]: `${said.replace("nueve", "diez")}\n\nFin.` }),
+      bot("r2"),
+    );
+    expect(s.undoBy(BOT, since, back).kept).toEqual([
+      { target: x, field: BODY, by: "user:portatil" },
+    ]);
+    expect(s.get(x)?.entity.values.f_b).toBe("2027-03-05");
+    expect(s.get(x)?.entity.body).toBe(said.replace("nueve", "diez"));
+  });
+
+  it("DT-17: what it wrote in a text under another's words stays with them, and it is said", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1", [BODY]: "Uno.\n\nDos." }), ana).entity.id;
+    const since = now();
+    s.update(x, w({ [BODY]: "Uno.\n\nDel robot.\n\nDos." }), bot("r1"));
+    s.update(x, w({ [BODY]: "Uno.\n\nDel robot.\n\nDos, mías." }), ana);
+    s.update(x, w({ [BODY]: "Uno.\n\nDel robot.\n\nDos, mías.\n\nFin." }), bot("r2"));
+    const r = s.undoBy(BOT, since, back);
+    expect(s.get(x)?.entity.body).toBe("Uno.\n\nDel robot.\n\nDos, mías.");
+    expect(r.kept).toEqual([{ target: x, field: BODY, by: "user:portatil" }]);
+    expect(r.runs).toEqual([]);
+  });
+
+  it("DT-17: a record it took out of the trash and put back in it stays in it, as another left it", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1" }), ana).entity.id;
+    s.remove(x, ana);
+    const since = now();
+    s.restore(x, bot("r1"));
+    s.remove(x, bot("r2"));
+    s.update(x, w({ b: "2" }), ana);
+    expect(s.undoBy(BOT, since, back).kept).toEqual([]);
+    expect(s.get(x)?.entity.deleted).toBeDefined();
+  });
+
+  it("DT-17: undoing what one did, brought back since, does not touch what another did again", () => {
+    const { s, now } = start(mode);
+    const x = s.create("t_tarea", w({ a: "1", b: "1" }), ana).entity.id;
+    const since = now();
+    s.update(x, w({ a: "bot" }), bot("r1"));
+    s.update(x, w({ b: "ana" }), ana);
+    // The person takes back what the assistant did, and then that: both are of its own hand.
+    s.undoBy(BOT, since, back);
+    expect(values(s, x)).toBe("1ana-");
+    s.undoRun("undo1", ana);
+    expect(values(s, x)).toBe("botana-");
+    s.undoBy("user:portatil", since, { ...back, run: "undo2" });
+    expect(values(s, x)).toBe("bot1-");
+  });
+
   it("DT-17: many random lives: each field holds what a plain account of them says", () => {
     let seed = 11;
     const rnd = (n: number) => {

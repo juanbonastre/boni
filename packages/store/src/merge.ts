@@ -62,6 +62,8 @@ export interface Merged {
   clashes: Clash[];
   /** The texts that hold both changes: what is stored is neither writer's own. */
   joined: string[];
+  /** The fields this write says as they were read and others changed since: they hold the others' value. */
+  asRead: string[];
   /** The fields others wrote since that reading, written here or not: this writer has not seen what they hold. */
   unseen: string[];
 }
@@ -69,7 +71,7 @@ export interface Merged {
 export interface MergeOptions {
   strict?: boolean;
   /** What this writer wrote itself, beside its own run's (an assistant whose every call is a run of its own). */
-  own?: (w: Writer) => boolean;
+  own?: (w: Writer, field: string) => boolean;
 }
 
 export interface Merger {
@@ -310,6 +312,7 @@ export function openMerger(o: {
           stored: o.update(id, writes, meta),
           clashes: [],
           joined: [],
+          asRead: [],
           unseen: [],
         });
         const e = cur.entity;
@@ -330,9 +333,11 @@ export function openMerger(o: {
         const go: Writes = {};
         const clashes: Clash[] = [];
         const joined: string[] = [];
-        const own = (x: { by: Writer }) =>
-          (meta.run !== undefined && x.by.run === meta.run) || !!opts.own?.(x.by);
+        const asRead: string[] = [];
+        const ownIn = (f: string) => (x: { by: Writer }) =>
+          (meta.run !== undefined && x.by.run === meta.run) || !!opts.own?.(x.by, f);
         for (const [f, w] of Object.entries(writes)) {
+          const own = ownIn(f);
           const text = f === BODY || def.fields.find((x) => x.id === f)?.type === "longtext";
           const list = writers.get(f) ?? [];
           // What others wrote that this writer has not seen. Its own later value settled what was under it; a text may
@@ -353,7 +358,11 @@ export function openMerger(o: {
           const other = held.find((x) => x.by.person !== person)?.by;
           // Both wrote the same, or this one says only what it read: what is there stays. Who wrote there since and says
           // again what it had is taking back or repeating its own.
-          if (same(mine, now) || (same(mine, then) && !again)) continue;
+          if (same(mine, now)) continue;
+          if (same(mine, then) && !again) {
+            asRead.push(f);
+            continue;
+          }
           if (opts.strict) throw refused(id, `another wrote ${f}`);
           const both = text ? together(list, now, mine, own) : null;
           if (both !== null) {
@@ -381,7 +390,8 @@ export function openMerger(o: {
           stored: Object.keys(go).length ? o.update(id, go, meta) : cur,
           clashes,
           joined,
-          unseen: [...writers].filter(([, l]) => l.some((x) => !own(x))).map(([f]) => f),
+          asRead,
+          unseen: [...writers].filter(([f, l]) => l.some((x) => !ownIn(f)(x))).map(([f]) => f),
         };
       }),
     unseen(id, read, own) {

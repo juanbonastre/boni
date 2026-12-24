@@ -12,6 +12,7 @@ import {
   type ToolDef,
   ToolError,
   type ToolRegistry,
+  trusted,
   type Val,
 } from "@boni/agent";
 import { MS_DAY } from "@boni/calendar";
@@ -180,6 +181,21 @@ export function offerClashes(
       { type: values.type, id: values.id, values: values.values },
       hand,
     );
+    // A field it emptied, which has no row there: said too, or an app that only paints these would not tell of it.
+    for (const c of list) {
+      const key = keyOf(def, c.field);
+      if (key === null || (c.left ?? null) !== null) continue;
+      const f = def.fields.find((x) => x.id === c.field);
+      shown.rows.push({
+        arg: `values.${key}`,
+        role: "content",
+        value: "",
+        integrity: c.label.integrity,
+        sources: c.label.sources.map((s) => s.kind),
+        marks: [],
+        ...(f && trusted(f.label) ? { name: f.name } : {}),
+      });
+    }
     const ran = run.get(who) ?? null;
     const name = ran ? nameOfRun(store, ran) : "";
     const clash: ClashView = {

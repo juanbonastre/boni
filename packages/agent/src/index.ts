@@ -48,7 +48,7 @@ export {
   chatTrigger,
 } from "./chat.ts";
 export { historyNow } from "./closedSince.ts";
-export { type ConfirmView, confirmHash, confirmView, marksOf } from "./confirm.ts";
+export { type ConfirmView, confirmHash, confirmView, marksOf, trusted } from "./confirm.ts";
 export {
   CONVERSATION,
   type ConversationInfo,

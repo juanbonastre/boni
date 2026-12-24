@@ -3,6 +3,7 @@ import type { Label, Value } from "@boni/entities";
 import { StoreError } from "./errors.ts";
 import type { History } from "./history.ts";
 import type { OpMeta, StoredEntity } from "./store.ts";
+import { splices } from "./textDiff.ts";
 
 /**
  * «Deshacer lo que hizo este asistente desde ayer» (docs/datos.md DT-17): everything one actor changed since a moment,
@@ -85,6 +86,27 @@ function grouped<K, V>(list: readonly V[], key: (v: V) => K): Map<K, V[]> {
   }
   return out;
 }
+/** Whether something the actor put in a text is still in it after these changes, the oldest first: each of its letters. */
+function remains(line: readonly { mine: boolean; was: Value; now: Value }[]): boolean {
+  let text = line[0]?.was ?? "";
+  // One mark for each letter of the text: whether the actor put it.
+  let marks = typeof text === "string" ? "0".repeat(text.length) : "";
+  for (const x of line) {
+    const [from, to] = [text, x.now].map((v) => (typeof v === "string" ? v : "")) as [
+      string,
+      string,
+    ];
+    let next = "";
+    let at = 0;
+    for (const [cut, gone, came] of splices(from, to)) {
+      next += marks.slice(at, cut) + (x.mine ? "1" : "0").repeat(came.length);
+      at = cut + gone.length;
+    }
+    marks = next + marks.slice(at);
+    text = to;
+  }
+  return [...marks].some((m, i) => m === "1" && (text as string).charAt(i).trim() !== "");
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export function openUndoBy(o: {
@@ -112,8 +134,39 @@ export function openUndoBy(o: {
     meta: OpMeta,
   ) => unknown;
   trash: (id: string, meta: OpMeta, deleted: boolean) => unknown;
+  /** The columns, and the collections whole (no `field`), that taking back a collection's change would stop showing. */
+  hides: (seq: number) => { type: string; field?: string }[];
+  /** The records of a collection, those in the trash too: one can come back. */
+  records: (type: string) => StoredEntity[];
+  /** Whether a field is a text, where what two write can both stay. */
+  isText: (type: string, field: string) => boolean;
 }): UndoBy {
   const { db, history } = o;
+
+  /**
+   * What another put where a collection's change let him, a column's values or a new collection's records, and is there
+   * or would be once the actor's own is taken back: taking the change back too would take it out of his sight.
+   */
+  function inTheWay(seq: number, mine: ReadonlySet<number>): Omit<Kept, "target"> | null {
+    for (const { type, field } of o.hides(seq))
+      for (const { entity: e } of o.records(type)) {
+        const theirs = history
+          .read("WHERE target = ? AND seq > ? AND undoes IS NULL ORDER BY seq DESC", [e.id, seq])
+          .filter(({ row }) => !mine.has(Number(row.seq)) && o.active(Number(row.seq)));
+        for (const { row, content } of theirs) {
+          const by = (row.by as string | null) ?? null;
+          if (field === undefined) return { field: null, by };
+          const [was, now] = [content.before, content.after].map((x) => {
+            const state = (x ?? {}) as State;
+            return (state.entity ?? state).values;
+          });
+          if (!now || !Object.hasOwn(now, field) || same(was?.[field], now[field])) continue;
+          if ((now[field] ?? null) !== null) return { field, by };
+          break;
+        }
+      }
+    return null;
+  }
 
   /** Whether an operation after `seq` on that record, still in effect, is not one of these. */
   const others = db.prepare(
@@ -149,12 +202,14 @@ export function openUndoBy(o: {
           by: (row.by as string | null) ?? null,
           mine: set.has(Number(row.seq)),
           before,
+          now,
           fields,
           moved: before.type !== undefined,
         };
       });
     // Its making, its going to the trash or another collection: the record's own, not a field's.
-    const whole = line.findLast((x) => x.kind !== "update" || x.moved);
+    const wholes = line.filter((x) => x.kind !== "update" || x.moved);
+    const whole = wholes.at(-1);
     const made = line.find((x) => x.mine && x.kind === "create");
     const lastOther = line.findLast((x) => !x.mine);
     if (made || line.some((x) => x.mine && x.moved)) {
@@ -165,8 +220,12 @@ export function openUndoBy(o: {
       kept.push({ target, field: null, by: whole.by });
       return 0;
     }
+    // Its goings to the trash and back since another's last: where the first of them found it is where it returns.
+    const goings = wholes.slice(wholes.findLastIndex((x) => !x.mine) + 1);
+    const trashed = goings[0]?.kind === "restore";
+    const moves = goings.length > 0 && trashed !== (cur.entity.deleted !== undefined);
     // Brought back from the trash by the actor and changed by another after: it stays out of it.
-    const lives = whole?.mine && whole.kind === "restore" && lastOther && lastOther.seq > whole.seq;
+    const lives = moves && trashed && lastOther && lastOther.seq > (goings[0]?.seq ?? 0);
     if (lives) kept.push({ target, field: null, by: lastOther.by });
     const movedBy = line.findLast((x) => x.moved);
     const gone = new Set<number>();
@@ -201,16 +260,25 @@ export function openUndoBy(o: {
         continue;
       }
       for (const s of tail) gone.add(s);
+      // Words it wrote in a text before another did, which that one kept.
+      const upTo = wrote.length - tail.length;
+      const under = wrote.slice(0, upTo).map((x) => {
+        const [was, now] = [x.before, x.now].map(
+          (v) => (field === BODY ? v.body : v.values?.[field]) ?? null,
+        );
+        return { mine: x.mine, was: was ?? null, now: now ?? null };
+      });
+      if ((field === BODY || o.isText(cur.entity.type, field)) && remains(under))
+        kept.push({ target, field, by: wrote[upTo - 1]?.by ?? null });
       if (same(had, now)) continue;
       if (field === BODY) state.body = had as string | null;
       else state.values[field] = had;
       state.labels[field] = from.before.labels?.[field] ?? null;
     }
     if (state.body !== undefined || Object.keys(state.values).length) o.update(target, state, meta);
-    if (whole?.mine && !lives && (whole.kind === "delete" || whole.kind === "restore")) {
-      const trashed = o.readEntity(target, false)?.entity.deleted !== undefined;
-      if (trashed === (whole.kind === "delete")) o.trash(target, meta, !trashed);
-      gone.add(whole.seq);
+    if (!lives) {
+      if (moves) o.trash(target, meta, trashed);
+      for (const x of goings) gone.add(x.seq);
     }
     return gone.size;
   }
@@ -228,8 +296,13 @@ export function openUndoBy(o: {
       throw new StoreError("too-big", `more than ${UNDO_BY_MAX} changes to take back`);
     const left = ops.filter((x) => o.inPlace(x.seq) !== null);
     const out: UndoneBy = { changes: 0, records: [], kept: [], runs: [] };
-    const byTarget = grouped(left, (x) => x.target);
-    const seqs = JSON.stringify(left.map((x) => x.seq));
+    // With what it undid and brought back itself, which goes with its bringing back.
+    const touched = new Set(left.map((x) => x.target));
+    const all = ops.filter((x) => touched.has(x.target));
+    const counted = new Set(left.map((x) => x.seq));
+    const byTarget = grouped(all, (x) => x.target);
+    const mine = new Set(all.map((x) => x.seq));
+    const seqs = JSON.stringify([...mine]);
     // The runs that did something before then, which stays: they are not undone whole.
     const older = new Set(
       [...new Set(left.map((x) => x.run))].filter(
@@ -251,13 +324,20 @@ export function openUndoBy(o: {
     );
     const records = new Set<string>();
     const stays = new Set<string>();
-    for (const x of left) {
+    for (const x of all) {
       if (mixed.has(x.target) || stays.has(x.target)) continue;
       const tip = o.inPlace(x.seq);
       if (tip === null) continue;
+      const his = x.kind === "schema" ? inTheWay(tip, mine) : null;
+      if (his) {
+        // Its earlier changes there are tried too: the store refuses what is under this one, and that is said.
+        const told = (k: Kept) => k.target === x.target && k.field === his.field;
+        if (!out.kept.some(told)) out.kept.push({ target: x.target, ...his });
+        continue;
+      }
       try {
         o.undoOne(tip, meta);
-        out.changes++;
+        if (counted.has(x.seq)) out.changes++;
         if (x.kind !== "schema") records.add(x.target);
       } catch (e) {
         if (!(e instanceof StoreError)) throw e;
