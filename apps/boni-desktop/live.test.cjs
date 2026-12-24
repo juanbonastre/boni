@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseSse, backoff, createLive } = require("./live.cjs");
+const { createNotices } = require("./notices.cjs");
 
 test("server-sent events are split into complete events; comments and the unfinished rest wait", () => {
   const { events, rest } = parseSse(
@@ -105,4 +106,71 @@ test("a server from before live changes (404) is asked again only much later", a
   assert.equal(calls, 1);
   assert.equal(live.live, false);
   live.stop();
+});
+
+/** Two connections: the first says it is there and nothing more, though it stays open; the second goes on (`: ping`). */
+const quietThenGood = () => {
+  let calls = 0;
+  let left = 0;
+  const fetch = async (_url, { signal }) => {
+    const first = ++calls === 1;
+    let beat;
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(": connected\n\n"));
+          if (!first)
+            beat = setInterval(() => c.enqueue(new TextEncoder().encode(": ping\n\n")), 5);
+          signal.addEventListener("abort", () => {
+            clearInterval(beat);
+            c.error(new Error("aborted"));
+          });
+        },
+        cancel() {
+          left++;
+          clearInterval(beat);
+        },
+      }),
+    };
+  };
+  return { fetch, calls: () => calls, left: () => left };
+};
+const until = async (is) => {
+  for (let i = 0; !is() && i < 2000; i++) await new Promise((r) => setTimeout(r, 5));
+};
+
+test("a connection cut without a word is not taken for open: silent too long, it is made again (task 280)", async () => {
+  const server = quietThenGood();
+  const states = [];
+  const live = createLive({
+    fetch: server.fetch,
+    target: () => ({ serverUrl: "https://boni.example", token: "tok" }),
+    onChange: () => {},
+    onState: (s) => states.push(s),
+    silentMs: 60,
+  });
+  live.restart();
+  await until(() => states.length === 3);
+  assert.deepEqual(states, [true, false, true]);
+  // The dead one is let go of; the one that says something every so often stays.
+  assert.equal(server.left(), 1);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(server.calls(), 2);
+  live.stop();
+});
+
+test("the notices' stream too (task 280)", async () => {
+  const server = quietThenGood();
+  const notices = createNotices({
+    fetch: server.fetch,
+    target: () => ({ serverUrl: "https://boni.example", token: "tok" }),
+    onNotice: () => {},
+    silentMs: 60,
+  });
+  notices.restart();
+  await until(() => server.calls() === 2);
+  assert.equal(server.left(), 1);
+  notices.stop();
 });

@@ -4,7 +4,7 @@
 // run as it goes, F14d P2: its state, the step that ended and its counts, never rows) goes to the windows, so
 // «Ejecuciones» follows it without asking the server every second. A notice about a run (AU-102) says which, so its
 // notification opens that run.
-const { parseSse, backoff } = require("./live.cjs");
+const { parseSse, backoff, nextOf } = require("./live.cjs");
 
 /** As the server cuts a notice (packages/agent's notify). */
 const MAX_TEXT = 500;
@@ -88,7 +88,7 @@ function runOf(e) {
  * that ended waits for the next `restart` (a new login); a server without the stream is asked again in ten minutes;
  * anything else reconnects as the live changes do (live.cjs). `fetch` is Electron's `net.fetch` (injectable in tests).
  */
-function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => {} }) {
+function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => {}, silentMs }) {
   let controller = null;
   let timer = null;
   let attempt = 0;
@@ -120,7 +120,7 @@ function createNotices({ fetch, target, onNotice, onRun = () => {}, log = () => 
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await nextOf(reader, silentMs);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const { events, rest } = parseSse(buffer);

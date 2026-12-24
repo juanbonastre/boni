@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("boniEmbed", {
   ready: () => ipcRenderer.send("peek:ready"),
   hide: () => ipcRenderer.send("peek:hide"),
   openInBoni: (id) => ipcRenderer.send("peek:open-in-boni", String(id)),
+  // Synchronous: said before the window goes on closing.
+  waits: (yes) => ipcRenderer.sendSync("peek:waits", yes === true),
   onNote: (cb) => ipcRenderer.on("peek:note", (_e, id) => cb(typeof id === "string" ? id : null)),
   onProposal: (cb) => ipcRenderer.on("peek:proposal", (_e, id) => typeof id === "string" && cb(id)),
 });
