@@ -34,11 +34,13 @@ import {
   BONI_TRIGGER_OWNER,
   type Box,
   bornParams,
+  type CallPort,
   CannotRun,
   type Cell,
   CODE_LIMITS,
   type Collections,
   type Connection,
+  callFault,
   DRAFT_MAX,
   type Execution,
   executionOrder,
@@ -63,6 +65,8 @@ import {
   type RunDeps,
   type RunReply,
   resume,
+  returnedRows,
+  run as runAutomation,
   runTest,
   SETTINGS_DEFAULTS,
   type Step,
@@ -71,6 +75,7 @@ import {
   type StepState,
   type StepWrites,
   staleSteps,
+  startedInTest,
   stepPrints,
   type TestExecution,
   type TestInput,
@@ -85,17 +90,22 @@ import { getPage } from "../pages.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
+import { calledNow, calledShape } from "./calls.ts";
 import { closeKept } from "./closed.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { serverDates } from "./dates.ts";
+import { failureTestRow } from "./failures.ts";
 import { pruneRuns } from "./keep.ts";
 import { mailCapOf } from "./mailCap.ts";
 import { pageOfRun } from "./page.ts";
 import { inHisWords, pagesPort } from "./pages.ts";
 import { automationPolicy } from "./policy.ts";
+import { publishedOf } from "./published.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
 import { peoplePort } from "./waits.ts";
+
+export { publishedOf };
 
 /** How many rows of a step's input or output one call gives (AU-71, AU-72). */
 export const ROWS_PAGE = 50;
@@ -153,6 +163,10 @@ export interface StepTestView {
   /** What a «Leer valores» read in the controls of a page, and what a «Poner valor» would put, or put, in one. */
   pageRead?: KeptRecord["pageRead"];
   pageSet?: KeptRecord["pageSet"];
+  /** What a «Llamar automatización» called (AU-112), until when an «Esperar» would wait (AU-119), a «Por tandas»'s groups. */
+  called?: KeptRecord["called"];
+  wait?: KeptRecord["wait"];
+  batch?: KeptRecord["batch"];
 }
 
 /**
@@ -251,26 +265,6 @@ function draftOf(doc: unknown, id: string, give: boolean): Automation | ServiceE
     throw e;
   }
   return a.id === id ? a : BAD;
-}
-
-/**
- * The version that runs of an automation not deleted (AU-95), parsed, with the names its code cited when it was
- * published (AU-192), or null: never published, or deleted.
- */
-export function publishedOf(
-  store: UserStore,
-  id: string,
-): { n: number; automation: Automation; hash: string; names: KeptNames } | null {
-  const row = store.journal.automation(id);
-  if (!row || row.deleted || row.published === null) return null;
-  const v = store.journal.automationVersion(id, row.published);
-  if (!v) return null;
-  return {
-    n: v.n,
-    automation: parseAutomation(JSON.parse(v.doc)),
-    hash: v.hash,
-    names: JSON.parse(v.names) as KeptNames,
-  };
 }
 
 /**
@@ -439,6 +433,9 @@ function views(
       ...(k.shown ? { shown: { ...k.shown, content: said(k.shown.content) } } : {}),
       ...(k.pageRead ? { pageRead: k.pageRead } : {}),
       ...(k.pageSet ? { pageSet: k.pageSet } : {}),
+      ...(k.called ? { called: k.called } : {}),
+      ...(k.wait ? { wait: k.wait } : {}),
+      ...(k.batch ? { batch: k.batch } : {}),
       stale: prints[step] !== undefined && prints[step] !== t.print,
     };
   }
@@ -699,11 +696,11 @@ const writes = (step: Step) => actionOf(step)?.effect === "write";
  * The callers with a `run` are `runPublished` (publish.ts), which reads the document it runs from the same
  * version, and `carryOn` (runs.ts), which gives the version a waiting run started with (`kept`). A test of a
  * document kept nowhere yet (a proposal's dry run, AU-140) gives it with its id, in place of the id: it, instead of
- * the draft, and never for real.
+ * the draft, and never for real; one that a test calls (AU-112) is given its published version, with its names.
  */
 export function runDeps(
   store: UserStore,
-  target: string | { id: string; automation: Automation },
+  target: string | { id: string; automation: Automation; names?: KeptNames },
   hand: Hand & { trust: Trust; zone: string },
   box: Box = sandboxBox(),
   run?: string,
@@ -721,10 +718,11 @@ export function runDeps(
   // A collection a step's code cites by name: in a run of a published version, first by the name that version kept
   // for that step, while its key is still one of the step's connections (AU-192); otherwise by its name of today.
   const today = collectionNamed(store);
-  const steps = new Map((version?.automation.steps ?? []).map((s) => [s.id, s]));
+  const names = version?.names ?? (typeof target === "string" ? undefined : target.names);
+  const steps = new Map((names ? (doc?.steps ?? []) : []).map((s) => [s.id, s]));
   const named = (name: string, step?: string) => {
     const s = step === undefined ? undefined : steps.get(step);
-    return s && version ? namedFor(s, version.names, today)(name) : today(name);
+    return s && names ? namedFor(s, names, today)(name) : today(name);
   };
   // The AI steps' models (AU-199): a run's calls are kept under its id, a test's under the automation's.
   // A real run that started with a mail holds to the day's cap of its automation and sender (AU-253, mailCap.ts).
@@ -798,7 +796,10 @@ export async function testAutomation(
   // label, whatever the screen typed (F16 S2c: «El gasto llega al aviso», the month's spending and the budget), as
   // the flow's «Probar» bound it.
   // «Llega un correo» of «Leer correo» (AU-249): the mail whose id the screen gave, else the latest.
-  const boniRow = boniTestRow(store, id, triggerType, request.fields);
+  // «Falla una automatización» (AU-118): the last failure it would have heard, else a sample.
+  const boniRow =
+    boniTestRow(store, id, triggerType, request.fields) ??
+    failureTestRow(store, a, request.trigger, hand.now);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : scheduled && request.fields.date === undefined
@@ -836,7 +837,7 @@ export async function testAutomation(
     automation: a,
     trigger: request.trigger,
     fields: { json: fields, label: boniRow ? boniRow.label : typedLabel(hand) },
-    startedBy: scheduled ? "schedule" : "user",
+    startedBy: startedInTest(triggerType),
     prints,
     ...(request.step !== undefined ? { step: request.step, kept } : {}),
     ...(pins.pins.size ? { pinned: pins.records } : {}),
@@ -921,7 +922,9 @@ export async function tryOnly(
   if (typeof trigger !== "string" || !a.steps.some((s) => s.id === trigger && isTrigger(s)))
     return BAD;
   const triggerType = a.steps.find((s) => s.id === trigger)?.type;
-  const boniRow = unsaved ? null : boniTestRow(store, id, triggerType, given);
+  const boniRow =
+    (unsaved ? null : boniTestRow(store, id, triggerType, given)) ??
+    failureTestRow(store, a, trigger, hand.now);
   const fields: Record<string, Cell> = boniRow
     ? boniRow.json
     : triggerType === "schedule" && given.date === undefined
@@ -932,7 +935,7 @@ export async function tryOnly(
     automation: a,
     trigger,
     fields: { json: fields, label: boniRow ? boniRow.label : said },
-    startedBy: triggerType === "schedule" ? "schedule" : "user",
+    startedBy: startedInTest(triggerType),
     prints,
   };
   let execution: TestExecution;
@@ -987,7 +990,8 @@ function testDeps(
   unsaved?: Automation,
 ): { deps: RunDeps; saved: Map<string, Record<string, Cell>> } {
   const target = unsaved ? { id, automation: unsaved } : id;
-  const deps = runDeps(store, target, hand, box);
+  const own = runDeps(store, target, hand, box);
+  const deps = { ...own, calls: testCalls(store, [id], hand, box) };
   const real = deps.collections;
   const saved = new Map<string, Record<string, Cell>>();
   const collections: Collections = {
@@ -999,6 +1003,49 @@ function testDeps(
     },
   };
   return { deps: { ...deps, collections }, saved };
+}
+
+/**
+ * How a test calls others (AU-112): the version of each that runs now, tried inside this test, so nothing is saved nor
+ * kept of it. One that would stop to ask or to wait cannot go on inside a test, and says so. `chain`: the automations it
+ * comes through, the caller first.
+ */
+function testCalls(
+  store: UserStore,
+  chain: readonly [string, ...string[]],
+  hand: Hand & { trust: Trust; zone: string },
+  box: Box,
+): CallPort {
+  return {
+    shape: (to) => calledShape(store, chain[0], to),
+    async call(c) {
+      const { version, trigger } = calledNow(store, chain, c);
+      const to = c.automation;
+      const { automation } = version;
+      const tried = { id: to, automation, names: version.names };
+      const own = runDeps(store, tried, hand, box);
+      let e: Execution;
+      try {
+        e = await runAutomation(
+          {
+            automation,
+            trigger,
+            fields: { ...c.fields, path: c.path },
+            test: true,
+            startedBy: "automation",
+          },
+          { ...own, calls: testCalls(store, [to, ...chain], hand, box) },
+        );
+      } catch (x) {
+        if (x instanceof CannotRun) throw callFault("call.failed");
+        throw x;
+      }
+      if (e.state === "waiting") throw callFault("call.asks");
+      if (e.state === "failed") throw callFault("call.failed");
+      return { kind: "done", run: null, rows: returnedRows(automation, e) };
+    },
+    answer: () => Promise.reject(callFault("call.asks")),
+  };
 }
 
 /**

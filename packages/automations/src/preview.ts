@@ -9,7 +9,7 @@ import { type Box, type EvaluateInput, evaluate, seedOf } from "./box.ts";
 import { actionOf, inputsOf, isTrigger, outputsOf } from "./catalogue.ts";
 import { type CodeFailure, CodeFault } from "./code.ts";
 import { agentFixed } from "./connections.ts";
-import { CLOSED } from "./engine.ts";
+import { CLOSED, startedInTest } from "./engine.ts";
 import { type Citation, CiteError, codeParts, resolve, type Scope } from "./expression.ts";
 import { type StepFailure, StepFault } from "./failures.ts";
 import {
@@ -72,7 +72,7 @@ export async function preview(input: PreviewInput, box: Box): Promise<Preview> {
   const order = orderTo(automation, step.id);
   const needed = before(automation, step, byName);
   // `$run.startedBy` in a test is its trigger's kind (AU-195), so a «Si» over it shows the branch it will take.
-  const startedBy = byId.get(order?.[0] ?? "")?.type === "schedule" ? "schedule" : "user";
+  const startedBy = startedInTest(byId.get(order?.[0] ?? "")?.type);
   const place = new Map((order ?? []).map((id, i) => [id, i]));
   const missing = [...needed]
     .filter((id) => {

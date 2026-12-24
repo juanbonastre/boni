@@ -72,6 +72,7 @@ export const dates: Dates = {
       month: "2-digit",
       day: "2-digit",
     }).format(instant),
+  at: (day, time) => Date.parse(`${day}T${time}:00Z`),
   add(date, amount, unit) {
     const d = new Date(ms(date));
     if (unit === "months") d.setUTCMonth(d.getUTCMonth() + amount);

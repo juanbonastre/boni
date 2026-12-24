@@ -1337,8 +1337,17 @@ function AddPanel({
   const [q, setQ] = useState("");
   const [triggers, setTriggers] = useState(false);
   const showing = empty ? "empty" : triggers ? "triggers" : "steps";
-  // The steps that act on a page (F17) only with a server that has them.
-  const without = missingTypes(useStore((s) => s.pageLinks));
+  // The steps that act on a page (F17) or on other automations (F18) only with a server that has them; until an empty
+  // canvas knows it, which asks nothing, they are listed and looked at when chosen (`choose`).
+  const links = useStore((s) => s.pageLinks);
+  const without = empty && !links ? [] : missingTypes(links);
+  const choose = async (e: PanelEntry) => {
+    if (links || !missingTypes(null).includes(e.type)) return onChoose(e);
+    const now = await loadPageLinks();
+    // With no answer it cannot be known: it is added, and publishing says if the server has it.
+    if (now && missingTypes(now).includes(e.type)) return toast(t("auto.notHere"));
+    onChoose(e);
+  };
   // An empty canvas lists the triggers alone, and asks the server for nothing (AU-61).
   useEffect(() => {
     if (!empty) void loadPageLinks();
@@ -1375,7 +1384,7 @@ function AddPanel({
           id={`${id}${keyOf(e)}`}
           className={`auto-start-row${e === active ? " on" : ""}`}
           data-boni-action={first ? "automations.create" : "automations.edit"}
-          onClick={() => onChoose(e)}
+          onClick={() => void choose(e)}
         >
           <Icon size={16} strokeWidth={1.7} aria-hidden />
           {say(e)}
@@ -1409,7 +1418,7 @@ function AddPanel({
               move(e.key === "ArrowDown" ? 1 : -1);
             } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (active) onChoose(active);
+              if (active) void choose(active);
             } else if (e.key === "Escape") {
               e.stopPropagation();
               if (q) setQ("");

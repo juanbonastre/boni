@@ -209,13 +209,24 @@ export function blocking<P extends Pick<Problem, "severity" | "step">>(
   );
 }
 
+/** What another automation became since this one was published: its step says so if the run reaches it (AU-112). */
+const OF_ANOTHER: ReadonlySet<string> = new Set([
+  "automation.unknown",
+  "automation.closed",
+  "automation.field",
+  "automation.cycle",
+  "automation.deep",
+  "batch.waits",
+]);
+
 /**
- * Whether what stops a publish stops a run too. All of it but two: a field the rows that arrive do not bring, and an
+ * Whether what stops a publish stops a run too. All of it but what another automation became (`OF_ANOTHER`) and two: a field the rows that arrive do not bring, and an
  * option its field no longer has. A version published with one, or whose collection lost it later, goes on running as
  * it did (that condition passes no row); only testing and publishing say it.
  */
 export const stopsRun = (p: Pick<Problem, "code" | "detail">): boolean =>
   !(
+    OF_ANOTHER.has(p.code) ||
     (p.code === "field.unknown" && p.detail?.input !== undefined) ||
     (p.code === "param.value" && p.detail?.option !== undefined)
   );

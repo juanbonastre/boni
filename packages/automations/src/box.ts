@@ -24,6 +24,7 @@ import {
   type ReadAsk,
 } from "./connections.ts";
 import { Denied, type Gate, type Labelled, type StoredRow } from "./effects.ts";
+import type { StartedBy } from "./engine.ts";
 import { type FieldsRead, readCode } from "./javascript.ts";
 import type { Cell, Row } from "./rows.ts";
 import type { WriteAction, WriteRequest } from "./writes.ts";
@@ -62,7 +63,7 @@ export interface BoxJob {
   locale: string;
   /** The step's seed in this run (`seedOf`); each row's chance is drawn from it and the row's place. */
   seed: number;
-  run: { test: boolean; startedBy: "user" | "schedule" };
+  run: { test: boolean; startedBy: StartedBy };
   /**
    * What the step has read so far in this run, by the key the box gave each read. A value is whatever the server
    * read: rows (their fields), one row or null, a number.

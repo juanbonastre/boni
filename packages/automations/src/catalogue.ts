@@ -42,6 +42,22 @@ import {
   isBoniType,
   RULE_DOES,
 } from "./boni.ts";
+import {
+  BATCH_LIMITS,
+  BATCH_PARAMS,
+  BATCH_TYPE,
+  CALL_MODES,
+  CALL_PARAMS,
+  CALL_TYPE,
+  FAILURE_PARAMS,
+  FAILURE_TYPE,
+  FAILURE_WHICH,
+  RETURN_TYPE,
+  WAIT_HOW,
+  WAIT_PARAMS,
+  WAIT_TYPE,
+  WAIT_UNITS,
+} from "./calls.ts";
 import { AGENT_TYPE, CODE_PARAMS, CODE_TYPE } from "./code.ts";
 import { ACTION, MAIN, OUT, type ParamValue, type Step } from "./format.ts";
 import { PAGE_ABILITIES } from "./page.ts";
@@ -146,8 +162,11 @@ export type ParamSpec = ParamBase &
     | { control: "conditions"; over: FieldsOf; min?: number }
     /** The fields of a row: only the ones the owner adds, each with the control of its type (AU-121). */
     | { control: "fields"; over: FieldsOf }
-    /** A selector (F18 adds `automation`). `block`: one of the blocks of the step's `page` that take a result; `control`: one of its controls (AU-134). */
-    | { control: "picker"; of: "collection" | "row" | "step" | "page" | "block" | "control" }
+    /** A selector. `automation`: one of his published ones that let others call them (AU-112). `block`: one of the blocks of the step's `page` that take a result; `control`: one of its controls (AU-134). */
+    | {
+        control: "picker";
+        of: "collection" | "row" | "step" | "page" | "block" | "control" | "automation";
+      }
   );
 
 export interface ActionSpec {
@@ -1639,6 +1658,185 @@ const PAGE_STEPS: Readonly<Record<string, StepTypeSpec>> = {
 export const pageStep = (type: string): StepTypeSpec | undefined =>
   Object.hasOwn(PAGE_STEPS, type) ? PAGE_STEPS[type] : undefined;
 
+// ---------------------------------------------------------------- calls, waits and groups (§5.9, F18)
+
+/** «Se ejecuta» of «Llamar automatización»: in sight, since once or once per row gives other rows. */
+const CALL_MODE: ParamSpec = {
+  key: CALL_PARAMS.mode,
+  control: "choice",
+  options: CALL_MODES,
+  place: "shown",
+  shape: true,
+  default: "all",
+};
+const automationOf = (key: string): ParamSpec => ({
+  key,
+  control: "picker",
+  of: "automation",
+  place: "shown",
+  required: true,
+  shape: true,
+});
+/**
+ * «Llamar automatización» (AU-112, calls.ts): which one, fixed, and what each field it asks for is given. It gives the
+ * rows that reached the other's «Devolver», or the ones that came in when it has none. Its effect is `none`: what the
+ * other one does is decided in its own run, with its own «Sí».
+ */
+const CALL_ACTION: ActionSpec = {
+  key: RUN,
+  effect: "none",
+  destroys: false,
+  mode: "all",
+  pairs: false,
+  outputs: [MAIN],
+  params: [
+    automationOf(CALL_PARAMS.automation),
+    CALL_MODE,
+    {
+      key: CALL_PARAMS.fields,
+      control: "list",
+      place: "shown",
+      columns: [
+        {
+          key: "key",
+          control: "value",
+          of: "text",
+          place: "hidden",
+          required: true,
+          shape: true,
+        },
+        { key: "value", control: "value", of: "any", place: "shown" },
+      ],
+    },
+  ],
+};
+const CALL_PER_ROW: ActionSpec = { ...CALL_ACTION, mode: "perRow", pairs: true };
+/** A step of logic that works with all the rows and passes them on as they came. */
+const passing = (type: string, params: readonly ParamSpec[]): StepTypeSpec => ({
+  type,
+  category: "logic",
+  inputs: [MAIN],
+  params: [],
+  actions: [
+    {
+      key: RUN,
+      effect: "none",
+      destroys: false,
+      mode: "all",
+      pairs: true,
+      outputs: [MAIN],
+      params,
+    },
+  ],
+});
+/** «Esperar» until an hour asks for it; the day is optional: none, the next time it is that hour. */
+const whenWait = (how: (typeof WAIT_HOW)[number]) => ({ param: WAIT_PARAMS.how, in: [how] });
+const FLOW_STEPS: Readonly<Record<string, StepTypeSpec>> = {
+  [CALL_TYPE]: {
+    type: CALL_TYPE,
+    category: "logic",
+    inputs: [MAIN],
+    params: [],
+    actions: [CALL_ACTION],
+  },
+  // «Devolver» (AU-112): what reaches it is what the automation that called this one gets. Called by nobody, nothing.
+  [RETURN_TYPE]: passing(RETURN_TYPE, []),
+  [WAIT_TYPE]: passing(WAIT_TYPE, [
+    {
+      key: WAIT_PARAMS.how,
+      control: "choice",
+      options: WAIT_HOW,
+      place: "shown",
+      shape: true,
+      default: "for",
+    },
+    {
+      key: WAIT_PARAMS.amount,
+      control: "value",
+      of: "number",
+      place: "shown",
+      required: true,
+      default: 1,
+      when: whenWait("for"),
+    },
+    {
+      key: WAIT_PARAMS.unit,
+      control: "choice",
+      options: WAIT_UNITS,
+      place: "shown",
+      required: true,
+      default: "hours",
+      when: whenWait("for"),
+    },
+    {
+      key: WAIT_PARAMS.at,
+      control: "value",
+      of: "time",
+      place: "shown",
+      required: true,
+      default: "08:00",
+      when: whenWait("until"),
+    },
+    {
+      key: WAIT_PARAMS.day,
+      control: "value",
+      of: "date",
+      place: "shown",
+      when: whenWait("until"),
+    },
+  ]),
+  [BATCH_TYPE]: passing(BATCH_TYPE, [
+    {
+      key: BATCH_PARAMS.size,
+      control: "value",
+      of: "number",
+      place: "shown",
+      required: true,
+      default: BATCH_LIMITS.size.born,
+    },
+  ]),
+  // «Falla una automatización» (AU-118): one row, `FAILURE_ROW`; the server starts it (apps/server failures.ts).
+  [FAILURE_TYPE]: {
+    type: FAILURE_TYPE,
+    category: "trigger",
+    inputs: [],
+    params: [],
+    actions: [
+      {
+        key: RUN,
+        effect: "none",
+        destroys: false,
+        mode: "all",
+        pairs: false,
+        outputs: [MAIN],
+        params: [
+          {
+            key: FAILURE_PARAMS.which,
+            control: "choice",
+            options: FAILURE_WHICH,
+            place: "shown",
+            shape: true,
+            default: "all",
+          },
+          {
+            key: FAILURE_PARAMS.automations,
+            control: "list",
+            place: "shown",
+            required: true,
+            shape: true,
+            min: 1,
+            columns: [automationOf("automation")],
+            when: { param: FAILURE_PARAMS.which, in: ["some"] },
+          },
+        ],
+      },
+    ],
+  },
+};
+/** The spec of a step of calls.ts, or undefined. «Llamar automatización» only runs with `RunDeps.calls`. */
+export const flowStep = (type: string): StepTypeSpec | undefined =>
+  Object.hasOwn(FLOW_STEPS, type) ? FLOW_STEPS[type] : undefined;
+
 /** The spec of a reader step's type, or undefined. */
 export const readerStep = (type: string): StepTypeSpec | undefined =>
   isReaderType(type) ? READER_STEPS[type] : undefined;
@@ -1863,7 +2061,8 @@ export const boniSpec = (type: string): StepTypeSpec | undefined => BONI_BY_TYPE
 /**
  * A type the engine can run by its key: the catalogue's, «Código» (the editor's panel adds it, adding.ts), a reader or
  * the «Agente» (F15: validation lets them in only with `ValidationContext.ai`), a «Personas» step (only with
- * `ValidationContext.people`), one that acts on a page (only with `ValidationContext.pages`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
+ * `ValidationContext.people`), one that acts on a page (only with `ValidationContext.pages`), one of calls.ts («Llamar
+ * automatización» only with `ValidationContext.calls`), a Boni one (only with `ValidationContext.boni`), or a turn's «Fin de rama» (only with
  * `ValidationContext.turn`).
  */
 export const specOf = (type: string): StepTypeSpec | undefined =>
@@ -1877,6 +2076,7 @@ export const specOf = (type: string): StepTypeSpec | undefined =>
           readerStep(type) ??
           peopleStep(type) ??
           pageStep(type) ??
+          flowStep(type) ??
           boniSpec(type));
 
 /**
@@ -1887,6 +2087,7 @@ export function actionOf(step: Step): ActionSpec | undefined {
   if (step.type === CODE_TYPE && step.params[CODE_PARAMS.mode] === "perRow") return CODE_PER_ROW;
   if (step.type === AGENT_TYPE && step.params[AGENT_PARAMS.mode] === "perRow") return AGENT_PER_ROW;
   if (step.params[ASK_PARAMS.mode] === "perRow") {
+    if (step.type === CALL_TYPE) return CALL_PER_ROW;
     if (step.type === ASK_TYPE) return ASK_PER_ROW;
     if (step.type === NOTIFY_TYPE) return NOTIFY_PER_ROW;
     if (step.type === REPLY_TYPE) return REPLY_PER_ROW;

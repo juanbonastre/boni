@@ -29,10 +29,27 @@ import {
   isBoniType,
 } from "./boni.ts";
 import {
+  BATCH_LIMITS,
+  BATCH_PARAMS,
+  BATCH_TYPE,
+  CALL_LIMITS,
+  CALL_PARAMS,
+  CALL_TYPE,
+  type CalledShape,
+  FAILURE_PARAMS,
+  FAILURE_TYPE,
+  WAIT_LIMITS,
+  WAIT_PARAMS,
+  WAIT_TYPE,
+  type WaitUnit,
+  waitMs,
+} from "./calls.ts";
+import {
   actionOf,
   BRANCH_END,
   BRANCH_END_TYPE,
   type FieldsOf,
+  flowStep,
   inputsOf,
   isTrigger,
   OUTPUT_BRANCHES,
@@ -132,6 +149,14 @@ export const PROBLEMS = [
   "page.unknown", // the page is not there, or is in the trash
   "block.unknown", // the page has no such block, or it shows something else now than when it was chosen
   "control.unknown", // the page has no such control
+  // His other automations (calls.ts, AU-112, AU-119)
+  "automation.unknown", // none of his has that id, or it was never published
+  "automation.closed", // it does not let other automations start it
+  "automation.cycle", // it comes back to this one
+  "automation.field", // a field it does not ask for, or a fixed value of another type. detail: field
+  "automation.deep", // the chain of calls passes its depth. detail: max
+  "batch.waits", // it may wait, inside a «Por tandas»
+  "batch.mixed", // it hangs from two «Por tandas», neither inside the other
   "field.unknown", // a field its collection does not have or, with input, no row that arrives by it brings. detail: field, input
   // Warnings: it runs, and something is probably missing
   "step.unreachable", // no trigger reaches it
@@ -187,6 +212,11 @@ export interface ValidationContext {
    */
   boni?: { automation?: BoniAutomation };
   /**
+   * Other automations can be called (`RunDeps.calls`, F18): «Llamar automatización» is a step type. What each is to this
+   * one; undefined when there is none with that id, null while it is not known yet (the editor is still asking).
+   */
+  calls?(automation: string): CalledShape | undefined | null;
+  /**
    * The automation is a turn's, made by the translator (`RunDeps.turn`, AU-258): «Fin de rama» is a step type.
    * Without it, it is `step.unknownType`: no saved automation has one.
    */
@@ -224,6 +254,7 @@ export function validate(
     (!!context.ai && (!!readerStep(s.type) || s.type === AGENT_TYPE)) ||
     (!!context.people && !!peopleStep(s.type)) ||
     (!!context.pages && !!pageStep(s.type)) ||
+    (!!flowStep(s.type) && (s.type !== CALL_TYPE || !!context.calls)) ||
     (!!context.turn && s.type === BRANCH_END_TYPE) ||
     boniTyped(s.type, context);
   const add = (code: ProblemCode, at: Omit<Problem, "code" | "severity"> = {}) =>
@@ -293,6 +324,10 @@ export function validate(
     if (step.type === AGENT_TYPE) agentParams(step, add, code !== undefined);
     if (step.type === AGENT_TYPE || isReaderType(step.type)) retryParam(step, add);
     if (step.type === ASK_TYPE) askParams(step, add);
+    if (step.type === CALL_TYPE) callParams(step, context, add);
+    if (step.type === WAIT_TYPE) waitParams(step, add);
+    if (step.type === BATCH_TYPE) batchSize(step, add);
+    if (step.type === FAILURE_TYPE) failureParams(step, automation, add);
     if (isBoniType(step.type)) boniParams(step, add);
     if (step.type === BRANCH_END_TYPE) branchEndShape(step, automation, byId, down, add);
     // «Modelo» takes nothing, a model's id or a tag (AU-238); what is no text at all is the control's own problem.
@@ -340,12 +375,114 @@ export function validate(
     seen.add(key);
     if (inCycle(from.id, to.id)) add("arrow.cycle", at);
   });
+  batchProblems(steps, down, context, add);
   // Under a page's chat no write goes with a «Sí» (AU-137): publishing refuses one, whatever the editor offered.
   problems.push(...chatYesProblems(automation), ...chatPageProblems(automation));
   return problems;
 }
 
 type Add = (code: ProblemCode, at: Omit<Problem, "code" | "severity">) => void;
+
+/**
+ * What a «Llamar automatización» takes beyond its controls (AU-112): one of his published automations that lets others
+ * start it, which does not come back to this one nor make the chain too deep; and in «Campos» only the ones that one asks
+ * for, a fixed value of its type.
+ */
+function callParams(step: Step, context: ValidationContext, add: Add): void {
+  const id = step.params[CALL_PARAMS.automation];
+  if (typeof id !== "string" || !id) return;
+  const at = { step: step.id, param: CALL_PARAMS.automation };
+  const to = context.calls?.(id);
+  // What closes the chain is said first: this one too, published or not.
+  if (to?.chain === "cycle") {
+    add("automation.cycle", at);
+    return;
+  }
+  // The editor is still asking.
+  if (to === null || !context.calls) return;
+  if (!to?.published || !to.open) {
+    add(to?.published ? "automation.closed" : "automation.unknown", at);
+    return;
+  }
+  if (to.chain === "deep") add("automation.deep", { ...at, detail: { max: CALL_LIMITS.depth } });
+  const fields = step.params[CALL_PARAMS.fields];
+  for (const [i, f] of (Array.isArray(fields) ? fields : []).entries()) {
+    if (typeof f !== "object" || f === null || Array.isArray(f) || isExpr(f)) continue;
+    const asked = to.fields.find((x) => x.key === f.key);
+    const param = `${CALL_PARAMS.fields}.${i}.value`;
+    if (!asked || (f.value !== undefined && !isExpr(f.value) && !fieldFits(asked.type, f.value)))
+      add("automation.field", { step: step.id, param, detail: { field: String(f.key) } });
+  }
+}
+
+/** What a value of each type a trigger asks for may be («Campos que pide»). Null is no value. */
+export const FIELD_VALUES: Readonly<Record<string, (v: unknown) => boolean>> = {
+  text: (v) => typeof v === "string",
+  number: (v) => typeof v === "number" && Number.isFinite(v),
+  checkbox: (v) => typeof v === "boolean",
+  date: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
+  datetime: (v) => typeof v === "number" && Number.isFinite(v),
+};
+export const fieldFits = (type: string, v: unknown): boolean =>
+  v === null || FIELD_VALUES[type]?.(v) === true;
+
+/** An «Esperar»'s fixed amount: over nothing, and `WAIT_LIMITS.days` at most (AU-119). */
+function waitParams(step: Step, add: Add): void {
+  const { amount, unit, how } = step.params;
+  if (how === "until" || typeof amount !== "number") return;
+  const u = (typeof unit === "string" ? unit : "hours") as WaitUnit;
+  if (!(amount > 0 && waitMs(amount, u) <= waitMs(WAIT_LIMITS.days, "days")))
+    add("param.value", { step: step.id, param: WAIT_PARAMS.amount });
+}
+
+/** A «Por tandas»'s fixed size: a whole number of rows, from one. */
+function batchSize(step: Step, add: Add): void {
+  const n = step.params[BATCH_PARAMS.size];
+  if (typeof n === "number" && !batchFits(n))
+    add("param.value", { step: step.id, param: BATCH_PARAMS.size });
+}
+export const batchFits = (n: unknown): n is number =>
+  typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= BATCH_LIMITS.size.max;
+
+/** The list of «Falla una automatización»: each one once, and never this one (AU-118: not by its own failure). */
+function failureParams(step: Step, automation: Automation, add: Add): void {
+  const list = step.params[FAILURE_PARAMS.automations];
+  if (step.params[FAILURE_PARAMS.which] !== "some" || !Array.isArray(list)) return;
+  const seen = new Set<unknown>([automation.id]);
+  for (const [i, x] of list.entries()) {
+    const id = (x as Record<string, ParamValue> | null)?.automation;
+    if (seen.has(id))
+      add("param.value", { step: step.id, param: `${FAILURE_PARAMS.automations}.${i}.automation` });
+    seen.add(id);
+  }
+}
+
+/**
+ * What hangs from a «Por tandas» (AU-119): nothing that may wait, since a run goes on from a step and never from the
+ * middle of a group; and nothing that hangs from two of them, unless one is inside the other.
+ */
+function batchProblems(
+  steps: readonly Step[],
+  down: ReadonlyMap<string, ReadonlySet<string>>,
+  context: ValidationContext,
+  add: Add,
+): void {
+  const batches = steps.filter((s) => s.type === BATCH_TYPE && !s.settings?.off).map((s) => s.id);
+  if (!batches.length) return;
+  for (const step of steps) {
+    const mine = batches.filter((b) => down.get(b)?.has(step.id));
+    if (!mine.length || step.settings?.off) continue;
+    const to = step.params[CALL_PARAMS.automation];
+    if (
+      step.type === ASK_TYPE ||
+      step.type === WAIT_TYPE ||
+      (step.type === CALL_TYPE && typeof to === "string" && context.calls?.(to)?.waits)
+    )
+      add("batch.waits", { step: step.id });
+    if (mine.some((a) => mine.some((b) => a !== b && !down.get(a)?.has(b) && !down.get(b)?.has(a))))
+      add("batch.mixed", { step: step.id });
+  }
+}
 
 /**
  * A turn's «Fin de rama» (AU-258) closes the branch of the «Si» its `if` names, and nothing else: its `MAIN` rows come
@@ -785,6 +922,14 @@ class StepCheck {
         else if (p.of === "page" && this.context.pages?.(v) === undefined)
           this.problem("page.unknown", path);
         else if (p.of === "block") this.block(v, path);
+        // One of a list («Falla una automatización»); the one a step calls has its own problems (`callParams`).
+        else if (
+          p.of === "automation" &&
+          this.step.type !== CALL_TYPE &&
+          this.context.calls &&
+          this.context.calls(v) === undefined
+        )
+          this.problem("automation.unknown", path);
         else if (p.of === "control") {
           const page = this.step.params[CONTROL_PARAMS.page];
           const all = typeof page === "string" ? this.context.controls?.(page) : undefined;

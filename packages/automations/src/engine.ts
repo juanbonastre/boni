@@ -89,16 +89,43 @@ import {
   seedOf,
 } from "./box.ts";
 import {
+  asAsked,
+  BATCH_LIMITS,
+  BATCH_PARAMS,
+  BATCH_TYPE,
+  type BatchRecord,
+  CALL_LIMITS,
+  CALL_PARAMS,
+  CALL_TYPE,
+  type CallAnswer,
+  type CalledRecord,
+  type CalledRow,
+  type CallPort,
+  calledBy,
+  callFault,
+  FAILURE_ROW,
+  FAILURE_TYPE,
+  WAIT_LIMITS,
+  WAIT_PARAMS,
+  WAIT_TYPE,
+  WAIT_UNITS,
+  type WaitRecord,
+  type WaitUnit,
+  waitMs,
+} from "./calls.ts";
+import {
   actionOf,
   BRANCH_END,
   BRANCH_END_TYPE,
   COLLECTION_WHY,
+  flowStep,
   inputsOf,
   isTrigger,
   outputsOf,
   type ParamSpec,
   paramsOf,
   paramValue,
+  TIME_OF_DAY,
 } from "./catalogue.ts";
 import { CHAT_ROW, chatRunOf, memoryOf, remembered } from "./chat.ts";
 import {
@@ -216,9 +243,15 @@ import {
   type RunReply,
   viaOf,
 } from "./people.ts";
-import type { Cell, Row } from "./rows.ts";
+import type { Cell, FieldLabel, Row } from "./rows.ts";
 import { copy, fieldLabel, joinAll, StopRun, setField, TRANSFORM_AND_LOGIC } from "./steps.ts";
-import { type Problem, type ValidationContext, validate } from "./validate.ts";
+import {
+  batchFits,
+  fieldFits,
+  type Problem,
+  type ValidationContext,
+  validate,
+} from "./validate.ts";
 import { blocking, stopsRun } from "./versions.ts";
 import {
   applyWrites,
@@ -356,6 +389,12 @@ export interface StepRecord {
   pageRead?: ControlsReadRecord;
   /** What a «Poner valor» put in a control or, in a test, would put (AU-134). */
   pageSet?: ControlSetRecord;
+  /** What a «Llamar automatización» called, and the call it waits on while its run waits (AU-112). */
+  called?: CalledRecord;
+  /** Until when an «Esperar» waits or waited or, in a test, would wait (AU-119). */
+  wait?: WaitRecord;
+  /** The groups a «Por tandas» made (AU-119). The steps that hang from it keep, in their record, those of every group. */
+  batch?: BatchRecord;
 }
 
 export interface Execution {
@@ -396,12 +435,20 @@ export interface Execution {
   waits?: { until: number; counts: RunCounts };
 }
 
-/** What `$run.startedBy` says (AU-195): by hand, or a «Programada» at its hour (F18 adds one per trigger). */
-export type StartedBy = "user" | "schedule";
+/**
+ * What `$run.startedBy` says (AU-195): by hand, a «Programada» at its hour, another automation that calls it (AU-112), or
+ * the failure of another (AU-118).
+ */
+export const STARTED_BY = ["user", "schedule", "automation", "failure"] as const;
+export type StartedBy = (typeof STARTED_BY)[number];
+
+/** What a test of a trigger says it was started by: what would start it, not the hand that tests it (AU-195). */
+export const startedInTest = (trigger: string | undefined): StartedBy =>
+  trigger === "schedule" ? "schedule" : trigger === FAILURE_TYPE ? "failure" : "user";
 
 /** How a run started, missing taken as not a hand (`RunInput.startedBy`). */
 export const startedByOf = (input: Pick<RunInput, "startedBy">): StartedBy =>
-  input.startedBy === "user" ? "user" : "schedule";
+  STARTED_BY.find((x) => x === input.startedBy) ?? "schedule";
 
 export interface RunInput {
   automation: Automation;
@@ -410,14 +457,14 @@ export interface RunInput {
   /**
    * The row the trigger gives: for «Disparado por el usuario», the «Campos que pide» with what it was started with
    * and the label of who gave them (AU-110). A field the trigger declares and this lacks is null; one it does not
-   * declare is refused before anything runs. The engine sets its `parent` and `path`.
+   * declare is refused before anything runs. The engine sets its `parent`. `path`: what decided, in the automation that
+   * calls this one, that it is called (AU-112); absent, nothing did.
    */
-  fields: Pick<Row, "json" | "label" | "fields">;
+  fields: Pick<Row, "json" | "label" | "fields"> & { path?: Label | null };
   /** Runs everything and writes nothing (`PolicyCall.test`). */
   test: boolean;
   /**
-   * How it started, as `$run.startedBy` gives it (AU-195): `user` (by hand) or `schedule` (a «Programada» at its
-   * hour, or Boni's code on its own). Not given, it is `schedule`, the restrictive side (`startedByOf`): only a
+   * How it started, as `$run.startedBy` gives it (AU-195, `STARTED_BY`): `schedule` is also Boni's code on its own. Not given, it is `schedule`, the restrictive side (`startedByOf`): only a
    * caller that knows his hand started it says `user`, since a hand is what lets a «Regla del remitente» «No leer»
    * be passed (AU-253). A closed list, never a name or an id; no decision about a write reads it.
    */
@@ -483,6 +530,11 @@ export interface RunDeps {
    * does not run: validation refuses it (`step.unknownType`).
    */
   pages?: PagesPort;
+  /**
+   * How «Llamar automatización» reaches the others (calls.ts, F18): the server's; a test's. Without one it does not run:
+   * validation refuses it (`step.unknownType`).
+   */
+  calls?: CallPort;
   /** A turn's confirmations, which wait inside it (`Confirms`). Without it, a write the policy confirms is asked. */
   confirms?: Confirms;
   /**
@@ -526,6 +578,7 @@ export function validationOf(deps: RunDeps): ValidationContext | CodeContext {
     ...(deps.boni
       ? { boni: deps.boni.automation ? { automation: deps.boni.automation } : {} }
       : {}),
+    ...(deps.calls ? { calls: (id: string) => deps.calls?.shape(id) } : {}),
     ...(deps.turn ? { turn: true } : {}),
   };
   if (!deps.box) return { collection, ...ai };
@@ -651,21 +704,16 @@ export class CannotRun extends Error {
   }
 }
 
-/** What a value of each type a trigger asks for may be (catalogue: «Disparado por el usuario»). Null is no value. */
-const TRIGGER_TYPES: Record<string, (v: Cell) => boolean> = {
-  text: (v) => typeof v === "string",
-  number: (v) => typeof v === "number" && Number.isFinite(v),
-  checkbox: (v) => typeof v === "boolean",
-  date: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
-  datetime: (v) => typeof v === "number" && Number.isFinite(v),
-};
-
 /** The trigger's row (AU-110): every field it asks for, null where none was given; another field is refused. */
 function triggerRow(step: Step, given: RunInput["fields"]): Row {
   if (isBoniTrigger(step.type)) return boniTriggerRow(step, given);
   const types = new Map<string, string>();
   // A «Programada» gives the hour that was due (AU-114); «Disparado por el usuario», the fields it asks for.
   if (step.type === "schedule") types.set("date", "datetime");
+  // «Falla una automatización»: which, in which step, why, when and its run (AU-118).
+  else if (step.type === FAILURE_TYPE)
+    for (const k of Object.values(FAILURE_ROW))
+      types.set(k, k === FAILURE_ROW.date ? "datetime" : "text");
   else
     for (const f of Array.isArray(step.params.fields) ? step.params.fields : []) {
       const o = f as Record<string, ParamValue>;
@@ -676,8 +724,7 @@ function triggerRow(step: Step, given: RunInput["fields"]): Row {
   const json: Record<string, Cell> = {};
   for (const [k, type] of types) {
     const v = given.json[k] ?? null;
-    if (v !== null && !TRIGGER_TYPES[type]?.(v))
-      throw new CannotRun(`the field ${k} is not of type ${type}`);
+    if (!fieldFits(type, v)) throw new CannotRun(`the field ${k} is not of type ${type}`);
     json[k] = v;
   }
   const fields = Object.fromEntries(
@@ -687,7 +734,7 @@ function triggerRow(step: Step, given: RunInput["fields"]): Row {
     json,
     label: given.label,
     ...(Object.keys(fields).length ? { fields } : {}),
-    path: null,
+    path: given.path ?? null,
     parent: null,
   };
 }
@@ -936,6 +983,13 @@ class Run {
   /** What ran before this part of the run (AU-203: its time limit counts what runs, not what waits), and when it began. */
   spent = 0;
   resumed = 0;
+  /** By «Avisar» step: the notices sent so far, over every group of a «Por tandas» (AU-201). */
+  readonly noticed = new Map<string, number>();
+  /** How many «Por tandas» with more than one group the walk is inside of (AU-119), and the pinned steps given in one. */
+  inGroups = 0;
+  readonly given = new Set<string>();
+  /** What stopped the run. */
+  error: Execution["error"];
   /** By «Avisar» step: the notices past `NOTIFY_LIMITS.notices`, sent as one that groups them (AU-201). */
   readonly grouped = new Map<string, number>();
   /**
@@ -943,6 +997,8 @@ class Run {
    * rama» that names it. A citation of one of them carries what decided the condition (`taken`, `untaken`).
    */
   readonly branches = new Map<string, string>();
+  /** What each step reaches, asked once and only by a «Por tandas». */
+  private down: ReadonlyMap<string, ReadonlySet<string>> | undefined;
 
   constructor(
     input: RunInput,
@@ -1078,57 +1134,8 @@ class Run {
       this.pageAsked.push(...(before.pageAsked ?? []));
     }
     this.order = this.plan?.order ?? executionOrder(automation, trigger);
-    let error: Execution["error"];
-    for (const id of this.order) {
-      const step = this.byId.get(id) as Step;
-      if (error) {
-        this.records[id] = { ...blank(), state: "stopped" };
-        this.told(id, "ended");
-        continue;
-      }
-      const kept = this.plan?.reuse.get(id);
-      if (kept) {
-        // Taken as it was kept: its rows are remembered as this step's, made from what its arrows bring now.
-        this.records[id] = kept;
-        const inputs = id === trigger ? [] : this.arriving(step);
-        for (const rows of Object.values(kept.out))
-          for (const r of rows) this.made.set(r, { step: id, inputs });
-        this.told(id, "ended");
-        continue;
-      }
-      // A question it waited on: answered, past its limit, or still waiting (AU-203).
-      const waited = before?.steps[id];
-      if (waited?.state === "waiting" && waited.ask) {
-        this.answered(step, waited);
-        continue;
-      }
-      // What depends on an answer not given yet waits with it (AU-203): no rows reach it until then.
-      if (
-        id !== trigger &&
-        inputsOf(step).some((name) =>
-          arrowsInto(automation, this.order, id, name).some((a) => {
-            const state = this.records[a.from.step]?.state;
-            return state === "waiting" || state === "queued";
-          }),
-        )
-      ) {
-        this.records[id] = blank();
-        continue;
-      }
-      if (id === trigger) {
-        this.made.set(this.first, { step: id, inputs: [] });
-        this.records[id] = {
-          ...blank(),
-          state: "done",
-          out: { [outputsOf(step)[0] ?? OUT.main]: [this.first] },
-        };
-        this.told(id, "ended");
-        continue;
-      }
-      const failure = await this.step(step);
-      if (failure) error = { ...failure, step: id };
-      this.told(id, "ended");
-    }
+    await this.walk(this.order);
+    let error = this.error;
     // What a waiting run keeps to go on (AU-203): every step's outputs with their labels and its questions, measured
     // after the steps that do not depend on the answer ran too. Over the limit, the first question fails and asks
     // nothing: its record keeps no question for the Bandeja.
@@ -1147,6 +1154,8 @@ class Run {
         );
         record.state = "failed";
         delete record.ask;
+        delete record.wait;
+        delete record.called?.pending;
         error = { ...record.error, step: asking };
         this.told(asking, "ended");
       }
@@ -1164,7 +1173,8 @@ class Run {
     const until = waiting.flatMap((id) => {
       const r = this.records[id];
       if (r?.state !== "waiting") return [];
-      return r.ask ? [r.ask.until] : r.confirm ? [r.confirm.until] : [];
+      const at = r.ask ?? r.confirm ?? r.wait ?? r.called?.pending;
+      return at ? [at.until] : [];
     });
     if (!error && !until.length && !test) await this.empty();
     return {
@@ -1185,6 +1195,288 @@ class Run {
         ? { waits: { until: Math.min(...until), counts: this.counts() } }
         : {}),
     };
+  }
+
+  /** Decides the steps of `ids`, in order; a «Por tandas» decides what hangs from it with it. */
+  async walk(ids: readonly string[]): Promise<void> {
+    const done = new Set<string>();
+    for (const id of ids) {
+      if (done.has(id)) continue;
+      const step = this.byId.get(id) as Step;
+      if (step.type !== BATCH_TYPE || step.settings?.off) {
+        await this.decide(id);
+        continue;
+      }
+      this.down ??= downstream(this.input.automation);
+      const inside = ids.filter((x) => this.down?.get(id)?.has(x));
+      for (const x of inside) done.add(x);
+      await this.groups(step, inside);
+    }
+  }
+
+  /** Whether a step waits, or waits on one that does: no rows of it reach anything yet (AU-203). */
+  private held(id: string): boolean {
+    const state = this.records[id]?.state;
+    return state === "waiting" || state === "queued";
+  }
+
+  /** One step in its turn: stopped, taken as kept, held by one that waits, or run. */
+  private async decide(id: string): Promise<void> {
+    const { automation, trigger } = this.input;
+    const step = this.byId.get(id) as Step;
+    if (this.error) {
+      this.records[id] = { ...blank(), state: "stopped" };
+      this.told(id, "ended");
+      return;
+    }
+    const kept = this.plan?.reuse.get(id);
+    if (kept) {
+      // In a «Por tandas», a pinned step gives its rows once, with the first group.
+      if (this.inGroups && this.given.has(id)) {
+        this.records[id] = { ...blank(), state: "done", out: emptied(kept.out) };
+        return;
+      }
+      this.given.add(id);
+      // Taken as it was kept: its rows are remembered as this step's, made from what its arrows bring now.
+      this.records[id] = kept;
+      const inputs = id === trigger ? [] : this.arriving(step);
+      for (const rows of Object.values(kept.out))
+        for (const r of rows) this.made.set(r, { step: id, inputs });
+      this.told(id, "ended");
+      return;
+    }
+    // A question it waited on: answered, past its limit, or still waiting (AU-203).
+    const waited = this.from?.execution.steps[id];
+    if (waited?.state === "waiting" && waited.ask) {
+      this.answered(step, waited);
+      return;
+    }
+    // What depends on an answer not given yet waits with it (AU-203): no rows reach it until then.
+    if (
+      id !== trigger &&
+      inputsOf(step).some((name) =>
+        arrowsInto(automation, this.order, id, name).some((a) => this.held(a.from.step)),
+      )
+    ) {
+      this.records[id] = blank();
+      return;
+    }
+    if (id === trigger) {
+      this.made.set(this.first, { step: id, inputs: [] });
+      this.records[id] = {
+        ...blank(),
+        state: "done",
+        out: { [outputsOf(step)[0] ?? OUT.main]: [this.first] },
+      };
+      this.told(id, "ended");
+      return;
+    }
+    const failure = await this.step(step);
+    if (failure) this.error = { ...failure, step: id };
+    this.told(id, "ended");
+  }
+
+  /**
+   * «Por tandas» (AU-119): the steps that hang from it run once per group of its rows, one group after another, and a
+   * step cites in each only that group's. Their records say all the groups together. It starts once what its steps take
+   * from outside is there; with one group, or none, its steps run as any other.
+   */
+  private async groups(step: Step, inside: readonly string[]): Promise<void> {
+    const id = step.id;
+    const mine = new Set([id, ...inside]);
+    if (
+      !this.error &&
+      this.input.automation.arrows.some(
+        (a) => mine.has(a.to.step) && !mine.has(a.from.step) && this.held(a.from.step),
+      )
+    ) {
+      for (const x of mine) this.records[x] = blank();
+      return;
+    }
+    await this.decide(id);
+    // Decided whole before the run waited: taken as it was kept, all its groups together.
+    const reuse = this.plan?.reuse;
+    if (reuse?.has(id) && inside.every((x) => reuse.has(x))) return this.walk(inside);
+    const whole = this.records[id] as StepRecord;
+    // A pinned one did not run, and still makes its groups.
+    const size = whole.batch?.size ?? this.batchSize(step, whole);
+    const rows = whole.out[OUT.main] ?? [];
+    if (this.error || whole.state !== "done" || !size || rows.length <= size)
+      return this.walk(inside);
+    const together: Record<string, StepRecord> = {};
+    this.inGroups++;
+    for (let at = 0; at < rows.length && !this.error; at += size) {
+      this.records[id] = { ...whole, out: { ...whole.out, [OUT.main]: rows.slice(at, at + size) } };
+      await this.walk(inside);
+      for (const x of inside) {
+        const now = this.records[x] as StepRecord;
+        const had = together[x];
+        together[x] = had ? joinedRecords(had, now) : now;
+      }
+    }
+    this.inGroups--;
+    this.records[id] = whole;
+    for (const x of inside) {
+      const record = together[x] as StepRecord;
+      this.records[x] = record;
+      if (this.inGroups) continue;
+      // The notices past the fifth, of every group, as one that groups them (AU-201).
+      if (this.grouped.get(x)) {
+        const s = this.byId.get(x) as Step;
+        try {
+          await this.notify(s, record, null);
+        } catch (e) {
+          record.error ??= stepErrorOf(e, s);
+          if ((s.settings?.onError ?? SETTINGS_DEFAULTS.onError) === "stop" && !this.error) {
+            record.state = "failed";
+            this.error = { ...record.error, step: x };
+          }
+        }
+      }
+      this.told(x, "ended");
+    }
+  }
+
+  /** The size of a «Por tandas» that was pinned, or 0 when it gives none. */
+  private batchSize(step: Step, record: StepRecord): number {
+    if (record.state !== "done" || !this.plan?.reuse.has(step.id)) return 0;
+    const n = step.params[BATCH_PARAMS.size] ?? BATCH_LIMITS.size.born;
+    return batchFits(n) ? n : 0;
+  }
+
+  /**
+   * «Esperar» (AU-119): until when, from its parameters. An hour with no day is the next time it is that hour; one that
+   * has passed already waits for nothing.
+   */
+  private waitUntil(step: Step): number {
+    const { clock, dates } = this.deps;
+    const now = clock.now();
+    const bad = (param: string) =>
+      new StepFault("not a time to wait", { code: "wait.value", param });
+    const value = (key: string) => {
+      const p = paramsOf(step).find((x) => x.key === key);
+      const v = p ? paramValue(step, p) : undefined;
+      return v === undefined ? null : resolve(v, this.scope(null)).value;
+    };
+    let until: number;
+    if (step.params[WAIT_PARAMS.how] === "until") {
+      const at = value(WAIT_PARAMS.at);
+      if (typeof at !== "string" || !TIME_OF_DAY.test(at)) throw bad(WAIT_PARAMS.at);
+      const day = value(WAIT_PARAMS.day);
+      if (day === null || day === "") {
+        const today = dates.day(now, clock.zone);
+        until = dates.at(today, at, clock.zone);
+        if (until <= now)
+          until = dates.at(String(dates.add(today, 1, "days", clock.zone)), at, clock.zone);
+      } else {
+        const civil = typeof day === "number" ? dates.day(day, clock.zone) : day;
+        if (typeof civil !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(civil))
+          throw bad(WAIT_PARAMS.day);
+        until = dates.at(civil, at, clock.zone);
+      }
+    } else {
+      const amount = value(WAIT_PARAMS.amount);
+      const unit = value(WAIT_PARAMS.unit);
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0)
+        throw bad(WAIT_PARAMS.amount);
+      if (!(WAIT_UNITS as readonly unknown[]).includes(unit)) throw bad(WAIT_PARAMS.unit);
+      until = now + waitMs(amount, unit as WaitUnit);
+    }
+    // Not a time at all: a day that does not exist.
+    if (!Number.isFinite(until)) throw bad(WAIT_PARAMS.day);
+    if (until - now > waitMs(WAIT_LIMITS.days, "days"))
+      throw new StepFault(`more than ${WAIT_LIMITS.days} days to wait`, {
+        code: "wait.long",
+        param: step.params[WAIT_PARAMS.how] === "until" ? WAIT_PARAMS.day : WAIT_PARAMS.amount,
+        detail: { max: WAIT_LIMITS.days },
+      });
+    return until;
+  }
+
+  /** What an «Esperar» does now: whether its run waits, or its rows go on. A test says until when it would, and goes on. */
+  private async waits(step: Step, record: StepRecord): Promise<boolean> {
+    const was = this.from?.execution.steps[step.id];
+    const before = was?.state === "waiting" ? was.wait : undefined;
+    const until = before?.until ?? this.waitUntil(step);
+    record.wait = { until };
+    if (this.input.test || until <= this.deps.clock.now()) return false;
+    if (!before) await this.room();
+    return true;
+  }
+
+  /** Before the run waits (AU-203): never in the middle of a group, and at most `ASK_LIMITS.waiting` runs of one. */
+  private async room(): Promise<void> {
+    if (this.inGroups)
+      throw new StepFault("nothing waits inside a «Por tandas»", { code: "batch.waits" });
+    if (((await this.deps.people?.waiting(this.input.automation.id)) ?? 0) >= ASK_LIMITS.waiting)
+      throw new PeopleFault(`${ASK_LIMITS.waiting} runs already wait`, {
+        code: "ask.waiting",
+        detail: { max: ASK_LIMITS.waiting },
+      });
+  }
+
+  /**
+   * One call of «Llamar automatización» (AU-112), for the row `unit` or for all: the rows the other one gave back, null
+   * when it has no «Devolver», or undefined when it waits, and this run with it. One that waited is not made again: what
+   * became of it is asked.
+   */
+  private async call(
+    step: Step,
+    record: StepRecord,
+    scope: Scope,
+    path: Label | null,
+    unit: number,
+  ): Promise<readonly CalledRow[] | null | undefined> {
+    const port = this.deps.calls;
+    const automation = calledBy(step);
+    if (!port || !automation) throw callFault("call.gone");
+    const was = this.from?.execution.steps[step.id];
+    const before = was?.state === "waiting" ? was.called : undefined;
+    record.called ??= {
+      automation,
+      times: before?.times ?? 0,
+      runs: [...(before?.runs ?? [])],
+    };
+    const pending =
+      before?.pending?.unit === unit && !this.given.has(step.id) ? before.pending : undefined;
+    let answer: CallAnswer;
+    if (pending) {
+      this.given.add(step.id);
+      answer = await port.answer(pending.run);
+    } else {
+      const elapsed = this.elapsed();
+      if (elapsed >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, elapsed);
+      const json: Record<string, Cell> = {};
+      const fields: Record<string, FieldLabel> = {};
+      const list = step.params[CALL_PARAMS.fields];
+      const asks = new Map(port.shape(automation)?.fields.map((f) => [f.key, f.type]));
+      for (const f of Array.isArray(list) ? list : []) {
+        const { key, value } = f as { key: string; value?: ParamValue };
+        if (value === undefined) continue;
+        const v = resolve(value, scope);
+        json[key] = asAsked(asks.get(key) ?? "", v.value);
+        fields[key] = { label: v.label, derived: v.derived };
+      }
+      record.called.times++;
+      try {
+        answer = await port.call({
+          automation,
+          step: step.id,
+          fields: { json, label: this.deps.own, fields },
+          path,
+        });
+      } catch (e) {
+        // One that failed left its run, and this step's record names it: that is where the reason is.
+        const run = e instanceof StepFault ? e.failure.detail?.run : undefined;
+        if (typeof run === "string") record.called.runs.push(run);
+        throw e;
+      }
+      if (answer.run !== null) record.called.runs.push(answer.run);
+    }
+    if (answer.kind === "done") return answer.rows;
+    if (!pending) await this.room();
+    record.called.pending = { run: answer.run, unit, until: answer.until };
+    return undefined;
   }
 
   /**
@@ -1259,6 +1551,8 @@ class Run {
         code: "ask.questions",
         detail: { got: count, max: ASK_LIMITS.questions },
       });
+    if (this.inGroups)
+      throw new StepFault("nothing waits inside a «Por tandas»", { code: "batch.waits" });
     const port = this.deps.people;
     if (!port)
       throw new PeopleFault("nothing can ask the owner here", { code: "people.unavailable" });
@@ -1473,7 +1767,8 @@ class Run {
     record.notices ??= { notices: [], sent: !this.input.test };
     const notices = record.notices;
     const where = (step.params[NOTIFY_PARAMS.where] ?? "all") as NotifyWhere;
-    if (text && notices.notices.length >= NOTIFY_LIMITS.notices) {
+    const told = this.noticed.get(step.id) ?? 0;
+    if (text && told >= NOTIFY_LIMITS.notices) {
       this.grouped.set(step.id, (this.grouped.get(step.id) ?? 0) + 1);
       return;
     }
@@ -1493,6 +1788,7 @@ class Run {
       await this.deps.people.notify(notice);
     }
     notices.notices.push(notice);
+    this.noticed.set(step.id, told + 1);
   }
 
   /**
@@ -1501,7 +1797,8 @@ class Run {
    */
   goesOnAt(id: string, record: StepRecord, inputs: readonly Row[]): number {
     const waited = this.from?.execution.steps[id];
-    const at = waited?.state === "waiting" ? waited.confirm?.unit : undefined;
+    const at =
+      waited?.state === "waiting" ? (waited.confirm ?? waited.called?.pending)?.unit : undefined;
     if (!waited || at === undefined) return 0;
     for (const [name, rows] of Object.entries(waited.out)) {
       record.out[name] = [...rows];
@@ -1517,6 +1814,8 @@ class Run {
   /** Tells `onStep` of a step's record as it stands. */
   told(id: string, phase: "started" | "ended"): void {
     const record = this.records[id];
+    // Inside groups a step ends once, after the last (`groups`): kept as it goes, it would be written once per group.
+    if (this.inGroups && phase === "ended") return;
     if (record) this.deps.onStep?.(id, record, phase);
   }
 
@@ -1572,8 +1871,12 @@ class Run {
     try {
       const elapsed = this.elapsed();
       if (elapsed >= this.limits.ms) throw new LimitPassed("ms", this.limits.ms, elapsed);
-      this.hold("steps", this.ran + 1);
-      this.ran++;
+      // One that waited goes on: it started once.
+      const was = this.from?.execution.steps[step.id];
+      if (was?.state !== "waiting" || !(was.wait || was.called)) {
+        this.hold("steps", this.ran + 1);
+        this.ran++;
+      }
       if (
         !settings.off &&
         step.type === "collection" &&
@@ -1641,7 +1944,9 @@ class Run {
                         ? CHOSEN_EXECUTORS[action.mode]
                         : isBoniType(step.type)
                           ? BONI_EXECUTORS[action.mode]
-                          : EXECUTORS[executorKey(step.type, action.key)]
+                          : flowStep(step.type)
+                            ? FLOW_EXECUTORS[step.type === CALL_TYPE ? action.mode : "pass"]
+                            : EXECUTORS[executorKey(step.type, action.key)]
       : undefined;
     const tries = 1 + Math.max(0, settings.retry.times);
     let stop: StepError | undefined;
@@ -1751,6 +2056,39 @@ class Run {
       return;
     }
 
+    // «Esperar» (AU-119): its run waits, or its rows pass.
+    if (step.type === WAIT_TYPE) {
+      try {
+        if (await this.waits(step, record)) {
+          finish("waiting");
+          return;
+        }
+      } catch (e) {
+        give(e, null, 0, all, this.path(step, this.scope(null), inputs));
+        if (stop) {
+          record.error = stop;
+          finish("failed");
+          return stop;
+        }
+        finish("done");
+        return;
+      }
+    }
+
+    // «Una vez por fila» with more rows than it may call for: said before the first call, not after fifty (AU-112).
+    if (step.type === CALL_TYPE && action?.mode === "perRow" && all.length > CALL_LIMITS.calls) {
+      give(
+        callFault("call.many", { got: all.length, max: CALL_LIMITS.calls }),
+        null,
+        0,
+        all,
+        this.path(step, this.scope(null), inputs),
+      );
+      record.error ??= stop;
+      finish(stop ? "failed" : "done");
+      return stop;
+    }
+
     // A reader's calls to a model, for every row, before any row is worked on (AU-57): in batches, each call counted
     // first (AU-206). What it decided for a row is that row's, on every try: a unit does not call the model again.
     let read: ReaderOutcome[] | undefined;
@@ -1835,6 +2173,16 @@ class Run {
           if (step.type === PAGE_READ_TYPE) ctx.readPage = () => this.readPage(step, record);
           if (step.type === PAGE_SET_TYPE)
             ctx.setPage = (value) => this.setPage(step, record, value, path);
+          if (step.type === CALL_TYPE) ctx.call = () => this.call(step, record, scope, path, index);
+          if (step.type === BATCH_TYPE) {
+            const size = ctx.value(step.params[BATCH_PARAMS.size] ?? BATCH_LIMITS.size.born).value;
+            if (!batchFits(size))
+              throw new StepFault("not a size for its groups", {
+                code: "batch.size",
+                param: BATCH_PARAMS.size,
+              });
+            record.batch = { size, groups: Math.ceil(all.length / size) };
+          }
           if (isBoniType(step.type) && this.deps.boni) {
             const port = this.deps.boni;
             const reads = boniPiece(step.type)?.reads;
@@ -1923,7 +2271,8 @@ class Run {
                 : action.pairs && action.mode === "all"
                   ? (r.from ?? null)
                   : null;
-              (record.out[name] as Row[]).push(this.row(step.id, r, parent, path, units));
+              const own = r.path ? joinAll(path ? [path, r.path] : [r.path], r.path) : path;
+              (record.out[name] as Row[]).push(this.row(step.id, r, parent, own, units));
             }
           // A turn's write says why with what it asked (`COLLECTION_WHY`), resolved for this unit as the plan said it.
           const why = step.type === "collection" ? step.params[COLLECTION_WHY] : undefined;
@@ -1989,14 +2338,14 @@ class Run {
         if (i < from) continue;
         if (await unit(row, i, all, this.scope(row, evaluated?.at(i)))) worked.push(i);
         // A row that waits for his «Sí» stops the walk there: the rows after it run once he answers.
-        if (stop || record.confirm) break;
+        if (stop || record.confirm || record.called?.pending) break;
       }
     // Row by row with an empty list: an action that reads or writes runs once with no row (AU-14).
     else if (action && action.effect !== "none")
       await unit(null, 0, all, this.scope(null, evaluated?.at(0)));
 
     // The notices past the fifth, as one that groups them (AU-201).
-    if (!stop && this.grouped.get(step.id))
+    if (!stop && !this.inGroups && this.grouped.get(step.id))
       try {
         await this.notify(step, record, null);
       } catch (e) {
@@ -2064,7 +2413,7 @@ class Run {
       finish("failed");
       return stop;
     }
-    finish(record.confirm ? "waiting" : "done");
+    finish(record.confirm || record.called?.pending ? "waiting" : "done");
     return;
   }
 
@@ -3077,6 +3426,97 @@ class Run {
   }
 }
 
+/** The same outputs, with no rows. */
+const emptied = (out: StepRecord["out"]): StepRecord["out"] =>
+  Object.fromEntries(Object.keys(out).map((k) => [k, []]));
+
+/** Which state says more of a step that ran in several groups: that it failed, then that it ran. */
+const TELLS: readonly StepState[] = ["failed", "done", "stopped", "skipped"];
+
+/**
+ * A step's record over two runs of it by groups (AU-119): what came in and out, and all it did, one after the other. Its
+ * rows no longer say which row they came from: that place was in their group.
+ */
+function joinedRecords(a: StepRecord, b: StepRecord): StepRecord {
+  const keys = (x: object, y: object) => [...new Set([...Object.keys(x), ...Object.keys(y)])];
+  const loose = (rows: Row[] | undefined) => (rows ?? []).map((r) => ({ ...r, parent: null }));
+  const list = <T>(x: readonly T[] | undefined, y: readonly T[] | undefined) =>
+    x || y ? [...(x ?? []), ...(y ?? [])] : undefined;
+  const lines = list(a.console?.lines, b.console?.lines);
+  const out: StepRecord = {
+    ...a,
+    ...b,
+    state: TELLS.find((s) => a.state === s || b.state === s) ?? b.state,
+    in: Object.fromEntries(keys(a.in, b.in).map((k) => [k, (a.in[k] ?? 0) + (b.in[k] ?? 0)])),
+    out: Object.fromEntries(
+      keys(a.out, b.out).map((k) => [k, [...loose(a.out[k]), ...loose(b.out[k])]]),
+    ),
+    ms: a.ms + b.ms,
+    retries: a.retries + b.retries,
+    failed: a.failed + b.failed,
+    asked: a.asked + b.asked,
+  };
+  const error = a.error ?? b.error;
+  if (error) out.error = error;
+  if (lines)
+    out.console = {
+      lines: lines.slice(0, CODE_LIMITS.consoleLines),
+      dropped:
+        (a.console?.dropped ?? 0) +
+        (b.console?.dropped ?? 0) +
+        Math.max(0, lines.length - CODE_LIMITS.consoleLines),
+    };
+  const reads = list(a.reads, b.reads);
+  if (reads) out.reads = reads;
+  if (a.uses || b.uses)
+    out.uses = {
+      clock: !!(a.uses?.clock || b.uses?.clock),
+      random: !!(a.uses?.random || b.uses?.random),
+    };
+  const writes = a.writes && b.writes ? joinedWrites(a.writes, b.writes) : (a.writes ?? b.writes);
+  if (writes) out.writes = writes;
+  if (a.ai && b.ai)
+    out.ai = {
+      calls: a.ai.calls + b.ai.calls,
+      models: [...new Set([...a.ai.models, ...b.ai.models])],
+      ms: a.ai.ms + b.ai.ms,
+      cut: a.ai.cut + b.ai.cut,
+      ...(a.ai.retried || b.ai.retried
+        ? { retried: (a.ai.retried ?? 0) + (b.ai.retried ?? 0) }
+        : {}),
+      ...(a.ai.instead || b.ai.instead
+        ? { instead: [...(a.ai.instead ?? []), ...(b.ai.instead ?? [])] }
+        : {}),
+    };
+  const units = list(a.agent?.units, b.agent?.units);
+  if (units) out.agent = { units };
+  const notices = list(a.notices?.notices, b.notices?.notices);
+  if (notices) out.notices = { notices, sent: !!(a.notices?.sent || b.notices?.sent) };
+  if (a.called && b.called)
+    out.called = {
+      ...b.called,
+      times: a.called.times + b.called.times,
+      runs: [...a.called.runs, ...b.called.runs],
+    };
+  if (a.batch && b.batch)
+    out.batch = { size: b.batch.size, groups: a.batch.groups + b.batch.groups };
+  return out;
+}
+
+/** What a step asked to save in two groups: the one that waits for him, or saved, says how the whole did. */
+function joinedWrites(a: StepWrites, b: StepWrites): StepWrites {
+  const records = [...a.records, ...b.records];
+  const asked = [...(a.kind === "asked" ? a.asked : []), ...(b.kind === "asked" ? b.asked : [])];
+  if (asked.length) return { kind: "asked", records, asked };
+  if (a.kind === "tested" || b.kind === "tested")
+    return {
+      kind: "tested",
+      records,
+      asks: (a.kind === "tested" && a.asks) || (b.kind === "tested" && b.asks),
+    };
+  return { kind: "applied", records };
+}
+
 const blank = (): StepRecord => ({
   state: "queued",
   in: {},
@@ -3145,18 +3585,22 @@ export interface StepContext {
   reply?(text: Labeled<Cell>, rows: readonly Row[]): boolean;
   /** A Boni step only (AU-127): one unit through the port, which the engine completes with the run's own. */
   boni?(call: Pick<BoniCall, "name" | "values" | "args" | "row">): Promise<BoniAnswer>;
+  /** A «Llamar automatización» only (AU-112): makes the call of this unit; undefined when it waits. */
+  call?(): Promise<readonly CalledRow[] | null | undefined>;
   /** «Crear en la elegida» only (AU-250): whether the sender of the mail `row` came from is known for `collection`. */
   known?(row: Row, collection: string): Promise<boolean>;
 }
 
 /** A row an executor gives: its fields and their labels. The engine sets `parent` and `path`, never the executor. */
 export type RowOut = Pick<Row, "json" | "label" | "fields" | "origin">;
+/** One that brings the label of what decided it elsewhere: the engine adds it to the path of this step's (AU-112). */
+type RowFrom = RowOut & { from?: number; path?: Label | null };
 
 /**
  * What an executor answers: rows by output. For a step that works with all the rows and whose action `pairs`, each
  * row out says which row of the input it is (`from`), so the engine keeps `parent`.
  */
-export type StepOutput = Record<string, readonly (RowOut & { from?: number })[]>;
+export type StepOutput = Record<string, readonly RowFrom[]>;
 
 export type Executor =
   /**
@@ -3290,6 +3734,17 @@ const PAGE_SET_EXECUTOR: Executor = {
     ctx.setPage(ctx.value(ctx.step.params[CONTROL_PARAMS.value] ?? null));
     return { [OUT.main]: passOn(input) };
   },
+};
+/** The steps of calls.ts: a call gives what the other one gave back, or its own rows; the rest pass their rows on. */
+const callOf = async (ctx: StepContext, rows: readonly (RowOut & { from?: number })[]) => {
+  if (!ctx.call) throw callFault("call.gone");
+  const back = await ctx.call();
+  return { [OUT.main]: back === undefined ? [] : (back ?? rows) };
+};
+const FLOW_EXECUTORS: Readonly<Record<"all" | "perRow" | "pass", Executor>> = {
+  all: { mode: "all", run: async (ctx, input) => callOf(ctx, passOn(input)) },
+  perRow: { mode: "perRow", run: async (ctx, row) => callOf(ctx, row ? [copy(row)] : []) },
+  pass: { mode: "all", run: async (_ctx, input) => ({ [OUT.main]: passOn(input) }) },
 };
 const notifyOf = (ctx: StepContext) => {
   if (!ctx.notify)

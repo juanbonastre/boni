@@ -40,6 +40,7 @@ import {
   shownAs,
 } from "@boni/views";
 import { getPage, listPages } from "../pages.ts";
+import { type Callable, callables } from "./calls.ts";
 import { closedLabel } from "./closed.ts";
 import { collectionNamed } from "./collections.ts";
 import { controlsPort } from "./controls.ts";
@@ -83,12 +84,13 @@ export function passedNow(store: UserStore, p: PageStart): Record<string, FieldL
   );
 }
 
-/** The button a run was started by, or null. */
+/** The button a run was started by, or null: another automation may have (calls.ts), and is kept in the same place. */
 export function pageStartOf(store: UserStore, run: string): PageStart | null {
   const text = store.journal.automationRun(run)?.page;
   if (!text) return null;
   try {
-    return JSON.parse(text) as PageStart;
+    const p = JSON.parse(text) as PageStart;
+    return typeof p.page === "string" ? p : null;
   } catch {
     return null;
   }
@@ -99,6 +101,7 @@ export type PageStartView = Pick<PageStart, "page" | "title" | "block" | "button
 export function startView(text: string | null): PageStartView | null {
   if (!text) return null;
   const { page, title, block, button, event } = JSON.parse(text) as PageStart;
+  if (typeof page !== "string") return null;
   return { page, title, block, button, ...(event ? { event } : {}) };
 }
 
@@ -361,11 +364,14 @@ export function pageButtons(store: UserStore): ReadonlyMap<string, PageButton[]>
 export function pagesAndAutomations(store: UserStore): {
   startable: Startable[];
   buttons: Record<string, PageButton[]>;
+  /** Every automation that runs, as the others may call it: with it, this server knows F18's steps (AU-112). */
+  callable: Callable[];
   /** This server starts automations as a control changes and as a page opens: an app offers it only then. */
   events: true;
 } {
   return {
     events: true,
+    callable: callables(store),
     startable: store.journal
       .automations()
       .flatMap((a) => {

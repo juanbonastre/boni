@@ -351,9 +351,6 @@ describe("«Mostrar en un bloque» (F17)", () => {
 /** What is left of the phase F17 (docs/automatizaciones.md §5.11): each runs when its rule is built (T-10). */
 describe("the rest of the pages and the whole app (F17)", () => {
   it.todo(
-    "AU-116 · «Disparado por el usuario» says which automations start it, with the buttons that do (with AU-112, F18)",
-  );
-  it.todo(
     "AU-130 · a block's name is seen and changed in the head of its panel, unique in its page, and changing it breaks nothing linked to it",
   );
   it.todo(

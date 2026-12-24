@@ -50,6 +50,12 @@ const FIXED: Partial<Record<DateUnit, number>> = { minutes: MS_MIN, hours: MS_HO
 
 export const serverDates: Dates = {
   day: (instant, zone) => civilText(toLocal(instant, zone).day),
+  at(day, time, zone) {
+    const w = when(day);
+    if (!("civil" in w)) throw new Error("not a civil day");
+    const [h, m] = time.split(":").map(Number) as [number, number];
+    return fromLocal(w.civil, h * 60 + m, zone);
+  },
   add(date, amount, unit, zone) {
     const w = when(date);
     const fixed = FIXED[unit];

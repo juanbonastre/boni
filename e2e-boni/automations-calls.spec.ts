@@ -1,0 +1,464 @@
+/**
+ * The steps that join automations on the screen (docs/automatizaciones.md §5.9, phase F18): «Llamar automatización»
+ * chosen and filled, «La llaman», «Falla una automatización», «Esperar» and «Por tandas», and how «Ejecuciones» says who
+ * started a run and what it waits for. What the server decides (who may be called, how deep, what waits) is
+ * apps/server/src/automations/calls.test.ts's; here, what is seen and what is sent.
+ */
+import { expect, type Page, test } from "@playwright/test";
+import { arrow, step, testOf } from "./automation-data.ts";
+import {
+  BEFORE,
+  card,
+  head,
+  lastDraft,
+  openCanvas,
+  openStep,
+  optionsIn,
+  panel,
+  param,
+  pick,
+  press,
+  SHOTS,
+  salida,
+  view,
+} from "./automations-kit.ts";
+import { elsewhere, type FakeRun, fault, type Options, openApp } from "./fixtures.ts";
+
+const CLOSE = "a_01jx9cierre7n9q2r4t6v8w0y1";
+const CHECK = "a_01jx9revisa7n9q2r4t6v8w0y1";
+const ALONE = "a_01jx9sola5m7n9q2r4t6v8w0y1";
+const WARN = "a_01jx9avisa5m7n9q2r4t6v8w0y";
+/** A name as someone may write it: painted letter by letter (A-01). */
+const MARKUP = "<b>Revisar</b> **un mes** con un nombre largo que no cabe en una línea del panel";
+const row = (steps: ReturnType<typeof step>[]) => ({
+  steps,
+  arrows: steps.slice(1).map((s, i) => arrow(steps[i]?.id ?? "", s.id)),
+  places: steps.map((s, i) => ({ step: s.id, x: i * 300, y: 0 })),
+});
+const start = (params: Record<string, unknown> = {}) =>
+  step("s_inicio", "Disparado por el usuario", "manual", params);
+/** The one that calls: it finds books and calls «Revisar un mes» for them. */
+const closing = (over: Record<string, unknown> = {}, call: Record<string, unknown> = {}) => ({
+  id: CLOSE,
+  name: "Cerrar el mes",
+  updated: 1761900000000,
+  ...row([
+    start(),
+    step("s_01jbuscar", "Buscar filas en Libros", "collection", {
+      action: "find",
+      collection: "libros",
+      limit: 10,
+    }),
+    step("s_01jllamar", "Llamar automatización", "call", call),
+  ]),
+  ...over,
+});
+/** The one that may be called: it asks a month and the most pages. */
+const checking = (over: Record<string, unknown> = {}) => ({
+  id: CHECK,
+  name: "Revisar un mes",
+  updated: 1761800000000,
+  ...row([
+    start({
+      fields: [
+        { key: "mes", name: "Mes", type: "text" },
+        { key: "tope", name: "Tope de páginas", type: "number" },
+      ],
+      startFrom: ["automation"],
+    }),
+    step("s_01jdevolver", "Devolver", "return"),
+  ]),
+  published: { versions: 1 },
+  ...over,
+});
+/** Published, and closed to the others. */
+const alone = {
+  id: ALONE,
+  name: "Copia de seguridad",
+  updated: 1761700000000,
+  ...row([start(), step("s_01jfiltrar", "Filtrar", "filter")]),
+  published: { versions: 1 },
+};
+const open = (page: Page, automations: Options["automations"], more: Partial<Options> = {}) =>
+  openApp(page, "/?still", { automations, agent: BEFORE(), ...more });
+const chosen = (page: Page) => param(page, "automation").locator("select");
+const inside = (page: Page) =>
+  view(page).evaluate((el) => {
+    const w = document.documentElement.clientWidth;
+    return [...el.querySelectorAll(".auto-param *")].filter((x) => {
+      const r = x.getBoundingClientRect();
+      return r.width > 0 && (r.right > w + 0.5 || r.left < -0.5);
+    }).length;
+  });
+
+test("AU-112 · «Llamar automatización»: only those that let others start them are listed, by name; the chosen one's fields are filled by name, it opens from there, and another keeps what both ask for", async ({
+  page,
+}) => {
+  const other = {
+    ...checking(),
+    id: "a_01jx9otra5m7n9q2r4t6v8w0y1",
+    name: MARKUP,
+    ...row([
+      start({ fields: [{ key: "mes", name: "Mes", type: "text" }], startFrom: ["automation"] }),
+    ]),
+  };
+  await open(page, [closing(), checking(), other, alone]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jllamar");
+  await expect(param(page, "fields")).toContainText("Elige antes una automatización");
+  // Neither itself nor the one closed to the others; a name is text, never HTML.
+  await expect.poll(() => optionsIn(chosen(page))).toEqual(["Elegir…", MARKUP, "Revisar un mes"]);
+  await chosen(page).selectOption({ label: "Revisar un mes" });
+  await param(page, "fields").getByLabel("Mes", { exact: true }).fill("2026-11");
+  await param(page, "fields").getByLabel("Tope de páginas", { exact: true }).fill("300");
+  await press(page, "Tab");
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params)
+    .toMatchObject({
+      automation: CHECK,
+      fields: [
+        { key: "mes", value: "2026-11" },
+        { key: "tope", value: 300 },
+      ],
+    });
+  await chosen(page).selectOption({ label: MARKUP });
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params)
+    .toMatchObject({ automation: other.id, fields: [{ key: "mes", value: "2026-11" }] });
+  expect(await inside(page)).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/llamar.png` });
+  await param(page, "automation").getByRole("button", { name: "Abrir" }).click();
+  await expect(head(page).getByRole("textbox")).toHaveValue(MARKUP);
+});
+
+test("AU-112 · a chain that would come back is not offered, one gone is said, and a field it no longer asks for is said and taken out", async ({
+  page,
+}) => {
+  const call = (to: string, fields: unknown[] = []) => ({ automation: to, fields });
+  // «Revisar un mes» calls «Cerrar el mes»: calling it back would close a circle.
+  const back = checking(
+    row([
+      start({ startFrom: ["automation"] }),
+      step("s_01jvuelve", "Llamar automatización", "call", call(CLOSE)),
+    ]),
+  );
+  await open(page, [closing({}, call("a_01jx9nohay0000000000000000")), back]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jllamar");
+  await expect.poll(() => optionsIn(chosen(page))).toEqual(["Ya no existe"]);
+  await expect(chosen(page)).toHaveAttribute("aria-invalid", "true");
+
+  await open(page, [
+    closing(
+      {},
+      call(CHECK, [
+        { key: "viejo", value: "x" },
+        { key: "mes", value: "2026-11" },
+      ]),
+    ),
+    checking(),
+  ]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jllamar");
+  await expect(param(page, "fields")).toContainText("Un campo que ya no pide");
+  await param(page, "fields").getByRole("button", { name: "Borrar" }).click();
+  await expect(param(page, "fields")).not.toContainText("ya no pide");
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params.fields)
+    .toEqual([{ key: "mes", value: "2026-11" }]);
+});
+
+test("AU-116 · «La llaman» lists the automations that call this one, and each opens; «Publicar» says what the caller calls", async ({
+  page,
+}) => {
+  await open(page, [
+    closing({ published: { versions: 1 }, updated: 1 }, { automation: CHECK }),
+    checking(),
+  ]);
+  await openCanvas(page, "Revisar un mes", 2);
+  await openStep(page, "s_inicio");
+  const by = param(page, "startFrom").locator(".auto-started-by");
+  await expect(by).toContainText("La llaman");
+  await by.getByRole("button", { name: "Cerrar el mes" }).click();
+  await expect(head(page).getByRole("textbox")).toHaveValue("Cerrar el mes");
+  await expect(card(page, "s_01jllamar")).toContainText("Revisar un mes");
+  await head(page).getByRole("button", { name: "Publicar", exact: true }).click();
+  await expect(page.locator(".auto-modal")).toContainText(
+    "Llama a «Revisar un mes», que hace lo suyo con su propio permiso",
+  );
+  await page.screenshot({ path: `${SHOTS}/publicar-llama.png` });
+});
+
+test("AU-118 · AU-119 · «Falla una automatización» starts an empty one with a list of the chosen by name; «Esperar» and «Por tandas» keep only what each choice asks", async ({
+  page,
+}) => {
+  await open(page, [
+    { id: WARN, name: "Avisar de los fallos", updated: 1761990000000 },
+    checking(),
+    alone,
+  ]);
+  await openCanvas(page, "Avisar de los fallos", 0);
+  await pick(page, "Falla una automatización");
+  await expect(view(page)).toBeVisible();
+  await expect(view(page)).toContainText("Se prueba con el último fallo");
+  await param(page, "which").getByRole("combobox").selectOption({ label: "Solo estas" });
+  await param(page, "automations")
+    .getByRole("button", { name: /Añadir/ })
+    .click();
+  await param(page, "automations").locator("select").selectOption({ label: "Copia de seguridad" });
+  const first = async () => (await lastDraft(page, WARN))?.steps[0]?.params;
+  await expect.poll(first).toEqual({ which: "some", automations: [{ automation: ALONE }] });
+  await page.screenshot({ path: `${SHOTS}/falla.png` });
+  await param(page, "which").getByRole("combobox").selectOption({ label: "Todas" });
+  await expect.poll(async () => (await first())?.automations).toBeUndefined();
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Añadir un paso" }).first().click();
+  await expect(panel(page)).toBeVisible();
+  await pick(page, "Esperar");
+  await expect(param(page, "amount")).toContainText("Como mucho, 30 días");
+  await param(page, "how").getByRole("combobox").selectOption({ label: "Hasta una hora" });
+  await expect(param(page, "amount")).toHaveCount(0);
+  await expect(param(page, "day")).toContainText("Sin día, la próxima vez que sea esa hora");
+  await param(page, "at").locator("input").first().fill("08:30");
+  await page.screenshot({ path: `${SHOTS}/esperar.png` });
+  await press(page, "Tab");
+  await expect
+    .poll(async () => (await lastDraft(page, WARN))?.steps[1]?.params)
+    .toEqual({ how: "until", at: "08:30" });
+});
+
+const HOUR = 3_600_000;
+const NO_WRITES = { writes: [], asked: [], outside: false };
+/** «Cerrar el mes» with a run that waits for an hour, one that waits for the other, and one that made two calls. */
+const runs = (): FakeRun[] => [
+  {
+    id: "r_01jhora",
+    at: Date.now() - HOUR,
+    state: "waiting",
+    until: Date.now() + HOUR,
+    line: { ...NO_WRITES, waits: "time" },
+  },
+  {
+    id: "r_01jotra",
+    at: Date.now() - HOUR * 2,
+    state: "waiting",
+    until: Date.now() + HOUR,
+    line: { ...NO_WRITES, waits: "automation" },
+  },
+  {
+    id: "r_01jhecha",
+    at: Date.now() - HOUR * 3,
+    line: NO_WRITES,
+    steps: {
+      s_01jllamar: {
+        state: "done",
+        in: { main: 2 },
+        out: { main: 2 },
+        ms: 40,
+        called: { automation: CHECK, times: 2, runs: ["r_01jprimera", "r_01jsegunda"] },
+      },
+    },
+  },
+];
+const from = { automation: CLOSE, name: "Cerrar el mes", run: "r_01jhecha" };
+const calledRuns = (): FakeRun[] => [
+  {
+    id: "r_01jprimera",
+    at: Date.now() - HOUR * 3,
+    startedBy: "automation",
+    from,
+    line: NO_WRITES,
+    steps: { s_inicio: { state: "done", in: {}, out: { main: 1 } } },
+  },
+  {
+    id: "r_01jsegunda",
+    at: Date.now() - HOUR * 3 + 1,
+    startedBy: "automation",
+    from,
+    line: NO_WRITES,
+    steps: { s_inicio: { state: "done", in: {}, out: { main: 1 } } },
+  },
+];
+const withRuns = () => [
+  closing({ published: { versions: 1 }, runs: runs() }, { automation: CHECK, mode: "perRow" }),
+  checking({ runs: calledRuns() }),
+];
+const items = (page: Page) => page.locator(".auto-runs-item");
+
+test("AU-112 · AU-119 · «Ejecuciones» says who called and what a run waits for, and goes from the caller's run to the called one's and back", async ({
+  page,
+}) => {
+  await open(page, withRuns());
+  await openCanvas(page, "Cerrar el mes", 3);
+  await head(page).getByRole("tab", { name: "Ejecuciones" }).click();
+  await expect(items(page).nth(0)).toContainText("Esperando · hasta");
+  await expect(items(page).nth(1)).toContainText("Esperando a otra automatización");
+  await items(page).nth(2).click();
+  await page.locator('.auto-run-canvas .auto-card[data-step="s_01jllamar"]').dblclick();
+  await expect(salida(page)).toContainText("Llamó a «Revisar un mes»");
+  await expect(salida(page)).toContainText("2 veces");
+  await page.screenshot({ path: `${SHOTS}/llamo.png` });
+  await salida(page).getByRole("button", { name: "Ver la ejecución 2" }).click();
+  await expect(head(page).getByRole("textbox")).toHaveValue("Revisar un mes");
+  await expect(page.locator(".auto-runs-item.active, .auto-runs-item[aria-current]")).toContainText(
+    "La llamó «Cerrar el mes»",
+  );
+  await page.screenshot({ path: `${SHOTS}/la-llamo.png` });
+  await page.locator(".auto-run-bar").getByRole("button", { name: "Ver esa ejecución" }).click();
+  await expect(head(page).getByRole("textbox")).toHaveValue("Cerrar el mes");
+});
+
+test("AU-119 · a test says until when it would wait and how many groups it would make", async ({
+  page,
+}) => {
+  const waits = {
+    ...closing(),
+    ...row([
+      start(),
+      step("s_01jesperar", "Esperar", "wait", { how: "for", amount: 2, unit: "hours" }),
+      step("s_01jtandas", "Por tandas", "batch", { size: 10 }),
+    ]),
+  };
+  const one = {
+    rows: { "in:main": [{ json: {}, label: {} }], "out:main": [{ json: {}, label: {} }] },
+  };
+  const steps = {
+    s_inicio: one,
+    s_01jesperar: { ...one, wait: { until: Date.now() + HOUR * 2 } },
+    s_01jtandas: { ...one, batch: { size: 10, groups: 3 } },
+  };
+  await open(page, [testOf(steps, { kept: 60_000 }, waits)]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jesperar");
+  await expect(salida(page)).toContainText("Esperaría hasta el");
+  await press(page, "Escape");
+  await openStep(page, "s_01jtandas");
+  await expect(salida(page)).toContainText("3 tandas");
+});
+
+test("AU-112 · AU-119 · with a server from before them none of it is offered, and a choice made on an empty canvas says so", async ({
+  page,
+}) => {
+  await open(page, [closing(row([start()])), { id: WARN, name: "Vacía", updated: 1 }], {
+    beforeCalls: true,
+  });
+  await openCanvas(page, "Cerrar el mes", 1);
+  await openStep(page, "s_inicio");
+  await expect(param(page, "startFrom")).toContainText("Páginas");
+  await expect(param(page, "startFrom")).not.toContainText("Otras automatizaciones");
+  await press(page, "Escape");
+  await page.getByRole("button", { name: "Añadir un paso" }).first().click();
+  await expect(panel(page)).toBeVisible();
+  for (const name of ["Esperar", "Por tandas", "Llamar automatización", "Devolver"])
+    await expect(panel(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("AU-112 · with the server down while it is chosen the change stays, and goes once it is back", async ({
+  page,
+}) => {
+  await open(page, [closing(), checking()]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  await openStep(page, "s_01jllamar");
+  await expect.poll(async () => (await optionsIn(chosen(page))).length).toBe(2);
+  await fault(page, { on: `PUT api/agent/automations/${CLOSE}/draft`, nothing: true });
+  await chosen(page).selectOption({ label: "Revisar un mes" });
+  await expect(param(page, "fields").getByLabel("Mes", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await fault(page, null);
+  await param(page, "fields").getByLabel("Mes", { exact: true }).fill("2026-11");
+  await press(page, "Tab");
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params, { timeout: 15_000 })
+    .toMatchObject({ automation: CHECK, fields: [{ key: "mes", value: "2026-11" }] });
+});
+
+test("AU-112 · Ctrl+Z gives the step the automation it had, one deleted in another tab says it is gone, and what the server refuses to publish is said in the step", async ({
+  page,
+}) => {
+  const other = { ...checking(), id: "a_01jx9otra5m7n9q2r4t6v8w0y1", name: "Revisar un año" };
+  const closed = {
+    code: "automation.closed",
+    severity: "error",
+    step: "s_01jllamar",
+    param: "automation",
+  };
+  await open(page, [
+    closing({ publish: { blocks: [closed] } }, { automation: CHECK }),
+    checking(),
+    other,
+  ]);
+  await openCanvas(page, "Cerrar el mes", 3);
+  const call = card(page, "s_01jllamar");
+  await openStep(page, "s_01jllamar");
+  await chosen(page).selectOption({ label: "Revisar un año" });
+  await view(page).getByRole("button", { name: "Cerrar" }).click();
+  await expect(call).toContainText("Revisar un año");
+  await press(page, "Control+z");
+  await expect(call).toContainText("Revisar un mes");
+  await expect
+    .poll(async () => (await lastDraft(page, CLOSE))?.steps[2]?.params.automation)
+    .toBe(CHECK);
+  await elsewhere(page, "DELETE", `api/agent/automations/${CHECK}`);
+  await openStep(page, "s_01jllamar");
+  await expect(chosen(page).locator("option:checked")).toHaveText("Ya no existe");
+  await press(page, "Escape");
+  await expect(view(page)).toHaveCount(0);
+  await head(page).getByRole("button", { name: "Publicar", exact: true }).click();
+  await expect(page.locator(".auto-modal")).toContainText("No deja que otras la llamen");
+});
+
+test("AU-112 · AU-118 · in English, all of it", async ({ page }) => {
+  await open(page, withRuns(), { language: "en" });
+  await page.locator(".sidebar").getByRole("button", { name: "Automations", exact: true }).click();
+  await page.locator(".db-table tbody tr").getByText("Cerrar el mes", { exact: true }).click();
+  await card(page, "s_01jllamar").dblclick();
+  await expect(view(page)).toContainText("Once per row");
+  await press(page, "Escape");
+  await head(page).getByRole("tab", { name: "Runs" }).click();
+  await expect(items(page).nth(1)).toContainText("Waiting for another automation");
+});
+
+test.describe("on the phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test("AU-112 · AU-119 · a call, its fields and its runs are read whole within the screen", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const asked = { automation: CHECK, fields: [{ key: "mes", value: "2026-11" }] };
+    await open(page, [
+      closing({
+        ...row([start(), step("s_01jllamar", "Llamar automatización", "call", asked)]),
+        published: { versions: 1 },
+        runs: runs(),
+      }),
+      checking({ name: MARKUP, runs: calledRuns() }),
+    ]);
+    await page
+      .locator(".m-tabs")
+      .getByRole("button", { name: /^Páginas/ })
+      .tap();
+    await page.locator(".m-item-main", { hasText: "Automatizaciones" }).tap();
+    await page.getByText("Cerrar el mes", { exact: true }).first().tap();
+    await expect(page.locator(".auto-card")).toHaveCount(2);
+    await page.getByRole("button", { name: "Encajar" }).tap();
+    await card(page, "s_01jllamar").tap();
+    await expect(param(page, "automation")).toContainText(MARKUP);
+    await expect(param(page, "fields")).toContainText("Tope de páginas");
+    expect(await inside(page)).toBe(0);
+    const value = param(page, "fields").getByLabel("Tope de páginas", { exact: true });
+    await value.scrollIntoViewIfNeeded();
+    expect((await value.boundingBox())?.width).toBeGreaterThan(120);
+    await page.screenshot({ path: `${SHOTS}/llamar-movil.png` });
+    await view(page).getByRole("button", { name: "Cerrar" }).tap();
+    await head(page).getByRole("tab", { name: "Ejecuciones" }).tap();
+    await expect(items(page).nth(1)).toContainText("Esperando a otra automatización");
+    await page.screenshot({ path: `${SHOTS}/ejecuciones-movil.png` });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
+});

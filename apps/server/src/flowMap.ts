@@ -14,6 +14,8 @@
  */
 import {
   abilities,
+  calledBy,
+  FAILURE_TYPE,
   isTrigger,
   NOTIFY_PARAMS,
   NOTIFY_TYPE,
@@ -23,6 +25,7 @@ import {
 import type { RunRow, UserStore } from "@boni/store";
 import { controlsOf, controlsOfBlock, type PageBlock } from "@boni/views";
 import { AUTO_AREA } from "./autoAccept.ts";
+import { hearsOf } from "./automations/calls.ts";
 import { collectionNamed } from "./automations/collections.ts";
 import { userTypes } from "./data.ts";
 import {
@@ -571,6 +574,8 @@ function makeMap(
   // which does not move the map until it is published; what it reads and writes by `abilities` (the function that
   // writes «Lo que podrá hacer»), and its real runs of the period counted by the index, tests and missed hours left out.
   const named = collectionNamed(store);
+  /** The automations one starts, drawn once every one has its node. */
+  const joined: { from: string; to: string; step: string }[] = [];
   for (const a of j.automations()) {
     if (a.published === null) continue;
     const v = j.automationVersion(a.id, a.published);
@@ -608,6 +613,13 @@ function makeMap(
       node({ id: DEVICES, kind: "device", name: null, code: "devices", notices });
       edge({ from: id, to: DEVICES, kind: "tells", n: null, steps: telling, outside: false });
     }
+    // What it calls (AU-112), and whose failure starts it when it names them (AU-118).
+    for (const s of doc.steps) {
+      const to = s.settings?.off ? undefined : calledBy(s);
+      if (to) joined.push({ from: id, to: `auto:${to}`, step: s.id });
+      if (s.type === FAILURE_TYPE)
+        for (const of of hearsOf(s) ?? []) joined.push({ from: `auto:${of}`, to: id, step: s.id });
+    }
     for (const l of abilities(doc, { collectionNamed: named })) {
       const t = byKey.get(l.collection);
       if (!t) continue;
@@ -622,6 +634,9 @@ function makeMap(
       });
     }
   }
+  for (const { from, to, step } of joined)
+    if (nodes.has(from) && nodes.has(to))
+      edge({ from, to, kind: "starts", n: null, steps: [step], outside: false });
 
   // Boni's own work that is not a flow yet (docs/sistema.md §4.2): the conversation and the guide's reviewer.
   const chat = proposed.get("boni:chat|");

@@ -18,6 +18,8 @@ import type {
   AskRecord,
   Automation,
   AutomationDiff,
+  BatchRecord,
+  CalledRecord,
   Cell,
   CodeFailure,
   ConsoleLine,
@@ -30,6 +32,7 @@ import type {
   StepError,
   StepFailure,
   StepState,
+  WaitRecord,
   WriteAction,
 } from "@boni/automations";
 import type { Label } from "@boni/entities";
@@ -96,6 +99,10 @@ export interface StepTest {
   shown?: { page: string; block: string; content: ShownContent; shown: boolean };
   /** What a «Poner valor» would put in a control, or put in its run: `kept`, he had changed it, so it stayed. */
   pageSet?: ControlSetRecord;
+  /** What it called and its runs, none in a test (AU-112); until when it waits or would (AU-119); its groups (AU-119). */
+  called?: CalledRecord;
+  wait?: WaitRecord;
+  batch?: BatchRecord;
 }
 
 /** What a «Código»'s requests would save in a test (AU-181), as the server keeps it: the counts and the first rows. */
@@ -370,6 +377,7 @@ export interface RunSummary {
   /**
    * `byAgent`: an «Agente» saved something without asking (AU-204). `reply`: its «Responder»'s first 200 characters
    * (AU-202), plain text. `noAnswer`: a «Preguntar» ended by «sin respuesta» (AU-125).
+   * `waits`: what it waits for when it is not his answer: an hour (AU-119), or the automation it called (AU-112).
    */
   line: {
     writes: RunCount[];
@@ -378,6 +386,7 @@ export interface RunSummary {
     byAgent?: boolean;
     reply?: string | null;
     noAnswer?: boolean;
+    waits?: "time" | "automation";
   } | null;
   undone: number | null;
   retryOf: string | null;
@@ -394,6 +403,8 @@ export interface RunSummary {
   pruned?: number | null;
   /** The page's button, control or opening that started it (AU-111, AU-116); null for any other start, and from a server before it. */
   page?: PageButton | null;
+  /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
+  from?: { automation: string; name: string; run: string } | null;
   /** While it waits (AU-203): the earliest limit of its questions, «Esperando respuesta · hasta…». */
   until?: number | null;
 }
@@ -420,6 +431,10 @@ export interface RunStep {
   /** What a step showed in a block, and what it put in a control (AU-134). */
   shown?: StepTest["shown"];
   pageSet?: ControlSetRecord;
+  /** What it called (AU-112), until when it waits (AU-119) and its groups. */
+  called?: CalledRecord;
+  wait?: WaitRecord;
+  batch?: BatchRecord;
 }
 
 /** `GET automations/:id/runs/:run`: one run, the version it ran and each step it reached. */
@@ -721,6 +736,7 @@ export function runSummaryOf(x: unknown): RunSummary {
           byAgent: line.byAgent === true,
           reply: typeof line.reply === "string" ? [...line.reply].slice(0, 200).join("") : null,
           noAnswer: line.noAnswer === true,
+          ...(line.waits === "time" || line.waits === "automation" ? { waits: line.waits } : {}),
         }
       : null,
     undone: num(o.undone),
@@ -737,6 +753,14 @@ export function runSummaryOf(x: unknown): RunSummary {
     pruned: num(o.pruned),
     until: num(o.until),
     page: pageButtonOf(o.page),
+    from:
+      isObj(o.from) && typeof o.from.automation === "string" && typeof o.from.run === "string"
+        ? {
+            automation: o.from.automation,
+            name: typeof o.from.name === "string" ? o.from.name : "",
+            run: o.from.run,
+          }
+        : null,
   };
 }
 

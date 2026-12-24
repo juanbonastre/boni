@@ -146,19 +146,35 @@
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {
+      "file": "packages/automations/src/calls.test.ts",
+      "kind": "todo",
+      "title": "AU-113 · «Cuando cambia una colección» starts on the rows its «Solo estas filas» let through, three links a chain at most, never twice the same automation in one, a few runs a minute",
+      "task": 88,
+      "since": "2026-12-24",
+      "why": "It starts on a change of a collection, after phase D2 of docs/datos.md"
+    },
+    {
+      "file": "packages/automations/src/calls.test.ts",
+      "kind": "todo",
+      "title": "AU-117 · «Al subir un archivo» gives the row with its file, of the collection and kind chosen, and what is read of it counts as from outside",
+      "task": 88,
+      "since": "2026-12-24",
+      "why": "It starts on a file, after phase D2 of docs/datos.md"
+    },
+    {
+      "file": "packages/automations/src/calls.test.ts",
+      "kind": "todo",
+      "title": "AU-142 · the assistant runs the automations that let it («El asistente» in «La pueden iniciar»), with his confirmation (P8)",
+      "task": 88,
+      "since": "2026-12-24",
+      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
+    },
+    {
       "file": "packages/automations/src/connections.test.ts",
       "kind": "todo",
       "title": "AU-43 · a relation of a row read comes as the related row's id, never its fields: the other collection is read only through a connection of its own (S1: the server's read, apps/server/src/automations/box.ts)",
       "task": 127,
       "since": "2026-11-16",
-      "why": "A pending test of a design rule (T-10): it runs when its rule is built"
-    },
-    {
-      "file": "packages/automations/src/pageShow.test.ts",
-      "kind": "todo",
-      "title": "AU-116 · «Disparado por el usuario» says which automations start it, with the buttons that do (with AU-112, F18)",
-      "task": 87,
-      "since": "2026-12-24",
       "why": "A pending test of a design rule (T-10): it runs when its rule is built"
     },
     {

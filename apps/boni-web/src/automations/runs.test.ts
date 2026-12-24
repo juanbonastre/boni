@@ -1,15 +1,16 @@
 // «Ejecuciones» as data and as words (docs/automatizaciones.md AU-99, AU-100, AU-101, AU-18; F14d P2).
-import { FORMAT } from "@boni/automations";
+import { FAILURE_TYPE, FORMAT } from "@boni/automations";
 import { describe, expect, it } from "vitest";
 import { wantsWords } from "../components/RunProposalCard.tsx";
 import { parseRunProposal } from "../core/agent.ts";
 import { translator } from "../i18n.ts";
 import { type RunStep, type RunSummary, type RunView, runSummaryOf } from "./client.ts";
-import { mergeRuns, runEditor, seenRun, treeLines, treeOrder } from "./runs.ts";
+import { mergeRuns, runEditor, seenRun, testOfRun, treeLines, treeOrder } from "./runs.ts";
 import {
   bad,
   didWords,
   failureWords,
+  handTriggers,
   howWords,
   runRefusedWords,
   whenWords,
@@ -229,6 +230,49 @@ describe("what «Ejecuciones» says of a run", () => {
     const view = { run: waits, steps } as never;
     expect(seenRun(view).steps["p-ask"]).toEqual({ state: "waiting", in: {}, out: {}, ms: 1 });
     expect(seenRun({ run: his, steps } as never).steps["p-ask"]?.state).toBe("failed");
+  });
+  it("AU-112, AU-118 · who started it: the automation that called it, or the one that failed, by its name; one gone is said so", () => {
+    const from = { automation: "a_01jx8otra", name: "Cerrar el mes", run: "r_02" };
+    const by = (over: Partial<RunSummary>) => whoWords(es, summary({ version: 3, ...over }));
+    expect(by({ startedBy: "automation", from })).toBe("La llamó «Cerrar el mes» · versión 3");
+    expect(by({ startedBy: "failure", from })).toBe("Falló «Cerrar el mes» · versión 3");
+    expect(by({ startedBy: "automation", from: { ...from, name: "" } })).toBe(
+      `La llamó «${es("auto.call.gone")}» · versión 3`,
+    );
+    // As the server gives it, and what is no run of another is left out.
+    const read = (f: unknown) => runSummaryOf({ id: "r", automation: "a", at: 1, from: f }).from;
+    expect([read(from), read({ automation: "a" }), read(undefined)]).toEqual([from, null, null]);
+  });
+  it("AU-112, AU-119 · a run that waits says for what: an hour, the one it called, or his answer", () => {
+    const now = Date.parse("2026-12-24T09:00:00Z");
+    const said = (waits: "time" | "automation" | undefined) => {
+      const line = { writes: [], asked: [], outside: false, ...(waits ? { waits } : {}) };
+      const r = runSummaryOf({
+        id: "r",
+        automation: "a",
+        at: now,
+        state: "waiting",
+        line,
+        until: now,
+      });
+      return howWords(es, "es", r, () => undefined, ZONE);
+    };
+    expect(said("time")).toMatch(/^Esperando · hasta .*10:00/);
+    expect(said("automation")).toBe("Esperando a otra automatización");
+    expect(said(undefined)).toMatch(/^Esperando respuesta/);
+  });
+  it("AU-118 · nothing starts «Falla una automatización» by hand", () => {
+    const at = { id: "s_f", name: "Falla", type: FAILURE_TYPE, params: {} };
+    expect(handTriggers({ ...doc, steps: [at, ...doc.steps] }).map((s) => s.id)).toEqual([
+      "s_01jinicio",
+    ]);
+  });
+  it("AU-112, AU-119 · SALIDA of a run carries what a step called, until when it waited and its groups", () => {
+    const called = { automation: "a_01jx8otra", times: 2, runs: ["r_02", "r_03"] };
+    const wait = { until: 5_000 };
+    const batch = { size: 10, groups: 3 };
+    expect(testOfRun(step({ called }), 1).called).toEqual(called);
+    expect(testOfRun(step({ wait, batch }), 1)).toMatchObject({ wait, batch });
   });
   it("AU-99 · how it ended, by the step's name; a step the document no longer has is left unsaid, never said by its id", () => {
     const names = (s: string) => (s === "s_01jbuscar" ? "Buscar facturas" : undefined);

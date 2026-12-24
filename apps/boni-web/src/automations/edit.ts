@@ -21,6 +21,7 @@ import {
   allowing,
   bornCell,
   bornParams,
+  CALL_PARAMS,
   type Connection,
   FORMAT,
   inputsOf,
@@ -585,6 +586,33 @@ export function setParam(
   if (!before) return draft;
   const after = withoutLeftovers({ ...before, params: { ...before.params, [key]: value } });
   return followed(draft, before, after, names);
+}
+
+/**
+ * The automation a step calls (AU-112), with what it already gave to the fields the new one asks for by the same key:
+ * the others go with the one of before, so publishing never stops on a field nothing shows.
+ */
+export function callOther(
+  draft: Automation,
+  step: string,
+  automation: string,
+  asked: readonly { key: string }[],
+): Automation {
+  const before = draft.steps.find((s) => s.id === step);
+  if (!before) return draft;
+  const { [CALL_PARAMS.fields]: given, ...params } = before.params;
+  const kept = (Array.isArray(given) ? given : []).filter((x) =>
+    asked.some((f) => f.key === (x as { key?: unknown } | null)?.key),
+  );
+  const after: Step = {
+    ...before,
+    params: {
+      ...params,
+      [CALL_PARAMS.automation]: automation,
+      ...(kept.length ? { [CALL_PARAMS.fields]: kept } : {}),
+    },
+  };
+  return { ...draft, steps: draft.steps.map((s) => (s.id === step ? after : s)) };
 }
 
 /**

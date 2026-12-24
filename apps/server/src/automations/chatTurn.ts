@@ -61,6 +61,7 @@ import {
   type RunQuestion,
   runAsks,
   runChat,
+  undoable,
 } from "./runs.ts";
 import { publishedOf } from "./service.ts";
 
@@ -506,7 +507,7 @@ export function chatCardAnswered(
     notices: [],
     ...others(store, run),
     error: o.error,
-    changed: !o.error && store.runUndoable(run),
+    changed: !o.error && undoable(store, run),
   };
 }
 
@@ -590,13 +591,14 @@ export async function chatAskAnswered(
  * A chat's run that waited ended away from its card (AU-222): its wait's limit passed, it was cancelled, or its question
  * was answered in «Ejecuciones». Its turn, still «waiting», is kept as the run ended: what it answered, or why it
  * stopped, the card gone. A turn its card already keeps (`chatAskAnswered`) is left as it is, and so is one whose run
- * still waits. `e`: what the run gave as it ended; null when it was cancelled.
+ * still waits, unless after an «Esperar» or a call (AU-119, AU-112) it now asks: then its question's card comes to the
+ * turn. `e`: what the run gave as it ended; null when it was cancelled.
  */
 export function chatRunEnded(store: UserStore, run: string, e: Execution | null, at: number): void {
-  if (e?.state === "waiting") return;
   const turn = turnByRun(store, run);
   if (!turn) return;
-  if (turnViews(store, turn.conversation).find((t) => t.run === run)?.status !== "waiting") return;
+  const kept = turnViews(store, turn.conversation).find((t) => t.run === run);
+  if (kept?.status !== "waiting" || (e?.state === "waiting" && kept.pending)) return;
   const before =
     history(store, turn.conversation, Number.MAX_SAFE_INTEGER).find((h) => h.run === run)
       ?.replies ?? [];

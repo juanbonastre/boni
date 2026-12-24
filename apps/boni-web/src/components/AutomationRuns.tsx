@@ -476,6 +476,16 @@ function RunDetail({
             {` · ${whoWords(t, r)}`}
             {did ? ` · ${did}` : ""}
           </span>
+          {/* The run that called it (AU-112), or whose failure started it (AU-118). */}
+          {r.from && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => r.from && showAutomation(r.from.automation, { run: r.from.run })}
+            >
+              {t("auto.call.from")}
+            </button>
+          )}
           {why && <span className={bad(r) ? "auto-run-why bad" : "auto-run-why"}>{why}</span>}
           {/* Its «Responder»'s reply (AU-202), whole, as plain text; its first 200 characters from a server of before. */}
           {(view.reply?.text || r.line?.reply) && (

@@ -6,7 +6,9 @@
  */
 import {
   type Automation,
+  CALL_TYPE,
   CONTROL_PARAMS,
+  FAILURE_TYPE,
   type ParamSpec,
   type ParamValue,
   paramsOf,
@@ -24,12 +26,19 @@ import {
 import { useCallback, useEffect, useMemo } from "react";
 import type { StepTest } from "../automations/client.ts";
 import { cellWords, fieldWords, numbersOf } from "../automations/pageWords.ts";
-import { type ConditionField, controlFieldsOf, PAGE_FIELDS } from "../automations/panel.ts";
+import {
+  type ConditionField,
+  controlFieldsOf,
+  FAILURE_FIELDS,
+  failureFields,
+  PAGE_FIELDS,
+} from "../automations/panel.ts";
 import { startedByWords } from "../automations/runWords.ts";
 import type { Places } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
 import { agentApi, loadPages, openPage, useStore } from "../store.ts";
+import { useCallable, useNaming } from "./AutomationCalls.tsx";
 import { namesOfBlocks } from "./blockNaming.ts";
 import { ControlInput } from "./ControlView.tsx";
 
@@ -159,17 +168,20 @@ export function FixedHeld({
   );
 }
 
-/** The fields of each collection by key, and of each page's controls (`PAGE_FIELDS`), once the app knows them. */
+/** The fields of each collection by key, of each page's controls (`PAGE_FIELDS`), once the app knows them, and of a failure. */
 export function usePageFields(
   collection: (key: string) => readonly ConditionField[] | undefined,
 ): (key: string) => readonly ConditionField[] | undefined {
+  const t = useStore((s) => s.t);
   const pages = useStore((s) => s.pageBlocksOf);
   return useCallback(
     (key) =>
-      key.startsWith(PAGE_FIELDS)
-        ? controlFieldsOf(controlsOf(pages[key.slice(PAGE_FIELDS.length)] ?? NO_BLOCKS))
-        : collection(key),
-    [pages, collection],
+      key === FAILURE_FIELDS
+        ? failureFields(t)
+        : key.startsWith(PAGE_FIELDS)
+          ? controlFieldsOf(controlsOf(pages[key.slice(PAGE_FIELDS.length)] ?? NO_BLOCKS))
+          : collection(key),
+    [t, pages, collection],
   );
 }
 
@@ -180,6 +192,9 @@ export function usePlaces(draft: Automation) {
   const pages = useStore((s) => s.pages);
   const blocks = useStore((s) => s.pageBlocksOf);
   const rows = useStore((s) => s.rows);
+  const callable = useCallable();
+  const others = draft.steps.some((s) => s.type === CALL_TYPE || s.type === FAILURE_TYPE);
+  useNaming(others);
   const named = [
     ...new Set(
       draft.steps.flatMap((s) =>
@@ -196,6 +211,8 @@ export function usePlaces(draft: Automation) {
   return useCallback(
     (step: Step): Places =>
       (of, id) => {
+        if (of === "automation")
+          return callable?.find((a) => a.id === id)?.name ?? (callable ? t("auto.call.gone") : "");
         if (of === "page") return pages?.find((p) => p.id === id)?.title;
         const here = blocks[textOf(step.params.page)];
         if (!here) return undefined;
@@ -212,7 +229,7 @@ export function usePlaces(draft: Automation) {
         const said = rows[target]?.rows.find((r) => r.id === id)?.values[title];
         return typeof said === "string" ? said : "";
       },
-    [t, types, pages, blocks, rows],
+    [t, types, pages, blocks, rows, callable],
   );
 }
 

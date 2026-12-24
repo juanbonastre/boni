@@ -35,6 +35,7 @@ import {
   type ChatMessage,
   type CodeContext,
   type CodeProblem,
+  callTrigger,
   chatStart,
   type DoesAlone,
   diffAutomations,
@@ -63,6 +64,7 @@ import { getPage } from "../pages.ts";
 import { modelsOf } from "./ai.ts";
 import { boniContextFor, boniOf } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
+import { calledShape, callStartOf } from "./calls.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { pausedDoc } from "./learning.ts";
 import { pageStartOf, pageTargets, passedNow } from "./pages.ts";
@@ -149,6 +151,8 @@ export function contextOf(store: UserStore, id: string, kept: KeptNames): CodeCo
     },
     // Boni's steps validate where a run would reach Boni's code (boni.ts).
     ...boniContextFor(store, id),
+    // The other automations it calls (AU-112), as they run now.
+    calls: (to) => calledShape(store, id, to),
   };
 }
 
@@ -415,7 +419,7 @@ export async function runPublished(
   hand: Hand & { trust: Trust; zone: string },
   run: string,
   box: Box = sandboxBox(),
-  watch: Pick<RunDeps, "onStep"> & { boni?: BoniStart; chat?: ChatMessage } = {},
+  watch: Pick<RunDeps, "onStep" | "calls"> & { boni?: BoniStart; chat?: ChatMessage } = {},
   startedBy: StartedBy,
 ): Promise<Execution | Refusal | ServiceError> {
   const { boni: start, chat: message, ...seen } = watch;
@@ -449,6 +453,10 @@ export async function runPublished(
     const does = doesAlone(automation, { collectionNamed: collectionNamed(store) });
     if (does.length) return { refused: "needs-word", automation: id, does };
   }
+  // Another automation calls it (AU-112): only by the trigger that lets it, whatever has been published since.
+  const call = callStartOf(store.journal.automationRun(run));
+  if (call && callTrigger(automation)?.id !== request.trigger)
+    return { refused: "invalid", problems: [] };
   const chat = chatRun
     ? chatStart(automation, message ?? typedChat(request.fields, handLabel(hand.device)))
     : null;
@@ -466,10 +474,9 @@ export async function runPublished(
             ? chat.fields
             : {
                 json: request.fields,
-                label:
-                  button?.label ??
-                  (startedBy === "schedule" ? codeLabel("schedule") : handLabel(hand.device)),
+                label: call?.label ?? button?.label ?? startLabel(startedBy, hand),
                 ...(button?.fields ? { fields: passedNow(store, button) } : {}),
+                ...(call ? { fields: call.fields, path: call.path } : {}),
               },
         test: false,
         startedBy,
@@ -484,6 +491,12 @@ export async function runPublished(
     throw e;
   }
 }
+
+/** Whose the trigger's row is when nothing else says: the code's at its hour or for a failure, else his hand's. */
+const startLabel = (startedBy: StartedBy, hand: Hand): Label =>
+  startedBy === "schedule" || startedBy === "failure"
+    ? codeLabel(startedBy)
+    : handLabel(hand.device);
 
 /** What a waiting run started with, as the store keeps it: its version's number, never a document (AU-95). */
 export interface ResumeRequest {
@@ -508,7 +521,7 @@ export async function resumePublished(
   hand: Hand & { trust: Trust; zone: string },
   run: string,
   going: { kept: Execution; answers: Record<string, (GivenAnswer | null)[]>; box: Box },
-  watch: Pick<RunDeps, "onStep"> = {},
+  watch: Pick<RunDeps, "onStep" | "calls"> = {},
 ): Promise<Execution | ServiceError> {
   const v = store.journal.automationVersion(id, request.version);
   if (!v) return NOT_FOUND;
@@ -522,13 +535,11 @@ export async function resumePublished(
   // «Ejecutar»), or one kept without who wrote it, goes on as from outside.
   // A page's button passed what it passed: the same labels after the wait (AU-111).
   const button = pageStartOf(store, run);
+  // Another automation called it (AU-112): what it gave, with its labels.
+  const call = callStartOf(store.journal.automationRun(run));
   const own = chatRun
     ? (turnByRun(store, run)?.requestLabel ?? OUTSIDE_AGAIN)
-    : button
-      ? button.label
-      : request.startedBy === "schedule"
-        ? codeLabel("schedule")
-        : handLabel(hand.device);
+    : (call?.label ?? button?.label ?? startLabel(request.startedBy, hand));
   return resume(
     {
       automation,
@@ -539,6 +550,7 @@ export async function resumePublished(
         // A chat's run that waited (AU-137): the store keeps its row, not the labels its values and its last messages
         // had, so they go on as from outside (a model does not see them, and nothing of theirs is saved alone).
         ...(chatRun ? { fields: RESUMED_CHAT } : button?.fields ? { fields: button.fields } : {}),
+        ...(call ? { fields: call.fields, path: call.path } : {}),
       },
       test: false,
       startedBy: request.startedBy,

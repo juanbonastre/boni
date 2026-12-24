@@ -59,6 +59,11 @@ describe("problem 138 · Boni's own names", () => {
     expect(ownName(en, "Al abrir «Mis gastos» y 2 más", "start")).toBe(
       "On opening «Mis gastos» and 2 more",
     );
+    // The ones that call it (AU-112).
+    expect(ownName(en, "La llama «Cerrar el mes»", "start")).toBe("Called by «Cerrar el mes»");
+    expect(ownName(en, "La llama «Cerrar el mes» y 2 más", "start")).toBe(
+      "Called by «Cerrar el mes» and 2 more",
+    );
     const row = {
       id: "a",
       values: {

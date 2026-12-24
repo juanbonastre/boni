@@ -22,6 +22,9 @@
  * - **What it waits for** (`asked`): kept with the run (`ASKED_STEP`), counted in its line, and made one proposal in
  *   the inbox (proposal.ts, AU-193, S3): accepted, it is saved with the run's id, so «Deshacer lo que hizo» takes it
  *   back too.
+ * - **Called by another** (F18, AU-112): a call is a run of its own, inside its caller's turn of the lane (`callInside`), its
+ *   id its caller's, a dot and a number. One that waits leaves its caller waiting, and its end wakes it; undoing a run
+ *   undoes with it all it called. What a failure starts (AU-118) goes from `hasEnded`.
  * - **At its hour** (S3, AU-114): `startScheduledRun` starts a «Programada» in the same lane, `startedBy` `schedule`
  *   and the hour kept (`slot`), and `missRun` keeps an hour it could not run as «No corrió» (scheduler.ts).
  */
@@ -37,15 +40,21 @@ import {
   BONI_TRIGGER_OWNER,
   BONI_TRIGGERS,
   type Box,
+  type Call,
+  type CallAnswer,
+  type CallPort,
   CannotRun,
   type Cell,
   type ChatMessage,
   chatStart,
   type Execution,
   executionOrder,
+  FAILURE_ROW,
+  FAILURE_TYPE,
   type GivenAnswer,
   isPageAsked,
   parseAutomation,
+  STARTED_BY,
   type StartedBy,
   type StepError,
   type StepRecord,
@@ -66,12 +75,24 @@ import { getPage } from "../pages.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { boniTestRow } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
+import {
+  answerOf,
+  type CallStart,
+  calledNow,
+  calledShape,
+  callerOf,
+  callStartOf,
+  type FailedStart,
+  failedStartOf,
+  startedByFailure,
+} from "./calls.ts";
 import { chatRunEnded } from "./chatTurn.ts";
-import { closeKept } from "./closed.ts";
+import { closedLabel, closedSince, closeKept } from "./closed.ts";
 import { heldNow } from "./controls.ts";
+import { failureRow } from "./failures.ts";
 import { pruneRuns } from "./keep.ts";
 import { learnUndo, recordRun } from "./learning.ts";
-import { type Held, heldOf, notFailures } from "./mailAgain.ts";
+import { type Held, heldOf, noRoom, notFailures } from "./mailAgain.ts";
 import { type AutomationNotice, keepNotice, type RunNotice } from "./notices.ts";
 import { inHisWords, type PageStart, type PageStartView, pageStartOf, startView } from "./pages.ts";
 import { type AskedView, askedOf, proposeRun } from "./proposal.ts";
@@ -142,6 +163,8 @@ export interface RunLine {
   reply?: string;
   /** A «Preguntar» of the run ended by «sin respuesta» (AU-125, AU-203): its line says so. */
   noAnswer?: boolean;
+  /** While it waits for nobody's answer: for an hour (AU-119), or for the automation it called (AU-112). */
+  waits?: "time" | "automation";
 }
 /** How much of a run's reply its line carries (AU-202: «sus primeros 200 caracteres»). */
 export const REPLY_LINE = 200;
@@ -182,6 +205,8 @@ export interface RunSummary {
   pruned: number | null;
   /** The page's button that started it (AU-111): «Botón «Calcular» de «Gastos»». Absent for any other start. */
   page?: PageStartView | null;
+  /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
+  from?: { automation: string; name: string; run: string };
 }
 
 /** The event a run sends as it goes, on the account's stream (agent.ts): never its rows. */
@@ -214,6 +239,8 @@ interface Lane {
   tail: Promise<unknown>;
   pending: number;
   events: EventEmitter;
+  /** What its runs go with, as the last one had it: for what starts or goes on by itself, with no hand to ask. */
+  with?: { zone: string; box: Box };
 }
 const lanes = new WeakMap<UserStore, Lane>();
 function laneOf(store: UserStore): Lane {
@@ -247,15 +274,102 @@ function hasEnded(store: UserStore, id: string, run: string, state: AutomationRu
   const notice = keepNotice(store, run);
   pruneRuns(store, id);
   told(store, { automation: id, run, state, ...(notice ? { notice } : {}) });
+  leftInside(store, run);
+  wakeCaller(store, run);
+  tellFailure(store, run);
 }
 
-/** Resolves when the store's lane has no run queued or running: for tests and for closing a store. */
-export function settled(store: UserStore): Promise<unknown> {
-  return laneOf(store).tail;
+/** A run is over: what it had called and still waits for an answer or an hour is cancelled with it (AU-112). */
+function leftInside(store: UserStore, run: string, now = Date.now()): void {
+  for (const r of store.journal.automationRunsInside(run))
+    if (store.journal.automationRun(r.id)?.state === "waiting") cancelWait(store, r, now);
+}
+
+/**
+ * The run that called this one, and waits on it, goes on (AU-112), now if the lane has run anything since the server
+ * started; else at the scheduler's next tick, as a restart between the two would leave it.
+ */
+function wakeCaller(store: UserStore, run: string): void {
+  const caller = callerOf(run);
+  const w = caller === null ? null : store.journal.automationWait(caller);
+  if (caller === null || !w?.execution.includes(JSON.stringify(run))) return;
+  store.journal.setAutomationWaitAnswers(caller, w.answers, true);
+  const going = laneOf(store).with;
+  if (going) void goOn(store, caller, going);
+}
+
+/** The most runs of one «Falla una automatización» the failures of others start in a minute. */
+export const FAILURE_STARTS = 30;
+const heard = new WeakMap<UserStore, Map<string, number[]>>();
+/** Failures found before anything of this server runs (`interruptRuns`): the scheduler's first tick tells them. */
+const cut = new WeakMap<UserStore, string[]>();
+
+/**
+ * A run failed, was cut or missed its hour: the «Falla una automatización» that hear it start (AU-118), each in its turn
+ * of the lane. One with a run under way waits its turn too, so no failure is lost.
+ */
+function tellFailure(store: UserStore, run: string): void {
+  const r = store.journal.automationRun(run);
+  if (!r || !["failed", "interrupted", "missed"].includes(r.state) || noRoom(r)) return;
+  const going = laneOf(store).with;
+  if (!going) {
+    cut.set(store, [...(cut.get(store) ?? []), run]);
+    return;
+  }
+  const starts = startedByFailure(store, r);
+  if (!starts.length) return;
+  const now = Date.now();
+  const fields = failureRow(store, r);
+  const failed: FailedStart = {
+    automation: r.automation,
+    name: String(fields[FAILURE_ROW.name]),
+    run,
+  };
+  const recent = heard.get(store) ?? new Map<string, number[]>();
+  heard.set(store, recent);
+  for (const { automation, trigger } of starts) {
+    const mine = (recent.get(automation) ?? []).filter((at) => at > now - 60_000);
+    if (mine.length >= FAILURE_STARTS) {
+      console.error(`automation ${automation}: more than ${FAILURE_STARTS} failures in a minute`);
+      continue;
+    }
+    recent.set(automation, [...mine, now]);
+    enqueue(store, automation, { trigger, fields }, scheduledHand(going.zone), {
+      box: going.box,
+      startedBy: "failure",
+      failed,
+    }).catch((e) => console.error(`automation ${automation}:`, e));
+  }
+}
+
+/** The scheduler's, each tick: the failures of before the server ran anything, and what the lane goes with. */
+export function readyFor(store: UserStore, o: { zone: string; box?: Box }): void {
+  const lane = laneOf(store);
+  lane.with = { zone: o.zone, box: o.box ?? lane.with?.box ?? sandboxBox() };
+  const runs = cut.get(store) ?? [];
+  cut.delete(store);
+  for (const run of runs) tellFailure(store, run);
+}
+
+/** Resolves when the store's lane has no run queued or running, nor any their ends start: for tests and for closing a store. */
+export async function settled(store: UserStore): Promise<void> {
+  const lane = laneOf(store);
+  for (let tail: unknown; tail !== lane.tail; ) {
+    tail = lane.tail;
+    await tail;
+  }
+}
+
+/** Which automation started a run, by calling it or by failing, with the name it had then. */
+function fromOf(r: AutomationRunRow): RunSummary["from"] {
+  const f = callStartOf(r) ?? failedStartOf(r);
+  return f ? { automation: f.automation, name: f.name, run: f.run } : undefined;
 }
 
 /** `held`: what `heldOf` says of the runs being told; a run just asked for or going needs none. */
 export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>): RunSummary {
+  const page = r.page ? startView(r.page) : null;
+  const from = fromOf(r);
   return {
     id: r.id,
     automation: r.automation,
@@ -278,7 +392,8 @@ export function summaryOf(r: AutomationRunRow, held?: ReadonlyMap<string, Held>)
     notice: r.notice ? (JSON.parse(r.notice) as RunNotice) : null,
     held: held?.get(r.id) ?? null,
     pruned: r.pruned,
-    ...(r.page ? { page: startView(r.page) } : {}),
+    ...(page ? { page } : {}),
+    ...(from ? { from } : {}),
   };
 }
 
@@ -300,10 +415,19 @@ export function marksOf(e: Pick<Execution, "steps" | "reply"> | undefined): Part
     s.agent?.units.some((u) => u.lines.some((l) => "state" in l && l.state === "applied")),
   );
   const noAnswer = steps.some((s) => s.ask?.ended === "noAnswer");
+  const waiting = steps.filter((s) => s.state === "waiting");
+  const waits = waiting.some((s) => s.ask || s.confirm)
+    ? undefined
+    : waiting.some((s) => s.wait)
+      ? "time"
+      : waiting.some((s) => s.called?.pending)
+        ? "automation"
+        : undefined;
   return {
     ...(byAgent ? { byAgent } : {}),
     ...(e.reply ? { reply: [...e.reply.text].slice(0, REPLY_LINE).join("") } : {}),
     ...(noAnswer ? { noAnswer } : {}),
+    ...(waits ? { waits } : {}),
   };
 }
 
@@ -402,6 +526,9 @@ export async function startRun(
     boni?: BoniStart;
     /** A page's button starts it (AU-111). */
     page?: PageStart;
+    /** «Reintentar» of one that another called (AU-112) or of one a failure started (AU-118): what it had. */
+    call?: CallStart;
+    failed?: FailedStart;
     ended?: () => void;
   } = {},
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
@@ -412,6 +539,8 @@ export async function startRun(
   // the flow's «Ejecutar» was refused, so figures typed by hand never reach its steps (F16 S2c, AU-220).
   const type = publishedOf(store, id)?.automation.steps.find((s) => s.id === request.trigger)?.type;
   if (type && BONI_TRIGGER_OWNER[type]) return { refused: "invalid", problems: [] };
+  // Nor «Falla una automatización» (AU-118): what failed is the code's to say.
+  if (type === FAILURE_TYPE && !o.failed) return { refused: "invalid", problems: [] };
   return enqueue(store, id, request, hand, { ...o, startedBy: o.startedBy ?? "user" });
 }
 
@@ -549,6 +678,9 @@ export function missRun(
   return kept;
 }
 
+/** In a run's row it is no test; the engine is told so by `runPublished` alone (AU-95). */
+const REAL = false;
+
 /** Keeps a run as asked and runs it in the account's lane (`startRun`, `startScheduledRun`). */
 async function enqueue(
   store: UserStore,
@@ -566,17 +698,20 @@ async function enqueue(
     chat?: ChatRun;
     /** A page's button starts it: kept with the run. */
     page?: PageStart;
+    call?: CallStart;
+    failed?: FailedStart;
     ended?: () => void;
   },
 ): Promise<{ run: RunSummary } | RunRefusal | ServiceError> {
   const version = store.journal.automation(id)?.published ?? null;
   const run = newRunId();
-  const test = false; // the run's row; the engine is given it by `runPublished` alone (AU-95)
+  const box = o.box ?? sandboxBox();
+  const from = o.page ?? (o.call ? { call: o.call } : o.failed ? { failed: o.failed } : null);
   store.journal.createAutomationRun({
     id: run,
     automation: id,
     version,
-    test,
+    test: REAL,
     state: "queued",
     trigger: request.trigger,
     fields: JSON.stringify(request.fields),
@@ -587,27 +722,19 @@ async function enqueue(
     started: null,
     doc: null,
     ...(o.slot !== undefined ? { slot: o.slot } : {}),
-    ...(o.page ? { page: JSON.stringify(o.page) } : {}),
+    ...(from ? { page: JSON.stringify(from) } : {}),
   });
   const lane = laneOf(store);
+  lane.with = { zone: hand.zone, box };
   const waiting = lane.pending > 0;
   lane.pending++;
   const begun = new Promise<RunRefusal | ServiceError | null>((resolve) => {
     lane.tail = lane.tail
       .then(() =>
-        execute(
-          store,
-          id,
-          run,
-          request,
-          hand,
-          o.startedBy,
-          o.box ?? sandboxBox(),
-          waiting,
-          resolve,
-          o.boni,
-          o.chat,
-        ),
+        execute(store, id, run, request, hand, o.startedBy, box, waiting, resolve, {
+          ...(o.boni ? { boni: o.boni } : {}),
+          ...(o.chat ? { chat: o.chat } : {}),
+        }),
       )
       .catch((e) => {
         console.error(`automation run ${run}:`, e);
@@ -637,8 +764,7 @@ async function execute(
   box: Box,
   queued: boolean,
   begun: (refused: RunRefusal | ServiceError | null) => void,
-  boni?: BoniStart,
-  chat?: ChatRun,
+  { boni, chat }: { boni?: BoniStart; chat?: ChatRun } = {},
 ): Promise<void> {
   const started = Date.now();
   store.journal.startAutomationRun(run, started);
@@ -672,7 +798,12 @@ async function execute(
       hand,
       run,
       box,
-      { onStep, ...(boni ? { boni } : {}), ...(chat ? { chat: chat.message } : {}) },
+      {
+        onStep,
+        calls: callPort(store, id, run, hand, box),
+        ...(boni ? { boni } : {}),
+        ...(chat ? { chat: chat.message } : {}),
+      },
       startedBy,
     );
   } catch (e) {
@@ -716,6 +847,68 @@ interface ChatRun {
   seen: (e: Execution) => void;
 }
 
+// ---------------------------------------------------------------- one automation calls another (AU-112)
+
+/** How the run `run` of `id` calls others: each a run of its own, inside this one's turn of the lane. */
+function callPort(store: UserStore, id: string, run: string, hand: RunHand, box: Box): CallPort {
+  return {
+    shape: (to) => calledShape(store, id, to),
+    call: (c) => callInside(store, id, run, c, hand, box),
+    answer: (called) => answerOf(store, called, Date.now()),
+  };
+}
+
+/**
+ * One call: what it runs (`calledNow`), as a run of its own with that automation's «Sí» and limits, kept as any other.
+ */
+async function callInside(
+  store: UserStore,
+  id: string,
+  caller: string,
+  c: Call,
+  hand: RunHand,
+  box: Box,
+): Promise<CallAnswer> {
+  const to = c.automation;
+  const chain = [id];
+  for (let up = callerOf(caller); up !== null; up = callerOf(up))
+    chain.push(store.journal.automationRun(up)?.automation ?? "");
+  const { version, trigger } = calledNow(store, chain, c);
+  const direct = store.journal
+    .automationRunsInside(caller)
+    .filter((r) => callerOf(r.id) === caller).length;
+  const run = `${caller}.${direct + 1}`;
+  const start: CallStart = {
+    automation: id,
+    name: publishedOf(store, id)?.automation.name ?? "",
+    run: caller,
+    step: c.step,
+    label: c.fields.label,
+    fields: c.fields.fields,
+    path: c.path,
+  };
+  const request = { trigger, fields: c.fields.json };
+  store.journal.createAutomationRun({
+    id: run,
+    automation: to,
+    version: version.n,
+    test: REAL,
+    state: "queued",
+    trigger,
+    fields: JSON.stringify(c.fields.json),
+    startedBy: "automation",
+    device: hand.device || null,
+    retryOf: null,
+    at: Date.now(),
+    started: null,
+    doc: null,
+    page: JSON.stringify({ call: start }),
+  });
+  // `queued`: one refused before its first step stays, failed, saying why.
+  await execute(store, to, run, request, hand, "automation", box, true, () => {});
+  return answerOf(store, run, Date.now());
+}
+
 /**
  * A run reached a «Preguntar» (AU-203): it waits, keeping what it needs to go on, and its turn let go (the lane goes
  * on with the next). Its questions are in the run, and in the Bandeja and notified as each step's «Por dónde» says
@@ -740,7 +933,7 @@ function wait(
     ms,
     line: JSON.stringify(lineOf(store, run, askedOfRun(e), e)),
     automation: id,
-    until: untilOf(e),
+    until: e.waits?.until ?? untilOf(e),
     execution: JSON.stringify(e),
   });
   if (!inChat) addAskCards(store, id, run, e, now);
@@ -811,9 +1004,11 @@ export function goOn(
   o: { zone: string; box?: Box },
 ): Promise<Execution | null> {
   const lane = laneOf(store);
+  lane.with = { zone: o.zone, box: o.box ?? lane.with?.box ?? sandboxBox() };
+  const { box } = lane.with;
   lane.pending++;
   const going = lane.tail
-    .then(() => carryOn(store, run, o.zone, o.box ?? sandboxBox()))
+    .then(() => carryOn(store, run, o.zone, box))
     .then((e) => {
       if (e) chatEnded(store, run, e);
       return e;
@@ -899,7 +1094,7 @@ async function carryOn(
       hand,
       run,
       { kept, answers, box },
-      { onStep },
+      { onStep, calls: callPort(store, id, run, hand, box) },
     );
     if (isError(going)) throw new CannotRun("its version is no longer kept");
     result = going;
@@ -1211,13 +1406,17 @@ function cancelWait(store: UserStore, r: AutomationRunRow, now: number): void {
   });
   told(store, { automation: r.automation, run: r.id, state: "cancelled" });
   chatEnded(store, r.id, null);
+  leftInside(store, r.id, now);
+  wakeCaller(store, r.id);
 }
 
-/** A run of a chat that ended after waiting: its turn in the chat is kept as it ended (AU-222, `chatRunEnded`). */
+/**
+ * A run of a chat that went on after waiting: its turn in the chat is kept as it ended (AU-222), or with the question it
+ * now waits on (`chatRunEnded`).
+ */
 function chatEnded(store: UserStore, run: string, e: Execution | null): void {
   const r = store.journal.automationRun(run);
-  if (r && r.state !== "waiting" && startedInChat(store, run, r))
-    chatRunEnded(store, run, e, r.ended ?? Date.now());
+  if (r && startedInChat(store, run, r)) chatRunEnded(store, run, e, r.ended ?? Date.now());
 }
 
 /** Every waiting run of an automation is cancelled: it was turned off or deleted (AU-203). */
@@ -1238,6 +1437,11 @@ export function interruptRuns(store: UserStore, now = Date.now()): string[] {
     endAskCards(store, run, "expired", now);
     const notice = keepNotice(store, run);
     if (notice) told(store, { automation: notice.automation, run, state: "interrupted", notice });
+    // What it had called and waits goes with it; the one that called it goes on, and what hears a failure starts, once
+    // the scheduler ticks.
+    leftInside(store, run, now);
+    wakeCaller(store, run);
+    tellFailure(store, run);
   }
   return ids;
 }
@@ -1259,19 +1463,29 @@ function titleOf(store: UserStore, entity: string): string {
   return typeof v === "string" ? v : "";
 }
 
-/** Undoes all a run saved, or nothing: the refusal says why (AU-18). */
+/** A run and every run it called (AU-112): they are undone together. */
+const wholeOf = (store: UserStore, run: string): string[] => [
+  run,
+  ...store.journal.automationRunsInside(run).map((r) => r.id),
+];
+/** Whether a run, or one it called, has something left to undo. */
+export const undoable = (store: UserStore, run: string): boolean =>
+  store.runUndoable(wholeOf(store, run));
+
+/** Undoes all a run saved, with all the runs it called saved, or nothing: the refusal says why (AU-18). */
 function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal | null {
   if (r.test) return { refused: "nothing" };
   if (r.state === "queued" || r.state === "running") return { refused: "running", run: r.id };
   // Undoing one that waits cancels its wait (AU-203), whether or not it saved anything yet.
   const waiting = r.state === "waiting";
-  if (r.undone !== null || !store.runUndoable(r.id)) {
+  const whole = wholeOf(store, r.id);
+  if (r.undone !== null || !store.runUndoable(whole)) {
     if (!waiting) return { refused: "nothing" };
     cancelWait(store, r, hand.now);
     return null;
   }
   try {
-    store.undoRun(r.id, { actor: "user", device: hand.device });
+    store.undoRun(whole, { actor: "user", device: hand.device });
   } catch (e) {
     if (e instanceof StoreError && e.code === "conflict" && e.target)
       return { refused: "changed", row: e.target, title: titleOf(store, e.target) };
@@ -1281,17 +1495,25 @@ function undoAll(store: UserStore, r: AutomationRunRow, hand: Hand): RunRefusal 
     cancelWait(store, r, hand.now);
     return null;
   }
-  store.journal.setAutomationRunUndone(r.id, hand.now);
-  // His hand undid it (a personal device: `undoAutomationRun`, `retryRun`): what it saved was wrong (AU-207).
-  tellLearned(store, learnUndo(store, r.id, hand.now));
+  for (const run of whole) {
+    const one = store.journal.automationRun(run);
+    if (!one || one.undone !== null) continue;
+    store.journal.setAutomationRunUndone(run, hand.now);
+    // His hand undid it (a personal device: `undoAutomationRun`, `retryRun`): what it saved was wrong (AU-207).
+    tellLearned(store, learnUndo(store, run, hand.now));
+  }
   if (waiting) cancelWait(store, r, hand.now);
   // What it still proposed goes with it: accepting it would save into a run undone (AU-193); each row's card of it
   // (AU-251) too, not only the one the run names.
-  const named = r.proposal ? store.journal.proposal(r.proposal) : null;
-  const cards = named && runRowOf(named) !== null ? store.journal.proposalsOf(named.run) : [named];
-  for (const p of cards)
-    if (p && store.journal.proposal(p.id)?.status === "pending")
-      store.journal.setProposal(p.id, "stale", hand.now);
+  for (const run of whole) {
+    const proposal = store.journal.automationRun(run)?.proposal;
+    const named = proposal ? store.journal.proposal(proposal) : null;
+    const cards =
+      named && runRowOf(named) !== null ? store.journal.proposalsOf(named.run) : [named];
+    for (const p of cards)
+      if (p && store.journal.proposal(p.id)?.status === "pending")
+        store.journal.setProposal(p.id, "stale", hand.now);
+  }
   return null;
 }
 
@@ -1341,7 +1563,9 @@ export async function retryRun(
     if (!row) return NOT_FOUND;
   }
   const button = pageStartOf(store, r.id);
-  if (o.undo && r.undone === null && store.runUndoable(r.id)) {
+  const call = callStartOf(r);
+  const failed = failedStartOf(r);
+  if (o.undo && r.undone === null && undoable(store, r.id)) {
     const refused = undoAll(store, r, hand);
     if (refused) return refused;
   }
@@ -1352,7 +1576,10 @@ export async function retryRun(
     // and it is his press, whatever started that one.
     ...(button ? { page: { ...button, acts: true, ...nowOn(store, button.page) } } : {}),
     // It runs with that run's trigger data, so a branch over how it started goes the same way (AU-195).
-    startedBy: r.startedBy === "schedule" ? "schedule" : "user",
+    startedBy: STARTED_BY.find((x) => x === r.startedBy) ?? "user",
+    // One that another called gets what it was given, with its labels; one a failure started, that failure.
+    ...(call ? { call: closedSince(store, r.at) ? closedCall(call) : call } : {}),
+    ...(failed ? { failed } : {}),
     ...(box ? { box } : {}),
   });
   if ("refused" in started || isError(started)) return started;
@@ -1362,6 +1589,15 @@ export async function retryRun(
     was: r.version,
   };
 }
+
+/** What a call was given, closed to the models: he closed something since, and nothing says which of it that was (AU-166). */
+const closedCall = (c: CallStart): CallStart => ({
+  ...c,
+  label: closedLabel(c.label),
+  fields: Object.fromEntries(
+    Object.entries(c.fields).map(([k, f]) => [k, { ...f, label: closedLabel(f.label) }]),
+  ),
+});
 
 /** What the controls of a page hold now, for a run it starts again; nothing when the page went. */
 const nowOn = (store: UserStore, page: string): Pick<PageStart, "now"> => {
@@ -1428,13 +1664,24 @@ export function runView(
       proposal: { id: string; status: string } | null;
       /** Its «Responder»'s reply, whole (AU-202). Absent when it gave none. */
       reply?: KeptReply;
+      /** The runs its «Llamar automatización» made (AU-112), in order; theirs are in each. Absent with none. */
+      called?: { run: string; automation: string; name: string; state: AutomationRunState }[];
     }
   | ServiceError {
   const r = runOf(store, id, run);
   if (!r) return NOT_FOUND;
   const ended = r.state !== "queued" && r.state !== "running";
-  const undoable = !r.test && ended && r.undone === null && store.runUndoable(r.id);
+  const canUndo = !r.test && ended && r.undone === null && undoable(store, r.id);
   const reply = replyKept(store, r.id);
+  const inside = store.journal
+    .automationRunsInside(r.id)
+    .filter((x) => callerOf(x.id) === r.id)
+    .map((x) => ({
+      run: x.id,
+      automation: x.automation,
+      name: store.journal.automationDraft(x.automation)?.name ?? "",
+      state: x.state,
+    }));
   const doc = docOf(store, r);
   // What it showed in a block, as his page says it (AU-134), as the test's.
   const steps = stepsOf(store, run);
@@ -1450,8 +1697,9 @@ export function runView(
     trigger: r.trigger,
     fields: JSON.parse(r.fields) as Record<string, Cell>,
     steps: Object.fromEntries(steps),
-    undoable,
-    wrote: !r.test && store.runOps(r.id).length > 0,
+    undoable: canUndo,
+    wrote: !r.test && wholeOf(store, r.id).some((x) => store.runOps(x).length > 0),
+    ...(inside.length ? { called: inside } : {}),
     published: store.journal.automation(id)?.published ?? null,
     proposal: r.proposal
       ? { id: r.proposal, status: store.journal.proposal(r.proposal)?.status ?? "stale" }

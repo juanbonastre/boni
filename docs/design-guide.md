@@ -888,6 +888,14 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   answer. A link's panel has «Con valores»: for each control of the page it opens, a select with «—», this page's
   controls of the same kind and «Valor»; with «Valor», that control's own input beside it (under it for a period),
   saved as the link's own value.
+- **Automations that call, wait or hear a failure** (task 88, F18, AU-112, AU-118, AU-119, D-81, D-82;
+  `components/AutomationCalls.tsx`). An automation is chosen from a plain select by its name, «Abrir» beside it, as wide
+  as the column; in a list («Falla una automatización») its name goes over it. Only what can be chosen is listed, and
+  with none the select gives way to one muted line that says how to have one. What the other one asks for is painted as
+  its fields, by their names, each with «{ }»; one it no longer asks for says so with «Borrar». A limit is a muted line
+  under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
+  called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
+  «Esperando · hasta …», «Esperando a otra automatización». A server from before offers none of these steps.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con

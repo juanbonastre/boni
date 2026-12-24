@@ -51,6 +51,10 @@ export interface AutoTestSpec {
   shown?: Record<string, unknown>;
   /** What a «Poner valor» would put in its test (AU-134), as the server keeps it with the step. */
   pageSet?: Record<string, unknown>;
+  /** What it would call (AU-112), until when it would wait and its groups (AU-119). */
+  called?: Record<string, unknown>;
+  wait?: { until: number };
+  batch?: { size: number; groups: number };
 }
 
 /**
@@ -73,6 +77,8 @@ export interface FakeRun {
     writes: { collection: string; name: string | null; action: string; n: number }[];
     asked: { collection: string; name: string | null; action: string; n: number }[];
     outside: boolean;
+    /** What it waits for, when it is no answer of his: an hour (AU-119) or the one it called (AU-112). */
+    waits?: "time" | "automation";
     /** Its «Responder»'s first 200 characters (AU-202). */
     reply?: string;
   } | null;
@@ -99,6 +105,8 @@ export interface FakeRun {
   sets?: { block: string; value: string | number; kept?: true }[];
   /** The page's button that started it (AU-111), or with `event` its control or its opening (AU-116). */
   page?: { page: string; title: string; block: string; button: string; event?: string };
+  /** The automation that called it (AU-112), or whose failure started it (AU-118), and that one's run. */
+  from?: { automation: string; name: string; run: string };
   /** What the page's controls held when it was pressed, by control. */
   values?: Record<string, unknown>;
   /** A run that waits for an answer (AU-203): until when. */
@@ -258,6 +266,8 @@ export interface Options {
   beforePages?: boolean;
   /** A server that has the pages' buttons and not what a page starts by itself (AU-116). */
   beforeEvents?: boolean;
+  /** A server that has all of the pages and not the automations that call, wait or hear a failure (F18). */
+  beforeCalls?: boolean;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
   /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
@@ -1529,6 +1539,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(spec.notices ? { notices: spec.notices } : {}),
         ...(spec.shown ? { shown: spec.shown } : {}),
         ...(spec.pageSet ? { pageSet: spec.pageSet } : {}),
+        ...(spec.called ? { called: spec.called } : {}),
+        ...(spec.wait ? { wait: spec.wait } : {}),
+        ...(spec.batch ? { batch: spec.batch } : {}),
         stale: false,
       });
       const stepsBefore = (a: AutoHere, step: string) => {
@@ -1666,7 +1679,10 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ms: now.done ? ms : null,
           step: now.step,
           error: now.done ? (r.error ?? null) : null,
-          line: now.done && !r.test ? (r.line ?? { writes: [], asked: [], outside: false }) : null,
+          line:
+            (now.done || r.line?.waits) && !r.test
+              ? (r.line ?? { writes: [], asked: [], outside: false })
+              : null,
           undone: r.undone ?? null,
           retryOf: r.retryOf ?? null,
           until: r.until ?? null,
@@ -1674,6 +1690,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           notice: now.done ? (r.notice ?? null) : null,
           ...(r.held ? { held: r.held } : {}),
           ...(r.page ? { page: r.page } : {}),
+          ...(r.from ? { from: r.from } : {}),
         };
       };
       /**
@@ -1692,6 +1709,34 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }) as { id: string; params: { fields?: Record<string, unknown>[] } } | undefined;
         return doc && from ? { doc, from } : null;
       };
+      /** Every automation that runs, as another may call it (apps/server/src/automations/calls.ts, `callables`). */
+      const callable = () =>
+        [...autos]
+          .sort((a, b) => a.doc.name.localeCompare(b.doc.name, "es"))
+          .flatMap((a) => {
+            const doc = a.deleted || a.boni ? undefined : a.versions.at(-1)?.doc;
+            if (!doc) return [];
+            const params = (s: { type: string }) =>
+              ((s as { params?: Record<string, unknown> }).params ?? {}) as Record<string, unknown>;
+            const from = doc.steps.find((s) => s.type === "manual");
+            const asks = from ? params(from) : {};
+            return [
+              {
+                id: a.id,
+                name: doc.name,
+                enabled: a.enabled,
+                open: Array.isArray(asks.startFrom) && asks.startFrom.includes("automation"),
+                fields: ((asks.fields ?? []) as Record<string, unknown>[]).map((x) => ({
+                  key: x.key,
+                  name: x.name,
+                  type: x.type ?? "text",
+                })),
+                calls: doc.steps.flatMap((s) =>
+                  s.type === "call" && params(s).automation ? [params(s).automation] : [],
+                ),
+              },
+            ];
+          });
       const buttonsOf = (id: string) =>
         pageList.flatMap((p) => {
           const spec = p.spec as
@@ -1759,6 +1804,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }),
         buttons: Object.fromEntries(autos.map((a) => [a.id, buttonsOf(a.id)])),
         ...(opts.beforeEvents ? {} : { events: true }),
+        ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
       });
       /**
        * A button of a page that names an automation, pressed (buttons.ts), or with `event` what the page starts by itself
