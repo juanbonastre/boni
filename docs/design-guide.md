@@ -900,7 +900,9 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   its fields, by their names, each with «{ }»; one it no longer asks for says so with «Borrar». A limit is a muted line
   under its field («Como mucho, 30 días»). SALIDA says what was called, how many times and a link to each run; the run
   called says who called it on its third line, with «Ver esa ejecución» in its bar. A run that waits says for what:
-  «Esperando · hasta …», «Esperando a otra automatización». A server from before offers none of these steps.
+  «Esperando · hasta …», «Esperando a otra automatización». One that saved nothing has «Cancelar la espera» in its bar,
+  where another has «Deshacer lo que hizo»; its notice is «Espera cancelada», or «Ya no esperaba» when it went on meanwhile
+  (task 261). A server from before offers none of these steps.
 - **A page and its automations** (task 87, F17, AU-111 to AU-134, D-78; `components/BlockShown.tsx`,
   `components/BlockPanel.tsx` `ButtonAutomation`, `components/AutomationPages.tsx`, `automations/pagePress.ts`). A button's
   «Hace: Automatización» lists the automations open to pages first, then the flows of before; choosing one fills «Con

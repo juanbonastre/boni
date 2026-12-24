@@ -329,6 +329,35 @@ test("AU-112 · AU-119 · «Ejecuciones» says who called and what a run waits f
   await expect(head(page).getByRole("textbox")).toHaveValue("Cerrar el mes");
 });
 
+test("AU-119 · AU-203 · a run that waits having saved nothing is stopped with «Cancelar la espera»; one whose wait ended meanwhile is left as it is", async ({
+  page,
+}) => {
+  await open(page, withRuns());
+  await openCanvas(page, "Cerrar el mes", 3);
+  await head(page).getByRole("tab", { name: "Ejecuciones" }).click();
+  const bar = page.locator(".auto-run-bar");
+  const stop = bar.getByRole("button", { name: "Cancelar la espera" });
+  await expect(stop).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Deshacer lo que hizo" })).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/cancelar-la-espera.png` });
+  await press(page, "Tab");
+  await stop.focus();
+  await press(page, "Enter");
+  await expect(page.locator(".toast")).toContainText("Espera cancelada");
+  await expect(items(page).nth(0)).toContainText("Cancelada");
+  await expect(stop).toHaveCount(0);
+  // The second one is stopped in another tab while he looks at it: only that one asks for it.
+  await items(page).nth(1).click();
+  await expect(stop).toBeVisible();
+  await elsewhere(page, "POST", `api/agent/automations/${CLOSE}/runs/r_01jotra/undo`);
+  await stop.click();
+  await expect(page.locator(".toast")).toContainText("Ya no esperaba");
+  await expect(items(page).nth(1)).not.toContainText("Esperando");
+  expect(
+    await page.evaluate(() => (window as never as { __autoUndo: string[] }).__autoUndo),
+  ).toEqual(["r_01jhora", "r_01jotra"]);
+});
+
 test("AU-119 · a test says until when it would wait and how many groups it would make", async ({
   page,
 }) => {
