@@ -15,6 +15,9 @@ in the apps changes. Only these lines:
 - at most one line `Needs:`, after which only bullets of what an app needs for this change (a store migration, a
   backup before it, a server and a desktop app that go together).
 
+A bullet under `Needs:` does not end its first line in a colon: the server's updater stops reading there, and
+«Ajustes → Servidor» would show the rest of it to nobody. The release's own `Needs:` is held to the same.
+
 No headings, and no app's version (`Boni desktop 0.4.N`): the release writes the versions, once (I-05 reads the
 first one in `CHANGELOG.md`). A pull request with nothing to say leaves no fragment.
 

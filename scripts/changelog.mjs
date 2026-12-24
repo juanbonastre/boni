@@ -5,7 +5,7 @@
  * merged into a branch only on a real conflict; the release collects every fragment into its entry and removes them.
  * `pnpm lint` runs the check (so `make check` and CI's `check` do). It refuses a branch that changes `CHANGELOG.md`
  * without adding a release heading, a branch that adds a release heading and leaves fragments (or «Not released
- * yet») behind, and a malformed fragment. Like T-19 (`scripts/method.mjs`, whose reading of git it reuses), a branch
+ * yet») behind, a release whose «Needs:» the server's updater would show cut, and a malformed fragment. Like T-19 (`scripts/method.mjs`, whose reading of git it reuses), a branch
  * is judged against its merge-base with main. `--report` lists the fragments in the order a release takes them;
  * `collect "<heading>"` writes the new release entry and removes the fragments (the `/release-prep` skill), and says
  * whether the server's Node image is behind (`node-image.mjs`, T-24), which stops nothing.
@@ -28,8 +28,45 @@ const VERSION = /\b(Boni desktop|Boni Calendar desktop) \d+\.\d+\.\d+/;
 /** A release heading as `newestRelease` reads it: a day, then the release's name. */
 const HEADING = /^\d{4}-\d{2}-\d{2} \([^)]+\)/;
 
+/** How the server's updater reads an entry's «Needs:», and how much of it it shows (`boni-update.py`, `published`). */
+export const UPDATER_NEEDS = String.raw`^Needs:\n(.*?)(?=^\S[^\n]*:\n|\Z)`;
+export const UPDATER_MAX = 6000;
+const cutsNeeds = (line) => /^\S.*:$/.test(line);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Reading a fragment.
+
+const CUT = (line) =>
+  `«${line.slice(0, 60)}» ends in a colon at the margin: «Ajustes → Servidor» would show «Needs:» only up to it. End the line in another way, or break it elsewhere`;
+
+/**
+ * What the updater would cut of the newest release's «Needs:», as sentences; empty when nothing. It stops at the first
+ * line at the margin that ends in a colon, meant for the title of the next part («What it brings:»): a bullet that ends
+ * so, or a line with text just above, is no title. An entry with no server in its heading is not read by the updater.
+ */
+export function needsCut(changelog) {
+  const lines = changelog.replace(/\r\n/g, "\n").split("\n");
+  const from = lines.findIndex((l) => l.startsWith("## ") && HEADING.test(l.slice(3)));
+  if (from < 0 || !/\bserver \d+\.\d+\.\d+\b/.test(lines[from])) return [];
+  const next = lines.findIndex((l, i) => i > from && l.startsWith("## "));
+  const entry = lines.slice(from + 1, next < 0 ? undefined : next);
+  const needs = entry.indexOf("Needs:");
+  if (needs < 0) return [];
+  const body = entry.slice(needs + 1);
+  const at = body.findIndex(cutsNeeds);
+  const problems = [];
+  if (at >= 0 && (/^[-*] /.test(body[at]) || (at > 0 && body[at - 1].trim() !== "")))
+    problems.push(CUT(body[at]));
+  const shown = body
+    .slice(0, at < 0 ? undefined : at)
+    .join("\n")
+    .trim();
+  if (shown.length > UPDATER_MAX)
+    problems.push(
+      `«Needs:» has ${shown.length} characters and «Ajustes → Servidor» shows the first ${UPDATER_MAX}`,
+    );
+  return problems;
+}
 
 /**
  * A fragment's parts: the blocks for «What it brings:» and for «Needs:», each a bullet with its indented lines, and
@@ -56,6 +93,7 @@ export function parseFragment(text) {
     } else if (/^- \S/.test(l)) {
       block = [l];
       part.push(block);
+      if (sawNeeds && cutsNeeds(l)) problems.push(`${at}: ${CUT(l)}`);
     } else if (/^ {2,}\S/.test(l) && block) block.push(l);
     else
       problems.push(
@@ -129,6 +167,7 @@ export function check({ changed = null, changelog = "", baseChangelog = "", frag
       ].join("\n"),
     );
   if (adds) {
+    problems.push(...needsCut(changelog).map((p) => `T-20 · ${CHANGELOG}, «${release}»: ${p}`));
     const left = fragmentNames(fragments.map((f) => f.name));
     if (left.length)
       problems.push(

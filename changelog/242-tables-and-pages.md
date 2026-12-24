@@ -8,3 +8,5 @@
 - A mail server that answers drop by drop no longer keeps a check of the mailbox busy: an answer has two minutes and a
   connection ten.
 - Needs the server for the last two; with the one of before, the apps say the waiting mail as they did.
+- «Ajustes → Servidor» showed release 58 with no text of what it needs, because of how it was written. A release
+  written so is now refused before it goes out.
