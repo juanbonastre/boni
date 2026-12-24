@@ -7,6 +7,106 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-23 (fifty-seventh) — server 0.8.133 · Boni desktop 0.4.98 · Boni Calendar desktop 0.8.30 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, that a row opens beside its table, that what stops working says so once, that Boni asks
+before it remembers something in its own words, and that nothing read from outside can hang the server. It is the first
+one installed from the apps.
+
+Needs:
+- In this order: the server, the two desktop apps, the two Android apps. Only one thing asks for it: Boni's desktop app
+  before the server cannot publish a chart that says its label or its value. The apps of before work with this server,
+  and Android's may go at any moment.
+- The server, 0.8.133, first; it replaces 0.8.132. From «Ajustes → Servidor», also on the phone, or by asking an assistant
+  for it, with the owner's one-time code. **A store migration** (40 to 41): one column more in the journal of the calls to
+  the models, and its index, no row touched, made by itself at the first start. The piece copies the databases with the
+  server stopped, so no copy by hand is needed. It downloads its Node image the first time, so it takes a little longer.
+- Boni desktop 0.4.98 and Boni Calendar desktop 0.8.30, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.97 and 0.8.29. An AppImage goes on being replaced by hand.
+- Boni Android 0.2.538 and Boni Calendar Android 0.1.182, from main, through Obtainium, last.
+- Going back: the server's 0.8.132 opens the data this release leaves, with nothing to put back (checked in both
+  directions on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). One thing it does not
+  understand: an automation published with a chart that says its label or its value does not run there until this
+  release is back, or until both are left unchosen.
+
+For him to look at, because it changes what he sees:
+- **«¿Lo recuerdo?»** comes to the Bandeja: what Boni used to save in words of its own, unused, now waits for a yes.
+- **Notices that something stopped working** can come in the first hours, for what was already failing without saying so.
+
+Not verified: the apps on a real phone; a notice from a real mailbox or a real provider that refuses; how a real model
+follows the new way of remembering; how much memory the bounded readings take on the server itself; the owner's own store
+and disk.
+
+What it brings:
+- **A row opens beside its table.** Pressing a row in a table, a board, a list, a gallery or a calendar of Boni opens it in
+  a panel on the right, with the table still in sight and where it was. Press another row and it takes its place: nothing
+  written in the one before is lost.
+  - «Agrandar» shows the row in full, with what was being written; Atrás returns to the table. Esc or the cross closes the
+    panel, and the row it showed keeps the focus.
+  - In a narrow window the row covers the table, which is where it was when it closes. On the phone a row takes the
+    screen, as before.
+  - A new chart asked for with «/» inside a note goes in that note, no longer in the page opened before it.
+- When something Boni does alone stops working, it says so once, on the phone and on the desktop, and once more when it
+  works again: what it is, why and what to do. Until now a mailbox that refused the password was only seen in
+  «Ajustes → Correo».
+  - It covers the mail, the external calendars, the models (a key refused, no credit, a model withdrawn, the month's
+    budget spent), the daily copy, the phone's notices, and the automations on a schedule, whose return is now told too.
+  - What does not pass by itself, as a refused password, is told at once; a network cut, only after an hour, and what
+    one cut takes down comes in one notice. If the cause changes to one he must put right, that is told too.
+  - The server's log says each failure and each return in one line that starts with `health`.
+- A mailbox that refuses the login only for a while (too many connections) is no longer taken for a wrong password.
+- «¿Lo recuerdo?»: when Boni wants to remember something in words of its own, it asks first, under the message it comes
+  from and in the Bandeja. «Sí» keeps it, «No» keeps nothing and those words are not asked again, and «Cambiarlo…» lets
+  you write it your way; each can be taken back with «Deshacer». Until now Boni saved it without asking and then never
+  used it.
+  - What you ask it to remember in your own words is still kept at once.
+  - What was saved without asking before this stays in «Memoria», unused as until now.
+  - Still to come: «Memoria» split into «Sobre ti» and «Hechos», and a yes that goes to the settings of an extension.
+  - It starts when the server is updated. Until then the apps work as before.
+- When a provider refuses the account (no credit, the spending limit reached, a key it does not accept), another model
+  you already evaluated answers, through another connection, instead of everything that uses it failing.
+  - It says so: under the chat's answer, in the run («Modelos» in the Registro, «Lo que hizo» in an automation's step),
+    under the row in Ajustes → Modelos and in the notice that something stopped working. Each says which model
+    answered, in place of which, and why.
+  - One you have not evaluated is never used, not even the server's. «Decisión» stays with Jev.
+  - The chosen model is asked first every time, so it answers again as soon as its provider accepts the account.
+  - Any other failure (no answer, an overloaded provider, a bad answer) fails as before.
+- An attachment, a mail, an external calendar or a model's answer can no longer hang the server, nor make it hold more
+  than a bounded amount. A file made for it (a PDF or an old `.xls` of a few KB, a calendar with thousands of series)
+  could stop the server for good until now; the worst ones tried are now read in a second or two. What passes a limit
+  is read up to there. How much memory the reading takes on the server itself has not been measured.
+  - A mail that cannot be read is kept all the same, with its sender and subject, and says so.
+  - Ordinary mails, files and calendars are read as before.
+- In «Automatizaciones», «Responder» shown as «Gráfica» now says which field is the label («Etiqueta») and which is the
+  value («Valor»), so a table of years and amounts draws the amounts by year instead of the years as amounts. Charts
+  that already exist look the same until one of the two is chosen.
+- Boni Calendar and short cuts of the network:
+  - **What is changed during a cut goes by itself** when the network is back, without another change or a reload, and once
+    each. Meanwhile the line under the month says «Sin conexión · 2 cambios por enviar», and Settings no longer says «En
+    directo».
+  - **A value that cannot be saved says so**: «No se guardó «seis»: no vale para «Créditos»», and the field goes back to
+    what it had.
+  - A repeated event half typed as the window closes: when it opens it asks again which events, and saves the text.
+  - «Lugar» shows only in calendars that have where to keep it.
+  - A field renamed in Boni is still its property in the calendar, with its new name and its values.
+  - The same calendar renamed in two tabs: the last name stays, and that tab says which one it replaced.
+- **«/Página» in a row's note** makes the page and leaves its link in that note. It used to act on the page opened
+  before, or do nothing with none. The page goes at the top of «Páginas». «Chat de la página» is no longer offered in a
+  row's note, which has no chat.
+- On the phone, with a keyboard, the arrows, Inicio and Fin go through the options of «Más».
+- A date that does not exist (31 February) in a proposal no longer shows, as that day's, what an external calendar has on
+  3 March; and adding days to one is an error, instead of counting from 3 March.
+- On the server's console, `sandbox-check` and `conciliacion-check` use the day of Boni's zone, not the UTC day.
+- In an automation's «Preguntar», changing the answer from «Una opción» to another kind takes its options away with it.
+  They used to stay in the draft, out of sight, and it could not be published. The same for any setting of a step that
+  depends on another one.
+- Both desktop apps run on Electron 44.9.1, which stops trusting a set of compromised certificates. The tools that
+  build, test and package the apps move to the versions that close their known security problems too (Vite, happy-dom,
+  node-tar, cross-spawn, undici, ws and others). Nothing else in the apps changes.
+- The server is built on an exact Node image (24.24.0 now), so Node's and Alpine's security fixes arrive with a release; until
+  now the server's machine went on with the image it had the first time. Each release looks whether there is a newer one
+  and takes it in (task 233).
+
 ## 2026-12-23 (fifty-sixth) — server 0.8.132 · Boni desktop 0.4.97 · Boni Calendar desktop 0.8.29 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, the small problems of the December testing campaign, the dates past midnight, the keyboard
