@@ -154,6 +154,7 @@ import { localeOf, moment, setFormatLanguage } from "./core/format.ts";
 import * as F from "./core/formLogic.ts";
 import { onlyHere } from "./core/leaving.ts";
 import { focusMemory, type MemoryItem, type MemoryPart } from "./core/memories.ts";
+import { newest } from "./core/newest.ts";
 import { mergeNote, type NoteMerged } from "./core/noteMerge.ts";
 import { failedOf, type NotLoaded } from "./core/notLoaded.ts";
 import { hasUnknownOption, isOwnType, ownName, pageIn, rowsIn, typesIn } from "./core/ownNames.ts";
@@ -2009,10 +2010,11 @@ export async function proposeFromMail(id: string, again = false) {
     const r = await agent.proposeFromMail(id, again);
     const retry = { label: t("mail.proposeAgain"), run: () => void proposeFromMail(id, true) };
     if (r.n) toast(r.n === 1 ? t("mail.proposedOne") : t("mail.proposed", { n: r.n }));
+    else if (r.asks) toast(t("mail.proposedAsks"));
     else if (r.already) toast(t("mail.proposedAlready"), retry);
     else if (r.decided) toast(t("mail.proposedDecided"), retry);
     else toast(t("mail.proposedNone"), retry);
-    if (r.n || again) void loadInbox();
+    if (r.n || r.asks || again) void loadInbox();
   } catch (e) {
     toast(
       t(
@@ -4067,7 +4069,9 @@ export async function declinePending(entryId: string) {
   await agentCall(entryId, () => agent.decline(run, p.id));
 }
 
+const inboxRead = newest();
 export async function loadInbox() {
+  const worth = inboxRead();
   try {
     const [inbox, asked] = await Promise.all([
       agent.proposals(),
@@ -4077,6 +4081,7 @@ export async function loadInbox() {
         return null;
       }),
     ]);
+    if (!worth()) return;
     const requests = asked?.requests ?? get().requests;
     const cellNotices = asked?.learning ?? get().cellNotices;
     const instructionNotices = asked?.instructions ?? get().instructionNotices;
@@ -4342,12 +4347,18 @@ export function answerRequest(id: string, a: RequestAnswer) {
     try {
       const r = await agent.answerRequest(id, a);
       if (r.error) decideFailed(id, r.error);
-      else dropProposal(id);
+      else {
+        dropProposal(id);
+        // Its work goes on after the answer came: what it proposes shows as it is made, not at the next minute.
+        for (const ms of AFTER_ANSWER_MS) setTimeout(() => void loadInbox(), ms);
+      }
     } catch (e) {
       decideFailed(id, { text: errorText(get().t, e) });
     }
   });
 }
+/** When the inbox is read again after an answer: a model may be asked before anything is proposed. */
+const AFTER_ANSWER_MS = [1500, 5000, 15_000] as const;
 /** Putting a question away unanswered: its work ends having done nothing more. */
 export function dismissRequest(id: string) {
   return decide(id, "reject", async () => {

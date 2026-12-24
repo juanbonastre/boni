@@ -379,7 +379,10 @@ export class AgentHost {
       // the app only, with its last event (AU-102, AU-167, decision 12; automations/notices.ts).
       // One on a schedule that failed is told to work again too, once it does (task 208, health.ts); and a failure
       // that something already told explains (the mailbox, a key refused) is not told twice.
-      onRunEvent(s, (e) => this.runTold(account, s as UserStore, e));
+      onRunEvent(s, (e) => {
+        this.runTold(account, s as UserStore, e);
+        if (e.waited) this.mails?.answered(account, e.run);
+      });
       // A run's «Avisar» goes where its «Dónde» says, among his own devices (AU-201): the app's stream (the desktop
       // app and any app open), the phone, or both; a «Preguntar» refreshes the Bandeja (AU-203; automations/waits.ts).
       onPeople(s, (e) => {
@@ -1420,7 +1423,7 @@ async function serveConversations(
  * The owner answers, or puts away (`given` null), a card of an automation's «Preguntar» (AU-125, AU-203): from any device
  * signed in to the account unless its step asks for a personal one (`mayAnswer`, decision 26 of
  * docs/automatizaciones.md §10); refused, `personal-device-only`. A card that no longer counts answers as the agent's
- * would (`run-expired`), or `run-cancelled` when the owner cancelled its run (decision 27); one answered goes on in its
+ * would (`run-expired`), `nothing-pending` when it has its answer already, or `run-cancelled` when the owner cancelled its run (decision 27); one answered goes on in its
  * run's turn, in the background.
  */
 function askAnswered(
@@ -1441,8 +1444,11 @@ function askAnswered(
   if ("refused" in r) return send(res, 403, { error: "personal-device-only" });
   host.emit(who.account, "requests", {});
   const turn = { status: "done", replies: [], proposals: [], notices: [] };
+  // Answered or put away from another device, or a moment ago from this one: it did not expire.
+  const decided = ["answered", "dismissed"].includes(store.journal.request(id)?.status ?? "");
+  const why = decided ? "nothing-pending" : "run-expired";
   return "gone" in r
-    ? send(res, 200, { run: null, ...turn, error: r.cancelled ? "run-cancelled" : "run-expired" })
+    ? send(res, 200, { run: null, ...turn, error: r.cancelled ? "run-cancelled" : why })
     : send(res, 200, { run: r.run, ...turn, ...(given === null ? { dismissed: true } : {}) });
 }
 

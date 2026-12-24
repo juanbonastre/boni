@@ -33,7 +33,15 @@ import { type FieldDef, label, newId, rolesOf, type TypeDef } from "@boni/entiti
 import type { ExtensionManifest, RouteSpec } from "@boni/extensions";
 import { wrappedKeysIn } from "@boni/identity";
 import { gmailThreadUrl, ImapError, ImapReader, type Message } from "@boni/mail";
-import { BODY, type FlowRow, open, seal, type UserStore, wrappedKeyProvider } from "@boni/store";
+import {
+  type AutomationRunRow,
+  BODY,
+  type FlowRow,
+  open,
+  seal,
+  type UserStore,
+  wrappedKeyProvider,
+} from "@boni/store";
 import { readAccount } from "./account.ts";
 import type { AgentHost } from "./agent.ts";
 import { AUTO_AREA, acceptAlone, autoOn } from "./autoAccept.ts";
@@ -54,14 +62,21 @@ import {
 } from "./automations/convert.ts";
 import {
   countedAgain,
+  downUntil,
   mayReadAgain,
   type UnreadMail,
   unreadMails,
 } from "./automations/mailAgain.ts";
 import { drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP, mailCapLeft, mailSender } from "./automations/mailCap.ts";
-import { type MailHooks, mailLabel } from "./automations/mailPieces.ts";
-import { mailAutomations, passMail, skippedNotice } from "./automations/mailRuns.ts";
+import { type MailHooks, mailLabel, senderOf } from "./automations/mailPieces.ts";
+import {
+  mailAutomations,
+  passMail,
+  skippedNotice,
+  startedMails,
+  startedWith,
+} from "./automations/mailRuns.ts";
 import { repeatedRows, repeatStep, reviewerCap, reviewMeasureKey } from "./automations/repeat.ts";
 import {
   drawReview,
@@ -76,7 +91,7 @@ import {
   withSuggestion,
 } from "./automations/review.ts";
 import { type AgentReviewCtx, agentReviewOf, setMailReviewing } from "./automations/reviewing.ts";
-import { runBoni } from "./automations/runs.ts";
+import { mailWaits, runBoni, withdrawMailWaits } from "./automations/runs.ts";
 import { publishedOf } from "./automations/service.ts";
 import type { Db } from "./db.ts";
 import { extension, MAIL_EXTENSION } from "./extensions.ts";
@@ -162,6 +177,18 @@ export interface MailSettings {
    */
   trustedAuthserv?: string;
 }
+/**
+ * What came of a mail read: how many proposals it left, how many it had already waiting or taken when it was not read
+ * again, whether it left a question instead (`asks`), and why it stopped.
+ */
+interface Proposed {
+  n: number;
+  stopped: string | null;
+  already: number;
+  decided: number;
+  asks: number;
+}
+
 export interface MailState {
   type: string | null;
   uidValidity: number;
@@ -176,6 +203,11 @@ export interface MailState {
    * first, so the order of setting things up never loses a mail. Missing in a state from before it existed.
    */
   pending?: string[];
+  /**
+   * After the mailbox was numbered anew (another folder, say), the last of the mail found then, by its number: up to
+   * it, mail already in is told by its Message-ID. More than one check may be needed to get there.
+   */
+  overlap?: number;
   /** With which reading (prompt, modules and guide, `readingVersion`) each mail was last read (the latest 1,000). */
   readWith?: Record<string, string>;
   /** The reviewer's last suggestion for the guide, waiting for the owner (docs/nucleo.md 7.4b, point 3). */
@@ -201,11 +233,6 @@ export interface MailState {
    * does once «Leer correo» has had its turn with it (the latest 500). Mail queued again («Volver a leer») is not in it.
    */
   fresh?: string[];
-  /**
-   * The mails of `pending` whose run the day's cap cut halfway (task 229): one read since by his hand («Reintentar»)
-   * leaves the queue without being read twice.
-   */
-  cut?: string[];
   /** When he last asked for mail to be read again («Volver a leer»): no failure from before counts as a try. */
   rereadAt?: number;
   /**
@@ -2378,12 +2405,15 @@ export class Mails {
         withdrawn++;
       }
     }
+    withdrawn += withdrawMailWaits(store, set, this.now());
     st.pending = [...new Set([...(st.pending ?? []), ...mails])].slice(-500);
     // His to read again whatever read them last, and however often it failed before.
-    delete st.cut;
     st.rereadAt = this.now();
     this.saveState(account, st);
-    if (withdrawn) this.o.host.emit(account, "proposals", { n: 0 });
+    if (withdrawn) {
+      this.o.host.emit(account, "proposals", { n: 0 });
+      this.o.host.emit(account, "requests", {});
+    }
     void this.check(account);
     return { mails: mails.length, withdrawn };
   }
@@ -2447,8 +2477,9 @@ export class Mails {
         !restart && st.lastUid > 0 && !(st.rescans ?? []).includes(RESCAN.id)
           ? (await r.search({ since: RESCAN.since })).filter((u) => u <= st.lastUid)
           : [];
+      const overlap = restart ? (uids.at(-1) ?? 0) : (st.overlap ?? 0);
       const known =
-        restart || rescan.length
+        overlap || rescan.length
           ? new Set(
               store
                 .list(def.id)
@@ -2458,10 +2489,24 @@ export class Mails {
           : new Set<string>();
       if (restart) {
         st.uidValidity = box.uidValidity;
-        st.lastUid = 0;
+        // From the first of the recent ones on, or from the last of all with none recent: the next check, or this one
+        // tried again after the connection drops, never goes through the whole mailbox.
+        st.lastUid = uids[0]
+          ? uids[0] - 1
+          : (box.uidNext || ((await r.search({ afterUid: 0 })).at(-1) ?? 0) + 1) - 1;
+        if (overlap) st.overlap = overlap;
+        else delete st.overlap;
       }
       const reader = r;
       let rescanned = false;
+      // Said in the state at once, mail by mail: a server stopped in the middle brings none twice and reads them all.
+      const brought = (id: string) => {
+        made.push(id);
+        st.count++;
+        if (st.pending) st.pending = [...st.pending, id].slice(-500);
+        st.fresh = [...(st.fresh ?? []), id].slice(-500);
+        this.saveState(account, st);
+      };
       /** What «Guardar en Correos» does: the mail found, kept with its attachments, original, invitation and thread. */
       const bring = async (): Promise<number> => {
         for (const uid of rescan) {
@@ -2477,8 +2522,7 @@ export class Mails {
           });
           if (!id) continue;
           known.add(m.messageId);
-          made.push(id);
-          st.count++;
+          brought(id);
         }
         if (rescan.length) console.log(`mail ${account}: ${made.length} mails brought in again`);
         rescanned = true;
@@ -2497,9 +2541,9 @@ export class Mails {
             }),
           );
           if (!id) continue;
-          made.push(id);
-          st.count++;
+          brought(id);
         }
+        if (st.overlap && st.lastUid >= st.overlap) delete st.overlap;
         return made.length;
       };
       // «Traer correo» (docs/sistema.md §4.2, D-50): only a look that finds new mail is a run of it, and its «Guardar
@@ -2720,10 +2764,26 @@ export class Mails {
       },
       target: (collection) => {
         const def = Object.values(store.schema().types).find((t) => t.key === collection);
-        const t = def ? this.targetsFor(store, [def.id])[0] : undefined;
-        return t
-          ? { date: t.date, time: t.time ?? null, endTime: t.endTime ?? null, fill: t.fill ?? [] }
-          : null;
+        if (!def || def.archived || def.system) return null;
+        const t = this.targetsFor(store, [def.id])[0];
+        if (t)
+          return {
+            date: t.date,
+            time: t.time ?? null,
+            endTime: t.endTime ?? null,
+            fill: t.fill ?? [],
+          };
+        // He closed it to the models since: only code writes into it, what the reading already said.
+        const roles = rolesOf(store.schema(), def.id);
+        const key = (id?: string) => def.fields.find((f) => f.id === id)?.key ?? null;
+        const date = dueField(def, store.entities(def.id, { body: false }));
+        return {
+          date: date?.key ?? null,
+          time: key(roles.time),
+          endTime: key(roles.endTime),
+          fill: [],
+          closed: true,
+        };
       },
       threadMails: (mail, days) => {
         const e = store.get(mail);
@@ -2807,8 +2867,8 @@ export class Mails {
     id: string,
     asked: boolean,
     again: boolean,
-  ): Promise<{ n: number; stopped: string | null; already: number; decided: number }> {
-    const none = { n: 0, stopped: null, already: 0, decided: 0 };
+  ): Promise<Proposed> {
+    const none = { n: 0, stopped: null, already: 0, decided: 0, asks: 0 };
     // Off (AU-194): not read, now or once it is on again. Any other reason it cannot run (no longer Boni's, deleted)
     // is one that did not start: `propose` keeps the mail in the queue.
     if (!boniEnabled(store, MAIL_FLOW)) {
@@ -2816,8 +2876,11 @@ export class Mails {
       return { ...none, stopped: row && !row.deleted && !row.enabled ? "flow-off" : "unavailable" };
     }
     const mine = asked ? this.proposalsOf(store, id) : { pending: [], decided: [] };
-    if (asked && !again && (mine.pending.length || mine.decided.length))
-      return { ...none, already: mine.pending.length, decided: mine.decided.length };
+    // A question about it still waits: read again, it would be asked twice (task 253).
+    const waits = asked && !again ? mailWaits(store, new Set([id])).length : 0;
+    if (asked && !again && (mine.pending.length || mine.decided.length || waits))
+      return { ...none, already: mine.pending.length + waits, decided: mine.decided.length };
+    if (again) withdrawMailWaits(store, new Set([id]), this.now());
     if (again) for (const p of mine.pending) store.journal.setProposal(p.id, "stale", this.now());
     const row = this.mailRow(account, id);
     if (!row) return none;
@@ -2844,22 +2907,8 @@ export class Mails {
           `mail ${account}: «Leer correo» failed at ${kept?.step ?? "?"} (${faultOf(kept?.error ?? null)})`,
         );
       const p = kept?.proposal ? store.journal.proposal(kept.proposal) : null;
-      // One card per row (AU-251): each row is a proposal of the run's one agent run.
-      const cards = p && runRowOf(p) !== null ? store.journal.proposalsOf(p.run) : [];
-      // «Plegar hilo» (AU-251): the earlier card of the thread gives way only now that the new one is proposed, and
-      // only when the run did not fail; its step's days are the published version's.
-      const fold = publishedOf(store, MAIL_FLOW)?.automation.steps.find(
-        (x) => x.type === "boni.fold",
-      );
-      const e = store.get(id);
-      if (fold && cards.length && r.state !== "failed" && !again && e)
-        this.foldThread(
-          account,
-          store,
-          e,
-          cards.map((x) => x.id),
-          foldDays(fold.params?.[BONI_PARAMS.days]),
-        );
+      const cards = this.cardsOf(store, kept);
+      if (r.state !== "failed" && !again) this.foldCards(account, store, id, cards);
       const n = cards.length
         ? cards.filter((x) => store.journal.proposal(x.id)?.status === "pending").length
         : p && p.status === "pending"
@@ -2870,11 +2919,50 @@ export class Mails {
         stopped: r.state === "failed" ? "failed" : null,
         already: 0,
         decided: mine.decided.length,
+        asks: r.state === "waiting" ? 1 : 0,
       };
     } catch (err) {
       console.error(`mail ${account}: «Leer correo» failed (${(err as Error).message})`);
       return { ...none, stopped: "failed" };
     }
+  }
+
+  /** The cards of a run, one per row (AU-251): each row is a proposal of the run's one agent run. */
+  private cardsOf(store: UserStore, run: AutomationRunRow | null) {
+    const p = run?.proposal ? store.journal.proposal(run.proposal) : null;
+    return p && runRowOf(p) !== null ? store.journal.proposalsOf(p.run) : [];
+  }
+
+  /**
+   * «Plegar hilo» (AU-251): the earlier card of the thread gives way only now that the new one is proposed, and only
+   * when the run did not fail; its step's days are the published version's.
+   */
+  private foldCards(account: number, store: UserStore, mail: string, cards: { id: string }[]) {
+    const fold = publishedOf(store, MAIL_FLOW)?.automation.steps.find(
+      (x) => x.type === "boni.fold",
+    );
+    const e = store.get(mail);
+    if (!fold || !cards.length || !e) return;
+    const days = foldDays(fold.params?.[BONI_PARAMS.days]);
+    this.foldThread(
+      account,
+      store,
+      e,
+      cards.map((x) => x.id),
+      days,
+    );
+  }
+
+  /**
+   * A run of «Leer correo» ended after waiting for his answer, with nobody left who started it: what it proposed is
+   * folded into its thread, as that of one that asked nothing. One his hand started stays as he asked for it.
+   */
+  answered(account: number, run: string): void {
+    const store = this.o.host.store(account);
+    const r = store.journal.automationRun(run);
+    if (!r || r.automation !== MAIL_FLOW || r.state !== "done" || r.startedBy === "user") return;
+    const mail = (JSON.parse(r.fields) as { id?: unknown }).id;
+    if (typeof mail === "string") this.foldCards(account, store, mail, this.cardsOf(store, r));
   }
 
   /**
@@ -3187,8 +3275,8 @@ export class Mails {
     id: string,
     asked = false,
     again = false,
-  ): Promise<{ n: number; stopped: string | null; already: number; decided: number }> {
-    const none = { n: 0, stopped: null, already: 0, decided: 0 };
+  ): Promise<Proposed> {
+    const none = { n: 0, stopped: null, already: 0, decided: 0, asks: 0 };
     const e = c.store.get(id);
     if (!e || e.entity.deleted !== undefined) return none;
     // As an automation (AU-249): its document alone, run by `runBoni`; nothing of the engine of before.
@@ -3238,7 +3326,7 @@ export class Mails {
       // accepted here, each a decision he judges by leaving it or undoing it.
       if (!pieces && made.length && autoOn(c.store, AUTO_AREA))
         await acceptAlone(c.store, c.agent, made, this.now());
-      return { n: made.length, stopped, already: 0, decided: mine.decided.length };
+      return { n: made.length, stopped, already: 0, decided: mine.decided.length, asks: 0 };
     } catch (err) {
       console.error(`mail ${account}: ${(err as Error).message}`);
       return { ...none, stopped: (err as Error).message };
@@ -3326,7 +3414,7 @@ export class Mails {
     account: number,
     id: string,
     again = false,
-  ): Promise<{ n: number; already: number; decided: number }> {
+  ): Promise<{ n: number; already: number; decided: number; asks: number }> {
     for (;;) {
       const running = this.queued.get(account) ?? this.busy.get(account);
       if (!running) break;
@@ -3341,12 +3429,13 @@ export class Mails {
     if (!settings) throw new MailError("not-configured");
     const c = this.planContext(account, settings);
     if (!c) throw new MailError("no-collections");
-    const { n, stopped, already, decided } = await this.proposeOne(account, c, id, true, again);
+    const r = await this.proposeOne(account, c, id, true, again);
+    const { n, stopped, already, decided, asks } = r;
     // The flow «Leer correo» is off (docs/flujos.md): said, so the app can say where to turn it on.
     if (stopped === "flow-off") throw new MailError("flow-off");
     if (n || again) this.o.host.emit(account, "proposals", { n });
     else if (stopped) throw new MailError("stopped");
-    return { n, already, decided };
+    return { n, already, decided, asks };
   }
 
   /**
@@ -3374,7 +3463,7 @@ export class Mails {
   /**
    * A new mail through his own automations that start with «Llega un correo» (AU-220), once «Leer correo» had its
    * turn with it (read, failed, or off: his run anyway, decided 2026-12-04), so his see what it made; it
-   * then leaves `fresh`, run or not. Past an
+   * then leaves `fresh`, run or not. One that has a run with it already gets no other (`passWithoutModel`). Past an
    * automation's day cap it does not go through it and waits for no other day: it is counted for the next day's
    * notice (AU-253; decided 2026-12-04).
    */
@@ -3385,9 +3474,10 @@ export class Mails {
     his: Parameters<typeof passMail>[1],
     id: string,
   ): Promise<void> {
-    const row = his.length ? this.mailRow(account, id) : null;
+    const left = his.filter((a) => !startedWith(store, a.id, id));
+    const row = left.length ? this.mailRow(account, id) : null;
     const r = row
-      ? await passMail(store, his, row, mailSender(store, id), this.tz, this.now)
+      ? await passMail(store, left, row, mailSender(store, id), this.tz, this.now)
       : { ran: [], skipped: [] };
     if (r.skipped.length) {
       const day = dayOf(this.now(), this.tz);
@@ -3398,6 +3488,44 @@ export class Mails {
     }
     st.fresh = (st.fresh ?? []).filter((x) => x !== id);
     this.saveState(account, st);
+  }
+
+  /**
+   * New mail that left the queue without going through his automations: the server stopped between the two. Each one
+   * that has no run with it gets its own.
+   */
+  private async passLeft(
+    account: number,
+    store: UserStore,
+    st: MailState,
+    his: Parameters<typeof passMail>[1],
+  ): Promise<void> {
+    const queue = new Set(st.pending);
+    for (const id of (st.fresh ?? []).filter((x) => !queue.has(x)))
+      await this.passFresh(account, store, st, his, id);
+  }
+
+  /**
+   * With no model to ask, new mail keeps its place for «Leer correo» and for those of his that ask one; it goes at once
+   * through those that ask none, which nothing keeps from working (task 253).
+   */
+  private async passWithoutModel(
+    account: number,
+    store: UserStore,
+    st: MailState,
+    his: Parameters<typeof passMail>[1],
+  ): Promise<void> {
+    const fresh = st.fresh ?? [];
+    for (const a of his.filter((x) => !x.asks)) {
+      const started = startedMails(store, a.id, fresh);
+      for (const id of fresh.filter((x) => !started.has(x))) {
+        const row = this.mailRow(account, id);
+        const r =
+          row && (await passMail(store, [a], row, mailSender(store, id), this.tz, this.now));
+        // One that cannot start says so once in each check, not once for each mail that waits.
+        if (r && !r.ran.length) break;
+      }
+    }
   }
 
   /** A day's mails that did not go through one of his automations (AU-253): one notice each, once that day is over. */
@@ -3449,6 +3577,7 @@ export class Mails {
       if (r.stopped && r.stopped !== "failed") break;
       n += r.n;
       read++;
+      if (downUntil(c.store, MAIL_FLOW, this.now()) > this.now()) break;
     }
     if (read) console.log(`mail ${account}: ${read} mails left unread by a failure read again`);
     return n;
@@ -3462,7 +3591,8 @@ export class Mails {
   private async propose(account: number, s: MailSettings, st: MailState): Promise<void> {
     if (!this.o.host.on || !this.enabled(account)) return;
     this.tellSkipped(account, st);
-    if (!st.pending?.length && !this.toReadAgain(account, this.o.host.store(account), st).length)
+    const of = this.o.host.store(account);
+    if (!st.pending?.length && !st.fresh?.length && !this.toReadAgain(account, of, st).length)
       return;
     const c = this.planContext(account, s);
     if (!c) return;
@@ -3473,6 +3603,12 @@ export class Mails {
       console.warn(`mail ${account}: «Leer correo» not kept (${(e as Error).message})`);
     }
     const byAutomation = onNewEngine(c.store, MAIL_FLOW);
+    // No model could be asked a moment ago: every mail keeps its turn until it is time to try one again.
+    let down = byAutomation && downUntil(c.store, MAIL_FLOW, this.now()) > this.now();
+    // His own automations that start with «Llega un correo» (AU-220), read once for the whole check.
+    const fresh = new Set(st.fresh ?? []);
+    const his = fresh.size ? mailAutomations(c.store) : [];
+    if (down) return this.passWithoutModel(account, c.store, st, his);
     let n = 0;
     let capped = false;
     // Task 189: a mail never leaves the queue without a trace. Off (AU-194), it is not read and that is said once;
@@ -3481,52 +3617,66 @@ export class Mails {
     let off = false;
     let held: string | null = null;
     let ran = false;
-    // His own automations that start with «Llega un correo» (AU-220), read once for the whole check.
-    const fresh = new Set(st.fresh ?? []);
-    const his = fresh.size ? mailAutomations(c.store) : [];
     const perCheck = this.o.perCheck ?? 50;
     const unread = () => unreadMails(c.store, MAIL_FLOW, this.now(), st.rereadAt);
     st.pending ??= [];
     const order = [...st.pending];
-    const more = order.length > perCheck;
-    for (const id of order.slice(0, perCheck)) {
-      // The day's cap (AU-253): past it no run starts and the mail waits in the queue for the next day.
-      if (
-        byAutomation &&
-        !mailCapLeft(c.store, MAIL_FLOW, mailSender(c.store, id), this.tz, this.now())
-      ) {
-        capped = true;
-        continue;
-      }
-      st.pending = st.pending.filter((x) => x !== id);
-      if (st.cut?.includes(id)) {
-        st.cut = st.cut.filter((x) => x !== id);
-        if (!unread().some((m) => m.mail === id)) {
-          this.saveState(account, st);
-          if (fresh.has(id)) await this.passFresh(account, c.store, st, his, id);
+    let read = 0;
+    for (const id of order) {
+      if (read >= perCheck || down) break;
+      // The day's cap (AU-253): past it no run starts and the mail waits in the queue for the next day. The day's
+      // whole share spent, none does; a sender's, the mail of the others goes on.
+      if (byAutomation) {
+        const left = (sender: string | null) =>
+          mailCapLeft(c.store, MAIL_FLOW, sender, this.tz, this.now());
+        if (!left(null)) {
+          capped = true;
+          break;
+        }
+        // Not `mailSender`, which reads the settings each time: a queue of 500 is walked whole at each check.
+        const e = c.store.get(id);
+        const sender = e && e.entity.type === st.type ? senderOf(e) : null;
+        if (sender && !left(sender)) {
+          capped = true;
           continue;
         }
       }
-      const read = { ...(st.readWith ?? {}) };
-      delete read[id];
-      read[id] = version;
-      const keys = Object.keys(read);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 1000))) delete read[k];
-      st.readWith = read;
+      read++;
+      st.pending = st.pending.filter((x) => x !== id);
+      // Read since it was put in the queue, by his hand («Proponer tarea», «Reintentar»), or waiting for his answer.
+      if (
+        byAutomation &&
+        startedWith(c.store, MAIL_FLOW, id, (st.rereadAt ?? -1) + 1) &&
+        !unread().some((m) => m.mail === id)
+      ) {
+        this.saveState(account, st);
+        if (fresh.has(id)) await this.passFresh(account, c.store, st, his, id);
+        continue;
+      }
+      const readWith = { ...(st.readWith ?? {}) };
+      delete readWith[id];
+      readWith[id] = version;
+      const keys = Object.keys(readWith);
+      for (const k of keys.slice(0, Math.max(0, keys.length - 1000))) delete readWith[k];
+      st.readWith = readWith;
       this.saveState(account, st);
       const r = await this.proposeOne(account, c, id);
       n += r.n;
       // The cap reached in the middle of its run (task 229): the mail keeps its turn in the queue for the next day,
       // as the ones no run started for, up to its tries (mailAgain.ts, which has the other passing failures).
-      if (
-        byAutomation &&
-        r.stopped === "failed" &&
-        unread().some((m) => m.mail === id && m.why === "cap")
-      ) {
+      const why =
+        byAutomation && r.stopped === "failed"
+          ? unread().find((m) => m.mail === id)?.why
+          : undefined;
+      if (why === "cap" || why === "down") {
         ran = true;
-        capped = true;
-        st.cut = [...(st.cut ?? []), id];
-        this.backInQueue(account, st, id, order);
+        if (why === "cap") {
+          capped = true;
+          this.backInQueue(account, st, id, order);
+        } else {
+          down = true;
+          this.backInQueue(account, st, id, [...st.pending, id]);
+        }
         continue;
       }
       const passes =
@@ -3545,7 +3695,10 @@ export class Mails {
       ran = true;
     }
     // Then what a passing failure left unread (task 229), once every mail of the queue that could be read was.
-    if (byAutomation && !off && !held && !more) n += await this.readAgain(account, c, st);
+    if (byAutomation && !off && !held && !down && read < perCheck)
+      n += await this.readAgain(account, c, st);
+    if (!held) await this.passLeft(account, c.store, st, his);
+    if (down) await this.passWithoutModel(account, c.store, st, his);
     if (off) console.log(`mail ${account}: «Leer correo» is off: mail kept, not read`);
     if (held)
       console.warn(
@@ -3648,7 +3801,8 @@ export class Mails {
    * where there should be one): what a reply proposes again the same (title, day and hours) is dropped, from
    * whoever it comes; what it changes (another day or hour) takes the place of the earlier pending proposal, and
    * the new one keeps what it was (`before`), so the card says «Antes: …». Decided by code over the thread's
-   * proposals of the last `days` (60, or what the step «Plegar hilo» says), never by the reader.
+   * proposals of the last `days` (60, or what the step «Plegar hilo» says), never by the reader. A mail read after a
+   * later one of its thread (it waited for his answer, or its reading failed) is the one that gives way.
    */
   private foldThread(
     account: number,
@@ -3672,6 +3826,10 @@ export class Mails {
         .map((x) => x.entity.id),
     );
     if (!mails.size) return 0;
+    // Those of them that came after this one: what they say is newer, however late this one is read.
+    const later = new Set(
+      [...mails].filter((x) => (store.get(x)?.entity.created ?? 0) > e.entity.created),
+    );
     const j = store.journal;
     const rowsOf = (p: { view: unknown }) =>
       (p.view as { rows?: { arg: string; value?: unknown }[] }).rows ?? [];
@@ -3707,7 +3865,9 @@ export class Mails {
       const like = earlier.filter((o) => likeTitle(titleOf(o), title));
       if (!like.length) continue;
       const when = whenOf(rowsOf(n));
-      const same = like.find((o) => whenOf(rowsOf(o)) === when);
+      const same =
+        like.find((o) => whenOf(rowsOf(o)) === when) ??
+        like.find((o) => later.has(mailOfProposal(j, o)));
       if (same) {
         j.setProposal(id, "stale", now);
         changed++;

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { CARD_EVENT, DONE } from "./agent-scenarios.ts";
+import { CARD_EVENT, DONE, REQUESTS } from "./agent-scenarios.ts";
 import { openApp, recorded } from "./fixtures.ts";
 
 /**
@@ -111,6 +111,26 @@ test("a correction the server refuses stays on the card, with why and what was t
   await expect(card.locator(".decide-error")).toBeVisible();
   await expect(card.getByRole("textbox", { name: "Título" })).toHaveValue("Reunión de dirección");
   await expect(card.getByRole("heading", { level: 3 })).toHaveText("Reunión de dirección");
+});
+
+test("what an answer sets going is seen as it is proposed, not a minute later (task 253)", async ({
+  page,
+}) => {
+  await open(page, {
+    agent: {
+      "GET api/agent/proposals": [{ proposals: [] }],
+      "GET api/agent/requests": [REQUESTS],
+      "POST api/agent/requests/:id/answer": [
+        { ...DONE, __proposes: { after: 700, proposal: EVENT } },
+      ],
+    },
+  });
+  await button(page).click();
+  const cards = panel(page).locator(".request-card");
+  const before = await cards.count();
+  await cards.first().getByRole("button", { name: "Gestiones" }).click();
+  await expect(cards).toHaveCount(before - 1);
+  await expect(panel(page).getByRole("button", { name: "Aceptar" })).toBeVisible();
 });
 
 test.describe("on the phone", () => {

@@ -1,15 +1,22 @@
 /**
  * The mail «Leer correo» could not finish reading for a passing reason, read again by itself (docs/automatizaciones.md
- * §5.17, AU-253; task 229). A failed run takes its mail off the queue; three failures say nothing of the mail and pass:
+ * §5.17, AU-253; tasks 229 and 253). A failed run takes its mail off the queue; these say nothing of the mail and pass:
  *
  * - `room`: its «Preguntar» had to ask and 20 runs already waited for his answer. Read again once one is answered or
  *   expires, however long that takes: with room, it asks.
  * - `cap`: the day's cap of model calls was reached in the middle of the run. Read again with the next day's calls.
  * - `answer`: the model's answer did not fit or could not be read. Read again an hour later, then two.
+ * - `down`: no model could be asked: the provider was down or the network cut, its key refused, no credit, the month's
+ *   budget spent, no model chosen. No mail is read until `downUntil`: five minutes after the first that found it so, then
+ *   ten, up to an hour. The mail that found it goes to the end of the queue, so that one is not in the way of the rest.
+ * - `cut`: the server stopped in the middle of the run, or it could not go on after his answer (a collection of its
+ *   version deleted meanwhile). Read again at the first check, by the version published then.
  *
- * `cap` and `answer` are tried three times in all, then left as failed: a mail that always fails cannot spend calls
- * for ever. A run his hand started is none of the three («Reintentar» past the cap makes no call and fails at once),
- * nor is one from before he asked for the mail to be read again («Volver a leer», `from`). Which mails those are is read from the runs themselves (the last run of a mail, of the last 30 days),
+ * `cap`, `answer` and `cut` are tried three times in all, then left as failed: a mail that always fails cannot spend
+ * calls for ever, nor one that stops the server do it for ever (its cuts are counted apart from the tries of a mail that
+ * failed otherwise before). A `down` counts as a try only when a model answered some run since the last one: while
+ * nothing does, every mail waits, whatever runs asked no model (a sender's rule skipped its mail) end meanwhile. A run his hand started is none of the tries
+ * («Reintentar» past the cap makes no call and fails at once), nor is one from before he asked for the mail to be read again («Volver a leer», `from`). Which mails those are is read from the runs themselves (the last run of a mail, of the last 30 days),
  * never kept beside them: a mail read since by any way («Reintentar», «Otra vez», «Volver a leer») is no longer one,
  * a run that failed after waiting for an answer is, and so are the ones that failed before this file existed.
  *
@@ -26,30 +33,58 @@ import { MAIL_FLOW } from "../flows.ts";
 import { refusalCode, stepErrorCode } from "./boni.ts";
 import { mailCallsOf } from "./mailCap.ts";
 
-export const AGAIN = { tries: 3, days: 30, waitMs: 3_600_000, callsPerDay: 50 } as const;
+export const AGAIN = {
+  tries: 3,
+  days: 30,
+  waitMs: 3_600_000,
+  /** The wait after the first run that found no model to ask; each one after it doubles it, up to `waitMs`. */
+  downMs: 300_000,
+  callsPerDay: 50,
+} as const;
 
 /**
  * Why a mail was not finished, by the code its run failed with: why a model's call was not answered (`refusalCode`,
  * the same for a Boni piece and for an AI step he added), else `stepErrorCode`. Any other failure is final.
  */
-const WHY: Readonly<Record<string, "room" | "cap" | "answer">> = {
+const WHY: Readonly<Record<string, UnreadWhy>> = {
   "ask.waiting": "room",
   "daily-cap": "cap",
   "model-bad-answer": "answer",
   "model-not-json": "answer",
   "model-bad-body": "answer",
   "ai.reply": "answer",
+  timeout: "down",
+  budget: "down",
+  "no-model": "down",
+  "no-key": "down",
+  "model-timeout": "down",
+  "model-network": "down",
+  "model-rate-limit": "down",
+  "model-overloaded": "down",
+  "model-server-error": "down",
+  "model-forbidden": "down",
 };
-const whyOf = (error: string | null) => {
+/** The same whoever's key it was (ai.ts `whoseKey`), and a provider's own fault by its status. */
+const DOWN =
+  /^model-(?:(?:bad-key|no-credit|spend-limit)(?:-account|-server)?|http-5\d\d(?:-.*)?)$/;
+const whyOf = (error: string | null): UnreadWhy | undefined => {
   const e = parsed(error) as unknown as StepError | null;
-  return e ? WHY[refusalCode(e) ?? stepErrorCode(e)] : undefined;
+  if (!e) return undefined;
+  // In no step: it could not start, or could not go on after his answer (the version it ran is not valid any more).
+  if ((e as { step?: unknown }).step === null) return "cut";
+  const code = refusalCode(e) ?? stepErrorCode(e);
+  return WHY[code] ?? (DOWN.test(code) ? "down" : undefined);
 };
+
+export type UnreadWhy = "room" | "cap" | "answer" | "down" | "cut";
 
 export interface UnreadMail {
   mail: string;
-  why: "room" | "cap" | "answer";
-  /** How many of its runs that started alone failed by `cap` or `answer` since it was last read well. */
+  why: UnreadWhy;
+  /** How many of its runs that started alone failed by anything but `room` since it was last read well. */
   tries: number;
+  /** How many of its runs a restart cut since a failure of another kind, which is still why it is not read. */
+  cuts: number;
   /** When its last run was asked. */
   at: number;
   /** From when it may be read again. */
@@ -69,38 +104,63 @@ const parsed = (json: string | null): Record<string, unknown> | null => {
  * The mails whose last run of `automation` failed for a passing reason in the last 30 days and that have tries left,
  * the one that failed first before. No failure before `from` counts as a try.
  */
-export function unreadMails(
+export const unreadMails = (
   store: UserStore,
   automation: string,
   now: number,
   from = 0,
-): UnreadMail[] {
+): UnreadMail[] => lookBack(store, automation, now, from).mails;
+
+/** Until when no mail is read, the last runs having found no model to ask; 0 once one answered. */
+export const downUntil = (store: UserStore, automation: string, now: number): number =>
+  lookBack(store, automation, now, 0).down;
+
+function lookBack(
+  store: UserStore,
+  automation: string,
+  now: number,
+  from: number,
+): { mails: UnreadMail[]; down: number } {
   const since = now - AGAIN.days * DAY_MS;
-  // Nothing failed: no run is read (each check of the mailbox asks this).
-  if (!store.journal.automationFailedIn(automation, since, Number.MAX_SAFE_INTEGER)) return [];
+  // Nothing failed or was cut: no run is read (each check of the mailbox asks this).
+  if (!store.journal.automationUnfinished(automation, since)) return { mails: [], down: 0 };
   const last = new Map<string, UnreadMail>();
   // Read from twice as far as a mail is still tried, so its first tries are counted until its last one is too old:
   // counted from the same day, a mail left as failed would get tries again as the first ones left the 30 days.
+  // How many runs in a row, up to the last, found no model to ask, and until when the next one waits.
+  let downs = 0;
+  let down = 0;
   for (const r of store.journal.automationRunsSince(automation, since - AGAIN.days * DAY_MS)) {
     const mail = parsed(r.fields)?.id;
     if (typeof mail !== "string") continue;
-    // One a restart cut read nothing: what the mail was left as stays.
-    if (r.state === "interrupted") continue;
-    const tries = last.get(mail)?.tries ?? 0;
+    const before = last.get(mail);
+    const tries = before?.tries ?? 0;
+    const cut = r.state === "interrupted";
+    // One a restart cut read nothing: a mail that waited for room, the cap or a model still does.
+    if (cut && before && before.why !== "cut") {
+      if (r.startedBy === "schedule" && r.at >= from) before.cuts++;
+      continue;
+    }
     // In the order they were asked, so what stays is each mail's last run.
     last.delete(mail);
-    if (r.state !== "failed") continue;
-    const why = whyOf(r.error);
+    const why = cut ? "cut" : r.state === "failed" ? whyOf(r.error) : undefined;
+    const at = r.ended ?? r.at;
+    const wasDown = downs > 0;
+    if (why === "down") {
+      down = at + Math.min(AGAIN.waitMs, AGAIN.downMs * 2 ** Math.min(downs, 9));
+      downs++;
+    } else if (downs && !cut && store.journal.modelAnswered(r.id)) downs = down = 0;
     if (!why) continue;
     const alone = r.startedBy === "schedule" && r.retryOf === null;
-    const n = why === "room" || !alone || r.at < from ? tries : tries + 1;
-    const at = r.ended ?? r.at;
+    const counts = why !== "room" && !(why === "down" && wasDown) && alone && r.at >= from;
+    const n = counts ? tries + 1 : tries;
     const after = why === "answer" ? at + Math.max(1, n) * AGAIN.waitMs : 0;
-    last.set(mail, { mail, why, tries: n, at: r.at, after });
+    last.set(mail, { mail, why, tries: n, cuts: before?.cuts ?? 0, at: r.at, after });
   }
-  return [...last.values()].filter(
-    (m) => m.at >= since && (m.why === "room" || m.tries < AGAIN.tries),
+  const mails = [...last.values()].filter(
+    (m) => m.at >= since && m.cuts < AGAIN.tries && (m.why === "room" || m.tries < AGAIN.tries),
   );
+  return { mails, down };
 }
 
 const KEY = (automation: string) => `mail-again\u0000${automation}`;

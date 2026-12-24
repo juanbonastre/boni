@@ -15,10 +15,10 @@
  *   `foldThread`): a failed run must withdraw nothing, so nothing is withdrawn before the run's own card exists.
  * - «Decisora»: the rule's collection, or the only one, without a model; else two reads with the options in both
  *   orders, agreement and calibration as the old decider did (`decideChoice`), sure from 0.6; below it the row leaves
- *   by «Duda» (`BONI_DOUBT`).
+ *   by «Duda» (`BONI_DOUBT`). A collection he closed to the models is no option, so what is for it is a doubt.
  * - «Rellenadora»: the collection chosen (after «Preguntar», his answer, matched only against the «Decisora»'s own
  *   collections in the version that runs), its title, day and hours in their fields, and one read for the fields
- *   with closed values.
+ *   with closed values. When he answered, that read failing leaves those fields empty: what he said is proposed.
  * - «Buscar relaciones»: the relations the mail plainly names, found by code, in the fields still empty.
  *
  * `known` (AU-250) is his own decisions only: see `knownSender`.
@@ -35,6 +35,8 @@ import {
 } from "@boni/agent";
 import {
   ANSWER_FIELD,
+  ASK_PARAMS,
+  ASK_TYPE,
   type Automation,
   BONI_DOUBT,
   BONI_PARAMS,
@@ -54,6 +56,7 @@ import { likeTitle, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
 import { asKept } from "./closed.ts";
+import { NONE_OPTION } from "./mailAutomation.ts";
 import type { RunProposalView } from "./proposal.ts";
 
 /** What the mail's code gives the pieces of one store (mail.ts `Mails.hooksFor`): the connector's, never a row's. */
@@ -75,12 +78,16 @@ export interface MailHooks {
   inCalendar(uid: string): Promise<boolean>;
   /** The relations the mail plainly names in a collection (by key): field key → record id, found by code. */
   relations(mail: string, collection: string): Record<string, string>;
-  /** A collection (by key) as a target: its date, time and end-time fields by key, its fields to fill. */
+  /**
+   * A collection (by key) as a target: its date, time and end-time fields by key, its fields to fill. `closed`: he
+   * keeps it from the models, so none is told of it and it has nothing to fill; only code writes into it.
+   */
   target(collection: string): {
     date: string | null;
     time: string | null;
     endTime: string | null;
     fill: FillField[];
+    closed?: true;
   } | null;
   /** The other mails of the thread of `mail` kept in the last `days` days. */
   threadMails(mail: string, days: number): Set<string>;
@@ -327,6 +334,37 @@ async function readChecked<T>(
   return { value, label: reply.label };
 }
 
+/**
+ * The collection his answer names, among the «Decisora»'s: by its key, by its name now, or as the question's option it
+ * was, which keeps the name it had when the version was made (one renamed while the question waited): the only option
+ * that is no collection's name now, or else by its place. Null when nobody can tell which it was.
+ */
+function answeredKey(
+  store: UserStore,
+  doc: Automation | undefined,
+  panel: readonly string[],
+  answer: Cell,
+): string | null | undefined {
+  const types = Object.values(store.schema().types);
+  const names = panel.map((k) => types.find((t) => t.key === k)?.name);
+  const named = panel.find((k, i) => k === answer || names[i] === answer);
+  if (named || answer === NONE_OPTION) return named;
+  for (const s of doc?.steps ?? []) {
+    const options = s.type === ASK_TYPE ? s.params[ASK_PARAMS.options] : null;
+    // As Boni draws them: every collection in the «Decisora»'s order, then «Ninguna».
+    if (!Array.isArray(options) || options.length !== panel.length + 1) continue;
+    const at = options.indexOf(answer as never);
+    const renamed = panel.filter((_, i) => !options.includes(names[i] as never));
+    if (at < 0 || !renamed.length) continue;
+    const old = options.filter((o) => o !== NONE_OPTION && !names.includes(o as string));
+    if (renamed.length === 1 && old.length === 1) return renamed[0];
+    // Several: by its place, unless one that keeps its name says that he put them in another order.
+    const placed = names.every((n, i) => !options.includes(n as never) || options[i] === n);
+    return placed ? panel[at] : null;
+  }
+  return undefined;
+}
+
 /** The «Decisora» of the version that runs: its collections, by key. */
 const panelOf = (doc: Automation | undefined): string[] => {
   const d = doc?.steps.find((s) => s.type === "boni.mailDecider");
@@ -485,6 +523,12 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const chosen = (key: string) => out({ ...row.json, [CHOSEN.collection]: key });
     if (rule && keys.includes(rule)) return chosen(rule);
     if (keys.length === 1) return chosen(keys[0] as string);
+    const doubt = () => out({ ...row.json }, BONI_DOUBT);
+    const open = keys.filter((k) => {
+      const t = hooks.target(k);
+      return t && !t.closed;
+    });
+    if (open.length < 2) return doubt();
     const quote = typeof row.json.quote === "string" ? row.json.quote : "";
     const text = `${hooks.text(e.entity.values, e.entity.body)}\n\nElemento: ${title}${quote ? `\n«${quote}»` : ""}`;
     const ask = async (options: string[]) => {
@@ -499,18 +543,17 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
         ? { choice: a.choice, confidence: a.confidence }
         : { refused: "model-bad-answer" };
     };
-    const doubt = () => out({ ...row.json }, BONI_DOUBT);
-    const c = await ask(keys);
+    const c = await ask(open);
     // No decision model in «Modelos»: nobody decides, he is asked.
     if ("refused" in c)
       return c.refused === "no-model" ? doubt() : Promise.reject(new BoniFault(c.refused));
-    const r = await ask([...keys].reverse());
+    const r = await ask([...open].reverse());
     if ("refused" in r)
       return r.refused === "no-model" ? doubt() : Promise.reject(new BoniFault(r.refused));
     // As the old decider (agent.ts `decideChoice`): sure only when both orders agree, with the lesser confidence,
     // calibrated by what came of its earlier choices.
     const p =
-      c.choice === r.choice && keys.includes(c.choice) ? Math.min(c.confidence, r.confidence) : 0;
+      c.choice === r.choice && open.includes(c.choice) ? Math.min(c.confidence, r.confidence) : 0;
     const sure = calibrate(p, levelsOf(store.journal.decisions("choice", 200)));
     return resolve(sure, "A", true, { ask: 0, do: DECIDE_AT }) === "do"
       ? chosen(c.choice)
@@ -519,23 +562,23 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
 
   "boni.mailFiller": async ({ store, hooks, call, row, e, doc }) => {
     const panel = panelOf(doc);
-    const types = Object.values(store.schema().types);
     const answer = row.json[ANSWER_FIELD];
-    // After «Preguntar», his answer names the collection: by key or by its name now, only among the «Decisora»'s.
+    // After «Preguntar», his answer names the collection, only among the «Decisora»'s.
     const key =
       answer !== undefined
-        ? typeof answer === "string"
-          ? panel.find((k) => k === answer || types.find((t) => t.key === k)?.name === answer)
-          : undefined
+        ? answeredKey(store, doc, panel, answer)
         : typeof row.json[CHOSEN.collection] === "string" &&
             panel.includes(row.json[CHOSEN.collection] as string)
           ? (row.json[CHOSEN.collection] as string)
           : undefined;
     const title = typeof row.json.title === "string" ? row.json.title : "";
+    // Said as a failure, never in silence nor in another's place.
+    if (key === null) throw new BoniFault("no-collection");
     if (!key || !title) return none();
     const t = hooks.target(key);
     const titleKey = titleKeyOf(store, key);
-    if (!t || !titleKey) return none();
+    // Archived since: said as a failure, never in silence.
+    if (!t || !titleKey) throw new BoniFault("no-collection");
     const values: Record<string, Cell> = { [titleKey]: title };
     const due = textOr(row.json.due);
     const start = textOr(row.json.start);
@@ -546,7 +589,7 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     const fields = fillOf(store, key, t.fill);
     let lab = CODE_LABEL;
     if (fields.length) {
-      const got = await readChecked<NonNullable<ReturnType<typeof checkFill>>>(
+      const read = readChecked<NonNullable<ReturnType<typeof checkFill>>>(
         call,
         {
           texts: [
@@ -560,10 +603,19 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
         },
         (a) => checkFill(a, fields),
       );
-      if ("refused" in got) throw new BoniFault(got.refused);
-      for (const [k, v] of Object.entries(got.value.values))
-        if (values[k] === undefined) values[k] = v as Cell;
-      lab = got.label;
+      const got = await (answer === undefined
+        ? read
+        : read.catch((err) => {
+            if (err instanceof BoniFault) return { refused: err.code };
+            throw err;
+          }));
+      if ("refused" in got) {
+        if (answer === undefined) throw new BoniFault(got.refused);
+      } else {
+        for (const [k, v] of Object.entries(got.value.values))
+          if (values[k] === undefined) values[k] = v as Cell;
+        lab = got.label;
+      }
     }
     const json: Record<string, Cell> = {
       ...row.json,

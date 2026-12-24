@@ -61,6 +61,7 @@ export type PushKind = "reminders" | "notices";
 
 /** At most this many notices go to an account's devices in an hour: a flow that notifies in a loop stops there. */
 export const NOTICES_PER_HOUR = 10;
+const HOUR = 3_600_000;
 
 /**
  * UnifiedPush (phase 5): each device session may register the address its distributor (the ntfy app)
@@ -82,6 +83,8 @@ export class Push {
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
   /** When each account's latest notices went out (the hourly cap). */
   private sentAt = new Map<number, number[]>();
+  /** Those left out by the hourly cap, by account, until one says how many they were. */
+  private left = new Map<number, { n: number; timer: ReturnType<typeof setTimeout> }>();
   private readonly db: Db;
   /** How the distributor took the last posts to an account's devices: null, or a code (health.ts, task 208). */
   onPost:
@@ -221,16 +224,17 @@ export class Push {
   /**
    * A notice of Boni's for the account's devices that show them (Boni's app), now: its text (cut at 500, as
    * `notify` cuts it), sealed for each device with its own keys. Returns how many devices it was sent to; none
-   * past the hourly cap (said in the log). `more`: the run a tap opens, and the question its buttons answer, for a
+   * past the hourly cap (said in the log): how many were left out goes in one, as soon as the hour lets it. `more`: the run a tap opens, and the question its buttons answer, for a
    * device that may (AU-102, AU-247); an app from before shows the text alone.
    */
   async notice(userId: number, text: string, more: NoticeMore = {}): Promise<number> {
     const rows = this.rows(userId, "notices");
     if (!rows.length) return 0;
     const now = this.opts.now?.() ?? Date.now();
-    const recent = (this.sentAt.get(userId) ?? []).filter((t) => now - t < 3_600_000);
+    const recent = this.inHour(userId, now);
     if (recent.length >= NOTICES_PER_HOUR) {
       this.log(`push ${userId}: notice not sent, ${NOTICES_PER_HOUR} already in the last hour`);
+      if (!more.again) this.leftOut(userId, 1);
       return 0;
     }
     recent.push(now);
@@ -275,6 +279,35 @@ export class Push {
     }
     this.log(`push ${userId}: notice sent to ${n} of ${rows.length} devices`);
     return n;
+  }
+
+  private inHour(userId: number, now: number): number[] {
+    return (this.sentAt.get(userId) ?? []).filter((t) => now - t < HOUR);
+  }
+
+  /** `more` notices that the hourly cap left out: as soon as one fits again, it says how many they were. */
+  private leftOut(userId: number, more: number): void {
+    const waiting = this.left.get(userId);
+    if (waiting) {
+      waiting.n += more;
+      return;
+    }
+    const now = this.opts.now?.() ?? Date.now();
+    const wait = (this.inHour(userId, now)[0] ?? now) + HOUR - now;
+    const timer = setTimeout(() => {
+      const n = this.left.get(userId)?.n ?? 0;
+      this.left.delete(userId);
+      // Another took the place first: they wait for the next.
+      if (this.inHour(userId, this.opts.now?.() ?? Date.now()).length >= NOTICES_PER_HOUR)
+        return this.leftOut(userId, n);
+      const text =
+        n === 1
+          ? "Un aviso más no llegó al móvil: hubo demasiados en una hora."
+          : `${n} avisos más no llegaron al móvil: hubo demasiados en una hora.`;
+      void this.notice(userId, text);
+    }, wait);
+    timer.unref();
+    this.left.set(userId, { n: more, timer });
   }
 
   /** One post to a distributor's address; false when it did not take it. */
@@ -324,5 +357,7 @@ export class Push {
   close(): void {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    for (const l of this.left.values()) clearTimeout(l.timer);
+    this.left.clear();
   }
 }

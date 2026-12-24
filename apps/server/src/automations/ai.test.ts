@@ -2225,6 +2225,14 @@ describe("a run that waits for an answer (AU-203, phase F15 S2)", () => {
       expect(answered).toMatchObject({ status: 200, json: { run: w.id } });
       await settled(s);
       expect(count(s, "tras la pregunta")).toBe(1);
+      // Answered from another device later: it has its answer, it did not expire, and nothing runs twice (task 253).
+      const late = await ask("POST /api/agent/requests/:id/answer", {
+        id: card,
+        body: { yes: false },
+      });
+      expect(late).toMatchObject({ status: 200, json: { run: null, error: "nothing-pending" } });
+      await settled(s);
+      expect(count(s, "tras la pregunta")).toBe(1);
       // A page's button starts an automation, which needs no model by itself; what a button asks of the agent does (252).
       const shows = made(s, [
         ["Inicio", "manual", { fields: [], [START_FROM]: ["page"] }],

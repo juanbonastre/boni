@@ -5350,8 +5350,10 @@ export class AgentApi {
   mail = async () => this.mailOf(await this.call("GET", "", undefined, "api/mail"));
   saveMail = async (input: MailInput) => this.mailOf(await this.call("PUT", "", input, "api/mail"));
   checkMail = async () => this.mailOf(await this.call("POST", "/check", {}, "api/mail"));
-  /** A mail's tasks proposed now (task 30): how many went to the inbox. */
-  /** A mail's tasks proposed now (task 30), or again (task 54): how many were made, waited already, or were taken. */
+  /**
+   * A mail's tasks proposed now (task 30), or again (task 54): how many were made, waited already, were taken, or
+   * are a question first (task 253; an older server says none).
+   */
   proposeFromMail = async (id: string, again = false) => {
     const b = (await this.call(
       "POST",
@@ -5362,9 +5364,15 @@ export class AgentApi {
       proposals?: unknown;
       already?: unknown;
       decided?: unknown;
+      asks?: unknown;
     };
     const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-    return { n: num(b.proposals), already: num(b.already), decided: num(b.decided) };
+    return {
+      n: num(b.proposals),
+      already: num(b.already),
+      decided: num(b.decided),
+      asks: num(b.asks),
+    };
   };
   /** Reads the mail of the last `days` days again; how many mails and withdrawn proposals. */
   rereadMail = async (days: number) => {
