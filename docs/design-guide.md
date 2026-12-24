@@ -257,6 +257,9 @@ slate `#94a3b8`.
   (a click brings the window up on that event; with Settings → Desktop → "Keep running in the background", on by
   default, closing the window leaves it in the system tray, and "Open at login" starts it there); the Android app as notifications even when closed (exact alarms; a tap
   opens the calendar on that event; it asks for the notification permission the first time there is something to remind).
+  One that came due while the computer or the phone was off or asleep, or with the app closed, shows on coming back while its
+  event has not ended, and never twice (task 278). A record linked to an external event, in a calendar with no reminders,
+  keeps the external calendar's: its «Same as the calendar» says them.
 - **A new event is a draft until it has a title** (like Notion Calendar): however it is made (drag, double click, menu,
   the phone's button), the grid shows only its range, lightly tinted in its calendar's colour with no text, and its detail
   opens on the title (it looks like that from the first moment of the drag). It can be moved or resized with the detail
@@ -341,7 +344,8 @@ slate `#94a3b8`.
   other services' calendars (Google Calendar...) by their iCal address, read-only, in their own sidebar group with
   colour and eye like any other. Each row in Settings shows how many events came and when, or why the download
   failed (refresh, edit, remove next to it); the sidebar has a warning beside its name that leads there. The reason is in
-  words («no se encuentra example.com»), never a code (`problems.ts`, task 218). The last copy shows without a connection; they are downloaded anew when
+  words («no se encuentra example.com»), never a code (`problems.ts`, task 218). The last copy shows without a connection, and when the service
+  fails or answers something that is no calendar (task 278); they are downloaded anew when
   the app opens, every ten minutes while it is open, and when its window comes back after five minutes away (the
   desktop window hides in the tray); a calendar's context menu has «Actualizar» and the state of its copy (task 60).
   The address of a private calendar is a secret: it stays on the device or in the account,

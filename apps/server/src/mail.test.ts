@@ -206,18 +206,28 @@ const mailWithSheet = (n: number, subject: string, sheet: Uint8Array) =>
 const invitationMail = (
   n: number,
   uid: string,
-  o: { start?: string; end?: string; headers?: string[] } = {},
+  o: {
+    start?: string;
+    end?: string;
+    headers?: string[];
+    /** Its title, the .ics's method, and more lines of its event. */
+    title?: string;
+    method?: string;
+    lines?: string[];
+  } = {},
 ) => {
+  const title = o.title ?? "Reconocimiento experiencia profesional_Ejemplo";
   const ics = [
     "BEGIN:VCALENDAR",
-    "METHOD:REQUEST",
+    `METHOD:${o.method ?? "REQUEST"}`,
     "BEGIN:VEVENT",
+    ...(o.lines ?? []),
     `DTSTART;TZID=Europe/Madrid:${o.start ?? "20261111T170000"}`,
     `DTEND;TZID=Europe/Madrid:${o.end ?? "20261111T180000"}`,
     `UID:${uid}`,
     "DESCRIPTION:Unirse a la reunión Zoom\\nhttps://example.zoom.us/j/98765432100?pwd=abc",
     "LOCATION:Sala 2.3",
-    "SUMMARY:Reconocimiento experiencia profesional_Ejemplo",
+    `SUMMARY:${title}`,
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");
@@ -1485,6 +1495,309 @@ describe("a calendar invitation (task 45)", () => {
     sdb.close();
     rmSync(d, { recursive: true, force: true });
   });
+});
+
+describe("an invitation sent again or called off (task 278, D-98)", () => {
+  /** An account with an agenda, its mailbox, and what waits in its Bandeja. */
+  async function agenda(
+    run: (a: {
+      m: Mails;
+      store: UserStore;
+      waiting: () => string[];
+      put: (uid: number, mail: string) => Promise<string[]>;
+    }) => Promise<void>,
+  ) {
+    const d = mkdtempSync(join(tmpdir(), "boni-mail-again-"));
+    const sdb = openDb(join(d, "system.db"));
+    addUser(sdb, "elena", PASSWORD);
+    const reader = new ScriptedProvider("fake", () => ({ items: [] }));
+    const h = new AgentHost({ dataDir: d, providers: { planner: reader, reader } });
+    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+    const store = h.store(1);
+    store.applySchema(
+      {
+        op: "create_type",
+        type: {
+          id: "t_agenda",
+          key: "agenda",
+          name: "Agenda",
+          fields: [
+            { id: "t_agenda_t", key: "titulo", name: "Título", type: "text", label: own },
+            { id: "t_agenda_d", key: "fecha", name: "Fecha", type: "date", label: own },
+            { id: "t_agenda_h", key: "hora", name: "Hora de inicio", type: "time", label: own },
+          ],
+          titleField: "t_agenda_t",
+          roles: { date: "t_agenda_d", time: "t_agenda_h" },
+          sensitivity: "personal",
+          schemaVersion: 1,
+          label: own,
+        },
+      },
+      { actor: "user" },
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const m = new Mails({
+      db: sdb,
+      key,
+      host: h,
+      now: () => NOW,
+      tz: "Europe/Madrid",
+      connect: () => new Socket().connect(imapPort, "127.0.0.1"),
+    });
+    const waiting = () =>
+      store.journal
+        .proposals("pending")
+        .map((p) => inboxCard(store, p))
+        .map((c) => `${c.title} ${c.day} ${c.start}`)
+        .sort();
+    box.mails = new Map();
+    await m.save(1, {
+      host: "imap.example.com",
+      user: "elena@example.com",
+      password: APP_PASSWORD,
+      collections: ["t_agenda"],
+    });
+    const put = async (uid: number, mail: string) => {
+      box.mails.set(uid, mail);
+      expect((await m.check(1)).lastError).toBeNull();
+      return waiting();
+    };
+    try {
+      await run({ m, store, waiting, put });
+    } finally {
+      log.mockRestore();
+      h.close();
+      sdb.close();
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+  const cancelled = { method: "CANCEL", lines: ["STATUS:CANCELLED"] };
+
+  it("leaves one proposal of the event, as it is now; called off, none, whichever mail is read first", () =>
+    agenda(async ({ m, store, waiting }) => {
+      box.uidValidity = 31;
+      box.mails = new Map([
+        [1, invitationMail(51, "junta@example.com", { title: "Junta de centro" })],
+        [2, invitationMail(52, "taller@example.com", { title: "Taller de datos" })],
+        // Called off before anything was read: it was never proposed.
+        [3, invitationMail(53, "visita@example.com", { title: "Visita guiada" })],
+        [4, invitationMail(54, "visita@example.com", { title: "Visita guiada", ...cancelled })],
+      ]);
+      await m.check(1);
+      expect(waiting()).toEqual([
+        "Junta de centro 2026-11-11 17:00",
+        "Taller de datos 2026-11-11 17:00",
+      ]);
+      // Sent again on its own, moved and with another name; a day of the other's series called off is not all of it.
+      box.mails.set(
+        5,
+        invitationMail(55, "junta@example.com", {
+          title: "Reunión aplazada",
+          lines: ["SEQUENCE:1"],
+          start: "20261112T100000",
+          end: "20261112T110000",
+        }),
+      );
+      box.mails.set(
+        6,
+        invitationMail(56, "taller@example.com", {
+          title: "Taller de datos",
+          method: "CANCEL",
+          lines: ["RECURRENCE-ID;TZID=Europe/Madrid:20261118T170000", "STATUS:CANCELLED"],
+        }),
+      );
+      await m.check(1);
+      expect(waiting()).toEqual([
+        "Reunión aplazada 2026-11-12 10:00",
+        "Taller de datos 2026-11-11 17:00",
+      ]);
+      const [moved] = store.journal
+        .proposals("pending")
+        .map((p) => inboxCard(store, p))
+        .filter((c) => c.title === "Reunión aplazada");
+      expect(moved?.before).toMatchObject({ day: "2026-11-11", start: "17:00" });
+      // Both called off: nothing waits.
+      box.mails.set(
+        7,
+        invitationMail(57, "junta@example.com", {
+          title: "Reunión aplazada",
+          method: "CANCEL",
+          lines: ["SEQUENCE:2", "STATUS:CANCELLED"],
+        }),
+      );
+      box.mails.set(
+        8,
+        invitationMail(58, "taller@example.com", { title: "Taller de datos", ...cancelled }),
+      );
+      expect(await m.check(1)).toMatchObject({ count: 8, lastError: null });
+      expect(waiting()).toEqual([]);
+    }));
+
+  it("only who sent it changes it or calls it off, whoever else knows its identifier", () =>
+    agenda(async ({ put, waiting }) => {
+      const junta = ["Junta de centro 2026-11-11 17:00"];
+      box.uidValidity = 32;
+      expect(
+        await put(1, invitationMail(61, "j@example.com", { title: "Junta de centro" })),
+      ).toEqual(junta);
+      const stranger = (mail: string) =>
+        mail
+          .replace("secretaria.ejemplo@universidad.example", "otro@ajeno.example")
+          .replace("Date: Tue, 03 Nov 2026", "Date: Fri, 01 Jan 2099");
+      const off = { method: "CANCEL", lines: ["SEQUENCE:9", "STATUS:CANCELLED"] };
+      expect(
+        await put(
+          2,
+          stranger(invitationMail(62, "j@example.com", { title: "Junta de centro", ...off })),
+        ),
+      ).toEqual(junta);
+      await put(
+        3,
+        stranger(
+          invitationMail(63, "j@example.com", {
+            title: "Pago urgente",
+            start: "20261113T090000",
+            end: "20261113T100000",
+            lines: ["SEQUENCE:9"],
+          }),
+        ),
+      );
+      expect(waiting()).toEqual([...junta, "Pago urgente 2026-11-13 09:00"]);
+      // Nor does it stop one that has not come yet.
+      await put(4, stranger(invitationMail(64, "k@example.com", { title: "Claustro", ...off })));
+      expect(await put(5, invitationMail(65, "k@example.com", { title: "Claustro" }))).toContain(
+        "Claustro 2026-11-11 17:00",
+      );
+    }));
+
+  it("one day of a series is an event of its own, and goes with it or with the whole series", () =>
+    agenda(async ({ put }) => {
+      const day = (iso: string) => `RECURRENCE-ID;TZID=Europe/Madrid:${iso}T170000`;
+      const one = (n: number, iso: string, o: object = {}) =>
+        invitationMail(n, "serie@example.com", {
+          title: "Seminario",
+          start: `${iso}T170000`,
+          end: `${iso}T180000`,
+          lines: [day(iso)],
+          ...o,
+        });
+      box.uidValidity = 33;
+      await put(1, one(71, "20261111"));
+      await put(2, one(72, "20261118"));
+      expect(await put(3, one(73, "20261125"))).toEqual([
+        "Seminario 2026-11-11 17:00",
+        "Seminario 2026-11-18 17:00",
+        "Seminario 2026-11-25 17:00",
+      ]);
+      // One moved and renamed, one called off.
+      expect(
+        await put(
+          4,
+          one(74, "20261111", {
+            title: "Mesa redonda",
+            start: "20261112T100000",
+            end: "20261112T110000",
+            lines: [day("20261111"), "SEQUENCE:1"],
+          }),
+        ),
+      ).toEqual([
+        "Mesa redonda 2026-11-12 10:00",
+        "Seminario 2026-11-18 17:00",
+        "Seminario 2026-11-25 17:00",
+      ]);
+      expect(
+        await put(
+          5,
+          one(75, "20261118", { method: "CANCEL", lines: [day("20261118"), "STATUS:CANCELLED"] }),
+        ),
+      ).toEqual(["Mesa redonda 2026-11-12 10:00", "Seminario 2026-11-25 17:00"]);
+      expect(
+        await put(
+          6,
+          invitationMail(76, "serie@example.com", {
+            title: "Seminario",
+            start: "20261104T170000",
+            end: "20261104T180000",
+            method: "CANCEL",
+            lines: ["RRULE:FREQ=WEEKLY", "SEQUENCE:2", "STATUS:CANCELLED"],
+          }),
+        ),
+      ).toEqual([]);
+    }));
+
+  it("two events of a service that gives them all one identifier are two", () =>
+    agenda(async ({ put }) => {
+      box.uidValidity = 34;
+      await put(1, invitationMail(81, "cita", { title: "Dentista" }));
+      expect(
+        await put(
+          2,
+          invitationMail(82, "cita", {
+            title: "Peluquería",
+            start: "20261120T100000",
+            end: "20261120T110000",
+          }),
+        ),
+      ).toEqual(["Dentista 2026-11-11 17:00", "Peluquería 2026-11-20 10:00"]);
+      expect(await put(3, invitationMail(83, "cita", { title: "Dentista", ...cancelled }))).toEqual(
+        ["Peluquería 2026-11-20 10:00"],
+      );
+    }));
+
+  it("back at the hour he accepted, the hour it had in between no longer waits", () =>
+    agenda(async ({ put, store }) => {
+      box.uidValidity = 35;
+      await put(1, invitationMail(91, "v@example.com", { title: "Visita" }));
+      store.journal.setProposal(store.journal.proposals("pending")[0]?.id ?? "", "accepted", NOW);
+      const moved = {
+        title: "Visita",
+        start: "20261112T100000",
+        end: "20261112T110000",
+        lines: ["SEQUENCE:1"],
+      };
+      expect(await put(2, invitationMail(92, "v@example.com", moved))).toEqual([
+        "Visita 2026-11-12 10:00",
+      ]);
+      expect(
+        await put(
+          3,
+          invitationMail(93, "v@example.com", { title: "Visita", lines: ["SEQUENCE:2"] }),
+        ),
+      ).toEqual([]);
+    }));
+
+  it("back at an hour after he accepted another one, it is asked: his row may be at that other one", () =>
+    agenda(async ({ put, store }) => {
+      box.uidValidity = 36;
+      const accept = () =>
+        store.journal.setProposal(store.journal.proposals("pending")[0]?.id ?? "", "accepted", NOW);
+      await put(1, invitationMail(94, "w@example.com", { title: "Visita" }));
+      accept();
+      const moved = { start: "20261112T100000", end: "20261112T110000", lines: ["SEQUENCE:1"] };
+      await put(2, invitationMail(95, "w@example.com", { title: "Visita", ...moved }));
+      accept();
+      const back = { title: "Visita", lines: ["SEQUENCE:2"] };
+      expect(await put(3, invitationMail(96, "w@example.com", back))).toEqual([
+        "Visita 2026-11-11 17:00",
+      ]);
+    }));
+
+  it("an earlier mail read again takes away nothing that a later one said", () =>
+    agenda(async ({ m, put, store, waiting }) => {
+      box.uidValidity = 37;
+      const said = { title: "Visita" };
+      await put(1, invitationMail(97, "x@example.com", said));
+      store.journal.setProposal(store.journal.proposals("pending")[0]?.id ?? "", "accepted", NOW);
+      await put(2, invitationMail(98, "x@example.com", said));
+      const moved = { start: "20261112T100000", end: "20261112T110000", lines: ["SEQUENCE:1"] };
+      const now = ["Visita 2026-11-12 10:00"];
+      expect(await put(3, invitationMail(99, "x@example.com", { ...said, ...moved }))).toEqual(now);
+      const second = store
+        .list(m.state(1).type as string)
+        .find((e) => String(e.entity.values.f_id_mensaje).includes("m98@"));
+      expect(await m.proposeFor(1, second?.entity.id ?? "")).toMatchObject({ already: 0 });
+      expect(waiting()).toEqual(now);
+    }));
 });
 
 describe("a thread of mail (task 46)", () => {

@@ -176,9 +176,9 @@ describe("a feed's rule is repeated only as it says (task 254)", () => {
         .join("\r\n"),
       { calendarId: "x", defaultTz: TZ },
     );
-  const shown = (r: ReturnType<typeof read>, from: number) =>
+  const shown = (r: ReturnType<typeof read>, from: number, tz?: string) =>
     expandAll(r.events, from, from + 100).map((e) =>
-      e.when.kind === "timed" ? toLocal(e.when.start, e.when.tz).day : e.when.startDay,
+      e.when.kind === "timed" ? toLocal(e.when.start, tz ?? e.when.tz).day : e.when.startDay,
     );
   const thursday = day(2026, 10, 1);
   const at = (rule: string, start = "20261001T093000") => [
@@ -224,7 +224,7 @@ describe("a feed's rule is repeated only as it says (task 254)", () => {
     const kept = (rule: string) => {
       const r = read(["DTSTART:20260115T233000Z", `RRULE:${rule}`, "UID:u@example.com"]);
       expect(r.unsupported).toBe(0);
-      return shown(r, friday).slice(0, 3);
+      return shown(r, friday - 1, TZ).slice(0, 3);
     };
     const months = [friday, day(2026, 2, 16), day(2026, 3, 16)];
     expect(kept("FREQ=MONTHLY;BYMONTHDAY=15")).toEqual(months);

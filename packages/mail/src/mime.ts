@@ -272,14 +272,15 @@ function walk(part: Part, w: Walk, depth: number): void {
     w.parts -= inner.length;
     const parts = inner.map((c) => splitHead(c.replace(/^[ \t]*\r?\n/, "")));
     if (ct.value === "multipart/alternative") {
-      // One of the alternatives: plain text if there is one, else the last (the richest).
-      const plain = parts.find((p) => params(p.headers.get("content-type")).value === "text/plain");
-      const chosen = plain ?? parts[parts.length - 1];
+      // One of the alternatives: plain text if there is one, else the last (the richest) that is not the invitation's.
+      const typeOf = (p: Part) => params(p.headers.get("content-type")).value;
+      const plain = parts.find((p) => typeOf(p) === "text/plain");
+      const words = parts.filter((p) => typeOf(p) !== "text/calendar");
+      const chosen = plain ?? words.at(-1) ?? parts.at(-1);
       if (chosen) walk(chosen, w, depth + 1);
       // A calendar invitation travels as one more alternative (Google): read beside the text.
       for (const p of parts)
-        if (p !== chosen && params(p.headers.get("content-type")).value === "text/calendar")
-          walk(p, w, depth + 1);
+        if (p !== chosen && typeOf(p) === "text/calendar") walk(p, w, depth + 1);
       return;
     }
     for (const p of parts) walk(p, w, depth + 1);

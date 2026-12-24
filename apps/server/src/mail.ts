@@ -73,7 +73,13 @@ import {
 } from "./automations/mailAgain.ts";
 import { drawReadMail, readMailChanges } from "./automations/mailAutomation.ts";
 import { dayOf, MAIL_CAP, mailCapLeft, mailSender } from "./automations/mailCap.ts";
-import { fromItsSender, type MailHooks, mailLabel, senderOf } from "./automations/mailPieces.ts";
+import {
+  authenticatedMail,
+  fromItsSender,
+  type MailHooks,
+  mailLabel,
+  senderOf,
+} from "./automations/mailPieces.ts";
 import {
   mailAutomations,
   passMail,
@@ -111,7 +117,15 @@ import {
   stepsOf,
 } from "./flows.ts";
 import type { Thing } from "./health.ts";
-import { feedHas, invitationLine, invitationOf } from "./invitation.ts";
+import {
+  calledOffIn,
+  callsOff,
+  feedHas,
+  invitationLine,
+  invitationOf,
+  offField,
+  sameInvitation,
+} from "./invitation.ts";
 import {
   GUIDE_AREA,
   GUIDE_COST,
@@ -988,6 +1002,10 @@ const INVITATION_FIELDS: FieldDef[] = (
     ["evento_enlace", "Evento: enlace", "url"],
     ["evento_nota", "Evento: nota", "longtext"],
     ["invitacion", "Invitación", "text"],
+    // The day of a series that the invitation changes, its version, and what a cancellation calls off (task 278).
+    ["evento_serie", "Evento: día de la serie", "text"],
+    ["evento_version", "Evento: versión", "text"],
+    ["evento_cancelado", "Evento: cancelado", "longtext"],
   ] as const
 ).map(([key, name, type]) => ({ id: `f_${key}`, key, name, type, hidden: true, label: CODE }));
 
@@ -1001,6 +1019,29 @@ const fieldOf = ([k, name, type]: (typeof FIELDS)[number]): FieldDef => ({
     ? { sensitivity: "personal" as const }
     : {}),
 });
+
+type Kept = NonNullable<ReturnType<UserStore["get"]>>;
+
+/** When a mail was sent, or came. */
+const sentAt = (e: Pick<Kept, "entity">): number =>
+  Date.parse(String(e.entity.values.f_fecha ?? "")) || e.entity.created;
+
+const rowsOf = (p: { view: unknown }) =>
+  (p.view as { rows?: { arg: string; value?: unknown }[] }).rows ?? [];
+/**
+ * The title of what a proposal makes: its collection's title field, whatever that field's name (as `inboxCard` reads
+ * it): a row's card of a run (AU-251) names its values by the collection's own field names, «title» only when the
+ * collection does.
+ */
+function proposedTitle(store: UserStore, p: { view: unknown }): string {
+  const rows = rowsOf(p);
+  const value = (arg: string) => rows.find((r) => r.arg === arg)?.value;
+  const type = value("type");
+  const def = Object.values(store.schema().types).find((t) => t.key === type || t.id === type);
+  const field = def?.fields.find((f) => f.id === def.titleField)?.key;
+  const v = value("values.title") ?? (field ? value(`values.${field}`) : undefined);
+  return typeof v === "string" ? v : "";
+}
 
 export class MailError extends Error {
   code: string;
@@ -2164,7 +2205,9 @@ export class Mails {
     original: Original | null = null,
   ): string | null {
     try {
-      return this.keep(store, def, m, arrived, original);
+      const id = this.keep(store, def, m, arrived, original);
+      this.callOff(account, store, id);
+      return id;
     } catch (e) {
       console.error(
         `mail ${account}: a mail's attachments could not be kept (${(e as Error).message})`,
@@ -2179,6 +2222,45 @@ export class Mails {
       console.error(`mail ${account}: a mail could not be kept (${(e as Error).message})`);
       return null;
     }
+  }
+
+  /**
+   * A mail that calls an invitation off withdraws what the invitation's own mails proposed and still waits: accepted
+   * later, it would remind of a meeting that is not (task 278). What the owner accepted is his, and stays.
+   */
+  private callOff(account: number, store: UserStore, id: string): void {
+    const mail = store.get(id);
+    if (!mail?.entity.values.f_evento_cancelado) return;
+    const j = store.journal;
+    let n = 0;
+    for (const p of j.proposals("pending")) {
+      const from = store.get(mailOfProposal(j, p));
+      if (!from || !this.calls(account, mail, from)) continue;
+      if (!likeTitle(proposedTitle(store, p), String(from.entity.values.f_evento_titulo ?? "")))
+        continue;
+      j.setProposal(p.id, "stale", this.now());
+      n++;
+    }
+    if (!n) return;
+    this.o.host.emit(account, "proposals", { n: 0 });
+    console.log(`mail ${account}: an invitation was called off: ${n} proposals withdrawn`);
+  }
+
+  /** Whether a mail sent after the invitation `e` calls its event off. */
+  private calledOff(account: number, store: UserStore, e: Kept): boolean {
+    if (!e.entity.values.f_evento_uid) return false;
+    return store
+      .list(e.entity.type)
+      .some((x) => !!x.entity.values.f_evento_cancelado && this.calls(account, x, e));
+  }
+  private calls(account: number, off: Kept, inv: Kept): boolean {
+    const sure = this.sure(account);
+    return sentAt(off) >= sentAt(inv) && callsOff(off, inv, sure);
+  }
+  /** Whether the account's provider vouches for a mail's sender. */
+  private sure(account: number): (m: Kept) => boolean {
+    const trusted = this.settings(account)?.trustedAuthserv?.trim() || null;
+    return (m) => authenticatedMail(m, String(m.entity.values.f_de ?? "").toLowerCase(), trusted);
   }
 
   /**
@@ -2316,10 +2398,15 @@ export class Mails {
       if (inv.end) values.f_evento_fin = w(inv.end);
       if (inv.location) values.f_evento_lugar = w(inv.location);
       if (inv.link) values.f_evento_enlace = w(inv.link);
+      if (inv.occurrence) values.f_evento_serie = w(inv.occurrence);
+      if (inv.version) values.f_evento_version = w(String(inv.version));
       const note = [inv.location, inv.link].filter(Boolean).join("\n");
       if (note) values.f_evento_nota = w(note);
       values.f_invitacion = w(invitationLine(inv));
     }
+    const off = m.calendar ? calledOffIn(m.calendar, this.tz) : null;
+    if (off && def.fields.some((f) => f.id === "f_evento_cancelado"))
+      values.f_evento_cancelado = w(offField(off));
     // The attachments that fit: each a file of the account (a row of its files, in a folder by month), named by
     // the mail, and what the code could read of them for the reader (decided 2026-11-02).
     const kept = m.attachments.filter((a) => a.content);
@@ -2780,7 +2867,12 @@ export class Mails {
       trustedAuthserv: s.trustedAuthserv?.trim() || null,
       text: (values, body) => mailAsText(values, body),
       userIn: (v) => userIn(s.user, v.f_para, v.f_cc),
-      inCalendar: async (uid) => !!(await this.calendarWith(account, uid)),
+      noInvitation: async (mail) => {
+        const e = store.get(mail);
+        const uid = e?.entity.values.f_evento_uid;
+        if (!e || typeof uid !== "string") return true;
+        return this.calledOff(account, store, e) || !!(await this.calendarWith(account, uid));
+      },
       relations: (mail, collection) => {
         const e = store.get(mail);
         if (!e) return {};
@@ -2820,13 +2912,14 @@ export class Mails {
         const hilo = e?.entity.values.f_hilo;
         if (!e || typeof hilo !== "string" || !hilo) return new Set();
         const since = this.now() - foldDays(days) * 86_400_000;
+        const sure = this.sure(account);
         return new Set(
           store
             .list(type)
             .filter(
               (x) =>
                 x.entity.id !== mail &&
-                x.entity.values.f_hilo === hilo &&
+                (x.entity.values.f_hilo === hilo || sameInvitation(x, e, sure)) &&
                 x.entity.created >= since,
             )
             .map((x) => x.entity.id),
@@ -3260,10 +3353,11 @@ export class Mails {
     const v = e.entity.values;
     const uid = typeof v.f_evento_uid === "string" ? v.f_evento_uid : "";
     if (!uid || inv.t !== "rec") return inv;
-    const already = await this.calendarWith(account, uid);
-    if (!already) return inv;
+    const off = this.calledOff(account, this.o.host.store(account), e);
+    const already = off ? null : await this.calendarWith(account, uid);
+    if (!off && !already) return inv;
     console.log(
-      `mail ${account}: invitation «${String(v.f_evento_titulo ?? "").slice(0, 60)}» already in calendar «${already}»: not proposed`,
+      `mail ${account}: invitation «${String(v.f_evento_titulo ?? "").slice(0, 60)}» ${off ? "called off" : `already in calendar «${already}»`}: not proposed`,
     );
     return rec({ ...inv.fields, uid: leaf(null, CODE) }, inv.label);
   }
@@ -3879,6 +3973,9 @@ export class Mails {
   ): number {
     const hilo = e.entity.values.f_hilo;
     if (typeof hilo !== "string" || !hilo || !made.length) return 0;
+    // An invitation sent again comes on its own, with no word of the mail it follows: its event says it (task 278).
+    const sure = this.sure(account);
+    const again = (x: Kept | null) => !!x && sameInvitation(x, e, sure);
     const since = this.now() - foldDays(days) * 86_400_000;
     const mails = new Set(
       store
@@ -3886,7 +3983,7 @@ export class Mails {
         .filter(
           (x) =>
             x.entity.id !== e.entity.id &&
-            x.entity.values.f_hilo === hilo &&
+            (x.entity.values.f_hilo === hilo || again(x)) &&
             x.entity.created >= since,
         )
         .map((x) => x.entity.id),
@@ -3897,20 +3994,10 @@ export class Mails {
       [...mails].filter((x) => (store.get(x)?.entity.created ?? 0) > e.entity.created),
     );
     const j = store.journal;
-    const rowsOf = (p: { view: unknown }) =>
-      (p.view as { rows?: { arg: string; value?: unknown }[] }).rows ?? [];
-    // Its title is its collection's title field, whatever that field's name (as `inboxCard` reads it): a row's card
-    // of a run (AU-251) names its values by the collection's own field names, «title» only when the collection does.
-    const types = Object.values(store.schema().types);
-    const titleOf = (p: { view: unknown }) => {
-      const rows = rowsOf(p);
-      const value = (arg: string) => rows.find((r) => r.arg === arg)?.value;
-      const type = value("type");
-      const def = types.find((t) => t.key === type || t.id === type);
-      const field = def?.fields.find((f) => f.id === def.titleField)?.key;
-      const v = value("values.title") ?? (field ? value(`values.${field}`) : undefined);
-      return typeof v === "string" ? v : "";
-    };
+    const titleOf = (p: { view: unknown }) => proposedTitle(store, p);
+    /** Whether a proposal is the event of its mail's invitation, whatever title the invitation has now. */
+    const event = (p: { view: unknown }, from: Kept | null) =>
+      !!from && likeTitle(titleOf(p), String(from.entity.values.f_evento_titulo ?? ""));
     const earlier = j
       .proposals()
       .filter(
@@ -3928,29 +4015,46 @@ export class Mails {
       const n = j.proposal(id);
       if (!n || n.status !== "pending") continue;
       const title = titleOf(n);
-      const like = earlier.filter(
-        (o) => (!asked || o.status === "pending") && likeTitle(titleOf(o), title),
-      );
+      const like = earlier.filter((o) => {
+        if (asked && o.status !== "pending") return false;
+        if (likeTitle(titleOf(o), title)) return true;
+        const from = store.get(mailOfProposal(j, o));
+        return again(from) && event(o, from) && event(n, e);
+      });
       if (!like.length) continue;
       const when = whenOf(rowsOf(n));
+      // Another hour of the invitation that still waits was never his: back at the one he accepted, it is that one
+      // again, and what was said in between is no longer so (task 278). Not what a later mail said, which is newer.
+      const between = like.filter((o) => {
+        const from = mailOfProposal(j, o);
+        return (
+          o.status === "pending" &&
+          whenOf(rowsOf(o)) !== when &&
+          !later.has(from) &&
+          again(store.get(from))
+        );
+      });
       const same =
         repeated(
-          like.map((o) => {
-            const from = mailOfProposal(j, o);
-            const at = store.get(from, { body: false })?.entity.created ?? 0;
-            const said = {
-              mail: from,
-              at,
-              when: whenOf(rowsOf(o)),
-              stands: o.status === "pending",
-            };
-            return { ...said, status: o.status };
-          }),
+          like
+            .filter((o) => !between.includes(o))
+            .map((o) => {
+              const from = mailOfProposal(j, o);
+              const at = store.get(from, { body: false })?.entity.created ?? 0;
+              const said = {
+                mail: from,
+                at,
+                when: whenOf(rowsOf(o)),
+                stands: o.status === "pending",
+              };
+              return { ...said, status: o.status };
+            }),
           when,
         ) ?? like.find((o) => later.has(mailOfProposal(j, o)));
       if (same) {
         j.setProposal(id, "stale", now);
         changed++;
+        for (const o of between) j.setProposal(o.id, "stale", now);
         console.log(
           `mail ${account}: «${title.slice(0, 60)}» again in its thread (already ${same.status}): not proposed`,
         );
@@ -3980,12 +4084,9 @@ export class Mails {
     const feeds = this.o.feeds;
     if (!feeds || !uid) return null;
     for (const ext of readAccount(this.o.db, this.o.key, account).externals) {
-      try {
-        const copy = await feeds.get(account, ext.id, ext.url);
-        if (feedHas(copy.text, uid)) return ext.name;
-      } catch {
-        // not reachable now: the invitation is proposed anyway (at worst the owner sees it twice)
-      }
+      // With no copy at all the invitation is proposed anyway (at worst the owner sees it twice).
+      const copy = await feeds.latest(account, ext.id, ext.url);
+      if (copy && feedHas(copy.text, uid)) return ext.name;
     }
     return null;
   }

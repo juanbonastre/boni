@@ -21,7 +21,7 @@ import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
 import { note, noteBeside, watchSlowness } from "./perf.ts";
 import { ReadThreads } from "./readThreads.ts";
-import { Push } from "./reminders.ts";
+import { Push, renewCalendars } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
 import { SlowDays } from "./slowDays.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
@@ -83,6 +83,7 @@ if (onDisk)
   );
 const feeds = new Feeds(
   makeFetcher({ allowPrivate: process.env.BONI_FEEDS_ALLOW_PRIVATE === "1" }),
+  onDisk ? (account) => join(usersDir, String(account), "feeds") : null,
 );
 const hosts = (process.env.BONI_PUSH_HOSTS ?? "")
   .split(",")
@@ -325,7 +326,9 @@ automationScheduler.start();
 agent.health.start(
   () => listUsers(db).map((u) => u.id),
   (account) => {
-    recheckCalendars(agent.health, feeds, account, readAccount(db, key, account).externals);
+    const { externals } = readAccount(db, key, account);
+    recheckCalendars(agent.health, feeds, account, externals);
+    renewCalendars(push, feeds, account, externals);
     forgetGone(agent.health, account, {
       phone: () => push?.reaches(account) ?? false,
       automation: (id) => {

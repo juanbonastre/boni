@@ -50,7 +50,7 @@ function loadPrefs(file) {
 }
 
 function savePrefs(file, prefs) {
-  fs.writeFileSync(file, JSON.stringify(prefs));
+  writeWhole(file, JSON.stringify(prefs));
 }
 
 /** Where desktop sessions look for programs to start (XDG). */
@@ -84,7 +84,14 @@ function setAutostart(dir, on, exec) {
   fs.writeFileSync(file, autostartEntry(exec));
 }
 
+/** Writes a file whole or not at all: read meanwhile, or the computer off halfway, it is the one before, never a cut one. */
+function writeWhole(file, text) {
+  fs.writeFileSync(`${file}.tmp`, text);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
 module.exports = {
+  writeWhole,
   DEFAULTS,
   boniOrigin,
   serverOrigin,

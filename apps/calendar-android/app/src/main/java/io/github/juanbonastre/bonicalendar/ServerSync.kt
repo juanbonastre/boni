@@ -16,11 +16,13 @@ import java.util.concurrent.Executors
 /**
  * With Boni Calendar Server, the app keeps its reminders current by itself (phase 5): it asks the server
  * for the notices of the next days when the server tells it by UnifiedPush that something changed, after
- * the phone restarts, and every few hours in case a message was lost. The page tells it how to reach the
- * server (`serverSync`), or that there is none.
+ * the phone restarts, and every few hours in case a message was lost; when it cannot, again some minutes
+ * later. The page tells it how to reach the server (`serverSync`), or that there is none.
  */
 object ServerSync {
     const val ACTION_SYNC = "io.github.juanbonastre.bonicalendar.SYNC"
+    /** How many tries in a row failed before this one. */
+    const val EXTRA_FAILED = "failed"
     private const val HOURS = 7 * 24
     private val pool = Executors.newSingleThreadExecutor()
 
@@ -61,7 +63,19 @@ object ServerSync {
         )
     }
 
-    private fun stop(ctx: Context) = ctx.getSystemService(AlarmManager::class.java).cancel(periodic(ctx))
+    private fun stop(ctx: Context) {
+        val alarms = ctx.getSystemService(AlarmManager::class.java)
+        alarms.cancel(periodic(ctx))
+        alarms.cancel(again(ctx, 0))
+    }
+
+    /** One more try, after `failed` in a row. */
+    private fun again(ctx: Context, failed: Int): PendingIntent = PendingIntent.getBroadcast(
+        ctx,
+        2,
+        Intent(ctx, NoticeReceiver::class.java).setAction(ACTION_SYNC).putExtra(EXTRA_FAILED, failed),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun periodic(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
         ctx,
@@ -71,10 +85,10 @@ object ServerSync {
     )
 
     /** From a receiver: syncs off the main thread and then lets the receiver finish. */
-    fun runAsync(ctx: Context, done: BroadcastReceiver.PendingResult?) {
+    fun runAsync(ctx: Context, done: BroadcastReceiver.PendingResult?, failed: Int = 0) {
         pool.execute {
             try {
-                syncNow(ctx)
+                syncNow(ctx, failed)
             } finally {
                 done?.finish()
             }
@@ -83,8 +97,11 @@ object ServerSync {
 
     fun runAsync(ctx: Context) = runAsync(ctx, null)
 
-    /** Asks the server for the notices of the next days and sets them as alarms. */
-    private fun syncNow(ctx: Context) {
+    /**
+     * Asks the server for the notices of the next days and sets them as alarms. Without an answer the ones there are
+     * stay, and it asks again soon: what the server had to say was a change, and the next usual look is hours away.
+     */
+    private fun syncNow(ctx: Context, failed: Int = 0) {
         val c = config(ctx) ?: return
         try {
             val q = listOf(
@@ -95,8 +112,13 @@ object ServerSync {
             ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
             val text = request(c, "GET", "/api/reminders?$q", null)
             Notices.schedule(ctx, JSONObject(text).getJSONArray("notices").toString())
+            ctx.getSystemService(AlarmManager::class.java).cancel(again(ctx, 0))
         } catch (e: Exception) {
             Log.w(MainActivity.TAG, "reminders not updated: ${e.message}")
+            NoticeRules.retryIn(failed + 1)?.let { wait ->
+                ctx.getSystemService(AlarmManager::class.java)
+                    .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + wait, again(ctx, failed + 1))
+            }
         }
     }
 
