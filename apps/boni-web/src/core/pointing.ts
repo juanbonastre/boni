@@ -228,6 +228,135 @@ export function visibleRefs(doc: Document = document): PointedRef[] {
   );
 }
 
+/**
+ * A control in view that does an action of the list (`data-boni-action`; task 167): the action, and the block, the
+ * collection, the flow or the chart it is in, when it is inside one. Never its words: the server names it.
+ */
+export interface ControlRef {
+  action: string;
+  on?: PointedRef;
+}
+/** The most controls one message carries (the server takes no more). */
+export const MAX_CONTROLS = 20;
+/**
+ * What is pressed, ticked or written in, and a page's value with its name (ControlView.tsx, whose box carries the
+ * action); a table, its cells or a card that carries an action's name is not one: they are what is in view.
+ */
+const PRESSED =
+  ".control-field, button, a[href], input, select, textarea, [role=button], [role^=menuitem], [role=switch], [role=checkbox], [role=tab]";
+/** The conversation on its own screen: its buttons are about its messages. */
+const TALK = ".chat-layout";
+/** What a control is in, for telling two «Nuevo» apart: never a row, a card or a step (one button for each of them). */
+const HOLDS = new Set(["block", "collection", "flow", "chart"]);
+
+/** Where a control is on the screen, as the server names it for `screen.highlight` (apps/server `controlAt`). */
+export const controlKey = (c: ControlRef): string =>
+  `control:${c.action}${c.on ? `@${pointKey(c.on)}` : ""}`;
+
+/** What an element does and is in; null when it is no control of an action, or cannot be pressed now. */
+export function controlRef(el: Element): ControlRef | null {
+  const action = el.getAttribute("data-boni-action");
+  if (!action || !el.matches(PRESSED)) return null;
+  if ((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true")
+    return null;
+  if (el.closest(OWN) || el.closest(TALK)) return null;
+  // The sidebar's are the app's own («Nueva página»), and what it opens is where to go, as its rows are.
+  if (el.closest(PLACES)) return action === "screen.open" ? null : { action };
+  for (
+    let up = el.closest("[data-boni-ref]");
+    up;
+    up = up.parentElement?.closest("[data-boni-ref]") ?? null
+  ) {
+    const on = readRef(up.getAttribute("data-boni-ref"));
+    if (on && HOLDS.has(on.kind)) return { action, on };
+  }
+  return { action };
+}
+
+/** Whether a control is drawn: one that shows only under the pointer, or in something folded, is not. */
+function drawn(el: Element): boolean {
+  if (typeof el.checkVisibility === "function")
+    return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
+
+/**
+ * The controls in view as he writes (§4.7, task 167), the page's first and the sidebar's last, from the top, the same one
+ * of every row or card once; at most `MAX_CONTROLS`, and how many more there were.
+ */
+export function visibleControls(doc: Document = document): { list: ControlRef[]; more: number } {
+  const w = doc.defaultView?.innerWidth ?? 0;
+  const h = doc.defaultView?.innerHeight ?? 0;
+  const found = [...doc.querySelectorAll<HTMLElement>("[data-boni-action]")].flatMap((el) => {
+    const ref = controlRef(el);
+    if (!ref || !drawn(el)) return [];
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.right <= 0 || r.top >= h || r.left >= w)
+      return [];
+    if (covered(doc, el, r, w, h)) return [];
+    return [{ ref, side: el.closest(PLACES) ? 1 : 0, top: r.top, left: r.left }];
+  });
+  const seen = new Map<string, ControlRef>();
+  for (const x of found.sort((a, b) => a.side - b.side || a.top - b.top || a.left - b.left))
+    if (!seen.has(controlKey(x.ref))) seen.set(controlKey(x.ref), x.ref);
+  const all = [...seen.values()];
+  return { list: all.slice(0, MAX_CONTROLS), more: Math.max(0, all.length - MAX_CONTROLS) };
+}
+
+/** Whether something of the app lies over a control's middle (a window, a menu); Boni's own window does not count. */
+function covered(doc: Document, el: Element, r: DOMRect, w: number, h: number): boolean {
+  if (typeof doc.elementFromPoint !== "function") return false;
+  const x = Math.min(Math.max((Math.max(r.left, 0) + Math.min(r.right, w)) / 2, 0), w - 1);
+  const y = Math.min(Math.max((Math.max(r.top, 0) + Math.min(r.bottom, h)) / 2, 0), h - 1);
+  const top = doc.elementFromPoint(x, y);
+  return !!top && !el.contains(top) && !top.contains(el) && !top.closest(OWN);
+}
+
+/** What is drawn on the screen under these keys, things and controls, each with its key; never in Boni's own window. */
+export function drawnAt(
+  keys: ReadonlySet<string>,
+  doc: Document = document,
+): [HTMLElement, string][] {
+  const out: [HTMLElement, string][] = [];
+  for (const el of doc.querySelectorAll<HTMLElement>("[data-boni-ref]")) {
+    if (el.closest(OWN)) continue;
+    const r = readRef(el.getAttribute("data-boni-ref"));
+    const k = r && pointKey(r);
+    if (k && keys.has(k)) out.push([el, k]);
+  }
+  if (![...keys].some((k) => k.startsWith("control:"))) return out;
+  for (const el of doc.querySelectorAll<HTMLElement>("[data-boni-action]")) {
+    const c = controlRef(el);
+    const k = c && controlKey(c);
+    if (k && keys.has(k) && drawn(el)) out.push([el, k]);
+  }
+  return out;
+}
+
+/** Whether any of a thing is inside the window. */
+export function inView(el: Element, doc: Document = document): boolean {
+  const r = el.getBoundingClientRect();
+  return (
+    r.bottom > 0 &&
+    r.right > 0 &&
+    r.top < (doc.defaultView?.innerHeight ?? 0) &&
+    r.left < (doc.defaultView?.innerWidth ?? 0)
+  );
+}
+
+/** Whether he is writing in the page (not to Boni): what lights by itself then moves nothing under him. */
+export function writing(doc: Document = document): boolean {
+  const el = doc.activeElement;
+  return (
+    !!el?.matches("input, textarea, select, [contenteditable]:not([contenteditable=false])") &&
+    !el.closest(OWN) &&
+    !el.closest(TALK)
+  );
+}
+/** Whether something is in the sidebar: lit there too, and never a reason to move the page. */
+export const inSidebar = (el: Element): boolean => !!el.closest(PLACES);
+
 /** The last thing outside Boni's window that took the focus or a press (`watchFocus`). */
 let focused: Element | null = null;
 /**

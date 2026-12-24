@@ -5,8 +5,12 @@ import {
   addPointed,
   type Box,
   chipTitle,
+  controlKey,
+  controlRef,
+  drawnAt,
   focusRef,
   inBox,
+  MAX_CONTROLS,
   MAX_POINTED,
   MAX_VISIBLE,
   mapRef,
@@ -16,8 +20,10 @@ import {
   pointKey,
   readRef,
   type Target,
+  visibleControls,
   visibleRefs,
   watchFocus,
+  writing,
 } from "./pointing.ts";
 
 const box = (left: number, top: number, right: number, bottom: number): Box => ({
@@ -225,5 +231,120 @@ describe("the map, a flow's steps, a note's paragraphs and what is in view (F9, 
     });
     expect(panelRef({ kind: "block", id: "b2" }, "row:e1")).toEqual({ kind: "block" });
     expect(panelRef({ kind: "mail", id: "m1" }, "p1")).toEqual({ kind: "mail" });
+  });
+});
+
+describe("the controls of the screen (task 167)", () => {
+  /** A page of the app, each control where `data-y` says (happy-dom lays nothing out). */
+  function page(html: string) {
+    const win = new Window({ width: 1000, height: 800 });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = html;
+    for (const el of doc.querySelectorAll<HTMLElement>("[data-boni-action]")) {
+      const top = Number(el.dataset.y ?? 10);
+      const h = el.dataset.y === "none" ? 0 : 20;
+      el.getBoundingClientRect = () =>
+        ({ top, bottom: top + h, left: 10, right: 60, width: 50, height: h }) as DOMRect;
+      Object.assign(el, { checkVisibility: () => el.dataset.shown !== "no" });
+    }
+    return doc;
+  }
+  const ref = (r: unknown) => `data-boni-ref='${JSON.stringify(r)}'`;
+  const block = (b: string) => ({ kind: "block", page: "p1", block: b });
+
+  it("are what can be pressed and is in view, by their action and what they are in, the page's first, never Boni's own", () => {
+    const doc = page(`
+      <nav class="sidebar">
+        <button data-boni-action="pages.create" data-y="5">+</button>
+        <button data-boni-action="screen.open" data-y="30">Lecturas</button>
+      </nav>
+      <main>
+        <section ${ref(block("b2"))}><button data-boni-action="entities.create" data-y="400">Nuevo</button></section>
+        <section ${ref(block("b1"))}>
+          <button data-boni-action="entities.create" data-y="40">Nuevo</button>
+          <table data-boni-action="entities.query" data-y="60"><tbody>
+            <tr ${ref({ kind: "row", id: "e1" })}><td data-boni-action="entities.update" data-y="70">x</td>
+              <td><button data-boni-action="automations.run" data-y="70">▷</button></td></tr>
+            <tr ${ref({ kind: "row", id: "e2" })}><td><button data-boni-action="automations.run" data-y="90">▷</button></td></tr>
+          </tbody></table>
+          <button data-boni-action="flows.test" data-y="100" disabled>Probar</button>
+          <button data-boni-action="flows.save" data-y="110" data-shown="no">Guardar</button>
+          <button data-boni-action="flows.run" data-y="2000">Ejecutar</button>
+        </section>
+      </main>
+      <div class="chat-layout"><button data-boni-action="turns.undo" data-y="20">Deshacer</button></div>
+      <div class="boni-window"><button data-boni-action="connectors.mail_propose" data-y="20">Proponer</button></div>`);
+    expect(visibleControls(doc)).toEqual({
+      list: [
+        { action: "entities.create", on: block("b1") },
+        // One for all the rows.
+        { action: "automations.run", on: block("b1") },
+        { action: "entities.create", on: block("b2") },
+        { action: "pages.create" },
+      ],
+      more: 0,
+    });
+  });
+
+  it("of a page's value is its box, with its name; one under a window or a menu is not in view, under Boni's own it is", () => {
+    const doc = page(`
+      <section ${ref(block("mes"))}><div class="control-field" data-boni-action="pages.set_value" data-y="10">
+        <label>Mes</label><input></div></section>
+      <button id="tapado" data-boni-action="entities.create" data-y="100"><i>Nuevo</i></button>
+      <div id="menu"></div><div class="boni-window" id="boni"></div>`);
+    const over = (id: string) => {
+      Object.assign(doc, {
+        elementFromPoint: (_x: number, y: number) =>
+          y > 90 ? doc.getElementById(id) : doc.querySelector("label"),
+      });
+      return visibleControls(doc).list.map((c) => c.action);
+    };
+    expect(visibleControls(doc).list[0]).toEqual({ action: "pages.set_value", on: block("mes") });
+    expect(over("menu")).toEqual(["pages.set_value"]);
+    expect(over("boni")).toEqual(["pages.set_value", "entities.create"]);
+    expect(over("tapado")).toEqual(["pages.set_value", "entities.create"]);
+  });
+
+  it("are at most twenty, and say how many more there were", () => {
+    const doc = page(
+      Array.from(
+        { length: 25 },
+        (_, i) =>
+          `<div ${ref(block(`b${i}`))}><button data-boni-action="entities.create" data-y="${i * 10}">Nuevo</button></div>`,
+      ).join(""),
+    );
+    const { list, more } = visibleControls(doc);
+    expect([list.length, more]).toEqual([MAX_CONTROLS, 5]);
+    expect(list[0]).toEqual({ action: "entities.create", on: block("b0") });
+  });
+
+  it("are lit by the server's key where they are drawn, with the things it names", () => {
+    const doc = page(`
+      <div class="boni-window"><p ${ref({ kind: "row", id: "e1" })}>ventana</p></div>
+      <section ${ref(block("b1"))}><button data-boni-action="entities.create">Nuevo</button>
+        <p ${ref({ kind: "row", id: "e1" })}>fila</p></section>
+      <button data-boni-action="entities.create">Nuevo</button>`);
+    const key = controlKey({ action: "entities.create", on: block("b1") as never });
+    // The server's words for the same place (apps/server/src/screen.test.ts).
+    expect(key).toBe("control:entities.create@block:p1/b1");
+    const at = (...keys: string[]) =>
+      drawnAt(new Set(keys), doc).map(([el, k]) => [el.textContent, k]);
+    expect(at(key, "row:e1")).toEqual([
+      ["fila", "row:e1"],
+      ["Nuevo", key],
+    ]);
+    expect(at("control:entities.create")).toEqual([["Nuevo", "control:entities.create"]]);
+    expect(at("control:pages.create")).toEqual([]);
+    expect(controlRef(doc.querySelector("section") as Element)).toBeNull();
+  });
+
+  it("know when he writes in the page, not to Boni", () => {
+    const doc = page(`<textarea id="nota"></textarea><button id="b">x</button>
+      <div class="boni-window"><textarea id="boni"></textarea></div>`);
+    const on = (id: string) => {
+      (doc.getElementById(id) as HTMLElement).focus();
+      return writing(doc);
+    };
+    expect([on("nota"), on("boni"), on("b")]).toEqual([true, false, false]);
   });
 });

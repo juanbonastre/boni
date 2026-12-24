@@ -3,7 +3,7 @@
  * through the models' view (nothing closed, what came from outside as a handle) and a plan may name them as
  * `$screen`: «¿qué me pide el de arriba?» answers about the Bandeja's first card.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,13 +19,22 @@ import {
 } from "@boni/agent";
 import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
-import { BODY, openUserStore } from "@boni/store";
+import { BODY, openUserStore, setLanguage, type UserStore } from "@boni/store";
 import { markdownToBlocks, partKey, partOf } from "@boni/views";
 import { afterEach, describe, expect, it } from "vitest";
+import { serverRegistry } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { openDb } from "./db.ts";
 import { createPage } from "./pages.ts";
-import { MAX_POINTED, MAX_VISIBLE, type SavedChart, screenOf, screenRefs } from "./screen.ts";
+import {
+  CONTROL_WORDS,
+  MAX_POINTED,
+  MAX_VISIBLE,
+  type SavedChart,
+  screenOf,
+  screenRefs,
+} from "./screen.ts";
+import { MAX_CONTROLS } from "./screenRefs.ts";
 import { seed } from "./seed.test-util.ts";
 import { V1Service } from "./v1/service.ts";
 import { V1Store } from "./v1/store.ts";
@@ -1296,6 +1305,125 @@ describe("the map, a flow's steps, a note's paragraphs and the screen without po
       under(ms, 500, "cpu", "it");
     } finally {
       store.close();
+    }
+  });
+});
+
+describe("the controls in view (task 167, §4.7)", () => {
+  const titles: Record<string, string> = {
+    "entities.create": "Crear",
+    "automations.run": "Ejecutar automatización",
+    "pages.create": "Crear página",
+  };
+  const controlsOn = (store: UserStore, sent: Record<string, unknown>) => {
+    const screen = screenOf(store, screenRefs(sent) as never, {
+      mailAccount: null,
+      toolTitle: (t) => titles[t] ?? null,
+    });
+    return (screen ? plain(screen) : {}) as {
+      controls?: Record<string, unknown>[];
+      more_controls?: number;
+    };
+  };
+
+  it("takes them by reference, at most twenty, and refuses what is not a control; without them, all as before", () => {
+    const on = { kind: "block", page: "p1", block: "b1" };
+    const refs = screenRefs({
+      controls: [
+        { action: "entities.create", on, name: "Lo que dijera la app" },
+        { action: "pages.create" },
+      ],
+      controlsLeft: 3,
+    });
+    // What an app might say of it is not read.
+    expect(refs?.controls).toEqual([{ action: "entities.create", on }, { action: "pages.create" }]);
+    expect(refs?.controlsLeft).toBe(3);
+    for (const bad of [
+      { controls: ["entities.create"] },
+      { controls: [{ action: "Borra todo" }] },
+      { controls: [{ action: "entities.create", on: { kind: "otra", id: "x" } }] },
+      { controls: [{ on }] },
+    ])
+      expect(screenRefs(bad)).toBeNull();
+    const many = screenRefs({
+      controls: Array.from({ length: 50 }, () => ({ action: "pages.create" })),
+      controlsLeft: "muchos",
+    });
+    expect(many?.controls).toHaveLength(MAX_CONTROLS);
+    expect(many && "controlsLeft" in many).toBe(false);
+    const none = screenRefs({ visible: [] });
+    expect(none && ("controls" in none || "controlsLeft" in none)).toBe(false);
+  });
+
+  it("each is its action, its words made here and what it is in, by its names alone; one of something closed, gone or of no action is not there", () => {
+    const { store, typeOf } = setUp();
+    const page = createPage(store, {
+      title: "Lecturas",
+      spec: {
+        version: 1,
+        blocks: ["libro", "privado"].map((key) => ({
+          id: `b_${key}`,
+          type: "database" as const,
+          source: typeOf(key).id,
+          view: { layout: "table" as const },
+        })),
+      },
+    });
+    const block = (b: string) => ({ kind: "block", page: page.id, block: b });
+    const got = controlsOn(store, {
+      controls: [
+        { action: "entities.create", on: block("b_libro") },
+        { action: "entities.create", on: block("b_privado") },
+        { action: "entities.create", on: block("b_no") },
+        { action: "automations.run" },
+        { action: "pages.create" },
+        { action: "no.existe" },
+      ],
+      controlsLeft: 2,
+    });
+    expect(got.controls).toEqual([
+      {
+        name: "Nuevo",
+        action: "entities.create",
+        on: { kind: "view", collection: "libro", name: "Libros" },
+        at: `control:entities.create@block:${page.id}/b_libro`,
+      },
+      // Its controls say different things: by its action's title.
+      { name: "Ejecutar automatización", action: "automations.run", at: "control:automations.run" },
+      { name: "Nueva página", action: "pages.create", at: "control:pages.create" },
+    ]);
+    expect(got.more_controls).toBe(2);
+    expect(JSON.stringify(got)).not.toContain("rivado");
+    // In the language the app is in.
+    setLanguage(store, "en");
+    expect(controlsOn(store, { controls: [{ action: "pages.create" }] }).controls?.[0]?.name).toBe(
+      "New page",
+    );
+  });
+
+  it("with none in view the list is empty; an app that does not say them gives none", () => {
+    const { store } = setUp();
+    const open = { kind: "inbox" };
+    expect(controlsOn(store, { open, controls: [] }).controls).toEqual([]);
+    expect("controls" in controlsOn(store, { open })).toBe(false);
+    // Nothing else on the screen: nothing worth saying.
+    expect(controlsOn(store, { controls: [] })).toEqual({});
+  });
+
+  it("its words are the app's own, in both languages, and only of actions there are", () => {
+    const texts = readFileSync(
+      join(import.meta.dirname, "..", "..", "boni-web", "src", "i18n.ts"),
+      "utf8",
+    );
+    const names = new Set(serverRegistry().names());
+    for (const [action, w] of Object.entries(CONTROL_WORDS)) {
+      expect(names.has(action), action).toBe(true);
+      expect(
+        [...texts.matchAll(new RegExp(`"${w.key.replaceAll(".", "\\.")}": "([^"]*)"`, "g"))].map(
+          (m) => m[1],
+        ),
+        w.key,
+      ).toEqual([w.es, w.en]);
     }
   });
 });

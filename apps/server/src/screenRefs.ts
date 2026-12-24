@@ -11,6 +11,8 @@ const MAX_ROWS = 50;
 export const MAX_POINTED = 20;
 /** The most things on the screen given without pointing (blocks, rows, paragraphs in view). */
 export const MAX_VISIBLE = 30;
+/** The most controls in view given with a message; the app says how many more there were. */
+export const MAX_CONTROLS = 20;
 /** What may be open in the right panel (the app's `Panel`). */
 const PANELS = new Set(["screen", "edit", "shortcut", "block", "rows", "row"]);
 /** A node of the map that is none of the account's records: a connector, a piece of Boni, someone, the devices. */
@@ -44,6 +46,19 @@ export type PointedRef =
   | { kind: "collection" | "flow" | "chart" | "node"; id: string }
   | { kind: "step"; flow: string; step: string };
 
+/**
+ * Where a thing is on the screen, as the app finds it (`data-boni-ref`, apps/boni-web `pointKey`): what Boni's screen
+ * actions name to scroll to it or light it (`screen.scroll`, `screen.highlight`), the code's own key.
+ */
+export const screenAt = (r: PointedRef): string =>
+  r.kind === "block"
+    ? `block:${r.page}/${r.block}`
+    : r.kind === "step"
+      ? `step:${r.flow}/${r.step}`
+      : r.kind === "part"
+        ? `part:${r.id}/${r.part}/${r.n}`
+        : `${r.kind}:${r.id}`;
+
 /** The app's references to what is on its screen. */
 export interface ScreenRefs {
   /** What is open, and of a collection, the view (its tab) it shows. */
@@ -60,7 +75,24 @@ export interface ScreenRefs {
   focus?: PointedRef;
   /** What is open in the right panel: its kind, and what it shows when it is something of his. */
   panel?: { kind: string; ref?: PointedRef };
+  /** The controls in view (task 167), the page's first; none in view, an empty list; absent, the app does not say. */
+  controls?: ControlRef[];
+  /** How many more controls were in view. */
+  controlsLeft?: number;
 }
+
+/**
+ * A control in view that does an action of the list (task 167): the action's name, and the block, the collection, the
+ * flow or the chart it is in. Never its words: the server names it (screen.ts `CONTROL_WORDS`).
+ */
+export interface ControlRef {
+  action: string;
+  on?: PointedRef;
+}
+const ACTION = /^[a-z_]{1,30}\.[a-z_]{1,40}$/;
+/** Where a control is on the screen, as the app finds it (apps/boni-web `controlKey`): the key it is lit by. */
+export const controlAt = (c: ControlRef): string =>
+  `control:${c.action}${c.on ? `@${screenAt(c.on)}` : ""}`;
 
 const id80 = (x: unknown): string | null =>
   typeof x === "string" && x.length > 0 && x.length <= 80 ? x : null;
@@ -112,6 +144,18 @@ function refsOf(x: unknown, max: number): PointedRef[] | null {
   return out;
 }
 
+/** The controls as the app sent them, at most `MAX_CONTROLS`; null when one is not a control. */
+function controlsOf(x: unknown): ControlRef[] | null {
+  const out: ControlRef[] = [];
+  for (const c of Array.isArray(x) ? x.slice(0, MAX_CONTROLS) : []) {
+    if (!isObj(c) || typeof c.action !== "string" || !ACTION.test(c.action)) return null;
+    const on = c.on === undefined || c.on === null ? null : pointedRef(c.on);
+    if (c.on !== undefined && c.on !== null && !on) return null;
+    out.push({ action: c.action, ...(on ? { on } : {}) });
+  }
+  return out;
+}
+
 /** The references as the app sent them, bounded; null when they are not references. */
 export function screenRefs(b: unknown): ScreenRefs | null {
   if (!isObj(b)) return null;
@@ -136,7 +180,9 @@ export function screenRefs(b: unknown): ScreenRefs | null {
   }
   const pointed = refsOf(b.pointed, MAX_POINTED);
   const visible = refsOf(b.visible, MAX_VISIBLE);
-  if (!pointed || !visible) return null;
+  const controls = controlsOf(b.controls);
+  if (!pointed || !visible || !controls) return null;
+  const left = Number.isInteger(b.controlsLeft) ? Math.min(b.controlsLeft as number, 999) : 0;
   const focus = b.focus === undefined || b.focus === null ? null : pointedRef(b.focus);
   if (b.focus !== undefined && b.focus !== null && !focus) return null;
   const p = b.panel;
@@ -157,5 +203,7 @@ export function screenRefs(b: unknown): ScreenRefs | null {
     ...(visible.length ? { visible } : {}),
     ...(focus ? { focus } : {}),
     ...(panel ? { panel } : {}),
+    ...(Array.isArray(b.controls) ? { controls } : {}),
+    ...(left > 0 ? { controlsLeft: left } : {}),
   };
 }

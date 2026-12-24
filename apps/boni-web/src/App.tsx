@@ -54,7 +54,7 @@ import { focusAtEnd } from "./core/caret.ts";
 import { useAskAboutCorrections } from "./core/corrections.ts";
 import { titleShown } from "./core/fileName.ts";
 import { useAskBeforeLeaving } from "./core/leaving.ts";
-import { chipTitle, pointAttrs, pointKey, readRef } from "./core/pointing.ts";
+import { chipTitle, drawnAt, inSidebar, inView, pointAttrs, writing } from "./core/pointing.ts";
 import { usePhoneLayout } from "./layoutSwitch.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import {
@@ -235,40 +235,61 @@ function BoniLit() {
 /** How long a thing Boni lit stays lit (docs/design-guide.md, «Resaltar»), and how long it is looked for. */
 const LIT_MS = 2400;
 const LIT_LOOK_MS = 3000;
+/** How long what a turn wrote has to be drawn before the page moves to it. */
+const LIT_WAIT_MS = 600;
 /**
- * What Boni lit or brought into view (F9, `screen.highlight`, `screen.scroll`): each thing where it is drawn, by its
- * key (`data-boni-ref`), outlined in the accent for a moment and then gone on its own; never over it, so it never
+ * What Boni lit or brought into view (F9, `screen.highlight`, `screen.scroll`), and what its turn wrote (task 104): each
+ * thing where it is drawn, by its key (`data-boni-ref`, or a control's `data-boni-action`), outlined in the accent for a moment and then gone on its own; never over it, so it never
  * takes a click. What it names may be drawn a moment later (a collection opening, the map laying out): it is looked
- * for a while. The first one found is brought into view.
+ * for a while. The first one found is brought into view; what the turn wrote, only when none of it is in view.
  */
 function ScreenLight() {
   const light = useStore((s) => s.screenLight);
   useEffect(() => {
     if (!light) return;
-    const want = new Set(light.keys);
+    const asked = new Set(light.keys);
+    const want = new Set([...light.keys, ...(light.wrote ?? [])]);
     const lit = new Set<Element>();
+    const found = new Set<string>();
     let scrolled = false;
-    const look = () => {
-      for (const el of document.querySelectorAll("[data-boni-ref]")) {
-        // Boni's own window is not the screen.
-        if (lit.has(el) || el.closest(".boni-window")) continue;
-        const r = readRef(el.getAttribute("data-boni-ref"));
-        if (!r || !want.has(pointKey(r))) continue;
-        lit.add(el);
-        el.setAttribute("data-boni-lit", "");
-        if (scrolled) continue;
-        scrolled = true;
-        const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        el.scrollIntoView({
-          block: light.scroll ? "center" : "nearest",
-          behavior: still ? "auto" : "smooth",
-        });
-      }
-    };
     const started = Date.now();
+    const show = (el: Element) => {
+      scrolled = true;
+      const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({
+        block: light.scroll ? "center" : "nearest",
+        behavior: still ? "auto" : "smooth",
+      });
+    };
+    /** What the turn wrote, on the page (not the sidebar), the first one found. */
+    let away: Element | null = null;
+    const look = () => {
+      const named: Element[] = [];
+      for (const [el, key] of drawnAt(want)) {
+        if (lit.has(el)) continue;
+        lit.add(el);
+        found.add(key);
+        el.setAttribute("data-boni-lit", "");
+        if (asked.has(key)) named.push(el);
+        else if (!inSidebar(el)) {
+          // One in view is enough: the page stays where it is.
+          if (inView(el)) scrolled = true;
+          away ??= el;
+        }
+      }
+      // What it names, the same button on every card too: one he already sees is not left for the first.
+      const [first] = named;
+      if (first && !scrolled) show((!light.scroll && named.find((el) => inView(el))) || first);
+      // None of what it wrote is in view: the first is brought, once the rest had time to be drawn, and never while
+      // he writes in the page.
+      if (!scrolled && away?.isConnected && !asked.size && Date.now() - started > LIT_WAIT_MS)
+        if (writing()) scrolled = true;
+        else show(away);
+    };
     look();
     const again = window.setInterval(() => {
-      if (lit.size >= want.size || Date.now() - started > LIT_LOOK_MS) window.clearInterval(again);
+      const all = found.size >= want.size && (scrolled || !away);
+      if (all || Date.now() - started > LIT_LOOK_MS) window.clearInterval(again);
       else look();
     }, 150);
     const off = () => {

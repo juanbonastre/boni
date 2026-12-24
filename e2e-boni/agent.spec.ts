@@ -39,8 +39,10 @@ import {
   FLOWS_WITH_SUMMARY,
   GUIDE,
   LIGHT_REPLY,
+  LIT_AND_WROTE,
   LIVE_STEPS,
   LONG_SENDER,
+  litTurn,
   MAIL,
   MAIL_SUGGESTED,
   MAP,
@@ -49,6 +51,7 @@ import {
   OPEN_CONFIRMED,
   OPEN_REPLY,
   OPEN_THEN_CONFIRM,
+  PRESS_REPLY,
   PROPOSALS,
   REHEARSAL_ASK,
   REQUESTS,
@@ -68,9 +71,19 @@ import {
   UNDONE_TURN,
   VISIBILITY,
   WROTE,
+  WROTE_THEN_CONFIRM,
+  wroteTurn,
   YESNO_ASK,
 } from "./agent-scenarios.ts";
-import { emit, iconsWhole, openApp, openInboxPage, recorded } from "./fixtures.ts";
+import {
+  elsewhere,
+  emit,
+  fault,
+  iconsWhole,
+  openApp,
+  openInboxPage,
+  recorded,
+} from "./fixtures.ts";
 
 /** A request as sent, without the live id the device made for it (a new one every time). */
 const withoutLive = (r: string) => r.replace(/,"live":"[0-9a-f-]+"/, "");
@@ -845,6 +858,258 @@ test("what Boni opened is not opened again when its run goes on: a confirmation 
   await accept.click();
   await expect(win.locator(".turn-answer").last()).toContainText("Hecho.");
   await expect(page.locator(".topbar")).toContainText("Gastos");
+});
+
+/** Libros open, and Boni asked from its window over it. */
+async function askOver(page: Page, text: string) {
+  const win = page.getByRole("dialog", { name: "Boni" });
+  if (!(await win.isVisible())) await page.keyboard.press("Control+e");
+  const box = win.getByRole("textbox", { name: "Escribe a Boni…" });
+  await box.fill(text);
+  await box.press("Enter");
+  return win;
+}
+const openLibros = async (page: Page) => {
+  await page.locator(".sidebar").getByRole("button", { name: "Libros" }).first().click();
+  await expect(page.locator(".main tbody tr[data-boni-ref]").first()).toBeVisible();
+};
+
+test("I-46 · what a turn wrote lights by itself where it is on the screen, opens nothing, and goes on its own (task 104)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    agent: {
+      "POST api/agent/turn": [
+        // With a page that is not open: nothing goes to it.
+        wroteTurn("r44", "row:r3", "block:otra/b1"),
+        // A server from before says only that something changed.
+        { ...wroteTurn("r45"), touched: undefined },
+      ],
+    },
+  });
+  await openLibros(page);
+  const lit = page.locator(".main [data-boni-lit]");
+  const win = await askOver(page, "pon Pedro Páramo como leído");
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toContainText("Pedro Páramo");
+  await page.screenshot({ path: `${SHOTS}/boni-wrote.png` });
+  await expect(win.locator(".turn-answer")).toContainText("Hecho.");
+  // The plan lit nothing, so the turn does not say that it did, and what is open is what was.
+  await expect(win.locator(".reply-opened")).toHaveCount(0);
+  await expect(page.locator(".topbar")).toContainText("Libros");
+  // Nor does it take the focus from where he writes.
+  await expect(win.getByRole("textbox", { name: "Escribe a Boni…" })).toBeFocused();
+  await expect(lit).toHaveCount(0, { timeout: 8000 });
+  await askOver(page, "y otra vez");
+  await expect(win.locator(".turn-answer")).toHaveCount(2);
+  await expect(lit).toHaveCount(0);
+});
+
+test("I-46 · a run that goes on after a «Sí» lights only what it wrote since (task 104)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    agent: {
+      "POST api/agent/turn": [WROTE_THEN_CONFIRM],
+      // The server names what it wrote since; its plan lights another thing.
+      "POST api/agent/confirm": [LIT_AND_WROTE],
+    },
+  });
+  await openLibros(page);
+  const lit = page.locator(".main [data-boni-lit]");
+  const win = await askOver(page, "apúntalo y avisa");
+  await expect(lit).toHaveCount(1);
+  await expect(lit).toContainText("Pedro Páramo");
+  const accept = win.locator(".confirm-card").getByRole("button", { name: /^Sí,/ });
+  await expect(accept).toBeEnabled();
+  await accept.click();
+  // Together, and nothing of before.
+  await expect(page.locator('.main tr[data-row="r1"]')).toHaveAttribute("data-boni-lit", "");
+  await expect(page.locator('.main tr[data-row="r2"]')).toHaveAttribute("data-boni-lit", "");
+  await expect(lit).toHaveCount(2);
+});
+
+test("I-46 · the page moves to what a turn wrote only when none of it is in view (task 104)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await openApp(page, "/?still", {
+    books: 40,
+    agent: {
+      "POST api/agent/turn": [
+        wroteTurn("r46", "row:b43", "row:b5"),
+        wroteTurn("r52", "row:b43"),
+        wroteTurn("r47", "row:b43"),
+        // What the plan lights, the first of it out of view.
+        litTurn("r54", "row:r1", "row:b43"),
+      ],
+      turnMs: 800,
+    },
+  });
+  await openLibros(page);
+  const far = page.locator('.main tr[data-row="b43"]');
+  await expect(far).not.toBeInViewport();
+  // One of the two is in view: both are lit and the page stays.
+  const win = await askOver(page, "cambia los dos");
+  await expect(page.locator('.main tr[data-row="b5"]')).toHaveAttribute("data-boni-lit", "");
+  await expect(far).toHaveAttribute("data-boni-lit", "");
+  await expect(far).not.toHaveAttribute("data-boni-lit", "", { timeout: 8000 });
+  await expect(far).not.toBeInViewport();
+  // Only the far one, as he writes in the page: nothing moves under him.
+  await askOver(page, "cambia el último");
+  await page.locator(".main .db").getByRole("button", { name: "Buscar" }).click();
+  await expect(page.locator(".main .db").getByRole("textbox", { name: "Buscar" })).toBeFocused();
+  await expect(far).toHaveAttribute("data-boni-lit", "");
+  await expect(far).not.toHaveAttribute("data-boni-lit", "", { timeout: 8000 });
+  await expect(far).not.toBeInViewport();
+  // And with his hands off it: it is brought.
+  await askOver(page, "otra vez");
+  await expect(win.locator(".turn-answer")).toHaveCount(3);
+  await expect(far).toBeInViewport();
+  // What the plan lights is not left for the first of it either, when he already sees another.
+  const first = page.locator('.main tr[data-row="r1"]');
+  await expect(first).not.toBeInViewport();
+  await askOver(page, "señálalos");
+  await expect(first).toHaveAttribute("data-boni-lit", "");
+  await expect(first).not.toHaveAttribute("data-boni-lit", "", { timeout: 8000 });
+  await expect(far).toBeInViewport();
+});
+
+test("I-46 · a record the turn made is lit once the open table brings it; one deleted elsewhere meanwhile lights nothing (task 104)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    changes: true,
+    turnMs: 1500,
+    agent: {
+      "POST api/agent/turn": [wroteTurn("r48", "row:r2", "row:n1"), wroteTurn("r49", "row:r2")],
+    },
+  });
+  await openLibros(page);
+  await askOver(page, "apunta El Aleph");
+  // What the turn does on the server while the app waits, behind its back.
+  const made = await elsewhere(page, "POST", "api/data/types/t_libro/rows", {
+    values: { f_titulo: "El Aleph" },
+  });
+  expect(made.body.row.id).toBe("n1");
+  await elsewhere(page, "DELETE", "api/data/rows/r2");
+  const row = page.locator('.main tr[data-row="n1"]');
+  await expect(row).toHaveAttribute("data-boni-lit", "");
+  await expect(row).toContainText("El Aleph");
+  await expect(page.locator('.main tr[data-row="r2"]')).toHaveCount(0);
+  await expect(page.locator(".main [data-boni-lit]")).toHaveCount(0, { timeout: 8000 });
+  const win = await askOver(page, "y Ficciones");
+  await expect(win.locator(".turn-answer")).toHaveCount(2);
+  await expect(page.locator(".main [data-boni-lit]")).toHaveCount(0);
+});
+
+test("I-46 · a turn the server refuses, or with no network, lights nothing and keeps the message (task 104)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [wroteTurn("r50")] } });
+  await openLibros(page);
+  for (const broken of [
+    { on: "POST api/agent/turn", status: 400, error: "bad-request" },
+    { on: "POST api/agent/turn" },
+  ]) {
+    await fault(page, broken);
+    const win = await askOver(page, "status" in broken ? "pon uno" : "pon otro");
+    await expect(win.getByRole("button", { name: "Reintentar" }).last()).toBeVisible();
+    await expect(win).toContainText("status" in broken ? "pon uno" : "pon otro");
+    await expect(page.locator("[data-boni-lit]")).toHaveCount(0);
+    await expect(page.locator(".topbar")).toContainText("Libros");
+  }
+});
+
+test("I-46 A-57 · in English: what the turn wrote and the control it names are lit, whatever their words", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    language: "en",
+    agent: { "POST api/agent/turn": [wroteTurn("r51", "row:r3"), PRESS_REPLY] },
+  });
+  await openLibros(page);
+  await page.keyboard.press("Control+e");
+  const box = page.getByRole("textbox", { name: "Write to Boni…" });
+  await box.fill("mark it as read");
+  await box.press("Enter");
+  await expect(page.locator('.main tr[data-row="r3"]')).toHaveAttribute("data-boni-lit", "");
+  await box.fill("press New");
+  await box.press("Enter");
+  const button = page.locator('.main button[data-boni-action="entities.create"]');
+  await expect(button).toHaveText("New");
+  await expect(button).toHaveAttribute("data-boni-lit", "");
+  await expect(page.locator(".reply-opened").last()).toContainText("Lit: ");
+});
+
+test("I-46 A-57 · on the phone the conversation is the screen: no control is in view, nothing is lit, and it answers as always", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/?still", {
+    changes: true,
+    agent: { "POST api/agent/turn": [wroteTurn("r53", "row:r3")] },
+  });
+  await askOnPhone(page, "pon Pedro Páramo como leído");
+  await expect(page.locator(".turn-answer")).toContainText("Hecho.");
+  await expect(page.locator("[data-boni-lit]")).toHaveCount(0);
+  const [sent] = await requests(page, "POST api/agent/turn ");
+  expect(JSON.parse(sent?.split(" ").slice(2).join(" ") ?? "{}").screen.controls).toEqual([]);
+});
+
+test("A-57 · a control that is gone when the answer comes is named and lights nothing; «Ver» lights it once it is back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", {
+    turnMs: 1000,
+    agent: { "POST api/agent/turn": [PRESS_REPLY] },
+  });
+  await openLibros(page);
+  const win = await askOver(page, "pulsa Nuevo");
+  // He goes to a page with no «Nuevo» while Boni thinks.
+  await page.locator(".sidebar").getByRole("button", { name: "Gastos" }).first().click();
+  await expect(win.locator(".reply-opened")).toContainText("Resaltado: Nuevo");
+  await expect(page.locator("[data-boni-lit]")).toHaveCount(0);
+  await expect(page.locator(".topbar")).toContainText("Gastos");
+  await openLibros(page);
+  await win.getByRole("button", { name: "Ver", exact: true }).click();
+  await expect(page.locator('.main button[data-boni-action="entities.create"]')).toHaveAttribute(
+    "data-boni-lit",
+    "",
+  );
+});
+
+test("A-57 · «pulsa Nuevo»: the message says which controls are in view, by reference; the one Boni names is lit, never pressed (task 167)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, "/?still", { agent: { "POST api/agent/turn": [PRESS_REPLY] } });
+  await openLibros(page);
+  const win = await askOver(page, "pulsa Nuevo");
+  const nuevo = page.locator('.main button[data-boni-action="entities.create"]');
+  await expect(nuevo).toHaveAttribute("data-boni-lit", "");
+  await expect(nuevo).toHaveText("Nuevo");
+  await expect(page.locator("[data-boni-lit]")).toHaveCount(1);
+  await page.screenshot({ path: `${SHOTS}/boni-control.png` });
+  await expect(win.locator(".reply-opened").last()).toContainText("Nuevo");
+  await expect(win).toContainText("¿Qué título le pongo?");
+  // Nothing was pressed: no record was asked for.
+  expect(await requests(page, "POST api/data")).toEqual([]);
+  const [sent] = await requests(page, "POST api/agent/turn ");
+  const { screen } = JSON.parse(sent?.split(" ").slice(2).join(" ") ?? "{}") as {
+    screen: { controls: { action: string }[] };
+  };
+  // The page's before the sidebar's; only which action, never what a button says.
+  const actions = screen.controls.map((c) => c.action);
+  expect(actions).toEqual(expect.arrayContaining(["screen.filter", "entities.create"]));
+  expect(actions.indexOf("entities.create")).toBeLessThan(actions.indexOf("pages.create"));
+  expect(JSON.stringify(screen.controls)).not.toContain("Nuev");
 });
 
 test("a reply is painted by the code, and what came from outside is only text", async ({

@@ -2,7 +2,7 @@ import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { openUserStore, type RunRow, type UserStore } from "@boni/store";
 import { describe, expect, it } from "vitest";
-import { proposalsByRun, runInfo } from "./runInfo.ts";
+import { proposalsByRun, runInfo, runMark, touchedBy } from "./runInfo.ts";
 
 /** Invented mail and tasks (never real ones), as the journal and the log keep them. */
 const l = label("user", "personal", []);
@@ -256,5 +256,81 @@ describe("what each run of the Registro was, and what came of it", () => {
         kind: "flow",
         flow: "Repaso semanal",
       });
+  });
+});
+
+describe("what a run changed, for the app to light by itself (task 104, I-46)", () => {
+  const by = (run: string) => ({ actor: "agent" as const, run });
+  const title = (value: string) => ({ f_titulo: { value, label: l } });
+
+  it("I-46: the records it wrote that are still there, each once, by the key the code makes", () => {
+    const store = env();
+    const made = store.create("t_tarea", title("Comprar pan"), by("r1")).entity.id;
+    const other = store.create("t_tarea", title("De antes"), { actor: "user" }).entity.id;
+    const gone = store.create("t_tarea", title("Sobra"), by("r1")).entity.id;
+    store.update(other, title("De antes, cambiada"), by("r1"));
+    store.update(made, title("Comprar pan y leche"), by("r1"));
+    store.remove(gone, by("r1"));
+    expect(touchedBy(store, "r1")).toEqual([`row:${other}`, `row:${made}`]);
+    // Nobody else's change is this run's.
+    store.update(other, title("Mía"), { actor: "user" });
+    expect(touchedBy(store, "r2")).toEqual([]);
+    store.close();
+  });
+
+  it("of a run that goes on, only what it wrote since: what was changed again is new again", () => {
+    const store = env();
+    const a = store.create("t_tarea", title("Una"), by("r1")).entity.id;
+    const kept = store.create("t_tarea", title("Se queda"), by("r1")).entity.id;
+    const from = runMark(store, "r1");
+    expect(touchedBy(store, "r1", from)).toEqual([]);
+    const b = store.create("t_tarea", title("Otra"), by("r1")).entity.id;
+    store.update(a, title("Una, otra vez"), by("r1"));
+    expect(touchedBy(store, "r1", from)).toEqual([`row:${b}`, `row:${a}`]);
+    expect(touchedBy(store, "r1")).toEqual([`row:${kept}`, `row:${b}`, `row:${a}`]);
+    // Also past the changes read one by one.
+    for (let i = 0; i < 195; i++) store.create("t_tarea", title(`Tarea ${i}`), by("r1"));
+    const later = runMark(store, "r1");
+    const last = [1, 2, 3].map(
+      (n) => store.create("t_tarea", title(`Última ${n}`), by("r1")).entity.id,
+    );
+    expect(touchedBy(store, "r1", later)).toEqual(last.map((id) => `row:${id}`));
+    store.close();
+  });
+
+  it("a record brought back from the trash is one of them", () => {
+    const store = env();
+    const id = store.create("t_tarea", title("De antes"), { actor: "user" }).entity.id;
+    store.remove(id, { actor: "user" });
+    store.restore(id, by("r1"));
+    expect(touchedBy(store, "r1")).toEqual([`row:${id}`]);
+    store.close();
+  });
+
+  it("says nothing of what was undone since", () => {
+    const store = env();
+    const id = store.create("t_tarea", title("De antes"), { actor: "user" }).entity.id;
+    store.update(id, title("Cambiada"), by("r1"));
+    expect(touchedBy(store, "r1")).toEqual([`row:${id}`]);
+    store.undoRun("r1", { actor: "user" });
+    expect(touchedBy(store, "r1")).toEqual([]);
+    store.close();
+  });
+
+  it("names the latest 20 of a run that wrote 3,000 records, in a moment (A-15)", {
+    ...TIMED,
+    timeout: 120_000,
+  }, () => {
+    const store = env();
+    const ids = Array.from(
+      { length: 3000 },
+      (_, i) => store.create("t_tarea", title(`Tarea ${i}`), by("r1")).entity.id,
+    );
+    const t0 = cpu();
+    const last = touchedBy(store, "r1");
+    const ms = cpu() - t0;
+    expect(last).toEqual(ids.slice(-20).map((id) => `row:${id}`));
+    under(ms, 200, "cpu", "it");
+    store.close();
   });
 });

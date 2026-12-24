@@ -135,7 +135,15 @@ import { acceptEdits, intoOf, linkOf, mergeInto, partOf } from "./proposalEdits.
 import { activate, previousVersion, proposals, reject, revert } from "./proposals.ts";
 import { acceptProblem } from "./proposalTimes.ts";
 import { bodyOf, CORS, SAFE, send } from "./reply.ts";
-import { mailWhat, proposalsByRun, type RunInfo, runInfo } from "./runInfo.ts";
+import {
+  mailWhat,
+  proposalsByRun,
+  type RunInfo,
+  type RunMark,
+  runInfo,
+  runMark,
+  withTouched,
+} from "./runInfo.ts";
 import { keep as keepForRun, keptInTheWay, undoable, undoKept } from "./runUndo.ts";
 import {
   blockFigures,
@@ -1459,10 +1467,15 @@ async function answerAgent(
   const agent = host.agent(who.account, off);
   const bad = () => send(res, 400, { error: "bad-request" });
   const agentOff = () => send(res, 503, { error: "agent-off" });
-  const after = (r: { proposals: string[] }) => {
+  const after = <T extends { proposals: string[] }>(r: T): T => {
     if (r.proposals.length) host.emit(who.account, "proposals", { n: r.proposals.length });
     return r;
   };
+  /** The same for a turn on his screen, with what it wrote since `from` (a run that goes on), for the app to light. */
+  const told = (
+    r: { run: string; proposals: string[]; changed?: boolean },
+    from?: RunMark,
+  ): object => withTouched(host.store(who.account), after(r), from);
   /** What Boni learns of his answer to a run's proposal (automations/learning.ts): his hand, by his device's trust. */
   const learned = (proposal: string) => {
     if (!host.hasData) return;
@@ -1516,7 +1529,7 @@ async function answerAgent(
           trust: who.trust,
           zone: host.tz,
         });
-        return "result" in r ? send(res, 200, after(r.result)) : send(res, r.status, r.body);
+        return "result" in r ? send(res, 200, told(r.result)) : send(res, r.status, r.body);
       }
       // Off while it cannot be converted (AU-150): the engine of before answers no message of its chat.
       if (c.flow && store.journal.flowOff(c.flow))
@@ -1564,7 +1577,7 @@ async function answerAgent(
         ...(corrects ? { corrects } : {}),
         ...(chat ? { chat } : {}),
       });
-      return send(res, 200, after(r));
+      return send(res, 200, told(r));
     }
     case "POST /api/agent/answer": {
       const b = await bodyOf(req);
@@ -1574,6 +1587,7 @@ async function answerAgent(
       // A question of a page chat's run (AU-222): answered through the run, as the Bandeja answers it; the chat's turn
       // then says how the run stands.
       const store = host.store(who.account);
+      const from = runMark(store, run);
       if (store.journal.automationRun(run)) {
         const turn = turnByRun(store, run);
         if (!turn) return send(res, 404, { error: "not-found" });
@@ -1583,7 +1597,7 @@ async function answerAgent(
           trust: who.trust,
           zone: host.tz,
         });
-        return "result" in r ? send(res, 200, after(r.result)) : send(res, r.status, r.body);
+        return "result" in r ? send(res, 200, told(r.result, from)) : send(res, r.status, r.body);
       }
       const answer = askAnswer(b);
       if (!answer) return bad();
@@ -1592,7 +1606,7 @@ async function answerAgent(
       return send(
         res,
         200,
-        after(
+        told(
           await agent.answer(
             run,
             ask,
@@ -1601,6 +1615,7 @@ async function answerAgent(
             live ? host.liveStart(who.account, live, run) : undefined,
             seen,
           ),
+          from,
         ),
       );
     }
@@ -1613,6 +1628,7 @@ async function answerAgent(
       // The card of a page chat's run (AU-137): its run's one proposal, accepted as the inbox accepts it (a personal
       // device only, A-45) or rejected; the chat's turn then says how it stands.
       const store = host.store(who.account);
+      const from = runMark(store, run);
       const automationRun = store.journal.automationRun(run);
       if (automationRun) {
         const turn = turnByRun(store, run);
@@ -1632,20 +1648,21 @@ async function answerAgent(
           device: who.device,
           now: Date.now(),
         });
-        return t ? send(res, 200, t) : send(res, 404, { error: "not-found" });
+        return t ? send(res, 200, told(t, from)) : send(res, 404, { error: "not-found" });
       }
       const live = liveId(b.live);
       return send(
         res,
         200,
         route.endsWith("confirm")
-          ? after(
+          ? told(
               await agent.confirm(
                 run,
                 c,
                 who.trust,
                 live ? host.liveStart(who.account, live, run) : undefined,
               ),
+              from,
             )
           : agent.decline(run, c),
       );
