@@ -104,7 +104,7 @@ import { attached } from "./library.ts";
 import { mailCapOf } from "./mailCap.ts";
 import { pageOfRun } from "./page.ts";
 import { inHisWords, pagesPort } from "./pages.ts";
-import { automationPolicy } from "./policy.ts";
+import { automationPolicy, stillYes } from "./policy.ts";
 import { publishedOf } from "./published.ts";
 import { keepTestRun, type PinView, pinnedRecords, pinsView } from "./record.ts";
 import { cancelWaits } from "./runs.ts";
@@ -744,6 +744,21 @@ const wouldOf = (step: Step, row: Row): "create" | "update" | "trash" =>
   actionOf(step)?.destroys ? "trash" : row.origin ? "update" : "create";
 const writes = (step: Step) => actionOf(step)?.effect === "write";
 
+/** The version of an automation that runs now, each read once; null while it is off, or gone. */
+function runsNow(store: UserStore, id: string): () => Automation | null {
+  let n: number | null = null;
+  let doc: Automation | null = null;
+  return () => {
+    const row = store.journal.automation(id);
+    if (!row || row.deleted || !row.enabled || row.published === null) return null;
+    if (row.published !== n) {
+      doc = publishedOf(store, id)?.automation ?? null;
+      n = row.published;
+    }
+    return doc;
+  };
+}
+
 /**
  * «Probar» and «Probar paso» (AU-90, AU-91, AU-94, AU-115): runs the draft as the store has it, from `trigger`,
  * with the real `Collections` and the real `Policy` and `test: true`. It reads and computes for real; it writes
@@ -813,7 +828,14 @@ export function runDeps(
     actors,
   );
   return {
-    policy: automationPolicy(doc, own, reachStore(store, hand.zone), paged?.scope, allowed),
+    policy: automationPolicy(
+      doc,
+      own,
+      reachStore(store, hand.zone),
+      paged?.scope,
+      allowed,
+      run ? stillYes(runsNow(store, id), doc) : undefined,
+    ),
     ...(paged ? { page: paged.port } : {}),
     ...(ai ? { ai } : {}),
     ...(boni ? { boni } : {}),

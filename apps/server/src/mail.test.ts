@@ -3857,11 +3857,14 @@ describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
   it("with «Solo» on, a proposal like the ones the owner always kept is accepted in its own reading, a step of the flow", async () => {
     const d = mkdtempSync(join(tmpdir(), "boni-mail-pieces-"));
     const { sdb, h, store, m } = setup(d);
+    // As his provider signs them: only a mail that is from who it says is accepted alone (AU-250).
+    const signed = (n: number, subject: string) =>
+      `Authentication-Results: mx.example.net; dmarc=pass header.from=example.com\r\n${mail(n, subject, "¿Revisas el acta?")}`;
     box.uidValidity = 52;
     box.mails = new Map([
-      [1, mail(52, "Acta uno", "¿Revisas el acta?")],
-      [2, mail(53, "Acta dos", "¿Revisas el acta?")],
-      [3, mail(54, "Acta tres", "¿Revisas el acta?")],
+      [1, signed(52, "Acta uno")],
+      [2, signed(53, "Acta dos")],
+      [3, signed(54, "Acta tres")],
     ]);
     await m.save(1, {
       host: "imap.example.com",
@@ -3877,7 +3880,8 @@ describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
       expect((await h.agent(1).acceptProposal(p.id, "personal")).run).toBeTruthy();
     // With «Solo» off, the fourth waits for him; with it on, its reading accepts it at its step «Aceptar solas».
     setAutoState(store, AUTO_AREA, true, "owner", NOW);
-    box.mails.set(4, mail(55, "Acta cuatro", "¿Revisas el acta?"));
+    m.setAuthserv(1, "mx.example.net");
+    box.mails.set(4, signed(55, "Acta cuatro"));
     await m.check(1);
     expect(pending()).toEqual([]);
     const last = store.journal
@@ -3893,6 +3897,11 @@ describe("Boni's pieces in «Leer correo» (docs/sistema.md §4.2, F7)", () => {
         .map((s) => [s.decision, s.rule]),
     ).toEqual([["allow", "P20"]]);
     expect(store.journal.decisions(AUTO_AREA).map((x) => x.outcome)).toEqual(["do"]);
+    // One that only says it is from that sender waits for him.
+    box.mails.set(5, mail(56, "Acta cinco", "¿Revisas el acta?"));
+    await m.check(1);
+    expect(pending()).toHaveLength(1);
+    expect(store.journal.decisions(AUTO_AREA).map((x) => x.outcome)).toEqual(["do", "ask"]);
     h.close();
     sdb.close();
     rmSync(d, { recursive: true, force: true });

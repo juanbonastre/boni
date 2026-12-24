@@ -10,6 +10,8 @@ import {
   measure,
   setAutoState,
 } from "./autoAccept.ts";
+import { onNewEngine } from "./automations/boni.ts";
+import { MAIL_FLOW } from "./flows.ts";
 import { CELL_AREA } from "./learning.ts";
 
 /** An area's last decisions, counted: how many Boni took alone, asked or left, and what the owner made of the ones alone. */
@@ -68,8 +70,12 @@ export function accuracy(store: UserStore): AreaAccuracy[] {
   });
 }
 
-/** The areas with a «Solo» switch (docs/fiabilidad.md §3.4): the others decide inside a proposal the owner decides. */
-const SWITCHABLE: ReadonlySet<string> = new Set([AUTO_AREA]);
+/**
+ * The areas with a «Solo» switch (docs/fiabilidad.md §3.4): the others decide inside a proposal the owner decides. With
+ * «Leer correo» an automation, its «Permiso» is what says what goes in alone (AU-250), and the switch would do nothing.
+ */
+const switchable = (store: UserStore, area: string): boolean =>
+  area === AUTO_AREA && !onNewEngine(store, MAIL_FLOW);
 
 /**
  * Every area for Settings and the Registro, judged up to `now`. «Aceptar solas» (`AUTO_AREA`) shows from the first
@@ -105,14 +111,15 @@ export function areasView(store: UserStore, now: number): AreaView[] {
       right: m.right,
     });
   return all.map((a) => {
-    const s = states[a.area];
+    const solo = switchable(store, a.area);
+    const s = solo ? states[a.area] : undefined;
     return {
       ...a,
-      switchable: SWITCHABLE.has(a.area) && a.cost !== "C",
+      switchable: solo && a.cost !== "C",
       auto: s?.on === true,
       autoBy: s?.by ?? null,
       autoAt: s?.at ?? null,
-      earned: SWITCHABLE.has(a.area) && earned(a.judged, a.right),
+      earned: solo && earned(a.judged, a.right),
       earnsWith: { ...AUTONOMY },
     };
   });
