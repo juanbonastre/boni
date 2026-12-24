@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  beforePath,
   compactStore,
   type FilesPhase,
   type FilesProgress,
@@ -76,7 +77,8 @@ function counts(path: string, check = false): string {
  * it than those the store itself had lost.
  */
 function opened(o: FileMoves, account: number, sealed: string, lost = 0): string {
-  const check = join(o.backupsDir, `user-${account}-before.check.db`);
+  // Beside the store, not among the copies, which leave the machine (A-58).
+  const check = beforePath(join(o.usersDir, `${account}.db`));
   rmSync(check, { force: true });
   try {
     openFile(o.keyOf(account), sealed, check, "boni-backup");

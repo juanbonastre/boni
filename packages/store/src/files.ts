@@ -155,7 +155,7 @@ export function removeStoreCopy(dbPath: string): void {
 }
 
 /** Durable: a renamed or new entry survives a crash only once its folder is synced. Some file systems refuse it. */
-function syncDir(path: string): void {
+export function syncDir(path: string): void {
   let fd: number | null = null;
   try {
     fd = openSync(path, "r");

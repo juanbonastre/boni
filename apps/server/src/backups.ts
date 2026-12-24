@@ -1,44 +1,132 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
+import { MS_DAY } from "@boni/calendar";
 import { wrappedKeysIn } from "@boni/identity";
-import { pruneBackupFiles, type UserStore, wrappedKeyProvider } from "@boni/store";
+import {
+  type BackupCheck,
+  beforePath,
+  checkBackup,
+  checkingPath,
+  copyingPath,
+  hashOnDisk,
+  noRoom,
+  pruneBackupFiles,
+  type UserStore,
+  wrappedKeyProvider,
+} from "@boni/store";
 import type { Db } from "./db.ts";
-import { beforeCopies } from "./fileMoves.ts";
 import { timed } from "./perf.ts";
+
+/** A day's copy of system.db, and a sealed copy of an account's store: the daily ones and those kept apart (`before-…`). */
+const SYSTEM = /^boni-calendar-\d{4}-\d{2}-\d{2}\.db$/;
+const SEALED = /^user-(\d+)-(?:[a-z0-9-]+-)?\d{4}-\d{2}-\d{2}\.db\.sealed$/;
+
+/** The accounts whose data key a system.db holds, wrapped. */
+const keysHeld = (db: Pick<DatabaseSync, "prepare">): number[] =>
+  (db.prepare("SELECT account_id AS id FROM data_keys").all() as { id: number }[]).map((r) =>
+    Number(r.id),
+  );
+
+/** A copy of system.db opened and checked: the accounts whose key it holds. It throws when it is not whole. */
+function checkSystemCopy(file: string): number[] {
+  const copy = new DatabaseSync(file, { readOnly: true });
+  try {
+    const ok = (copy.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
+    if (ok !== "ok") throw new Error(`the copy does not check: ${ok}`);
+    return keysHeld(copy);
+  } finally {
+    copy.close();
+  }
+}
+
+/** Whether the day's copy of system.db is whole and holds every account's key as `db` does now. */
+function systemCopyStands(db: Db, file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    const held = new Set(checkSystemCopy(file));
+    return keysHeld(db).every((id) => held.has(id));
+  } catch {
+    return false;
+  }
+}
+
+/** The day a copy is named after (UTC). */
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * Copies of the server's database (phase 6; system.db since the single account): accounts, devices,
  * sessions, the accounts' settings and their encrypted calendars. The file names stay as they were. One a day
  * into `dir` (a consistent copy even while the server writes: SQLite's `VACUUM INTO`), keeping the last `keep`.
+ * It gets its name once it is whole and on disk; one cut short, or without the key of an account made later that day
+ * (its store's copy could not be opened with it), is made again (A-58).
  * Each account's data is in its own store, copied by `backupStoresNow`.
  * The key that decrypts the secrets (secret.key) is not copied: keep it apart from these copies.
  */
 export function backupNow(db: Db, dir: string, keep: number, now = new Date()): string | null {
   mkdirSync(dir, { recursive: true });
-  const day = now.toISOString().slice(0, 10);
+  const day = dayOf(now.getTime());
   const file = join(dir, `boni-calendar-${day}.db`);
-  if (existsSync(file)) return null;
-  db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+  if (systemCopyStands(db, file)) return null;
+  const partial = `${file}.partial`;
+  rmSync(partial, { force: true });
+  try {
+    db.exec(`VACUUM INTO '${partial.replaceAll("'", "''")}'`);
+    checkSystemCopy(partial);
+    const fd = openSync(partial, "r+");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(partial, file);
+  } finally {
+    rmSync(partial, { force: true });
+  }
   const copies = readdirSync(dir)
-    .filter((n) => /^boni-calendar-\d{4}-\d{2}-\d{2}\.db$/.test(n))
+    .filter((n) => SYSTEM.test(n))
     .sort();
   for (const old of copies.slice(0, Math.max(0, copies.length - keep))) rmSync(join(dir, old));
   return file;
 }
 
-/** The oldest copies past `keep` go, each with its list of files; gives the ones kept. */
-const prune = (dir: string, prefix: string, keep: number): string[] => {
-  const pattern = new RegExp(`^${prefix}-\\d{4}-\\d{2}-\\d{2}\\.db\\.sealed$`);
-  const copies = readdirSync(dir)
-    .filter((n) => pattern.test(n))
+/** An account's sealed copies, oldest first by day: the daily ones, or with `all` also those kept apart. */
+const copiesOf = (dir: string, account: number, all = false): string[] => {
+  const daily = new RegExp(`^user-${account}-\\d{4}-\\d{2}-\\d{2}\\.db\\.sealed$`);
+  return readdirSync(dir)
+    .filter((n) => (all ? Number(SEALED.exec(n)?.[1] ?? -1) === account : daily.test(n)))
     .sort();
-  const cut = Math.max(0, copies.length - keep);
-  for (const old of copies.slice(0, cut)) {
+};
+
+/**
+ * An account's daily copies past `keep` go, each with its list of files, and then the files no copy left names: a copy
+ * kept apart from the daily ones (`user-<id>-before-…`) keeps its own while its list is beside it.
+ */
+function prune(dir: string, account: number, keep: number): void {
+  const daily = copiesOf(dir, account);
+  for (const old of daily.slice(0, Math.max(0, daily.length - keep))) {
     rmSync(join(dir, old));
     rmSync(join(dir, `${old}.files`), { force: true });
   }
-  return copies.slice(cut).map((n) => join(dir, n));
-};
+  const left = copiesOf(dir, account, true).filter(
+    (n) => !n.includes("-before-") || existsSync(join(dir, `${n}.files`)),
+  );
+  pruneBackupFiles(
+    join(dir, `user-${account}-files`),
+    left.map((n) => join(dir, n)),
+  );
+}
 
 export interface StoreBackups {
   /** Where the accounts' stores live (`users/<id>.db`). */
@@ -50,12 +138,26 @@ export interface StoreBackups {
   master: Buffer;
 }
 
+const storeAt = (o: StoreBackups, a: number) => existsSync(join(o.usersDir, `${a}.db`));
+const sealedAt = (dir: string, a: number, now: Date) =>
+  join(dir, `user-${a}-${dayOf(now.getTime())}.db.sealed`);
+
+/** One account's copy of the day, over the one there if there is one. Gives what the log says of it. */
+function copyStore(dir: string, a: number, key: Buffer, o: StoreBackups, now: Date): string {
+  const file = sealedAt(dir, a, now);
+  const f = timed("the daily copy", 1000, () =>
+    o.store(a).backupTo(file, key, join(dir, `user-${a}-files`)),
+  );
+  return `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`;
+}
+
 /**
  * Copies of each account's store (its entities, labels, log and the agent's journal), one a day, encrypted with
  * the account's own data key (AES-256-GCM, `restoreBackup` / `cli.ts restore` open them). Names:
  * user-<id>-<day>.db.sealed (the mirror-<id>-… copies of the retired Markdown mirror are no longer made). Its files on
  * disk go sealed into user-<id>-files/, each once: a copy adds only those the folder lacks, lists the ones it needs in
- * user-<id>-<day>.db.sealed.files, and a file no kept copy lists, these or those made before a move (`fileMoves.ts`), goes with the last that did (DT-04).
+ * user-<id>-<day>.db.sealed.files, and a file goes once no kept copy lists it, neither these nor those made before a
+ * move (`fileMoves.ts`), DT-04.
  */
 export function backupStoresNow(
   db: Db,
@@ -65,27 +167,35 @@ export function backupStoresNow(
   now = new Date(),
 ): string[] {
   mkdirSync(dir, { recursive: true });
-  const day = now.toISOString().slice(0, 10);
   const keys = wrappedKeyProvider(o.master, wrappedKeysIn(db));
   const made: string[] = [];
   for (const a of o.accounts()) {
-    if (!existsSync(join(o.usersDir, `${a}.db`))) continue;
-    const key = keys.dataKey(String(a));
-    const file = join(dir, `user-${a}-${day}.db.sealed`);
-    const files = join(dir, `user-${a}-files`);
-    if (!existsSync(file)) {
-      const f = timed("the daily copy", 1000, () => o.store(a).backupTo(file, key, files));
-      made.push(
-        `${file} (files: ${f.files}, ${f.added} new${f.missing ? `, ${f.missing} missing` : ""})`,
-      );
-    }
-    pruneBackupFiles(files, [...prune(dir, `user-${a}`, keep), ...beforeCopies(dir, a)]);
+    if (!storeAt(o, a)) continue;
+    if (!existsSync(sealedAt(dir, a, now)))
+      made.push(copyStore(dir, a, keys.dataKey(String(a)), o, now));
+    prune(dir, a, keep);
   }
   return made;
 }
 
+/** What a stop left half made, plain databases among it: nothing here is being written when a round starts. */
+function clearLeftovers(dir: string, o: StoreBackups | undefined): void {
+  if (existsSync(dir))
+    for (const n of readdirSync(dir))
+      if (/^(user-|boni-calendar-)/.test(n) && /\.partial|\.tmp-\d/.test(n))
+        rmSync(join(dir, n), { force: true });
+  for (const a of o?.accounts() ?? []) {
+    const store = join((o as StoreBackups).usersDir, `${a}.db`);
+    for (const f of [copyingPath(store), checkingPath(store), beforePath(store)])
+      for (const end of ["", ".partial", "-journal", "-wal", "-shm"])
+        rmSync(f + end, { force: true });
+  }
+}
+
 /** How long a copy that failed waits to be tried again: over the hour after which it is told (health.ts). */
 const AGAIN_MS = 65 * 60_000;
+/** How long the thread that opens a copy may take: past it, that round is a failure and not the copy's fault. */
+const CHECK_MS = 30 * 60_000;
 
 /** Why a copy failed, as a fixed code. */
 export const backupCode = (e: unknown): string => {
@@ -94,9 +204,48 @@ export const backupCode = (e: unknown): string => {
   return x?.code === "ENOSPC" || x?.code === "EDQUOT" || x?.errcode === 13 ? "disk-full" : "failed";
 };
 
+/** What a round says when more than one thing went wrong, the first of these: what the owner has to mend sooner. */
+const WORST = ["store-gone", "disk-full", "failed", "damaged", "incomplete"];
+
+/** How the server opens a copy to check it, at `tmp` meanwhile: in a thread of its own; a test gives another. */
+export type CheckCopy = (
+  file: string,
+  key: Buffer,
+  files: string,
+  tmp: string,
+) => Promise<BackupCheck>;
+
+/** The check itself could not be made (it took too long): it says nothing of the copy. */
+class NotChecked extends Error {}
+
+const inThread =
+  (threads: Set<Worker>): CheckCopy =>
+  (file, key, files, tmp) =>
+    new Promise((ok, no) => {
+      const worker = new Worker(new URL("./backupWorker.ts", import.meta.url), {
+        workerData: { file, key, files, tmp },
+      });
+      threads.add(worker);
+      const late = setTimeout(() => {
+        no(new NotChecked("opening the copy took too long"));
+        void worker.terminate();
+      }, CHECK_MS);
+      late.unref?.();
+      worker.once("message", ok);
+      worker.once("error", no);
+      worker.once("exit", () => {
+        clearTimeout(late);
+        threads.delete(worker);
+        no(new NotChecked("the thread that opens the copy ended without an answer"));
+      });
+    });
+
 /**
  * A copy now (if today's is missing) and then every few hours, sooner after one that failed; returns the function
- * that stops it. `onEnd`: how each went, null or a code (task 208).
+ * that stops it. Each account's newest copy is then opened as a restore would, once in the server's life (A-58): one
+ * that does not come back whole is made again on the spot, and only one that does lets an older one go.
+ * `onEnd`: how each round went, null or a code (task 208): `damaged`, made and it does not open; `incomplete`, it
+ * opens and names files that are no longer on the server's disk either; `store-gone`, an account with copies had no store.
  */
 export function startBackups(
   db: Db,
@@ -104,19 +253,90 @@ export function startBackups(
   keep: number,
   stores?: StoreBackups,
   onEnd: (code: string | null) => void = () => {},
+  check?: CheckCopy,
 ): () => void {
   let again: ReturnType<typeof setTimeout> | undefined;
-  const run = () => {
-    clearTimeout(again);
-    let code: string | null = null;
-    try {
-      const made = backupNow(db, dir, keep);
-      if (made) console.log(`backup ${made}`);
-      if (stores)
-        for (const f of backupStoresNow(db, dir, keep, stores)) console.log(`backup ${f}`);
-    } catch (e) {
-      console.warn("backup failed", e instanceof Error ? e.message : e);
-      code = backupCode(e);
+  let stopped = false;
+  let running = false;
+  const threads = new Set<Worker>();
+  const open = check ?? inThread(threads);
+  /** The copies opened already, with what each lacks. */
+  const checked = new Map<string, "whole" | "incomplete">();
+  /** The days' copies made a second time: a disk that spoils each one is not given a new one every hour. */
+  const remade = new Set<string>();
+  /**
+   * Accounts with copies whose store was not there. The server opens an empty one in its place, so from the next round
+   * on nothing would show it: until the next start it is said, and no copy of the store that was lost goes.
+   */
+  const gone = new Set<number>();
+  const failed = (e: unknown): string => {
+    console.warn("backup failed", e instanceof Error ? e.message : e);
+    return backupCode(e);
+  };
+
+  /** An account's newest copy, opened; made again when that can mend it, once a day. Gives a code, or null. */
+  const checkNewest = async (o: StoreBackups, a: number, key: Buffer): Promise<string | null> => {
+    const files = join(dir, `user-${a}-files`);
+    const tmp = checkingPath(join(o.usersDir, `${a}.db`));
+    for (;;) {
+      const newest = copiesOf(dir, a).at(-1);
+      if (!newest) return null;
+      const file = join(dir, newest);
+      const known = checked.get(file);
+      if (known) return known === "whole" ? null : known;
+      const today = sealedAt(dir, a, new Date());
+      const again = !remade.has(today);
+      const aside: string[] = [];
+      let r: BackupCheck | null = null;
+      const t0 = performance.now();
+      try {
+        r = await open(file, key, files, tmp);
+      } catch (e) {
+        if (stopped) return null;
+        const why = e instanceof Error ? e.message : e;
+        if (noRoom(e) || e instanceof NotChecked || !again) {
+          console.warn(`backup failed: ${file} not opened:`, why);
+          return noRoom(e) || e instanceof NotChecked ? backupCode(e) : "damaged";
+        }
+        console.warn(`backup ${file} does not open, made again:`, why);
+      }
+      if (stopped) return null;
+      if (r) {
+        const here = o.store(a).files.dir;
+        const mends = r.missing.filter(
+          (m) => hashOnDisk(join(here, m.sha256.slice(0, 2), m.sha256))?.sha256 === m.sha256,
+        );
+        if (!mends.length || !again) {
+          const lost = r.missing.map((m) => m.sha256);
+          console.log(
+            `backup checked ${file}: ${r.records} records, ${r.files} files${lost.length ? `, ${lost.length} lost: ${lost.slice(0, 5).join(", ")}` : ""}; ${((performance.now() - t0) / 1000).toFixed(1)} s`,
+          );
+          checked.set(file, lost.length ? "incomplete" : "whole");
+          // One that lacks a file lets the older ones, which may have it, stay twice as long, and not for ever.
+          if (!gone.has(a)) prune(dir, a, lost.length ? 2 * keep : keep);
+          return lost.length ? "incomplete" : null;
+        }
+        console.warn(`backup ${file} lacks ${r.missing.length} files, made again`);
+        // The server still has them whole: sealed again from there, and put back as they were if that fails.
+        for (const m of mends) if (m.damaged) aside.push(m.damaged);
+      }
+      for (const f of aside) renameSync(f, `${f}.damaged`);
+      try {
+        console.log(`backup ${copyStore(dir, a, key, o, new Date())}`);
+        remade.add(today);
+      } finally {
+        for (const f of aside)
+          if (existsSync(f)) rmSync(`${f}.damaged`, { force: true });
+          else renameSync(`${f}.damaged`, f);
+      }
+    }
+  };
+
+  const end = (code: string | null) => {
+    running = false;
+    if (stopped) return;
+    // Also what trying again cannot mend: health.ts takes failures over three hours apart as new ones, and tells none.
+    if (code !== null) {
       again = setTimeout(run, AGAIN_MS);
       again.unref?.();
     }
@@ -126,11 +346,179 @@ export function startBackups(
       console.warn("backup not told", e instanceof Error ? e.message : e);
     }
   };
+
+  const run = () => {
+    if (running || stopped) return;
+    running = true;
+    clearTimeout(again);
+    let code: string | null = null;
+    const say = (c: string | null) => {
+      if (c !== null && (code === null || WORST.indexOf(c) < WORST.indexOf(code))) code = c;
+    };
+    const due: [number, Buffer][] = [];
+    try {
+      clearLeftovers(dir, stores);
+      // Each account's key first, so the day's system.db holds it.
+      if (stores) {
+        const keys = wrappedKeyProvider(stores.master, wrappedKeysIn(db));
+        for (const a of stores.accounts()) {
+          if (!storeAt(stores, a)) {
+            // One that never had a store has nothing to copy; one with copies has lost it.
+            if (existsSync(dir) && copiesOf(dir, a).length) gone.add(a);
+            continue;
+          }
+          try {
+            due.push([a, keys.dataKey(String(a))]);
+          } catch (e) {
+            say(failed(new Error(opensNot(e))));
+          }
+        }
+      }
+      const made = backupNow(db, dir, keep);
+      if (made) console.log(`backup ${made}`);
+    } catch (e) {
+      say(failed(e));
+    }
+    for (const a of gone) {
+      console.warn(`backup failed: account ${a} has copies and its store was not there`);
+      say("store-gone");
+    }
+    // One account's failure leaves the others their copy.
+    const o = stores;
+    const good = !o
+      ? []
+      : due.filter(([a, key]) => {
+          try {
+            if (!existsSync(sealedAt(dir, a, new Date())))
+              console.log(`backup ${copyStore(dir, a, key, o, new Date())}`);
+            return true;
+          } catch (e) {
+            say(failed(e));
+            return false;
+          }
+        });
+    if (!o || !good.length) return end(code);
+    void (async () => {
+      for (const [a, key] of good) {
+        if (stopped) return;
+        try {
+          say(await checkNewest(o, a, key));
+        } catch (e) {
+          if (!stopped) say(failed(e));
+        }
+      }
+      end(code);
+    })();
+  };
   run();
   const timer = setInterval(run, 6 * 3_600_000);
   timer.unref?.();
   return () => {
+    stopped = true;
     clearInterval(timer);
     clearTimeout(again);
+    for (const w of threads) void w.terminate();
   };
 }
+
+/**
+ * How many daily copies to keep, from BONI_BACKUPS: 14 without it, or when it is not a number of days (an empty or
+ * mistyped value turned the copies off without a word); 0 turns them off.
+ */
+export function backupsKept(value: string | undefined, warn: (line: string) => void): number {
+  const v = value?.trim();
+  if (v === "0") warn("backups off (BONI_BACKUPS=0): no copy is made of anyone's data");
+  if (!v || /^\d{1,4}$/.test(v)) return v ? Number(v) : 14;
+  warn(`BONI_BACKUPS is not a number of copies (${v}): the last 14 are kept`);
+  return 14;
+}
+
+/** How old the newest whole copy may be before `check-backups` calls it a failure: there is one a day. */
+const OLD_DAYS = 2;
+
+/**
+ * Every copy in a copies folder opened as a restore would, with nothing but that folder and secret.key (`cli.ts
+ * check-backups`): each day's system.db, and with the newest whole one's keys each account's sealed copies and each of
+ * their files. The folder is only read; a copy is opened at `tmp`. One line a copy and one an account; `bad`, how many
+ * copies would not come back whole; `good`, that all would and that every account has a recent one.
+ */
+export function checkCopies(
+  dir: string,
+  master: Buffer,
+  tmp: string,
+  say: (line: string) => void,
+  now = new Date(),
+): { copies: number; bad: number; good: boolean } {
+  const names = readdirSync(dir).sort();
+  const out = { copies: 0, bad: 0, good: true };
+  let keys: string | null = null;
+  const line = (name: string, bad: boolean, text: string) => {
+    out.copies++;
+    if (bad) out.bad++;
+    say(`${bad ? "BAD " : "ok  "}${name}: ${text}`);
+  };
+  /** The newest whole copy of each: system.db's under "", an account's under its number. */
+  const newest = new Map<string, string>();
+  const whole = (whose: string, name: string) => {
+    const day = /(\d{4}-\d{2}-\d{2})\.db(\.sealed)?$/.exec(name)?.[1] as string;
+    if (day > (newest.get(whose) ?? "")) newest.set(whose, day);
+  };
+  for (const n of names.filter((x) => SYSTEM.test(x))) {
+    try {
+      const held = checkSystemCopy(join(dir, n));
+      keys = join(dir, n);
+      whole("", n);
+      line(n, false, `the keys of ${held.length} accounts`);
+    } catch (e) {
+      line(n, true, (e as Error).message);
+    }
+  }
+  const system = keys ? new DatabaseSync(keys, { readOnly: true }) : null;
+  const known = new Map<string, boolean>();
+  const accounts = new Set((system ? keysHeld(system) : []).map(String));
+  try {
+    for (const n of names) {
+      const account = SEALED.exec(n)?.[1];
+      if (!account) continue;
+      accounts.add(account);
+      const file = join(dir, n);
+      try {
+        const wrapped = system ? wrappedKeysIn(system) : null;
+        if (!wrapped?.get(account))
+          throw new Error("no whole copy of system.db here holds its account's key");
+        const key = wrappedKeyProvider(master, wrapped).dataKey(account);
+        const r = checkBackup(file, key, join(dir, `user-${account}-files`), tmp, known);
+        const lost = r.missing.length;
+        line(
+          n,
+          lost > 0,
+          `${(statSync(file).size / 1e6).toFixed(1)} MB, ${r.records} records, ${r.files} files${lost ? `, ${lost} of them would not come back: ${r.missing.map((m) => m.damaged ?? m.sha256).join(", ")}` : ""}`,
+        );
+        if (!lost && !n.includes("-before-")) whole(account, n);
+      } catch (e) {
+        // The disk's refusal is not the copy's fault: no copy is called bad for it.
+        if (noRoom(e)) throw new Error(`not checked, ${tmp}: ${(e as Error).message}`);
+        line(n, true, opensNot(e));
+      }
+    }
+  } finally {
+    system?.close();
+  }
+  const limit = dayOf(now.getTime() - OLD_DAYS * MS_DAY);
+  for (const whose of ["", ...[...accounts].sort()]) {
+    const day = newest.get(whose);
+    const late = !day || day < limit;
+    if (late) out.good = false;
+    say(
+      `${late ? "BAD " : "ok  "}${whose ? `account ${whose}` : "system.db"}: ${day ? `its newest whole copy is of ${day}` : "no whole copy"}`,
+    );
+  }
+  if (out.bad) out.good = false;
+  return out;
+}
+
+/** What to say when a sealed copy or a key does not open: OpenSSL's own words name neither cause. */
+export const opensNot = (e: unknown): string =>
+  /unable to authenticate|Not a sealed box/i.test((e as Error)?.message ?? "")
+    ? "it does not open: it is damaged or cut short, or secret.key is not the one it was made with"
+    : ((e as Error)?.message ?? String(e));

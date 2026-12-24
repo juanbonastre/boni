@@ -741,7 +741,7 @@ describe("the words", () => {
     models: ["bad-key", "no-api-key", "no-credit", "spend-limit", "network", "overloaded"],
     model: ["no-model", "forbidden"],
     budget: ["budget"],
-    copies: ["disk-full", "failed"],
+    copies: ["disk-full", "failed", "damaged", "incomplete", "store-gone"],
     push: ["push-refused", "push-failed", "network"],
     automation: ["failed"],
   };

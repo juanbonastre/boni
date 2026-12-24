@@ -9,7 +9,7 @@ import { listUsers } from "./auth.ts";
 import { wireAutomationModels } from "./automations/ai.ts";
 import { wireBoni } from "./automations/boni.ts";
 import { AutomationScheduler } from "./automations/scheduler.ts";
-import { startBackups } from "./backups.ts";
+import { backupsKept, startBackups } from "./backups.ts";
 import { Feeds, makeFetcher } from "./feeds.ts";
 import { compactStores, startFileMoves } from "./fileMoves.ts";
 import { FlowScheduler } from "./flowScheduler.ts";
@@ -147,7 +147,7 @@ const agent = new AgentHost({
       : null,
   tz,
 });
-const keep = Number(process.env.BONI_BACKUPS ?? 14);
+const keep = backupsKept(process.env.BONI_BACKUPS, console.warn);
 // system.db, and each account's store (encrypted with the account's data key).
 const stopBackups =
   dbPath !== ":memory:" && keep > 0
@@ -161,7 +161,7 @@ const stopBackups =
           store: (a) => agent.store(a),
           master: key,
         },
-        // The first copy ends before the phone's notices are wired (makeApp, below): told once everything is.
+        // The first round may end before the phone's notices are wired (makeApp, below): told once everything is.
         (code) =>
           void setImmediate(() => {
             for (const u of listUsers(db))
