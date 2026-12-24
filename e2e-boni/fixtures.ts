@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { resolveTemplateLinks, templatePage } from "../packages/views/src/templates.ts";
 import { boniEngine, boniTypes } from "./boni-records.ts";
 import { type MoneyEdits, moneyEngine, moneyTypes } from "./money-records.ts";
+import type { Held } from "./server-rules.ts";
 
 /** The server's documented answers (`api/examples`): the fake server below answers with them. */
 const DIR = join(import.meta.dirname, "..", "apps", "boni-web", "api", "examples");
@@ -112,6 +115,11 @@ export interface Options {
    * come in parts, as the server's; `window.__parts`: «held», the parts after the first wait; «cut», they fail.
    */
   books?: number;
+  /**
+   * More columns of «Libros», there before the app opens, each with its value in «Rayuela»: also of the kinds the
+   * server does not make from a table (a duration, money, an hour, a file). «Hora fin» is `f_hora_fin`.
+   */
+  bookColumns?: [name: string, type: string, value?: unknown][];
   /** Records of other collections a mention `[[Título]]` may name besides the books (GET api/data/titled, task 110). */
   titled?: {
     id: string;
@@ -390,6 +398,34 @@ export function pngOf(width: number, height: number): string {
   ]).toString("base64");
 }
 
+/** What the server refuses (`server-rules.ts`), as one script for the page: made once for each worker, in a moment. */
+let rules: Promise<string> | undefined;
+const serverRules = () => {
+  rules ??= (async () => {
+    // Vite is the app's own, asked for from its folder.
+    const app = join(import.meta.dirname, "..", "apps", "boni-web");
+    const vite = createRequire(join(app, "package.json")).resolve("vite");
+    const { build } = (await import(pathToFileURL(vite).href)) as {
+      build(o: unknown): Promise<{ output: { code: string }[] }[]>;
+    };
+    const [made] = await build({
+      configFile: false,
+      logLevel: "error",
+      root: app,
+      build: {
+        write: false,
+        lib: {
+          entry: join(import.meta.dirname, "server-rules.ts"),
+          formats: ["iife"],
+          name: "__serverRules",
+        },
+      },
+    });
+    return `${made?.output[0]?.code}\nwindow.__serverRules = __serverRules;`;
+  })();
+  return rules;
+};
+
 export async function openApp(page: Page, url = "/", opts: Options = {}): Promise<void> {
   const pages = opts.pages === undefined ? [PAGE_FROM_HOME] : opts.pages;
   if (opts.images && !opts.images.png)
@@ -400,9 +436,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         png: pngOf(opts.images.width ?? 640, opts.images.height ?? 480),
       },
     };
+  await page.addInitScript({ content: await serverRules() });
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
+      const { refusal, sameName, nameWith, kept } =
+        w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
         list.push(v);
@@ -473,14 +512,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const trash: Record<string, unknown>[] = [];
       let made = 0;
       // Each page's version, as the server counts its writes: a save made on an older one is refused with the page as
-      // it is now (task 209); one past a limit of PAGE_LIMITS is refused as the server does.
+      // it is now (task 209).
       for (const x of pageList) x.version ??= 1;
       const SHARED = "boni-e2e-pages";
-      const LIMITS: Record<string, number> = { text: 5000, heading: 200, code: 20000 };
-      const tooLong = (spec: unknown) =>
-        ((spec as { blocks?: Record<string, unknown>[] } | undefined)?.blocks ?? []).some(
-          (x) => typeof x.text === "string" && x.text.length > (LIMITS[x.type as string] ?? 1e9),
-        );
       const pageAnswer = (method: string, p: string, body?: unknown): [number, string] => {
         if (opts.sharedPages) {
           const kept = localStorage.getItem(SHARED);
@@ -565,7 +599,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const now = pageList[i]!;
         if (base !== undefined && base !== now.version)
           return [409, JSON.stringify({ error: "stale", page: now })];
-        if (w.__refusePages || tooLong(patch.spec)) return [400, '{"error":"bad-spec"}'];
+        if (w.__refusePages) return [400, '{"error":"bad-spec"}'];
         pageList[i] = { ...now, ...patch, version: ((now.version as number) ?? 1) + 1 };
         return [200, JSON.stringify({ page: pageList[i] })];
       };
@@ -828,6 +862,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             updated: -i,
           })),
         ];
+      for (const [name, type, value] of opts.bookColumns ?? []) {
+        const key = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+        (libros.fields as object[]).push({ id: `f_${key}`, key, name, type });
+        if (value !== undefined && rows[0]) rows[0].values[`f_${key}`] = value;
+      }
       if (opts.alerts) {
         (libros.fields as { id: string; key: string; name: string; type: string }[]).push({
           id: "f_aviso",
@@ -1168,8 +1207,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         }
         if (p === `api/data/types/${MY}/rows` && method === "POST") {
-          const taken = (n: string) =>
-            userCols().some((c) => c.name.toLowerCase() === n.toLowerCase());
+          const taken = (n: string) => userCols().some((c) => sameName(c.name, n));
           let name = "Nueva colección";
           for (let n = 2; taken(name); n++) name = `Nueva colección ${n}`;
           const id = `t_hecha_${madeCols.length + goneMine.length + 1}`;
@@ -1220,23 +1258,13 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         for (const [f, v] of Object.entries(values)) {
           if (f === "f_titulo") {
-            const name = String(v ?? "").trim();
-            if (!name) return [400, '{"error":"bad-body"}'];
+            const name = String(v).trim();
             if (page) page.title = name;
-            else if (col) {
-              if (
-                userCols().some(
-                  (c) => c.id !== col.id && c.name.toLowerCase() === name.toLowerCase(),
-                )
-              )
-                return [409, '{"error":"taken"}'];
-              col.name = name;
-            }
+            else if (col) col.name = name;
           } else if (f === "f_madre") {
             const to = typeof v === "string" ? v.slice(R.length) : null;
             if (page) page.parent = to;
             else if (col) {
-              if (to && !userCols().some((c) => c.id === to)) return [400, '{"error":"bad-body"}'];
               if (to) parents[col.id] = to;
               else delete parents[col.id];
             }
@@ -2537,6 +2565,19 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         return [200, rowOf(id)];
       };
+      /** The fields of a write that are none of what the app knows they had, never written over (data.ts). */
+      const changedSince = (row: (typeof rows)[number], body: unknown): string[] => {
+        const { values = {}, was = {} } = (body ?? {}) as {
+          values?: Record<string, unknown>;
+          was?: Record<string, unknown[]>;
+        };
+        const same = (x: unknown, y: unknown) =>
+          JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+        const type = userCols().find((c) => c.id === libros.id) as Parameters<typeof kept>[0];
+        return Object.entries(values ?? {}).flatMap(([f, v]) =>
+          !was[f] || [...was[f], v].some((x) => same(kept(type, f, x), row.values[f])) ? [] : [f],
+        );
+      };
       const dataAnswer = (
         method: string,
         p: string,
@@ -2550,10 +2591,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const b = (body ?? {}) as { values?: Record<string, unknown> };
         if (p === "api/data/types" && method === "POST") {
           const want = (body ?? {}) as { name?: string; parent?: string };
-          const name = String(want.name ?? "").trim();
-          if (!name) return [400, '{"error":"bad-body"}'];
-          if (userCols().some((c) => c.name.toLowerCase() === name.toLowerCase()))
-            return [409, '{"error":"taken"}'];
+          const name = String(want.name).trim();
           const id = `t_hecha_${madeCols.length + 1}`;
           madeCols.push({
             id,
@@ -2684,18 +2722,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             beside?: { field: string; side: "left" | "right" };
             copy?: string;
           };
-          const taken = (name: string, but?: string) =>
-            cols.some((c) => c.id !== but && c.name.toLowerCase() === name.toLowerCase());
+          const taken = (name: string) => cols.some((c) => sameName(c.name, name));
           if (!colOp[1] && method === "POST") {
             // Beside another (task 76), or a copy of one with its values, right of it.
             const near = want.copy ?? want.beside?.field;
             const j = near ? cols.findIndex((c) => c.id === near) : cols.length;
-            if (j < 0) return [404, '{"error":"not-found"}'];
             const from = want.copy ? (cols[j] as Col) : undefined;
-            const name = String(want.name ?? "").trim();
-            const kind = from?.type ?? want.type;
-            if (!name || !kind) return [400, '{"error":"bad-body"}'];
-            if (taken(name)) return [409, '{"error":"taken"}'];
+            // A copy whose name is taken gets a number, as `addColumn` gives it.
+            const given = String(want.name).trim();
+            let name = given;
+            for (let n = 2; from && taken(name); n++) name = nameWith(given, ` ${n}`);
+            const kind = from?.type ?? String(want.type);
             const base = `f_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
             let id = base;
             for (let n = 2; cols.some((c) => c.id === id); n++) id = `${base}_${n}`;
@@ -2747,10 +2784,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             cols.splice(i, 1);
             return [200, "{}"];
           }
-          if (want.name !== undefined) {
-            if (taken(want.name, col.id)) return [409, '{"error":"taken"}'];
-            col.name = want.name;
-          }
+          if (want.name !== undefined) col.name = want.name.trim();
           let undo: number | undefined;
           let kindEmptied = 0;
           if (want.type !== undefined && want.type !== col.type) {
@@ -2796,9 +2830,6 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             if (emptied.length) kindEmptied = emptied.length;
             col.type = want.type;
           }
-          const names = want.options?.map((o) => o.name.trim().toLowerCase()) ?? [];
-          if (names.some((n, i) => names.indexOf(n) !== i))
-            return [409, '{"error":"option-taken"}'];
           if (want.options) {
             const next = want.options.map((o) => ({
               ...o,
@@ -2849,10 +2880,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           if (!userCols().some((c) => c.id === id)) return [404, '{"error":"not-found"}'];
           // Renamed from the sidebar (task 42): a name is used once.
           if (typeOp[2] === "name") {
-            const name = String((body as { name?: string }).name ?? "").trim();
-            if (!name) return [400, '{"error":"bad-body"}'];
-            if (userCols().some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase()))
-              return [409, '{"error":"taken"}'];
+            const name = String((body as { name?: string }).name).trim();
             const col = userCols().find((c) => c.id === id);
             if (col) col.name = name;
             return [200, "{}"];
@@ -3215,17 +3243,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           rowLog.push(m[1]!);
           return [200, "{}"];
         }
-        // A column deleted meanwhile takes nothing more.
-        if (Object.keys(b.values ?? {}).some((f) => goneCols.some((c) => c.id === f)))
-          return [400, '{"error":"bad-values"}'];
-        // A field that is none of what the app knows it had is not written over (data.ts `changedSince`).
-        const was = ((body ?? {}) as { was?: Record<string, unknown[]> }).was ?? {};
-        const same = (x: unknown, y: unknown) =>
-          JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
-        const changed = Object.entries(b.values ?? {}).flatMap(([f, v]) => {
-          const now = rows[i]!.values[f];
-          return !was[f] || [...was[f], v].some((x) => same(x, now)) ? [] : [f];
-        });
+        const changed = changedSince(rows[i]!, body);
         if (changed.length)
           return [409, JSON.stringify({ error: "changed", fields: changed, row: rows[i] })];
         rowLog.push(m[1]!);
@@ -3298,10 +3316,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           ];
         // A file pasted or dropped into a page (`addFile`, apps/server/src/data.ts): the account has one place for them.
         if (method === "POST" && p === "api/data/files") {
-          const f = body as { name: string; data: string };
-          if (!f.name || f.name.length > 200 || /[/\\]/.test(f.name) || f.name.startsWith("."))
-            return [400, '{"error":"bad-name"}'];
-          if (!f.data) return [400, '{"error":"bad-data"}'];
+          const f = body as { name: string };
           return [200, JSON.stringify({ id: `i_nuevo_${++rowSeq}`, name: f.name })];
         }
         if (p === "api/data/files/uses") {
@@ -3376,6 +3391,69 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             ...(opts.noPurge ? {} : { purge: true }),
           }),
         ];
+      };
+      /** What the server's rules ask of what is kept here (`server-rules.ts`). */
+      const held = (): Held => {
+        const others = (opts.collections ?? []).map((c) => c.type);
+        const files =
+          opts.filesInTree || opts.archive || opts.mail || opts.images || fileRows.length;
+        const all = [
+          ...userCols(),
+          ...(files ? [archivos] : []),
+          ...(opts.mail ? [correos] : []),
+          ...others,
+          ...money,
+        ];
+        const shown = new Map(all.map((c) => [c.id, { ...c, parent: parentOf(c) }]));
+        const kinds = new Map<string, string>();
+        for (const x of opts.titled ?? []) kinds.set(x.id, x.type);
+        for (const x of fileRows) kinds.set(x.id, archivos.id);
+        if (opts.mail) kinds.set(mailRow.id, correos.id);
+        for (const x of [...treeNotes, ...madeRows]) kinds.set(x.id, x.type);
+        for (const c of opts.collections ?? []) for (const r of c.rows) kinds.set(r.id, c.type.id);
+        for (const x of rows) kinds.set(x.id, libros.id);
+        for (const x of gone) kinds.delete(x.id);
+        // The movements and their categories are kept in Node (money-records.ts): told by their ids.
+        const moneyKind = (id: string) =>
+          !money.length || !id.startsWith("e_01m6")
+            ? undefined
+            : id.startsWith("e_01m6mv")
+              ? "t_01m6mov4k2v9q"
+              : "t_01m6cat7h3x2p";
+        const valued = (type: string) => [
+          ...(type === libros.id ? rows : []),
+          ...madeRows.filter((r) => r.type === type),
+          ...(opts.collections?.find((c) => c.type.id === type)?.rows ?? []),
+        ];
+        return {
+          collections: [...shown.values()] as unknown as Held["collections"],
+          pages: pageList as unknown as Held["pages"],
+          kindOf: (id) => kinds.get(id) ?? moneyKind(id),
+          used: (type, field) =>
+            valued(type).some((r) => {
+              const v = r.values[field] ?? "";
+              return v !== "" && !(Array.isArray(v) && !v.length);
+            }),
+          changed: (id, body) => {
+            const row = rows.find((r) => r.id === id);
+            return !!row && changedSince(row, body).length > 0;
+          },
+          asks: (id) => {
+            const q = asked?.find((x) => x.id === id) as { automation?: unknown } | undefined;
+            return q && (q.automation ? "automation" : "assistant");
+          },
+          automation: (id) =>
+            !w.__automationsDown &&
+            !w.__automationsRefuse &&
+            !opts.sharedDevice &&
+            (id === null || autos.some((x) => x.id === id && !x.deleted)),
+        };
+      };
+      /** The server's refusal of a request, before anything here is done with it. */
+      const refused = (method: string, path: string, body?: unknown) => {
+        const no = method === "GET" ? null : refusal(method, path, body, held());
+        if (no) record("__bodies", `${method} ${path.split("?")[0]} ${JSON.stringify(body)}`);
+        return no;
       };
       const answer = (method: string, path: string, body?: unknown): [number, string] | null => {
         const p = path.split("?")[0]!;
@@ -3821,7 +3899,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           const a =
             (opts.offline ?? w.__offline) || (part && w.__parts === "cut")
               ? null
-              : ((await engine(method, path, body)) ?? answer(method, path, body));
+              : (refused(method, path, body) ??
+                (await engine(method, path, body)) ??
+                answer(method, path, body));
           if (method !== "GET" && path.startsWith("api/data/")) keepLibros();
           await new Promise((r) =>
             setTimeout(

@@ -1,0 +1,737 @@
+/**
+ * What the server takes and what it refuses, request by request (T-28). The same table is asked of the real server
+ * (`apps/server/src/standIn.test.ts`) and of the stand-in of these specs (`server-limits.spec.ts`): a limit changed
+ * in only one of them fails there. The limits themselves come from the packages, so a case follows them.
+ */
+import { TAG_NAME_MAX } from "../packages/agent/src/models.ts";
+import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
+import { DRAFT_MAX } from "../packages/automations/src/format.ts";
+import { MAX_LONGTEXT, MAX_NAME, MAX_OPTIONS, MAX_TEXT } from "../packages/entities/src/values.ts";
+import { MAX_DATA_BLOCKS, MAX_VIEWS, PAGE_LIMITS } from "../packages/views/src/page.ts";
+
+export interface LimitCase {
+  name: string;
+  method: "POST" | "PUT" | "DELETE";
+  path: string;
+  body?: unknown;
+  /** The refusal: its status and what its answer says. None: the server takes it. */
+  refused?: [status: number, says: Record<string, unknown>];
+}
+
+/** What both servers have before the first case: `seed` of the real one's test, and `openApp`'s own with these. */
+export const PAGE = `e_${"0".repeat(22)}pag1`;
+export const CHILD = `e_${"0".repeat(22)}pag2`;
+export const AUTOMATION_NAME = "Aviso de ejemplo";
+export const automationDoc = (id: string, name = AUTOMATION_NAME) => ({
+  format: 1,
+  id,
+  version: 0,
+  name,
+  settings: {},
+  steps: [],
+  arrows: [],
+});
+
+const x = (n: number) => "x".repeat(n);
+const text = (id: string, more: object = {}) => ({ id, type: "text", text: "", ...more });
+const spec = (...blocks: object[]) => ({ version: 1, blocks });
+const texts = (n: number) => Array.from({ length: n }, (_, i) => text(`b${i}`));
+const views = (n: number, from = 0) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `v_${from + i}`,
+    name: `Vista ${i}`,
+    layout: "table",
+  }));
+const options = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Opción ${i}` }));
+const numbers = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `n${i}`,
+    type: "number",
+    title: "",
+    collection: "t_libro",
+    measure: "count",
+  }));
+
+/** The cases, in order; `automation` is the id of the one there is (the real server gives its own). */
+export function limitCases(automation: string): LimitCase[] {
+  const cases: LimitCase[] = [];
+  const add = (method: LimitCase["method"], path: string) => {
+    const one = (name: string, body: unknown, refused?: LimitCase["refused"]) => {
+      cases.push({ name, method, path, body, ...(refused ? { refused } : {}) });
+      return one;
+    };
+    return one;
+  };
+  const no = (error: string, status = 400, more: Record<string, unknown> = {}) =>
+    [status, { error, ...more }] as [number, Record<string, unknown>];
+
+  // ------------------------------------------------------------------ pages
+  add("PUT", `pages/${PAGE}`)("a page's name as long as it may be", {
+    title: x(PAGE_LIMITS.title),
+  })(
+    "a page's name over its limit",
+    { title: x(PAGE_LIMITS.title + 1) },
+    no("bad-title"),
+  )("a paragraph as long as it may be", { spec: spec(text("a", { text: x(PAGE_LIMITS.text) })) })(
+    "a paragraph over its limit",
+    { spec: spec(text("a", { text: x(PAGE_LIMITS.text + 1) })) },
+    no("bad-spec"),
+  )(
+    "a heading over its limit",
+    { spec: spec({ id: "a", type: "heading", level: 1, text: x(PAGE_LIMITS.heading + 1) }) },
+    no("bad-spec"),
+  )(
+    "a code over its limit",
+    { spec: spec({ id: "a", type: "code", lang: "", text: x(PAGE_LIMITS.code + 1) }) },
+    no("bad-spec"),
+  )("as many blocks as a page takes", { spec: spec(...texts(PAGE_LIMITS.blocks)) })(
+    "a block more than a page takes",
+    { spec: spec(...texts(PAGE_LIMITS.blocks + 1)) },
+    no("bad-spec"),
+  )(
+    "a block of a kind there is not",
+    { spec: spec({ id: "a", type: "marquee", text: "" }) },
+    no("bad-spec"),
+  )("two blocks with one id", { spec: spec(text("a"), text("a")) }, no("bad-spec"))(
+    "a block with a key it does not have",
+    { spec: spec(text("a", { colour: "red" })) },
+    no("bad-spec"),
+  )("a page with no blocks list", { spec: { version: 1 } }, no("bad-spec"))(
+    "an icon over its limit",
+    { icon: x(9) },
+    no("bad-icon"),
+  )("an icon as long as it may be", { icon: x(8) })(
+    "an icon with a sign of HTML",
+    { icon: "<b>" },
+    no("bad-icon"),
+  )("a page inside itself", { parent: PAGE }, no("bad-parent"))(
+    "a page inside one of its own",
+    { parent: CHILD },
+    no("bad-parent"),
+  )("a page inside one there is not", { parent: "p_nada" }, no("bad-parent"))(
+    "a place that is no number",
+    { position: "2" },
+    no("bad-position"),
+  )("a version that is no number", { title: "Otra", base: "1" }, no("bad-base"))(
+    "a change made on an older version",
+    { title: "Otra", base: 999 },
+    no("stale", 409),
+  )(
+    "a page over its limit, on an older version",
+    { spec: spec(...texts(PAGE_LIMITS.blocks + 1)), base: 999 },
+    no("bad-spec"),
+  )(
+    "a request longer than any may be",
+    { title: "Otra", junk: x(PAGE_LIMITS.size) },
+    no("too-large", 413, { max: PAGE_LIMITS.size }),
+  );
+  add("PUT", "pages/p_nada")("a page there is not", { title: "Otra" }, no("not-found", 404));
+  add("POST", "pages")("a new page", { title: "Nueva" })(
+    "a new page with a name over its limit",
+    { title: x(PAGE_LIMITS.title + 1) },
+    no("bad-title"),
+  )("a new page with an id that is not one", { title: "Nueva", id: "p1" }, no("bad-id"))(
+    "a new page with a text over its limit",
+    { title: "Nueva", spec: spec(text("a", { text: x(PAGE_LIMITS.text + 1) })) },
+    no("bad-spec"),
+  );
+
+  add("DELETE", "pages-trash")(
+    "the trash emptied without saying up to when",
+    undefined,
+    no("bad-request"),
+  );
+  add("DELETE", "pages-trash?until=ayer")(
+    "the trash emptied up to no moment",
+    undefined,
+    no("bad-request"),
+  );
+
+  // ------------------------------------------------------------------ rows
+  const value = (field: string, v: unknown) => ({ values: { [field]: v } });
+  const wrong = (kind: string) => no("bad-values", 400, { kind });
+  add("PUT", "data/rows/r1")("a title as long as it may be", value("f_titulo", x(MAX_TEXT)))(
+    "a title over its limit",
+    value("f_titulo", x(MAX_TEXT + 1)),
+    no("too-long", 400, { max: MAX_TEXT }),
+  )("a number written as text", value("f_paginas", "600"), wrong("number"))(
+    "a day that is not one",
+    value("f_fin", "2026-02-30"),
+    wrong("date"),
+  )("an option the list does not have", value("f_estado", "o_nada"), wrong("select"))(
+    "a box that is neither on nor off",
+    value("f_fav", "sí"),
+    wrong("checkbox"),
+  )("a relation that is no list", value("f_relacionado", "r2"), wrong("relation"))(
+    "a relation to a record there is not",
+    value("f_relacionado", ["e_nada"]),
+    no("bad-values"),
+  )("a column there is not", value("f_nada", 1), no("bad-field"))(
+    "values that are no values",
+    { values: [] },
+    no("bad-values"),
+  )("a cell left empty", value("f_fin", null))("a note as long as it may be", {
+    body: x(MAX_LONGTEXT),
+  })(
+    "a note over its limit",
+    { body: x(MAX_LONGTEXT + 1) },
+    no("too-long", 400, { max: MAX_LONGTEXT }),
+  )("a note that is no text", { body: 7 }, no("bad-body"))(
+    "a cell changed since it was read",
+    { ...value("f_paginas", 1), was: { f_paginas: [2] } },
+    no("changed", 409),
+  );
+  add("PUT", "data/rows/e_nada")("a row there is not", value("f_paginas", 1), no("not-found", 404));
+  add("POST", "data/types/t_libro/rows")("a new row", value("f_titulo", "Nuevo"))(
+    "a new row with a number written as text",
+    value("f_paginas", "600"),
+    wrong("number"),
+  )("a new row with a column there is not", value("f_nada", 1), no("bad-field"));
+  add("PUT", "data/rows/r1")(
+    "a relation to a record of another collection",
+    value("f_relacionado", ["d1"]),
+    no("bad-values"),
+  );
+  add("POST", "data/types/t_libro/rows")(
+    "a new row whose values are none",
+    { values: 3 },
+    no("bad-values"),
+  );
+  add("PUT", "data/rows/r1/type")(
+    "a row moved to a collection there is not",
+    { type: "t_nada" },
+    no("bad-body"),
+  );
+
+  // ------------------------------------------------------------------ columns
+  const column = (name: string, more: object = {}) => ({ name, type: "text", ...more });
+  add("POST", "data/types/t_libro/fields")(
+    "a column's name as long as it may be",
+    column(x(MAX_NAME)),
+  )("a column's name over its limit", column(x(MAX_NAME + 1)), no("too-long"))(
+    "a column with no name",
+    column("  "),
+    no("bad-body"),
+  )("a column's name taken, without its accent", column("paginas"), no("taken", 409))(
+    "a column of a kind there is not",
+    column("Otra", { type: "formula" }),
+    no("bad-body"),
+  )("a list with as many options as it takes", {
+    name: "Muchas",
+    type: "select",
+    options: options(MAX_OPTIONS),
+  })(
+    "a list with an option too many",
+    { name: "Demasiadas", type: "select", options: options(MAX_OPTIONS + 1) },
+    no("too-many", 400, { max: MAX_OPTIONS }),
+  )("a copy of a column whose name is taken", { name: "Páginas", copy: "f_paginas" })(
+    "a copy of the title",
+    { name: "Título", copy: "f_titulo" },
+    no("bad-body"),
+  )(
+    "a column beside one there is not",
+    column("Al lado", { beside: { field: "f_nada", side: "left" } }),
+    no("not-found", 404),
+  );
+  // Only some kinds are made from a table; a relation, only to a collection there is.
+  for (const type of ["duration", "time", "file", "money", "relation"])
+    add("POST", "data/types/t_libro/fields")(
+      `a column of the kind «${type}»`,
+      column(`De ${type}`, { type }),
+      no("bad-body"),
+    );
+  add("POST", "data/types/t_libro/fields")(
+    "a copy of a column there is not",
+    { name: "Copia", copy: "f_nada" },
+    no("not-found", 404),
+  )(
+    "a column neither left nor right of one",
+    column("Al lado", { beside: { field: "f_fin", side: "encima" } }),
+    no("bad-body"),
+  )(
+    "a list whose options are no list",
+    { name: "Rara", type: "select", options: "uno" },
+    no("bad-body"),
+  );
+  add("PUT", "data/rows/r1")("a day for a book", value("f_fin", "2026-01-02"));
+  add("PUT", "data/types/t_libro/roles")("which column is the day", { roles: { date: "f_fin" } });
+  add("PUT", "data/types/t_libro/fields/f_fin")(
+    "the kind of the column that is the day",
+    { type: "number" },
+    no("plays-role", 409),
+  );
+  const estado = [
+    { id: "o_pendiente", name: "Pendiente" },
+    { id: "o_leyendo", name: "Leyendo" },
+    { id: "o_leido", name: "Leído" },
+  ];
+  add("PUT", "data/types/t_libro/fields/f_estado")(
+    "an option's name taken, without its accent",
+    { options: [...estado, { name: "leido" }] },
+    no("option-taken", 409),
+  )(
+    "an option's name over its limit",
+    { options: [...estado, { name: x(MAX_NAME + 1) }] },
+    no("too-long"),
+  )(
+    "an option with no name",
+    { options: [...estado, { name: " " }] },
+    no("bad-body"),
+  )("one option more", { options: [...estado, { name: "Abandonado" }] })(
+    "a column renamed to one there is",
+    { name: "TITULO" },
+    no("taken", 409),
+  )("a column renamed over the limit", { name: x(MAX_NAME + 1) }, no("too-long"));
+  add("PUT", "data/types/t_libro/fields/f_paginas")(
+    "options of a number",
+    { options: estado },
+    no("bad-body"),
+  );
+  add("PUT", "data/types/t_libro/fields/f_titulo")(
+    "the title's kind",
+    { type: "number" },
+    no("bad-body"),
+  );
+  add("PUT", "data/types/t_libro/fields/f_relacionado")(
+    "the kind of a relation in use",
+    { type: "text" },
+    no("in-use", 409),
+  );
+  add("PUT", "data/types/t_libro/fields/f_nada")(
+    "a column there is not, renamed",
+    { name: "Otra" },
+    no("not-found", 404),
+  );
+  add("DELETE", "data/types/t_libro/fields/f_titulo")(
+    "the title taken out",
+    undefined,
+    no("bad-body"),
+  );
+
+  // ------------------------------------------------------------------ collections
+  add("POST", "data/types")("a collection's name as long as it may be", { name: x(MAX_NAME) })(
+    "a collection's name over its limit",
+    { name: x(MAX_NAME + 1) },
+    no("too-long"),
+  )("a collection with no name", { name: "" }, no("bad-body"))(
+    "a collection's name taken, in capitals",
+    { name: "LIBROS" },
+    no("taken", 409),
+  )(
+    "a collection inside one there is not",
+    { name: "Dentro", parent: "t_nada" },
+    no("not-found", 404),
+  );
+  add("PUT", "data/types/t_libro/name")(
+    "a collection renamed to one there is",
+    { name: "documentos" },
+    no("taken", 409),
+  )("a collection renamed over the limit", { name: x(MAX_NAME + 1) }, no("too-long"));
+  add("PUT", "data/types/t_libro/parent")(
+    "a collection inside itself",
+    { parent: "t_libro" },
+    no("bad-body"),
+  )(
+    "a collection moved into one there is not",
+    { parent: "t_nada" },
+    no("bad-body"),
+  )("a collection at the top", { parent: null });
+  add("PUT", "data/types/t_private_documentos/parent")("a collection inside another", {
+    parent: "t_libro",
+  });
+  add("PUT", "data/types/t_libro/parent")(
+    "a collection inside its daughter",
+    { parent: "t_private_documentos" },
+    no("bad-body"),
+  );
+  add("PUT", "data/types/t_private_documentos/parent")("a collection back at the top", {
+    parent: null,
+  });
+  add("DELETE", "data/types/t_libro")("a collection with rows", undefined, no("not-empty", 409));
+  add("PUT", "data/types/t_libro/tree")(
+    "whether its notes show, neither yes nor no",
+    { notes: "sí" },
+    no("bad-request"),
+  );
+  add("PUT", "data/types/t_libro/protection")(
+    "a level there is not",
+    { level: "secreto" },
+    no("bad-level"),
+  );
+  add("PUT", "data/types/t_libro/roles")("roles that are none", { roles: [] }, no("bad-request"))(
+    "a role there is not",
+    { roles: { sabor: "f_fin" } },
+    no("bad-role"),
+  )("a day kept in a number", { roles: { date: "f_paginas" } }, no("bad-roles"))(
+    "a time with no day",
+    { roles: { endDate: "f_fin" } },
+    no("bad-roles"),
+  )("a role of a column there is not", { roles: { date: "f_nada" } }, no("unknown-field"))(
+    "no role at all",
+    { roles: {} },
+    no("bad-argument"),
+  );
+  add("PUT", "data/types/t_libro/row-ui")("as many views as it takes", { views: views(MAX_VIEWS) })(
+    "a view too many",
+    { views: views(MAX_VIEWS + 1) },
+    no("bad-views"),
+  )(
+    "a view too many, with those of another tab",
+    { views: views(1, MAX_VIEWS), was: [] },
+    no("too-many-views", 409),
+  )("a view that is not one", { views: [{ nombre: "Vista" }] }, no("bad-views"))(
+    "a column hidden that there is not",
+    { hidden: ["f_nada"] },
+    no("bad-hidden"),
+  )("folded that is neither", { open: 1 }, no("bad-open"))(
+    "a group folded that is not one",
+    { folded: ["nada"] },
+    no("bad-folded"),
+  )("a column as narrow as it may be", { widths: { f_titulo: 40 } })(
+    "a column narrower than it may be",
+    { widths: { f_titulo: 39 } },
+    no("bad-widths"),
+  )("a column wider than it may be", { widths: { f_titulo: 1601 } }, no("bad-widths"));
+  const many = <T>(v: (i: number) => T) => Array.from({ length: 201 }, (_, i) => v(i));
+  add("PUT", "data/types/t_libro/row-ui")(
+    "what is related, neither yes nor no",
+    { related: 1 },
+    no("bad-related"),
+  )("too many groups folded", { folded: many((i) => `f_estado:o_${i}`) }, no("bad-folded"))(
+    "too many columns with a width",
+    { widths: Object.fromEntries(many((i) => [`f_${i}`, 100])) },
+    no("bad-widths"),
+  );
+  add("PUT", "data/types/t_sys_datos/row-ui")(
+    "how a collection of Boni's opens",
+    { open: true },
+    no("bad-body"),
+  );
+  add("PUT", "data/types/t_nada/row-ui")(
+    "how a collection there is not opens",
+    { open: true },
+    no("not-found", 404),
+  );
+
+  // ------------------------------------------------------------------ files, and a page's numbers
+  const file = (name: string, data = "AAAA") => ({ name, data });
+  add("POST", "data/files")("a file with no name", file(""), no("bad-name"))(
+    "a file's name over its limit",
+    file(`${x(200)}.png`),
+    no("bad-name"),
+  )("a hidden file's name", file(".foto.png"), no("bad-name"))(
+    "a file's name with a folder",
+    file("../foto.png"),
+    no("bad-name"),
+  )("a file with nothing in it", file("foto.png", ""), no("bad-data"))(
+    "a file that is not in base64",
+    file("foto.png", "¡no!"),
+    no("bad-data"),
+  )(
+    "a file over its limit",
+    // A little over 5 MB once decoded.
+    file("foto.png", "A".repeat(6_990_512)),
+    no("too-big", 413),
+  )(
+    "a file into a collection that holds none",
+    { ...file("foto.png"), into: "t_libro" },
+    no("bad-into"),
+  );
+  add("POST", "data/blocks")("as many numbers as a page asks", {
+    blocks: numbers(MAX_DATA_BLOCKS),
+  })("a number too many", { blocks: numbers(MAX_DATA_BLOCKS + 1) }, no("bad-blocks"))(
+    "numbers that are no list",
+    { blocks: {} },
+    no("bad-blocks"),
+  )("a number with no id", { blocks: [{ type: "number" }] }, no("bad-blocks"))(
+    "a block that counts nothing",
+    { blocks: [{ id: "a", type: "text" }] },
+    no("bad-blocks"),
+  )(
+    "a control that is not one",
+    { blocks: numbers(1), controls: [{ id: "c", type: "control" }] },
+    no("bad-blocks"),
+  );
+  add("POST", "data/blocks/rows")("what no block counts", { block: 3 }, no("bad-block"))(
+    "the rows of a table of no collection",
+    { block: { id: "a", type: "database", source: "t_nada" } },
+    no("bad-block"),
+  );
+  add("POST", "data/files/uses")(
+    "too many files",
+    { ids: Array.from({ length: 2001 }, (_, i) => `f${i}`) },
+    no("bad-request"),
+  );
+  add("POST", "data/files/uses")("files that are no list", { ids: "uno" }, no("bad-request"));
+  add("PUT", "data/language")("a language there is not", { language: "fr" }, no("bad-request"));
+
+  // ------------------------------------------------------------------ «Mis datos»
+  add("PUT", "data/rows/sys_data_t_libro")(
+    "a collection with no name, in «Mis datos»",
+    value("f_titulo", " "),
+    no("bad-body"),
+  )("a collection's name taken, in «Mis datos»", value("f_titulo", "Documentos"), no("taken", 409))(
+    "a collection inside itself, in «Mis datos»",
+    value("f_madre", "sys_data_t_libro"),
+    no("bad-body"),
+  )("a level there is not, in «Mis datos»", value("f_nivel", "o_nivel_nada"), no("bad-body"));
+  add("PUT", `data/rows/sys_data_${PAGE}`)(
+    "a page's name over its limit, in «Mis datos»",
+    value("f_titulo", x(PAGE_LIMITS.title + 1)),
+    no("bad-body"),
+  );
+
+  add("PUT", "data/rows/sys_data_t_libro")(
+    "values that are none, in «Mis datos»",
+    { values: 3 },
+    no("bad-body"),
+  )("whether it shows, neither yes nor no, in «Mis datos»", value("f_barra", "sí"), no("bad-body"))(
+    "a collection inside one there is not, in «Mis datos»",
+    value("f_madre", "sys_data_t_nada"),
+    no("not-found", 404),
+  )(
+    "a collection inside a page, in «Mis datos»",
+    value("f_madre", `sys_data_${PAGE}`),
+    no("bad-body"),
+  );
+  add("PUT", `data/rows/sys_data_${PAGE}`)(
+    "a page inside a collection, in «Mis datos»",
+    value("f_madre", "sys_data_t_libro"),
+    no("bad-body"),
+  );
+  add("POST", "data/types/t_sys_datos/rows")(
+    "a new one of a kind there is not, in «Mis datos»",
+    value("f_tipo", "o_tipo_boni"),
+    no("read-only"),
+  )(
+    "a new one inside one there is not, in «Mis datos»",
+    value("f_madre", "sys_data_t_nada"),
+    no("not-found", 404),
+  )(
+    "a new one with a name taken, in «Mis datos»",
+    value("f_titulo", "Documentos"),
+    no("taken", 409),
+  );
+  add("PUT", "data/rows/sys_flow_nada")(
+    "values that are none, in «Flujos»",
+    { values: 3 },
+    no("bad-body"),
+  );
+
+  // ------------------------------------------------------------------ automations
+  const draft = (more: object = {}) => ({
+    automation: { ...automationDoc(automation), ...more },
+  });
+  add("PUT", `agent/automations/${automation}/draft`)("a draft", draft({ name: "Otro nombre" }))(
+    "a draft over its limit",
+    draft({ name: x(DRAFT_MAX) }),
+    no("too-large", 413),
+  )("a draft with a key there is not", draft({ sabor: 1 }), no("bad-request"))(
+    "a draft with a step that is not one",
+    draft({ steps: [{ id: "s_1" }] }),
+    no("bad-request"),
+  )("a draft of another automation", draft({ id: `a_${"0".repeat(26)}` }), no("bad-request"));
+  add("POST", "agent/automations")(
+    "a new automation that is not one",
+    { automation: { name: "Nada" } },
+    no("bad-request"),
+  )(
+    "a new automation with a step that is not one",
+    { automation: { ...automationDoc(""), steps: [{ id: "s_1" }] } },
+    no("bad-request"),
+  )(
+    "a new automation with a key there is not",
+    { automation: { ...automationDoc(""), sabor: 1 } },
+    no("bad-request"),
+  );
+  add("POST", `agent/automations/${automation}/duplicate`)(
+    "a copy with no name",
+    { name: " " },
+    no("bad-request"),
+  );
+
+  // ------------------------------------------------------------------ the conversation
+  add("POST", "agent/turn")("a message as long as it may be", { text: x(8000) })(
+    "a message over its limit",
+    { text: x(8001) },
+    no("bad-request"),
+  )("a message with nothing", { text: "" }, no("bad-request"))(
+    "a message for a conversation that is not one",
+    { text: "Hola", conversation: x(81) },
+    no("bad-request"),
+  )("a message with a screen that is not one", { text: "Hola", screen: 3 }, no("bad-request"))(
+    "a message pointing at a block of no page",
+    { text: "Hola", screen: { pointed: [{ kind: "block", block: "b1" }] } },
+    no("bad-request"),
+  );
+  add("POST", "agent/conversations")("a conversation's name as long as it may be", {
+    title: x(120),
+  })("a conversation's name over its limit", { title: x(121) }, no("bad-request"));
+  add("PUT", "agent/conversations/c_nada")(
+    "a conversation renamed over the limit",
+    { title: x(121) },
+    no("bad-request"),
+  )("a conversation renamed to nothing", { title: "" }, no("bad-request"))(
+    "a conversation pinned, neither yes nor no",
+    { pinned: 1 },
+    no("bad-request"),
+  );
+  add("POST", "agent/answer")(
+    "an answer over its limit",
+    { run: "r", ask: "a", text: x(501) },
+    no("bad-request"),
+  )("an answer that says nothing", { run: "r", ask: "a" }, no("bad-request"));
+  for (const [what, over] of Object.entries({
+    words: x(501),
+    record: x(81),
+    option: x(201),
+    choices: Array.from({ length: 51 }, (_, i) => i),
+    date: "2026-01-002",
+    file: x(81),
+  }))
+    add("POST", "agent/answer")(
+      `an answer over its limit, by «${what}»`,
+      { run: "r", ask: "a", [what]: over },
+      no("bad-request"),
+    );
+  add("POST", "agent/decline")("a card declined with no run", {}, no("bad-request"));
+  add("POST", "agent/chats")("a chat of no page", {}, no("bad-request"));
+  add("PUT", "agent/models/tagged")("tags that are no list", { tags: "uno" }, no("bad-request"));
+  add("PUT", "agent/models/account/agent")(
+    "a model that is no text",
+    { value: 3 },
+    no("bad-request"),
+  );
+  add("PUT", "agent/models/roles/nadie")("a use there is not", {}, no("not-found", 404));
+  add("POST", "agent/confirm")("a card confirmed with no run", {}, no("bad-request"));
+  add("POST", "agent/flows")("a flow's name over its limit", { name: x(81) }, no("bad-request"));
+  add("PUT", "agent/learning")("learning, neither on nor off", { on: 1 }, no("bad-request"));
+
+  add("POST", "agent/press")("a button of no page", { block: "b" }, no("bad-request"));
+  add("PUT", "agent/chats/c_nada")("a chat changed with no version", {}, no("bad-request"));
+  add("PUT", "agent/flows/f_nada")("a flow with no plan", { base: 1 }, no("bad-request"));
+
+  // ------------------------------------------------------------------ «Modelos» and the mail's guide
+  add("PUT", "agent/models/roles/planner")(
+    "a model from nowhere",
+    { connection: "nadie", model: "uno" },
+    no("invalid"),
+  );
+  add("PUT", "agent/models/budget")(
+    "a budget over its limit",
+    { monthlyEur: 10_001 },
+    no("invalid"),
+  );
+  add("POST", "agent/models/list")(
+    "a model of no connection",
+    { connection: "nadie", model: "uno" },
+    no("bad-request"),
+  );
+  add("PUT", "agent/models/order")("an order that is no list", { ids: "uno" }, no("bad-request"));
+  add("PUT", "agent/visibility/t_libro")(
+    "what the AI sees, at a level there is not",
+    { level: "secreto" },
+    no("bad-level"),
+  );
+  add("PUT", "mail")("a mail server that is not one", { host: "un servidor" }, no("bad-server"))(
+    "a port there is not",
+    { host: "imap.example.com", port: 70_000 },
+    no("bad-server"),
+  )(
+    "a mail user over its limit",
+    { host: "imap.example.com", port: 993, user: x(321), password: "p" },
+    no("bad-login"),
+  );
+  add("PUT", "agent/models/keys/anthropic")("a key too short", { key: x(9) }, no("bad-key"))(
+    "a key too long",
+    { key: x(501) },
+    no("bad-key"),
+  )("a key with a space", { key: "una clave cualquiera" }, no("bad-key"));
+  add("POST", "agent/models/tags")(
+    "a tag's name over its limit",
+    { name: x(TAG_NAME_MAX + 1) },
+    no("invalid"),
+  )("a tag with no name", { name: "" }, no("invalid"));
+  add("PUT", "mail/guide")(
+    "a guide over its limit",
+    { instructions: x(GUIDE_LIMITS.instructions + 1) },
+    no("bad-guide"),
+  )("a rule for no sender", { rules: [{ from: "nadie", action: "skip" }] }, no("bad-rule"))(
+    "a rule that takes mail to no collection",
+    { rules: [{ from: "tienda@example.com", action: "collection" }] },
+    no("bad-rule"),
+  )(
+    "too many rules",
+    { rules: Array(101).fill({ from: "tienda@example.com", action: "skip" }) },
+    no("bad-guide"),
+  )("examples that are no list", { keepExamples: "uno" }, no("bad-guide"));
+  add("PUT", "mail")(
+    "a mail password over its limit",
+    { host: "imap.example.com", port: 993, user: "ana", password: x(501) },
+    no("bad-login"),
+  )(
+    "a mail folder over its limit",
+    { host: "imap.example.com", port: 993, user: "ana", password: "p", folder: x(201) },
+    no("bad-folder"),
+  );
+
+  // ------------------------------------------------------------------ the charts and the money
+  const v1 = (name: string, method: "POST" | "PUT", path: string, body: unknown) =>
+    add(method, path)(name, body, [422, { error: { code: "bad_request" } }]);
+  v1("a chart of a kind there is not", "POST", "v1/charts", { title: "Uno", kind: "radar" });
+  v1("a shortcut with no name", "POST", "v1/shortcuts", { label: "", screen: "s" });
+  v1("a shortcut's name over its limit", "POST", "v1/shortcuts", { label: x(61), screen: "s" });
+  v1("an order of charts that is no list", "PUT", "v1/charts/order", { ids: "uno" });
+  v1("a widget of a size there is not", "POST", "v1/widgets", { chart_id: "c", size: "enorme" });
+  v1("an expense with no id of its own", "POST", "v1/actions", {
+    action: "expense",
+    client_id: "1",
+    values: {},
+  });
+  v1("a chart tried, of a kind there is not", "POST", "v1/charts/preview", {
+    spec: { title: "Uno", kind: "radar" },
+  });
+  v1("a chart taken back that is not one", "POST", "v1/charts/restore", {
+    chart: { title: "Uno", kind: "radar" },
+  });
+  add("POST", "v1/charts")(
+    "a chart with nothing on its axis",
+    { title: "Uno", kind: "bar", period: { kind: "all" } },
+    [422, { error: { code: "invalid" } }],
+  );
+  const shortcut = { label: "Café", screen: "gasto" };
+  v1("a shortcut in a way there is not", "POST", "v1/shortcuts", { ...shortcut, mode: "nada" });
+  v1("a shortcut whose values are none", "POST", "v1/shortcuts", { ...shortcut, values: [] });
+  v1("a shortcut of a colour that is no text", "POST", "v1/shortcuts", { ...shortcut, color: 3 });
+  v1("a shortcut to nowhere", "POST", "v1/shortcuts", { label: "Café" });
+  v1("a widget of no chart", "POST", "v1/widgets", { size: "small" });
+  const id = "00000000-0000-4000-8000-000000000001";
+  v1("an expense whose values are none", "POST", "v1/actions", {
+    action: "expense",
+    client_id: id,
+    values: [],
+  });
+  v1("an expense that says no action", "POST", "v1/actions", { client_id: id, values: {} });
+  v1("a request about money longer than any may be", "POST", "v1/charts", {
+    title: x(PAGE_LIMITS.size),
+  });
+  return cases;
+}
+
+/** What an answer differs in from what a case expects; empty when it is as it says. */
+export function differs(c: LimitCase, got: { status: number; body: unknown }): string {
+  const taken = got.status >= 200 && got.status < 300;
+  const says = JSON.stringify(got.body)?.slice(0, 200);
+  if (!c.refused) return taken ? "" : `${c.name}: refused, ${got.status} ${says}`;
+  const [status, want] = c.refused;
+  const has = (w: unknown, g: unknown): boolean =>
+    typeof w === "object" && w !== null
+      ? Object.entries(w).every(([k, v]) => has(v, (g as Record<string, unknown> | null)?.[k]))
+      : w === g;
+  // A detail the case does not name is one more thing to say: `kind` for a value that does not fit.
+  const unsaid =
+    want.error === "bad-values" && !("kind" in want) && "kind" in ((got.body ?? {}) as object);
+  return got.status === status && has(want, got.body) && !unsaid
+    ? ""
+    : `${c.name}: ${status} ${JSON.stringify(want)} expected, got ${got.status} ${says}`;
+}

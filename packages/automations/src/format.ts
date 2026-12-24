@@ -140,6 +140,8 @@ export interface StepSettings {
 export const MAX_RETRIES = 5;
 /** The largest draft kept, in characters of its JSON: as a flow's draft. */
 export const DRAFT_MAX = 200_000;
+/** The longest text of a field given by hand to a run (what the form of «Ejecutar» asks), in characters. */
+export const RUN_TEXT_MAX = 2000;
 export const SETTINGS_DEFAULTS = {
   onError: "stop",
   retry: { times: 0, waitMs: 0 },

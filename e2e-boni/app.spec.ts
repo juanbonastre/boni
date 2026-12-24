@@ -109,21 +109,29 @@ test("a chart's own controls on hover (like Notion): period, order, colour; save
   expect(body((await puts(page, "spending-by-category"))[0]!).color).toBe("#4ade80");
 });
 
-test("filters from a chart's controls: edited in their box, saved once when it closes", async ({
+test("filters from a chart's controls: edited in their box, saved once when it closes; one left with no value is not sent, as the server refuses it (task 237)", async ({
   page,
 }) => {
   await openApp(page, "/?still");
   const ranking = card(page, "Gasto del mes");
   await ranking.hover();
   await ranking.getByRole("button", { name: "Filtros" }).click();
-  await page.locator(".pop-box").getByRole("button", { name: "Añadir filtro" }).click();
-  await page.getByRole("menuitem", { name: "Cuenta" }).click();
-  await expect(page.locator(".pop-box .filter")).toHaveCount(1);
+  const filters = page.locator(".pop-box .filter");
+  const add = async (name: string) => {
+    await page.locator(".pop-box").getByRole("button", { name: "Añadir filtro" }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await add("Importe");
+  await filters.first().locator("input").fill("20");
+  await add("Cuenta");
+  await expect(filters).toHaveCount(2);
   await page.screenshot({ path: `${SHOTS}/controls-filters.png` });
   expect(await puts(page, "spending-by-category")).toHaveLength(0); // not yet
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await puts(page, "spending-by-category")).length).toBe(1);
-  expect(body((await puts(page, "spending-by-category"))[0]!).filters[0].field).toBe("account");
+  expect(body((await puts(page, "spending-by-category"))[0]!).filters).toMatchObject([
+    { field: "amount", values: [20] },
+  ]);
   await expect(ranking.locator(".ctl-badge")).toHaveText("1");
 });
 

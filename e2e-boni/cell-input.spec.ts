@@ -31,22 +31,23 @@ const VALUES = {
 };
 async function books(page: Page, language: "es" | "en" = "es") {
   await page.setViewportSize({ width: 1900, height: 900 });
-  await openApp(page, "/?still", { language });
-  await page.evaluate(async (values) => {
-    const ask = (
-      window as unknown as {
-        boniDesktop: { request: (m: string, p: string, b: unknown) => unknown };
-      }
-    ).boniDesktop;
-    for (const [name, type] of [
+  await openApp(page, "/?still", {
+    language,
+    bookColumns: [
       ["Aviso", "datetime"],
       ["Estimacion", "duration"],
       ["Precio", "money"],
       ["Web", "url"],
       ["Correo", "email"],
       ["Movil", "phone"],
-    ])
-      await ask.request("POST", "api/data/types/t_libro/fields", { name, type });
+    ],
+  });
+  await page.evaluate(async (values) => {
+    const ask = (
+      window as unknown as {
+        boniDesktop: { request: (m: string, p: string, b: unknown) => unknown };
+      }
+    ).boniDesktop;
     await ask.request("PUT", "api/data/rows/r1", { values });
   }, VALUES);
   await page

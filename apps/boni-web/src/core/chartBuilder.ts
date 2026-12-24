@@ -129,6 +129,10 @@ export function opLabel(t: T, field: string, op: string): string {
 
 export const needsValues = (op: string) => op !== "empty" && op !== "not_empty";
 
+/** The filters that say something: one still waiting for its value filters nothing, and the server refuses it. */
+export const givenFilters = (filters: readonly ChartFilterRule[]) =>
+  filters.filter((f) => !needsValues(f.op) || f.values.length > 0);
+
 /** A new filter on `field` with its first operation. */
 export const newRule = (field: string, catalog: ChartCatalog): ChartFilterRule => ({
   field,
