@@ -212,6 +212,7 @@ export async function serveV1(
     const c: Caller = { account: s.user.id, device: s.device };
     const id = params.id ?? "";
     svc.chartsById(c);
+    svc.followCategories(c);
     switch (route) {
       case "GET /api/v1/me":
         return send(res, 200, { user: s.user.name, device: s.device });

@@ -146,6 +146,8 @@ export interface Profile<R> {
   measure(measure: string, recs: R[]): number;
   /** Whether a record takes part in a measure at all. */
   relevant(r: R, measure: string): boolean;
+  /** One that would take part but is not in the measure's unit (another currency): left out, and said. */
+  leftOut?(r: R, measure: string): boolean;
   unit(measure: string): string;
   /** Where the period "all" starts. */
   allStart: Day;
@@ -215,8 +217,14 @@ export function compareRange(spec: ChartSpec, start: Day, end: Day, today: Day):
   let cut: Day;
   if (c === "previous_year") {
     ps = shiftMonths(start, -12);
-    pe = shiftMonths(end, -12);
-    cut = shiftMonths(today, -12);
+    // Whole months against whole months: February's last day is the year before's last day, its 29th too (task 257).
+    const whole = monthAligned(start, end);
+    const yearBefore = (d: Day) => {
+      const b = shiftMonths(d, -12);
+      return whole && d === lastDay(year(d), month(d)) ? lastDay(year(b), month(b)) : b;
+    };
+    pe = yearBefore(end);
+    cut = yearBefore(today);
   } else if (monthAligned(start, end)) {
     const n = (year(end) - year(start)) * 12 + month(end) - month(start) + 1;
     ps = shiftMonths(start, -n);
@@ -516,10 +524,18 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
   const words = chartWords(o.lang);
   const drill = o.drill ?? null;
   const measure = spec.measure ?? "spending";
-  const counts = (r: R, s: ChartSpec) =>
-    p.relevant(r, measure) && (s.filters ?? []).every((f) => matches(p, r, f));
+  const passes = (r: R, s: ChartSpec) => (s.filters ?? []).every((f) => matches(p, r, f));
+  const counts = (r: R, s: ChartSpec) => p.relevant(r, measure) && passes(r, s);
   const dated = (r: R) => p.dated?.(r) !== false;
-  let [start, end] = periodRange(spec, today, p.allStart);
+  // «Todo» goes back to the first record when it is from before the usual start (a day with its year half typed aside).
+  const since =
+    spec.period.kind === "all"
+      ? recs.reduce((a, r) => {
+          const d = p.day(r);
+          return d < a && d >= "1970" ? make(year(d), month(d), 1) : a;
+        }, p.allStart)
+      : p.allStart;
+  let [start, end] = periodRange(spec, today, since);
   // Every record, whenever it is: the period goes from the first one's month to the last one's, or to this one.
   let whole = spec.period.kind === "all" && !!p.dated;
   let days: Day[] = [];
@@ -559,13 +575,12 @@ function prepared<R>(p: Profile<R>, input: ChartSpec, recs: R[], o: ComputeOptio
       subPrefix = label ? `${label} - ` : "";
     }
   }
-  const select = (a: Day, b: Day) =>
-    recs.filter((r) => {
-      if (whole) return counts(r, spec);
-      const d = p.day(r);
-      return a <= d && d <= b && dated(r) && counts(r, spec);
-    });
-  return { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets };
+  const within = (r: R, a: Day, b: Day) => whole || (a <= p.day(r) && p.day(r) <= b && dated(r));
+  const select = (a: Day, b: Day) => recs.filter((r) => within(r, a, b) && counts(r, spec));
+  const leftOut = recs.filter(
+    (r) => p.leftOut?.(r, measure) && within(r, start, end) && passes(r, spec),
+  ).length;
+  return { spec, start, end, subPrefix, drill, measure, select, leftOut, whole, dated, buckets };
 }
 
 /** The keys of the points a record is in, along one dimension (none over time when it has no date). */
@@ -602,12 +617,8 @@ export function computeChart<R>(
 ): ChartData {
   const today = o.today;
   const words = chartWords(o.lang);
-  const { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets } = prepared(
-    p,
-    input,
-    recs,
-    o,
-  );
+  const ready = prepared(p, input, recs, o);
+  const { spec, start, end, subPrefix, drill, measure, select, whole, dated, buckets } = ready;
   const mv = (rs: R[]) => pyRound(p.measure(measure, rs) + 0, 2);
 
   const current = select(start, end);
@@ -636,6 +647,7 @@ export function computeChart<R>(
     if (start <= today && today < end) subtitle += words.soFar;
     subtitle += ` - ${words.against} ${cmpName}`;
   }
+  if (ready.leftOut) subtitle += ` - ${words.foreign(ready.leftOut)}`;
   const base = {
     chart_id: spec.id ?? "",
     title: spec.title,
@@ -692,12 +704,24 @@ export function computeChart<R>(
     return g;
   };
 
+  const withRest = (g: Map<string, R[]>, keys: string[]) =>
+    keys.length
+      ? g.set(
+          REST,
+          keys.flatMap((k) => g.get(k) ?? []),
+        )
+      : g;
+
   const byX = grouped(current, x);
   let xKeys: string[];
   let labels: Map<string, string>;
   let flags = new Map<string, [boolean, boolean]>();
+  /** The categories «Resto» gathers: every group with a bar for each has to gather the same ones. */
+  let rest: string[] = [];
+  /** Every bucket of the period in its order, whatever is shown and however it is sorted. */
+  const inOrder = isTime ? buckets(gran) : [];
   if (isTime) {
-    let shown = buckets(gran);
+    let shown = inOrder;
     if (spec.period.kind === "all") {
       const i = shown.findIndex((b) => byX.has(b.key));
       shown = shown.slice(Math.max(i === -1 ? shown.length - 1 : i, 0));
@@ -740,12 +764,9 @@ export function computeChart<R>(
     }
     const top = spec.top || (spec.kind === "donut" ? 6 : null);
     if (top && xKeys.length > top) {
-      const rest = spec.kind === "donut" ? xKeys.slice(top - 1) : xKeys.slice(top);
+      rest = spec.kind === "donut" ? xKeys.slice(top - 1) : xKeys.slice(top);
       const keep = xKeys.slice(0, xKeys.length - rest.length);
-      byX.set(
-        REST,
-        rest.flatMap((k) => byX.get(k) ?? []),
-      );
+      withRest(byX, rest);
       labels.set(REST, `${words.rest} (${rest.length})`);
       xKeys = [...keep, REST];
     }
@@ -793,7 +814,7 @@ export function computeChart<R>(
         key: sk,
         name: sk === OTHER ? words.others : slab(sk),
         role: "split",
-        points: points(grouped(bySplit.get(sk) ?? [], x)),
+        points: points(withRest(grouped(bySplit.get(sk) ?? [], x), rest)),
       });
   } else series.push({ key: "main", name: spec.title, role: "main", points: points(byX) });
 
@@ -801,8 +822,13 @@ export function computeChart<R>(
     const prevByX = grouped(previous, x);
     const aligned = new Map<string, R[]>();
     if (isTime) {
+      // The year before goes under its own day or month; any other period, first with first. A week has no date of
+      // its own the year after, so it goes by its place too.
+      const byDate = spec.compare === "previous_year" && gran !== "week" && gran !== "weekday";
       timeBuckets(cmp[0], cmp[1], gran).forEach((b, i) => {
-        if (i < xKeys.length) aligned.set(xKeys[i] as string, prevByX.get(b.key) ?? []);
+        const k = byDate ? timeKey(shiftMonths(b.start, 12), gran) : inOrder[i]?.key;
+        // 29 February joins the 28th.
+        if (k) aligned.set(k, [...(aligned.get(k) ?? []), ...(prevByX.get(b.key) ?? [])]);
       });
     } else {
       for (const k of xKeys) if (k !== REST) aligned.set(k, prevByX.get(k) ?? []);

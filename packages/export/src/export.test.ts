@@ -575,3 +575,53 @@ describe("the user's pages (problem 321)", () => {
     expect(notes(s).get("paginas/Del modelo.md")).not.toContain("![x](https://");
   });
 });
+
+describe("task 257 · an export of a grown account comes back", () => {
+  it("collections inside others, and rows that point to what was deleted, lose nothing else", () => {
+    const s = store();
+    const cat = makeType(s, "categoria", "Categoría", []);
+    const old = makeType(s, "viejo", "Viejo", []);
+    const link = (key: string, target: string, many: boolean) =>
+      field(key, "relation", { relation: { target, many } });
+    const mov = makeType(s, "movimiento", "Movimiento", [
+      field("amount", "number"),
+      link("category", cat, false),
+      link("others", cat, true),
+      link("old", old, false),
+    ]);
+    // Before its mother by name, as the export writes them.
+    s.applySchema(
+      {
+        op: "create_type",
+        type: {
+          ...(s.schema().types[mov] as TypeDef),
+          id: "t_abono",
+          key: "abono",
+          name: "Abonos",
+          parent: mov,
+          fields: [field("note", "text")],
+        },
+      },
+      META,
+    );
+    const [a, b, c] = ["uno", "dos", "tres"].map((title) => entry(s, cat, title, { title }));
+    const row = entry(s, mov, "m", { title: "m", amount: -5.5, category: a, others: [a, b, c] });
+    const inside = entry(s, "t_abono", "h", { title: "h", amount: 3, category: b, note: "x" });
+    s.remove(a as string, META);
+    s.applySchema({ op: "archive_type", type: old, archived: true }, META);
+
+    const back = store();
+    const files = new Map(exportFiles(s, { now: NOW }).map((e) => [e.path, entryData(e)]));
+    const r = importExport(files, back, { apply: true, trustLabels: true });
+    expect(back.schema().types.t_abono).toMatchObject({ parent: mov });
+    expect(back.get(row)?.entity.values).toMatchObject({ f_amount: -5.5, f_others: [b, c] });
+    expect(back.get(row)?.entity.values.f_category ?? null).toBeNull();
+    expect(back.get(inside)?.entity.values).toMatchObject({
+      f_amount: 3,
+      f_category: b,
+      f_note: "x",
+    });
+    // What does not come is said.
+    expect(new Set(r.failed.map((f) => f.id))).toEqual(new Set(["movimiento.old", row]));
+  });
+});

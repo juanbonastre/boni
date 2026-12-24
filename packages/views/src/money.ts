@@ -14,12 +14,16 @@ import { pySum } from "./pyround.ts";
  * - A positive movement that `settles` an expense (a shop refund) reduces spending.
  * - A debt the owner decided not to collect (`perdonada`, `invitacion`, direction `me-deben`) becomes his
  *   spending, on the date and with the fields of the original expense.
+ * - The totals are in euros. A movement in another currency is not one of them (10,000 yen are not 10,000 €): it is
+ *   left out, and the chart says how many are (task 257); only counting purchases counts it.
  */
 
 export interface Movement {
   name: string;
   date: Day;
   amount: number;
+  /** "EUR" when it says none. */
+  currency?: string;
   category: string;
   my_share?: number | null;
   settles?: string;
@@ -55,6 +59,8 @@ export interface MoneyRec {
   counted: boolean;
   /** The movement's signed amount, as in the bank. */
   amount: number;
+  /** In a currency that is not the totals'. */
+  foreign: boolean;
   category: string;
   account: string;
   merchant: string;
@@ -67,6 +73,7 @@ export interface MoneyRec {
   ids: Record<string, string[]>;
 }
 
+const EUROS = new Set(["", "eur", "euro", "euros", "\u20ac"]);
 const NOT_SPENDING = ["ingreso/", "inversion", "transferencia/"];
 const FORGIVEN = new Set(["perdonada", "invitacion"]);
 
@@ -107,6 +114,7 @@ const rec = (m: Movement, spending: number, income: number, counted: boolean): M
   income,
   counted,
   amount: m.amount,
+  foreign: !EUROS.has(fold(m.currency ?? "")),
   category: m.category,
   account: m.account ?? "",
   merchant: m.merchant ?? "",
@@ -177,6 +185,9 @@ const EMPTY_LABEL: Record<string, string> = {
   source: "(sin origen)",
 };
 
+const takesPart = (r: MoneyRec, measure: string) =>
+  measure === "income" ? r.income > 0 : r.spending !== 0 || r.counted;
+
 export const moneyProfile: Profile<MoneyRec> = {
   day: (r) => r.date,
   values(r, field) {
@@ -227,7 +238,8 @@ export const moneyProfile: Profile<MoneyRec> = {
     }
     return pySum(recs.map((r) => r.spending));
   },
-  relevant: (r, measure) => (measure === "income" ? r.income > 0 : r.spending !== 0 || r.counted),
+  relevant: (r, measure) => takesPart(r, measure) && (!r.foreign || measure === "count"),
+  leftOut: (r, measure) => takesPart(r, measure) && r.foreign && measure !== "count",
   unit: (measure) => (measure === "count" ? "" : "EUR"),
   allStart: "2024-01-01",
   isAverage: (measure) => measure === "average",

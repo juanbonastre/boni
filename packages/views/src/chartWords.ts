@@ -16,6 +16,8 @@ export interface ChartWords {
   undated: string;
   soFar: string;
   against: string;
+  /** How many are not counted, for they are in another currency. */
+  foreign: (n: number) => string;
   rest: string;
   others: string;
   /** The axis' name by its step. */
@@ -41,6 +43,7 @@ const ES: ChartWords = {
   undated: "sin fecha",
   soFar: " - hasta hoy",
   against: "frente a",
+  foreign: (n) => `sin contar ${n} en otra moneda`,
   rest: "Resto",
   others: "Otros",
   axis: {
@@ -68,6 +71,7 @@ const EN: ChartWords = {
   undated: "undated",
   soFar: " - so far",
   against: "compared with",
+  foreign: (n) => `${n} in another currency not counted`,
   rest: "Rest",
   others: "Others",
   axis: {

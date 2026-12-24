@@ -42,6 +42,12 @@ const kindsOf = (f: MoneySource): KindOf => {
   return kinds?.size ? kindFrom(kinds) : kindByName;
 };
 
+/** The categories a chart's filter names (one that looks for some words names none). */
+const categoriesIn = (f: { field: string; op: string; values?: (string | number)[] }) =>
+  f.field === "category" && ["in", "not_in", "prefix", "not_prefix"].includes(f.op)
+    ? (f.values ?? [])
+    : [];
+
 export class NotFound extends Error {}
 export class Unavailable extends Error {}
 export { Invalid };
@@ -450,6 +456,54 @@ export class V1Service {
         if (!(e instanceof Invalid)) throw e; // one its catalogue no longer takes: left as it is
       }
     }
+  }
+  /** Each account's categories as they were when its charts and shortcuts were last seen to name them. */
+  private readonly categories = new Map<number, string>();
+  /**
+   * The charts and shortcuts that name a category by a name it no longer has follow it (task 257): renamed, a chart
+   * of it said 0 and a shortcut was refused. Looked at when a category changed, before anything reads them.
+   */
+  followCategories(c: Caller): void {
+    const fin = this.moneyOf?.(c.account);
+    const stamp = fin?.categoriesStamp?.();
+    if (!fin || !stamp || this.categories.get(c.account) === stamp) return;
+    this.categories.set(c.account, stamp);
+    // One in the trash still has its name: what names it is not another's that was once called so.
+    const held = [...fin.categories(), ...(fin.categoryKinds?.() ?? new Map()).keys()].map(fold);
+    // Only a filter by group is right with the categories under a name; the rest want that very name.
+    const known = (v: unknown, group = false) =>
+      held.some((x) => x === fold(v) || (group && x.startsWith(`${fold(v)}/`)));
+    const byGroup = (f: { op: string }) => f.op === "prefix" || f.op === "not_prefix";
+    const charts = this.store.charts(c.account);
+    const shortcuts = this.store.shortcuts(c.account);
+    const missing = [
+      ...charts.flatMap((s) =>
+        (s.filters ?? []).flatMap((f) => categoriesIn(f).filter((v) => !known(v, byGroup(f)))),
+      ),
+      ...shortcuts.map((s) => s.values.category).filter((v) => !known(v)),
+    ].filter((v): v is string => typeof v === "string" && v !== "");
+    if (!missing.length) return;
+    const now = fin.renamedCategories?.(missing) ?? new Map<string, string>();
+    if (!now.size) return;
+    const named = <V>(v: V, group = false) =>
+      typeof v === "string" && !known(v, group) ? (now.get(v) ?? v) : v;
+    for (const s of charts) {
+      const filters = s.filters?.map((f) =>
+        categoriesIn(f).length
+          ? { ...f, values: (f.values ?? []).map((v) => named(v, byGroup(f))) }
+          : f,
+      );
+      if (filters && JSON.stringify(filters) !== JSON.stringify(s.filters))
+        this.store.updateChart(c.account, s.id, { ...s, filters });
+    }
+    for (const s of shortcuts)
+      if (now.has(String(s.values.category)))
+        this.store.updateShortcut(c.account, s.id, {
+          ...s,
+          values: { ...s.values, category: named(s.values.category) },
+        });
+    this.publish(c.account, "charts");
+    this.publish(c.account, "shortcuts");
   }
   private checked(spec: V1ChartSpec): V1ChartSpec {
     try {

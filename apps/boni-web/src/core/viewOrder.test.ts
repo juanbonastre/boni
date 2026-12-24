@@ -26,6 +26,7 @@ const TYPE = {
     field("tags", "multiselect", { options: [{ id: "a", name: "a" }] }),
     field("n", "number"),
     field("ok", "checkbox"),
+    field("of", "relation", { relation: { target: "p", many: false } }),
   ],
 } as unknown as DataType;
 const row = (id: string, values: Record<string, DataValue>): DataRow => ({
@@ -53,6 +54,19 @@ describe("a view's order (problem 173)", () => {
   it("problem 173 · a row with no value goes last either way", () => {
     expect(order(rows, { field: "due" })).toBe("dabce");
     expect(order(rows, { field: "due", desc: true })).toBe("badce");
+  });
+  it("task 257 · a relation goes by the titles it shows, words with accents where a dictionary has them", () => {
+    const of = [row("a", { of: "e_1" }), row("b", { of: "e_2" }), row("c", { of: "e_3" })];
+    const titles = { e_1: "Zócalo", e_2: "Árbol", e_3: "Casa" };
+    const sorted = (desc: boolean) =>
+      sortRows(of, TYPE, { layout: "table", sort: { field: "of", desc } }, titles)
+        .map((r) => r.id)
+        .join("");
+    expect([sorted(false), sorted(true)]).toEqual(["bca", "acb"]);
+    const named = ["Zumo", "Ñu", "árbol", "Nuez", "casa"].map((title) => row(title, { title }));
+    expect(
+      sortRows(named, TYPE, { layout: "table", sort: { field: "title" } }).map((r) => r.id),
+    ).toEqual(["árbol", "casa", "Nuez", "Ñu", "Zumo"]);
   });
   it("sorts instants by when they are, whatever offset they were written with", () => {
     const at = [

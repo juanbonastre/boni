@@ -183,3 +183,143 @@ it("problem 459 · one point of a chart's detail lists the movements that add up
     expect(rows.every((r) => r.name && r.date.startsWith(drill))).toBe(true);
   }
 });
+
+describe("task 257 · a chart says the same however it is ordered, cut or split", () => {
+  const o = { today: "2026-10-20", monthsWithData: months };
+  const some = (n: number, date: string, amount: number, category: string, merchant: string) =>
+    ({ id: `m${n}`, date, amount, category, merchant }) as unknown as Movement;
+  const points = (spec: Partial<ChartSpec>, list = recs) => {
+    const c = computeChart(
+      moneyProfile,
+      { title: "Prueba", kind: "bar", ...spec } as ChartSpec,
+      list,
+      o,
+    );
+    const by = (key: string) =>
+      new Map(c.series.find((s) => s.key === key)?.points.map((p) => [p.key, p.value]));
+    return { ...c, by };
+  };
+  const own = (list: Movement[]) => moneyRecords(list, []);
+
+  it("ordered by value, each bucket is still compared with its own of the other period", () => {
+    const spec = {
+      x: { field: "date", granularity: "month" as const },
+      period: { kind: "last_months" as const, months: 6 },
+      compare: "previous_period" as const,
+    };
+    const plain = points(spec).by("previous");
+    expect(new Set(plain.values()).size).toBeGreaterThan(2);
+    for (const sort of ["value_desc", "value_asc"] as const)
+      expect(
+        [...points({ ...spec, sort }).by("previous")].sort(([a], [b]) => (a < b ? -1 : 1)),
+      ).toEqual([...plain]);
+  });
+
+  it("«Resto» of a split chart adds up what it gathers in each part", () => {
+    const list = own([
+      some(1, "2026-10-01", -100, "casa/luz", "Tienda A"),
+      some(2, "2026-10-02", -30, "comida/super", "Tienda A"),
+      some(3, "2026-10-03", -20, "ocio/cine", "Tienda B"),
+      some(4, "2026-10-04", -10, "viajes/tren", "Tienda A"),
+    ]);
+    const c = points(
+      {
+        kind: "stacked_bar",
+        x: { field: "category" },
+        split: { field: "merchant" },
+        period: { kind: "this_month" },
+        top: 1,
+      },
+      list,
+    );
+    const rest = c.series.map((s) => [s.name, s.points.at(-1)?.value]);
+    expect(rest).toEqual([
+      ["Tienda A", 40],
+      ["Tienda B", 20],
+    ]);
+    expect(pySum(c.series.flatMap((s) => s.points.map((p) => p.value)))).toBe(c.total);
+  });
+
+  it("a whole February is compared with the whole one of a leap year, its 29th too", () => {
+    const list = own([
+      some(1, "2024-02-28", -1, "ocio/cine", "Tienda A"),
+      some(2, "2024-02-29", -5, "ocio/cine", "Tienda A"),
+      some(3, "2025-02-10", -7, "ocio/cine", "Tienda A"),
+    ]);
+    const yearAgo = (start: string, end: string) =>
+      points(
+        { kind: "number", period: { kind: "range", start, end }, compare: "previous_year" },
+        list,
+      ).previous_total;
+    expect(yearAgo("2025-02-01", "2025-02-28")).toBe(6);
+    expect(yearAgo("2025-02-10", "2025-02-28")).toBe(1);
+  });
+
+  it("the year before goes under its own month and day: «Todo» from its first data, and past a 29 February", () => {
+    const list = own([
+      some(1, "2025-03-10", -40, "ocio/cine", "Tienda A"),
+      some(2, "2025-06-10", -50, "ocio/cine", "Tienda A"),
+      some(3, "2026-06-10", -70, "ocio/cine", "Tienda A"),
+      some(4, "2024-02-29", -1, "ocio/cine", "Tienda A"),
+      some(5, "2024-03-01", -2, "ocio/cine", "Tienda A"),
+      some(6, "2024-12-31", -3, "ocio/cine", "Tienda A"),
+    ]);
+    const all = points(
+      {
+        x: { field: "date", granularity: "month" },
+        period: { kind: "all" },
+        compare: "previous_year",
+      },
+      list.filter((r) => r.date > "2025"),
+    ).by("previous");
+    expect([...all].filter(([, v]) => v)).toEqual([
+      ["2026-03", 40],
+      ["2026-06", 50],
+    ]);
+    const days = points(
+      {
+        x: { field: "date", granularity: "day" },
+        period: { kind: "range", start: "2025-01-01", end: "2025-12-31" },
+        compare: "previous_year",
+      },
+      list,
+    ).by("previous");
+    expect([...days].filter(([, v]) => v)).toEqual([
+      ["2025-02-28", 1],
+      ["2025-03-01", 2],
+      ["2025-12-31", 3],
+    ]);
+  });
+
+  it("«Todo» has the movements from before 2024 too, and not a year half typed", () => {
+    const list = own([
+      some(1, "2022-05-10", -40, "ocio/cine", "Tienda A"),
+      some(2, "2026-06-10", -50, "ocio/cine", "Tienda A"),
+      some(3, "0202-06-10", -9, "ocio/cine", "Tienda A"),
+    ]);
+    const c = points({ x: { field: "date", granularity: "month" }, period: { kind: "all" } }, list);
+    expect([c.total, c.subtitle]).toEqual([90, "may 2022 - oct 2026"]);
+    expect(c.series[0]?.points[0]).toMatchObject({ key: "2022-05", value: 40 });
+  });
+
+  it("another currency is not added up as euros, and the chart says how many it leaves out", () => {
+    const abroad = {
+      ...some(2, "2026-10-02", -9000, "comida/ramen", "Tienda B"),
+      currency: "JPY",
+    };
+    const list = own([
+      some(1, "2026-10-01", -10, "ocio/cine", "Tienda A"),
+      abroad,
+      { ...some(3, "2026-10-03", -5, "ocio/cine", "Tienda A"), currency: "eur" },
+      { ...abroad, name: "m4", date: "2026-09-02" },
+    ]);
+    const spec: Partial<ChartSpec> = { kind: "number", period: { kind: "this_month" } };
+    expect(points(spec, list)).toMatchObject({
+      total: 15,
+      subtitle: "octubre 2026 - sin contar 1 en otra moneda",
+    });
+    const bought = points({ ...spec, measure: "count" }, list);
+    expect([bought.total, bought.subtitle]).toEqual([3, "octubre 2026"]);
+    expect(points(spec, list.slice(0, 1)).subtitle).toBe("octubre 2026");
+  });
+});

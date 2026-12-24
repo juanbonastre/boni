@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { FieldDef, TypeDef } from "@boni/entities";
 import { openUserStore, type UserStore } from "@boni/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createByName } from "../byName.ts";
 import { openDb } from "../db.ts";
+import { storeBook } from "../money/book.ts";
 import { seed } from "../seed.test-util.ts";
 import { captureScreen } from "./capture.ts";
 import { V1Service } from "./service.ts";
@@ -280,5 +282,289 @@ describe("problem 307 · «Apuntar gasto» asks for the relations of the movemen
     expect(() => v1.createShortcut(CALLER, sc)).toThrow("Campos que el formulario no tiene");
     giveProject();
     expect(v1.createShortcut(CALLER, sc)).toMatchObject({ label: "Riego" });
+  });
+});
+
+describe("D-86 · what the money counts does not change with a name or a deletion (task 257)", () => {
+  const rename = (field: string, name: string) => {
+    const f = store.schema().types.t_movimiento?.fields.find((x) => x.id === field);
+    if (!f) throw new Error(`no field ${field}`);
+    store.applySchema(
+      { op: "rename_field", type: "t_movimiento", field, key: f.key, name, label: f.label },
+      { actor: "user", device: "prueba" },
+    );
+  };
+  const read = () => {
+    const s = new StoreMoney(store);
+    return { movements: s.movements(), categories: s.categories(), kinds: s.categoryKinds() };
+  };
+
+  it("with its columns renamed, its totals, its categories and «Apuntar gasto» stay as they were", () => {
+    const before = read();
+    expect(before.movements).toHaveLength(2);
+    expect(before.categories).toEqual(["ocio/cine"]);
+    rename("f_amount", "Importe");
+    rename("f_date", "Fecha");
+    rename("f_category", "Categoría");
+    expect(read()).toEqual(before);
+    expect(capture({}).status).toBe("ok");
+    expect(read().movements.map((m) => m.amount)).toContain(-12.5);
+  });
+
+  it("an account the owner writes his way takes the expenses still, with no second one beside it", () => {
+    expect(capture({}).status).toBe("ok");
+    const account = () =>
+      store.schema().types.t_movimiento?.fields.find((f) => f.id === "f_account");
+    const f = account() as FieldDef;
+    // Only a list has names to change.
+    store.applySchema(
+      {
+        op: "change_field_type",
+        type: "t_movimiento",
+        field: f.id,
+        to: "select",
+        options: [{ id: "o_e", name: "Efectivo", label: f.label }],
+      },
+      { actor: "user", device: "prueba" },
+    );
+    expect(capture({ concept: "Tierra" }).status).toBe("ok");
+    expect(account()?.options?.map((o) => o.name)).toEqual(["Efectivo"]);
+  });
+
+  it("a category in the trash goes on being what it was: its transfers do not become spending", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const cat = createByName(
+      store,
+      "t_categoria",
+      { title: "hucha", values: { nombre: "hucha", tipo: "otro" } },
+      "prueba",
+    );
+    const f = store.schema().types.t_categoria?.fields.find((x) => x.name === "tipo") as FieldDef;
+    store.applySchema(
+      {
+        op: "change_field_type",
+        type: "t_categoria",
+        field: f.id,
+        to: "select",
+        options: [{ id: "o_otro", name: "otro", label: f.label }],
+      },
+      meta,
+    );
+    store.update(cat, { [f.id]: { value: "o_otro", label: f.label } }, meta);
+    createByName(
+      store,
+      "t_movimiento",
+      { title: "A la hucha", values: { date: "2026-10-09", amount: -500, category: cat } },
+      "prueba",
+    );
+    const spec = { id: "c1", title: "x", kind: "number", period: { kind: "this_month" } } as never;
+    // What the models may see has no stamp, and is not told what was deleted.
+    const { schema, get, list, entities } = store;
+    const seen = new StoreMoney({ schema, get, list, entities });
+    const total = (m: StoreMoney) => v1.computeOver(m, spec).total;
+    expect(total(new StoreMoney(store))).toBe(357.5);
+    store.remove(cat, meta);
+    expect([total(new StoreMoney(store)), total(seen)]).toEqual([357.5, 357.5]);
+    expect(new StoreMoney(store).movements().at(-1)?.category).toBe("hucha");
+    expect(seen.movements().at(-1)?.category).toBe("transferencia/");
+    // It is not offered for a new expense.
+    expect(new StoreMoney(store).categories()).toEqual(["ocio/cine"]);
+  });
+
+  it("a friend's payment of a debt now in the trash is not a refund", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const link = (type: string, target: string, name: string) =>
+      store.applySchema(
+        {
+          op: "add_field",
+          type,
+          field: {
+            id: `f_${name}`,
+            key: name,
+            name,
+            type: "relation",
+            relation: { target, many: false },
+            label: LABEL,
+          },
+        },
+        meta,
+      );
+    const nota = store.schema().types.t_nota as TypeDef;
+    store.applySchema(
+      { op: "create_type", type: { ...nota, id: "t_deuda", key: "deuda", name: "Deudas" } },
+      meta,
+    );
+    link("t_deuda", "t_movimiento", "movement");
+    link("t_movimiento", "t_deuda", "settles");
+    const debt = createByName(
+      store,
+      "t_deuda",
+      { title: "Debe", values: { amount: 20, status: "pagada" } },
+      "prueba",
+    );
+    createByName(
+      store,
+      "t_movimiento",
+      {
+        title: "Me paga",
+        values: { date: "2026-10-09", amount: 20, category: "ocio/cine", settles: debt },
+      },
+      "prueba",
+    );
+    const spec = { id: "c1", title: "x", kind: "number", period: { kind: "this_month" } } as never;
+    const total = () => v1.computeOver(new StoreMoney(store), spec).total;
+    expect(total()).toBe(357.5);
+    store.remove(debt, meta);
+    expect(total()).toBe(357.5);
+  });
+
+  it("a renamed category is followed by the charts and the shortcuts that name it", () => {
+    const base = v1.store.charts(CALLER.account)[0] as object;
+    const chart = (op: string, value: string) =>
+      v1.createChart(CALLER, {
+        ...base,
+        id: "",
+        kind: "number",
+        x: null,
+        split: null,
+        measure: "spending",
+        period: { kind: "this_month" },
+        filters: [{ field: "category", op, values: [value] }],
+      } as never).id;
+    const all = [chart("in", "ocio/cine"), chart("prefix", "ocio/cine"), chart("in", "nada")];
+    const quick = v1.createShortcut(CALLER, {
+      id: "",
+      label: "Cine",
+      screen: "capture-expense",
+      values: { category: "ocio/cine" },
+      mode: "save",
+      color: null,
+    });
+    const totals = () => {
+      v1.followCategories(CALLER);
+      return all.map((id) => v1.chartData(CALLER, id, null).total);
+    };
+    expect(totals()).toEqual([357.5, 357.5, 0]);
+    const rename = (name: string) =>
+      store.update(
+        ids.get("registros/finanzas/categorias/ocio.md") as string,
+        { f_nombre: { value: name, label: LABEL } },
+        { actor: "user", device: "prueba" },
+      );
+    rename("ocio/pelis");
+    expect(totals()).toEqual([357.5, 357.5, 0]);
+    const of = () => v1.store.shortcuts(CALLER.account).find((s) => s.id === quick.id);
+    expect(of()?.values.category).toBe("ocio/pelis");
+    // The rename taken back: they go back with it.
+    rename("ocio/cine");
+    expect(totals()).toEqual([357.5, 357.5, 0]);
+    expect(of()?.values.category).toBe("ocio/cine");
+  });
+
+  it("a category deleted or taken into a group: what names it follows its own rename, never another's", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const old = ids.get("registros/finanzas/categorias/ocio.md") as string;
+    const rename = (name: string) =>
+      store.update(old, { f_nombre: { value: name, label: LABEL } }, meta);
+    const base = v1.store.charts(CALLER.account)[0] as object;
+    const { id } = v1.createChart(CALLER, {
+      ...base,
+      id: "",
+      filters: [{ field: "category", op: "in", values: ["ocio/cine"] }],
+    } as never);
+    const names = () => {
+      v1.followCategories(CALLER);
+      return v1.store.charts(CALLER.account).find((s) => s.id === id)?.filters?.[0]?.values;
+    };
+    // Its old name is now a group's: only a filter by group is still right with it.
+    rename("ocio/cine/salas");
+    expect(names()).toEqual(["ocio/cine/salas"]);
+    rename("ocio/cine");
+    expect(names()).toEqual(["ocio/cine"]);
+    // Another one takes the name, and is deleted: the chart stays with it.
+    rename("ocio/pelis");
+    const other = createByName(
+      store,
+      "t_categoria",
+      { title: "ocio/cine", values: { nombre: "ocio/cine" } },
+      "prueba",
+    );
+    expect(names()).toEqual(["ocio/cine"]);
+    store.remove(other, meta);
+    expect(names()).toEqual(["ocio/cine"]);
+  });
+
+  it("the reconciliation, whose report a model reads, is told nothing of a collection inside kept from them", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const mother = store.schema().types.t_movimiento as TypeDef;
+    store.applySchema(
+      {
+        op: "create_type",
+        type: { ...mother, id: "t_medico", key: "medico", name: "Médicos", parent: "t_movimiento" },
+      },
+      meta,
+    );
+    createByName(
+      store,
+      "t_medico",
+      { title: "Consulta", values: { date: "2026-10-08", amount: -90, category: "ocio/cine" } },
+      "prueba",
+    );
+    const told = () => storeBook(store).movements();
+    expect(told().map((n) => n.title)).toContain("Consulta");
+    for (const level of ["restricted", "opaque", "private"] as const) {
+      store.setAiAccess("t_medico", level, "prueba");
+      expect(told().map((n) => n.title)).not.toContain("Consulta");
+      expect(told()).toHaveLength(2);
+    }
+    // Nor the name of a category in the trash: its movement has none to say.
+    store.remove(ids.get("registros/finanzas/categorias/ocio.md") as string, meta);
+    expect(new Set(told().map((n) => n.fm.category))).toEqual(new Set([null]));
+  });
+
+  it("a collection of categories in the trash offers none of them", () => {
+    const meta = { actor: "user" as const, device: "prueba" };
+    const mother = store.schema().types.t_categoria as TypeDef;
+    store.applySchema(
+      {
+        op: "create_type",
+        type: { ...mother, id: "t_vieja", key: "vieja", name: "Viejas", parent: "t_categoria" },
+      },
+      meta,
+    );
+    createByName(store, "t_vieja", { title: "antigua", values: { nombre: "antigua" } }, "prueba");
+    expect(read().categories).toEqual(["antigua", "ocio/cine"]);
+    store.applySchema({ op: "archive_type", type: "t_vieja", archived: true }, meta);
+    expect(read().categories).toEqual(["ocio/cine"]);
+  });
+
+  it("another column called so later is the one that is read", () => {
+    rename("f_amount", "Importe viejo");
+    giveProject(false, "amount");
+    expect(new StoreMoney(store).movements()).toEqual([]);
+  });
+
+  it("a movement of a collection inside Movimiento counts, and open charts hear of it and of a category", () => {
+    const mother = store.schema().types.t_movimiento as TypeDef;
+    store.applySchema(
+      {
+        op: "create_type",
+        type: { ...mother, id: "t_viaje", key: "viaje", name: "Viajes", parent: "t_movimiento" },
+      },
+      { actor: "user", device: "prueba" },
+    );
+    const money = new StoreMoney(store);
+    const print = money.fingerprint();
+    createByName(
+      store,
+      "t_viaje",
+      { title: "Tren", values: { date: "2026-10-08", amount: -40, category: "ocio/cine" } },
+      "prueba",
+    );
+    expect(money.movements().map((m) => m.amount)).toEqual([-57.5, -300, -40]);
+    const more = money.fingerprint();
+    expect(more).not.toBe(print);
+    createByName(store, "t_categoria", { title: "casa/luz", values: {} }, "prueba");
+    expect(money.fingerprint()).not.toBe(more);
   });
 });

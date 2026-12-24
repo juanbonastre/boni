@@ -4,6 +4,7 @@ import {
   join,
   type Label,
   label,
+  ownFields,
   SENSITIVITY_ORDER,
   type TypeDef,
 } from "@boni/entities";
@@ -180,6 +181,19 @@ function importFiles(
   return missing;
 }
 
+/** Each collection after the one it is inside: it is made with her fields. */
+function mothersFirst(types: readonly TypeDef[]): TypeDef[] {
+  const out: TypeDef[] = [];
+  const put = (t: TypeDef, above: readonly TypeDef[]) => {
+    if (out.includes(t) || above.includes(t)) return;
+    const mother = types.find((x) => x.id === t.parent);
+    if (mother) put(mother, [...above, t]);
+    out.push(t);
+  };
+  for (const t of types) put(t, []);
+  return out;
+}
+
 /** The types, zones, choices and records of an export (one transaction when applied). */
 function importRecords(
   schema: Schema,
@@ -199,7 +213,13 @@ function importRecords(
 
   // Types: what is missing, first without relations (a target always exists by then).
   const have = () => store.schema().types;
-  const wanted = schema.types.filter((t) => !t.system);
+  const wanted = mothersFirst(schema.types.filter((t) => !t.system)).map((t) => {
+    // Her daughters take a mother's fields from her. One whose mother does not come (deleted) keeps them as its own.
+    const { parent, ...alone } = t;
+    if (parent && (have()[parent] || schema.types.some((x) => x.id === parent)))
+      return { ...t, fields: ownFields(t) };
+    return { ...alone, fields: t.fields.map(({ from: _, ...f }) => f) };
+  });
   for (const t of wanted) {
     const exists = !!have()[t.id];
     report.types.push({ key: t.key, name: t.name, created: !exists, entities: 0 });
@@ -217,7 +237,13 @@ function importRecords(
       const current = have()[t.id] as TypeDef;
       for (const f of t.fields)
         if (!current.fields.some((x) => x.id === f.id))
-          store.applySchema({ op: "add_field", type: t.id, field: f }, meta);
+          try {
+            store.applySchema({ op: "add_field", type: t.id, field: f }, meta);
+          } catch (e) {
+            // A relation to a collection deleted before the export has nothing to point to: the rest still comes.
+            if (!(e instanceof StoreError)) throw e;
+            report.failed.push({ id: `${t.key}.${f.key}`, error: e.message });
+          }
     }
 
   // A zone comes back before anything else of it, so no model sees it even for a moment.
@@ -285,6 +311,14 @@ function importRecords(
   if (apply)
     for (const r of later)
       try {
+        // A record deleted before the export is not in it: what else its row points to comes back all the same.
+        for (const w of Object.values(r.writes)) {
+          const ids = Array.isArray(w.value) ? w.value.map(String) : [String(w.value)];
+          const gone = ids.filter((id) => !store.get(id, { body: false }));
+          if (!gone.length) continue;
+          w.value = Array.isArray(w.value) ? ids.filter((id) => !gone.includes(id)) : null;
+          report.failed.push({ id: r.id, error: `it points to ${gone.join(", ")}, not here` });
+        }
         store.update(r.id, r.writes, meta);
       } catch (e) {
         report.failed.push({ id: r.id, error: e instanceof Error ? e.message : String(e) });

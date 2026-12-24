@@ -256,6 +256,20 @@ describe("a page's values on the server (F11, D-59)", () => {
     );
   });
 
+  it("task 257 · a page's table gets every row it adds up, not the latest 2,000", () => {
+    const { store, mov, field } = setUp();
+    for (let i = 0; i < 2000; i++)
+      store.create(
+        mov.id,
+        { [field("amount")]: { value: -1, label: own } },
+        { actor: "user", device: "seed" },
+      );
+    const block = { id: "t1", type: "database", source: mov.id, view: { layout: "table" } };
+    const got = blockRowsOf(store, { block }, o) as { rows: unknown[] };
+    expect(got).toMatchObject({ total: 2003, truncated: false });
+    expect(got.rows).toHaveLength(2003);
+  });
+
   it("A-15: a page's blocks with its values over a year of thousands of movements answer in time", {
     ...TIMED,
     timeout: 120_000,

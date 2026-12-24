@@ -159,7 +159,7 @@ test("a board of 5,000 rows draws each column's first cards, and more on demand"
   await expect(column.locator(".db-card")).toHaveCount(150);
 });
 
-test("a page's table of more rows than the server picks says how many it shows", async ({
+test("a page's table of more rows than the server picks says how many it shows, and of how many its sum is", async ({
   page,
 }) => {
   await openApp(page, "/?still", {
@@ -170,13 +170,22 @@ test("a page's table of more rows than the server picks says how many it shows",
         title: "Lecturas",
         spec: {
           version: 1,
-          blocks: [{ id: "db1", type: "database", source: "t_libro", view: { layout: "table" } }],
+          blocks: [
+            {
+              id: "db1",
+              type: "database",
+              source: "t_libro",
+              view: { layout: "table", calc: { f_paginas: "sum" } },
+            },
+          ],
         },
       },
     ],
   });
   await inPages(page, "Lecturas").click();
   await expect(status(page)).toHaveText("Se muestran 2.000 de 5.000");
+  // Its sum is not passed off as every book's (task 257).
+  await expect(page.locator(".db-calc.on")).toContainText("Suma de 2.000 filas");
   await expect(page.getByRole("button", { name: "Cargar el resto" })).toHaveCount(0);
 });
 
