@@ -418,6 +418,12 @@ describe("the store", () => {
       by: whole.at(-1)?.by,
     });
     expect(store.recentOps(1000)).toHaveLength(whole.length);
+    // After one of them, the next ones, oldest first (DT-18).
+    const third = whole[2]?.seq as number;
+    expect(store.recentOps(2, third).map((r) => r.seq)).toEqual(
+      whole.slice(3, 5).map((r) => r.seq),
+    );
+    expect(store.recentOps(2, store.version())).toEqual([]);
   });
 
   it("finds entities by their title through the search index (a mention, task 110)", () => {

@@ -1865,7 +1865,7 @@ export function refresh() {
  * that count them are asked again. Its mothers count them too, and in a mother's table the row may be a daughter's, so
  * its whole line changed. Without `type` (a change whose rows are not known here), everything.
  */
-function rowsChanged(type?: string) {
+export function rowsChanged(type?: string) {
   if (!type) return refresh();
   const types = get().dataTypes ?? [];
   const line = new Set([type]);

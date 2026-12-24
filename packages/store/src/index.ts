@@ -98,6 +98,16 @@ export {
   wrappedKeyProvider,
 } from "./keys.ts";
 export { type AppLanguage, languageOf, setLanguage, titleColumn } from "./language.ts";
+export {
+  byHand,
+  type Clash,
+  type Merged,
+  type MergeOptions,
+  mergeText,
+  type Read,
+  SERVER_DEVICE,
+  type Writer,
+} from "./merge.ts";
 export { MIGRATIONS, migrate } from "./migrations.ts";
 export type { PageShownRow } from "./pageShown.ts";
 export type { SavedFunctionRow } from "./savedFunctions.ts";
@@ -136,3 +146,4 @@ export {
   type Writes,
   type Zone,
 } from "./store.ts";
+export { type ActorSince, type Kept, UNDO_BY_MAX, type UndoneBy } from "./undoBy.ts";

@@ -7,7 +7,7 @@
  * Accepting it is the action `automations.accept_run`, which only the acceptance of the proposal may call (P28,
  * `acceptsRun`): it saves every change the run asked, all or nothing in one transaction, with the run's id, so
  * «Deshacer lo que hizo» takes it back with the rest of the run (AU-18). Each value is saved with the label it had
- * when it was asked (AU-170): what came from outside stays from outside. A row changed since the run asked makes the
+ * when it was asked (AU-170): what came from outside stays from outside. A field of a row changed since the run asked makes the
  * proposal stale, and nothing is saved. The inbox's own «Deshacer» does not take an acceptance back: the run's does
  * (`Agent.restoreProposal`).
  *
@@ -45,6 +45,7 @@ import {
 } from "@boni/automations";
 import { type Label, label } from "@boni/entities";
 import { StoreError, type UserStore } from "@boni/store";
+import { nameOfRun } from "../clashes.ts";
 import { getPage } from "../pages.ts";
 import { ACCEPT_RUN, ROWS_AS_CARDS } from "./acceptRunName.ts";
 import { storeCollections } from "./collections.ts";
@@ -389,9 +390,7 @@ export function proposeRun(
 ): string {
   const journal = store.journal;
   const r = journal.automationRun(run);
-  // Its name as the version that ran says it.
-  const kept = r?.version != null ? journal.automationVersion(id, r.version) : null;
-  const name = kept ? String((JSON.parse(kept.doc) as { name?: unknown }).name ?? "") : "";
+  const name = nameOfRun(store, run);
   const at = Date.now();
   const agentRun = randomUUID();
   const countsOf = (rows: readonly AnyAsked[]) => {
@@ -514,6 +513,7 @@ export async function acceptRun(
     zone: who.zone,
     own,
     run,
+    strict: true,
   });
   const rows = asked.filter((a): a is Asked => !isPageAsked(a));
   const pages = asked.filter(isPageAsked);

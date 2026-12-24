@@ -507,7 +507,11 @@ export function flowCatalog(
       .all()
       .filter(
         (t) =>
-          t.effect !== "touch" && t.effect !== "screen" && !TURN_ONLY.has(t.name) && !t.acceptsRun,
+          t.effect !== "touch" &&
+          t.effect !== "screen" &&
+          !TURN_ONLY.has(t.name) &&
+          !t.acceptsRun &&
+          !t.acceptedOnly,
       )
       .map((t) => ({
         name: t.name,

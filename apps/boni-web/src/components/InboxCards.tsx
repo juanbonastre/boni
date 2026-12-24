@@ -29,6 +29,8 @@ import { abilityLine } from "../automations/publishing.ts";
 import { localeOf } from "../automations/words.ts";
 import type {
   AutomationProposalView,
+  ClashProposal,
+  ConfirmRow,
   ConfirmView,
   DataField,
   DataType,
@@ -73,6 +75,7 @@ import {
   mailboxHost,
   openProposal,
   openProposedAutomation,
+  openRow,
   openWebmail,
   peekMail,
   rejectProposal,
@@ -83,6 +86,7 @@ import {
   useStore,
 } from "../store.ts";
 import { CallRows, functionRowName, Marks, ValueText } from "./Chat.tsx";
+import { whoName } from "./Dash.tsx";
 import { Cell } from "./DatabaseBlock.tsx";
 import { type OptionsLoader, SearchList } from "./FormView.tsx";
 import { InstructionsCard } from "./InstructionsCard.tsx";
@@ -666,6 +670,7 @@ export function ProposalCard({ p, wide = false }: { p: Proposal; wide?: boolean 
   if (p.runAsked) return <RunProposalCard p={p} asked={p.runAsked} />;
   if (p.automation) return <AutomationProposalCard p={p} auto={p.automation} />;
   if (p.tool === MEMORY) return <MemoryProposalCard p={p} />;
+  if (p.clash) return <ClashCard p={p} clash={p.clash} />;
   return p.flow ? (
     <FlowProposalCard p={p} flow={p.flow} />
   ) : (
@@ -798,6 +803,87 @@ function MemoryProposalCard({ p }: { p: Proposal }) {
             {t(edit ? "inbox.cancelCorrect" : "inbox.memory.change")}
           </span>
         </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A field he and an automation or an assistant wrote at once (docs/datos.md DT-16): his stayed, and the other's is
+ * beside it, to put it or leave it. Every value is painted as plain text.
+ */
+function ClashCard({ p, clash }: { p: Proposal; clash: ClashProposal }) {
+  const t = useStore((s) => s.t);
+  const name = useId();
+  const { long } = useDayFormat();
+  const title = p.card?.title || t("audit.oneRecord");
+  // A value that is none has no row (confirm.ts): a field one of the two emptied is only in the other's.
+  const theirs = p.view?.rows.filter((r) => r.arg.startsWith("values.")) ?? [];
+  const only = clash.kept.filter((k) => !theirs.some((r) => r.arg === k.arg));
+  const rows = [
+    ...theirs.map((r) => ({ named: r, his: clash.kept.find((k) => k.arg === r.arg), other: r })),
+    ...only.map((k) => ({ named: k, his: k, other: undefined })),
+  ];
+  const at = (arg: string) => p.view?.rows.find((r) => r.arg === arg)?.value;
+  const [type, id] = [at("type"), at("id")];
+  const types = useStore((s) => s.dataTypes);
+  const def = types?.find((x) => x.key === type || x.id === type);
+  return (
+    <section
+      className="card proposal inbox-card detailed clash-proposal"
+      // Also once the Bandeja names the card it takes the focus to (inboxFocus.ts).
+      aria-labelledby={`${name}-kind ${name}-title`}
+      {...pointAttrs({ kind: "proposal", id: p.id }, chipTitle(t("inbox.kind.clash"), title))}
+    >
+      <p className="inbox-kind" id={`${name}-kind`}>
+        <Inbox size={12} strokeWidth={1.8} aria-hidden="true" />
+        {t("inbox.kind.clash")}
+      </p>
+      <header className="inbox-card-head">
+        <h3 id={`${name}-title`}>
+          {def && typeof id === "string" ? (
+            <button
+              type="button"
+              className="link-btn clash-title"
+              onClick={() => void openRow(def.id, id)}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </h3>
+      </header>
+      <p className="inbox-what">
+        {t("inbox.clash.said", { who: whoName(t, clash.who, clash.name) })}
+      </p>
+      {rows.map(({ named: r, his, other }) => {
+        const field =
+          r.arg === "values.$body" ? t("inbox.note") : (r.name ?? r.arg.replace(/^values\./, ""));
+        const said = (x: ConfirmRow | undefined) =>
+          (x && rowText(t, x, long)) || t("inbox.clash.empty");
+        return (
+          <dl key={r.arg} className="clash-field" aria-label={field}>
+            <dt className="clash-name">{field}</dt>
+            <dd>
+              <span className="muted">{t("inbox.clash.kept")}</span>
+              <span className="clash-value">{said(his)}</span>
+            </dd>
+            <dd>
+              <span className="muted">{t("inbox.clash.other")}</span>
+              <span className="clash-value">{said(other)}</span>
+            </dd>
+          </dl>
+        );
+      })}
+      <div className="inbox-actions">
+        <DecideButtons
+          id={p.id}
+          accept={() => void acceptProposal(p.id)}
+          acceptLabel={t("inbox.clash.take")}
+          reject={() => void rejectProposal(p.id)}
+          rejectLabel={t("inbox.clash.keep")}
+        />
       </div>
     </section>
   );
@@ -1623,6 +1709,20 @@ function DecideButtons({
   );
 }
 
+/** A field's value as a person reads it. */
+function rowText(t: T, r: ConfirmRow, day: (d: string) => string): string {
+  const value = r.detail ?? r.value;
+  if (value === null || value === undefined) return "";
+  const text = r.box
+    ? t(value === "true" ? "inbox.yes" : "inbox.no")
+    : typeof value === "string"
+      ? value
+      : typeof value === "boolean"
+        ? t(value ? "inbox.yes" : "inbox.no")
+        : JSON.stringify(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? day(text) : text;
+}
+
 /**
  * The proposal's fields, each with its name and value: where it came from is said once (the source line), not on
  * every row (decided 2026-10-22). What will not be applied says so. Text only.
@@ -1659,19 +1759,11 @@ function FieldRows({
           : (r.name ??
             functionRowName(t, r.arg) ??
             r.arg.replace(/^values\./, "").replace(/^id$/, () => t("inbox.element")));
-        const value = r.detail ?? r.value;
-        const text = r.box
-          ? t(value === "true" ? "inbox.yes" : "inbox.no")
-          : typeof value === "string"
-            ? value
-            : typeof value === "boolean"
-              ? t(value ? "inbox.yes" : "inbox.no")
-              : JSON.stringify(value);
         return (
           <div key={r.arg} className={`inbox-field${ignored ? " warn" : ""}`}>
             <dt>{name}</dt>
             <dd>
-              {/^\d{4}-\d{2}-\d{2}$/.test(text) ? day(text) : text}
+              {rowText(t, r, day)}
               {outside && r.integrity === "external" && (
                 <span className="run-asked-outside">{t("inbox.run.outside")}</span>
               )}
@@ -1829,6 +1921,12 @@ export function ProposalPage({ id, onDone }: { id: string; onDone?: () => void }
     return (
       <div className="content proposal-page">
         <MemoryProposalCard p={p} />
+      </div>
+    );
+  if (p.clash)
+    return (
+      <div className="content proposal-page">
+        <ClashCard p={p} clash={p.clash} />
       </div>
     );
   if (p.runAsked)

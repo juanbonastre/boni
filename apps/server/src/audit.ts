@@ -166,7 +166,7 @@ const range = (url: URL, now: number) => {
 };
 
 /** A record and its fields as `names` reads them. */
-const seenAs = (entity: string, type: string, fields: string[] = []): Seen => ({
+export const seenAs = (entity: string, type: string, fields: string[] = []): Seen => ({
   entity,
   type,
   version: 0,
@@ -176,14 +176,16 @@ const seenAs = (entity: string, type: string, fields: string[] = []): Seen => ({
   files: [],
 });
 
+/** By id: the names of collections and fields, and the titles of records. */
+export interface AuditNames {
+  types: Record<string, string>;
+  fields: Record<string, string>;
+  titles: Record<string, string>;
+}
 /** Names for the ids an answer mentions: collections, fields, and the titles of rows. */
-function names(store: UserStore, seen: Seen[]) {
+export function names(store: UserStore, seen: Seen[]): AuditNames {
   const types = store.schema().types;
-  const out = {
-    types: {} as Record<string, string>,
-    fields: {} as Record<string, string>,
-    titles: {} as Record<string, string>,
-  };
+  const out: AuditNames = { types: {}, fields: {}, titles: {} };
   for (const s of seen) {
     const t = types[s.type];
     if (!t) continue;

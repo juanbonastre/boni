@@ -439,7 +439,7 @@ describe("a calendar's name and properties, kept in its definition (task 210)", 
     );
   });
 
-  it("a property added is no conflict for what a device has waiting; one taken out or changed is, as is a record changed since", async () => {
+  it("a property added is no conflict for what a device has waiting; one taken out or changed is, as is the same property changed since", async () => {
     const { store, cal, id, edit, row } = env();
     const late = async (base: number, was: Row, values: Record<string, PropValue>, dev: string) => {
       const change = {
@@ -458,7 +458,7 @@ describe("a calendar's name and properties, kept in its definition (task 210)", 
     ).toMatchObject({ ok: true });
     expect((await row()).values.location).toBe("Aula 3");
     expect(fieldNamed(store, "p-nunca")).toBeUndefined();
-    expect(await late(base, mine, { title: "Otra" }, "tableta")).toEqual(conflict);
+    expect(await late(base, mine, { location: "Otra" }, "tableta")).toEqual(conflict);
 
     // A column that is not what it was: the record looks the same, but what the device means by it is not.
     for (const change of [

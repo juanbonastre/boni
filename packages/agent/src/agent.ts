@@ -14,7 +14,16 @@ import {
   type Row,
 } from "@boni/automations";
 import { type FieldDef, join, type Label, label, modelMaySee, type TypeDef } from "@boni/entities";
-import type { FlowRow, ProposalEdits, ProposalRow, RequestRow, Seen, UserStore } from "@boni/store";
+import type {
+  Clash,
+  FlowRow,
+  OpMeta,
+  ProposalEdits,
+  ProposalRow,
+  RequestRow,
+  Seen,
+  UserStore,
+} from "@boni/store";
 import { type ChatScope, chatPlanErrors } from "./chat.ts";
 import { closedSinceRead, historyNow } from "./closedSince.ts";
 import {
@@ -656,6 +665,11 @@ export interface AgentOptions {
   /** The owner's zone: the civil day `today()` gives. */
   tz?: string;
   notify?: (text: string, l: Label) => void;
+  /**
+   * Offers in the Bandeja what did not stay of a write because a person had written the same field meanwhile (DT-16);
+   * gives the ids of the proposals it made.
+   */
+  clashed?: (id: string, clashes: readonly Clash[], meta: OpMeta) => string[];
   /** A question from background work now waits in the panel of requests (the devices are told). */
   onRequest?: (id: string) => void;
   net?: Net;
@@ -1069,7 +1083,7 @@ export function toolsFor(registry: ToolRegistry, origin: Origin, inFlow = false)
       ? new Set(["egress", "send", "flow", "flow_save", "screen"])
       : new Set<string>();
   if (!inFlow) blocked.add("piece");
-  return registry.all().filter((t) => !blocked.has(t.effect));
+  return registry.all().filter((t) => !blocked.has(t.effect) && !t.acceptedOnly);
 }
 
 /** A flow a model proposes (`flows.save`, docs/flujos.md F5): its name, trigger and plan, and the flow it changes. */
@@ -3471,6 +3485,12 @@ export class Agent {
       now: this.now,
       zone: this.o.tz ?? "Europe/Madrid",
       ...(this.o.notify ? { notify: this.o.notify } : {}),
+      ...(this.o.clashed
+        ? {
+            clashed: (id, clashes, meta) =>
+              void st.proposals.push(...(this.o.clashed?.(id, clashes, meta) ?? [])),
+          }
+        : {}),
       ...(this.o.net ? { net: this.o.net } : {}),
       ...(tool.effect === "flow" ? { flows: this.flowStarter(st, control) } : {}),
       ...(st.memoryPart ? { memoryPart: st.memoryPart } : {}),

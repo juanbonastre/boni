@@ -10,7 +10,7 @@
  *   (what the store keeps per field): a value that came from outside stays from outside, field by field (AU-162,
  *   AU-164). Label objects are shared: the rows that have the same one hold one object, so 3,000 rows do not make
  *   3,000 labels.
- * - `origin`: the record's id and the version it was read at; `apply` refuses a change to a row that changed since.
+ * - `origin`: the record's id and the version it was read at; `apply` goes by it (below).
  * - A fixed order: by the query's `sort` (the «Ordenar» step's own `compare`), then by id, so two runs over the same
  *   data give the same rows (AU-12); a turn's, then in the store's order (`storeOrder`), as the old engine's tools.
  * - `related`: a relation holds the related row one level deep (its fields by key), labelled as that row is.
@@ -21,6 +21,10 @@
  * collection once (`list`: one query for the records and one for their labels, each label parsed once), as a view
  * does, and filters, sorts and cuts here; a row is made only for what the limit keeps. Timed with 3,000 rows in its
  * test.
+ *
+ * A row that changed since it was read (docs/datos.md DT-15, DT-16): the change goes in beside what others wrote in other
+ * fields. In a field a person wrote meanwhile his value stays and this one waits in the Bandeja (clashes.ts); one
+ * another run or assistant wrote refuses the change (`row.changed`), and so does sending the row to the trash.
  *
  * What a write does: `apply` writes the change or nothing, as the actor and device it was made with and in the run it
  * is for, each field with its value's label (AU-170); «trash» sends to the trash (AU-122). A test never calls it
@@ -58,6 +62,7 @@ import {
   type Writes,
 } from "@boni/store";
 import { type FilterItem, isFilterGroup, matchesFilters } from "@boni/views";
+import { offerClashes } from "../clashes.ts";
 import { closedLabel, closedRecords } from "./closed.ts";
 import type { ReachStore } from "./policy.ts";
 
@@ -79,6 +84,11 @@ export interface CollectionsFor {
    * old engine names the action of a call that changes something (a turn on the new engine, AU-143).
    */
   action?: () => number | undefined;
+  /**
+   * A field another wrote since the row was read refuses the change whole, whoever it was: what the owner accepts in
+   * the Bandeja is the change he saw, never a part of it.
+   */
+  strict?: true;
   /**
    * Rows the query's `sort` leaves tied stay in the order the store keeps them (created, then as written) instead of
    * by id: a turn on the new engine (AU-143), so «the first row» of a query is the one the old engine's tools gave.
@@ -330,11 +340,13 @@ export function storeCollections(
     }
     return out;
   };
+  const changedRow = (id: string) =>
+    new StepFault(`the row ${id} changed since it was read`, { code: "row.changed" });
   /** The saved record of a row, as it is now, if it is still the version read: `row.changed` otherwise. */
   const current = (row: { collection: string; id: string; version: number }) => {
     const e = store.get(row.id);
     if (!e || e.entity.deleted !== undefined || e.entity.version !== row.version)
-      throw new StepFault(`the row ${row.id} changed since it was read`, { code: "row.changed" });
+      throw changedRow(row.id);
     return e;
   };
 
@@ -345,26 +357,36 @@ export function storeCollections(
     if (!t) throw new StepFault(`no collection ${key}`, { code: "other" });
     if (change.kind === "create")
       return rowOf(t, store.create(t.id, writesOf(t, change.fields, values), meta()));
-    const before = current(change.row);
     if (change.kind === "trash") {
+      const before = current(change.row);
       store.remove(before.entity.id, meta());
       return rowOf(t, before);
     }
+    const { id, version } = change.row;
+    if (!store.get(id, { body: false })) throw changedRow(id);
     try {
-      return rowOf(
-        t,
-        store.update(
-          before.entity.id,
-          writesOf(t, change.fields, values),
-          meta(),
-          change.row.version,
-        ),
+      const by = meta();
+      const done = store.merge(
+        id,
+        writesOf(t, change.fields, values),
+        by,
+        { version },
+        who.strict ? { strict: true } : {},
       );
+      offerClashes(store, id, done.clashes, by);
+      // With something others wrote there, seen by no step, the row is still the one that was read: what the next one
+      // does to it goes by that, never over them.
+      const seen = done.unseen.length ? version : done.stored.entity.version;
+      const row = rowOf(t, {
+        ...done.stored,
+        entity: { ...done.stored.entity, version: seen },
+      });
+      const held = [...done.clashes.map((x) => x.field), ...done.joined].flatMap(
+        (f) => t.fields.find((x) => x.id === f)?.key ?? [],
+      );
+      return held.length ? { ...row, held } : row;
     } catch (e) {
-      if (e instanceof StoreError && e.code === "conflict")
-        throw new StepFault(`the row ${change.row.id} changed since it was read`, {
-          code: "row.changed",
-        });
+      if (e instanceof StoreError && e.code === "conflict") throw changedRow(id);
       throw e;
     }
   };

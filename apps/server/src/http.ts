@@ -138,6 +138,7 @@ import { staticFiles } from "./staticFiles.ts";
 import { isSystemCollection, SYS_DATA, systemCollections } from "./systemCollections.ts";
 import { todayOf } from "./today.ts";
 import { emptyTrash, fileUses, missing, purged, purgeOne, trashOf } from "./trash.ts";
+import { undoBy, undoByActors } from "./undoBy.ts";
 import { ServerUpdate, UpdateError } from "./update.ts";
 import { usageOf } from "./usage.ts";
 import { serveV1 } from "./v1/http.ts";
@@ -1219,6 +1220,21 @@ export function makeApp(opts: ServerOptions): App {
           return n === null
             ? send(res, 409, { error: "cannot-undo" })
             : send(res, 200, { undone: n });
+        }
+        if (route === "GET /api/data/audit/undo-by") {
+          const since = Number(url.searchParams.get("since") ?? Number.NaN);
+          return Number.isInteger(since) && since >= 0
+            ? send(res, 200, undoByActors(store, since))
+            : send(res, 400, { error: "bad-request" });
+        }
+        if (route === "POST /api/data/audit/undo-by") {
+          const { agent } = opts;
+          const r = undoBy(store, s.device, await bodyOf(req), now(), (run, into) => {
+            agent.undoKept(s.user.id, run, into);
+          });
+          return "error" in r
+            ? send(res, r.error === "cannot-undo" ? 409 : 400, r)
+            : send(res, 200, r);
         }
         if (route === "GET /api/data/audit/actions/:seq") {
           const a = auditAction(store, Number(params.seq));
