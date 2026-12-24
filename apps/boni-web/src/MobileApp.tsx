@@ -318,7 +318,6 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
       ? s.dataTypes?.find((x) => x.id === (s.view as { type: string }).type)
       : undefined,
   );
-  const opens = useOpens();
   if (view.kind !== "row" && view.kind !== "page") return null;
   const title =
     view.kind === "row"
@@ -367,15 +366,12 @@ function MoreButton({ openMenu }: { openMenu: (m: Menu) => void }) {
               icon: <FolderInput size={20} strokeWidth={1.8} />,
               run: () => askMovePage(view.id),
             },
-            ...(opens
-              ? [
-                  {
-                    label: t("page.start.open"),
-                    icon: <Zap size={20} strokeWidth={1.8} />,
-                    run: openPageOpening,
-                  },
-                ]
-              : []),
+            {
+              label: t("page.start.open"),
+              icon: <Zap size={20} strokeWidth={1.8} />,
+              opens: true as const,
+              run: openPageOpening,
+            },
             {
               label: t("more.delete"),
               icon: <Trash2 size={20} strokeWidth={1.8} />,
@@ -907,6 +903,7 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
   const focus = useDialogFocus<HTMLDivElement>();
   useMenuKeys(focus, true);
   useBackLayer();
+  const opens = useOpens(menu.items.some((it) => it.opens));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -917,11 +914,12 @@ function ActionSheet({ menu, close }: { menu: Menu; close: () => void }) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+  const items = menu.items.filter((it) => !it.opens || opens);
   return (
     <div className="m-scrim" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div ref={focus} className="m-action-sheet" role="menu" aria-label={menu.title}>
         <div className="m-action-title">{menu.title}</div>
-        {menu.items.map((it) => (
+        {items.map((it) => (
           <button
             key={it.label}
             type="button"

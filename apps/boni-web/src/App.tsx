@@ -385,6 +385,22 @@ function useShortcuts(mobile: boolean) {
 /** A menu row's icon. */
 const I = { size: 14, strokeWidth: 1.8 } as const;
 
+/** «Al abrir» of the page's «⋯» (AU-116), once the server has said that it knows it. */
+function OpeningRow({ close }: { close: () => void }) {
+  const t = useStore((s) => s.t);
+  if (!useOpens()) return null;
+  return (
+    <MenuRow
+      icon={<Zap {...I} />}
+      label={t("page.start.open")}
+      onClick={() => {
+        close();
+        openPageOpening();
+      }}
+    />
+  );
+}
+
 function TopBar() {
   const t = useStore((s) => s.t);
   const view = useStore((s) => s.view);
@@ -401,7 +417,6 @@ function TopBar() {
   const ready = configured(settings) && !settings.sessionEnded;
   const offline = useStore(isOffline) && ready;
   const onPage = view.kind === "page" && page?.id === view.id;
-  const opens = useOpens();
   const onRow = useStore((s) => s.view.kind === "row" && s.row?.id === s.view.id);
   return (
     <header className="topbar">
@@ -543,16 +558,7 @@ function TopBar() {
                   askMovePage(page.id);
                 }}
               />
-              {opens && (
-                <MenuRow
-                  icon={<Zap {...I} />}
-                  label={t("page.start.open")}
-                  onClick={() => {
-                    close();
-                    openPageOpening();
-                  }}
-                />
-              )}
+              <OpeningRow close={close} />
               <MenuSep />
               <MenuRow
                 icon={<Trash2 {...I} />}

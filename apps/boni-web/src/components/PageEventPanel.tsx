@@ -151,14 +151,16 @@ export function ChangeSettings({ page, block }: { page: Page; block: ControlBloc
   );
 }
 
-/** Whether the open page may say what it starts as it opens: only with a server that knows it, asked once. */
-export function useOpens(): boolean {
-  const onPage = useStore((s) => s.view.kind === "page");
+/**
+ * Whether the page's menu offers «Al abrir»: only with a server that knows it. Asked once, as a menu that would have it
+ * (`asks`) opens: a page that opens asks nothing for it (A-15).
+ */
+export function useOpens(asks = true): boolean {
   const events = useStore((s) => s.pageLinks?.events === true);
   useEffect(() => {
-    if (onPage && !useStore.getState().pageLinks) void loadPageLinks();
-  }, [onPage]);
-  return onPage && events;
+    if (asks && !useStore.getState().pageLinks) void loadPageLinks();
+  }, [asks]);
+  return asks && events;
 }
 
 /** «Al abrir» of the page that is open: its own panel, from the page's «⋯». */
