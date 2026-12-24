@@ -608,7 +608,7 @@ export function migrate(db: DatabaseSync): void {
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec("COMMIT");
     } catch (e) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK"); // on a full disk SQLite has already gone back by itself
       throw e;
     }
   }
