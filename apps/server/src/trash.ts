@@ -3,9 +3,10 @@
  * note, a row, a file), his pages and his conversations with Boni, the latest first and a page at a time. A deleted
  * record keeps its row in the store with its trash mark, so listing them is a query by collection over the index that
  * holds that mark (`entities_type`), each cut at the page's size: never a read of every record. Each kind comes back by
- * its own route (a row's, a page's, a conversation's). And in how many pages a file is used, asked before it goes.
+ * its own route (a row's, a page's, a conversation's). From here too each goes for good, or all of them («Vaciar»;
+ * task 238, D-73). And in how many pages a file is used, asked before it goes.
  */
-import { CONVERSATION } from "@boni/agent";
+import { CONVERSATION, trashedTurns } from "@boni/agent";
 import type { UserStore } from "@boni/store";
 import { DataError, userTypes } from "./data.ts";
 
@@ -25,6 +26,8 @@ export interface TrashItem {
 }
 
 export const TRASH_PAGE = 50;
+/** How many go for good in one step of «Vaciar»: the server answers the rest of the requests between two. */
+const PURGE_AT_ONCE = 100;
 /** How many files one question about their uses takes (a table's selection). */
 const MAX_USES = 2000;
 const USES_AT_ONCE = 100;
@@ -89,6 +92,71 @@ export function trashOf(
   });
   const last = items.at(-1);
   return { items, next: found.length > limit && last ? `${last.deleted}.${last.id}` : null };
+}
+
+/** The collections whose deleted records «Papelera» lists: the pages, the conversations and the user's own. */
+const listed = (store: UserStore): Set<string> =>
+  new Set(["page", CONVERSATION, ...userTypes(store).map((t) => t.id)]);
+
+/**
+ * Whether it was deleted for good: what a «Restaurar» or a «Deshacer» still on a screen is told, which is not that
+ * another device restored it already.
+ */
+export const purged = (store: UserStore, id: string): boolean =>
+  !store.get(id, { body: false }) && store.typesOf([id]).has(id);
+
+/**
+ * These records of the trash gone for good, each with what is only its own: a conversation's turns. Where a page's subpages went stays
+ * said, by their ids alone (`whereLeft`, pages.ts): the page over it may still come back and take them.
+ */
+function purgeThese(store: UserStore, ids: readonly string[], device: string): number {
+  return store.batch(() => {
+    const kinds = store.typesOf(ids);
+    const turns = ids.flatMap((id) =>
+      kinds.get(id) === CONVERSATION ? trashedTurns(store, id) : [],
+    );
+    const gone = new Set(store.purge([...ids, ...turns], { actor: "user", device }));
+    return ids.filter((id) => gone.has(id)).length;
+  });
+}
+
+/**
+ * «Borrar para siempre» (D-73): one thing of the trash, gone with its history, no Undo. Only by the user's hand on a
+ * personal device (http.ts); no action of the list does it, so no assistant, automation or model can.
+ */
+export function purgeOne(store: UserStore, id: string, device: string): void {
+  const e = store.get(id, { body: false })?.entity;
+  if (!e || !listed(store).has(e.type)) throw new DataError("not-found");
+  if (e.deleted === undefined) throw new DataError("conflict");
+  purgeThese(store, [id], device);
+}
+
+/**
+ * «Vaciar»: all that was in the trash up to `until` (when the latest thing the user saw there was deleted: what
+ * another device deletes meanwhile stays), a step at a time. How many went.
+ */
+export async function emptyTrash(
+  store: UserStore,
+  until: string | null,
+  device: string,
+): Promise<number> {
+  if (!until || !/^\d{1,16}$/.test(until)) throw new DataError("bad-request");
+  const kinds = [...listed(store)];
+  const each = kinds.map(() => "?").join(", ");
+  let n = 0;
+  for (;;) {
+    const ids = store
+      .readQuery(`SELECT id FROM entities WHERE type IN (${each}) AND deleted <= ? LIMIT ?`, [
+        ...kinds,
+        Number(until),
+        PURGE_AT_ONCE,
+      ])
+      .map((r) => String(r.id));
+    const went = ids.length ? purgeThese(store, ids, device) : 0;
+    if (!went) return n;
+    n += went;
+    await new Promise((r) => setImmediate(r));
+  }
 }
 
 /**

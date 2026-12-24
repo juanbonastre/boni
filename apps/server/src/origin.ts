@@ -4,7 +4,7 @@
  * it; one the user, an assistant by the MCP, an import or the mail's connector wrote says who and when. The app draws
  * the run on the map; nothing here is a model's word.
  */
-import type { PendingProposal, RecordOrigin } from "@boni/agent";
+import { closedToModels, type PendingProposal, type RecordOrigin } from "@boni/agent";
 import type { TypeDef } from "@boni/entities";
 import type { ProposalRow, RunRow, UserStore } from "@boni/store";
 import { aloneRuns } from "./autoAccept.ts";
@@ -200,6 +200,10 @@ export function pendingFacts(
           : null,
         input: ran?.input ?? null,
         run: run?.id ?? null,
+        // Of a memory, also what was closed since it was asked: its title is its words, whole.
+        ...(closedToModels(p, p.tool === "memory.save" ? store : undefined)
+          ? { closed: true as const }
+          : {}),
       };
     });
 }

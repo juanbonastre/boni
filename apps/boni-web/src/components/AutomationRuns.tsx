@@ -36,6 +36,7 @@ import type { EditorState } from "../automations/state.ts";
 import { DO, stepName as nameOfStep } from "../automations/words.ts";
 import { ApiError } from "../core/api.ts";
 import { deviceZone } from "../core/clock.ts";
+import { type NotLoaded, outOfReach } from "../core/notLoaded.ts";
 import { host, phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
 import { agentApi, errorText, openProposal, showAutomation, toast, useStore } from "../store.ts";
@@ -50,6 +51,7 @@ import {
   TreeButton,
   useNow,
 } from "./AutomationTest.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 
 const client = automationsClient(agentApi);
 
@@ -136,7 +138,7 @@ export function RunsPane({
   const [list, setList] = useState<RunSummary[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | NotLoaded | null>(null);
   /** The list as it is now, for asking its first page again without losing the older ones. */
   const shown = useRef<{ list: RunSummary[]; next: string | null; pages: number }>({
     list: [],
@@ -166,7 +168,7 @@ export function RunsPane({
       setNext(shown.current.next);
       setError(null);
     } catch (e) {
-      if (mine === asked.current) setError(touchError(words.current, e));
+      if (mine === asked.current) setError(outOfReach(e) ?? touchError(words.current, e));
     }
   }, [id, filter]);
 
@@ -224,7 +226,9 @@ export function RunsPane({
           </button>
         ))}
       </div>
-      {error ? (
+      {error && typeof error !== "string" ? (
+        <LoadFailed failed={error} again={first} />
+      ) : error ? (
         <p className="form-error">{error}</p>
       ) : list === null ? (
         <div className="page-loading" role="status" aria-busy="true" />
@@ -311,7 +315,7 @@ function RunDetail({
   const collections = useCollectionNames();
   const collectionName = (key: string) => collections[key] ?? t("auto.run.did.gone");
   const [view, setView] = useState<RunView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | NotLoaded | null>(null);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   /** The run's canvas, with what is selected and open there; rebuilt as the run advances, keeping both. */
@@ -332,7 +336,11 @@ function RunDetail({
         return { ...made, selected: was.selected, open: was.open };
       });
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 404 ? t("flows.gone") : touchError(t, e));
+      setError(
+        e instanceof ApiError && e.status === 404
+          ? t("flows.gone")
+          : (outOfReach(e) ?? touchError(t, e)),
+      );
     }
   }, [id, runId, places, t, onChanged]);
   useEffect(() => {
@@ -366,6 +374,7 @@ function RunDetail({
     [id, runId],
   );
 
+  if (error && typeof error !== "string") return <LoadFailed failed={error} again={load} />;
   if (error) return <p className="form-error auto-run-detail">{error}</p>;
   if (!view) return <div className="page-loading auto-run-detail" role="status" aria-busy="true" />;
   const r = view.run;

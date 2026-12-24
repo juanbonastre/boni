@@ -83,3 +83,16 @@ describe("an account's external calendars by day, for the inbox's cards (task 51
     expect(downloads).toBe(1);
   });
 });
+
+it("tells an outside event's hours in the account's zone, not in the one its file says (task 239)", async () => {
+  const from = FEED.replaceAll("TZID=Europe/Madrid:20250918", "TZID=America/New_York:20250918");
+  const ext = new ExternalItems(new Feeds(async () => from), "Europe/Madrid");
+  ext.items(1, CAMPUS, ["2025-09-19"]);
+  await new Promise((r) => setTimeout(r, 0));
+  // 23:00 in New York is 5:00 of the next day in Madrid.
+  expect(ext.items(1, CAMPUS, ["2025-09-18"]).map((x) => x.title)).not.toContain(
+    "Hasta la madrugada",
+  );
+  const [night] = ext.items(1, CAMPUS, ["2025-09-19"]);
+  expect(night).toMatchObject({ title: "Hasta la madrugada", start: "05:00" });
+});

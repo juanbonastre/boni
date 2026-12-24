@@ -267,7 +267,7 @@ const uploadId = (at: number, id: string) =>
   `up-${String(Math.max(0, at)).padStart(15, "0")}-${id}`;
 
 const MIME = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
-const SHA_IN_TEXT = /[0-9a-f]{64}/g;
+export const SHA_IN_TEXT = /[0-9a-f]{64}/g;
 
 interface Row {
   sha256: string;

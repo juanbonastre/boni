@@ -20,7 +20,8 @@
  *   or paused.
  *
  * What it keeps beside the decisions is one setting of his store (D-02): the pauses, the suggestions made and the
- * «No» given, by cell; and the day it last judged.
+ * «No» given, by cell; and the day it last judged. Each pause, «Quitar pausa», «No» and «Deshacer» of these is also a
+ * line of the audit (`note`), and his two answers are undone (`repause`, `undecline`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -100,6 +101,8 @@ interface CellState extends CellKey {
   declined?: number;
   /** When his hand last lifted a pause: a new pause counts only what came after. */
   lifted?: number;
+  /** What his last «Quitar pausa» took, for its «Deshacer»; one lifted before this was kept has none. */
+  took?: { paused: NonNullable<CellState["paused"]>; lifted?: number };
 }
 
 type LearningState = Record<string, CellState>;
@@ -115,6 +118,25 @@ function stateOf(store: UserStore): LearningState {
 
 const saveState = (store: UserStore, s: LearningState) =>
   store.setSetting(STATE, Object.keys(s).length ? JSON.stringify(s) : null);
+
+/** What the audit tells of a cell: Boni's pause, his two answers and the «Deshacer» of each (AU-209, AU-210). */
+export const LEARN_TOOL = "automations.learn.";
+type Told = "pause" | "unpause" | "decline" | "repause" | "undecline";
+
+/** One line of the audit («Auditoría»), with the cell by its ids: `cellWords` names it when it is read. */
+const note = (store: UserStore, key: CellKey, what: Told, by: string, at: number) =>
+  store.audit.record({
+    at,
+    by,
+    tool: LEARN_TOOL + what,
+    target: {
+      automation: key.automation,
+      step: key.step,
+      collection: key.collection,
+      action: key.action,
+    },
+    decision: "allow",
+  });
 
 // ---------------------------------------------------------------- what a run saved
 
@@ -442,8 +464,12 @@ function pause(store: UserStore, key: CellKey, run: string, now: number): Automa
   if (!backOff(results)) return null;
   const tail = results.slice(-BACK_OFF.inARow);
   const why = tail.length === BACK_OFF.inARow && tail.every((r) => !r) ? "inARow" : "share";
-  state[area] = { ...state[area], ...key, paused: { at: now, why, run } };
-  saveState(store, state);
+  const { took: _took, ...kept }: CellState = state[area] ?? key;
+  state[area] = { ...kept, ...key, paused: { at: now, why, run } };
+  store.batch(() => {
+    saveState(store, state);
+    note(store, key, "pause", "agent", now);
+  });
   const wrong = results.filter((r) => !r).length;
   const said =
     why === "inARow"
@@ -520,15 +546,27 @@ export interface CellLearning extends CellKey {
   paused: { at: number; why: "inARow" | "share" } | null;
   suggested: number | null;
   declined: number | null;
+  /** When his hand last lifted its pause. */
+  lifted: number | null;
+  /** What «Deshacer» takes back now: his «No», or his «Quitar pausa»; null when there is nothing to. */
+  undo: "undecline" | "repause" | null;
 }
 
 /** The cells of an automation's published version with their counts: one query per cell, by the area's index. */
 export function learningOf(store: UserStore, automation: string): CellLearning[] {
   const pub = publishedOf(store, automation);
   if (!pub) return [];
-  const state = stateOf(store);
-  const print = printer(pub.automation);
-  return writeCells(pub.automation).flatMap((c) => {
+  return countedCells(store, automation, pub.automation, printer(pub.automation), stateOf(store));
+}
+
+function countedCells(
+  store: UserStore,
+  automation: string,
+  doc: Automation,
+  print: (step: string) => string,
+  state: LearningState,
+): CellLearning[] {
+  return writeCells(doc).flatMap((c) => {
     if (c.mode !== "yes" && c.mode !== "ask") return [];
     const key: CellKey = {
       automation,
@@ -540,8 +578,7 @@ export function learningOf(store: UserStore, automation: string): CellLearning[]
     const area = cellArea(key);
     // «Crear en la elegida» (AU-250): his decisions on the mail's proposals of before count under its cell too.
     const before =
-      c.action === "create" &&
-      pub.automation.steps.find((x) => x.id === c.step)?.type === CREATE_CHOSEN
+      c.action === "create" && doc.steps.find((x) => x.id === c.step)?.type === CREATE_CHOSEN
         ? mailDecisionsOf(store, c.collection)
         : [];
     const results = [...before, ...resultsOf(store, area)].slice(-LAST);
@@ -555,45 +592,89 @@ export function learningOf(store: UserStore, automation: string): CellLearning[]
         paused: s?.paused ? { at: s.paused.at, why: s.paused.why } : null,
         suggested: s?.suggested ?? null,
         declined: s?.declined ?? null,
+        lifted: s?.lifted ?? null,
+        undo: undoneBy(s, c.mode),
       },
     ];
   });
 }
 
+/**
+ * What «Deshacer» would take back of a cell in this mode: his «No» while it asks, his «Quitar pausa» while it is in
+ * «Sí» and Boni has not paused it again. A «No» kept by an earlier server is undone too; a pause lifted then is not,
+ * since what it was is no longer known.
+ */
+const undoneBy = (s: CellState | undefined, mode: "yes" | "ask"): CellLearning["undo"] =>
+  mode === "ask" ? (s?.declined ? "undecline" : null) : s?.took && !s.paused ? "repause" : null;
+
 /** What his hand may do to a pause or a suggestion: only from a personal device (decision 13). */
 export type LearningRefusal = { refused: "not-personal" } | { refused: "nothing" };
 
-/** «Quitar pausa» (AU-210): the cell asks no more because of the pause; the version was never changed. */
-export function unpause(
+/** His hand on a cell: the device's trust, its name for the audit, and when. */
+export interface CellHand {
+  trust: Trust;
+  device: string;
+  now: number;
+}
+
+/** One answer of his hand: `next` gives the cell as it is after it, or null when there is nothing to answer. */
+function answered(
   store: UserStore,
   key: CellKey,
-  hand: { trust: Trust; now: number },
+  hand: CellHand,
+  what: Told,
+  next: (s: CellState) => CellState | null,
 ): LearningRefusal | null {
   if (hand.trust !== "personal") return { refused: "not-personal" };
   const area = cellArea(key);
   const state = stateOf(store);
-  const s = state[area];
-  if (!s?.paused) return { refused: "nothing" };
-  const { paused: _paused, ...rest } = s;
-  state[area] = { ...rest, lifted: hand.now };
-  saveState(store, state);
+  const now = state[area] ? next(state[area]) : null;
+  if (!now) return { refused: "nothing" };
+  state[area] = now;
+  store.batch(() => {
+    saveState(store, state);
+    note(store, key, what, `user:${hand.device}`, hand.now);
+  });
   return null;
 }
 
+/** «Quitar pausa» (AU-210): the cell asks no more because of the pause; the version was never changed. */
+export const unpause = (store: UserStore, key: CellKey, hand: CellHand): LearningRefusal | null =>
+  answered(store, key, hand, "unpause", ({ paused, lifted, ...rest }) =>
+    paused ? { ...rest, lifted: hand.now, took: { paused, ...(lifted ? { lifted } : {}) } } : null,
+  );
+
 /** «No» to a suggestion (AU-209): it is not made again while the step stays the same. */
-export function declineSuggestion(
+export const declineSuggestion = (
   store: UserStore,
   key: CellKey,
-  hand: { trust: Trust; now: number },
-): LearningRefusal | null {
-  if (hand.trust !== "personal") return { refused: "not-personal" };
-  const area = cellArea(key);
-  const state = stateOf(store);
-  if (!state[area]?.suggested || state[area]?.declined) return { refused: "nothing" };
-  state[area] = { ...(state[area] as CellState), declined: hand.now };
-  saveState(store, state);
-  return null;
-}
+  hand: CellHand,
+): LearningRefusal | null =>
+  answered(store, key, hand, "decline", (s) =>
+    s.suggested && !s.declined ? { ...s, declined: hand.now } : null,
+  );
+
+/** What «Deshacer» takes back of a cell as the version published now has it. */
+const undoNow = (store: UserStore, key: CellKey, s: CellState) => {
+  const mode = publishedCell(store, key)?.cell.mode;
+  return mode ? undoneBy(s, mode) : null;
+};
+
+/** «Deshacer» of a «Quitar pausa»: the pause as it was, unless Boni paused the cell again or it is in «Sí» no more. */
+export const repause = (store: UserStore, key: CellKey, hand: CellHand): LearningRefusal | null =>
+  answered(store, key, hand, "repause", (s) => {
+    if (undoNow(store, key, s) !== "repause") return null;
+    const { took, lifted: _lifted, ...rest } = s;
+    return { ...rest, ...took };
+  });
+
+/** «Deshacer» of a «No»: the suggestion waits again, with the day it was made. It never sets a «Sí». */
+export const undecline = (store: UserStore, key: CellKey, hand: CellHand): LearningRefusal | null =>
+  answered(store, key, hand, "undecline", (s) => {
+    if (undoNow(store, key, s) !== "undecline") return null;
+    const { declined: _declined, ...rest } = s;
+    return rest;
+  });
 
 /**
  * The cell his hand names on the screen (AU-209, AU-210): the screen sends the step, the collection and the action,
@@ -639,14 +720,15 @@ type Kept = { n: number; a: Automation; print: (step: string) => string };
  */
 const keptVersions = new WeakMap<UserStore, Map<string, Kept>>();
 
-export function learningNotices(store: UserStore): LearningNotice[] {
+/** The published versions of a store by automation, each read once while it is the one that runs. */
+function publishedReader(store: UserStore): (id: string) => Kept | null {
   let kept = keptVersions.get(store);
   if (!kept) {
     kept = new Map();
     keptVersions.set(store, kept);
   }
   const versions = kept;
-  const pubOf = (id: string): Kept | null => {
+  return (id) => {
     const row = store.journal.automation(id);
     if (!row || row.deleted || row.published === null) return null;
     const was = versions.get(id);
@@ -662,6 +744,10 @@ export function learningNotices(store: UserStore): LearningNotice[] {
       return null;
     }
   };
+}
+
+export function learningNotices(store: UserStore): LearningNotice[] {
+  const pubOf = publishedReader(store);
   // The collections' names once for the list, not once per notice.
   const types = Object.values(store.schema().types);
   const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
@@ -690,4 +776,73 @@ export function learningNotices(store: UserStore): LearningNotice[] {
     });
   }
   return out.sort((x, y) => y.at - x.at);
+}
+
+/** A cell as Settings › Decisiones lists it (AU-209): its count and his last answer, with the names now. */
+export interface LearnedCell {
+  automation: string;
+  step: string;
+  collection: string;
+  action: WriteAction;
+  name: string;
+  stepName: string;
+  collectionName: string;
+  mode: "yes" | "ask";
+  decided: number;
+  right: number;
+  paused: CellLearning["paused"];
+  declined: number | null;
+  lifted: number | null;
+  undo: CellLearning["undo"];
+}
+
+/** Every published cell with an answer of his or a pause, by its automation's name and in its version's order. */
+export function learnedCells(store: UserStore): LearnedCell[] {
+  const pubOf = publishedReader(store);
+  const state = stateOf(store);
+  const types = Object.values(store.schema().types);
+  const nameOf = (key: string) => types.find((t) => t.key === key)?.name ?? key;
+  return store.journal
+    .automations()
+    .flatMap((row) => {
+      const pub = pubOf(row.id);
+      return pub ? [{ id: row.id, pub }] : [];
+    })
+    .sort((x, y) => x.pub.a.name.localeCompare(y.pub.a.name, "es"))
+    .flatMap(({ id, pub }) =>
+      countedCells(store, id, pub.a, pub.print, state)
+        // A pause is of a «Sí»: turned to «Preguntar» since, the cell asks because he said so.
+        .map((c) => ({ ...c, paused: c.mode === "yes" ? c.paused : null }))
+        .filter((c) => c.decided || c.paused || c.undo)
+        .map((c) => ({
+          automation: id,
+          step: c.step,
+          collection: c.collection,
+          action: c.action,
+          name: pub.a.name,
+          stepName: stepName(pub.a, c.step),
+          collectionName: nameOf(c.collection),
+          mode: c.mode,
+          decided: c.decided,
+          right: c.right,
+          paused: c.paused,
+          declined: c.declined,
+          lifted: c.lifted,
+          undo: c.undo,
+        })),
+    );
+}
+
+/** The cell a line of the audit is about, in words: «Ordenar tareas · Analista · Tareas», with the names that are left. */
+export function cellWords(store: UserStore, target: unknown): string {
+  const c = (target ?? {}) as Partial<Record<"automation" | "step" | "collection", unknown>>;
+  if (typeof c.automation !== "string") return "";
+  const pub = publishedReader(store)(c.automation);
+  return [
+    pub?.a.name ?? "",
+    pub && typeof c.step === "string" ? stepName(pub.a, c.step) : "",
+    typeof c.collection === "string" ? collectionName(store, c.collection) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

@@ -1,7 +1,7 @@
 /** The grid follows the open event: when its detail changes its start to a day or an hour out of view, they are shown. */
 import { type CalEvent, type CivilDay, daySegments } from "@boni/calendar";
 import { useEffect, useRef } from "react";
-import { useApp, visibleDays } from "../store.ts";
+import { useApp, useVisible, visibleDays, weekIsList } from "../store.ts";
 import { useViewport } from "../ViewportContext.tsx";
 
 /** Where an event starts in the grid; no minute when it lasts the whole day. */
@@ -26,8 +26,10 @@ export function useFollowEvent(ev: CalEvent | null): void {
     if (!start || was.id !== id || was.at === at || was.dragging || dragging) return;
     const s = useApp.getState();
     if (s.view === "month") return;
-    const from = Math.round(vp.targetX);
+    const list = weekIsList(s);
+    const from = list ? useVisible.getState().heading : Math.round(vp.targetX);
     if (start.day < from || start.day >= from + visibleDays(s)) s.goTo(start.day);
-    if (start.minute !== undefined) vp.reveal(start.minute);
+    // The list brings its row into sight itself (WeekList.tsx).
+    if (!list && start.minute !== undefined) vp.reveal(start.minute);
   }, [id, at, dragging]);
 }

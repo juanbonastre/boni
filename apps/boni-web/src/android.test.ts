@@ -37,6 +37,7 @@ describe("Boni Android's host", () => {
     let picked: unknown[] = [
       { key: "f1", name: "Factura FAC-2026-0142.pdf", size: 200_000 },
       { key: "f2", name: "IMG_0042.jpg", size: 3_000_000 },
+      { key: "f3", name: ".oculto.pdf", size: 9 },
     ];
     const native: AndroidNative = {
       call(id, method, args) {
@@ -52,6 +53,8 @@ describe("Boni Android's host", () => {
               value: { status: 200, body: '{"id":"e_01drop1","name":"Factura FAC-2026-0142.pdf"}' },
             });
           }
+          if (method === "uploadFile" && args.startsWith('["f3"'))
+            reply(id, { ok: true, value: { status: 200, body: "{}" } });
           if (method === "uploadFile" && args === '["f2","&into=t_01archivos"]')
             reply(id, { ok: false, code: "failed", message: "gone" });
         }, 0);
@@ -67,6 +70,7 @@ describe("Boni Android's host", () => {
     expect(chosen.map((c) => [c.name, c.size])).toEqual([
       ["Factura FAC-2026-0142.pdf", 200_000],
       ["IMG_0042.jpg", 3_000_000],
+      [".oculto.pdf", 9],
     ]);
     const gone: number[][] = [];
     expect(await chosen[0]?.send((sent, size) => void gone.push([sent, size]))).toEqual({
@@ -79,10 +83,15 @@ describe("Boni Android's host", () => {
     expect(await chosen[1]?.send(() => undefined, "&into=t_01archivos")).toEqual({
       error: "offline",
     });
+    // Its own name is not repeated; one the server would refuse goes as the page adapted it (task 238).
+    await chosen[2]?.send(() => undefined, "", ".oculto.pdf");
+    await chosen[2]?.send(() => undefined, "", "oculto.pdf");
     expect(calls.filter((c) => !c.startsWith("getSettings"))).toEqual([
       "chooseFiles []",
       'uploadFile ["f1"]',
       'uploadFile ["f2","&into=t_01archivos"]',
+      'uploadFile ["f3"]',
+      'uploadFile ["f3","","oculto.pdf"]',
     ]);
     // How much has gone is the file's own, never an event for the page.
     expect(seen).not.toContain("upload");

@@ -15,7 +15,6 @@ import {
   type RowChange,
   reconcileRows,
   rowToEvent,
-  systemTimeZone,
   todayIn,
   withMovedRowProperties,
   withNewRowProperties,
@@ -1577,7 +1576,8 @@ export class StoreCalendar implements CalendarSource {
     this.poll();
     const model = defsToModel(
       this.placed.map((p) => p.def),
-      { readOnly: !this.writable },
+      // The hours a record keeps are told in the account's zone, wherever the device that shows them is (task 239).
+      { readOnly: !this.writable, tz: this.store.zone },
     );
     return {
       ...model,
@@ -2230,7 +2230,7 @@ export class StoreCalendar implements CalendarSource {
   async topUpSeries(): Promise<number> {
     if (!this.writable) return 0;
     const snap = await this.snapshot();
-    const tz = systemTimeZone();
+    const tz = this.store.zone;
     const model = makeModel(snap.collections, snap.views, { defaultTz: tz });
     const events: CalEvent[] = [];
     for (const row of snap.rows) {

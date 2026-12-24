@@ -59,6 +59,7 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
+  changeWords,
   type FlowStep,
   type FlowStepNode,
   MAP_DEVICES,
@@ -731,7 +732,7 @@ function RunHere({
           )}
           {wrote.map((c) => (
             <p key={`${c.action}:${c.title}`} className="mp-out-line">
-              {t(`log.change.${c.action}`, { title: c.title, collection: c.collection })}
+              {changeWords(t, c)}
             </p>
           ))}
         </>

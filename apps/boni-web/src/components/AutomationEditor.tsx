@@ -54,9 +54,11 @@ import {
   unsaved,
 } from "../automations/state.ts";
 import { DO, localeOf, said, stepIn } from "../automations/words.ts";
+import type { CellName } from "../core/agent.ts";
 import { ApiError } from "../core/api.ts";
 import { DRAFT_PAUSE_MS, draftRetryMs } from "../core/flowEdit.ts";
 import { useAskBeforeLeaving } from "../core/leaving.ts";
+import { type NotLoaded, outOfReach } from "../core/notLoaded.ts";
 import { ownName } from "../core/ownNames.ts";
 import { phoneLayout } from "../host.ts";
 import type { T } from "../i18n.ts";
@@ -74,6 +76,8 @@ import { convertStep } from "./AutomationConversion.tsx";
 import { PublishScreen, RunScreen, SettingsScreen } from "./AutomationPublish.tsx";
 import { RunsPane, touchError } from "./AutomationRuns.tsx";
 import {
+  type CellAim,
+  CellAimContext,
   KeptContext,
   PhoneContext,
   type Tester,
@@ -82,6 +86,7 @@ import {
   triggerFields,
 } from "./AutomationTest.tsx";
 import { VersionsPane } from "./AutomationVersions.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
 import { MenuRow, MenuSep, PopButton } from "./Popover.tsx";
 
 const client = automationsClient(agentApi);
@@ -133,21 +138,26 @@ async function boniLastOf(id: string): Promise<number | null> {
 
 /**
  * `id` null: «Nueva»'s empty canvas. `runs`: the tab «Ejecuciones» (AU-99), on one run; its `start`, new each time,
- * runs the published version there once it is known («Ejecutar» in the list's row, AU-97).
+ * runs the published version there once it is known («Ejecutar» in the list's row, AU-97). `cell`, new each time: the
+ * step it opens on that cell («Abrir» of a suggestion or a pause, AU-209).
  */
 export function AutomationPage({
   id,
   runs,
+  cell,
 }: {
   id: string | null;
   runs?: { run?: string; start?: number };
+  cell?: CellName;
 }) {
   const t = useStore((s) => s.t);
   const locale = localeOf(useStore((s) => s.settings.language) === "en" ? "en" : "es");
   const [state, setState] = useState<EditorState | null>(() =>
     id === null ? emptyEditor(t("auto.newName")) : null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | NotLoaded | null>(null);
+  /** Asked again after it could not be read: another opening of the same one. */
+  const [attempt, setAttempt] = useState(0);
   /** The version that runs and the switch (AU-95, AU-194): asked when it opens, and kept after each publish. */
   const [published, setPublished] = useState<Published | null>(null);
   const publishedRef = useRef(published);
@@ -301,7 +311,8 @@ export function AutomationPage({
   useEffect(() => {
     if (id === null || latest.current?.id === id) return;
     let gone = false;
-    setError(null);
+    // Out of reach stays said, with its «Reintentar», until something is read.
+    setError((was) => (typeof was === "string" ? null : was));
     void keep()
       .then(() => {
         if (gone) return;
@@ -314,6 +325,7 @@ export function AutomationPage({
       .then(
         (o) => {
           if (gone || !o) return;
+          setError(null);
           const left = clashes.get(id);
           clashes.delete(id);
           latest.current = left ? { ...left, testing: null, theirs: o.rev } : openedEditor(o);
@@ -326,12 +338,33 @@ export function AutomationPage({
         },
         (e) =>
           !gone &&
-          setError(e instanceof ApiError && e.status === 404 ? t("flows.gone") : errorText(t, e)),
+          setError(
+            e instanceof ApiError && e.status === 404
+              ? t("flows.gone")
+              : (outOfReach(e) ?? errorText(t, e)),
+          ),
       );
     return () => {
       gone = true;
     };
-  }, [id, t, keep]);
+  }, [id, t, keep, attempt]);
+
+  // «Abrir» of a suggestion or a pause (AU-209): its step open once the draft is here, and the step's view goes to the
+  // cell. The draft may have lost it since the version that runs: the automation then stays on its canvas, and says it.
+  const aim = useMemo<CellAim | null>(() => (cell ? { cell, reached: false } : null), [cell]);
+  const here = id !== null && state?.id === id;
+  useEffect(() => {
+    if (!aim || !here || aim.reached) return;
+    const { step } = aim.cell;
+    if (!latest.current?.draft.steps.some((x) => x.id === step)) {
+      aim.reached = true;
+      return toast(t("auto.cell.gone"));
+    }
+    setPublishing(null);
+    setVersions(null);
+    setAsking(false);
+    apply((s) => ({ ...s, ajustes: null, selected: [step], arrow: null, open: step }));
+  }, [aim, here, apply, t]);
 
   // A moment after each change.
   const draft = state?.draft;
@@ -824,7 +857,9 @@ export function AutomationPage({
           onToBoni={origin.boniLast !== null ? () => void toBoni() : null}
           tab={id ? tab : null}
         />
-        {error ? (
+        {error && typeof error !== "string" ? (
+          <LoadFailed failed={error} again={() => setAttempt((n) => n + 1)} />
+        ) : error ? (
           <p className="form-error">{error}</p>
         ) : !state ? (
           <div className="page-loading" role="status" aria-busy="true" />
@@ -855,7 +890,9 @@ export function AutomationPage({
             <PhoneContext.Provider value={phone}>
               <TesterContext.Provider value={tester}>
                 <KeptContext.Provider value={published?.names ?? null}>
-                  <AutomationCanvas state={state} apply={apply} />
+                  <CellAimContext.Provider value={aim}>
+                    <AutomationCanvas state={state} apply={apply} />
+                  </CellAimContext.Provider>
                 </KeptContext.Provider>
               </TesterContext.Provider>
             </PhoneContext.Provider>

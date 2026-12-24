@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createConversation, recordTurn } from "@boni/agent";
 import { label } from "@boni/entities";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ACTIONS, OWNER_ONLY, ROUTE_ACTIONS } from "./actions.ts";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
 import { type Db, openDb } from "./db.ts";
@@ -49,7 +50,8 @@ let base = "";
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "boni-trash-"));
   db = openDb(join(dir, "system.db"));
-  for (const u of ["elena", "ana", "eva", "ines"]) addUser(db, u, PASSWORD);
+  for (const u of ["elena", "ana", "eva", "ines", "olga", "pilar", "rosa"])
+    addUser(db, u, PASSWORD);
   host = new AgentHost({ dataDir: dir, providers: null });
   app = makeApp({
     db,
@@ -275,5 +277,142 @@ describe("«Papelera»: what is deleted waits there and comes back as it was", (
     expect((await call("GET", `agent/conversations/${id}`)).body).toEqual(was);
     expect(kinds(await trash(call))).toEqual(["conversation Recetas", "row Llamar al taller"]);
     expect((await call("POST", `agent/conversations/${id}/restore`)).status).toBe(404);
+  });
+});
+
+describe("D-73 · «Borrar para siempre» and «Vaciar» leave nothing of it, only by hand and on a personal device", () => {
+  it("a row, a page and a conversation with its turns go with their history, one by one; the rest stays, and Undo is refused", async () => {
+    const call = await device("olga");
+    const store = host.store(5);
+    const ids = seed(store, TYPES, NOTES);
+    const row = ids.get("tareas/a.md") as string;
+    const kept = ids.get("tareas/b.md") as string;
+    const page = (
+      (await call("POST", "pages", { title: "Viaje secreto" })).body.page as { id: string }
+    ).id;
+    const under = (
+      (await call("POST", "pages", { title: "Debajo", parent: page })).body.page as { id: string }
+    ).id;
+    const chat = createConversation(store, { title: "Charla secreta", now: 1 });
+    recordTurn(store, {
+      id: null,
+      conversation: chat,
+      request: "¿qué digo de lo secreto?",
+      run: "r_1",
+      status: "done",
+      replies: [],
+      pending: null,
+      error: null,
+      at: 5,
+    });
+    // What is not in the trash is not deleted for good, nor what Boni keeps for itself, nor what never was.
+    expect((await call("DELETE", `pages-trash/${row}`)).status).toBe(409);
+    expect((await call("DELETE", "pages-trash/e_nada")).status).toBe(404);
+    const turn = store.readQuery("SELECT id FROM entities WHERE type = 'turn'")[0]?.id as string;
+    await call("DELETE", `data/rows/${row}`);
+    await call("DELETE", `data/rows/${kept}`);
+    await call("DELETE", `pages/${page}`);
+    await call("DELETE", `agent/conversations/${chat}`);
+    expect((await call("DELETE", `pages-trash/${turn}`)).status).toBe(404);
+    const seq = store.version();
+    for (const id of [row, page, chat]) {
+      expect(await call("DELETE", `pages-trash/${id}`)).toEqual({
+        status: 200,
+        body: { purged: 1 },
+      });
+      expect((await call("DELETE", `pages-trash/${id}`)).status).toBe(404);
+    }
+    expect((await trash(call)).items.map((x) => x.id)).toEqual([kept]);
+    // Said so: it is not that another device restored it.
+    const goneForGood = { status: 404, body: { error: "purged" } };
+    expect(await call("POST", `data/rows/${row}/restore`)).toEqual(goneForGood);
+    expect(await call("POST", `pages/${page}/restore`)).toEqual(goneForGood);
+    expect(await call("POST", `agent/conversations/${chat}/restore`)).toEqual(goneForGood);
+    expect(store.get(turn)).toBeNull();
+    const log = JSON.stringify(store.log());
+    for (const word of ["Llamar al taller", "secret"]) expect(log).not.toContain(word);
+    // Its subpage is where the deletion left it.
+    expect((await call("GET", `pages/${under}`)).status).toBe(200);
+    expect(store.audit.verify().ok).toBe(true);
+    // Who had the table open is told; «Auditoría» says it once and offers no Undo.
+    const changed = (await call("GET", `data/changes?types=t_tarea&since=${seq}`)).body;
+    expect(JSON.stringify(changed)).toContain(row);
+    const audit = (await call("GET", "data/audit/actions?changes=1&type=t_tarea")).body as {
+      changes: { kind: string; target: string; undoable: boolean }[];
+    };
+    expect(audit.changes.filter((c) => c.target === row)).toMatchObject([
+      { kind: "purge", undoable: false },
+    ]);
+  });
+
+  it("«Vaciar» takes all there was up to what was seen, thousands with their history, and leaves what went after", async () => {
+    const call = await device("pilar");
+    const store = host.store(6);
+    seed(store, TYPES, NOTES);
+    const l = label("user", "personal", [{ kind: "user-edit", id: "x" }]);
+    store.batch(() => {
+      for (let i = 0; i < 1230; i++) {
+        const id = store.create(
+          i % 3 ? "t_tarea" : "t_nota",
+          { f_title: { value: `Elemento ${i}`, label: l } },
+          { actor: "user" },
+        ).entity.id;
+        store.remove(id, { actor: "user" });
+      }
+    });
+    const [first] = (await trash(call)).items;
+    const until = first?.deleted as number;
+    while (Date.now() <= until) await new Promise((r) => setTimeout(r, 2));
+    const late = (await call("POST", "pages", { title: "Después" })).body.page as { id: string };
+    await call("DELETE", `pages/${late.id}`);
+    for (const bad of ["pages-trash", "pages-trash?until=", "pages-trash?until=-1"])
+      expect((await call("DELETE", bad)).status).toBe(400);
+    expect((await call("DELETE", `pages-trash?until=${until}`)).body).toEqual({ purged: 1230 });
+    expect((await trash(call)).items.map((x) => x.title)).toEqual(["Después"]);
+    expect(JSON.stringify(store.log())).not.toContain("Elemento ");
+    expect(store.audit.verify().ok).toBe(true);
+    expect((await call("DELETE", `pages-trash?until=${until}`)).body).toEqual({ purged: 0 });
+  });
+
+  it("a shared device can neither delete for good nor is told that it could; no assistant has a tool for it", async () => {
+    const mine = await device("pilar");
+    expect((await mine("GET", "pages-trash/all")).body.purge).toBe(true);
+    const tele = await device("pilar", "tele-de-pilar");
+    db.prepare("UPDATE devices SET trust = 'shared' WHERE name = 'tele-de-pilar'").run();
+    const t = (await tele("GET", "pages-trash/all")).body as { purge?: true; items: TrashItem[] };
+    expect(t.purge).toBeUndefined();
+    const [item] = t.items;
+    expect((await tele("DELETE", `pages-trash/${item?.id}`)).status).toBe(403);
+    expect((await tele("DELETE", `pages-trash?until=${Date.now()}`)).status).toBe(403);
+    // Nor a token an assistant was given for some tools.
+    db.prepare("UPDATE sessions SET scope = ? WHERE device_id = ?").run(
+      '["read"]',
+      (db.prepare("SELECT id FROM devices WHERE name = 'tele-de-pilar'").get() as { id: number })
+        .id,
+    );
+    db.prepare("UPDATE devices SET trust = 'personal' WHERE name = 'tele-de-pilar'").run();
+    expect((await tele("GET", "pages-trash/all")).body.purge).toBeUndefined();
+    expect((await tele("DELETE", `pages-trash/${item?.id}`)).status).toBe(403);
+    expect((await tele("DELETE", `pages-trash?until=${Date.now()}`)).status).toBe(403);
+    expect((await trash(mine)).items).toHaveLength(1);
+    // Neither an action (the planner's, an automation's, the MCP's) nor a tool of the MCP.
+    for (const route of ["DELETE /api/pages-trash", "DELETE /api/pages-trash/:id"]) {
+      expect(OWNER_ONLY[route]).toBeTruthy();
+      expect(ROUTE_ACTIONS[route]).toBeUndefined();
+    }
+    expect(ACTIONS.all().filter((a) => a.effect === "write_irreversible")).toEqual([]);
+  });
+
+  it("a page over one deleted for good still takes back the subpages that went up when both were deleted", async () => {
+    const call = await device("rosa");
+    const make = async (title: string, parent?: string) =>
+      ((await call("POST", "pages", { title, parent })).body.page as { id: string }).id;
+    const b = await make("B");
+    const a = await make("A", b);
+    const c = await make("C", a);
+    for (const id of [a, b]) expect((await call("DELETE", `pages/${id}`)).status).toBe(200);
+    expect((await call("DELETE", `pages-trash/${b}`)).status).toBe(200);
+    expect((await call("POST", `pages/${a}/restore`)).status).toBe(200);
+    expect((await call("GET", `pages/${c}`)).body.page).toMatchObject({ parent: a });
   });
 });

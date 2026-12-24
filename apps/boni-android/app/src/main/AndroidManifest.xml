@@ -67,6 +67,11 @@
                 android:resource="@xml/chat_widget_info" />
         </receiver>
 
+        <!-- The buttons of a question's notice (task 148): only the notice's own intents reach it. -->
+        <receiver
+            android:name=".AnswerReceiver"
+            android:exported="false" />
+
         <!-- UnifiedPush: the distributor (the ntfy app) delivers Boni's notices here, sealed for this device. -->
         <service
             android:name=".BoniPushService"

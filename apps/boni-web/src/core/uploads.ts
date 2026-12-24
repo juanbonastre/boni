@@ -116,7 +116,7 @@ export function added(key: string, file: { name: string; size: number }): Upload
   const u = dropped(key, file);
   if (u.state === "too-big") return { ...u, why: "too-big" };
   if (u.state === "failed") return { ...u, why: "empty" };
-  return uploadPath(file.name) ? u : { ...u, state: "failed", why: "bad-name" };
+  return u;
 }
 
 /** What adding a file to a collection ended in: its row there, or why it did not go in. */

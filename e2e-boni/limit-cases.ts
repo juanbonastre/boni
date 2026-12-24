@@ -136,6 +136,17 @@ export function limitCases(automation: string): LimitCase[] {
     no("bad-spec"),
   );
 
+  add("DELETE", "pages-trash")(
+    "the trash emptied without saying up to when",
+    undefined,
+    no("bad-request"),
+  );
+  add("DELETE", "pages-trash?until=ayer")(
+    "the trash emptied up to no moment",
+    undefined,
+    no("bad-request"),
+  );
+
   // ------------------------------------------------------------------ rows
   const value = (field: string, v: unknown) => ({ values: { [field]: v } });
   const wrong = (kind: string) => no("bad-values", 400, { kind });

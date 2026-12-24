@@ -1,6 +1,9 @@
 import { openUserStore } from "@boni/store";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Account } from "./account.ts";
 import { StoreCalendar, taskDoneField } from "./calendarStore.ts";
+import { Feeds } from "./feeds.ts";
+import { noticesOfAccount } from "./reminders.ts";
 import { seed } from "./seed.test-util.ts";
 import { todayOf } from "./today.ts";
 
@@ -69,5 +72,71 @@ describe("Inicio's «Hoy»", () => {
       device: "movil",
     });
     expect(late.items.map((x) => x.title)).toEqual(["Tutoría"]);
+  });
+
+  it("tells each hour where the device is: what is at 10:00 in Madrid is at 9:00 in London, and at 1:30 in Los Angeles the day it falls (task 239)", async () => {
+    const store = openUserStore(":memory:");
+    const night = '---\ntitle: "Llamada"\ndate: "2026-10-23"\nstartTime: "10:30"\n---\n';
+    const seedNotes = { ...NOTES, "agenda/e.md": night };
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar: RAW }], seedNotes);
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    expect((await cal.snapshot()).views[0]?.tz).toBe(store.zone);
+    const at = (tz: string, now: number) => todayOf(store, cal, { tz, now, device: "movil" });
+    const london = await at("Europe/London", Date.UTC(2026, 9, 22, 6));
+    expect(london.items.find((x) => x.title === "Clase de ejemplo")?.start).toBe("09:00");
+    // 23 October at 10:30 in Madrid is still that day at 1:30 in Los Angeles, and the 22nd at 22:30 in Honolulu.
+    const la = await at("America/Los_Angeles", Date.UTC(2026, 9, 23, 8));
+    expect(la.items.find((x) => x.title === "Llamada")?.start).toBe("01:30");
+    const honolulu = await at("Pacific/Honolulu", Date.UTC(2026, 9, 23, 8));
+    expect([honolulu.day, honolulu.items.find((x) => x.title === "Llamada")?.start]).toEqual([
+      "2026-10-22",
+      "22:30",
+    ]);
+  });
+
+  it("the phone's reminders say each hour where the phone is, at the event's real moment, outside calendars too (task 239)", async () => {
+    const store = openUserStore(":memory:");
+    const calendar = { ...RAW, reminders: { timed: "10m" } };
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar }], NOTES);
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    // An outside event whose file says no zone: its hours are the account's.
+    const feed = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:cine@example.com",
+      "DTSTART:20261022T200000",
+      "DTEND:20261022T220000",
+      "SUMMARY:Cine de ejemplo",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const externals = [
+      {
+        id: "ocio",
+        name: "Ocio",
+        url: "https://example.com/ocio.ics",
+        color: "#fff",
+        reminders: { timed: "10m" },
+      },
+    ];
+    const said = await noticesOfAccount(
+      cal,
+      { externals } as unknown as Account,
+      new Feeds(async () => feed),
+      1,
+      { tz: "Europe/London", hours: 24, locale: "es", h24: true, now: Date.UTC(2026, 9, 22, 5) },
+    );
+    const of = (title: string) => said.find((n) => n.title === title);
+    expect(of("Clase de ejemplo")).toMatchObject({ at: Date.UTC(2026, 9, 22, 7, 50) });
+    expect(of("Clase de ejemplo")?.body).toContain("09:00–10:30");
+    expect(of("Cine de ejemplo")?.body).toContain("19:00–21:00");
   });
 });

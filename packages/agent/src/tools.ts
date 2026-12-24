@@ -205,6 +205,8 @@ export interface PendingProposal {
   flow: RecordOrigin["flow"];
   input: string | null;
   run: string | null;
+  /** What it carries comes from something the owner keeps from the models: no model reads its title. */
+  closed?: true;
 }
 export interface OriginReader {
   of(id: string): RecordOrigin | null;
@@ -428,7 +430,10 @@ export function pendingVal(p: PendingProposal, store: ReadStore): Val | null {
     {
       id: leaf(p.id, code),
       // A reader's words from what it read (a mail): marked as from outside.
-      title: leaf(p.title, label("external", "personal", [{ kind: "model", id: p.id }])),
+      title: leaf(p.title, {
+        ...label("external", "personal", [{ kind: "model", id: p.id }]),
+        ...(p.closed ? { noModel: true as const } : {}),
+      }),
       collection: leaf(def ? typeName(def) : null, code),
       proposed: leaf(new Date(p.created).toISOString(), code),
       by: leaf(p.by, code),

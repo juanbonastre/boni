@@ -3,7 +3,7 @@
  * Back. In the tab's own storage, so two tabs keep each its own and a window opened anew starts as ever.
  */
 import type { State } from "../store.ts";
-import { type Place, viewKey } from "./places.ts";
+import { type Place, shownOnce, viewKey } from "./places.ts";
 
 const KEY = "boni:place";
 interface Kept {
@@ -12,13 +12,11 @@ interface Kept {
   trail: readonly Place[];
 }
 
-/** An automation is not run again, and an empty canvas is not something to come back to. */
+/** An automation is not run again nor opened on its cell, and an empty canvas is not something to come back to. */
 const still = (p: Place): Place => {
   if (p.view.kind !== "flows") return p;
   if (p.view.automation === null) return { ...p, view: { kind: "flows" } };
-  return p.view.runs?.start
-    ? { ...p, view: { ...p.view, runs: p.view.runs.run ? { run: p.view.runs.run } : {} } }
-    : p;
+  return { ...p, view: shownOnce(p.view) };
 };
 
 export function keepPlace(s: Pick<State, "tab" | "view" | "trail" | "settings">, phone: boolean) {

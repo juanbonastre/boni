@@ -56,9 +56,9 @@ export function itemOn(
     if (day < e.when.startDay || day >= Math.max(e.when.endDay, e.when.startDay + 1)) return null;
     return { title: e.title, start: null, end: null, external: e.id, calendar };
   }
-  const s = toLocal(e.when.start, e.when.tz || tz);
+  const s = toLocal(e.when.start, tz);
   if (s.day !== day) return null;
-  const en = toLocal(e.when.end, e.when.tz || tz);
+  const en = toLocal(e.when.end, tz);
   return {
     title: e.title,
     start: hhmm(s.minute),

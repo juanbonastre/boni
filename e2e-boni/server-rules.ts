@@ -811,6 +811,11 @@ export function refusal(method: string, path: string, body: unknown, held: Held)
       : no(413, "too-large", { max: PAGE_LIMITS.size });
   // As it arrives: a key with nothing in it is not sent.
   const b = rec(sent === undefined ? undefined : JSON.parse(sent));
+  // «Vaciar» says up to when (`emptyTrash`, apps/server/src/trash.ts).
+  if (p === "pages-trash" && method === "DELETE") {
+    const until = new URLSearchParams(path.split("?")[1] ?? "").get("until") ?? "";
+    return /^\d{1,16}$/.test(until) ? null : badRequest();
+  }
   if (p === "pages") return method === "POST" ? newPage(b) : null;
   const page = /^pages\/([^/]+)$/.exec(p);
   if (page) return method === "PUT" ? changedPage(page[1] as string, b, held) : null;

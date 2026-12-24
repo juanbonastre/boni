@@ -22,6 +22,7 @@ import {
   runnableNames,
   ToolError,
   type ToolRegistry,
+  type Trust,
   turnByRun,
   turnOfRun,
   turnViews,
@@ -54,7 +55,7 @@ import {
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
-import { learnAnswer, learningNotices } from "./automations/learning.ts";
+import { learnAnswer, learnedCells, learningNotices } from "./automations/learning.ts";
 import { ACCEPT_RUN, type RunsService, triggerMail } from "./automations/proposal.ts";
 import { instructionsNotices } from "./automations/review.ts";
 import {
@@ -72,6 +73,7 @@ import {
   askPlace,
   mayAnswer,
   mayDismissNotice,
+  type NoticeMore,
   noticePlace,
   noticeText,
   onPeople,
@@ -140,6 +142,7 @@ import {
   screenOf,
   screenRefs,
 } from "./screen.ts";
+import { purged } from "./trash.ts";
 import type { TurnsService } from "./turnActions.ts";
 
 /**
@@ -169,8 +172,9 @@ import type { TurnsService } from "./turnActions.ts";
  *   POST /api/agent/proposals/:id/reject
  *   POST /api/agent/proposals/:id/restore    { run? } a decision taken back («Deshacer»): the proposal waits again;
  *                                               an accepted one once its run is undone (a personal device)
- *   GET  /api/agent/decisions                -> { areas } how right Boni's decisions are, per area and level of confidence,
- *                                               and whether each area acts alone («Solo») and has earned it
+ *   GET  /api/agent/decisions                -> { areas, learning, cells, mayDecide } how right Boni's decisions are, per area and
+ *                                               level of confidence, and whether each area acts alone («Solo») and has
+ *                                               earned it; and the automations' cells with their counts (AU-209)
  *   PUT  /api/agent/decisions/:area          { auto } «Solo» on or off for an area (a personal device; on only when earned)
  *   GET  /api/agent/runs                     -> { runs } the latest, for the log, each with what it was and
  *                                               what came of it (runInfo.ts), and `autoAccept`: how often
@@ -383,7 +387,11 @@ export class AgentHost {
             integrity: n.label.integrity,
             ...(about ? { about } : {}),
           });
-        if (n.where !== "desktop") this.pushNotice?.(account, text);
+        if (n.where !== "desktop")
+          this.pushNotice?.(account, text, {
+            ...(about ? { about } : {}),
+            ...(about && e.ask ? { ask: e.ask } : {}),
+          });
       });
       // A run of an automation still marked as running when its store is first opened was cut by a restart: it is
       // closed as interrupted and never run again (AU-190, decision 12). No run of this process can be in it yet.
@@ -781,10 +789,11 @@ export class AgentHost {
   }
 
   /**
-   * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62). A
-   * promise of false when it has some and none took it.
+   * How a notice reaches the account's devices that are not connected now (UnifiedPush, reminders.ts; task 62), with
+   * the run it opens there and the question it can answer (`NoticeMore`). A promise of false when it has some and none
+   * took it.
    */
-  pushNotice: ((account: number, text: string) => unknown) | null = null;
+  pushNotice: ((account: number, text: string, more?: NoticeMore) => unknown) | null = null;
   /** What of Boni's own stopped working, told once, and its return (health.ts, task 208). */
   readonly health = new Health(this);
   /**
@@ -796,11 +805,11 @@ export class AgentHost {
     account: number,
     text: string,
     integrity: string,
-    /** The run it is about, so the app opens it (AU-102); the phone gets the text. */
+    /** The run it is about, so the app and the phone open it (AU-102). */
     about?: { automation: string; run: string },
   ): void {
     this.emit(account, "notify", { text, integrity, ...(about ? { about } : {}) });
-    this.pushNotice?.(account, text);
+    this.pushNotice?.(account, text, about && { about });
   }
 
   /** A turn about to run, watched from the device that gave `id`: what it does goes here as it happens. */
@@ -1367,7 +1376,7 @@ async function serveConversations(
       return send(res, 200, {});
     case "POST /api/agent/conversations/:id/restore":
       if (!restoreConversation(store, id, who.device))
-        return send(res, 404, { error: "not-found" });
+        return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {
       const after = Number(new URL(req.url ?? "", "http://x").searchParams.get("after") ?? 0) || 0;
@@ -1853,7 +1862,7 @@ async function answerAgent(
       return send(res, r === "no-such-proposal" ? 404 : 409, { error: r });
     }
     case "GET /api/agent/decisions":
-      return send(res, 200, decisionsView(host.store(who.account)));
+      return send(res, 200, decisionsView(host.store(who.account), who.trust));
     case "PUT /api/agent/decisions/:area": {
       if (who.trust !== "personal") return send(res, 403, { error: "personal-device-only" });
       const store = host.store(who.account);
@@ -1862,7 +1871,7 @@ async function answerAgent(
       if (typeof b.auto !== "boolean" || !areasView(store, Date.now()).some((a) => a.area === area))
         return send(res, 400, { error: "bad-request" });
       const r = setAuto(store, area, b.auto, Date.now());
-      if (r === "ok") return send(res, 200, decisionsView(store));
+      if (r === "ok") return send(res, 200, decisionsView(store, who.trust));
       return send(res, r === "not-earned" ? 409 : 400, { error: r });
     }
     // «Aprender» (docs/preferencias.md §5): off, no learner suggests anything on its own. A personal device only.
@@ -1872,7 +1881,7 @@ async function answerAgent(
       const b = await bodyOf(req);
       if (typeof b.on !== "boolean") return send(res, 400, { error: "bad-request" });
       setLearning(store, b.on);
-      return send(res, 200, decisionsView(store));
+      return send(res, 200, decisionsView(store, who.trust));
     }
     case "GET /api/agent/runs": {
       const store = host.store(who.account);
@@ -2055,13 +2064,20 @@ async function answerAgent(
 }
 
 /**
- * What Settings «Decisiones» shows: every area with its accuracy and «Solo», and whether Boni learns at all. It
+ * What Settings «Decisiones» shows: every area with its accuracy and «Solo», the automations' cells with their counts,
+ * and whether Boni learns at all. It
  * judges and replays the owner's decisions each time (accuracy.ts); slow on his data, it says so in the log (2 ms with
  * 400 decisions here; the owner saw the pane wait, 2026-11-03).
  */
-function decisionsView(store: UserStore) {
+function decisionsView(store: UserStore, trust: Trust) {
   const t0 = performance.now();
-  const view = { areas: areasView(store, Date.now()), learning: learningOn(store) };
+  const view = {
+    areas: areasView(store, Date.now()),
+    learning: learningOn(store),
+    // The automations' cells (AU-209), and whether this device may answer them (decision 13).
+    cells: learnedCells(store),
+    mayDecide: trust === "personal",
+  };
   const ms = Math.round(performance.now() - t0);
   if (ms > 500) console.warn(`decisions view took ${ms} ms`);
   return view;

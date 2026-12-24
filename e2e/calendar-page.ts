@@ -54,9 +54,11 @@ export async function open(
   }, events);
 }
 
-/** An event painted in the grid, in the all-day row or in the month. */
+/** An event painted in the grid, in the all-day row, in the month or in the phone's week. */
 export const ev = (page: Page, title: string): Locator =>
-  page.locator(".ev:visible, .bar:visible, .mchip:visible").filter({ hasText: title });
+  page
+    .locator(".ev:visible, .bar:visible, .mchip:visible, .wl-ev:visible")
+    .filter({ hasText: title });
 
 /** The title and the instants (or civil days) of every event of the test's calendar. */
 export const stored = (page: Page) =>

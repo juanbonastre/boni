@@ -45,8 +45,8 @@ export interface AreaView extends AreaAccuracy {
 
 /**
  * The last 200 decisions of each area (docs/fiabilidad.md §3.3: an area's acierto, and what moves its thresholds).
- * An automation's cells (automations/learning.ts) are not among them yet: their count is the cell's, painted where
- * the cell is (AU-208, AU-209), and Settings shows them with their names when the screen does (F15 P2/P3).
+ * An automation's cells (automations/learning.ts) are not among them: their count is the cell's, and Settings lists
+ * them apart, with their names (`learnedCells`, AU-209).
  */
 export function accuracy(store: UserStore): AreaAccuracy[] {
   const areas = store.journal.decisionAreas().filter((area) => !area.startsWith(CELL_AREA));

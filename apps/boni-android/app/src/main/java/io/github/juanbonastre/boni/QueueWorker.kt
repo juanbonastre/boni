@@ -116,23 +116,25 @@ class QueueWorker(context: Context, params: WorkerParameters) : Worker(context, 
      * Below Android 12 an expedited job runs as a foreground service, which shows a notification while it sends; from
      * 12 on the system runs it as an expedited job, with none.
      */
-    override fun getForegroundInfo(): ForegroundInfo {
-        val ctx = applicationContext
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, ctx.getString(R.string.sending_channel), NotificationManager.IMPORTANCE_MIN),
-            )
-        }
-        val n = Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notice)
-            .setContentText(ctx.getString(R.string.sending))
-            .setOngoing(true)
-            .build()
-        return ForegroundInfo(FOREGROUND_ID, n)
-    }
+    override fun getForegroundInfo(): ForegroundInfo = sending(applicationContext, FOREGROUND_ID)
 
     companion object {
+        /** That notification, for this worker and for an answer's (AnswerWorker). */
+        internal fun sending(ctx: Context, id: Int): ForegroundInfo {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (nm.getNotificationChannel(CHANNEL) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL, ctx.getString(R.string.sending_channel), NotificationManager.IMPORTANCE_MIN),
+                )
+            }
+            val n = Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notice)
+                .setContentText(ctx.getString(R.string.sending))
+                .setOngoing(true)
+                .build()
+            return ForegroundInfo(id, n)
+        }
+
         private const val NAME = "boni-queue"
 
         /** The periodic job that stays while anything is left to send (task 121). */

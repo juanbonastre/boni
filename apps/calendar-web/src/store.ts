@@ -4,6 +4,7 @@
  */
 import {
   type Account,
+  accountZone,
   addMonths,
   type CalEvent,
   type CalendarData,
@@ -15,6 +16,7 @@ import {
   type CollectionProvider,
   type CollectionSnapshot,
   calendarDefs,
+  daysAround,
   diffRows,
   editOccurrence,
   editSeries,
@@ -29,8 +31,11 @@ import {
   hasReminders,
   inSeries,
   isProposalId,
+  keptIn,
+  keptZone,
   type Locale,
   linkExternals,
+  type Model,
   makeModel,
   makeProjector,
   memoryProvider,
@@ -41,6 +46,7 @@ import {
   type PropertyDef,
   parseOccurrenceId,
   parseReminderDefaults,
+  patchFrom,
   projectsOf,
   proposalOf,
   type Recurrence,
@@ -50,8 +56,10 @@ import {
   type RowChange,
   reconcileRows,
   resolveOccurrence,
+  ruleFrom,
   type Scope,
   type SeriesContext,
+  seenIn,
   setSeriesRule as setSeriesRuleOn,
   startOfMonth,
   startOfWeek,
@@ -424,7 +432,10 @@ export interface AppState {
   setWindow: (from: CivilDay, to: CivilDay) => void;
   /** Visible-window events with recurring series expanded into occurrences. */
   expanded: () => CalEvent[];
+  /** The event as the chosen time zone shows it, as `expanded` gives them; `data.events` has each in its own zone. */
   getEvent: (id: string) => CalEvent | null;
+  /** The day that names it as one of a series (`occurrenceId`): the one it starts in its own zone. */
+  dayInSeries: (id: string) => CivilDay;
   /** True when the event belongs to a read-only calendar (it can be selected but not edited). */
   isLocked: (id: string) => boolean;
   /** True when the event's time cannot change here: locked, or a record linked to an external event (task 50). */
@@ -640,6 +651,11 @@ type TimedWhen = Extract<When, { kind: "timed" }>;
  * event gets later, here or elsewhere, take their place (the subscriber at the end of this file).
  */
 const hours = new Map<string, TimedWhen>();
+/** The hours an event that is all day now had, in the zone it had. */
+const hoursOf = (ev: CalEvent): TimedWhen | null => {
+  const of = (id: string | undefined) => hours.get(firstId(id ?? null) ?? "");
+  return of(ev.id) ?? of(ev.seriesId) ?? null;
+};
 /** Keeps the hours of what an edit of `id` made all day (`next`, from `prev`). */
 function keepHours(prev: readonly CalEvent[], next: readonly CalEvent[], id: string): void {
   const was = new Map(prev.map((e) => [e.id, e]));
@@ -659,11 +675,19 @@ function applyEdits(
   scope: Scope,
   now: number,
   today: CivilDay,
+  screen: { tz: string; model: Model },
 ): CalEvent[] {
   let out = events;
   const ctx: SeriesContext = { newId: () => newEventId(now), now, today };
-  for (const it of items) {
+  for (const { id, change } of items) {
     const prev = out;
+    // Changed as the screen shows it, kept in the event's own zone.
+    const was = change.patch ? resolveOccurrence(prev, id) : null;
+    const zone = was ? (hoursOf(was)?.tz ?? keptZone(screen.model, was.calendarId)) : undefined;
+    const it =
+      was && change.patch
+        ? { id, change: { ...change, patch: patchFrom(was, change.patch, screen.tz, zone) } }
+        : { id, change };
     // A note of a series kept as separate notes is a plain event with a `series`; anything else may be an occurrence.
     out = out.find((e) => e.id === it.id)?.series
       ? editSeries(out, it.id, scope, it.change, ctx)
@@ -673,21 +697,31 @@ function applyEdits(
   return out;
 }
 
+/** The zone of an outside event's hours when its calendar says none: the account's, or the device's without a server. */
+const feedZone = (s: Pick<AppState, "views" | "settings">): string =>
+  accountZone(s.views) ?? s.settings.tz;
+/** The zone each outside calendar was read with. */
+const readIn = new Map<string, string>();
+
 const newSeriesId = (now: number): string =>
   `s-${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 const occurrenceCache: OccurrenceCache = new WeakMap();
-let expandedKey: { events: CalEvent[]; from: CivilDay; to: CivilDay } | null = null;
+let expandedKey: { events: CalEvent[]; from: CivilDay; to: CivilDay; tz: string } | null = null;
 let expandedValue: CalEvent[] = [];
-/** Expansion is memoised on the events array and the window, so repeated reads are free. */
+/** A window's events as `tz` shows them; memoised on the events array, the window and the zone: reading again is free. */
 export function expandedCache(
   events: CalEvent[],
   win: { from: CivilDay; to: CivilDay },
+  tz: string,
 ): CalEvent[] {
   const k = expandedKey;
-  if (k && k.events === events && k.from === win.from && k.to === win.to) return expandedValue;
-  expandedKey = { events, from: win.from, to: win.to };
-  expandedValue = expandAll(events, win.from, win.to, occurrenceCache);
+  if (k && k.events === events && k.from === win.from && k.to === win.to && k.tz === tz)
+    return expandedValue;
+  expandedKey = { events, from: win.from, to: win.to, tz };
+  expandedValue = expandAll(events, ...daysAround(win.from, win.to), occurrenceCache).map((e) =>
+    seenIn(e, tz),
+  );
   return expandedValue;
 }
 
@@ -1127,7 +1161,20 @@ export const useApp = create<AppState>((set, get) => {
       loaded,
     });
     if (losing && open && openRow)
-      set({ lost: { row: openRow, ev: { ...open, ...losing.typed } } });
+      set({
+        lost: {
+          row: openRow,
+          ev: {
+            ...open,
+            ...patchFrom(
+              open,
+              losing.typed,
+              s.settings.tz,
+              keptZone(s.projector.model, open.calendarId),
+            ),
+          },
+        },
+      });
     losing = null;
     loadArrived();
   };
@@ -1569,6 +1616,11 @@ export const useApp = create<AppState>((set, get) => {
       const folds = compact !== s.compact ? compact : narrow;
       const sidebarOpen = folds ? false : narrow ? s.sidebarOpen : wideSidebar;
       set({ compact, narrow, sidebarOpen });
+      // The phone's week is a list: it has room for its seven days, and goes where it is told and not where the grid
+      // was scrolled to.
+      if (compact && !s.compact && (s.view === "week" || s.view === "month"))
+        set({ room: Number.POSITIVE_INFINITY });
+      if (compact && !s.compact && s.view === "week") turnTo(useVisible.getState().heading, false);
     },
 
     toggleSidebar: () => {
@@ -1645,8 +1697,10 @@ export const useApp = create<AppState>((set, get) => {
     setSeriesRule: (id, rule) => {
       const s = get();
       const now = nowMs();
+      const was = s.data.events.find((e) => e.id === id);
+      const kept = rule && was ? ruleFrom(was, rule, s.settings.tz) : rule;
       commit(
-        setSeriesRuleOn(s.data.events, id, rule, newSeriesId(now), {
+        setSeriesRuleOn(s.data.events, id, kept, newSeriesId(now), {
           newId: () => newEventId(now),
           now,
           today: s.today(),
@@ -1823,7 +1877,7 @@ export const useApp = create<AppState>((set, get) => {
       const calendarId = e.calendarId ?? s.defaultCalendar();
       const now = nowMs();
       const id = `ev-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      const ev: CalEvent = {
+      const made: CalEvent = {
         calendarId,
         title: "",
         location: "",
@@ -1836,6 +1890,7 @@ export const useApp = create<AppState>((set, get) => {
         created: now,
         updated: now,
       };
+      const ev = keptIn(made, keptZone(s.projector.model, calendarId));
       draftProps.clear();
       const rule = ev.recurrence;
       if (rule && s.supportsSeries(calendarId))
@@ -1896,9 +1951,18 @@ export const useApp = create<AppState>((set, get) => {
       set({ win: { from: from - 56, to: to + 56 } });
     },
 
-    expanded: () => expandedCache(get().data.events, get().win),
+    expanded: () => expandedCache(get().data.events, get().win, get().settings.tz),
 
-    getEvent: (id) => resolveOccurrence(get().data.events, id),
+    getEvent: (id) => {
+      const s = get();
+      const ev = resolveOccurrence(s.data.events, id);
+      return ev && seenIn(ev, s.settings.tz);
+    },
+
+    dayInSeries: (id) => {
+      const ev = resolveOccurrence(get().data.events, id);
+      return ev ? (ev.occurrenceDay ?? whenStartDay(ev.when)) : get().today();
+    },
 
     isLocked: (id) => {
       // A pending proposal is accepted or rejected in Boni, never edited here.
@@ -1955,6 +2019,7 @@ export const useApp = create<AppState>((set, get) => {
           scope,
           now,
           get().today(),
+          { tz: get().settings.tz, model: get().projector.model },
         ),
       );
     },
@@ -2069,8 +2134,8 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     hoursOf: (ev) => {
-      const of = (id: string | undefined) => hours.get(firstId(id ?? null) ?? "");
-      return of(ev.id) ?? of(ev.seriesId) ?? null;
+      const had = hoursOf(ev);
+      return had && { ...had, tz: get().settings.tz };
     },
 
     keepLost: () => {
@@ -2093,7 +2158,7 @@ export const useApp = create<AppState>((set, get) => {
         updated: now,
       };
       setRows([...s.rows, eventToRow(s.projector.model, { ...row, id }, back)]);
-      get().goTo(whenStartDay(back.when));
+      get().goTo(whenStartDay(seenIn(back, get().settings.tz).when));
       get().select(id, true);
     },
 
@@ -2163,6 +2228,7 @@ export const useApp = create<AppState>((set, get) => {
           scope,
           now,
           get().today(),
+          { tz: get().settings.tz, model: get().projector.model },
         ),
       );
       get().clearSelection();
@@ -2271,6 +2337,7 @@ export const useApp = create<AppState>((set, get) => {
           scope,
           nowMs(),
           get().today(),
+          { tz: get().settings.tz, model: get().projector.model },
         ),
       );
     },
@@ -2616,7 +2683,6 @@ export const useApp = create<AppState>((set, get) => {
       const list = get().settings.externals.filter((c) => !only || c.id === only);
       await Promise.all(
         list.map(async (c) => {
-          const tz = get().settings.tz;
           const status = (st: ExternalStatus) =>
             setExternal({ status: { ...get().external.status, [c.id]: st } });
           const stillThere = () => {
@@ -2624,7 +2690,9 @@ export const useApp = create<AppState>((set, get) => {
             return get().settings.externals.some((x) => x.id === c.id && x.url === c.url);
           };
           const show = (text: string, at: number) => {
+            const tz = feedZone(get());
             const r = readFeed(c, text, tz);
+            readIn.set(c.id, tz);
             setExternal({ byCal: { ...get().external.byCal, [c.id]: r.events } });
             return {
               state: "ok" as const,
@@ -2635,7 +2703,7 @@ export const useApp = create<AppState>((set, get) => {
           };
           // The last copy first (instant, and works offline), then the network.
           let shown: ExternalStatus | null = null;
-          if (!get().external.byCal[c.id]) {
+          if (!get().external.byCal[c.id] || readIn.get(c.id) !== feedZone(get())) {
             const cached = await cachedFeed(c.id);
             // The calendar may have been removed meanwhile (taken away, or its account logged out).
             if (!stillThere()) return;
@@ -2756,6 +2824,13 @@ useApp.subscribe((s, prev) => {
   if (s.past !== prev.past && s.toast?.undo && !s.past.includes(s.toast.undo)) s.clearToast();
 });
 
+/** Outside calendars are read again when the zone of their hours is another (the account's arrived, or it was changed). */
+useApp.subscribe((s, prev) => {
+  if (s.views === prev.views && s.settings.tz === prev.settings.tz) return;
+  if (Object.keys(s.external.byCal).some((id) => readIn.get(id) !== feedZone(s)))
+    void s.loadExternal();
+});
+
 /** An event with hours kept (`hours`) that has others now: those are the ones to bring back. */
 useApp.subscribe((s, prev) => {
   if (hours.size === 0 || s.data.events === prev.data.events) return;
@@ -2817,6 +2892,10 @@ export function alignForView(day: CivilDay, s: Shown & Pick<AppState, "settings"
   const first = startOfWeek(day, firstDay);
   return Math.min(day, first + 7 - visibleDays(s));
 }
+
+/** On a phone the week is a list of its days (`WeekList`), not seven columns. */
+export const weekIsList = (s: Pick<AppState, "view" | "compact">): boolean =>
+  s.view === "week" && s.compact;
 
 /** How many days the grid shows: the view's, or as many as fit. */
 export function visibleDays({ view, nDays, room }: Shown): number {

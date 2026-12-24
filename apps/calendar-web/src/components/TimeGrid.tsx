@@ -35,7 +35,7 @@ import {
   useState,
 } from "react";
 import type { DayIndex } from "../engine/dayIndex.ts";
-import { eventName } from "../eventName.ts";
+import { eventHours, eventName } from "../eventName.ts";
 import { useCalendarMap, useDayIndex, useNow } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { alignForView, useApp, useVisible, visibleDays } from "../store.ts";
@@ -726,14 +726,6 @@ function CrowdBox({ crowd, day, inView }: { crowd: Crowd; day: CivilDay; inView:
   );
 }
 
-/** Its hours: the real ones, also in the part of a day it only goes on in. */
-function evTime(ev: CalEvent, h24: boolean, locale: Locale): string {
-  if (ev.when.kind !== "timed") return "";
-  const { start, end, tz } = ev.when;
-  const at = (ms: number) => formatMinute(toLocal(ms, tz).minute, h24, locale);
-  return `${at(start)}–${at(end)}`;
-}
-
 const EventBlock = memo(function EventBlock(p: {
   ev: CalEvent;
   seg: DaySegment;
@@ -769,7 +761,7 @@ const EventBlock = memo(function EventBlock(p: {
       className={`ev ${p.selected ? "selected" : ""} ${p.dragging ? "dragging" : ""} ${p.draft ? "draft" : ""} ${ev.isTask ? "task" : ""} ${ev.done ? "done" : ""} ${seg.continuesBefore ? "cut-top" : ""} ${seg.continuesAfter ? "cut-bottom" : ""} ${isProposalId(ev.id) ? "proposal" : ""} ${ev.linked ? "linked" : ""}`}
       data-id={ev.id}
       // Several at once leave no room for the words.
-      title={[ev.title, evTime(ev, p.h24, p.locale)].filter(Boolean).join("\n")}
+      title={[ev.title, eventHours(ev, p.h24, p.locale)].filter(Boolean).join("\n")}
       style={style}
     >
       <span className="ev-body">
@@ -788,7 +780,7 @@ const EventBlock = memo(function EventBlock(p: {
             </span>
           )}
         </span>
-        <span className="ev-time">{evTime(ev, p.h24, p.locale)}</span>
+        <span className="ev-time">{eventHours(ev, p.h24, p.locale)}</span>
       </span>
       {!seg.continuesBefore && (
         <span className="ev-resize top" data-resize={ev.id} data-edge="start" />

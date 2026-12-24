@@ -1,4 +1,4 @@
-import { Database, FileText, MessageCircle, RotateCcw, Search, X } from "lucide-react";
+import { Database, FileText, MessageCircle, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { whenWords } from "../automations/runWords.ts";
 import type { Found as FoundRow, TrashItem } from "../core/agent.ts";
@@ -12,6 +12,7 @@ import { phoneLayout } from "../host.ts";
 import {
   agentApi,
   closeTrash,
+  emptyTrash,
   loadDataTypes,
   moreTrash,
   newPage,
@@ -20,6 +21,7 @@ import {
   openPage,
   openSettings,
   openTitled,
+  purgeFromTrash,
   restoreFromTrash,
   showAutomation,
   showTab,
@@ -338,12 +340,111 @@ function TrashWhere({ item }: { item: TrashItem }) {
   );
 }
 
-/** Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore. */
+/**
+ * What deletes for good is pressed twice, as there is no «Deshacer» after it (D-73): the first press asks in its own
+ * place, and leaving it (another control, a press elsewhere) takes the question back.
+ */
+function Sure({
+  asked,
+  setAsked,
+  sure,
+  label,
+  icon,
+  onSure,
+}: {
+  asked: boolean;
+  setAsked: (on: boolean) => void;
+  sure: string;
+  label: string;
+  /** Alone, with its label as its name; without it the label is its text. */
+  icon?: ReactNode;
+  onSure: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={asked ? "btn danger small" : icon ? "icon-btn" : "btn ghost small"}
+      aria-busy={busy}
+      {...(asked || !icon ? {} : { title: label, "aria-label": label })}
+      onBlur={() => setAsked(false)}
+      // Enter held down is one press.
+      onKeyDown={(e) => e.repeat && e.key !== "Tab" && e.preventDefault()}
+      onClick={(e) => {
+        // A double click is one press too: the question was not read yet.
+        if (busy || e.detail > 1) return;
+        // Safari does not give the focus to what is pressed: without it, nothing would take the question back.
+        e.currentTarget.focus();
+        if (!asked) return setAsked(true);
+        setBusy(true);
+        void onSure().finally(() => {
+          setBusy(false);
+          setAsked(false);
+        });
+      }}
+    >
+      {asked ? sure : (icon ?? label)}
+    </button>
+  );
+}
+
+/** Something in the trash: what it is, where it was and when it went, «Restaurar» and «Borrar para siempre». */
+function TrashRow({ item: p }: { item: TrashItem }) {
+  const t = useStore((s) => s.t);
+  const purge = useStore((s) => s.trashPurge);
+  const [asked, setAsked] = useState(false);
+  return (
+    <div className="find-row static">
+      <span className="find-icon">
+        {p.icon ||
+          (p.kind === "conversation" ? (
+            <MessageCircle size={15} strokeWidth={1.8} />
+          ) : (
+            <FileText size={15} strokeWidth={1.8} />
+          ))}
+      </span>
+      <span className={`find-name${p.title ? "" : " untitled"}`}>
+        {(p.kind === "row" ? fileName(p.title) : p.title) ||
+          t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
+      </span>
+      {!asked && (
+        <>
+          <TrashWhere item={p} />
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => void restoreFromTrash(p)}
+          >
+            <RotateCcw size={14} strokeWidth={1.8} />
+            {t("page.restore")}
+          </button>
+        </>
+      )}
+      {purge && (
+        <Sure
+          asked={asked}
+          setAsked={setAsked}
+          sure={t("trash.purgeSure")}
+          label={t("trash.purge")}
+          icon={<Trash2 size={15} strokeWidth={1.8} />}
+          onSure={() => purgeFromTrash(p)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Notion's Trash: everything deleted (pages, rows, conversations), the latest first, each with Restore and, where the
+ * server can, deleted for good; «Vaciar» takes them all.
+ */
 export function TrashDialog() {
   useBackLayer();
   const t = useStore((s) => s.t);
   const trash = useStore((s) => s.trash) ?? [];
   const more = useStore((s) => s.trashNext != null);
+  const purge = useStore((s) => s.trashPurge);
+  const [asked, setAsked] = useState(false);
   // Esc closes only this, not what is open under it (the conversation, a collection).
   const focus = useDialogFocus<HTMLDivElement>(closeTrash);
   // Not «empty» until the deleted columns are known too.
@@ -364,6 +465,15 @@ export function TrashDialog() {
       >
         <div className="find-head">
           <h2>{t("page.trash")}</h2>
+          {purge && trash.length > 0 && (
+            <Sure
+              asked={asked}
+              setAsked={setAsked}
+              sure={t("trash.emptySure")}
+              label={t("trash.empty")}
+              onSure={emptyTrash}
+            />
+          )}
           <button
             type="button"
             className="icon-btn"
@@ -378,29 +488,7 @@ export function TrashDialog() {
           <TrashColumns />
           {trash.length === 0 && noColumns && <p className="find-none">{t("page.trashEmpty")}</p>}
           {trash.map((p) => (
-            <div key={p.id} className="find-row static">
-              <span className="find-icon">
-                {p.icon ||
-                  (p.kind === "conversation" ? (
-                    <MessageCircle size={15} strokeWidth={1.8} />
-                  ) : (
-                    <FileText size={15} strokeWidth={1.8} />
-                  ))}
-              </span>
-              <span className={`find-name${p.title ? "" : " untitled"}`}>
-                {(p.kind === "row" ? fileName(p.title) : p.title) ||
-                  t(p.kind === "conversation" ? "chats.untitled" : "page.untitled")}
-              </span>
-              <TrashWhere item={p} />
-              <button
-                type="button"
-                className="btn ghost small"
-                onClick={() => void restoreFromTrash(p)}
-              >
-                <RotateCcw size={14} strokeWidth={1.8} />
-                {t("page.restore")}
-              </button>
-            </div>
+            <TrashRow key={p.id} item={p} />
           ))}
           {more && (
             <button type="button" className="btn ghost small" onClick={() => void moreTrash()}>
