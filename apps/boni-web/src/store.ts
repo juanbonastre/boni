@@ -4252,13 +4252,14 @@ export async function pinConversation(id: string, pinned: boolean) {
 export async function removeConversation(id: string) {
   const t = get().t;
   try {
-    await agent.deleteConversation(id);
+    const asks = await agent.deleteConversation(id);
+    if (asks) void loadInbox();
     set((s) => ({ conversations: (s.conversations ?? []).filter((x) => x.id !== id) }));
     // What waited to be sent to it is not sent to the trash: it is its draft again.
     unqueueOf(id);
     const open = get().conversationId === id;
     if (open) newConversation();
-    toast(t("chats.deleted"), {
+    toast(t(asks ? "chats.deletedAsks" : "chats.deleted"), {
       label: t("toast.undo"),
       run: () =>
         void broughtBack(agent.restoreConversation(id))

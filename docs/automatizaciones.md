@@ -3417,7 +3417,19 @@ flujos de antes ya hacen, puesto sobre el formato nuevo y sin tocar el suyo, que
   por la ruta de siempre de las preguntas del chat, la ejecución sigue y el turno añade la pregunta con su respuesta
   y lo que la ejecución dijo después; una respuesta tardía es `run-expired`. Si la pregunta se contesta lejos de su tarjeta (en «Ejecuciones»), o la
   ejecución se cancela o caduca, el turno del chat deja de esperar y dice cómo acabó, con lo que la ejecución
-  respondió. Es del chat la ejecución que empezó en su «Mensaje de chat», no otra de la misma automatización: la que
+  respondió. **Eliminar la conversación** (tarea 267, 2026-12-24; `deletedChats.ts`) no cancela la ejecución, porque
+  borrar lo dicho no deshace nada: lo que preguntaba allí pasa a la Bandeja, y el aviso lo dice. Pasa sin notificación y
+  también si su «Por dónde» no tiene la Bandeja, porque no queda otro sitio donde se vea; lo que pregunte después va por su
+  «Por dónde», como fuera de un chat. «Un archivo» se sigue contestando solo en la conversación, y su tarjeta lo dice.
+  Restaurada, cada turno que esperaba sale como está su ejecución en ese momento; lo que contestó mientras tanto está en
+  «Ejecuciones». Si la pregunta sigue sin respuesta está en los dos sitios, y contestarla en uno la quita del otro.
+  Cuando falla (eliminar una conversación con una pregunta):
+  - **Límites**: ninguno nuevo; la pregunta espera hasta el día que ya tenía.
+  - **Errores**: si el servidor no la elimina, la conversación sigue en su sitio y nada pasa a la Bandeja.
+  - **Conflicto**: contestada antes en otro dispositivo, no pasa nada a la Bandeja; eliminada dos veces, hay una sola tarjeta.
+  - **Vacío**: sin ninguna pregunta, el aviso es el de siempre.
+  - **Móvil**: igual, con el aviso en varias líneas y «Deshacer» a la vista.
+  Es del chat la ejecución que empezó en su «Mensaje de chat», no otra de la misma automatización: la que
   se lanza a mano responde como fuera de un chat. Si el dispositivo no puede contestarla
   (una pregunta personal en uno compartido) no sale la tarjeta. «Preguntar» gana «Un número» y «Una fecha», también
   en la Bandeja, en «Ejecuciones» y en el panel de «Probar». «Se ve como» (Texto, Número, Lista, Tabla, Gráfica) lo
@@ -3590,6 +3602,7 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     Bandeja (AU-222); lo que propone, que espera en la Bandeja y el turno lo dice; o por qué no terminó. Si no contesta nada, el turno dice «Hecho.». Si
     espera una hora o a otra, dice «En espera: la respuesta saldrá aquí.», y al seguir sola la conversación abierta se lee
     otra vez. Lo que pregunta después de haber seguido sola sale también en la Bandeja, porque él puede no estar delante.
+    Eliminar la conversación no la cancela: su pregunta pasa a la Bandeja (AU-222).
   - **«Deshacer»** del turno, y corregir su mensaje, deshacen también lo que hizo la automatización, todo o nada (AU-18), y
     solo desde un dispositivo personal. Un
     plan no puede deshacerlo (`turns.undo` se niega si guardó, propone o espera): eso es de su mano.
@@ -3916,7 +3929,8 @@ nada), los ajustes de Boni y lo que está fuera de Boni (decisión 9 del §10).
     o con otro nombre, lo publicado sigue con su copia, y los borradores que la llaman o la tienen de herramienta quedan
     marcados y no se publican. «Eliminar» y «Descartar cambios» se deshacen, también lo escrito y sin guardar.
   - **Conflicto**: si cambió en otra ventana no se pisa: «Recargar» o «Sobrescribir». Un nombre que ya tiene otra se
-    rechaza. Lo que se publica mientras tanto lleva la función guardada en ese momento, y la pantalla dice cuál va atrás.
+    rechaza. Si una cambia, o se elimina, con «Publicar» abierto, no se publica: se dice cuál y la pantalla sale otra vez,
+    con lo que cambia (tarea 267; la app devuelve la huella de cada función que se le enseñó, como el `rev` del borrador).
   - **Vacío**: sin ninguna función, la pantalla dice «Sin funciones», con «Nueva función». Un valor vacío en una prueba es «nada». En «Buscar» del
     lienzo, una plantilla que no aparece dice «Nada con «…»», como un paso.
   - **Móvil**: ninguna de las dos se ofrece: allí las automatizaciones se miran y no se cambian (AU-74).

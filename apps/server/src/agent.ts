@@ -9,7 +9,6 @@ import {
   conversation,
   conversationByKey,
   createConversation,
-  deleteConversation,
   ensureSystemTypes,
   KIND_OF_ROLE,
   type LiveEvent,
@@ -19,7 +18,6 @@ import {
   markCorrected,
   ROLES,
   type Role,
-  restoreConversation,
   runnableNames,
   ToolError,
   type ToolRegistry,
@@ -66,6 +64,7 @@ import {
   chatTurn,
 } from "./automations/chatTurn.ts";
 import { convertFlow, convertFlows, copyBeforeRuns } from "./automations/convert.ts";
+import { deleteChat, restoreChat } from "./automations/deletedChats.ts";
 import { pruneAllRuns } from "./automations/keep.ts";
 import {
   acceptedReader,
@@ -1475,11 +1474,13 @@ async function serveConversations(
         return send(res, 404, { error: "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     }
-    case "DELETE /api/agent/conversations/:id":
-      if (!deleteConversation(store, id, who.device)) return send(res, 404, { error: "not-found" });
-      return send(res, 200, {});
+    case "DELETE /api/agent/conversations/:id": {
+      // What an automation asked in it goes to the Bandeja, and the app says so (`asks`).
+      const gone = deleteChat(store, id, who.device, Date.now());
+      return gone ? send(res, 200, gone) : send(res, 404, { error: "not-found" });
+    }
     case "POST /api/agent/conversations/:id/restore":
-      if (!restoreConversation(store, id, who.device))
+      if (!restoreChat(store, id, who.device, Date.now()))
         return send(res, 404, { error: purged(store, id) ? "purged" : "not-found" });
       return send(res, 200, { conversation: conversation(store, id) });
     case "GET /api/agent/live/:id": {

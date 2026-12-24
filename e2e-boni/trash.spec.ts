@@ -135,6 +135,72 @@ const turns = (request: string) => [
     pointed: [],
   },
 ];
+/** A question an automation waits on in «Viaje a Lisboa», as the Bandeja gets it once it is deleted. */
+const asks = (id: string, control: string, prompt: string) => {
+  const own = { t: "v", integrity: "own", sensitivity: "personal" };
+  return {
+    id,
+    run: "r_1",
+    created: Date.now(),
+    expires: Date.now() + 5 * 86_400_000,
+    view: { kind: "ask", id, control, prompt: { ...own, value: prompt }, options: [] },
+    automation: { id: "a_01jcierre", name: "Cerrar el mes" },
+    mayAnswer: true,
+  };
+};
+const waitingChat = {
+  agent: {
+    "GET api/agent/conversations": [{ conversations: CHATS }],
+    "GET api/agent/conversations/k_1": [{ conversation: CHATS[1], turns: turns("ciérralo") }],
+    "GET api/agent/proposals": [{ proposals: [] }],
+    "POST api/agent/requests/:id/answer": [{ status: "answered", run: null, error: null }],
+  },
+  chatAsks: { k_1: [asks("q_1", "yesno", "¿Lo cierro?"), asks("q_2", "file", "¿Y el extracto?")] },
+};
+
+test("AU-222 · deleting a conversation where an automation waits says that its question is in the Bandeja, and there it is answered", async ({
+  page,
+}) => {
+  await open(page, waitingChat);
+  await side(page)
+    .getByRole("button", { name: /^Conversación/ })
+    .click();
+  const item = page.locator(".chat-item").filter({ hasText: "Viaje a Lisboa" });
+  await item.hover();
+  await item.getByRole("button", { name: "Eliminar" }).click();
+  await expect(page.locator(".toast")).toContainText(
+    "Conversación en la papelera · Lo que pregunta su automatización está en la Bandeja",
+  );
+  await expect(page.locator(".toast").getByRole("button", { name: "Deshacer" })).toBeVisible();
+  const cards = page.locator(".inbox-panel .request-card");
+  // The Bandeja comes out by itself with what is new.
+  await expect(cards).toHaveCount(2);
+  // A file is only given in its conversation: the card says so, and offers nothing to write.
+  await expect(cards.nth(1)).toContainText("Se contesta en su conversación, subiendo el archivo");
+  await expect(cards.nth(1).getByRole("textbox")).toHaveCount(0);
+  await cards.first().getByRole("button", { name: "Sí", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+});
+
+test.describe("on the phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  test("AU-222 · in English, the notice of a deleted conversation whose automation waits fits", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", { ...waitingChat, language: "en" });
+    await page.getByRole("button", { name: "Boni" }).tap();
+    await page.locator(".m-top").getByRole("button", { name: "Conversations" }).tap();
+    const item = page.locator(".chat-item").filter({ hasText: "Viaje a Lisboa" });
+    // Its buttons are on the one that is open.
+    await item.getByRole("button", { name: "Viaje a Lisboa", exact: true }).tap();
+    await page.locator(".m-top").getByRole("button", { name: "Conversations" }).tap();
+    await item.getByRole("button", { name: "Delete" }).tap();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("What its automation asks is in the Inbox");
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeInViewport({ ratio: 1 });
+  });
+});
+
 /** «Viaje a Lisboa» open in the conversation, with a message half written, then deleted. */
 async function deleteChat(page: Page) {
   await open(page, {

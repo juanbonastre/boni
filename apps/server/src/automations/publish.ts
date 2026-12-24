@@ -9,6 +9,8 @@
  * 1. Only from a personal device (decision 13 of §10): setting a «Sí» and publishing are his hand's; a shared one
  *    looks and tests. The route refuses it before the action (http.ts), and this refuses it again.
  * 2. The draft's `rev` the screen shows: a draft changed since by another device is not published (`stale`).
+ *    Nor is one that calls a saved function changed since (`function-changed`): the version takes a copy of it, and
+ *    what the screen showed was with the one of before (AU-147).
  * 3. The same document as the one that runs (by its print) is nothing to publish (`unchanged`).
  * 4. `publishChecks` over the collections of today, with the names the running version kept (AU-192, `keptKey`): a
  *    problem on a step a trigger reaches stops it (`blocked`, with the problems), whatever the app sent.
@@ -112,6 +114,8 @@ export type Refusal =
   | { refused: "not-personal" }
   /** The draft changed since the screen read it: its `rev` now. */
   | { refused: "stale"; rev: number }
+  /** A saved function it calls changed, or is gone, since the screen showed it (AU-147): which ones. */
+  | { refused: "function-changed"; names: string[] }
   /** The same document as the one that runs. */
   | { refused: "unchanged" }
   /** A problem on a step a trigger reaches (AU-96). */
@@ -253,7 +257,13 @@ export interface PublishView {
   outside: string[];
   /** What it writes that starts automations (AU-113). */
   starts: StartedByWriting[];
+  /** The saved functions it would run with (AU-147), each by its name with its print: sent back, as `rev` is. */
+  functions: Record<string, string>;
 }
+
+/** The functions a document runs with, by name, each with the print of its inputs and code. */
+const functionPrints = (a: Automation): Record<string, string> =>
+  Object.fromEntries((a.functions ?? []).map((f) => [f.name, sha256(JSON.stringify(f))]));
 
 /** One automation that what another writes in a collection may start: `back`, itself, or one that writes what it hears. */
 export interface StartedByWriting {
@@ -398,12 +408,25 @@ export function publishView(
     abilities: abilities(a, { collectionNamed: collectionNamed(store), outside }),
     outside: [...outside].sort(),
     starts: startedByWriting(store, id, a),
+    functions: functionPrints(a),
   };
 }
+
+/** What a request says the screen showed, of the shape `PublishView.functions` has. */
+export const isPrints = (v: unknown): v is Record<string, string> =>
+  !!v &&
+  typeof v === "object" &&
+  !Array.isArray(v) &&
+  Object.values(v).every((x) => typeof x === "string");
 
 export interface PublishRequest {
   /** The draft's `rev` the screen showed. Not read with `version`: the draft is not what is published. */
   rev?: number;
+  /**
+   * The functions the screen showed (`PublishView.functions`): the draft has those of now, and its `rev` says nothing of
+   * them. Absent from an app of before, which cannot say it. Not read with `version`, which keeps its own.
+   */
+  functions?: Readonly<Record<string, string>>;
   /** «Volver a esta» (AU-98): the number of the version whose document is published again, as a new one. */
   version?: number;
 }
@@ -425,6 +448,14 @@ export function publish(
     return { refused: "stale", rev: subject.rev };
   }
   const a = subject.automation;
+  if (subject.draft && request.functions) {
+    const now = functionPrints(a);
+    const seen = request.functions;
+    const names = [...new Set([...Object.keys(now), ...Object.keys(seen)])]
+      .filter((n) => now[n] !== seen[n])
+      .sort();
+    if (names.length) return { refused: "function-changed", names };
+  }
   const running = publishedOf(store, id);
   if (running && running.hash === docHash(a)) return { refused: "unchanged" };
   const blocks = [
