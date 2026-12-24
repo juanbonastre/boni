@@ -1315,6 +1315,7 @@ const es = {
   "auto.param.failure.automations": "Lista",
   "auto.param.failure.automation": "Automatización",
   "auto.choice.manual.startFrom.automation": "Otras automatizaciones",
+  "auto.choice.manual.startFrom.assistant": "El asistente",
   "auto.failed.automation": "Id de la automatización",
   "auto.failed.name": "Automatización",
   "auto.failed.step": "Paso",
@@ -1873,6 +1874,7 @@ const es = {
   "auto.run.by.control": "Control «{button}» de «{page}»",
   "auto.run.by.open": "Al abrir «{page}»",
   "auto.run.by.schedule": "Programada",
+  "auto.run.by.assistant": "La ejecutó el asistente",
   "auto.run.notice": "Avisó: {text}",
   "auto.run.by.test": "Prueba del borrador",
   "auto.run.by.version": "versión {n}",
@@ -4052,6 +4054,7 @@ const es = {
   "chat.busyNow": "Ocupado",
   "chat.stop": "Parar",
   "chat.stopped": "Parado.",
+  "chat.doneSilent": "Hecho.",
   "chat.runWaits": "En espera: la respuesta saldrá aquí.",
   "chat.model": "Modelo",
   "chat.modelAccount": "el de tu cuenta",
@@ -4151,6 +4154,7 @@ const es = {
   "confirm.label": "Confirmación",
   "confirm.title": "¿{action}?",
   "confirm.accept": "Sí, {action}",
+  "confirm.empty": "Sin valor",
   "confirm.cancel": "No",
   "confirm.asks.more": "y {n} más",
   "prov.user": "Lo escribiste tú",
@@ -4569,6 +4573,21 @@ const es = {
   "agent.error.runFailed":
     "La automatización de este chat no ha terminado. En sus ejecuciones se ve por qué.",
   "agent.error.runFailedWhy": "La automatización de este chat no ha terminado. {why}.",
+  // One of his automations that Boni could not run, or that did not end well (AU-142).
+  "agent.error.automation.gone": "Esa automatización ya no está.",
+  "agent.error.automation.unpublished":
+    "Esa automatización no está publicada. Publícala y vuelve a pedirlo.",
+  "agent.error.automation.off": "Esa automatización está desactivada. Actívala y vuelve a pedirlo.",
+  "agent.error.automation.closed":
+    "Boni no puede ejecutar esa automatización. Para permitirlo, marca «El asistente» en «La pueden iniciar» de su primer paso y publícala.",
+  "agent.error.automation.running":
+    "Esa automatización ya está en marcha. Espera a que termine y vuelve a pedirlo.",
+  "agent.error.automation.fields":
+    "A esa automatización no le vale uno de los datos. Di el valor de cada campo y vuelve a pedirlo.",
+  "agent.error.automation.failed":
+    "La automatización no ha terminado. En sus ejecuciones se ve por qué.",
+  "agent.error.automation.failedWhy": "La automatización no ha terminado. {why}.",
+  "agent.error.automation.cancelled": "Has cancelado la automatización.",
   "agent.error.chatIsAutomation":
     "Este chat es ya una automatización: un mensaje enviado no se corrige. Escribe uno nuevo.",
   "agent.error.reader": "No se ha podido hacer: {why}.",
@@ -4579,6 +4598,7 @@ const es = {
   "argname.text": "Texto",
   "argname.values": "Valores",
   "argname.id": "Elemento",
+  "argname.automation": "Automatización",
   "argname.type": "Colección",
   "argname.name": "Nombre",
   "argname.prompt": "Petición",
@@ -6063,6 +6083,7 @@ const en: Record<Key, string> = {
   "auto.param.failure.automations": "List",
   "auto.param.failure.automation": "Automation",
   "auto.choice.manual.startFrom.automation": "Other automations",
+  "auto.choice.manual.startFrom.assistant": "The assistant",
   "auto.failed.automation": "Automation id",
   "auto.failed.name": "Automation",
   "auto.failed.step": "Step",
@@ -6618,6 +6639,7 @@ const en: Record<Key, string> = {
   "auto.run.by.control": "Control «{button}» in «{page}»",
   "auto.run.by.open": "On opening «{page}»",
   "auto.run.by.schedule": "Scheduled",
+  "auto.run.by.assistant": "Run by the assistant",
   "auto.run.notice": "It told: {text}",
   "auto.run.by.test": "Test of the draft",
   "auto.run.by.version": "version {n}",
@@ -8799,6 +8821,7 @@ const en: Record<Key, string> = {
   "chat.busyNow": "Busy",
   "chat.stop": "Stop",
   "chat.stopped": "Stopped.",
+  "chat.doneSilent": "Done.",
   "chat.runWaits": "On hold: the answer will show up here.",
   "chat.model": "Model",
   "chat.modelAccount": "your account's",
@@ -8898,6 +8921,7 @@ const en: Record<Key, string> = {
   "confirm.label": "Confirmation",
   "confirm.title": "{action}?",
   "confirm.accept": "Yes, {action}",
+  "confirm.empty": "No value",
   "confirm.cancel": "No",
   "confirm.asks.more": "and {n} more",
   "prov.user": "You wrote it",
@@ -9314,6 +9338,19 @@ const en: Record<Key, string> = {
   "agent.error.generic": "It couldn't be done ({code}).",
   "agent.error.runFailed": "This chat's automation did not finish. Its runs say why.",
   "agent.error.runFailedWhy": "This chat's automation did not finish. {why}.",
+  "agent.error.automation.gone": "That automation is no longer there.",
+  "agent.error.automation.unpublished":
+    "That automation is not published. Publish it and ask again.",
+  "agent.error.automation.off": "That automation is off. Turn it on and ask again.",
+  "agent.error.automation.closed":
+    "Boni can't run that automation. To allow it, tick «The assistant» in «Can be started from» of its first step and publish it.",
+  "agent.error.automation.running":
+    "That automation is already running. Wait until it ends and ask again.",
+  "agent.error.automation.fields":
+    "That automation can't take one of the values. Say the value of each field and ask again.",
+  "agent.error.automation.failed": "The automation did not finish. Its runs say why.",
+  "agent.error.automation.failedWhy": "The automation did not finish. {why}.",
+  "agent.error.automation.cancelled": "You cancelled the automation.",
   "agent.error.chatIsAutomation":
     "This chat is an automation now: a message sent is not corrected. Write a new one.",
   "agent.error.reader": "It couldn't be done: {why}.",
@@ -9324,6 +9361,7 @@ const en: Record<Key, string> = {
   "argname.text": "Text",
   "argname.values": "Values",
   "argname.id": "Item",
+  "argname.automation": "Automation",
   "argname.type": "Collection",
   "argname.name": "Name",
   "argname.prompt": "Request",

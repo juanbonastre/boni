@@ -203,7 +203,8 @@ cada hora, tres horas si no). Cada ejecución deja una línea en el registro: `f
 cerrado: al móvil por UnifiedPush, cifrado para él, y a la app de escritorio en la bandeja (tarea 62, A-17;
 `docs/servidor.md`, «Avisos de Boni»).
 
-**`flows.run` (F4).** El planificador ve los flujos que puede ejecutar (encendidos, a mano o programados: su id, su
+**`flows.run` (F4).** (Desde 2026-12-24 solo para los flujos sin convertir: una automatización se ejecuta con `automations.run`, si lo
+permite; AU-142 de `docs/automatizaciones.md`.) El planificador ve los flujos que puede ejecutar (encendidos, a mano o programados: su id, su
 nombre y lo que pide su formulario) y los lanza con `flows.run`; la política pide confirmarlo siempre (P8) y lo niega
 desde segundo plano, una mini-app o una propuesta aceptada, y si el flujo lo nombra algo de fuera (P16). Confirmado,
 el flujo corre como su turno: una ejecución propia en el diario, con su flujo y su versión, y lo que responde y

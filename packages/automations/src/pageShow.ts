@@ -18,10 +18,11 @@ export const PAGE_CATEGORY = "page";
 
 /**
  * «La pueden iniciar» of «Disparado por el usuario» (AU-111): a closed list fixed in the step, `page` the buttons of his
- * pages, `automation` his other automations (calls.ts, AU-112). Without it only he does, from Boni.
+ * pages, `automation` his other automations (calls.ts, AU-112), `assistant` the assistant when he asks for it (starts.ts,
+ * AU-142). Without it only he does, from Boni.
  */
 export const START_FROM = "startFrom";
-export const STARTS_FROM = ["page", "automation"] as const;
+export const STARTS_FROM = ["page", "automation", "assistant"] as const;
 
 /**
  * Its parameters by key: the page and the block, by id; as what the block takes it (`as`, written with the block, never

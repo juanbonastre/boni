@@ -46,6 +46,16 @@ import {
   isAutomationProposal,
   saveTurnAsAutomation,
 } from "./automations/assistant.ts";
+import {
+  askedRun,
+  mayAnswerHere,
+  ranBy,
+  startedInTheWay,
+  startedUndoable,
+  turnAskAnswered,
+  turnAutomations,
+  undoStarted,
+} from "./automations/assistantRuns.ts";
 import { refusalCode } from "./automations/boni.ts";
 import { sandboxBox } from "./automations/box.ts";
 import {
@@ -515,6 +525,12 @@ export class AgentHost {
           if ("refused" in r) return { run: null, status: "refused", error: r.refused };
           return { run: r.run.id, status: r.run.state, error: null };
         },
+        // Those of his automations that let the assistant, when he asks for one (AU-142).
+        automations: turnAutomations({
+          store: () => this.store(account),
+          zone: this.tz,
+          box: () => this.turnBox,
+        }),
         // The steps «Función» and «Aplicar cambios» (task 93): this account's store, and the box.
         functions: () => ({
           store: () => this.store(account),
@@ -708,9 +724,13 @@ export class AgentHost {
     } satisfies FlowsService;
   }
 
-  /** Whether a run changed something beside the log (a flow, a setting) that its Undo has not taken back yet. */
+  /**
+   * Whether a run changed something beside the log (a flow, a setting), or an automation it ran did (AU-142), that its
+   * Undo has not taken back yet.
+   */
   keptUndoable(account: number, run: string): boolean {
-    return undoable(this.store(account), run);
+    const store = this.store(account);
+    return undoable(store, run) || startedUndoable(store, run);
   }
 
   /**
@@ -766,11 +786,17 @@ export class AgentHost {
     // Corrected already (on another device): its words ran once; a second correction would run them again.
     if (old.corrected) return "corrected";
     if (this.keptInTheWay(account, run)) return "cannot-undo";
-    const back = this.agent(account).correct(run, by);
+    // What the automations it ran saved goes first and with it, all or nothing (AU-142); a plan never takes one back.
+    if (by !== undefined && startedInTheWay(store, run)) return "cannot-undo";
+    const agent = this.agent(account);
+    if (agent.busy(run)) return "busy";
+    const ran = by === undefined ? undoStarted(store, run, device) : 0;
+    if (typeof ran === "string") return ran;
+    const back = agent.correct(run, by);
     if (typeof back === "string") return back;
     const kept = this.undoKept(account, run, by);
     markCorrected(store, old.id, device, by);
-    return back + kept;
+    return ran + back + kept;
   }
 
   /**
@@ -1411,7 +1437,11 @@ async function serveConversations(
       if (!c) return send(res, 404, { error: "not-found" });
       return send(res, 200, {
         conversation: c,
-        turns: turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+        turns: mayAnswerHere(
+          store,
+          turnViews(store, id, (run) => host.keptUndoable(who.account, run)),
+          who.trust,
+        ),
       });
     }
     case "PUT /api/agent/conversations/:id": {
@@ -1523,7 +1553,10 @@ async function answerAgent(
   const told = (
     r: { run: string; proposals: string[]; changed?: boolean },
     from?: RunMark,
-  ): object => withTouched(host.store(who.account), after(r), from);
+  ): object => {
+    const store = host.store(who.account);
+    return withTouched(store, after(r), from, ranBy(store, r.run));
+  };
   /** What Boni learns of his answer to a run's proposal (automations/learning.ts): his hand, by his device's trust. */
   const learned = (proposal: string) => {
     if (!host.hasData) return;
@@ -1607,6 +1640,9 @@ async function answerAgent(
       let corrects: string | undefined;
       if (b.corrects !== undefined) {
         const run = str(b.corrects, 80);
+        // What an automation did is undone from a personal device alone (AU-18), with its turn too.
+        if (run && who.trust !== "personal" && startedInTheWay(store, run))
+          return send(res, 409, { error: "cannot-undo" });
         const back = run ? host.correctTurn(who.account, c.id, run, who.device) : "not-found";
         if (back === "not-found") return send(res, 404, { error: "not-found" });
         if (typeof back === "string") return send(res, 409, { error: back });
@@ -1630,7 +1666,7 @@ async function answerAgent(
     case "POST /api/agent/answer": {
       const b = await bodyOf(req);
       const run = str(b.run, 80);
-      const ask = str(b.ask, 80);
+      const ask = str(b.ask, 200);
       if (!run || !ask) return bad();
       // A question of a page chat's run (AU-222): answered through the run, as the Bandeja answers it; the chat's turn
       // then says how the run stands.
@@ -1640,6 +1676,17 @@ async function answerAgent(
         const turn = turnByRun(store, run);
         if (!turn) return send(res, 404, { error: "not-found" });
         const r = await chatAskAnswered(store, turn.conversation, run, ask, b, {
+          device: who.device,
+          now: Date.now(),
+          trust: who.trust,
+          zone: host.tz,
+        });
+        return "result" in r ? send(res, 200, told(r.result, from)) : send(res, r.status, r.body);
+      }
+      // A question of an automation this turn ran (AU-142): the same, and the turn is the assistant's.
+      const on = askedRun(ask);
+      if (on) {
+        const r = await turnAskAnswered(store, run, on, b, {
           device: who.device,
           now: Date.now(),
           trust: who.trust,
@@ -2065,10 +2112,17 @@ async function answerAgent(
       // the owner's in the way stops both.
       const run = params.id ?? "";
       const store = host.store(who.account);
+      if (who.trust !== "personal" && startedInTheWay(store, run))
+        return send(res, 403, { error: "personal-device-only" });
       try {
-        const undone = store.runUndoable(run) ? agent.undoRun(run).length : 0;
+        const started = startedInTheWay(store, run);
+        // With what the automations it ran saved, first and together (AU-142).
+        const ran = undoStarted(store, run, who.device);
+        if (typeof ran === "string") return send(res, 409, { error: "cannot-undo" });
+        const undone = ran + (store.runUndoable(run) ? agent.undoRun(run).length : 0);
         const flows = host.undoKept(who.account, run);
-        return undone + flows
+        // A question or a proposal of its automation taken back counts as done, with nothing saved.
+        return undone + flows || started
           ? send(res, 200, { undone: undone + flows })
           : send(res, 409, { error: "cannot-undo" });
       } catch {

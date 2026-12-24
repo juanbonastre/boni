@@ -56,7 +56,7 @@ export const EFFECTS = [
   "schema",
   "memory",
   "notify",
-  // Runs one of the user's flows (docs/flujos.md F4): only from his turn, confirmed (P8).
+  // Runs one of the user's flows or automations (docs/flujos.md F4, AU-142): only from his turn, confirmed (P8).
   "flow",
   // Saves a flow a model wrote (docs/flujos.md F5): it is only proposed; it is saved when the user accepts it (P19).
   "flow_save",
@@ -187,9 +187,13 @@ export interface InboxDecider {
   accept(proposal: string): Promise<Val>;
   reject(proposal: string): Val;
 }
-/** Runs one of the user's flows from a turn (`flows.run`, docs/flujos.md F4): what came of it. */
+/**
+ * What a turn may start, once the user confirmed it (P8): one of his flows of before (`flows.run`, docs/flujos.md F4), or
+ * one of his automations that lets the assistant (`automations.run`, AU-142). What came of it.
+ */
 export interface FlowStarter {
   run(flow: Val, inputs: Val | undefined): Promise<Val>;
+  start(automation: Val, fields: Val | undefined): Promise<Val>;
 }
 /**
  * Where a record comes from («¿De dónde viene?», docs/sistema.md §4.4), as the server reads it from its operation log
@@ -279,7 +283,8 @@ export interface Caps {
   schema: { store: ReadStore; schema: SchemaWriter; service?: unknown };
   memory: { store: ReadStore; memory: MemoryWriter };
   notify: { store: ReadStore; notifier: Notifier };
-  flow: { store: ReadStore; flows: FlowStarter };
+  /** `service`: given to the owner's hand, which starts one of his automations by his own way (P25); never in a turn. */
+  flow: { store: ReadStore; flows: FlowStarter; service?: unknown };
   flow_save: { store: ReadStore; flows: FlowWriter };
   /** What the server gives Boni's pieces for this account (opaque here: the core knows no app, A-02), and the
    * proposals this run has made so far. */
@@ -408,7 +413,7 @@ export class ToolRegistry {
       throw new Error(`tool ${def.name}: no area`);
     if (
       def.service &&
-      !["read", "write", "write_irreversible", "schema", "touch"].includes(def.effect)
+      !["read", "write", "write_irreversible", "schema", "touch", "flow"].includes(def.effect)
     )
       throw new Error(`tool ${def.name}: a service in a ${def.effect} tool`);
     if (!def.describe || !def.title) throw new Error(`tool ${def.name}: no description`);
@@ -1167,7 +1172,7 @@ export function coreTools(): ToolRegistry {
     area: "flows",
     title: "Ejecutar automatización",
     describe:
-      'Run one of the user\'s flows (input "flows": its id and the names its form asks for); the user confirms it',
+      'Run one of the user\'s flows of before (input "flows": its id and the names its form asks for); the user confirms it',
     args: {
       flow: { role: "option", required: true, describe: "the flow's id" },
       inputs: {
@@ -1731,7 +1736,11 @@ export function makeCaps(c: CapsContext): Caps {
     notify: { store: ro, notifier },
     flow: {
       store: ro,
-      flows: c.flows ?? { run: () => Promise.reject(new ToolError("no-flows")) },
+      flows: c.flows ?? {
+        run: () => Promise.reject(new ToolError("no-flows")),
+        start: () => Promise.reject(new ToolError("no-flows")),
+      },
+      ...(c.service !== undefined ? { service: c.service } : {}),
     },
     flow_save: {
       store: ro,

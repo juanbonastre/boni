@@ -3780,6 +3780,9 @@ describe("every turn on the new engine (F16, task 184)", () => {
         // the translator's step decides as a query and labels with every row it counted.
         "tool entities.aggregate: tool",
         "tool files.read: tool",
+        // AU-142: what starts one of his automations, or a flow of before, ends the turn's plan when that one waits.
+        "tool automations.run: tool",
+        "tool flows.run: tool",
       ].sort(),
     );
     // Every other action of the list a turn may call runs there (AU-260): none is left for a reason of its own.

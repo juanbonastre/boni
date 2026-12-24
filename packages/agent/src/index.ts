@@ -3,6 +3,7 @@ export {
   type AgentOptions,
   type AskAnswer,
   type AskView,
+  type AutomationRan,
   type Budget,
   checkFlowDef,
   checkPlan,
@@ -27,6 +28,7 @@ export {
   type RunDetail,
   type RunLimits,
   rowsOfVal,
+  type TurnAutomations,
   type TurnResult,
   toolsFor,
   type Would,
@@ -48,7 +50,14 @@ export {
   chatTrigger,
 } from "./chat.ts";
 export { historyNow } from "./closedSince.ts";
-export { type ConfirmView, confirmHash, confirmView, marksOf, trusted } from "./confirm.ts";
+export {
+  type ConfirmRow,
+  type ConfirmView,
+  confirmHash,
+  confirmView,
+  marksOf,
+  trusted,
+} from "./confirm.ts";
 export {
   CONVERSATION,
   type ConversationInfo,

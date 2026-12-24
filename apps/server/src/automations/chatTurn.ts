@@ -327,7 +327,7 @@ function rowsOf(slots: Record<string, ReplySlot>): Record<string, RowsOf> | null
   }
   return Object.keys(out).length ? out : null;
 }
-const painted = (replies: HistoryTurn["replies"]): Reply[] =>
+export const painted = (replies: HistoryTurn["replies"]): Reply[] =>
   replies.map((r) => ({
     component: r.component,
     data: Object.fromEntries(Object.entries(r.data).map(([k, v]) => [k, paint(v)])),
@@ -352,7 +352,7 @@ const ASK_CONTROL: Record<AskAnswer, AskView["control"]> = {
  */
 const askOf = (store: UserStore, run: string, trust: RunHand["trust"]): AskView | null =>
   askCard(store, run, trust)?.view ?? null;
-function askCard(
+export function askCard(
   store: UserStore,
   run: string,
   trust: RunHand["trust"],
@@ -612,19 +612,19 @@ export function chatRunEnded(store: UserStore, run: string, e: Execution | null,
     status: t ? t.status : "stopped",
     replies: [...before.filter((x) => x.component === "asked"), ...replyOf(e)],
     pending: t?.pending ?? null,
-    error: t ? t.error : state === "failed" ? "run-failed" : "run-cancelled",
+    error: t ? t.error : state === "cancelled" ? "run-cancelled" : "run-failed",
     at,
   });
 }
 
 /** The run as its wait keeps it, while it still waits for the step's other questions. */
-function waitingOf(store: UserStore, run: string): Execution | null {
+export function waitingOf(store: UserStore, run: string): Execution | null {
   const w = store.journal.automationWait(run);
   return w ? (JSON.parse(w.execution) as Execution) : null;
 }
 
 /** A question of the card with his answer, as the turn keeps it: the option he chose by its value, his words as his. */
-function askedOf(
+export function askedOf(
   store: UserStore,
   shown: AskView,
   q: RunQuestion,

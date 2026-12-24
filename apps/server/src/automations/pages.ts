@@ -403,9 +403,9 @@ export const fedBlocks = (store: UserStore): ReadonlyMap<string, FedBlock[]> =>
 
 /**
  * What this server knows of pages and automations beside the first of it: an app offers each only when it is here, so it
- * goes on working with the server of before (F17's third part).
+ * goes on working with the server of before (F17's third part). `assistant`: «El asistente» of «La pueden iniciar» (AU-142).
  */
-export const KNOWS = ["rows", "feeds", "open", "names"] as const;
+export const KNOWS = ["rows", "feeds", "open", "names", "assistant"] as const;
 
 /** What the app needs to connect a page and the automations: those a button may start, and the buttons of each. */
 export function pagesAndAutomations(store: UserStore): {
