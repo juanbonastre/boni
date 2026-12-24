@@ -1018,6 +1018,70 @@ describe("the store", () => {
     expect(store.get(b.entity.id)?.entity.values.f_nota).toBe("sin número");
   });
 
+  it("undoing a run after its column changed kind or lost an option leaves a value the column takes (task 245)", () => {
+    const { store } = fresh();
+    const title = { f_titulo: { value: "A", label: OWNER } };
+    const nota = (value: string | number) => ({ f_nota: { value, label: OWNER } });
+    const of = (id: string, f = "f_nota") => store.get(id)?.entity.values[f] ?? null;
+    const good = store.create("t_libro", { ...title, ...nota("12,5") }, me).entity.id;
+    const bad = store.create("t_libro", { ...title, ...nota("sin número") }, me).entity.id;
+    for (const id of [good, bad]) store.update(id, nota("7"), agent("r1"));
+    store.applySchema(
+      { op: "change_field_type", type: "t_libro", field: "f_nota", to: "number" },
+      me,
+    );
+    store.undoRun("r1", me);
+    // As the change of kind did with every other: the number it says, or empty.
+    expect([of(good), of(bad)]).toEqual([12.5, null]);
+    // The column a text again since: what was there, as it was.
+    store.update(good, nota(3), agent("r2"));
+    store.applySchema(
+      { op: "change_field_type", type: "t_libro", field: "f_nota", to: "text" },
+      me,
+    );
+    store.applySchema(
+      { op: "change_field_type", type: "t_libro", field: "f_nota", to: "number" },
+      me,
+    );
+    store.undoRun("r2", me);
+    expect(of(good)).toBe(12.5);
+
+    // A list: an option taken out since is not put back, and one that became a text goes by its name.
+    const list = (options: { id: string; name: string; label: typeof OWNER }[]) =>
+      store.applySchema({ op: "set_options", type: "t_libro", field: "f_lista", options }, me);
+    store.applySchema(
+      {
+        op: "add_field",
+        type: "t_libro",
+        field: {
+          id: "f_lista",
+          key: "lista",
+          name: "Lista",
+          type: "multiselect",
+          label: OWNER,
+          options: [
+            { id: "o_1", name: "Uno", label: OWNER },
+            { id: "o_2", name: "Dos", label: OWNER },
+          ],
+        },
+      },
+      me,
+    );
+    const lista = (value: string[]) => ({ f_lista: { value, label: OWNER } });
+    store.update(good, lista(["o_1", "o_2"]), me);
+    store.update(good, lista(["o_2"]), agent("r3"));
+    list([{ id: "o_2", name: "Dos", label: OWNER }]);
+    store.undoRun("r3", me);
+    expect(of(good, "f_lista")).toEqual(["o_2"]);
+    store.update(good, { f_lista: { value: null, label: OWNER } }, agent("r4"));
+    store.applySchema(
+      { op: "change_field_type", type: "t_libro", field: "f_lista", to: "text" },
+      me,
+    );
+    store.undoRun("r4", me);
+    expect(of(good, "f_lista")).toBe("Dos");
+  });
+
   it("taking back a change of kind never overwrites a value written since, nor waits on another field; a run takes back its own, and its redo keeps the rule (task 209)", () => {
     const { store } = fresh();
     const note = (value: string | null) => ({ f_nota: { value, label: OWNER } });

@@ -43,12 +43,19 @@ interface Said {
   text: string;
 }
 
-/** Never words of the text: what draws, plays or is pressed, and a formula's source beside the formula. */
+/** Never words of the text: what draws, plays or is filled in, and a formula's source beside the formula. */
 const SKIPPED = new Set(
-  "head style script title template noscript svg annotation annotation-xml video audio canvas iframe object select textarea button input".split(
+  "head style script title template noscript svg annotation annotation-xml video audio canvas iframe object select textarea input".split(
     " ",
   ),
 );
+/**
+ * Whether this HTML is what Boni's editor of text puts on the clipboard: its engine's mark on bare boxes. Other editors
+ * made with the same engine leave the mark on paragraphs and lists of their own, which are a format to keep (task 245).
+ */
+export const copiedHere = (html: string): boolean =>
+  html.includes("data-pm-slice") && !/<(?!\/?(?:html|head|body|meta|div)\b|!--)/i.test(html);
+
 /** What starts and ends a line. */
 const BLOCKS = new Set(
   "address article aside blockquote body center dd details dialog div dl dt fieldset figcaption figure footer form header hgroup html legend li main nav ol p section summary table tbody td tfoot th thead tr ul".split(
@@ -71,10 +78,25 @@ function css(style: string, name: string): string {
 const hidden = (el: Element, style: string) =>
   el.hasAttribute("hidden") ||
   css(style, "display") === "none" ||
+  css(style, "visibility") === "collapse" ||
   css(style, "mso-hide") === "all" ||
   css(style, "mso-list") === "ignore" ||
   // A formula drawn beside itself (KaTeX): once is enough.
   (el.getAttribute("aria-hidden") === "true" && !!el.parentElement?.querySelector("math"));
+/** A column that is not seen, by its `<col>`: how many it says it is of, from the first. */
+function hiddenColumns(table: Element): Set<number> {
+  const out = new Set<number>();
+  let at = 0;
+  const cols = children(table).flatMap((x) => (tagOf(x) === "colgroup" ? children(x) : [x]));
+  for (const col of cols) {
+    if (tagOf(col) !== "col") continue;
+    const n = span(col, "span");
+    const style = cssOf(col);
+    const gone = hidden(col, style) || css(style, "visibility") === "collapse";
+    for (let k = 0; k < n; k++, at++) if (gone) out.add(at);
+  }
+  return out;
+}
 const kept = (ws: string) => ws.startsWith("pre") || ws === "break-spaces";
 
 /** The formats inside an element: its tag's, then what its own style says over it. */
@@ -341,13 +363,21 @@ export function blocksOfHtml(html: string, newId: () => string, above = 0): Bloc
   };
 
   const table = (el: Element, s: Style, depth: number) => {
-    const trs = children(el).flatMap((x) =>
-      tagOf(x) === "tr" ? [x] : /^t(head|body|foot)$/.test(tagOf(x)) ? children(x) : [],
-    );
+    const seen = (x: Element) => !hidden(x, cssOf(x));
+    // What a sheet hides (a row filtered out, a column) was not in what was selected on the screen.
+    const trs = children(el)
+      .filter(seen)
+      .flatMap((x) =>
+        tagOf(x) === "tr" ? [x] : /^t(head|body|foot)$/.test(tagOf(x)) ? children(x) : [],
+      )
+      .filter(seen);
+    const gone = hiddenColumns(el);
     // Its title is a line over it.
     for (const x of children(el))
       if (tagOf(x) === "caption") within({ kind: "text" }, () => visit(x, s, depth));
     const rows: Ch[][][] = [];
+    /** A cell of the row that is not seen; it holds its column. */
+    const unseen: Ch[] = [];
     /** Cells of a row above that reach down: how many rows more, by column. */
     const down: number[] = [];
     const nested = !!el.querySelector("table") || el.getAttribute("role") === "presentation";
@@ -365,21 +395,26 @@ export function blocksOfHtml(html: string, newId: () => string, above = 0): Bloc
           covered();
           const wide = span(td, "colspan");
           const tall = span(td, "rowspan");
-          const words = cell(td, s);
+          const shown = seen(td);
+          let words = shown ? cell(td, s) : unseen;
           for (let k = 0; k < wide; k++) {
             if (tall > 1) down[row.length] = tall - 1;
-            row.push(k ? [] : words);
+            // Of several columns, its words are in the first one that is seen.
+            const here = !shown || !gone.has(row.length);
+            row.push(here ? words : []);
+            if (shown && here) words = [];
           }
         }
         covered();
-        if (row.some((c) => c.length)) rows.push(row);
+        const shown = row.filter((c, i) => c !== unseen && !gone.has(i));
+        if (shown.some((c) => c.length)) rows.push(shown);
       }
     const width = Math.max(0, ...rows.map((r) => r.length));
     // One column, or tables that hold tables, place a page's things: what is in them, line by line.
     if (nested || width < 2) {
       flush();
       for (const tr of trs)
-        for (const td of children(tr)) {
+        for (const td of children(tr).filter(seen)) {
           walk(td, styled(td, "td", cssOf(td), s), depth);
           breaks();
         }
@@ -416,6 +451,10 @@ export function blocksOfHtml(html: string, newId: () => string, above = 0): Bloc
     const s = styled(el, tag, style, s0);
     if (tag === "br") return breaks();
     if (tag === "img") return say(altOf(el, style), { ...s, pre: false });
+    // Two buttons side by side are two words.
+    const by = el.previousSibling;
+    if (tag === "button" && by?.nodeType === ELEMENT && tagOf(by as Element) === "button")
+      say(" ", { ...s, pre: false });
     // Word's lists are paragraphs that say their list and level, their dot or number written apart; its headings too.
     const word = /\blevel([1-9])\b/.exec(css(style, "mso-list"));
     const label = word ? wordLabel(el) : "";
@@ -497,7 +536,8 @@ function codeOf(pre: Element): string {
         const tag = tagOf(n as Element);
         if (tag === "br") text += "\n";
         else if (tag === "img") text += altOf(n as Element, cssOf(n as Element));
-        else if (!SKIPPED.has(tag)) {
+        // «Copy», over the lines, is not one of them.
+        else if (!SKIPPED.has(tag) && tag !== "button") {
           read(n as Element);
           if (tag === "div" && !text.endsWith("\n")) text += "\n";
         }

@@ -44,6 +44,7 @@ import {
   type SavedView,
   SYS,
   savedViewsOf,
+  textMark,
 } from "@boni/views";
 import { startsByBoni } from "./flowTriggers.ts";
 import { FOLDER_FIELD, mimeOf } from "./paths.ts";
@@ -478,6 +479,7 @@ export function listRows(
 ): {
   rows: DataRow[];
   titles: Record<string, string>;
+  purged?: string[];
   total: number;
   next: string | null;
   ghosts: GhostRow[];
@@ -596,12 +598,15 @@ export function flowRowOf(sys: SystemCollections, id: string): DataRow | null {
   return e ? flowRow(e) : null;
 }
 
-/** Rows of a type as a table shows them, with the titles of what their relations point to. */
+/**
+ * Rows of a type as a table shows them, with the titles of what their relations point to; `purged`, those of them that
+ * were deleted for good, which have no title and are not one left untitled (task 245).
+ */
 export function asShown(
   store: UserStore,
   def: TypeDef,
   entities: readonly Entity[],
-): { rows: DataRow[]; titles: Record<string, string> } {
+): { rows: DataRow[]; titles: Record<string, string>; purged?: string[] } {
   const types = store.schema().types;
   const rows = entities.map((e) => {
     // A daughter with a title field of her own (moved in with it) shows it in her mother's title column.
@@ -618,18 +623,20 @@ export function asShown(
     };
   });
   const titles: Record<string, string> = {};
+  const purged: string[] = [];
   for (const f of def.fields.filter((x) => x.type === "relation")) {
     for (const r of rows) {
       const v = r.values[f.id];
       for (const id of Array.isArray(v) ? v : typeof v === "string" ? [v] : []) {
         if (titles[id] !== undefined) continue;
         const e = store.get(id);
+        if (!e) purged.push(id);
         const tf = e ? types[e.entity.type]?.titleField : undefined;
         titles[id] = e && tf ? String(e.entity.values[tf] ?? "") : "";
       }
     }
   }
-  return { rows, titles };
+  return { rows, titles, ...(purged.length ? { purged } : {}) };
 }
 
 const writesOf = (
@@ -917,6 +924,8 @@ export function updateRow(
   body?: unknown,
   was?: unknown,
   bodyPart?: unknown,
+  /** The marks (`textMark`) of the texts this one was written on: over any other, nothing is written (task 245). */
+  bodyWas?: unknown,
 ) {
   const e = store.get(id);
   if (!e || e.entity.deleted !== undefined || !userTypes(store).some((t) => t.id === e.entity.type))
@@ -934,6 +943,9 @@ export function updateRow(
     if (text !== undefined) {
       if (typeof text !== "string") throw new DataError("bad-body");
       if (text.length > MAX_LONGTEXT) throw new DataError("too-long", { max: MAX_LONGTEXT });
+      const now = e.entity.body ?? "";
+      if (Array.isArray(bodyWas) && now !== text && !bodyWas.includes(textMark(now)))
+        throw new DataError("text-changed", { text: now, ...markOf(now) });
       const def = userTypes(store).find((t) => t.id === e.entity.type);
       writes[BODY] = {
         value: text || null,

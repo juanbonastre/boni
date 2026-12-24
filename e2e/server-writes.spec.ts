@@ -25,6 +25,8 @@ const ACCOUNTS = [
   "hugo",
   "irene",
   "julia",
+  "karim",
+  "lola",
 ] as const;
 type Account = (typeof ACCOUNTS)[number];
 
@@ -874,3 +876,101 @@ test("on a phone, in English: a text over the limit, a refused change, the quest
   );
   await context.close();
 });
+
+test("task 245 · two tabs of one browser: what waited in one does not write over what the other changed", async ({
+  page,
+  context,
+}) => {
+  await connect(page, "karim");
+  // The same session, as a tab opened beside it has it.
+  const other = await context.newPage();
+  await other.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+  await expect(ev(other, "Clase de yoga")).toHaveCount(1);
+  await other.route("**/api/apply", (r) => r.abort("internetdisconnected"));
+  await rename(other, "Clase de yoga", "Yoga sin red");
+  await rename(page, "Clase de yoga", "Yoga a las siete");
+  const title = async () => (await mcp("karim").read(noteOf("karim", YOGA)))?.title;
+  await expect.poll(title).toBe("Yoga a las siete");
+  await other.unroute("**/api/apply");
+  await rename(other, "Dentista", "Dentista de Ana");
+  await expect(other.locator(".toast")).toContainText(CONFLICT);
+  await expect(ev(other, "Yoga a las siete")).toHaveCount(1);
+  expect(await title()).toBe("Yoga a las siete");
+  // What nobody else touched goes, and each goes on writing after the other.
+  await expect
+    .poll(async () => (await mcp("karim").read(noteOf("karim", DENTISTA)))?.title)
+    .toBe("Dentista de Ana");
+  await expect(ev(page, "Dentista de Ana")).toHaveCount(1);
+  await rename(page, "Dentista de Ana", "Dentista el lunes");
+  await expect(ev(other, "Dentista el lunes")).toHaveCount(1);
+  // Loaded again, a tab is the same one to the server: what it sent just before is no other's.
+  const by: unknown[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/apply") && by.push(r.postDataJSON().by));
+  await rename(page, "Dentista el lunes", "Dentista el martes");
+  await expect.poll(() => by.length).toBeGreaterThan(0);
+  const sent = () => new Set(by.map((x) => JSON.stringify(x)));
+  await expect(ev(other, "Dentista el martes")).toHaveCount(1);
+  await page.reload();
+  const before = by.length;
+  await rename(page, "Dentista el martes", "Dentista el jueves");
+  await expect.poll(() => by.length).toBeGreaterThan(before);
+  expect(sent().size).toBe(1);
+  await expect(ev(other, "Dentista el jueves")).toHaveCount(1);
+});
+
+for (const phone of [false, true])
+  test(`task 245 · with no date column left, the calendar says so, not «Sin conexión», ${phone ? "on a phone, in English" : "on a computer"}`, async ({
+    browser,
+  }) => {
+    const who = "lola";
+    const context = await browser.newContext(
+      phone
+        ? { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }
+        : { viewport: { width: 1280, height: 800 } },
+    );
+    const page = await context.newPage();
+    const { token } = await (
+      await fetch(`${url}/api/login`, {
+        method: "POST",
+        body: JSON.stringify({ user: who, password: PASSWORD, device: "Móvil de prueba" }),
+      })
+    ).json();
+    // One taken away on its page in Boni («Calendario»), the other by deleting its only date column.
+    const none = { date: null, start: null, end: null, endDate: null, endTime: null, time: null };
+    const headers = { authorization: `Bearer ${token}` };
+    for (const send of [
+      () =>
+        fetch(`${url}/api/data/types/t_planes/roles`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ roles: none }),
+        }),
+      () => fetch(`${url}/api/data/types/t_docencia/fields/f_date`, { method: "DELETE", headers }),
+    ]) {
+      const gone = await send();
+      // The second time (the other size), its column has gone already.
+      expect([200, 404], await gone.text()).toContain(gone.status);
+    }
+    const snap = await fetch(`${url}/api/snapshot`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(snap.status).toBe(403);
+    await page.goto(`/?now=${NOW}&tz=Europe/Madrid`);
+    await page.waitForSelector(".ev");
+    await page.evaluate(
+      ([to, user, password, locale]) =>
+        // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+        (window as any).__app.getState().setSettings({ locale }) ??
+        // biome-ignore lint/suspicious/noExplicitAny: test hook exposed by main.tsx
+        (window as any).__app.getState().connectServer(to, user, password),
+      [url, who, PASSWORD, phone ? "en" : "es"],
+    );
+    const notice = page.locator(".vault-notice");
+    await expect(notice).toHaveText(
+      phone ? "No calendar has a date column" : "Ningún calendario tiene una columna de fecha",
+    );
+    const box = (await notice.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(phone ? 390 : 1280);
+    await context.close();
+  });

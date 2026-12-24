@@ -4,7 +4,7 @@
  * once (the desktop's main process takes each out when its answer comes, even with the window gone); the next start
  * sends them again, and what the device shows meanwhile is them. Calendar's queue does the same (task 98).
  */
-import { emptyPage, type PageLimitPassed, type PageSpec, pageLimits } from "@boni/views";
+import { emptyPage, type PageLimitPassed, type PageSpec, pageLimits, textMark } from "@boni/views";
 import type { DataRow, DataValue, Page } from "./agent.ts";
 
 export interface PagePatch {
@@ -24,6 +24,21 @@ export interface PageBase {
   icon: string;
   spec: PageSpec;
 }
+
+/**
+ * What a note's kept text was made on (task 245): the server's text then (`base`), which a refusal for having changed is
+ * merged against, and the marks (`textMark`) of that one and of those sent from here since (`was`): the server writes
+ * the text only over one of them.
+ */
+export interface BodyMade {
+  base: string;
+  was: string[];
+}
+/** `made` with one more text the server may have from here. */
+export const alsoSent = (made: BodyMade, text: string): BodyMade => ({
+  ...made,
+  was: [...new Set([...made.was, textMark(text)])].slice(-20),
+});
 
 /**
  * A page's copy as its base. One with no version (a device's copy of an app before task 209, a page this version
@@ -79,6 +94,8 @@ export type UnsentWrite = {
       kind: "row";
       values: Record<string, DataValue>;
       body?: string;
+      /** What its text was made on; with none it is written over whatever there is. */
+      bodyMade?: BodyMade;
       /**
        * Each field's values this device knows it had (task 211, problem 22): the one it was changed from and those
        * written here since. The server writes the field only over one of them. None for a field: written as it is.
@@ -137,13 +154,14 @@ export const rowWrite = (
   body: string | undefined,
   at: number,
   was?: Record<string, DataValue[]>,
-): UnsentWrite => ({
+  made?: BodyMade,
+): RowWrite => ({
   path: `api/data/rows/${encodeURIComponent(id)}`,
   at,
   id,
   kind: "row",
   values,
-  ...(body !== undefined ? { body } : {}),
+  ...(body !== undefined ? { body, ...(made ? { bodyMade: made } : {}) } : {}),
   ...(was && Object.keys(was).length ? { was } : {}),
 });
 
@@ -180,7 +198,7 @@ export function partsOf(w: UnsentWrite): UnsentWrite[] {
     ...Object.entries(w.values).map(([f, v]) =>
       rowWrite(w.id, { [f]: v }, undefined, w.at, wasFor(w.was, { [f]: v })),
     ),
-    ...(w.body !== undefined ? [rowWrite(w.id, {}, w.body, w.at)] : []),
+    ...(w.body !== undefined ? [rowWrite(w.id, {}, w.body, w.at, undefined, w.bodyMade)] : []),
   ];
 }
 
@@ -188,7 +206,7 @@ export function partsOf(w: UnsentWrite): UnsentWrite[] {
 export const carries = (w: UnsentWrite, part: UnsentWrite) =>
   JSON.stringify(without(part, w)) !== JSON.stringify(part);
 
-type RowWrite = Extract<UnsentWrite, { kind: "row" }>;
+export type RowWrite = Extract<UnsentWrite, { kind: "row" }>;
 
 /**
  * What each field of `a` then `b` is known to have had: what `a` knew, what `a` wrote (its request may have reached the
@@ -208,6 +226,15 @@ function wasOf(a: RowWrite, b: RowWrite): Record<string, DataValue[]> {
   return out;
 }
 
+/** What the text of `a` then `b` was made on: what `a`'s was, which may have reached the server. */
+function madeOf(a: RowWrite, b: RowWrite): BodyMade | undefined {
+  if (b.body === undefined) return a.bodyMade;
+  if (a.body === undefined) return b.bodyMade;
+  if (!a.bodyMade || !b.bodyMade) return undefined;
+  const { base, was } = alsoSent(a.bodyMade, a.body);
+  return { base, was: [...new Set([...was, ...b.bodyMade.was])].slice(-20) };
+}
+
 /** `was` for the fields `values` still has. */
 const wasFor = (was: RowWrite["was"], values: Record<string, DataValue>) =>
   was && Object.fromEntries(Object.entries(was).filter(([f]) => f in values));
@@ -217,7 +244,7 @@ export function withoutFields(w: UnsentWrite, fields: readonly string[]): Unsent
   if (w.kind !== "row") return w;
   const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => !fields.includes(f)));
   if (!Object.keys(values).length && w.body === undefined) return null;
-  return rowWrite(w.id, values, w.body, w.at, wasFor(w.was, values));
+  return rowWrite(w.id, values, w.body, w.at, wasFor(w.was, values), w.bodyMade);
 }
 
 /** A page's write as one of a page that is not in the trash. */
@@ -240,7 +267,14 @@ export function merged(list: readonly UnsentWrite[], w: UnsentWrite): UnsentWrit
         // trash (`gone`), only if the later one says so.
         { ...inPlace(a), ...w, patch: { ...a.patch, ...w.patch } }
       : a.kind === "row" && w.kind === "row"
-        ? rowWrite(w.id, { ...a.values, ...w.values }, w.body ?? a.body, w.at, wasOf(a, w))
+        ? rowWrite(
+            w.id,
+            { ...a.values, ...w.values },
+            w.body ?? a.body,
+            w.at,
+            wasOf(a, w),
+            madeOf(a, w),
+          )
         : w;
   return list.map((x, j) => (j === i ? next : x));
 }
@@ -293,7 +327,7 @@ function only(w: UnsentWrite, k: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([f]) => f in k.values));
     const body = k.body === undefined ? undefined : w.body;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values));
+    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
   }
   return w;
 }
@@ -310,7 +344,7 @@ function without(w: UnsentWrite, c: UnsentWrite): UnsentWrite | null {
     const values = Object.fromEntries(Object.entries(w.values).filter(([k]) => !(k in c.values)));
     const body = c.body === undefined ? w.body : undefined;
     if (!Object.keys(values).length && body === undefined) return null;
-    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values));
+    return rowWrite(w.id, values, body, w.at, wasFor(w.was, values), w.bodyMade);
   }
   return w;
 }
@@ -360,10 +394,21 @@ export function failedAgain(
 }
 
 /**
- * A kept page write's base and marks as the device gave them: dropped when not of their shape. A text with no base
+ * What a kept write was made on (a page's base and marks, a note's text) as the device gave it: dropped when not of its
+ * shape. A text with no base
  * (kept by an app before task 209) has an empty one, so it is joined with what the server has, never written over it.
  */
 function checked(w: KeptWrite, made: boolean): KeptWrite {
+  if (w.kind === "row" && w.bodyMade !== undefined) {
+    const { bodyMade: m, ...rest } = w;
+    const ok =
+      m &&
+      typeof m === "object" &&
+      typeof m.base === "string" &&
+      Array.isArray(m.was) &&
+      m.was.every((x) => typeof x === "string");
+    return ok ? w : rest;
+  }
   if (w.kind !== "page") return w;
   const { base, sent, ...rest } = w;
   const okBase =

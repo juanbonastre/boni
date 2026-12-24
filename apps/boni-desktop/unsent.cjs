@@ -71,6 +71,7 @@ const without = (w, gone) => {
   for (const f of gone) {
     if (f === "body") {
       delete out.body;
+      delete out.bodyMade;
       continue;
     }
     const dot = f.indexOf(".");
@@ -101,6 +102,18 @@ const wasOf = (a, b) => {
 };
 
 /**
+ * What the text of `a` then `b` was made on (task 245, `madeOf` in core/unsent.ts): what `a`'s was, and the marks both
+ * know. The page adds the mark of `a`'s own text as it sends it. One either writes over anything stays so.
+ */
+const madeOf = (a, b) => {
+  if (b.body === undefined) return a.bodyMade;
+  if (a.body === undefined) return b.bodyMade;
+  if (!Array.isArray(a.bodyMade?.was) || !Array.isArray(b.bodyMade?.was)) return undefined;
+  const was = [...new Set([...a.bodyMade.was, ...b.bodyMade.was])].slice(-20);
+  return { base: a.bodyMade.base, was };
+};
+
+/**
  * `later` over `earlier`, one level down: a page's patch, a row's values with what they had (its body is the later
  * one's if it has one). In the trash (`gone`) only if the later one says so: restored since, it goes.
  */
@@ -114,6 +127,9 @@ const joined = (earlier, later) => {
     if (Object.keys(was).length) out.was = was;
     else delete out.was;
   }
+  const made = madeOf(earlier, later);
+  if (made) out.bodyMade = made;
+  else delete out.bodyMade;
   if (!later.gone) delete out.gone;
   return out;
 };

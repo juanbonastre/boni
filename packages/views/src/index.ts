@@ -96,4 +96,5 @@ export {
   templateChanges,
   templatePage,
 } from "./templates.ts";
+export { textMark } from "./textMark.ts";
 export { type ViewComponent, type ViewSpec, viewErrors, viewRows } from "./views.ts";

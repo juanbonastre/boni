@@ -165,7 +165,7 @@ export function computeBlock(
   types: Readonly<Record<string, TypeDef>>,
   entities: (type: string) => Entity[],
   o: DayClock & {
-    titleOf?: (id: string) => string;
+    titleOf?: (id: string) => string | null;
     controls?: readonly ControlBlock[];
     lang?: ChartLang;
   },
@@ -205,7 +205,7 @@ export function blockRows(
   types: Readonly<Record<string, TypeDef>>,
   entities: (type: string) => Entity[],
   o: DayClock & {
-    titleOf?: (id: string) => string;
+    titleOf?: (id: string) => string | null;
     drill?: string | null;
     controls?: readonly ControlBlock[];
   },

@@ -14,6 +14,7 @@ import {
   layoutSpans,
   monthWeeks,
   startOfWeek,
+  timedSpan,
   toLocal,
   weekday,
 } from "./index.ts";
@@ -74,6 +75,27 @@ describe("timezones", () => {
     const july = daysFromCivil(2025, 7, 1);
     expect(fromLocalNear(july, 600, tz, winter)).toBe(fromLocal(july, 600, tz));
     expect(fromLocalNear(day, 600, tz, summer)).toBe(fromLocal(day, 600, tz));
+  });
+  it("reads a time told twice as the first of the two in every zone, and an end told again after its start as the second (task 245)", () => {
+    for (const [zone, day, utc] of [
+      [tz, daysFromCivil(2025, 10, 26), "2025-10-26T00:30:00Z"],
+      ["Europe/London", daysFromCivil(2025, 10, 26), "2025-10-26T00:30:00Z"],
+      ["America/New_York", daysFromCivil(2025, 11, 2), "2025-11-02T05:30:00Z"],
+      ["Australia/Sydney", daysFromCivil(2025, 4, 6), "2025-04-05T15:30:00Z"],
+    ] as const) {
+      const first = Date.parse(utc);
+      const { minute } = toLocal(first, zone);
+      expect(fromLocal(day, minute, zone)).toBe(first);
+      expect(toLocal(first + 3_600_000, zone)).toEqual({ day, minute });
+      const at = (m: number) => ({ day, minute: m });
+      // Half an hour and an hour from there, as the clock tells their ends.
+      expect(timedSpan(at(minute), at(minute - 30), zone).end - first).toBe(1_800_000);
+      expect(timedSpan(at(minute), at(minute), zone).end - first).toBe(3_600_000);
+      expect(fromLocal(day, 240, zone)).toBe(fromLocal(day, 0, zone) + 5 * 3_600_000);
+    }
+    // In spring nothing is told twice.
+    const spring = daysFromCivil(2025, 3, 30);
+    expect(fromLocal(spring, 210, tz)).toBe(Date.parse("2025-03-30T01:30:00Z"));
   });
   it("formats minutes", () => {
     expect(formatMinute(7 * 60, true)).toBe("07:00");

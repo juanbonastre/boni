@@ -14,6 +14,7 @@ import {
   savedViewsOf,
   withoutRetired,
 } from "@boni/views";
+import { translator } from "../i18n.ts";
 import { ApiError, NotConfiguredError, offlineError, type Transport } from "./api.ts";
 import {
   parseActions,
@@ -27,6 +28,7 @@ import {
 import { type BlockResult, type DataBlock, parseBlockResults } from "./blocks.ts";
 import { type BodyPart, bodySender } from "./bodyPart.ts";
 import type { MapEdgeKind, MapEdgeLike, MapKind, MapNodeLike } from "./flowLayout.ts";
+import { formatLanguage } from "./format.ts";
 import { type MemoryItem, type MemoryPart, parseMemories, parseMemory } from "./memories.ts";
 import { type Pointed, type PointedRef, readRef } from "./pointing.ts";
 import { tracked } from "./wait.ts";
@@ -333,7 +335,7 @@ export function parseAskedRow(v: unknown): AskedRow | null {
   if (!action) return null;
   const row =
     isObj(v.row) && typeof v.row.id === "string"
-      ? { id: v.row.id.slice(0, 80), title: str(v.row.title, 300) ?? "" }
+      ? { id: v.row.id.slice(0, 80), title: cut(v.row.title, 300) }
       : null;
   const values = isObj(v.values)
     ? Object.entries(v.values)
@@ -358,7 +360,7 @@ export function parseAskedRow(v: unknown): AskedRow | null {
     pg && pageId && (pg.change === "value" || pg.change === "block")
       ? {
           id: pageId,
-          title: str(pg.title, 300) ?? "",
+          title: cut(pg.title, 300),
           change: pg.change as "value" | "block",
           ...(control ? { control } : {}),
         }
@@ -2579,6 +2581,9 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 200): string | null =>
   typeof v === "string" && v.length <= max ? v : null;
+/** A title only to be read: a longer one is cut, never left out as if it had none (task 245). */
+const cut = (v: unknown, max: number): string =>
+  typeof v !== "string" ? "" : v.length > max ? `${v.slice(0, max - 1)}…` : v;
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
 
@@ -3171,10 +3176,26 @@ function ghostList(b: unknown): DataRow[] {
   });
 }
 
+/**
+ * The titles of what some rows point to, as an answer has them: what was deleted for good says so (`purged`; a server
+ * before 0.8.136 does not tell it from a row with no title).
+ */
+function titlesIn(b: unknown): Record<string, string> {
+  const titles: Record<string, string> = {};
+  if (!isObj(b)) return titles;
+  if (isObj(b.titles))
+    for (const [k, x] of Object.entries(b.titles))
+      if (typeof x === "string") titles[k] = x.slice(0, 300);
+  if (Array.isArray(b.purged))
+    for (const id of b.purged)
+      if (typeof id === "string") titles[id] = translator(formatLanguage())("db.rel.purged");
+  return titles;
+}
+
 function rowList(b: unknown) {
   const rows =
     isObj(b) && Array.isArray(b.rows) ? b.rows.map(parseRow).filter((x): x is DataRow => !!x) : [];
-  const titles = isObj(b) && isObj(b.titles) ? (b.titles as Record<string, string>) : {};
+  const titles = titlesIn(b);
   // Each row's system columns (decided 2026-10-24), when the server keeps them.
   const columns: Record<string, SystemColumns> = {};
   if (isObj(b) && isObj(b.columns))
@@ -3207,6 +3228,16 @@ export function changedIn(e: unknown): { fields: string[]; row: DataRow } | null
     : [];
   return row && fields.length ? { fields, row } : null;
 }
+
+/** The server refused a note's text because it changed since it was read, and the text it has now (task 245). */
+export const textChangedIn = (e: unknown): string | null =>
+  e instanceof ApiError &&
+  e.status === 409 &&
+  e.code === "text-changed" &&
+  isObj(e.body) &&
+  typeof e.body.text === "string"
+    ? e.body.text
+    : null;
 
 /** The server answered that what was written to is in the trash, or is not there (a server before task 211). */
 export const isGone = (e: unknown) =>
@@ -3581,11 +3612,7 @@ function parseRelated(v: unknown): Related {
       },
     ];
   });
-  const titles: Record<string, string> = {};
-  if (isObj(b.titles))
-    for (const [k, x] of Object.entries(b.titles))
-      if (typeof x === "string") titles[k] = x.slice(0, 300);
-  return { groups, titles };
+  return { groups, titles: titlesIn(b) };
 }
 
 function parseRow(v: unknown): DataRow | null {
@@ -4294,7 +4321,7 @@ export class AgentApi {
       .map((r) => ({
         id: str(r.id, 80) ?? "",
         at: typeof r.at === "number" ? r.at : 0,
-        title: str(r.title, 200) ?? "",
+        title: cut(r.title, 200),
         collection: str(r.collection, 200) ?? "",
       }));
     return { runs: this.runList(list), rejected, autoAccept };
@@ -4603,9 +4630,10 @@ export class AgentApi {
             ]
           : [],
       ),
+      // Whole, however long: the tree renames from it.
       notes: notes.flatMap((n): TreeNote[] =>
         isObj(n) && typeof n.id === "string" && typeof n.type === "string"
-          ? [{ id: n.id, type: n.type, title: str(n.title, 300) ?? "" }]
+          ? [{ id: n.id, type: n.type, title: typeof n.title === "string" ? n.title : "" }]
           : [],
       ),
     };
@@ -4636,7 +4664,7 @@ export class AgentApi {
                 {
                   id: x.id,
                   type: x.type,
-                  title: str(x.title, 300) ?? "",
+                  title: typeof x.title === "string" ? x.title : "",
                   ai: Array.isArray(x.ai)
                     ? x.ai.filter((a): a is string => typeof a === "string").slice(0, 20)
                     : [],
@@ -4778,9 +4806,10 @@ export class AgentApi {
   };
   /**
    * Inicio's «Hoy» on the phone: what the calendars hold today in this device's timezone (the server's today.ts);
-   * empty with no calendar. Null from a server older than it.
+   * empty with no calendar; `total`, how many there are, the ones it leaves out too (a server before 0.8.136 does not
+   * say it). Null from a server older than it.
    */
-  today = async (tz: string): Promise<TodayItem[] | null> => {
+  today = async (tz: string): Promise<{ items: TodayItem[]; total: number } | null> => {
     let b: unknown;
     try {
       b = await this.call("GET", `?tz=${encodeURIComponent(tz)}`, undefined, "api/data/today");
@@ -4788,8 +4817,8 @@ export class AgentApi {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
-    if (!isObj(b) || !Array.isArray(b.items)) return [];
-    return b.items.slice(0, 50).flatMap((x): TodayItem[] => {
+    if (!isObj(b) || !Array.isArray(b.items)) return { items: [], total: 0 };
+    const items = b.items.slice(0, 50).flatMap((x): TodayItem[] => {
       if (!isObj(x)) return [];
       const id = str(x.id, 80);
       const type = str(x.type, 80);
@@ -4799,7 +4828,7 @@ export class AgentApi {
           id,
           type,
           collection: str(x.collection, 80) ?? "",
-          title: str(x.title, 300) ?? "",
+          title: cut(x.title, 300),
           start: typeof x.start === "string" && /^\d\d:\d\d$/.test(x.start) ? x.start : null,
           task: x.task === true,
           done: x.done === true,
@@ -4807,6 +4836,7 @@ export class AgentApi {
         },
       ];
     });
+    return { items, total: typeof b.total === "number" ? b.total : items.length };
   };
   /** A collection's rows, the latest changed first: a part of them, `next` the `after` of the one that follows. */
   dataRows = async (type: string, after?: string) => {
@@ -4877,26 +4907,43 @@ export class AgentApi {
   createRow = (type: string, values: Record<string, DataValue>) => this.newRow(type, { values });
   /** Another row like `copy`, with its values and its text, named `title`. */
   copyRow = (type: string, copy: string, title: string) => this.newRow(type, { copy, title });
-  /** `was`: each field's values this device knows it had; the server refuses the write over any other (`changedIn`). */
+  /**
+   * `was`: each field's values this device knows it had; the server refuses the write over any other (`changedIn`).
+   * `bodyWas`: the same of the text, by their marks (`textChangedIn`); a server before task 245 does not read them.
+   */
   updateRow = async (
     id: string,
     values: Record<string, DataValue>,
     body?: string,
     was?: Record<string, DataValue[]>,
+    bodyWas?: readonly string[],
   ) => {
     const put = async (text: { body?: string; bodyPart?: BodyPart }) => {
       const row = (
         (await this.call(
           "PUT",
           `/${encodeURIComponent(id)}`,
-          { values, ...text, ...(was ? { was } : {}) },
+          {
+            values,
+            ...text,
+            ...(was ? { was } : {}),
+            ...(body !== undefined && bodyWas ? { bodyWas } : {}),
+          },
           "api/data/rows",
         )) as { row?: unknown }
       )?.row;
       return { row: parseRow(row), mark: isObj(row) ? row.bodyMark : undefined };
     };
     const stale = (e: unknown) => e instanceof ApiError && e.code === "body-changed";
-    return (await (body === undefined ? put({}) : this.bodies.send(id, body, put, stale))).row;
+    if (body === undefined) return (await put({})).row;
+    try {
+      return (await this.bodies.send(id, body, put, stale)).row;
+    } catch (e) {
+      const text = textChangedIn(e);
+      if (text !== null && e instanceof ApiError && isObj(e.body))
+        this.bodies.know(id, text, e.body.bodyMark);
+      throw e;
+    }
   };
   dataRow = async (id: string) => {
     const got = (

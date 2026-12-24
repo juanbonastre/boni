@@ -1,5 +1,5 @@
 import type { CollectionProvider, CollectionSnapshot, Row, RowChange } from "@boni/calendar";
-import { type LeftOut, type Outbox, type Remote, RemoteError } from "./remote.ts";
+import { type LeftOut, type Outbox, type Remote, RemoteError, WINDOW } from "./remote.ts";
 
 /** Ids the app gave to rows before the server made them, and the id the server gave them (a note's path). */
 export const aliases = new Map<string, string>();
@@ -96,7 +96,7 @@ export class ServerWriter implements CollectionProvider {
 
   async apply(changes: readonly RowChange[]): Promise<void> {
     if (changes.length === 0) return;
-    this.outbox.push({ base: this.hooks.version(), changes: [...changes] });
+    this.outbox.push({ base: this.hooks.version(), changes: [...changes], by: WINDOW });
     // The request leaves at once and the queue is kept on the device meanwhile: a window closed right after a
     // change (2026-11-04: an event made and the app closed within seconds was gone) must have done one or the other.
     const kept = this.hooks.save(this.outbox);
@@ -160,7 +160,7 @@ export class ServerWriter implements CollectionProvider {
   private hold(e: RemoteError): void {
     const first = !this.holding;
     this.holding = true;
-    if (e.transient) {
+    if (e.transient || e.undated) {
       clearTimeout(this.retry);
       this.retry = setTimeout(() => void this.flush(), this.wait);
       this.wait = Math.min(RETRY_MAX_MS, this.wait * 2);
@@ -196,7 +196,8 @@ export class ServerWriter implements CollectionProvider {
       const late = setTimeout(() => ctrl.abort(), ANSWER_MS);
       let left: readonly LeftOut[] = [];
       try {
-        const r = await remote.apply(base, changes, ctrl.signal);
+        const by = [...new Set(batches.map((b) => b.by ?? ""))];
+        const r = await remote.apply(base, changes, ctrl.signal, by);
         left = r.left ?? [];
         for (const [id, path] of Object.entries(r.aliases)) aliases.set(id, path);
         this.taken.push({ version: r.version, changes });
@@ -209,7 +210,11 @@ export class ServerWriter implements CollectionProvider {
       } catch (e) {
         // No connection, no session, or a server on its way (a 502 from the proxy while it restarts: on 2026-11-04
         // a deploy's 502 dropped an event the owner had just made): kept, and sent again in a while (`hold`).
-        if (e instanceof RemoteError && (e.transient || e.kind === "unauthorized")) {
+        if (
+          e instanceof RemoteError &&
+          // With no calendar, until its date column is back: it was not refused for what it says.
+          (e.transient || e.undated || e.kind === "unauthorized")
+        ) {
           // The connection came back while this one hung.
           if (this.back) {
             this.back = false;

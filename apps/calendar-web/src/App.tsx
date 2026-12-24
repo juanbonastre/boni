@@ -299,9 +299,11 @@ function ServerNotice() {
           ? t("server.status.login")
           : remote.status === "offline"
             ? (remote.message ?? t("server.status.connecting"))
-            : t("server.status.connecting")}
+            : remote.status === "undated"
+              ? t("server.undated")
+              : t("server.status.connecting")}
       </span>
-      {remote.status !== "connecting" && (
+      {remote.status !== "connecting" && remote.status !== "undated" && (
         <button
           type="button"
           className="btn"

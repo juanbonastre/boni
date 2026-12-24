@@ -282,6 +282,8 @@ export interface Options {
   live?: { events: unknown[]; ms: number };
   /** Inicio's «Hoy» (`/api/data/today`): today's items of the calendars; null: a server without it. */
   today?: unknown[] | null;
+  /** How many things there are today, the ones «Hoy» leaves out too (task 245); without it, the answer does not say. */
+  todayTotal?: number;
   /**
    * «Memoria» (`/api/data/memories`): what Boni remembers, as the server's `MemoryView`s, kept here as it keeps them
    * (its versions, its 409 «changed», its «Deshacer»); null: a server without it (0.8.133). Default: nothing.
@@ -452,7 +454,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
   await page.addInitScript(
     ({ examples, opts, pages, boni, money }) => {
       const w = window as unknown as Record<string, unknown>;
-      const { refusal, sameName, nameWith, kept } =
+      const { refusal, sameName, nameWith, kept, textMark } =
         w.__serverRules as typeof import("./server-rules.ts");
       const record = (key: string, v: string) => {
         const list = (w[key] as string[] | undefined) ?? [];
@@ -527,6 +529,12 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       // it is now (task 209).
       for (const x of pageList) x.version ??= 1;
       const SHARED = "boni-e2e-pages";
+      // The page made for each id the app gave: a create sent again (its answer lost, the window loaded again) is the
+      // same page, as the server has it (`createPage`, D-70).
+      const MADE = "boni-e2e-pages-made";
+      const madeFor: Record<string, string> = JSON.parse(
+        (opts.sharedPages && localStorage.getItem(MADE)) || "{}",
+      );
       const pageAnswer = (method: string, p: string, body?: unknown): [number, string] => {
         if (opts.sharedPages) {
           const kept = localStorage.getItem(SHARED);
@@ -548,6 +556,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             const sorted = [...pageList].sort((a, b) => at(a) - at(b));
             return [200, JSON.stringify({ pages: sorted.map(info) })];
           }
+          const prior = pageList.find((x) => x.id === madeFor[String(b.id)]);
+          if (prior) return [200, JSON.stringify({ page: prior })];
+          while (pageList.some((x) => x.id === `p${made + 1}`)) made++;
           const page = {
             id: `p${++made}`,
             title: b.title,
@@ -558,6 +569,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             version: 1,
           };
           pageList.push(page);
+          if (typeof b.id === "string") madeFor[b.id] = page.id;
+          if (opts.sharedPages) localStorage.setItem(MADE, JSON.stringify(madeFor));
           return [200, JSON.stringify({ page })];
         }
         const id = m[1]!;
@@ -950,6 +963,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
       const titlesOf = () =>
         // One in the trash has its title still, as `asShown` (apps/server/src/data.ts) gives it.
         Object.fromEntries([...rows, ...gone].map((r) => [r.id, String(r.values.f_titulo ?? "")]));
+      /** What was deleted for good, for what points to it (`asShown`). */
+      const purgedIds = () => (purged.size && !opts.purgeUnsaid ? { purged: [...purged] } : {});
       let rowSeq = 0;
       // The tree (apps/server/src/data.ts `treeOf`): each collection's mother and whether its notes show in the
       // sidebar (a folder of notes by default), and the records with a note. Collections made here are empty.
@@ -2725,6 +2740,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                     (new Date().getDate() === dayAtStart ? null : opts.nextDay) ??
                     opts.today ??
                     [],
+                  ...(opts.todayTotal !== undefined ? { total: opts.todayTotal } : {}),
                 }),
               ];
         if (p === "api/data/types")
@@ -3227,6 +3243,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
                   ? Object.fromEntries(fileRows.map((r) => [r.id, r.values.f_title]))
                   : {}),
               },
+              ...purgedIds(),
             }),
           ];
         if (p === "api/data/types/t_libro/rows" && method === "GET") {
@@ -3241,6 +3258,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             JSON.stringify({
               rows: part,
               titles: titlesOf(),
+              ...purgedIds(),
               total: all.length,
               next: last && from + 2000 < all.length ? `${last.updated},${last.id}` : null,
               ghosts: id ? [] : ghosts,
@@ -3312,10 +3330,17 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         const changed = changedSince(rows[i]!, body);
         if (changed.length)
           return [409, JSON.stringify({ error: "changed", fields: changed, row: rows[i] })];
+        const bb = (body ?? {}) as { body?: string; bodyWas?: string[] };
+        const text = (rows[i] as { body?: string }).body ?? "";
+        if (
+          bb.body !== undefined &&
+          bb.body !== text &&
+          bb.bodyWas?.includes(textMark(text)) === false
+        )
+          return [409, JSON.stringify({ error: "text-changed", text })];
         rowLog.push(m[1]!);
         const values = { ...rows[i]!.values, ...(b.values ?? {}) };
         for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
-        const bb = (body ?? {}) as { body?: string };
         rows[i] = {
           ...rows[i]!,
           values,
@@ -3620,6 +3645,7 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             rows: rows.filter((r) => ids.includes(r.id)),
             gone: ids.filter((id) => !rows.some((r) => r.id === id)),
             titles: titlesOf(),
+            ...purgedIds(),
             columns: {},
           };
           return [

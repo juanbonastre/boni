@@ -23,6 +23,7 @@ import {
   setSplit,
   storedCalendarDefs,
   taskDoneField,
+  windowsOf,
 } from "./calendarStore.ts";
 import { acceptEdits } from "./proposalEdits.ts";
 import { calendarDef, seed, type TypeSpec } from "./seed.test-util.ts";
@@ -637,6 +638,93 @@ describe("the calendar over Boni's collections", () => {
     expect(gone.ok).toBe(true);
     expect(entityAt(id)?.entity.deleted).toBeDefined();
     expect((await cal.snapshot()).rows.some((x) => x.id === id)).toBe(false);
+  });
+
+  describe("a change made on an older version (task 245)", () => {
+    /** The same store, read by a server that starts again. */
+    const again = (store: UserStore, cal: StoreCalendar) => {
+      cal.close();
+      const next = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+      cleanups.unshift(() => next.close());
+      return next;
+    };
+    const at = async (cal: StoreCalendar, id: string, startTime: string): Promise<RowChange> => {
+      const row = await rowOf(cal, id);
+      return { op: "upsert", row: { ...row, values: { ...row.values, startTime } } };
+    };
+
+    it("two windows of one session are two: the one behind does not write over the other", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      const [one, two] = [await at(cal, id, "12:00"), await at(cal, id, "13:00")];
+      const [a, b, old] = [windowsOf("t", ["a"]), windowsOf("t", ["b"]), windowsOf("t", undefined)];
+      expect(await cal.apply(version, [one], a)).toMatchObject({ ok: true });
+      expect(await cal.apply(version, [two], b)).toEqual({ ok: false, conflict: [id] });
+      // Its own next one goes, though its stream has not brought its first; so does what one window left in the
+      // queue and another sends.
+      expect(await cal.apply(version, [two], a)).toMatchObject({ ok: true });
+      expect(await cal.apply(version, [one], [...a, ...b])).toMatchObject({ ok: true });
+      expect(await cal.apply(version, [two], b)).toMatchObject({ ok: true });
+      // Apps from before say no window: as they were, one for the session, and another one than any window.
+      expect(await cal.apply(version, [one], old)).toEqual({ ok: false, conflict: [id] });
+      expect(windowsOf("t", [])).toEqual(old);
+      expect(windowsOf("t", ["", 3, "x y"])).toEqual(old);
+      expect(windowsOf("u", ["a"])).not.toEqual(a);
+      expect(a.join()).not.toContain("t:");
+    });
+
+    it("what waited while the server started again is not written over what changed before it did", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const other = idAt(store, "agenda/docencia/2026-10-23 Tutoría.md");
+      const { version } = await cal.snapshot();
+      const [mine, theirs] = [await at(cal, id, "12:00"), await at(cal, id, "13:00")];
+      const free = await at(cal, other, "17:00");
+      await cal.apply(version, [theirs], windowsOf("t", ["b"]));
+      const next = again(store, cal);
+      expect((await next.snapshot()).version).toBeGreaterThan(version);
+      const me = windowsOf("t", ["a"]);
+      expect(await next.apply(version, [mine], me)).toEqual({ ok: false, conflict: [id] });
+      // Only that one: a row nobody touched takes its change, twice over, and once more after another start.
+      expect(await next.apply(version, [free], me)).toMatchObject({ ok: true });
+      expect(await next.apply(version, [free], me)).toMatchObject({ ok: true });
+      const third = again(store, next);
+      expect(await third.apply(version, [await at(third, other, "18:00")], me)).toMatchObject({
+        ok: true,
+      });
+      expect(await third.apply(version, [mine], me)).toEqual({ ok: false, conflict: [id] });
+      expect(await third.apply(version, [theirs], windowsOf("t", ["b"]))).toMatchObject({
+        ok: true,
+      });
+    });
+
+    it("a change this window had seen before the server started again is no conflict, nor one in the trash", async () => {
+      const { store, cal } = env();
+      const id = idAt(store, CLASS);
+      const { version } = await cal.snapshot();
+      await cal.apply(version, [await at(cal, id, "13:00")], windowsOf("t", ["b"]));
+      // Boni writes too, several times before the calendar looks, and a proposal's row takes a version of its own.
+      for (const title of ["Uno", "Dos", "Tres"])
+        store.update(
+          id,
+          { f_title: { value: title, label: label("user", "personal", []) } },
+          { actor: "user", device: "boni" },
+        );
+      const seen = (await cal.snapshot()).version;
+      const mine = await at(cal, id, "12:00");
+      const next = again(store, cal);
+      const me = windowsOf("t", ["a"]);
+      expect(await next.apply(seen, [mine], me)).toMatchObject({ ok: true });
+      const removed = again(store, next);
+      const now = (await removed.snapshot()).version;
+      const late = await at(removed, id, "19:00");
+      store.remove(id, { actor: "user", device: "boni" });
+      const last = again(store, removed);
+      expect(await last.apply(now, [late], me)).toEqual({ ok: false, conflict: [id] });
+      // A version nobody knows of (before task 245, or too long ago): taken, as it always was.
+      expect(await last.apply(5, [late], me)).toMatchObject({ ok: true });
+    });
   });
 
   it("an event moved to another calendar is the same record in that collection, with its id and history (D-12)", async () => {

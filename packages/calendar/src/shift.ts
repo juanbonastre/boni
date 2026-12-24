@@ -15,7 +15,8 @@ type TimedWhen = Extract<When, { kind: "timed" }>;
 /**
  * The span between two times read on the clock of `tz`. An hour that spring's clock change skips is moved by
  * `fromLocal` (later east of Greenwich, earlier west of it), one end at a time: when either end falls in it, the span
- * keeps the length the clock said (in Madrid 2:30–3:30 is 3:30–4:30 that night, never 3:30–3:30).
+ * keeps the length the clock said (in Madrid 2:30–3:30 is 3:30–4:30 that night, never 3:30–3:30). An end that autumn's
+ * clock says again after the start is that one: 2:30–2:00 is half an hour.
  */
 export function timedSpan(from: LocalTime, to: LocalTime, tz: string): TimedWhen {
   const at = (t: LocalTime) => {
@@ -25,10 +26,13 @@ export function timedSpan(from: LocalTime, to: LocalTime, tz: string): TimedWhen
   };
   const [start, end] = [at(from), at(to)];
   const minutes = (to.day - from.day) * 1440 + (to.minute - from.minute);
+  const kept = start.exists && end.exists ? end.ms : start.ms + minutes * MS_MIN;
+  const again = toLocal(end.ms + MS_HOUR, tz);
+  const twice = again.day === to.day && again.minute === to.minute;
   return {
     kind: "timed",
     start: start.ms,
-    end: start.exists && end.exists ? end.ms : start.ms + minutes * MS_MIN,
+    end: twice && kept <= start.ms ? end.ms + MS_HOUR : kept,
     tz,
   };
 }

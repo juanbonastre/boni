@@ -1,7 +1,7 @@
 /** (test) An event said whole: its title, its day and its hours, in both languages (task 213, problem 40). */
 import { type CalEvent, daysFromCivil, fromLocal, type When } from "@boni/calendar";
 import { describe, expect, it } from "vitest";
-import { dayName, eventName } from "./eventName.ts";
+import { dayName, eventName, eventSpan } from "./eventName.ts";
 
 const tz = "Europe/Madrid";
 const monday = daysFromCivil(2025, 12, 22);
@@ -56,5 +56,25 @@ describe("what a screen reader says", () => {
     expect(eventName(event("Viaje", days(monday + 1)), "en", true)).toBe(
       "Viaje, Monday, December 22 to Tuesday, December 23, all day",
     );
+  });
+});
+
+describe("an event's hours in the phone's week (task 245)", () => {
+  const span = (when: When, locale: "es" | "en" = "es") =>
+    eventSpan(event("x", when), locale === "es", locale).replaceAll("\u00a0", " ");
+
+  it("says the days of one that lasts a day or more, and only the hours of a shorter one", () => {
+    expect(span(timed(600, 675))).toBe("10:00–11:15");
+    expect(span(timed(1350, 60, monday + 1))).toBe("22:30–01:00");
+    expect(span(timed(600, 720, monday + 2))).toBe("Lun 22 10:00–Mié 24 12:00");
+    expect(span(timed(600, 720, monday + 2), "en")).toBe("Mon 22 10 AM–Wed 24 12 PM");
+    expect(span(timed(600, 720, monday + 12))).toBe("22 dic 10:00–3 ene 2026 12:00");
+  });
+
+  it("says until when a whole-day one goes on", () => {
+    const days = (endDay: number): When => ({ kind: "allday", startDay: monday, endDay });
+    expect(span(days(monday))).toBe("Todo el día");
+    expect(span(days(monday + 2))).toBe("Todo el día, Lun 22–Mié 24");
+    expect(span(days(monday + 2), "en")).toBe("All day, Mon 22–Wed 24");
   });
 });

@@ -182,6 +182,10 @@ export function limitCases(automation: string): LimitCase[] {
     "a cell changed since it was read",
     { ...value("f_paginas", 1), was: { f_paginas: [2] } },
     no("changed", 409),
+  )(
+    "a note's text written on one the server no longer has",
+    { body: "Otra nota.", bodyWas: ["0-0-0"] },
+    no("text-changed", 409),
   );
   add("PUT", "data/rows/e_nada")("a row there is not", value("f_paginas", 1), no("not-found", 404));
   add("POST", "data/types/t_libro/rows")("a new row", value("f_titulo", "Nuevo"))(

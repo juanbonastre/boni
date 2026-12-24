@@ -17,12 +17,15 @@ import {
   makeOccurrence,
   makeSeries,
   occurrenceDays,
+  parseRule,
   patchFrom,
   type Row,
   reconcileRows,
   rowToEvent,
   ruleFrom,
   seenIn,
+  shiftWhenByDays,
+  turnedBy,
   whenStartDay,
 } from "./index.ts";
 
@@ -251,5 +254,109 @@ describe("an event seen from another time zone (task 239)", () => {
     const v = (tz?: string) => view({}, { tz });
     expect(accountZone([v(TOKYO), v(MADRID), v(MADRID)])).toBe(MADRID);
     expect(accountZone([v()])).toBeUndefined();
+  });
+
+  describe("chosen in one zone and kept in another (task 245)", () => {
+    const D = (d: number, m: number, y = 2025) => daysFromCivil(y, m, d);
+    /** Made where `tz` is the clock, starting that day at that hour. */
+    const made = (day: number, hour: number, tz: string, recurrence: CalEvent["recurrence"]) =>
+      ({
+        ...read(model(), row({})),
+        when: { kind: "timed", start: at(hour, tz, day), end: at(hour + 1, tz, day), tz },
+        recurrence,
+      }) as CalEvent;
+    /** The days `tz` sees it on, once written in the calendar (Madrid's hours) and read back. */
+    const days = (ev: CalEvent, tz: string, from: number, to: number) => {
+      const back = read(model(), eventToRow(model(), null, ev));
+      return occurrenceDays(back, from - 1, to + 1)
+        .map((d) => whenStartDay(seenIn(makeOccurrence(back, d), tz).when))
+        .filter((d) => d >= from && d <= to);
+    };
+
+    it("every two weeks on two days with a Sunday between them stays in its weeks", () => {
+      // Sundays and Mondays at 1:00 in Tokyo are Saturdays and Sundays in Madrid.
+      const rule = { freq: "weekly", interval: 2, byWeekday: [0, 1] } as const;
+      const ev = made(D(22, 9), 1, TOKYO, { ...rule, byWeekday: [0, 1] });
+      const inTokyo = [D(22, 9), D(28, 9), D(6, 10), D(12, 10), D(20, 10)];
+      expect(occurrenceDays(ev, D(22, 9), D(20, 10))).toEqual(inTokyo);
+      expect(days(ev, TOKYO, D(22, 9), D(20, 10))).toEqual(inTokyo);
+      // Written the way calendars tell when a week begins, and told back as it was chosen.
+      const kept = eventToRow(model(), null, ev);
+      expect(kept.values.rule).toBe("FREQ=WEEKLY;INTERVAL=2;BYDAY=SA,SU;WKST=SU");
+      expect(seenIn(read(model(), kept), TOKYO).recurrence).toEqual(ev.recurrence);
+    });
+
+    it("every month on the 1st, or every year, stays on that day", () => {
+      const monthly = made(D(1, 1), 5, TOKYO, { freq: "monthly", interval: 1 });
+      const firsts = [1, 2, 3, 4, 5, 6].map((m) => D(1, m));
+      expect(days(monthly, TOKYO, D(1, 1), D(30, 6))).toEqual(firsts);
+      // Made in February it was on the 29th and the 31st.
+      const feb = made(D(1, 3), 5, TOKYO, { freq: "monthly", interval: 1 });
+      expect(days(feb, TOKYO, D(1, 1), D(30, 6))).toEqual(firsts.slice(2));
+      const yearly = made(D(1, 3), 5, TOKYO, { freq: "yearly", interval: 1 });
+      expect(days(yearly, TOKYO, D(1, 1), D(31, 12, 2028))).toEqual(
+        [2025, 2026, 2027, 2028].map((y) => D(1, 3, y)),
+      );
+      // Its end is counted there too.
+      const until = made(D(1, 1), 5, TOKYO, { freq: "monthly", interval: 1, until: D(1, 4) });
+      expect(days(until, TOKYO, D(1, 1), D(30, 6))).toEqual(firsts.slice(0, 4));
+      const four = made(D(1, 1), 5, TOKYO, { freq: "monthly", interval: 1, count: 4 });
+      expect(days(four, TOKYO, D(1, 1), D(30, 6))).toEqual(firsts.slice(0, 4));
+    });
+
+    it("moved as one zone shows it, whole or from one day on, it stays on the days moved to", () => {
+      const ctx = { newId: () => "new", now: 1, today: D(1, 1) };
+      const kept = keptIn(made(D(30, 1), 6, TOKYO, { freq: "monthly", interval: 1 }), MADRID);
+      // Kept on the 29th at 22:00; at 10:00 in Tokyo it is Madrid's 30th.
+      const move = (occ: CalEvent, tz: string, hour: number, day: number) => {
+        const seen = seenIn(occ, tz);
+        const when = { kind: "timed", start: at(hour, tz, day), end: at(hour + 1, tz, day), tz };
+        const patch = patchFrom(occ, { when: when as CalEvent["when"] }, tz, MADRID);
+        expect(whenStartDay(seen.when)).toBe(day);
+        return { patch, turned: turnedBy(occ.when, patch.when as CalEvent["when"], tz) };
+      };
+      const first = makeOccurrence(kept, whenStartDay(kept.when));
+      const [all] = editOccurrence([kept], first.id, "all", move(first, TOKYO, 10, D(30, 1)), ctx);
+      const want = [D(30, 1), D(28, 2), D(30, 3), D(30, 4), D(30, 5)];
+      expect(days(all as CalEvent, TOKYO, D(1, 1), D(31, 5))).toEqual(want);
+      const later = makeOccurrence(kept, D(29, 4));
+      const next = editOccurrence(
+        [kept],
+        later.id,
+        "following",
+        move(later, TOKYO, 10, D(30, 4)),
+        ctx,
+      );
+      expect(next.flatMap((e) => days(e, TOKYO, D(1, 1), D(31, 5)))).toEqual(want);
+    });
+
+    it("moved a day, one of every two weeks takes both its days the same", () => {
+      const rule = { freq: "weekly", interval: 2, byWeekday: [0, 1] };
+      const ev = made(D(22, 9), 10, MADRID, rule as CalEvent["recurrence"]);
+      const occ = makeOccurrence(ev, D(22, 9));
+      const when = shiftWhenByDays(occ.when, 1);
+      const ctx = { newId: () => "new", now: 1, today: THU };
+      const [all] = editOccurrence([ev], occ.id, "all", { patch: { when } }, ctx);
+      expect(occurrenceDays(all as CalEvent, D(1, 9), D(20, 10))).toEqual(
+        occurrenceDays(ev, D(1, 9), D(19, 10)).map((d) => d + 1),
+      );
+    });
+
+    it("a rule from another calendar begins its weeks where it says", () => {
+      const rule = parseRule("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU");
+      const ev = made(D(21, 9), 10, MADRID, rule);
+      expect(occurrenceDays(ev, D(21, 9), D(20, 10))).toEqual([
+        D(21, 9),
+        D(22, 9),
+        D(5, 10),
+        D(6, 10),
+        D(19, 10),
+        D(20, 10),
+      ]);
+      // Where it changes nothing it is not kept, nor written.
+      expect(parseRule("FREQ=WEEKLY;BYDAY=SU,MO;WKST=SU")).toEqual(
+        parseRule("FREQ=WEEKLY;BYDAY=SU,MO"),
+      );
+    });
   });
 });

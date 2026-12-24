@@ -94,6 +94,7 @@ object UnsentLogic {
         for (f in gone) {
             if (f == "body") {
                 out.remove("body")
+                out.remove("bodyMade")
                 continue
             }
             val dot = f.indexOf('.')
@@ -123,6 +124,19 @@ object UnsentLogic {
     }
 
     /**
+     * What the text of `a` then `b` was made on (`madeOf` in core/unsent.ts and unsent.cjs, task 245): what `a`'s was,
+     * and the marks both know. One either writes over anything stays so.
+     */
+    private fun madeOf(a: JSONObject, b: JSONObject): JSONObject? {
+        val x = a.optJSONObject("bodyMade")
+        val y = b.optJSONObject("bodyMade")
+        if (!b.has("body")) return x
+        if (!a.has("body")) return y
+        val was = items(x?.optJSONArray("was") ?: return null) + items(y?.optJSONArray("was") ?: return null)
+        return JSONObject().put("base", x.opt("base")).put("was", JSONArray(was.distinct().takeLast(20)))
+    }
+
+    /**
      * `later` over `earlier`, one level down: a page's patch, a row's values with what they had (its body is the later
      * one's if it has one). A page's `base` and `sent` are the earlier's unless the later says its own (core/unsent.ts
      * `merged`). In the trash (`gone`) only if the later one says so: restored since, it goes.
@@ -141,6 +155,8 @@ object UnsentLogic {
             val was = wasOf(earlier, later)
             if (was.length() > 0) out.put("was", was) else out.remove("was")
         }
+        val made = madeOf(earlier, later)
+        if (made != null) out.put("bodyMade", made) else out.remove("bodyMade")
         if (!later.optBoolean("gone")) out.remove("gone")
         return out
     }
@@ -176,6 +192,9 @@ object UnsentLogic {
                 ?.let { v -> Request("PUT", path, JSONObject().put("values", v).also { b ->
                     // `was`: what each field is known to have had, so the server never writes over a newer change (task 211).
                     for (k in listOf("body", "was")) if (w.has(k)) b.put(k, w.get(k))
+                    // The same of its text, by the marks of those it may be written over (task 245).
+                    val made = w.optJSONObject("bodyMade")?.optJSONArray("was")
+                    if (w.has("body") && made != null) b.put("bodyWas", made)
                 }) }
             else -> null
         }

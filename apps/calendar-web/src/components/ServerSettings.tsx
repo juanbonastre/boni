@@ -49,7 +49,9 @@ export function ServerSettings() {
         ? t("server.status.offline")
         : remote.status === "login"
           ? t("server.status.login")
-          : t("server.status.connecting");
+          : remote.status === "undated"
+            ? t("server.undated")
+            : t("server.status.connecting");
 
   if (cfg && remote.status !== "login") {
     return (

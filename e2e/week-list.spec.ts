@@ -21,6 +21,14 @@ const WEEK: Ev[] = [
   { title: "Comida", day: "2025-09-17", from: "10:30", to: "11:30" },
   { title: "Cine", day: "2025-09-21", from: "20:00", to: "22:00" },
 ];
+/** From one day to the next, with its hours. */
+const CONGRESO: Ev = {
+  title: "Congreso",
+  day: "2025-09-20",
+  from: "09:30",
+  to: "13:45",
+  end: "2025-09-21",
+};
 
 const list = (page: Page) => page.locator(".week-list");
 const day = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -66,14 +74,14 @@ async function hold(page: Page, l: Locator) {
 }
 
 for (const [locale, width, dayOf, whole, none] of [
-  ["es", 360, "miércoles, 17 de septiembre", "Todo el día", "Sin eventos"],
-  ["en", 390, "Wednesday, September 17", "All day", "No events"],
+  ["es", 360, "miércoles, 17 de septiembre", "Todo el día, Mar 16–Jue 18", "Sin eventos"],
+  ["en", 390, "Wednesday, September 17", "All day, Tue 16–Thu 18", "No events"],
 ] as const)
   test(`every event of the week is read whole, under its day (${locale}, ${width} px)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    await openWeek(page, WEEK, { locale, h24: locale === "es" });
+    await openWeek(page, [...WEEK, CONGRESO], { locale, h24: locale === "es" });
     await expect(list(page).locator(".wl-num")).toHaveText([
       "15",
       "16",
@@ -101,6 +109,18 @@ for (const [locale, width, dayOf, whole, none] of [
       locale === "es" ? "22:30–01:00" : /10:30\sPM–1\sAM/,
     );
     await expect(list(page).locator(".wl-day").nth(4)).toContainText(none);
+    // One of more than a day says when it ends under each of its days, whole (task 245).
+    for (const under of [5, 6])
+      await expect(
+        list(page).locator(".wl-day").nth(under).locator(".wl-ev", { hasText: "Congreso" }),
+      ).toContainText(
+        locale === "es" ? /Sáb\s20\s09:30–Dom\s21\s13:45/ : /Sat\s20\s9:30\sAM–Sun\s21\s1:45\sPM/,
+      );
+    expect(
+      await list(page)
+        .locator(".wl-when")
+        .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).length),
+    ).toBe(0);
 
     const cut = await list(page)
       .locator(".wl-title")

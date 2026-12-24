@@ -19,7 +19,7 @@ export interface EntityProfileOptions {
   /** The person's IANA zone: the day (and so the week, the month) a date-time counts in. */
   zone: string;
   /** Titles of related entities, for labels ("" when unknown). */
-  titleOf?: (id: string) => string;
+  titleOf?: (id: string) => string | null;
 }
 
 const asDay = (v: unknown, zone: string): Day | null =>
@@ -64,7 +64,10 @@ export function entityProfile(def: TypeDef, o: EntityProfileOptions): Profile<En
         if (!k) return "(vacío)";
         if (f?.type === "checkbox") return k === "true" ? words.yes : words.no;
         if (f?.options) return f.options.find((x) => x.id === k)?.name ?? k;
-        if (f?.type === "relation") return o.titleOf?.(k) || k;
+        if (f?.type === "relation") {
+          const title = o.titleOf?.(k);
+          return title === null ? words.purged : title || k;
+        }
         return k;
       };
     },

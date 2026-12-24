@@ -22,6 +22,8 @@ export interface ChartWords {
   axis: Readonly<Record<"day" | "week" | "month" | "quarter" | "year" | "weekday", string>>;
   yes: string;
   no: string;
+  /** A record deleted for good that others still name. */
+  purged: string;
   /** What a profile calls a record without a value, by its Spanish text. */
   empty: Readonly<Record<string, string>>;
 }
@@ -51,6 +53,7 @@ const ES: ChartWords = {
   },
   yes: "Sí",
   no: "No",
+  purged: "Borrado para siempre",
   empty: {},
 };
 
@@ -77,6 +80,7 @@ const EN: ChartWords = {
   },
   yes: "Yes",
   no: "No",
+  purged: "Deleted forever",
   empty: {
     "(vacío)": "(empty)",
     "(vacio)": "(empty)",

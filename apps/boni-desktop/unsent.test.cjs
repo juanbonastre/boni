@@ -276,6 +276,24 @@ test("problem 22: two windows' writes of a row keep what each field had first (t
   assert.deepEqual(listIn(dir)[0].was, { b: ["0"], c: ["1"] });
 });
 
+test("two windows' texts of a note keep what the first was made on (task 245)", () => {
+  const dir = folder();
+  const u = createUnsent(dir, () => 50);
+  const text = (at, body, base, was) => ({ ...row("r1", at, {}, body), bodyMade: { base, was } });
+  u.keep(JSON.stringify([text(10, "Uno", "Cero", ["m0"])]));
+  u.keep(JSON.stringify([text(20, "Dos", "Uno", ["m0", "m1"])]));
+  assert.deepEqual(listIn(dir), [text(20, "Dos", "Cero", ["m0", "m1"])]);
+  // One written over anything stays so, and it goes with its text.
+  u.keep(JSON.stringify([row("r1", 30, { a: "1" }, "Tres")]));
+  assert.deepEqual(listIn(dir), [row("r1", 30, { a: "1" }, "Tres")]);
+  u.keep(JSON.stringify([text(40, "Cuatro", "Tres", ["m3"])]));
+  u.answered(u.sending("PUT", "api/data/rows/r1", { body: "Cuatro" }), true, {});
+  assert.deepEqual(
+    listIn(dir),
+    [{ ...row("r1", 40, { a: "1" }), body: undefined }].map((w) => JSON.parse(JSON.stringify(w))),
+  );
+});
+
 test("problem 10: restored since, a write in the list is no longer in the trash (task 211)", () => {
   const dir = folder();
   const u = createUnsent(dir, () => 50);

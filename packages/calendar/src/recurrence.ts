@@ -3,6 +3,7 @@
  * its occurrences in a window (`expandAll`) and their ids.
  */
 import type { CalEvent, Recurrence } from "./model.ts";
+import { shiftRule } from "./rule.ts";
 import { shiftWhenByDays, whenEndDay, whenStartDay } from "./shift.ts";
 import {
   type CivilDay,
@@ -38,6 +39,14 @@ function* seriesDays(
   r: Recurrence,
   from = Number.NEGATIVE_INFINITY,
 ): Generator<CivilDay> {
+  if (r.offset) {
+    // Counted where the rule is told, each day brought back from there.
+    const { offset } = r;
+    const told = shiftRule(r, -offset, -offset);
+    const days = seriesDays(start - offset, told, from - offset);
+    for (const day of days) yield day + offset;
+    return;
+  }
   const interval = Math.max(1, Math.floor(r.interval || 1));
   const { y, m, d } = civilFromDays(start);
   /** The step to begin at: the last one sure not to leave out a day from `from` on. */

@@ -41,6 +41,27 @@ afterEach(() => {
 });
 
 describe("Inicio's «Hoy»", () => {
+  it("says how many there are when it leaves some out (task 245)", async () => {
+    const store = openUserStore(":memory:");
+    const many = Object.fromEntries(
+      Array.from({ length: 42 }, (_, i) => [
+        `agenda/n${i}.md`,
+        `---\ntitle: "Cosa ${i}"\ndate: "2026-10-22"\ncompleted: false\n---\n`,
+      ]),
+    );
+    seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar: RAW }], many);
+    const cal = new StoreCalendar(store, { write: true, pollMs: 60_000 });
+    cleanups.push(() => {
+      cal.close();
+      store.close();
+    });
+    const at = { tz: "Europe/Madrid", device: "movil" };
+    const r = await todayOf(store, cal, { ...at, now: Date.UTC(2026, 9, 22, 6) });
+    expect([r.items.length, r.total]).toEqual([30, 42]);
+    const none = await todayOf(store, cal, { ...at, now: Date.UTC(2026, 9, 23, 6) });
+    expect([none.items.length, none.total]).toEqual([0, 0]);
+  });
+
   it("is what the calendars hold today, in the device's timezone: all day first, by the hour, what is done last", async () => {
     const store = openUserStore(":memory:");
     seed(store, [{ key: "agenda", name: "Agenda", folder: "agenda/", calendar: RAW }], NOTES);

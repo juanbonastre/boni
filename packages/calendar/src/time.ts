@@ -181,10 +181,19 @@ export function toLocal(ms: number, tz: string): LocalTime {
   return { day, minute: (local - day * MS_DAY) / MS_MIN };
 }
 
+/**
+ * The instant of a wall-clock time. In the hour autumn's change of clocks repeats, the first of the two, in every zone:
+ * a time written with no offset means that one (RFC 5545, 3.3.5), so what is moved there is read back where it was put.
+ */
 export function fromLocal(day: CivilDay, minute: number, tz: string): number {
   const guess = day * MS_DAY + minute * MS_MIN;
   const first = guess - tzOffsetMs(guess, tz);
-  return guess - tzOffsetMs(first, tz);
+  const offset = tzOffsetMs(first, tz);
+  const at = guess - offset;
+  // The offset of the day before, one reading for the whole day: only then may a time be told twice.
+  const before = tzOffsetMs(day * MS_DAY - MS_DAY / 2, tz);
+  if (before <= offset) return at;
+  return tzOffsetMs(guess - before, tz) === before ? guess - before : at;
 }
 
 /**

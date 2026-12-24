@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { label } from "@boni/entities";
 import { cpu, TIMED, under } from "@boni/pace";
 import { BODY, openUserStore } from "@boni/store";
+import { textMark } from "@boni/views";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentHost } from "./agent.ts";
 import { addUser } from "./auth.ts";
@@ -1936,6 +1937,49 @@ describe("«Mis datos» over the API (docs/flujos.md §4.7, F6b; D-04)", () => {
     // It says the collection it has inside (problem 396).
     expect(refused.status).toBe(409);
     expect(refused.body).toEqual({ error: "not-empty", inside: ["Lecturas"] });
+  });
+});
+
+describe("a note written in two places at once (task 245)", () => {
+  it("D-76 · takes a text only over one it was written on, and says the one it has", async () => {
+    const t = await token();
+    const made = (await call(t, "POST", "/api/data/types/t_libro/rows", {
+      values: { f_titulo: "Libro inventado" },
+    })) as unknown as { body: { row: { id: string } } };
+    const path = `/api/data/rows/${made.body.row.id}`;
+    const write = (body: string, was?: unknown, values: object = {}) =>
+      call(t, "PUT", path, { values, body, ...(was !== undefined ? { bodyWas: was } : {}) });
+    const now = async () =>
+      (await call(t, "GET", path)).body.row as { body: string; values: Record<string, unknown> };
+    // One with no text yet, written on none.
+    expect((await write("Uno.", [textMark("")])).status).toBe(200);
+    expect((await write("Uno.\n\nDos.", [textMark("Uno.")])).status).toBe(200);
+    // Another window, still on the first: nothing of it is written, its values neither.
+    const late = await write("Uno y medio.", [textMark(""), textMark("Uno.")], {
+      f_titulo: "Otro",
+    });
+    expect([late.status, late.body]).toEqual([
+      409,
+      { error: "text-changed", text: "Uno.\n\nDos." },
+    ]);
+    expect(await now()).toMatchObject({
+      body: "Uno.\n\nDos.",
+      values: { f_titulo: "Libro inventado" },
+    });
+    // The same text again, whatever it was written on (an answer that was lost), and one that says nothing (an app
+    // from before): as always.
+    expect((await write("Uno.\n\nDos.", [textMark("Uno.")])).status).toBe(200);
+    expect((await write("De antes.")).status).toBe(200);
+    expect((await now()).body).toBe("De antes.");
+    // One too long to be sent whole says its mark too, for the next to go by what changes.
+    const long = "Una línea inventada de la nota.\n".repeat(1000);
+    await write(long);
+    const far = await write("Corta.", [textMark("De antes.")]);
+    expect(far.body).toEqual({
+      error: "text-changed",
+      text: long,
+      bodyMark: expect.stringMatching(/^[\w-]{43}$/),
+    });
   });
 });
 

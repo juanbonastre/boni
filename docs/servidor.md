@@ -37,7 +37,7 @@ Todo en JSON bajo `/api`; salvo el inicio de sesion, con `Authorization: Bearer 
 | `GET /api/changes?since=N` | Filas cambiadas o quitadas despues de la version N (o `full: true`: pedir foto nueva) |
 | `GET /api/stream` | Eventos en vivo (Server-Sent Events): un `changes` por version nueva |
 | `GET /api/me` | `{ user, write }`: la cuenta y si el servidor escribe en el vault |
-| `POST /api/apply` `{ base, changes }` | Escribe cambios de filas (fase 3, con `BONI_WRITE=1`): `{ version, aliases }`, 409 `{ conflict }` si alguna nota cambio en otro sitio despues de `base`, 403 si el servidor es de solo lectura |
+| `POST /api/apply` `{ base, changes, by }` | Escribe cambios de filas (fase 3, con `BONI_WRITE=1`): `{ version, aliases }`, 409 `{ conflict }` si alguna nota cambio en otro sitio despues de `base`, 403 si el servidor es de solo lectura. `by`: las ventanas que los hicieron (tarea 245); sin el, cuenta la sesion entera |
 | `GET /api/account` | Lo que la cuenta comparte entre sus dispositivos: `{ prefs, externals, updated }` (fase 4) |
 | `PUT /api/account/prefs` `{ prefs }` | Guarda las preferencias de la cuenta |
 | `PUT /api/account/externals` `{ externals }` | Guarda la lista de calendarios externos (cifrada) |
@@ -76,7 +76,8 @@ creciendo tras un reinicio: un dispositivo con una version anterior pide una fot
   notas nuevas con el nombre de la definicion, mover entre calendarios, papelera `.trash` del vault, nunca encima de una
   nota que cambio en disco desde que se leyo.
 - Conflictos: cada lote lleva la version que tenia el dispositivo (`base`). Si una de sus notas cambio despues por otra via
-  (Obsidian por Syncthing, otro dispositivo), no se escribe nada y responde 409; lo que escribio la propia sesion no cuenta.
+  (Obsidian por Syncthing, otro dispositivo), no se escribe nada y responde 409; lo que escribio la propia ventana no cuenta (dos pestanas son dos, y lo de antes de
+  un reinicio del servidor tambien se mira: tarea 245, D-75).
   Limitacion: lo que cambio mientras el servidor estaba parado no se detecta asi (solo la comprobacion de disco).
 - El cliente (`apps/calendar-web/src/serverWriter.ts`) aplica el cambio en pantalla al momento y lo guarda en una cola del
   dispositivo (IndexedDB); la envia en orden, en una sola peticion, ahora o al volver la conexion (tambien tras cerrar y

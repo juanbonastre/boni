@@ -1144,6 +1144,57 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       )
       .get(seq) !== undefined;
 
+  /**
+   * A change's values from before as their columns are now (task 245): one that changed kind, or lost options, since
+   * operation `seq` takes them as that change took every other value, converted, or empty when they do not convert.
+   */
+  function asColumnsAre(seq: number, type: string, values: FieldState["values"]) {
+    const chain: string[] = [];
+    for (let t: string | undefined = type; t && !chain.includes(t); t = schema.types[t]?.parent)
+      chain.push(t);
+    const later = chain
+      .flatMap(
+        (t) =>
+          db
+            .prepare(
+              "SELECT seq, before FROM ops WHERE target = ? AND kind = 'schema' AND seq > ? ORDER BY seq",
+            )
+            .all(t, seq) as { seq: number; before: string }[],
+      )
+      .sort((a, b) => a.seq - b.seq)
+      .map((o) => (JSON.parse(o.before) as SchemaBefore).op);
+    if (!later.length) return values;
+    const out = { ...values };
+    for (const [id, v] of Object.entries(values)) {
+      const is = schema.types[type]?.fields.find((f) => f.id === id);
+      const backs = later.filter(
+        (o) => (o.op === "change_field_type" || o.op === "set_options") && o.field === id,
+      );
+      if (!is || v === null || !backs.length) continue;
+      // The column as it was then: its kind and its options, as the first change since says to put them back.
+      const kind = backs.find((o) => o.op === "change_field_type");
+      const [first] = backs;
+      const { options: _, ...rest } = is;
+      const options = first && "options" in first ? first.options : undefined;
+      const was = {
+        ...rest,
+        ...(kind ? { type: kind.to } : {}),
+        ...(options ? { options } : {}),
+      } as FieldDef;
+      if (was.type === is.type) {
+        const has = new Set((is.options ?? []).map((o) => o.id));
+        out[id] = without(
+          v,
+          (was.options ?? []).flatMap((o) => (has.has(o.id) ? [] : [o.id])),
+        );
+      } else {
+        const c = convertValue(was, is, v);
+        out[id] = c.ok ? c.value : null;
+      }
+    }
+    return out;
+  }
+
   function undoOne(seq: number, meta: OpMeta): number {
     const op = db
       .prepare("SELECT seq, kind, target, run, before, after, undoes FROM ops WHERE seq = ?")
@@ -1167,7 +1218,10 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       case "restore":
         return doDelete(op.target, meta, op.kind === "restore", seq);
       case "update": {
-        doUpdate(op.target, before as FieldState, meta, undefined, seq, true);
+        const state = before as FieldState;
+        const type = state.type ?? readEntity(op.target)?.entity.type;
+        const values = type ? asColumnsAre(seq, type, state.values) : state.values;
+        doUpdate(op.target, { ...state, values }, meta, undefined, seq, true);
         return version();
       }
       case "schema":

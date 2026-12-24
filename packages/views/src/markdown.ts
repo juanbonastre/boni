@@ -6,6 +6,9 @@ import { type FileShown, isCrop, type PageBlock, pageErrors, ROW_MAX } from "./p
  * numbered items, to-dos, quotes, code fences, dividers, nested with indentation. Everything else (tables, images,
  * HTML, deeper headings) stays as a paragraph holding its lines as they were, so nothing is lost: a note that is
  * opened and not edited is never written again, and one that is edited keeps what the editor does not know.
+ * A toggle is a bullet that starts with its triangle («- ▸ », open «- ▾ »), what it folds indented under it, and a
+ * callout a quote that says so with its emoji («> [!callout|💡] …»), so any other program shows them as a list and a
+ * quote (task 245).
  * A note is a page (decided 2026-10-26: the same editor, every block): a block Markdown cannot say (a number, a chart,
  * a database, a button) travels as a fenced block marked «boni» holding the block as JSON; it comes back the same
  * block, and anything there that is not a valid block stays a code block as it was, never lost.
@@ -37,17 +40,66 @@ const headingText = (text: string): string => text.replace(/((?:^|[ \t])\\*)(#+[
 export const headingLine = (level: number, text: string): string =>
   `${"#".repeat(level)} ${headingText(text)}`;
 
-/** A paragraph's line that starts as a numbered item does («1936. Empieza») is written escaped, and read back as it was. */
-const numberEscaped = (text: string): string =>
+/** What would make a paragraph's line something else, at its start: a list, a heading, a quote, a rule or a fence. */
+const STARTS = [
+  String.raw`\s*\\*(?=[-*+]\s)`,
+  String.raw`\\*(?=#{1,3}\s)`,
+  // A callout of Obsidian's («> [!note]») is a paragraph, as it always was.
+  String.raw`\\*(?=>(?!\s*\[!(?!callout[\]|])))`,
+  String.raw`\s*\\*(?=(?:-{3,}|\*{3,}|_{3,})\s*$)`,
+  String.raw`\s*\\*(?=(?:\x60{3,}|~{3,})\s*(?:[\w+-]+\s*)?$)`,
+  String.raw`\s*\d+\\*(?=[.)]\s)`,
+];
+const TO_ESCAPE = new RegExp(`^(?:${STARTS.join("|")})`);
+/** The same line with one `\\` more there. */
+const ESCAPED = new RegExp(
+  `^(?:${STARTS.map((s) => s.replace("\\\\*(?=", "\\\\*\\\\(?=")).join("|")})`,
+);
+
+/**
+ * A paragraph whose line starts as another kind of block does («1936. Empieza», «- 3 grados») is written escaped, and
+ * read back as it was.
+ */
+const linesEscaped = (text: string): string =>
   text
     .split("\n")
-    .map((line) => line.replace(/^(\s*\d+\\*)([.)]\s)/, "$1\\$2"))
+    .map((line) => line.replace(TO_ESCAPE, "$&\\"))
     .join("\n");
-const numberSaid = (line: string): string => line.replace(/^(\s*\d+\\*)\\([.)]\s)/, "$1$2");
+const lineSaid = (line: string): string => line.replace(ESCAPED, (m) => m.slice(0, -1));
+
+const TOGGLE = /^(\s*)- ([▸▾])(?: (.*))?$/;
+const CALLOUT = /^(\s*)> \[!callout(?:\|([^\]\n<>&]{1,40}))?\](?: (.*))?$/;
+/** A bullet's own words that start as a toggle or a to-do does. */
+const bulletEscaped = (text: string): string =>
+  text.replace(/^\\*(?=[▸▾](?: |$)|\[[ xX]\])/, "$&\\");
+const bulletSaid = (text: string): string =>
+  text.replace(/^(\\*)\\(?=[▸▾](?: |$)|\[[ xX]\])/, "$1");
+
+/** The blocks a line may be nested under, as deep as they are, from the first down. */
+class Nesting {
+  private open: { indent: number; type: string }[] = [];
+  /** A block read or written: it closes those as deep as it. */
+  put(b: Block) {
+    const indent = ("indent" in b && b.indent) || 0;
+    while (this.open.length && (this.open.at(-1)?.indent as number) >= indent) this.open.pop();
+    this.open.push({ indent, type: b.type });
+  }
+  /**
+   * How deep a block of this kind that is no item of a list is written there: inside a toggle as deep as it is; a
+   * quote also inside an item; anywhere else Markdown has no such depth (0).
+   */
+  depth(indent: number, quote: boolean): number {
+    const over = this.open.filter((x) => x.indent < indent);
+    if (!over.some((x) => x.type === "toggle" || (quote && LIST.has(x.type)))) return 0;
+    return Math.min(4, indent, (over.at(-1)?.indent as number) + 1);
+  }
+}
+const LIST = new Set(["bullet", "numbered", "todo"]);
 
 /**
  * Boni's Markdown as another program is given it when it is copied: without the marks that only keep a number or a
- * heading's last `#` from being read as something else («1936\. Empieza»), which there would be a stray backslash.
+ * heading's last `#` from being read as something else («1936\. Empieza»), which there would be a stray backslash, and
+ * without those of a toggle and a callout.
  */
 export function markdownSaid(md: string): string {
   let fenced = false;
@@ -57,7 +109,18 @@ export function markdownSaid(md: string): string {
       if (/^\s*```/.test(line)) fenced = !fenced;
       if (fenced) return line;
       const h = /^#{1,3}\s/.exec(line);
-      return h ? line.replace(/([ \t]\\*)\\(#+)$/, "$1$2") : numberSaid(line);
+      if (h) return line.replace(/([ \t]\\*)\\(#+)$/, "$1$2");
+      // A toggle is an item there and a callout a quote: without Boni's marks.
+      return lineSaid(
+        line
+          .replace(TOGGLE, (_m, pad: string, _open, words = "") => `${pad}- ${lineSaid(words)}`)
+          .replace(/^(\s*- )(.*)$/, (_m, dash: string, words: string) => dash + bulletSaid(words))
+          .replace(
+            CALLOUT,
+            (_m, pad: string, icon = "", words = "") =>
+              `${pad}> ${[icon, words].filter(Boolean).join(" ")}`,
+          ),
+      );
     })
     .join("\n");
 }
@@ -129,12 +192,15 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
   const id = () => `md${++n}`;
   let para: string[] = [];
   let paraAt = 0;
+  let paraIndent = 0;
+  const nesting = new Nesting();
   // The line an iteration of the loop starts at, and how many blocks there were then.
   let at = 0;
   let before = 0;
   const flush = () => {
     if (para.length) {
-      out.push({ id: id(), type: "text", text: para.join("\n") });
+      out.push({ id: id(), type: "text", text: para.join("\n"), ...deep(paraIndent) });
+      nesting.put(out.at(-1) as Block);
       lineSpans.push([paraAt, paraAt + para.length - 1]);
       before = out.length;
     }
@@ -142,7 +208,10 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
   };
   /** The block an iteration made spans from the line it started at to the one it ended at. */
   const record = (i: number) => {
-    for (let k = before; k < out.length; k++) lineSpans.push([at, Math.min(i, lines.length - 1)]);
+    for (let k = before; k < out.length; k++) {
+      lineSpans.push([at, Math.min(i, lines.length - 1)]);
+      nesting.put(out[k] as Block);
+    }
   };
   /** A «boni» fence's block (JSON of one block) as the block, its id never one already used or a later `md<N>`. */
   const fromBoni = (b: Block): Block => {
@@ -155,7 +224,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
   for (let i = 0; i < lines.length; record(i), i++) {
     at = i;
     before = out.length;
-    const line = lines[i] as string;
+    let line = lines[i] as string;
     // A code fence: its lines as they are, until a closing fence of the same character, at least as long (Markdown).
     const fence = /^(\s*)(`{3,}|~{3,})\s*(?:([\w+-]+)\s*)?$/.exec(line);
     if (fence) {
@@ -200,6 +269,51 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       flush();
       continue;
     }
+    const toggle = TOGGLE.exec(line);
+    if (toggle) {
+      flush();
+      const pad = `${toggle[1]}  `;
+      const text = [lineSaid(toggle[3] ?? "")];
+      // More lines of its own, right under it.
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1] as string;
+        if (!next.startsWith(pad) || !next.trim() || STARTED.test(next)) break;
+        text.push(lineSaid(next.slice(pad.length)));
+        i++;
+      }
+      out.push({
+        id: id(),
+        type: "toggle",
+        text: text.join("\n"),
+        ...(toggle[2] === "▾" ? { open: true } : {}),
+        ...deep(indentOf(toggle[1] as string)),
+      });
+      continue;
+    }
+    const callout = CALLOUT.exec(line);
+    if (callout && [...(callout[2] ?? "")].length <= 8) {
+      flush();
+      const text = [callout[3] ?? ""];
+      while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1] as string)) {
+        if (CALLOUT.test(lines[i + 1] as string)) break;
+        i++;
+        text.push((lines[i] as string).replace(/^\s*>\s?/, ""));
+      }
+      out.push({
+        id: id(),
+        type: "callout",
+        text: text.join("\n"),
+        ...(callout[2] ? { icon: callout[2] } : {}),
+        ...deep(indentOf(callout[1] as string)),
+      });
+      continue;
+    }
+    // Inside a toggle, and a quote inside an item, a line is as deep as its spaces say.
+    const spaces = (/^\s*/.exec(line) as RegExpExecArray)[0];
+    const depth = para.length
+      ? paraIndent
+      : nesting.depth(indentOf(spaces) ?? 0, line.startsWith(">", spaces.length));
+    if (depth) line = unpadded(line, depth);
     const h = /^(#{1,3})\s+(?!\s)(.*)$/.exec(line);
     if (h) {
       flush();
@@ -208,6 +322,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
         type: "heading",
         text: headingWords(h[2] as string),
         level: (h[1] as string).length as 1 | 2 | 3,
+        ...deep(depth),
       });
       continue;
     }
@@ -216,7 +331,7 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       out.push({ id: id(), type: "divider" });
       continue;
     }
-    const todo = /^(\s*)[-*+]\s+\[( |x|X)\]\s?(.*)$/.exec(line);
+    const todo = /^(\s*)[-*+]\s+\[( |x|X)\]\s?(.*)$/.exec(lines[i] as string);
     if (todo) {
       flush();
       const ind = indentOf(todo[1] as string);
@@ -229,19 +344,19 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       });
       continue;
     }
-    const bullet = /^(\s*)[-*+]\s+(?!\s)(.*)$/.exec(line);
+    const bullet = /^(\s*)[-*+]\s+(?!\s)(.*)$/.exec(lines[i] as string);
     if (bullet) {
       flush();
       const ind = indentOf(bullet[1] as string);
       out.push({
         id: id(),
         type: "bullet",
-        text: bullet[2] as string,
+        text: bulletSaid(bullet[2] as string),
         ...(ind ? { indent: ind } : {}),
       });
       continue;
     }
-    const num = /^(\s*)\d+[.)]\s+(?!\s)(.*)$/.exec(line);
+    const num = /^(\s*)\d+[.)]\s+(?!\s)(.*)$/.exec(lines[i] as string);
     if (num) {
       flush();
       const ind = indentOf(num[1] as string);
@@ -257,11 +372,13 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
     if (/^>\s?/.test(line) && !/^>\s*\[!/.test(line)) {
       flush();
       const q: string[] = [line.replace(/^>\s?/, "")];
-      while (i + 1 < lines.length && /^>\s?/.test(lines[i + 1] as string)) {
+      while (i + 1 < lines.length) {
+        const next = unpadded(lines[i + 1] as string, depth);
+        if (!/^>\s?/.test(next) || CALLOUT.test(next)) break;
         i++;
-        q.push((lines[i] as string).replace(/^>\s?/, ""));
+        q.push(next.replace(/^>\s?/, ""));
       }
-      out.push({ id: id(), type: "quote", text: q.join("\n") });
+      out.push({ id: id(), type: "quote", text: q.join("\n"), ...deep(depth) });
       continue;
     }
     // A file of the user's alone on its line (`![name|width|crop=x,y,w,h](boni:<id>)`): shown in place, as the
@@ -277,8 +394,11 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
       continue;
     }
     // Anything else is a paragraph's line, kept as written (tables, images, links, deeper headings...).
-    if (!para.length) paraAt = i;
-    para.push(numberSaid(line));
+    if (!para.length) {
+      paraAt = i;
+      paraIndent = depth;
+    }
+    para.push(lineSaid(line));
   }
   flush();
   const spans = new Map<string, { from: number; to: number; index: number; key: string }>();
@@ -294,7 +414,23 @@ export function readMarkdown(md: string): { blocks: Block[]; source: MarkdownSou
   return { blocks: out, source: { text: md, spans, ids: out.map((b) => b.id) } };
 }
 
-const LIST = new Set(["bullet", "numbered", "todo"]);
+/** What has no depth of its own in Markdown but inside a toggle (a quote, inside an item too). */
+const NESTS = new Set(["text", "heading", "quote"]);
+/** A line that starts a block of its own, whatever its depth. */
+const STARTED = /^\s*(?:[-*+]\s|\d+[.)]\s|>|#{1,3}\s|`{3}|~{3}|(?:-{3,}|\*{3,}|_{3,})\s*$)/;
+const deep = (n: number | undefined): { indent?: Indent } => (n ? { indent: n as Indent } : {});
+/** A line without the spaces of its depth (two each; a tab, as `indentOf` counts it, is four). */
+function unpadded(line: string, depth: number): string {
+  let at = 0;
+  for (let n = 0; n < depth * 2 && (line[at] === " " || line[at] === "\t"); at++)
+    n += line[at] === "\t" ? 4 : 1;
+  return line.slice(at);
+}
+const quoted = (text: string): string =>
+  text
+    .split("\n")
+    .map((l) => (l ? `> ${l}` : ">"))
+    .join("\n");
 
 /** A fence long enough that no line of `text` can close it (its longest leading run of the same character, plus one). */
 function fenceFor(text: string): string {
@@ -372,16 +508,21 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
   /** The span in the source of the block written last, when it was written as it was there. */
   let prevKept: { from: number; to: number; index: number } | null = null;
   const counters: number[] = [];
+  const nesting = new Nesting();
   for (const b of blocks) {
     const ind = "indent" in b && b.indent ? b.indent : 0;
     const pad = "  ".repeat(ind);
+    // A block that is no item of a list is as deep as Markdown reads it back there.
+    const depth = ind && NESTS.has(b.type) ? nesting.depth(ind, b.type === "quote") : 0;
+    const inside = (s: string) => (depth ? s.replace(/^(?=.)/gm, () => "  ".repeat(depth)) : s);
+    nesting.put(b);
     let text: string;
     switch (b.type) {
       case "heading":
-        text = headingLine(b.level ?? 1, b.text);
+        text = inside(headingLine(b.level ?? 1, b.text));
         break;
       case "bullet":
-        text = `${pad}- ${b.text}`;
+        text = `${pad}- ${bulletEscaped(b.text)}`;
         break;
       case "todo":
         text = `${pad}- [${b.done ? "x" : " "}] ${b.text}`;
@@ -395,10 +536,7 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
         break;
       }
       case "quote":
-        text = b.text
-          .split("\n")
-          .map((l) => (l ? `> ${l}` : ">"))
-          .join("\n");
+        text = inside(quoted(b.text));
         break;
       case "code": {
         const lang = (b as { lang?: string }).lang ?? "";
@@ -415,12 +553,20 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
       case "files":
         text = b.files.map(fileLink).join(" ");
         break;
-      case "toggle":
-      case "callout":
-        text = numberEscaped(`${pad}${b.text}`);
+      case "toggle": {
+        const [first, ...more] = linesEscaped(b.text).split("\n");
+        text = [`${pad}- ${b.open ? "▾" : "▸"} ${first}`, ...more.map((l) => `${pad}  ${l}`)].join(
+          "\n",
+        );
         break;
+      }
+      case "callout": {
+        const icon = b.icon && !/[\]\n]/.test(b.icon) ? `|${b.icon}` : "";
+        text = quoted(`[!callout${icon}] ${b.text}`).replace(/^/gm, () => pad);
+        break;
+      }
       case "text":
-        text = numberEscaped(b.text);
+        text = inside(linesEscaped(b.text));
         break;
       default: {
         // A block Markdown cannot say (a chart, a number, a database, a button) travels as a fenced block
@@ -441,10 +587,12 @@ export function writeMarkdown(blocks: readonly Block[], source: MarkdownSource |
       (prev.type === "numbered") === (b.type === "numbered");
     const span = source?.spans.get(b.id);
     const src = source?.text ?? "";
-    const same = span && span.key === blockKey(b);
+    // A block that was inside a toggle or an item, and is not now, is not its bytes there.
+    const out = ind && NESTS.has(b.type) && depth !== ind;
+    const same = span && !out && span.key === blockKey(b);
     // Only its text changed: its marker, spacing and closing hashes are kept as they were written («* », «#  »).
     const retyped =
-      span && !same
+      span && !out && !same
         ? (textEdited(src.slice(span.from, span.to), span.key, b) ??
           imageEdited(src.slice(span.from, span.to), span.key, b))
         : null;
@@ -489,7 +637,13 @@ function textEdited(written: string, key: string, b: Block): string | null {
   const after = written.slice(marker.length + was.text.length);
   if (!/^[ \t#]*$/.test(after)) return null;
   const text =
-    b.type === "heading" ? headingText(b.text) : b.type === "text" ? numberEscaped(b.text) : b.text;
+    b.type === "heading"
+      ? headingText(b.text)
+      : b.type === "text"
+        ? linesEscaped(b.text)
+        : b.type === "bullet"
+          ? bulletEscaped(b.text)
+          : b.text;
   return `${marker}${text}${after}`;
 }
 

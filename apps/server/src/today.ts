@@ -50,7 +50,7 @@ export async function todayOf(
   store: UserStore,
   calendar: Pick<CalendarSource, "snapshot">,
   opts: { tz: string; now: number; device: string },
-): Promise<{ day: string; items: TodayItem[] }> {
+): Promise<{ day: string; items: TodayItem[]; total: number }> {
   const day = todayIn(opts.tz, opts.now);
   const snap = await calendar.snapshot();
   const model = makeModel(snap.collections, snap.views, { defaultTz: opts.tz });
@@ -102,5 +102,10 @@ export async function todayOf(
       [def.titleField, ...list.flatMap((x) => (x.doneField ? [x.doneField] : []))],
     );
   }
-  return { day: dayText(day), items: kept.map(({ at: _, ...it }) => it) };
+  // How many there are, for the list to say so when some are left out.
+  return {
+    day: dayText(day),
+    items: kept.map(({ at: _, ...it }) => it),
+    total: items.length,
+  };
 }

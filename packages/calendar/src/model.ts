@@ -76,6 +76,11 @@ export interface Recurrence {
   until?: CivilDay | null;
   /** Total number of occurrences, deleted ones included. */
   count?: number | null;
+  /**
+   * How many days its days are from the ones the rule counts, for a rule told by another clock: every month on the 1st at
+   * 00:30 in Tokyo is, in Madrid, each time the day before the 1st (-1), not the 31st nor the 30th.
+   */
+  offset?: number;
 }
 
 export interface CalEvent {

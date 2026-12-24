@@ -328,6 +328,129 @@ test.describe("on a computer", () => {
   });
 });
 
+test.describe("task 245", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  const shape = async (page: Page) =>
+    (await saved(page)).map((b) => `${b.type}${b.open ? "+" : ""}${b.indent ?? ""} ${b.text}`);
+
+  test("task 245 · what is pasted over several lines selected is taken back with one Ctrl+Z, and done again with one", async ({
+    page,
+  }) => {
+    // The same first letter: the caret goes down by its place on the screen, which another font moves.
+    const was = ["Uno", "Uvas", "Ures"];
+    await openNotes(
+      page,
+      was.map((x, i) => TEXT(`b${i}`, x)),
+    );
+    await copy(page, "", "a\nb");
+    await lines(page).first().click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => values(page)).toEqual(["Ua", "bres"]);
+    await page.keyboard.type("!");
+    await expect.poll(() => values(page)).toEqual(["Ua", "b!res"]);
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => values(page)).toEqual(["Ua", "bres"]);
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => values(page)).toEqual(was);
+    await page.keyboard.press("Control+Shift+z");
+    await expect.poll(() => values(page)).toEqual(["Ua", "bres"]);
+    await expect.poll(async () => (await saved(page)).map((b) => b.text)).toEqual(["Ua", "bres"]);
+  });
+
+  test("task 245 · copied from another editor made with the same engine, a text keeps its format; a sheet's hidden column stays out", async ({
+    page,
+  }) => {
+    await openNotes(page, [TEXT("b1", "")]);
+    await copy(
+      page,
+      '<p data-pm-slice="0 0 []">Hola <strong>tú</strong></p><ul><li><p>Pan</p></li></ul><table><col><col style="display:none"><col><tr><td>a</td><td>x</td><td>c</td></tr><tr><td>1</td><td>x</td><td>3</td></tr></table>',
+      "Hola tú\nPan\na\tx\tc\n1\tx\t3",
+    );
+    await lines(page).first().click();
+    await page.keyboard.press("Control+v");
+    await expect
+      .poll(() => shape(page))
+      .toEqual([
+        "text Hola **tú**",
+        "bullet Pan",
+        "text | a | c |\n| --- | --- |\n| 1 | 3 |",
+        "text ",
+      ]);
+  });
+
+  test("task 245 · a toggle and a callout copied, cut and pasted are still that, with what the toggle folds", async ({
+    page,
+  }) => {
+    await openNotes(page, [
+      { id: "b1", type: "toggle", text: "Viaje", open: true },
+      { id: "b2", type: "text", text: "Dentro", indent: 1 },
+      { id: "b3", type: "callout", text: "Ojo", icon: "⚠️" },
+      TEXT("b4", ""),
+    ]);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const three = ["toggle+ Viaje", "text1 Dentro", "callout Ojo"];
+    // The words selected across them.
+    await lines(page).first().click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+End");
+    await page.keyboard.press("Control+c");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "- Viaje\n\n  Dentro\n\n> ⚠️ Ojo\n",
+    );
+    await lines(page).last().click();
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => shape(page)).toEqual([...three, ...three]);
+    // The blocks themselves, cut and put back.
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+a");
+    await expect(page.locator(".blk.selected")).toHaveCount(6);
+    await page.keyboard.press("Control+x");
+    await expect.poll(() => shape(page)).toEqual(["text "]);
+    await lines(page).first().click();
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => shape(page)).toEqual([...three, ...three]);
+  });
+
+  test("task 245 · in a note, a toggle, a callout and lines that start as a list or a heading are the same when it is opened again", async ({
+    page,
+  }) => {
+    await openNotes(page, [TEXT("b1", "Uno")]);
+    const open = async () => {
+      await openInTree(page, "Libros");
+      await page
+        .locator(".db-table")
+        .getByRole("button", { name: "Título: Rayuela", exact: true })
+        .click();
+      await inFull(page);
+    };
+    await open();
+    await copy(page, "", "- ▾ Viaje\n\n  Dentro\n\n> [!callout|⚠️] Ojo\n\n\\- 3 grados\n\n\\# x");
+    await page.locator(".doc-tail").click();
+    await page.keyboard.press("Control+v");
+    const note = async () =>
+      (await elsewhere(page, "GET", "api/data/rows/r1")).body.row.body as string;
+    const said = "- ▾ Viaje\n\n  Dentro\n\n> [!callout|⚠️] Ojo\n\n\\- 3 grados\n\n\\# x\n";
+    await expect.poll(note).toContain(said);
+    await openInTree(page, "Notas");
+    await expect(page.locator(".doc-title")).toHaveValue("Notas");
+    await open();
+    await expect
+      .poll(async () => (await values(page)).slice(-5))
+      .toEqual(["Viaje", "Dentro", "Ojo", "- 3 grados", "# x"]);
+    await expect(page.locator(".blk-body.callout")).toContainText("⚠️");
+    // Closed, it folds what is in it, there too when it is read again.
+    await page.locator(".doc-blocks .blk", { hasText: "Viaje" }).locator(".blk-fold").click();
+    await expect(lines(page).filter({ hasText: "Dentro" })).toHaveCount(0);
+    await expect.poll(note).toContain("- ▸ Viaje\n\n  Dentro\n");
+  });
+});
+
 test("t02-05 · two paragraphs copied here: another program gets «1936. Empieza» with no backslash, and pasted back here they are the same", async ({
   page,
 }) => {
