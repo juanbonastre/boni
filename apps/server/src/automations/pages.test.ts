@@ -1130,7 +1130,7 @@ describe("a block takes its data from an automation (F17)", () => {
     expect(pointsOf((await ask(page)).body)).toEqual([10]);
   });
 
-  it("AU-135 · A-61 · it says which collections its automation reads, and those they name, and feeds again only the blocks asked for", async () => {
+  it("AU-135 · A-62 · it says which collections its automation reads, and those they name, and feeds again only the blocks asked for", async () => {
     const page = fresh();
     fed(page, await made(page, [BY_KIND]));
     const { version, reads } = (await ask(page)).body;

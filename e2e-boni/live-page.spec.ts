@@ -57,7 +57,7 @@ const seen = (page: Page, state: "visible" | "hidden") =>
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("A-61 · a figure and its bars move by themselves, with one request for them, and none for what is not theirs or with the page out of sight", async ({
+test("A-62 · a figure and its bars move by themselves, with one request for them, and none for what is not theirs or with the page out of sight", async ({
   page,
 }) => {
   await open(page);
@@ -82,7 +82,7 @@ test("A-61 · a figure and its bars move by themselves, with one request for the
   await expect(number(page)).toHaveText("5", { timeout: 3000 });
 });
 
-test("A-61 · his own change in a table of the page moves them once, and is not asked for again as another's", async ({
+test("A-62 · his own change in a table of the page moves them once, and is not asked for again as another's", async ({
   page,
 }) => {
   const blocks = [
@@ -124,7 +124,7 @@ test("A-61 · his own change in a table of the page moves them once, and is not 
   expect(await figures()).toBe(once);
 });
 
-test("A-61 · writing in the page, the line and the caret stay where they were though the bars over it grow", async ({
+test("A-62 · writing in the page, the line and the caret stay where they were though the bars over it grow", async ({
   page,
 }) => {
   await open(page);
@@ -145,7 +145,7 @@ test("A-61 · writing in the page, the line and the caret stay where they were t
   expect(Math.abs(((await line.boundingBox())?.y as number) - top)).toBeLessThan(2);
 });
 
-test("A-61 · with words of a figure selected nothing changes under them; let go, it comes", async ({
+test("A-62 · with words of a figure selected nothing changes under them; let go, it comes", async ({
   page,
 }) => {
   await open(page);
@@ -165,7 +165,7 @@ test("A-61 · with words of a figure selected nothing changes under them; let go
   await expect(number(page)).toHaveText("4", { timeout: 10_000 });
 });
 
-test("A-61 · when what changed cannot be read, or never answers, they keep what they had with no word of it, and come later", async ({
+test("A-62 · when what changed cannot be read, or never answers, they keep what they had with no word of it, and come later", async ({
   page,
 }) => {
   await open(page);
@@ -188,7 +188,7 @@ test("A-61 · when what changed cannot be read, or never answers, they keep what
   }
 });
 
-test("A-61 · the list of what a figure counts goes on adding up to it", async ({ page }) => {
+test("A-62 · the list of what a figure counts goes on adding up to it", async ({ page }) => {
   await open(page);
   await page.locator('[data-block="b_n"] button.kpi').click();
   const count = page.locator(".rows-panel-count");
@@ -214,7 +214,7 @@ test("A-61 · the list of what a figure counts goes on adding up to it", async (
   }
 });
 
-test("A-61 · a chart and a block fed by an automation are asked again alone, and when that fails they keep what they had with no word of it", async ({
+test("A-62 · a chart and a block fed by an automation are asked again alone, and when that fails they keep what they had with no word of it", async ({
   page,
 }) => {
   const flow = "a_01jx8tota5m7n9q2r4t6v8w0y1";
@@ -281,7 +281,7 @@ test("A-61 · a chart and a block fed by an automation are asked again alone, an
   expect([await asked(page, FEED), await asked(page, CHART)]).toEqual(done);
 });
 
-test("A-61 · over a server from before nothing new is asked, and its figures wait for the window as they did", async ({
+test("A-62 · over a server from before nothing new is asked, and its figures wait for the window as they did", async ({
   page,
 }) => {
   await open(page, { beforeMade: true });
@@ -292,7 +292,7 @@ test("A-61 · over a server from before nothing new is asked, and its figures wa
 
 test.describe("on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test("A-61 · a page open on the phone moves too, in English", async ({ page }) => {
+  test("A-62 · a page open on the phone moves too, in English", async ({ page }) => {
     await openApp(page, "/?still", {
       changes: true,
       pages: [FIGURES],

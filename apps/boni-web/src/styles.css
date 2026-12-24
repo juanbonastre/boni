@@ -14104,6 +14104,7 @@ tr[data-boni-pointed] > td {
 }
 .ask-file {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
   padding: 8px;

@@ -1636,7 +1636,7 @@ describe("collections as classes (docs/clases.md; D-11, D-12, A-06)", () => {
     expect(back?.labels.f_hecha?.integrity).toBe("user");
   });
 
-  it("A-61 · says which collections changed since a version, and when each did last", () => {
+  it("A-62 · says which collections changed since a version, and when each did last", () => {
     const { store } = fresh();
     const { tarea } = make(store);
     const id = tarea.entity.id;

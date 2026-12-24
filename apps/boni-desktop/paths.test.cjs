@@ -50,6 +50,7 @@ test("a turn of the conversation and the server's measures may take minutes; any
     "api/agent/decline",
     "api/data/server/measures",
     "api/data/audit/verify",
+    "api/data/files",
   ])
     assert.equal(timeoutFor(p), 180_000, p);
   for (const p of ["api/agent/proposals", "api/agent/turnx", "api/data/server", "api/agent/turn/x"])

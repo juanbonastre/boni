@@ -430,3 +430,24 @@ test("quitting waits for the answers of every window, one that has just closed t
   a.answered(one, true, "{}");
   await all;
 });
+
+test("what waits with no window to send it: this account's, of the shared list and of windows that have gone (task 280)", () => {
+  const dir = folder();
+  const w = createUnsentWindows(dir, () => 50);
+  assert.equal(w.waiting("ejemplo"), "");
+  // Another account's waits for it, and one in the trash for «Restaurar».
+  w.shared.keep(
+    JSON.stringify([
+      { ...page("p1", 41, "De otra"), by: "segunda" },
+      { ...row("r1", 41, { lugar: "Sala" }), by: "ejemplo", gone: true },
+    ]),
+  );
+  assert.equal(w.waiting("ejemplo"), "");
+  const a = w.open();
+  a.keep(JSON.stringify([{ ...row("r2", 42, { lugar: "Patio" }), by: "ejemplo" }]));
+  assert.equal(w.waiting("ejemplo"), "", "its window is open and sends it");
+  a.close();
+  assert.match(w.waiting("ejemplo"), /Patio/);
+  assert.doesNotMatch(w.waiting("ejemplo"), /De otra|Sala/);
+  assert.match(w.waiting("segunda"), /De otra/);
+});

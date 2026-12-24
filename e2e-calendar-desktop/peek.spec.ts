@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -19,7 +19,8 @@ import { proposeEntries, seedAccount } from "../e2e/server-data.ts";
  * The note peek as a window of Boni Calendar (decided 2026-10-22), always (task 170, I-48): with Boni's address in
  * Settings → Desktop, or with none from the calendar's own server, a double click on an event shows its note in the calendar's own small window (Boni's page from Boni's server,
  * logged in once), and a click in the calendar puts it away at once. A proposal of Boni's inbox drawn in the
- * calendar opens there too, to accept or reject (plan b2). An invented account, its calendar in its collections.
+ * calendar opens there too, to accept or reject (plan b2). What is written in it is kept however the calendar goes, and
+ * it signs out with the calendar's account (task 280). An invented account, its calendar in its collections.
  */
 const ROOT = join(import.meta.dirname, "..");
 const SHOTS = join(ROOT, "e2e", "screenshots");
@@ -65,11 +66,16 @@ test.beforeAll(async () => {
   proposeEntries(dir, 1, "docencia", [
     { title: "Revisión inventada", date: "2026-10-28", starttime: "12:00" },
   ]);
-  const env = { ...process.env, BONI_DB: join(dir, "db.sqlite") };
-  server = spawn("node", ["apps/server/src/main.ts"], {
+  await serverUp();
+  await launch();
+});
+
+async function serverUp() {
+  const run = spawn("node", ["apps/server/src/main.ts"], {
     cwd: ROOT,
     env: {
-      ...env,
+      ...process.env,
+      BONI_DB: join(dir, "db.sqlite"),
       BONI_PORT: String(PORT),
       BONI_WRITE: "1",
       BONI_BONI_WEB: join(ROOT, "apps", "boni-web", "dist"),
@@ -78,26 +84,38 @@ test.beforeAll(async () => {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  server = run;
   await new Promise<void>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("server did not start")), 20_000);
-    server?.stdout?.on("data", (b: Buffer) => {
+    run.stdout?.on("data", (b: Buffer) => {
       if (b.toString().includes(`127.0.0.1:${PORT}`)) {
         clearTimeout(t);
         resolve();
       }
     });
   });
+}
+
+async function serverDown() {
+  const run = server;
+  if (!run || run.exitCode !== null) return;
+  const gone = new Promise((ok) => run.once("exit", ok));
+  run.kill();
+  await gone;
+}
+
+async function launch(...args: string[]) {
   const shell = join(ROOT, "apps", "calendar-desktop");
   // CALENDAR_DESKTOP_BIN: the packaged app (release/linux-unpacked/boni-calendar) instead of the source.
   const bin = process.env.CALENDAR_DESKTOP_BIN;
   app = await electron.launch({
     executablePath: bin ?? (createRequire(join(shell, "package.json"))("electron") as string),
-    args: [...(bin ? [] : [shell]), `--user-data-dir=${join(dir, "electron")}`],
+    args: [...(bin ? [] : [shell]), `--user-data-dir=${join(dir, "electron")}`, ...args],
     env: { ...process.env, XDG_CONFIG_HOME: join(dir, "config") },
   });
   main = await app.firstWindow();
   await main.waitForLoadState("domcontentloaded");
-});
+}
 
 test.afterAll(async () => {
   await app?.close();
@@ -124,6 +142,7 @@ type Bridges = {
   boniNotes: {
     openNote(path: string, opts?: { peek?: boolean; server?: string }): Promise<unknown>;
     openProposal(id: string, server?: string): Promise<unknown>;
+    signedOut(server: string): Promise<unknown>;
   };
   boniDesktop: { setPrefs(patch: Record<string, unknown>): Promise<unknown> };
 };
@@ -367,4 +386,190 @@ test("A-52 · a new version installed: it starts again once nothing is being wri
       app.quit = (globalThis as unknown as { quit(): void }).quit;
     });
   }
+});
+
+// ---- task 280: what is written in the peek, however the calendar goes ----
+
+/** The app of the test before, quit whole. */
+async function again(...args: string[]) {
+  await app?.close();
+  await launch(...args);
+}
+const setPrefs = (patch: Record<string, unknown>) =>
+  main.evaluate((p) => (window as unknown as Bridges).boniDesktop.setPrefs(p), patch);
+/** The note in the peek, signed in if it asks, its caret at the end of its text. */
+async function writing(address = BONI): Promise<Page> {
+  expect(await setPrefs({ boniUrl: address })).toMatchObject({ ok: true });
+  await doubleClick();
+  const peek = await peekPage();
+  await expect(peek.locator(".peek-login, .row-doc .blk-input").first()).toBeVisible();
+  if (await peek.locator(".peek-login").isVisible()) {
+    await peek.getByLabel("Usuario").fill("ejemplo");
+    await peek.getByLabel("Contraseña").fill(PASSWORD);
+    await peek.getByRole("button", { name: "Entrar" }).click();
+  }
+  const line = peek.locator(".row-doc .blk-input").first();
+  await expect(line).toContainText("Preparar el");
+  await line.click();
+  await peek.keyboard.press("End");
+  return peek;
+}
+/** The note as the server has it. */
+async function onServer(): Promise<string> {
+  const login = await fetch(`${BONI}/api/login`, {
+    method: "POST",
+    body: JSON.stringify({ user: "ejemplo", password: PASSWORD, device: "pruebas" }),
+  });
+  const { token } = (await login.json()) as { token: string };
+  const row = await fetch(`${BONI}/api/data/rows/${noteId}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return JSON.stringify(await row.json());
+}
+/** Where something typed in the peek waits, as the shell keeps it. */
+const waits = (): string[] =>
+  JSON.parse(readFileSync(join(dir, "electron", "peek-origins.json"), "utf8")).waits;
+
+test("D-94 · not running in the background, the window closed just after typing in the peek: it reaches the server", async () => {
+  await again();
+  expect(await setPrefs({ background: false })).toMatchObject({ ok: true });
+  const peek = await writing();
+  await peek.keyboard.type(" Dicho al cerrar.");
+  const run = app as ElectronApplication;
+  const gone = run.waitForEvent("close");
+  await run.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows())
+      if (w.webContents.getURL().startsWith("file:")) w.close();
+  });
+  await gone;
+  app = null;
+  expect(await onServer()).toContain("Dicho al cerrar.");
+});
+
+test("D-94 · typed in the peek without the server: it goes when the calendar starts again, with no window seen", async () => {
+  await again();
+  expect(await setPrefs({ background: true })).toMatchObject({ ok: true });
+  const peek = await writing();
+  await serverDown();
+  await peek.keyboard.type(" Sin conexión.");
+  await expect.poll(waits, { timeout: 15_000 }).toEqual([BONI]);
+  await app?.close();
+  app = null;
+  expect(waits()).toEqual([BONI]);
+  await serverUp();
+  await launch("--hidden");
+  const run = app as unknown as ElectronApplication;
+  await expect.poll(onServer, { timeout: 45_000 }).toContain("Sin conexión.");
+  await expect.poll(waits, { timeout: 15_000 }).toEqual([]);
+  const seen = await run.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().some((w) => w.isVisible()),
+  );
+  expect(seen).toBe(false);
+});
+
+test("A-61 · the calendar signed out: the peek is too, with nothing of the account in it, and what was typed waits for it", async () => {
+  await again();
+  const peek = await writing();
+  await serverDown();
+  await peek.keyboard.type(" Antes de salir.");
+  await main.evaluate((url) => (window as unknown as Bridges).boniNotes.signedOut(url), BONI);
+  expect(await peekVisible()).toBe(false);
+  await serverUp();
+  await doubleClick();
+  const next = await peekPage();
+  await expect(next.getByText("Inicia sesión una vez")).toBeVisible();
+  const kept = await next.evaluate(() => Object.keys(localStorage));
+  expect(kept).not.toContain("boni:token");
+  await expect(next.locator("body")).not.toContainText("Clase de ejemplo");
+  expect(await onServer()).not.toContain("Antes de salir.");
+  await writing();
+  await expect.poll(onServer, { timeout: 30_000 }).toContain("Antes de salir.");
+});
+
+const tokenOf = (peek: Page) => peek.evaluate(() => localStorage.getItem("boni:token"));
+const session = async (token: string | null) =>
+  (
+    await fetch(`${BONI}/api/data/rows/${noteId}`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+  ).status;
+
+test("A-61 · signed out and the calendar ended in the middle: the next start closes the peek's session, on the server too", async () => {
+  await again();
+  await writing();
+  await again();
+  const token = await tokenOf(await writing());
+  expect(await session(token)).toBe(200);
+  const run = app as ElectronApplication;
+  const gone = run.waitForEvent("close");
+  await main.evaluate((url) => void (window as unknown as Bridges).boniNotes.signedOut(url), BONI);
+  run.process().kill("SIGKILL");
+  await gone;
+  expect(await session(token)).toBe(200);
+  await launch();
+  await expect.poll(() => session(token), { timeout: 15_000 }).toBe(401);
+  await doubleClick();
+  await expect((await peekPage()).getByText("Inicia sesión una vez")).toBeVisible();
+});
+
+test("D-94 A-61 · Boni's address changed: what was typed at the one before still goes, and signing out closes the session at both", async () => {
+  await again();
+  const other = BONI.replace("127.0.0.1", "localhost");
+  const before = await writing(other);
+  const old = await tokenOf(before);
+  await serverDown();
+  await before.keyboard.type(" En la otra dirección.");
+  await expect.poll(waits, { timeout: 15_000 }).toEqual([other]);
+  await setPrefs({ boniUrl: BONI });
+  // The window of the address before goes: nobody is left to send it but the shell.
+  await main.evaluate(
+    (id) =>
+      (window as unknown as Bridges).boniNotes.openNote(id, { peek: true }).catch(() => undefined),
+    noteId,
+  );
+  await serverUp();
+  const token = await tokenOf(await writing());
+  expect(waits()).toEqual([other]);
+  await again("--hidden");
+  await expect.poll(onServer, { timeout: 45_000 }).toContain("En la otra dirección.");
+  await main.evaluate((url) => (window as unknown as Bridges).boniNotes.signedOut(url), BONI);
+  expect([await session(old), await session(token)]).toEqual([401, 401]);
+});
+
+test("I-49 · its page ended by itself, the calendar's window is loaded again", async () => {
+  await again();
+  const run = app as ElectronApplication;
+  await run.evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows())
+      if (w.webContents.getURL().startsWith("file:")) w.webContents.forcefullyCrashRenderer();
+  });
+  const says = () =>
+    run.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().startsWith("file:"),
+      );
+      if (!w || w.webContents.isCrashed()) return 0;
+      // Asked while its page is only starting, the question may never be answered: the next one is.
+      const sees = w.webContents
+        .executeJavaScript("document.querySelectorAll('h1').length")
+        .catch(() => 0);
+      return Promise.race([sees, new Promise<number>((r) => setTimeout(() => r(0), 1000))]);
+    });
+  await expect.poll(says, { timeout: 20_000 }).toBeGreaterThan(0);
+});
+
+test("I-49 · the screen it was last on is gone: the calendar opens on one there is", async () => {
+  await app?.close();
+  writeFileSync(
+    join(dir, "electron", "window-state.json"),
+    JSON.stringify({ x: 9000, y: 9000, width: 1000, height: 700, maximized: false }),
+  );
+  await launch();
+  const at = await (app as unknown as ElectronApplication).evaluate(({ BrowserWindow, screen }) => {
+    const b = BrowserWindow.getAllWindows()[0]?.getBounds();
+    const s = screen.getPrimaryDisplay().bounds;
+    return { x: b?.x ?? -1, y: b?.y ?? -1, right: s.x + s.width, bottom: s.y + s.height };
+  });
+  expect(at.x).toBeLessThan(at.right);
+  expect(at.y).toBeLessThan(at.bottom);
 });

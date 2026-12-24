@@ -50,6 +50,7 @@ import { blockFrom, withBlock } from "../pageActions.ts";
 import { createChat, updateChat } from "../pageChat.ts";
 import { createPage, getPage, type Page, updatePage } from "../pages.ts";
 import { FILE_FIELD, FOLDER_FIELD } from "../paths.ts";
+import { purgeOne } from "../trash.ts";
 import { wireAutomationModels } from "./ai.ts";
 import { refusalCode, wireBoni } from "./boni.ts";
 import { CHAT_MEMORY, chatIsAutomation, chatMemory, replyOf } from "./chatTurn.ts";
@@ -443,6 +444,42 @@ describe("«Esta página» under the policy (F16 S2c B2, AU-137)", () => {
 });
 
 // ---------------------------------------------------------------- a message's run on the real store
+
+/** A file he uploaded: its row of «Archivos». */
+function uploaded(s: UserStore): string {
+  const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
+  const archivos = newId("t");
+  const nombre = newId("f");
+  s.applySchema(
+    {
+      op: "create_type",
+      type: {
+        id: archivos,
+        key: "archivos",
+        name: "Archivos",
+        fields: [
+          { id: nombre, key: "nombre", name: "Nombre", type: "text", label: own },
+          { id: FILE_FIELD, key: "boni-archivo", name: "Archivo", type: "file", label: own },
+          { id: FOLDER_FIELD, key: "carpeta", name: "Carpeta", type: "text", label: own },
+        ],
+        titleField: nombre,
+        sensitivity: "personal",
+        schemaVersion: 1,
+        label: own,
+      },
+    },
+    { actor: "user" },
+  );
+  const sha = s.putFile(
+    Buffer.from("%PDF-1.7 factura inventada\n%%EOF\n", "latin1"),
+    "application/pdf",
+  );
+  return createRow(s, archivos, {
+    [nombre]: "Factura de ejemplo.pdf",
+    [FILE_FIELD]: sha,
+    [FOLDER_FIELD]: "subidos/",
+  }).id;
+}
 
 /** A server with one account whose «Agente» answers with `plan` (ai.test.ts `server`, trimmed). */
 function server() {
@@ -1388,38 +1425,7 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
   it("AU-222 · «Un archivo» in a chat: its card uploads; answered with one of his files it goes on and says the file, with any other row it is no answer", async () => {
     const t = server();
     const c = converted(t);
-    const own = label("user", "personal", [{ kind: "user-edit", id: "ejemplo" }]);
-    const archivos = newId("t");
-    const nombre = newId("f");
-    t.s.applySchema(
-      {
-        op: "create_type",
-        type: {
-          id: archivos,
-          key: "archivos",
-          name: "Archivos",
-          fields: [
-            { id: nombre, key: "nombre", name: "Nombre", type: "text", label: own },
-            { id: FILE_FIELD, key: "boni-archivo", name: "Archivo", type: "file", label: own },
-            { id: FOLDER_FIELD, key: "carpeta", name: "Carpeta", type: "text", label: own },
-          ],
-          titleField: nombre,
-          sensitivity: "personal",
-          schemaVersion: 1,
-          label: own,
-        },
-      },
-      { actor: "user" },
-    );
-    const sha = t.s.putFile(
-      Buffer.from("%PDF-1.7 factura inventada\n%%EOF\n", "latin1"),
-      "application/pdf",
-    );
-    const file = createRow(t.s, archivos, {
-      [nombre]: "Factura de ejemplo.pdf",
-      [FILE_FIELD]: sha,
-      [FOLDER_FIELD]: "subidos/",
-    }).id;
+    const file = uploaded(t.s);
     const [ask] = between(t, c.flow, [
       { name: "Preguntar", type: "ask", params: { question: "¿Qué factura?", answer: "file" } },
     ]) as [string];
@@ -1459,6 +1465,59 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
     expect(
       JSON.stringify(t.s.journal.automationRunRows(turn.run as string, ask, "main", 0, 10)),
     ).toContain(file);
+  });
+
+  it("AU-222 · «Un archivo» whose conversation is deleted for good is answered in the Bandeja: his file goes to the run, which goes on (task 275)", async () => {
+    const t = server();
+    const c = converted(t);
+    const file = uploaded(t.s);
+    const [ask] = between(t, c.flow, [
+      { name: "Preguntar", type: "ask", params: { question: "¿Qué factura?", answer: "file" } },
+    ]) as [string];
+    t.answers.plan = say("Visto", "2026-12");
+    const id = c.conversation;
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "te paso la factura", conversation: id },
+    });
+    const run = turnOf(sent).run as string;
+    await serve(t.host, "DELETE /api/agent/conversations/:id", { id });
+    purgeOne(t.s, id, OWNER.device);
+    const card = askCardId(run, ask, 0);
+    const answer = (body: unknown) =>
+      serve(t.host, "POST /api/agent/requests/:id/answer", { id: card, body });
+    expect((await answer({ file: "o_inventado" })).status).toBe(400);
+    expect(t.s.journal.request(card)?.status).toBe("pending");
+    const answered = await answer({ file });
+    expect(answered.status, JSON.stringify(answered.json)).toBe(200);
+    await settled(t.s);
+    expect(t.s.journal.automationRun(run)?.state).toBe("done");
+    expect(JSON.stringify(t.s.journal.automationRunRows(run, ask, "main", 0, 10))).toContain(file);
+  });
+
+  it("AU-222 · a page's chat opened on a shared device has no card of a question only a personal one answers, brought back from the trash or not (task 275)", async () => {
+    const t = server();
+    const c = converted(t);
+    between(t, c.flow, [
+      {
+        name: "Preguntar",
+        type: "ask",
+        params: { question: "¿Sigo?", answer: "yesNo", personal: true },
+      },
+    ]);
+    t.answers.plan = say("Visto", "2026-12");
+    const id = c.conversation;
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: "va", conversation: id },
+    });
+    const run = turnOf(sent).run;
+    const card = async (trust: "personal" | "shared") => {
+      const got = await serve(t.host, "GET /api/agent/conversations/:id", { id, trust });
+      return (got.json.turns as TurnResult[]).find((x) => x.run === run)?.pending?.kind ?? null;
+    };
+    expect([await card("personal"), await card("shared")]).toEqual(["ask", null]);
+    await serve(t.host, "DELETE /api/agent/conversations/:id", { id });
+    await serve(t.host, "POST /api/agent/conversations/:id/restore", { id, body: {} });
+    expect([await card("personal"), await card("shared")]).toEqual(["ask", null]);
   });
 
   it("AU-222 · the chat keeps «Lista» and «Gráfica» as code painted them: a list of the rows with «Respuesta» as its caption, a chart of each row's first text against its first number (a row without both left out), and a chart with no number its words; nothing as code", () => {

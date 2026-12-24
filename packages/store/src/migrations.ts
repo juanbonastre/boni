@@ -18,6 +18,7 @@ import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
 import { pageShownMigration } from "./pageShown.ts";
 import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
+import { searchTextMigration } from "./searchText.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -598,6 +599,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   AUTOMATION_PACKAGES_MIGRATION,
   // Who reaches what: the actors and their permissions (docs/datos.md §4.5, phase D4).
   accessMigration,
+  // What «Buscar» finds of a record, as searchText.ts says it now (D-93, task 274).
+  searchTextMigration,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

@@ -786,9 +786,28 @@ export const MAX_INLINE_BYTES = 8 * 1024 * 1024;
 export function fileInline(store: UserStore, sha: string): { mime: string; data: string } | null {
   if (!/^[0-9a-f]{64}$/.test(sha)) return null;
   const info = store.fileInfo(sha);
-  if (!info || !INLINE.has(info.mime) || info.size > MAX_INLINE_BYTES) return null;
-  const f = store.getFile(sha);
-  return f ? { mime: f.mime, data: Buffer.from(f.data).toString("base64") } : null;
+  if (!info || info.size > MAX_INLINE_BYTES) return null;
+  const mime = INLINE.has(info.mime) ? info.mime : imageOf(store, sha);
+  const f = mime ? store.getFile(sha) : null;
+  return f && mime ? { mime, data: Buffer.from(f.data).toString("base64") } : null;
+}
+
+/**
+ * Which image a file is by how its bytes start, when what it came as does not say it: its kind is the one of the first
+ * name its bytes came under, which may have had no extension, or what a mail called it (task 274).
+ */
+function imageOf(store: UserStore, sha: string): string | null {
+  let head = "";
+  for (const part of store.fileChunks(sha)) {
+    head = Buffer.from(part.subarray(0, 12)).toString("latin1");
+    break;
+  }
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (/^GIF8[79]a/.test(head)) return "image/gif";
+  if (head.startsWith("RIFF") && head.slice(8) === "WEBP") return "image/webp";
+  if (/^ftypavi[fs]$/.test(head.slice(4))) return "image/avif";
+  return null;
 }
 
 /** Where a file pasted or dropped into a page goes when the account has chosen (decided 2026-10-30). */

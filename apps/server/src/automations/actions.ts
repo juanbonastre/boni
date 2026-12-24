@@ -64,6 +64,7 @@ import {
   unpinStep,
 } from "./runs.ts";
 import {
+  automationOf,
   automationView,
   createAutomation,
   duplicateAutomation,
@@ -87,7 +88,7 @@ interface HandService {
   meta: { actor: "user"; device: string };
   trust?: Trust;
   zone?: string;
-  /** The app's word for a start (once.ts): the route's, never an argument a model or the MCP could see. */
+  /** The app's word for a start or a first draft (once.ts): the route's, never an argument a model or the MCP could see. */
   once?: string;
   /** «Cancelar la espera» of «Ejecuciones», over the undo's route: the route's too, so the planner is sent nothing new. */
   stopWaiting?: true;
@@ -349,7 +350,15 @@ export function withAutomationActions(r: ToolRegistry): ToolRegistry {
     run(c, a) {
       const s = handOf((c as { service?: unknown }).service);
       const doc = a.automation ? plain(a.automation) : null;
-      return leaf(answer(createAutomation(s.store, doc, hand(s), textOf(a.page))) as never, code);
+      // Sent again with its word, it is the one it made, however long ago; deleted since, it is not made again.
+      const id = automationOf(s.once);
+      if (id && s.store.journal.automation(id))
+        return leaf(answer(automationView(s.store, id)) as never, code);
+      const of = id ? { id } : undefined;
+      return leaf(
+        answer(createAutomation(s.store, doc, hand(s), textOf(a.page), of)) as never,
+        code,
+      );
     },
   });
   r.register({

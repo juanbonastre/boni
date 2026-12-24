@@ -102,7 +102,7 @@ async function adds(w: Page) {
   return made.id as string;
 }
 
-test("A-61 · with the page open, an expense written on the phone moves its figure, its bars, its chart and its fed block in a few seconds, and what he writes meanwhile stays", async () => {
+test("A-62 · with the page open, an expense written on the phone moves its figure, its bars, its chart and its fed block in a few seconds, and what he writes meanwhile stays", async () => {
   test.setTimeout(120_000);
   const w = await (app as ElectronApplication).firstWindow();
   const { rows } = await fromPhone("GET", "data/types/t_movimiento/rows");

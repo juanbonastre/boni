@@ -1,3 +1,4 @@
+import { ensureSystemTypes } from "@boni/agent";
 import {
   type FieldDef,
   INTEGRITY_ORDER,
@@ -21,6 +22,7 @@ import {
   type UserStore,
   type Writes,
 } from "@boni/store";
+import { isPageTemplate, type PageTemplate, templatePage } from "@boni/views";
 import { type ExportRecord, FORMAT } from "./export.ts";
 import { notDevice } from "./markdown.ts";
 import { type ZipArchive, ZipError } from "./zip.ts";
@@ -39,8 +41,9 @@ import { type ZipArchive, ZipError } from "./zip.ts";
  * attachments come back first, each on its own; then everything else in one transaction, so an import that stops
  * there (a damaged record file, a full disk) leaves the store's records as they were. An attachment that cannot
  * come back (missing from the zip, damaged) does not stop the rest: the report names it, with the records that
- * point at it. The attachments already back stay: kept by content, unseen until a record names them, and taken
- * as they are by the next try.
+ * point at it. Boni's own records (pages, conversations and their turns, memories, extensions) come back too, written
+ * by the code as they always are (`comesBack`, task 274). The attachments already back stay: kept by content, unseen
+ * until a record names them, and taken as they are by the next try.
  */
 export interface ReimportOptions {
   apply?: boolean;
@@ -198,6 +201,130 @@ function mothersFirst(types: readonly TypeDef[]): TypeDef[] {
   return out;
 }
 
+/** Boni's own types whose records an export brings back; one of an older Boni that is no more stays out, and is named. */
+const OWN = new Set(["page", "conversation", "turn", "memory", "extension"]);
+
+/** Where one of Boni's own records goes: a new one, the one here that it already is, or over one Boni made by itself. */
+type Place = { is: string } | { over: string } | null;
+
+/**
+ * How Boni's own records come back, once what the store already has of them is known. A template page or an extension
+ * that this server made by itself, and nobody changed, takes what comes (what names the page names the one here); one
+ * changed here stays, and the page that comes is another. Of a file that may have been edited (`trust` false): every
+ * label inside a turn is lowered as those outside are, an extension comes off and never over one that is here, and no
+ * page has the owner's word to start what writes or tells something (AU-116). A turn's question is not asked again: what
+ * it waited for ran on the other server.
+ */
+function comesBack(
+  store: UserStore,
+  records: (type: string) => ExportRecord[],
+  trust: boolean,
+  lower: (l?: Label) => Label,
+): (type: string, r: ExportRecord) => Place {
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const isObj = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+  const here = (type: string) => (store.schema().types[type] ? store.entities(type) : []);
+  /** A template page's blocks, or null when it is none; two of one template name other pages in their links. */
+  const templateIn = (v: Record<string, unknown>): { name: PageTemplate; said: string } | null => {
+    let spec: unknown;
+    try {
+      spec = JSON.parse(text(v.spec));
+    } catch {
+      return null; // not to be read here: it comes as it is
+    }
+    if (!isObj(spec) || !isPageTemplate(spec.template) || !Array.isArray(spec.blocks)) return null;
+    const blocks = spec.blocks.map((b) => (isObj(b) && b.type === "link" ? { ...b, to: "" } : b));
+    return { name: spec.template, said: JSON.stringify([text(v.title), { ...spec, blocks }]) };
+  };
+  const templates = here("page").flatMap((e) => {
+    const v = { title: e.values.f_title, spec: e.values.f_spec };
+    const t = templateIn(v);
+    if (!t) return [];
+    const made = templatePage(t.name);
+    const own = templateIn({ title: made.title, spec: JSON.stringify(made.spec) })?.said;
+    const asMade = own === t.said && text(e.values.f_icon) === made.icon && !e.values.f_parent;
+    return [{ id: e.id, ...t, asMade }];
+  });
+  const places = new Map<string, NonNullable<Place>>();
+  for (const r of records("page")) {
+    const t = templateIn(r.values ?? {});
+    const mine = t ? templates.filter((x) => x.name === t.name && x.id !== r.id) : [];
+    const over = mine.find(
+      (x) => x.asMade && ![...places.values()].some((p) => "over" in p && p.over === x.id),
+    );
+    const is = mine.find((x) => x.said === t?.said);
+    if (over) places.set(r.id, { over: over.id });
+    else if (is) places.set(r.id, { is: is.id });
+  }
+  const names = new Map([...places].map(([id, p]) => [id, "is" in p ? p.is : p.over]));
+  const extensions = new Map(here("extension").map((e) => [text(e.values.f_key), e]));
+  /** Changes what comes where it must, and says where it goes. */
+  return (type, r) => {
+    const v = r.values;
+    if (type === "page") {
+      const above = names.get(text(v.parent));
+      if (above) v.parent = above;
+      if (typeof v.spec === "string") {
+        for (const [a, b] of names) v.spec = v.spec.replaceAll(`"${a}"`, () => `"${b}"`);
+        if (!trust) v.spec = withoutWord(v.spec);
+      }
+      return places.get(r.id) ?? null;
+    }
+    if (type === "turn") {
+      delete v.pending;
+      if (v.status === "waiting") v.status = "stopped";
+      const replies = repliesOf(v.replies, trust ? null : lower);
+      if (replies === null) delete v.replies;
+      else v.replies = replies;
+    } else if (type === "extension") {
+      const mine = extensions.get(text(v.key));
+      const preset = (x: unknown) => Number(x) > 0;
+      if (mine && preset(v.preset)) {
+        // As Boni gives it on both sides: this server's version of it, which may be newer.
+        const { f_manifest, f_name, f_preset } = mine.values;
+        Object.assign(v, { manifest: f_manifest, name: f_name, preset: f_preset });
+      }
+      if (mine) return trust && preset(mine.values.f_preset) ? { over: mine.id } : { is: mine.id };
+      if (!trust) v.state = "off";
+    }
+    return null;
+  };
+}
+
+/** A page as kept, with no word of the owner's (AU-116), read by this version or not: a later one may read it. */
+function withoutWord(spec: string): string {
+  try {
+    return JSON.stringify(
+      JSON.parse(spec, (k, x) => {
+        if ((k !== "onOpen" && k !== "onChange") || typeof x !== "object" || !x) return x;
+        const { acts: _word, ...rest } = x;
+        return rest;
+      }),
+    );
+  } catch {
+    return spec; // not JSON: no version reads anything in it
+  }
+}
+
+/** A turn's replies as they are kept, each value's label lowered or given (`lower`); null when they are not replies. */
+function repliesOf(kept: unknown, lower: ((l?: Label) => Label) | null): string | null {
+  if (typeof kept !== "string") return null;
+  try {
+    const all: unknown = JSON.parse(kept, (_, x) => {
+      if (!lower || typeof x !== "object" || x === null) return x;
+      if (isLabel(x)) return lower(x);
+      return ["v", "list", "rec"].includes(x.t) && !isLabel(x.label) ? { ...x, label: lower() } : x;
+    });
+    const ok =
+      Array.isArray(all) &&
+      all.every((r) => typeof r?.component === "string" && typeof r.data === "object" && !!r.data);
+    return ok ? JSON.stringify(all) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The types, zones, choices and records of an export (one transaction when applied). */
 function importRecords(
   schema: Schema,
@@ -217,6 +344,8 @@ function importRecords(
 
   // Types: what is missing, first without relations (a target always exists by then).
   const have = () => store.schema().types;
+  const own = schema.types.filter((t) => t.system && OWN.has(t.id));
+  if (apply && own.length) ensureSystemTypes(store);
   const wanted = mothersFirst(schema.types.filter((t) => !t.system)).map((t) => {
     // Her daughters take a mother's fields from her. One whose mother does not come (deleted) keeps them as its own.
     const { parent, ...alone } = t;
@@ -250,6 +379,8 @@ function importRecords(
           }
     }
 
+  for (const t of own) report.types.push({ key: t.key, name: t.name, created: false, entities: 0 });
+
   // A zone comes back before anything else of it, so no model sees it even for a moment.
   if (apply)
     for (const [type, zone] of Object.entries(schema.zones ?? {}))
@@ -280,14 +411,26 @@ function importRecords(
 
   // Entities: first without relations, then the relations.
   const later: { id: string; writes: Writes }[] = [];
-  for (const t of schema.types) {
-    const target = have()[t.id] ?? (t.system ? undefined : t);
+  const linesOf = (key: string): string[] => {
     // One called as a device of Windows (`con`) has «_» before it; the exports from before that, its key alone.
-    const kept = zip.read(`json/${notDevice(t.key)}.ndjson`) ?? zip.read(`json/${t.key}.ndjson`);
-    const text = kept?.toString("utf8") ?? "";
+    const kept = zip.read(`json/${notDevice(key)}.ndjson`) ?? zip.read(`json/${key}.ndjson`);
+    return (kept?.toString("utf8") ?? "").split("\n").filter((l) => l.trim());
+  };
+  const recordsOf = (type: string) => {
+    const t = own.find((x) => x.id === type);
+    return t ? linesOf(t.key).map((l) => JSON.parse(l) as ExportRecord) : [];
+  };
+  /** Whether the extension here says what the one that comes says, on or off aside. */
+  const here = (place: NonNullable<Place>, r: ExportRecord) =>
+    "is" in place && store.get(place.is)?.entity.values.f_manifest === r.values.manifest;
+  const back = comesBack(store, recordsOf, !!o.trustLabels, (l) => (l ? join(l, from) : from));
+  for (const t of schema.types) {
+    const ours = own.includes(t);
+    const target = have()[t.id] ?? (t.system && !ours ? undefined : t);
     const entry = report.types.find((x) => x.key === t.key);
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
+    // Boni's own records are written by its code alone (the store's rule); the log says an import asked for it.
+    const by: OpMeta = ours ? { ...meta, actor: "system", by: "import" } : meta;
+    for (const line of linesOf(t.key)) {
       const r = JSON.parse(line) as ExportRecord;
       if (entry) entry.entities++;
       if (!target) {
@@ -296,6 +439,25 @@ function importRecords(
       }
       if (store.get(r.id)) {
         report.existing.push(r.id);
+        continue;
+      }
+      if (typeof r.values !== "object" || !r.values) {
+        report.failed.push({ id: r.id, error: "no values" });
+        continue;
+      }
+      const place = ours ? back(t.id, r) : null;
+      const over = place && "over" in place ? store.get(place.over) : null;
+      // What it already is here, or says the same as.
+      const same = target.fields.every(
+        (f) => (r.values[f.key] ?? "") === (over?.entity.values[f.id] ?? ""),
+      );
+      if (place && (!over || same)) {
+        if (t.id === "extension" && !over && !here(place, r))
+          report.failed.push({
+            id: r.id,
+            error: `the extension "${r.values.key}" here is another: it stays`,
+          });
+        else report.existing.push(r.id);
         continue;
       }
       const byKey = new Map<string, FieldDef>(target.fields.map((f) => [f.key, f]));
@@ -315,7 +477,11 @@ function importRecords(
       }
       if (r.body) writes[BODY] = { value: r.body, label: labelOf(r.labels?.$body, target) };
       try {
-        if (apply) store.create(target.id, writes, meta, r.id);
+        // Over Boni's own, whole: what it had and this one has not goes (a preset's version, once it was changed).
+        for (const f of over ? target.fields : [])
+          writes[f.id] ??= { value: "", label: labelOf(undefined, target) };
+        if (apply && over) store.update(over.entity.id, writes, by);
+        else if (apply) store.create(target.id, writes, by, r.id);
         report.created++;
         if (Object.keys(rel).length) later.push({ id: r.id, writes: rel });
       } catch (e) {

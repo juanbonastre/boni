@@ -32,7 +32,7 @@ function thing(parts: Record<string, MadeOf>) {
 }
 const at = (version: number, ...reads: string[]): MadeOf => ({ version, reads });
 
-describe("A-61 · what is on the screen and changes elsewhere (task 279)", () => {
+describe("A-62 · what is on the screen and changes elsewhere (task 279)", () => {
   it("asks again only for the parts made of what changed after they were read", async () => {
     const all = new ScreenReads(() => 0);
     const page = thing({ gasto: at(10, "t_mov", "t_cat"), libros: at(12, "t_libro") });

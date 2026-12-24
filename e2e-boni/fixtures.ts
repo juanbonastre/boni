@@ -2293,6 +2293,8 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
           }
       };
       /** A run «Ejecutar» or «Reintentar» starts: refused while another is under way (one at a time, S2). */
+      /** The automations by the app's word for their first draft, as the runs below. */
+      const madeWith: Record<string, string> = {};
       /** The runs by the app's word for their start (apps/server/src/automations/once.ts): sent again, the same run. */
       const starts = new Map<string, string>();
       const startedOnce = (a: AutoHere, once: unknown) =>
@@ -2362,7 +2364,11 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         }
         if (!id) {
           if (method !== "POST" || !Array.isArray(b.automation?.steps)) return bad;
+          // Sent again with its word (`automationOf` of the server), it is the one it made.
+          const before = autos.find((x) => x.id === madeWith[b.once ?? ""]);
+          if (before) return before.deleted ? gone : [200, autoView(before)];
           const made = `a_01jejemplo${String(autos.length + 1).padStart(4, "0")}`;
+          if (b.once) madeWith[b.once] = made;
           const a = {
             id: made,
             rev: 1,
@@ -2370,6 +2376,9 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
             places: [],
             updated: Date.now(),
             deleted: false,
+            tests: {},
+            tested: {},
+            prints: {},
             versions: [],
             enabled: false,
             runs: [],

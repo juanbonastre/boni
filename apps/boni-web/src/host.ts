@@ -41,7 +41,9 @@ export function keepBlob(blob: Blob, name: string): void {
 export const phoneLayout = () => window.matchMedia?.(PHONE_QUERY).matches ?? false;
 
 export const requestTimeout = (path: string) =>
-  /^api\/(agent\/(turn|answer|confirm|decline)|data\/(server\/measures|audit\/verify))$/.test(path)
+  /^api\/(agent\/(turn|answer|confirm|decline)|data\/(files|server\/measures|audit\/verify))$/.test(
+    path,
+  )
     ? 180_000
     : 30_000;
 
@@ -321,6 +323,11 @@ export interface EmbedHost {
   ready(): void;
   hide(): void;
   openInBoni(id: string): void;
+  /**
+   * Whether something typed there waits for the server: the calendar then loads this page by itself, unseen, until it
+   * has gone (task 280). None: a calendar from before 0.8.37.
+   */
+  waits?(yes: boolean): void;
 }
 
 declare global {
@@ -766,6 +773,7 @@ export function browserHost(): Host {
             ready: () => embed.ready(),
             hide: () => embed.hide(),
             openInBoni: (id: string) => embed.openInBoni(id),
+            waits: (yes: boolean) => embed.waits?.(yes),
           },
         }
       : {}),

@@ -20,6 +20,7 @@ import {
   type Step,
 } from "@boni/automations";
 import type { Opened, Pin, Place, StepTest, TestAnswer, TestRequest } from "./client.ts";
+import type { NewDraft } from "./newDraft.ts";
 import { type Places, placeFor, withPlaces } from "./places.ts";
 
 /**
@@ -152,6 +153,12 @@ export function emptyEditor(name: string): EditorState {
     tested: {},
   };
 }
+
+/** That canvas with what a reload left on it (newDraft.ts), still owed: Deshacer empties it, as it did before. */
+export const leftEditor = (name: string, left: NewDraft): EditorState => ({
+  ...change(emptyEditor(name), { draft: left.draft, places: left.places }),
+  asked: left.asked,
+});
 
 /** The editor over what the server has. */
 export function openedEditor(opened: Opened): EditorState {
@@ -301,15 +308,30 @@ export function stepWas(state: EditorState, id: string): Step | undefined {
 /**
  * The first step made the automation (AU-61): the editor over what the server answered, with the boxes, the
  * history and what was selected kept, the boxes owed (the server had none to keep before), and what changed while
- * the first step was on its way still owed.
+ * the first step was on its way still owed. So is what changed since an earlier sending of it whose answer was lost
+ * (`unanswered`): the server gives back the one that made (`automationOf` there). Changed since by another editor, it is
+ * never written over: theirs when nothing was changed here, else his to decide.
  */
-export function created(was: EditorState, made: Opened, sent: Automation): EditorState {
+export function created(
+  was: EditorState,
+  made: Opened,
+  sent: Automation,
+  unanswered: readonly Automation[] = [],
+): EditorState {
   const opened = openedEditor(made);
   const withId = (d: Automation): Automation => ({ ...d, id: made.id });
-  const base = same(was.draft, sent) ? opened : change(opened, { draft: withId(was.draft) });
+  const kept = same(was.draft, sent) && sameDraft(withId(sent), made.automation);
+  const elsewhere = made.rev > 1 && !sameDraft(withId(sent), made.automation);
+  const untouched =
+    same(was.draft, sent) && unanswered.length > 0 && unanswered.every((d) => sameDraft(d, sent));
+  if (elsewhere && untouched) return opened;
+  const changed = kept ? opened : change(opened, { draft: withId(was.draft) });
+  const base = elsewhere ? clashed(changed, made.rev) : changed;
+  // The boxes the server has already were placed since, by who opened it: only the rest are owed.
+  const placed = opened.places;
   return {
     ...base,
-    places: was.places,
+    places: { ...was.places, ...placed },
     past: was.past.map((p) => ({ ...p, draft: withId(p.draft) })),
     future: was.future.map((p) => ({ ...p, draft: withId(p.draft) })),
     selected: was.selected,
@@ -317,7 +339,7 @@ export function created(was: EditorState, made: Opened, sent: Automation): Edito
     adding: was.adding,
     // A template (AU-146) marks what it leaves to choose at once.
     asked: was.asked,
-    owed: { ...base.owed, places: Object.keys(was.places) },
+    owed: { ...base.owed, places: Object.keys(was.places).filter((step) => !placed[step]) },
   };
 }
 
