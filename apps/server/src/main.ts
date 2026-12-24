@@ -15,11 +15,13 @@ import { FlowScheduler } from "./flowScheduler.ts";
 import { forgetGone, recheckCalendars } from "./health.ts";
 import { makeApp, serve } from "./http.ts";
 import { Mails } from "./mail.ts";
+import { ServerMeasures } from "./measuring.ts";
 import { memory, memoryLine } from "./memory.ts";
 import { AccountModels } from "./models.ts";
-import { note, watchSlowness } from "./perf.ts";
+import { note, noteBeside, watchSlowness } from "./perf.ts";
 import { Push } from "./reminders.ts";
 import { loadKey } from "./secret.ts";
+import { SlowDays } from "./slowDays.ts";
 import { databasePaths, openServerDb } from "./startup.ts";
 import { ServerUpdate } from "./update.ts";
 
@@ -319,10 +321,20 @@ agent.health.start(
 // A run of an automation cut by the last stop is «Interrumpida» (decision 12): opening each account's store marks
 // its runs that were queued or running, and none is continued by itself (automations/runs.ts).
 if (agent.hasData) for (const u of listUsers(db)) agent.store(u.id);
-// What is slow, once a minute in the log (perf.ts; task 35): `boni-status` shows it.
-const stopSlowness = watchSlowness(console.warn, { sample: true });
+// What is slow, once a minute in the log (perf.ts; task 35): `boni-status` shows it. And kept some days beside the
+// databases, for the app and an assistant (task 247).
+const slowDays = new SlowDays(onDisk ? join(dirname(dbPath), "slow-days.json") : null, tz);
+const stopSlowness = watchSlowness(console.warn, {
+  sample: true,
+  keep: (minute) => slowDays.add(minute),
+});
+const measures = agent.hasData ? new ServerMeasures(agent, slowDays) : null;
 const checkpoints = onDisk
-  ? startCheckpoints({ paths: () => agent.storePaths(), log: console.warn })
+  ? startCheckpoints({
+      paths: () => agent.storePaths(),
+      log: console.warn,
+      onDone: (ms) => noteBeside("wal checkpoint", ms, 250),
+    })
   : null;
 const app = makeApp({
   db,
@@ -336,6 +348,7 @@ const app = makeApp({
   agent,
   mails,
   update: new ServerUpdate(process.env.BONI_UPDATE || null),
+  ...(measures ? { measures } : {}),
   trustedProxies: new Set(
     (process.env.BONI_TRUSTED_PROXIES ?? "")
       .split(",")

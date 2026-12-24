@@ -447,6 +447,12 @@ export class AgentHost {
     return [...this.stores.keys()].map((id) => join(users, `${id}.db`));
   }
 
+  /** An account's store's file, for a thread that reads it with its own connection (measuring.ts). */
+  storePath(account: number): string {
+    if (!this.o.dataDir) throw new Error("no data dir");
+    return join(this.o.dataDir, "users", `${account}.db`);
+  }
+
   /**
    * The account's agent. With its models off it is refused (`agent-off`), but with `off` true: then one whose models
    * refuse every call, for the Bandeja's routes that need no model (`OFF_ROUTES`); given models later, the same agent

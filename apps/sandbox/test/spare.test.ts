@@ -400,7 +400,9 @@ describe("a spare worker (task 138, A-08)", () => {
       const got: Answer[] = [];
       for (const k of KINDS) {
         got.push(same(await b.ask(k.req)));
+        // The call's end starts new spares: each says it is ready and dies, and until it has, a call may be given it.
         await b.settled();
+        await Promise.all(b.of("spare").map((w) => b.exited.get(w)));
       }
       for (const [i, k] of KINDS.entries()) expect(got[i], k.label).toEqual(want[i]);
       expect(b.of("given")).toEqual([]);

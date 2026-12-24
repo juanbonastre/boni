@@ -62,6 +62,8 @@ export function startCheckpoints(o: {
   everyMs?: number;
   minBytes?: number;
   log?: (line: string) => void;
+  /** Told of each checkpoint's milliseconds. */
+  onDone?: (ms: number) => void;
 }): { stop: () => Promise<void> } {
   const log = o.log ?? (() => {});
   let worker: Worker | null = null;
@@ -78,6 +80,7 @@ export function startCheckpoints(o: {
   const w = worker;
   w.on("message", (m: Checkpointed | { failed: string }) => {
     if ("failed" in m) return log(`wal checkpoint failed: ${m.failed}`);
+    o.onDone?.(m.ms);
     if (m.ms > SAID_MS || m.moved > SAID_FRAMES)
       log(
         `wal checkpoint: ${basename(m.path)} ${m.moved} of ${m.frames} frames (${(m.bytes / 1e6).toFixed(1)} MB) in ${m.ms} ms`,

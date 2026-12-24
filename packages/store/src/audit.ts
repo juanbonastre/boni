@@ -332,7 +332,12 @@ export function auditWriter(db: DatabaseSync) {
   };
 }
 
-export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
+export function openAudit(
+  db: DatabaseSync,
+  tx: <T>(fn: () => T) => T,
+  /** Opened only to read (`StoreOptions.readOnly`): the kept sums are not caught up, who writes does it. */
+  readOnly = false,
+): Audit {
   const lastHash = db.prepare("SELECT hash FROM actions ORDER BY seq DESC LIMIT 1");
   const insertAction = db.prepare(
     "INSERT INTO actions (at, by, run, tool, target, decision, rule, call, result, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '')",
@@ -963,7 +968,7 @@ export function openAudit(db: DatabaseSync, tx: <T>(fn: () => T) => T): Audit {
     },
     storageCatchUp,
     storage: () => {
-      storageCatchUp(Number.POSITIVE_INFINITY);
+      if (!readOnly) storageCatchUp(Number.POSITIVE_INFINITY);
       // The history of each collection: its records' kept sums, by the collection each record is in now.
       const history = new Map(
         (

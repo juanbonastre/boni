@@ -1,0 +1,166 @@
+/**
+ * «Medidas» under «Servidor» in Ajustes (A-56): what was slow these days, what takes the space and which engine the
+ * conversation's turns run on, measured when it is opened. The names of slow work are routes and functions of the
+ * server's code, shown as they are but for the few a person knows by another name.
+ */
+import { useEffect, useRef, useState } from "react";
+import { secsWords } from "../automations/words.ts";
+import type { ServerMeasuresView, SlowLine } from "../core/agent.ts";
+import { localeOf, moment } from "../core/format.ts";
+import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
+import { agentApi, useStore } from "../store.ts";
+import { BarList, bytes } from "./Dash.tsx";
+import { LoadFailed } from "./LoadFailed.tsx";
+import { Disclosure, Loading } from "./SettingsModal.tsx";
+
+/** What a person calls the work the server names in its code. */
+const WORDS: Record<string, string> = {
+  commit: "commit",
+  "the daily copy": "copy",
+  "wal checkpoint": "checkpoint",
+  "GET /api/export": "export",
+  unknown: "unknown",
+};
+/** The lines of space shown; the rest are added up in «Otras». */
+const TOP = 8;
+
+/** The days' lines as one per name: how often in all, the worst time and the last. The worst first. */
+export function slowInAll(days: SlowLine[][]): SlowLine[] {
+  const by = new Map<string, SlowLine>();
+  for (const s of days.flat()) {
+    const was = by.get(s.name);
+    by.set(s.name, {
+      name: s.name,
+      count: s.count + (was?.count ?? 0),
+      max: Math.max(s.max, was?.max ?? 0),
+      last: Math.max(s.last, was?.last ?? 0),
+    });
+  }
+  return [...by.values()].sort((a, b) => b.max - a.max);
+}
+
+export function ServerMeasures() {
+  const t = useStore((s) => s.t);
+  return (
+    <Disclosure title={t("measures.title")}>
+      <Measures />
+    </Disclosure>
+  );
+}
+
+function Measures() {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const [view, setView] = useState<ServerMeasuresView | null>(null);
+  const [failed, setFailed] = useState<NotLoaded | null>(null);
+  const live = useRef(true);
+  const read = async () => {
+    try {
+      const v = await agentApi.serverMeasures();
+      if (live.current) setView(v);
+    } catch (e) {
+      if (live.current) setFailed(failedOf(e));
+    }
+  };
+  useEffect(() => {
+    live.current = true;
+    void read();
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  if (!view) return failed ? <LoadFailed failed={failed} again={read} /> : <Loading />;
+
+  const { size, turns, slow } = view;
+  const space = [
+    ...size.collections.map((c) => ({ key: `c:${c.name}`, label: c.name, n: c.bytes + c.history })),
+    { key: "files", label: t("cols.kpi.files"), n: size.files.bytes },
+    { key: "calls", label: t("cols.kpi.modelTexts"), n: size.calls.bytes },
+    { key: "audit", label: t("measures.audit"), n: size.audit.bytes },
+    { key: "runs", label: t("measures.runs"), n: size.runs.bytes },
+    { key: "rest", label: t("cols.other"), n: size.rest },
+  ]
+    .filter((r) => r.n > 0)
+    .sort((a, b) => b.n - a.n);
+  const others = space.slice(TOP).reduce((n, r) => n + r.n, 0);
+  const engines = [
+    { key: "new", label: t("measures.engine.new"), values: [turns.onNew] },
+    ...Object.entries(turns.before)
+      .sort((a, b) => b[1] - a[1])
+      .map(([why, n]) => ({
+        key: why,
+        label: t("measures.engine.before", { why }),
+        values: [n],
+      })),
+    { key: "buttons", label: t("measures.engine.buttons"), values: [turns.buttons] },
+  ];
+  const nf = new Intl.NumberFormat(localeOf(lang));
+  return (
+    <div className="measures">
+      {slow && (
+        <section>
+          <h4>{t("measures.slow")}</h4>
+          <SlowLines
+            title={t("measures.held")}
+            lines={slowInAll(slow.days.map((d) => d.held))}
+            none={t("measures.held.none", { when: moment(slow.since, localeOf(lang)) })}
+          />
+          <SlowLines
+            title={t("measures.work")}
+            lines={slowInAll(slow.days.map((d) => d.work))}
+            none={t("measures.work.none", { when: moment(slow.since, localeOf(lang)) })}
+          />
+        </section>
+      )}
+      <section>
+        <h4>{t("measures.space", { size: bytes(size.total, lang) })}</h4>
+        <BarList
+          rows={[
+            ...space.slice(0, TOP).map((r) => ({ key: r.key, label: r.label, values: [r.n] })),
+            ...(others ? [{ key: "others", label: t("measures.others"), values: [others] }] : []),
+          ]}
+          series={[{ name: t("cols.kpi.storage"), color: "var(--c1)" }]}
+          format={(n) => bytes(n, lang)}
+        />
+      </section>
+      <section>
+        <h4>{t("measures.turns", { n: turns.days })}</h4>
+        <BarList
+          rows={turns.turns ? engines : []}
+          series={[{ name: t("measures.turns", { n: turns.days }), color: "var(--c2)" }]}
+          format={(n) => nf.format(n)}
+          empty={t("measures.turns.none")}
+        />
+      </section>
+    </div>
+  );
+}
+
+function SlowLines({ title, lines, none }: { title: string; lines: SlowLine[]; none: string }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  if (!lines.length) return <p className="muted small">{none}</p>;
+  return (
+    <>
+      <p className="muted small">{title}</p>
+      <ul className="measures-slow">
+        {lines.map((l) => (
+          <li key={l.name}>
+            {WORDS[l.name] ? (
+              <span>{t(`measures.name.${WORDS[l.name]}`)}</span>
+            ) : (
+              <code>{l.name}</code>
+            )}
+            <span className="muted small">
+              {t(l.count === 1 ? "measures.line.one" : "measures.line", {
+                n: l.count,
+                max: secsWords(t, lang, l.max),
+                when: moment(l.last, localeOf(lang)),
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

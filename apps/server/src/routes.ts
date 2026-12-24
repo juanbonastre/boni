@@ -234,6 +234,7 @@ export const ROUTES: Readonly<Record<string, "public" | "tailnet">> = {
   "GET /api/data/audit/verify": "tailnet",
   "GET /api/data/audit/storage": "tailnet",
   // The server's own update (update.ts, A-51): what is published, and what the owner asks with his code.
+  "GET /api/data/server/measures": "tailnet",
   "GET /api/data/server": "tailnet",
   "POST /api/data/server/look": "tailnet",
   "POST /api/data/server/install": "tailnet",
@@ -297,6 +298,16 @@ export function routeOf(
     if (ok) return { route, params };
   }
   return { route: own, params: {} };
+}
+
+/** The route a request goes to, as the list writes it; null for a path that is none of them. */
+export function knownRoute(
+  method: string | undefined,
+  pathname: string,
+  routes: Readonly<Record<string, "public" | "tailnet">> = ROUTES,
+): string | null {
+  const { route } = routeOf(method, pathname, routes);
+  return Object.hasOwn(routes, route) ? route : null;
 }
 
 /** Whether `route` ("METHOD /path") may be served on `listener`. */

@@ -2696,7 +2696,12 @@ AU-222). Who answers it or puts it away is what the server
   row and goes as soon as he types; it is never kept. While it installs, one row takes the place of both, `role=status`:
   «Actualizando a la …» and the step in words; the seconds without an answer are part of it, not an error. At the end one
   sentence stays (`.server-ended`): updated, muted, or in `--bad` back to the one before and why. Without the piece beside
-  the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column.
+  the server, one muted sentence says it is updated by hand. On the phone, the same rows in one column. Last, closed,
+  **«Medidas»** (2026-12-24, task 247, A-56; only when the server says it has them): asked when it is opened, three short
+  lists. «Lentitud · 14 días»: «Servidor parado» and «Tardó de más», one line per thing whatever the day, the worst first,
+  its name (a route or a function of the code in monospace, a word for the few that have one: «Guardar», «Copia diaria»)
+  and muted «12 veces · hasta 1,7 s · 4 mar, 11:00»; with none, «Nada lento desde: …». «Espacio · 412 MB»: the eight that
+  take most as the bars of «Mis datos», the rest in «Otras». «Turnos · 90 días»: by engine, the old one by its reason's code.
 - **Ajustes → Modelos** (again its place, 2026-11-06: the tab «Modelos» of «Flujos», task 59b, is gone with its declared
   canvas; what every model does and costs is on the map's flows and steps, `docs/sistema.md` §4.4; without uses since
   task 154, `docs/automatizaciones.md` §5.16): what configures the models, top to bottom. «Añadir modelo» beside the

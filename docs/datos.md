@@ -300,7 +300,8 @@ observaciones en tablas partidas o en Parquet, ficheros en disco o en un almacé
 
 - **DT-36** (D3, pendiente) · Las lecturas largas (una colección entera, la búsqueda, la exportación, `diagnose`, la
   copia diaria) corren en hilos de solo lectura con su propia conexión; el hilo del servidor se queda con las
-  escrituras y con leer un registro. Es lo que piden las tareas 173 y 174; si llegan antes, traen este punto.
+  escrituras y con leer un registro. Es lo que piden las tareas 173 y 174; si llegan antes, traen este punto. Las
+  medidas del servidor ya van así (tarea 247, A-56: `openUserStore` con `readOnly`, `measureWorker.ts`).
 
 ## 5. Recursos del servidor
 

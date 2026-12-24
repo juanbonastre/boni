@@ -2974,6 +2974,37 @@ export interface ServerUpdateView {
   } | null;
   /** The desktop apps' versions that go with this server (A-52); null from an older one. */
   desktop: AppVersions | null;
+  /** Whether it can say its own measures (A-56): not one from before 2026-12-24. */
+  measures: boolean;
+}
+
+/** How often something of the server's went over its time, the worst in ms and the last instant. */
+export interface SlowLine {
+  name: string;
+  count: number;
+  max: number;
+  last: number;
+}
+/** The server's own measures, as `GET /api/data/server/measures` says them (apps/server/src/measures.ts). */
+export interface ServerMeasuresView {
+  size: {
+    total: number;
+    collections: { name: string; bytes: number; history: number }[];
+    files: { bytes: number };
+    calls: { bytes: number };
+    audit: { bytes: number };
+    runs: { bytes: number };
+    rest: number;
+  };
+  turns: {
+    days: number;
+    turns: number;
+    onNew: number;
+    before: Record<string, number>;
+    buttons: number;
+  };
+  /** Null where the server does not keep what was slow. */
+  slow: { since: number; days: { day: string; work: SlowLine[]; held: SlowLine[] }[] } | null;
 }
 export interface AppVersions {
   boni: string;
@@ -3008,6 +3039,7 @@ function parseServerUpdate(b: unknown): ServerUpdateView {
       typeof d?.boni === "string" && typeof d.calendar === "string"
         ? { boni: d.boni, calendar: d.calendar }
         : null,
+    measures: isObj(b) && b.measures === true,
   };
 }
 
@@ -5272,6 +5304,13 @@ export class AgentApi {
    * seconds while one goes on, so with no line at the top. */
   serverUpdate = async () =>
     parseServerUpdate(await this.call("GET", "", undefined, "api/data/server", true));
+  /** The server's own measures (A-56): it reads its store for some seconds before it answers. */
+  serverMeasures = async (): Promise<ServerMeasuresView> => {
+    const b = await this.call("GET", "/measures", undefined, "api/data/server");
+    if (!isObj(b) || !isObj(b.size) || !isObj(b.turns))
+      throw new ApiError(0, "bad-answer", "bad answer");
+    return b as unknown as ServerMeasuresView;
+  };
   lookServerUpdate = async () => void (await this.call("POST", "/look", {}, "api/data/server"));
   installServer = async (version: string, commit: string, code: string): Promise<string> => {
     const b = await this.call("POST", "/install", { version, commit, code }, "api/data/server");

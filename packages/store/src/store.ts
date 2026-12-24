@@ -61,7 +61,7 @@ import {
 } from "./files.ts";
 import { type Journal, openJournal } from "./journal.ts";
 import { open, openFile, seal, sealFile } from "./keys.ts";
-import { migrate } from "./migrations.ts";
+import { migrate, migrated } from "./migrations.ts";
 
 /**
  * One user's store (docs/nucleo.md, 5): entities, their schema and links, the label of every field,
@@ -463,6 +463,12 @@ export interface StoreOptions {
    * takes the database's size up to it, never less than SQLite's own 2 MB. SQLite's own without it.
    */
   cacheBytes?: number;
+  /**
+   * A connection that can only read, for a thread that reads for long beside the one that writes (DT-36): SQLite
+   * itself refuses any write of it. The database has to be there and at this code's version (nothing is migrated),
+   * and `audit.storage()` gives the kept sums as the last catching up left them.
+   */
+  readOnly?: boolean;
 }
 
 /** The page cache in KiB: the database's size, up to `cap` bytes, at least SQLite's own 2 MB (DT-07). */
@@ -486,7 +492,8 @@ export interface BackupFiles {
 
 export function openUserStore(path: string, opts: StoreOptions = {}): UserStore {
   const now = opts.now ?? Date.now;
-  const db = new DatabaseSync(path);
+  const readOnly = opts.readOnly === true;
+  const db = new DatabaseSync(path, { readOnly });
   /** What runs when the store closes, before its database does (`onClose`). */
   const closers = new Set<() => void>();
   let closing = false;
@@ -495,7 +502,9 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   // encrypted volume FULL made the vault import take most of an hour); a power cut can lose the last
   // commits, which the daily copies cover.
   db.exec(
-    "PRAGMA busy_timeout = 15000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
+    readOnly
+      ? "PRAGMA busy_timeout = 15000"
+      : "PRAGMA busy_timeout = 15000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
   );
   if (opts.autoCheckpoint === false) db.exec("PRAGMA wal_autocheckpoint = 0");
   if (opts.cacheBytes && opts.cacheBytes > 0)
@@ -503,7 +512,11 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   const slowCommit = opts.onSlowCommit;
   const slowCommitMs = opts.slowCommitMs ?? 250;
   db.enableDefensive(true);
-  migrate(db);
+  if (!readOnly) migrate(db);
+  else if (!migrated(db)) {
+    db.close();
+    throw new Error("a store of another version cannot be opened only to read");
+  }
   const audited = auditWriter(db);
 
   let schema: Schema = loadSchema();
@@ -514,6 +527,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
   const files = openFiles(db, path === ":memory:" ? null : (opts.filesDir ?? filesDirOf(path)), {
     now,
     mode: opts.files,
+    readOnly,
   });
   let seen = dataVersion();
   function fresh(): Schema {
@@ -1928,7 +1942,7 @@ export function openUserStore(path: string, opts: StoreOptions = {}): UserStore 
       return out;
     },
     journal: openJournal(db),
-    audit: openAudit(db, tx),
+    audit: openAudit(db, tx, readOnly),
     onClose: (fn) => {
       if (closing) return () => false;
       closers.add(fn);

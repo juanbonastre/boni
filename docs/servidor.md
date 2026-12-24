@@ -342,6 +342,36 @@ y en el ordenador, con qué es, por qué y qué hacer. Amplía los avisos de Bon
   no tiene nada que decir.
 - **Móvil**: es un aviso del sistema, como los demás de Boni; no hay pantalla nueva.
 
+## Medidas (2026-12-24, tarea 247, A-56)
+Cómo va el servidor se ve sin entrar en su máquina: en Ajustes → Servidor, «Medidas», y por un asistente con `server_measures`
+(también con un token solo de lectura). Sale de lo que ya había: las cuentas de `cli.ts diagnose` y la línea «slow in the last
+minute» del registro, que siguen donde estaban.
+- **Lentitud**: cada minuto lento se suma a su día en `slow-days.json`, junto a las bases de datos: qué tardó más de lo suyo
+  (una petición por su ruta, más de 1 s; un guardado, más de 250 ms; la copia diaria; pasar el WAL a la base, que lo hace
+  otro hilo y no para a nadie) y qué función tuvo parado al servidor más de medio segundo, con cuántas veces, lo peor y la
+  última. Se guardan 14 días y sobreviven a un reinicio; `since` dice desde cuándo, así que un día que no está no tuvo
+  nada lento. Son nombres del código y números.
+- **Espacio**: cada colección con su historial, los ficheros, los textos de los modelos, la auditoría, las ejecuciones y lo demás;
+  suman el almacén (DT-06).
+- **Turnos**: los de 90 días, por el motor que les tocaría hoy y por qué (AU-256).
+- **Sin parar a nadie**: el almacén lo lee otro hilo (`measureWorker.ts`) con una conexión abierta solo para leer
+  (`openUserStore` con `readOnly`, la primera de DT-36). Una lectura a la vez por cuenta, y la misma respuesta durante un
+  minuto. Las lecturas pesadas que `diagnose` cronometra a propósito se quedan en el comando.
+- **Lo que ve un modelo**: solo las colecciones abiertas del todo. De una opaca o cerrada, nada; sus bytes van en `rest` con los
+  índices, y con los ficheros, que nunca se le dicen aparte: cuántos hay diría algo de los adjuntos de una cerrada.
+- **Lo que no se cuenta**: una dirección que no es una ruta del servidor (puede ser el texto de cualquiera) y lo que una
+  petición espera a que otro hilo mida.
+
+**Cuando falla**
+- **Límites**: 40 nombres por día, los peores. Los planes se leen de uno en uno, así que un año de turnos no pide más memoria. La
+  app espera tres minutos, como un turno (los tres sitios de `requestTimeout`); medir tiene cinco y entonces falla.
+- **Errores**: sin red, si el servidor se niega o si el hilo que mide falla, la app lo dice en su sitio con «Reintentar» y un
+  asistente recibe el fallo; pedirlo otra vez mide de nuevo. No hay nada escrito que perder. Un `slow-days.json` que no se
+  puede leer empieza de nuevo; uno que no se puede escribir se dice una vez en el registro y sigue en memoria.
+- **Conflicto**: dos a la vez comparten la misma lectura; una colección que se cierra mientras se mide ya no se dice.
+- **Vacío**: «Nada lento desde…», «Sin turnos». Un servidor de antes no tiene «Medidas».
+- **Móvil**: las mismas listas en una columna.
+
 ## Actualizarse (2026-12-23, tarea 230, A-51)
 Una versión publicada se instala desde la app (Ajustes → Servidor, también en el móvil) con el código de un solo uso del
 dueño. Hasta entonces hacía falta un ordenador que subiera el código al servidor. No abre nada a internet: es la máquina

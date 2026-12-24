@@ -1,28 +1,18 @@
 // Where an account's time goes (task 35; `cli.ts diagnose <name>`, run on the server by hand): how much there is of each thing, and how long the server's heavy reads take with it. Read only: it changes nothing and records no read.
-import {
-  type Plan,
-  RUN_LIMITS,
-  rowCollectionIn,
-  type ToolRegistry,
-  turnFieldIn,
-  turnRoute,
-} from "@boni/agent";
+import { RUN_LIMITS } from "@boni/agent";
 import { dayToIso, todayIn } from "@boni/calendar";
 import type { UserStore } from "@boni/store";
 import { computeBlock, type DataBlock, templatePage } from "@boni/views";
 import { accuracy } from "./accuracy.ts";
-import { serverRegistry } from "./actions.ts";
 import { aloneRuns, measure } from "./autoAccept.ts";
 import { calendarDefs, StoreCalendar } from "./calendarStore.ts";
 import { MAIL_EXTENSION } from "./extensions.ts";
 import { MEASURE_PER_DAY } from "./mail.ts";
+import { measureStore, TURN_MEASURE_DAYS } from "./measures.ts";
 import { proposalsByRun, runInfo } from "./runInfo.ts";
 import { SYS_ACTIVITY, SYS_CALLS, SYS_RUNS, systemCollections } from "./systemCollections.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
-/** How far back the engines' count reads the turns (AU-256). */
-export const TURN_MEASURE_DAYS = 90;
-
 /** «12 ms», measured once (the first call of a process is the cold one the server pays after a change). */
 function time<T>(f: () => T): [T, string] {
   const t0 = performance.now();
@@ -35,91 +25,6 @@ const counted = (items: readonly string[]): string =>
     .sort((a, b) => b[1] - a[1])
     .map(([k, n]) => `${k} ${n}`)
     .join(", ") || "ninguna";
-
-/** What `turnEngines` counts: the conversation's turns of a period, by the engine `turnRoute` gives each today. */
-export interface TurnEngines {
-  /** Turns with a plan read. */
-  turns: number;
-  /** Those `turnRoute` sends to the new engine. */
-  onNew: number;
-  /** Those it keeps on the old one, by reason (`TURN_BEFORE`). */
-  before: Record<string, number>;
-  /** Within each reason that says one (`op`, `tool`, `translation`), by what it was: `<reason> <code>`. */
-  detail: Record<string, number>;
-  /**
-   * A page's buttons with «Hace: Acción»: counted apart. A pressed one goes through `turnRoute` with what it binds
-   * (AU-263), and its saved plan keeps no bound values to route again.
-   */
-  buttons: number;
-  /** Plans that are not a plan any more (an older shape): counted, never guessed. */
-  unreadable: number;
-}
-
-/**
- * AU-256: how many of the conversation's real turns would run on each engine today, without reading any of them: each
- * turn's saved plan (`runs.plan`) goes through `turnRoute` again with today's actions, one at a time, and only counts
- * and the codes of Boni's code come out (no text, no collection's or field's name: D-14). `invalid` is counted only
- * when routing says it (an action the list lacks); a plan the new engine refuses at its start is said only by running it. A page's button is told apart by its one call over what it binds (`$record`,
- * `$values`), as `buttons.ts` writes it; a page's chat and a flow by hand have a flow and are not read.
- */
-export function turnEngines(
-  store: UserStore,
-  from: number,
-  to: number,
-  registry: ToolRegistry = serverRegistry(),
-): TurnEngines {
-  const out: TurnEngines = {
-    turns: 0,
-    onNew: 0,
-    before: {},
-    detail: {},
-    buttons: 0,
-    unreadable: 0,
-  };
-  const add = (m: Record<string, number>, k: string) => {
-    m[k] = (m[k] ?? 0) + 1;
-  };
-  const rowCollection = rowCollectionIn(store);
-  const turnField = turnFieldIn(store);
-  for (const { id, plan } of store.journal.turnPlans(from, to)) {
-    const steps = (plan as { steps?: unknown } | null)?.steps;
-    if (!Array.isArray(steps) || !steps.length) continue;
-    out.turns++;
-    if (isButton(steps)) {
-      out.buttons++;
-      continue;
-    }
-    try {
-      const r = turnRoute(
-        plan as Plan,
-        registry,
-        RUN_LIMITS,
-        `turno-${id}`,
-        rowCollection,
-        turnField,
-      );
-      if (r.engine === "new") out.onNew++;
-      else {
-        add(out.before, r.reason);
-        for (const d of r.detail ?? []) add(out.detail, `${r.reason} ${d}`);
-      }
-    } catch {
-      out.unreadable++;
-    }
-  }
-  return out;
-}
-
-/** A page's button with «Hace: Acción»: one call whose arguments are what it binds (`actionTurn`, buttons.ts). */
-function isButton(steps: unknown[]): boolean {
-  if (steps.length !== 1) return false;
-  const s = steps[0] as { op?: unknown; args?: Record<string, unknown> } | null;
-  if (s?.op !== "call" || !s.args) return false;
-  return Object.values(s.args).some((e) => {
-    const r = (e as { ref?: unknown } | null)?.ref;
-    return r === "$record" || r === "$values";
-  });
-}
 
 const tally = (m: Record<string, number>): string =>
   Object.entries(m)
@@ -135,7 +40,8 @@ export async function diagnose(
   const out: string[] = [];
   const schema = store.schema().types;
   // ---- how much there is
-  const storage = store.audit.storage();
+  // Counted as the app and an assistant see them (measures.ts); the times below are only this command's.
+  const { storage, plans, turns: engines, took } = measureStore(store, o.now);
   const biggest = [...storage.types]
     .sort((a, b) => b.rows - a.rows)
     .slice(0, 8)
@@ -148,7 +54,6 @@ export async function diagnose(
   // the files, the models' calls, the audit, the runs' plans and the rest of the database; they add up to the whole
   // store (DT-06), its database and the files on disk.
   const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
-  const plans = store.journal.planBytes();
   const weights = [
     ...storage.types.map((t) => ({
       name: schema[t.type]?.name ?? t.type,
@@ -210,12 +115,9 @@ export async function diagnose(
     `lecturas en segundo plano hoy (${civil}): todas ${store.journal.spent(civil, "reader")} de ${RUN_LIMITS.readersPerDay}; correo ${store.journal.spent(civil, `reader:ext:${MAIL_EXTENSION.id}`)} de ${MAIL_EXTENSION.needs.budget?.readersPerDay ?? "—"}; medir guías ${store.journal.spent(civil, `reader:ext:${MAIL_EXTENSION.id}:measure`)} de ${MEASURE_PER_DAY}`,
   );
   // Which engine each turn of the last 90 days would take today (AU-256): counts and codes only.
-  const [engines, enginesMs] = time(() =>
-    turnEngines(store, o.now - TURN_MEASURE_DAYS * DAY, o.now + 1),
-  );
   const onBefore = Object.values(engines.before).reduce((n, k) => n + k, 0);
   out.push(
-    `turnos de ${TURN_MEASURE_DAYS} días: ${engines.turns} con plan; motor nuevo ${engines.onNew}; motor de antes ${onBefore} (${tally(engines.before)}); botones ${engines.buttons} (aparte); ilegibles ${engines.unreadable}; en ${enginesMs}`,
+    `turnos de ${TURN_MEASURE_DAYS} días: ${engines.turns} con plan; motor nuevo ${engines.onNew}; motor de antes ${onBefore} (${tally(engines.before)}); botones ${engines.buttons} (aparte); ilegibles ${engines.unreadable}; en ${took.turns} ms`,
   );
   out.push(`  motor de antes, por cosa: ${tally(engines.detail)}`);
   // ---- how long the heavy reads take

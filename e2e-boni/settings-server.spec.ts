@@ -43,6 +43,69 @@ const open = async (page: Page, agent: Record<string, unknown[]>, more = {}) => 
 const sent = async (page: Page, prefix: string) =>
   (await recorded(page)).requests.filter((r) => r.startsWith(prefix));
 
+/** What the server says of itself: invented, and with a route longer than the pane. */
+const MEASURES = {
+  at: 1798040000000,
+  took: { storage: 900, turns: 300 },
+  size: {
+    total: 412 * 1024 * 1024,
+    database: 300 * 1024 * 1024,
+    collections: [
+      { name: "Movimientos", records: 900, bytes: 40 * 1024 * 1024, history: 8 * 1024 * 1024 },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        name: `Colección ${i + 1}`,
+        records: 10,
+        bytes: 1024 * 1024,
+        history: 0,
+      })),
+    ],
+    files: { count: 12, bytes: 112 * 1024 * 1024 },
+    calls: { count: 4000, bytes: 180 * 1024 * 1024 },
+    audit: { actions: 9000, bytes: 0 },
+    runs: { count: 3000, bytes: 20 * 1024 * 1024 },
+    rest: 43 * 1024 * 1024,
+  },
+  turns: {
+    days: 90,
+    turns: 530,
+    onNew: 512,
+    before: { condition: 11, tool: 4 },
+    detail: { "tool files.read": 4 },
+    buttons: 3,
+    unreadable: 0,
+  },
+  slow: {
+    since: Date.parse("2025-03-02T09:00:00Z"),
+    days: [
+      {
+        day: "2025-03-04",
+        work: [
+          { name: "commit", count: 3, max: 731, last: Date.parse("2025-03-04T10:00:00Z") },
+          {
+            name: "GET /api/agent/automations/:id/runs/:run/rows",
+            count: 1,
+            max: 2240,
+            last: Date.parse("2025-03-04T11:00:00Z"),
+          },
+        ],
+        held: [
+          {
+            name: "store.ts backupTo ← backups.ts backupStoresNow",
+            count: 1,
+            max: 9400,
+            last: Date.parse("2025-03-04T03:00:00Z"),
+          },
+        ],
+      },
+      {
+        day: "2025-03-03",
+        work: [{ name: "commit", count: 9, max: 1700, last: Date.parse("2025-03-03T10:00:00Z") }],
+        held: [],
+      },
+    ],
+  },
+};
+
 test("A-51 · the new version, his code as the app of codes shows it, and each step until it is installed, also while the server does not answer", async ({
   page,
 }) => {
@@ -258,4 +321,101 @@ test.describe("on the phone", () => {
     }
     await page.screenshot({ path: `${SHOTS}/settings-server-phone.png` });
   });
+
+  test("A-56 · «Measures» on the phone, in English: nothing is wider than the pane", async ({
+    page,
+  }) => {
+    await openApp(page, "/?still", {
+      language: "en",
+      agent: {
+        "GET api/data/server": [{ ...VIEW, release: null, measures: true }],
+        "GET api/data/server/measures": [MEASURES],
+      },
+    });
+    await page.locator(".m-avatar").tap();
+    const modal = page.locator(".modal");
+    await modal.getByRole("tab", { name: "Server" }).tap();
+    await modal.getByRole("button", { name: "Measures" }).tap();
+    const box = modal.locator(".measures");
+    await expect(box.getByRole("heading", { name: "Space · 412 MB" })).toBeVisible();
+    await expect(box.getByText(/^12 times · up to 1\.7 s/)).toBeVisible();
+    await expect(box.getByText("Old engine · condition")).toBeVisible();
+    expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/settings-measures-phone.png` });
+  });
+});
+
+test("A-56 · «Medidas» asks the server only when it is opened, and says the space, what was slow in all the days and the turns", async ({
+  page,
+}) => {
+  const modal = await open(page, {
+    "GET api/data/server": [{ ...VIEW, release: null, measures: true }],
+    "GET api/data/server/measures": [MEASURES],
+  });
+  const head = modal.getByRole("button", { name: "Medidas" });
+  await head.waitFor();
+  expect(await sent(page, "GET api/data/server/measures")).toEqual([]);
+  // By the keyboard: «Buscar ahora», then it.
+  await modal.getByRole("button", { name: "Buscar ahora" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(head).toBeFocused();
+  await page.keyboard.press("Enter");
+  const box = modal.locator(".measures");
+  await expect(box.getByRole("heading", { name: "Espacio · 412 MB" })).toBeVisible();
+  const space = box.locator("section").nth(1).locator(".barlist-row");
+  await expect(space).toHaveText([
+    "Textos de los modelos180 MB",
+    "Ficheros112 MB",
+    "Movimientos48 MB",
+    "Índices y búsqueda43 MB",
+    "Ejecuciones20 MB",
+    "Colección 11 MB",
+    "Colección 21 MB",
+    "Colección 31 MB",
+    "Otras6 MB",
+  ]);
+  // One line per thing, whatever the day: how often in all and the worst.
+  const slow = box.locator(".measures-slow li");
+  await expect(slow).toHaveText([
+    /^store\.ts backupTo ← backups\.ts backupStoresNow1 vez · 9,4 s · 4 mar 2025/,
+    /^GET \/api\/agent\/automations\/:id\/runs\/:run\/rows1 vez · 2,2 s · 4 mar 2025/,
+    /^Guardar12 veces · hasta 1,7 s · 4 mar 2025/,
+  ]);
+  await expect(box.locator("section").last().locator(".barlist-row")).toHaveText([
+    "Motor nuevo512",
+    "Motor de antes · condition11",
+    "Motor de antes · tool4",
+    "Botones3",
+  ]);
+  await page.screenshot({ path: `${SHOTS}/settings-measures.png` });
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+});
+
+test("A-56 · a server of before has no «Medidas»; one updated by hand has them; when they do not come it says so and asks again", async ({
+  page,
+}) => {
+  const modal = await open(page, {
+    "GET api/data/server": [VIEW, { on: false, measures: true }],
+    "GET api/data/server/measures": [
+      { ...MEASURES, turns: { ...MEASURES.turns, turns: 0 }, slow: { since: 1, days: [] } },
+    ],
+  });
+  await expect(modal.getByText("Versión 0.8.131")).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Medidas" })).toHaveCount(0);
+  await modal.getByRole("tab", { name: "Apariencia" }).click();
+  await modal.getByRole("tab", { name: "Servidor" }).click();
+  await expect(modal.getByText(/^Este servidor se actualiza a mano/)).toBeVisible();
+  await fault(page, { on: "GET api/data/server/measures" });
+  await modal.getByRole("button", { name: "Medidas" }).click();
+  await expect(modal.getByRole("status")).toContainText("Sin conexión");
+  await fault(page, { on: "GET api/data/server/measures", status: 500, error: "server" });
+  await modal.getByRole("button", { name: "Reintentar" }).click();
+  await expect(modal.getByRole("status")).toContainText("No se pudo cargar");
+  await fault(page, null);
+  await modal.getByRole("button", { name: "Reintentar" }).click();
+  // Nothing slow and no turns are said, not left blank.
+  await expect(modal.getByText(/^Sin paradas desde: 1 ene 1970/)).toBeVisible();
+  await expect(modal.getByText(/^Nada lento desde: 1 ene 1970/)).toBeVisible();
+  await expect(modal.getByText("Sin turnos")).toBeVisible();
 });

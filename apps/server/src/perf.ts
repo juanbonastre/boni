@@ -12,14 +12,24 @@ interface Tally {
   max: number;
 }
 const slow = new Map<string, Tally>();
+/** What takes long without holding the server (another thread's work): kept with the rest, never said in the log. */
+const beside = new Map<string, Tally>();
 
 /** Counts `name` when it took `ms` over `budget` (the minute's line says how often and the worst). */
 export function note(name: string, ms: number, budget: number): void {
-  if (ms <= budget) return;
-  const t = slow.get(name) ?? { count: 0, max: 0 };
+  if (ms > budget) tally(slow, name, ms);
+}
+
+/** `note`, for the work of another thread (the WAL's checkpoints): only in what is kept (`SlowMinute`). */
+export function noteBeside(name: string, ms: number, budget: number): void {
+  if (ms > budget) tally(beside, name, ms);
+}
+
+function tally(into: Map<string, Tally>, name: string, ms: number): void {
+  const t = into.get(name) ?? { count: 0, max: 0 };
   t.count++;
   t.max = Math.max(t.max, ms);
-  slow.set(name, t);
+  into.set(name, t);
 }
 
 /** A request by its route ("GET /api/agent/runs/:id", never its ids or query), counted when slow. */
@@ -47,16 +57,40 @@ export interface Hold {
   share: number;
 }
 
-/** The minute's line, or null when nothing was slow and the loop was never held long. */
-export function minuteLine(loopMax: number, loopP99: number, hold?: Hold | null): string | null {
-  const parts = [...slow.entries()]
-    .sort((a, b) => b[1].max - a[1].max)
-    .slice(0, 8)
-    .map(([name, t]) => `${name} ${t.count}× (max ${Math.round(t.max)} ms)`);
+/** A minute in which something was slow: names of Boni's code and numbers only (slowDays.ts keeps them). */
+export interface SlowMinute {
+  /** What took longer than its budget, the worst first; `beside`: on another thread, holding nobody. */
+  work: { name: string; count: number; max: number; beside?: true }[];
+  /** How long the event loop was held at most, over `HELD_MS`, and by what when it is known. */
+  held: { ms: number; by: string | null } | null;
+}
+
+/** What was slow since it was last asked, or null when nothing was: the count starts again. */
+export function takeMinute(loopMax: number, hold?: Hold | null): SlowMinute | null {
+  const work = [
+    ...[...slow].map(([name, t]) => ({ name, ...t })),
+    ...[...beside].map(([name, t]) => ({ name, ...t, beside: true as const })),
+  ].sort((a, b) => b.max - a.max);
   slow.clear();
-  if (!parts.length && loopMax < HELD_MS) return null;
+  beside.clear();
+  const held = loopMax >= HELD_MS ? { ms: loopMax, by: hold?.what ?? null } : null;
+  return work.length || held ? { work, held } : null;
+}
+
+/** The log's line of a minute, or null when nothing in it is worth one. */
+export function minuteLine(
+  minute: SlowMinute | null,
+  loopMax: number,
+  loopP99: number,
+  hold?: Hold | null,
+): string | null {
+  const parts = (minute?.work ?? [])
+    .filter((w) => !w.beside)
+    .slice(0, 8)
+    .map((w) => `${w.name} ${w.count}× (max ${Math.round(w.max)} ms)`);
+  if (!parts.length && !minute?.held) return null;
   const by =
-    hold && loopMax >= HELD_MS
+    hold && minute?.held
       ? `; held longest by ${hold.what} (${Math.round(hold.ms)} ms${hold.share < 0.9 ? `, ${Math.round(hold.share * 100)} % of it` : ""})`
       : "";
   return `slow in the last minute: ${parts.join("; ") || "nothing named"}; event loop held up to ${Math.round(loopMax)} ms (p99 ${Math.round(loopP99)} ms)${by}`;
@@ -250,25 +284,31 @@ Promise.all([post("Profiler.enable"), post("Profiler.setSamplingInterval", { int
 
 /**
  * Starts the minute's line in the log; returns how to stop it (before the process exits). `sample`: also say what
- * held the loop (task 43).
+ * held the loop (task 43). `keep`: told of each slow minute, the one cut by the stop too.
  */
 export function watchSlowness(
   log: (line: string) => void = console.warn,
-  o: { sample?: boolean } = {},
+  o: { sample?: boolean; keep?: (m: SlowMinute) => void } = {},
 ): () => Promise<void> {
   const h = monitorEventLoopDelay({ resolution: 20 });
   h.enable();
   const holds = o.sample
     ? holdWatcher((why) => log(`slowness: what holds the loop cannot be said (${why})`))
     : null;
-  const timer = setInterval(() => {
-    const line = minuteLine(h.max / 1e6, h.percentile(99) / 1e6, holds?.take());
+  const minute = () => {
+    const hold = holds?.take();
+    const max = h.max / 1e6;
+    const was = takeMinute(max, hold);
+    const line = minuteLine(was, max, h.percentile(99) / 1e6, hold);
     h.reset();
     if (line) log(line);
-  }, 60_000);
+    if (was) o.keep?.(was);
+  };
+  const timer = setInterval(minute, 60_000);
   timer.unref();
   return async () => {
     clearInterval(timer);
+    minute();
     h.disable();
     await holds?.stop();
   };
@@ -277,4 +317,5 @@ export function watchSlowness(
 /** Tests only. */
 export function resetSlowness(): void {
   slow.clear();
+  beside.clear();
 }

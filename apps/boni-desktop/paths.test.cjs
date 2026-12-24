@@ -42,9 +42,15 @@ test("the page reaches only Boni's APIs through the shell", () => {
     assert.equal(allowedPath(p), false, String(p));
 });
 
-test("a turn of the conversation may take minutes; anything else is cut after 30 s", () => {
-  for (const p of ["api/agent/turn", "api/agent/answer", "api/agent/confirm", "api/agent/decline"])
+test("a turn of the conversation and the server's measures may take minutes; anything else is cut after 30 s", () => {
+  for (const p of [
+    "api/agent/turn",
+    "api/agent/answer",
+    "api/agent/confirm",
+    "api/agent/decline",
+    "api/data/server/measures",
+  ])
     assert.equal(timeoutFor(p), 180_000, p);
-  for (const p of ["api/agent/proposals", "api/agent/turnx", "api/v1/charts", "api/agent/turn/x"])
+  for (const p of ["api/agent/proposals", "api/agent/turnx", "api/data/server", "api/agent/turn/x"])
     assert.equal(timeoutFor(p), 30_000, p);
 });

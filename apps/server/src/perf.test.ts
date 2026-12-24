@@ -6,9 +6,11 @@ import {
   holdWatcher,
   longestHold,
   minuteLine,
+  noteBeside,
   noteRequest,
   resetSlowness,
   SLOW_REQUEST_MS,
+  takeMinute,
   timed,
 } from "./perf.ts";
 
@@ -25,12 +27,25 @@ describe("the minute's line about slowness", () => {
       return 1;
     };
     expect(timed("calendar poll", 10, busy)).toBe(1);
-    const line = minuteLine(1200, 300);
+    noteBeside("wal checkpoint", 900, 250); // another thread's: kept, never in the log
+    const was = takeMinute(1200);
+    expect(was).toEqual({
+      work: [
+        { name: "GET /api/changes", count: 2, max: SLOW_REQUEST_MS + 900 },
+        { name: "wal checkpoint", count: 1, max: 900, beside: true },
+        { name: "calendar poll", count: 1, max: expect.any(Number) },
+      ],
+      held: { ms: 1200, by: null },
+    });
+    const line = minuteLine(was, 1200, 300);
     expect(line).toMatch(
       /^slow in the last minute: GET \/api\/changes 2× \(max 1900 ms\); calendar poll 1× \(max \d+ ms\); event loop held up to 1200 ms \(p99 300 ms\)$/,
     );
-    expect(minuteLine(10, 5)).toBeNull();
-    expect(minuteLine(800, 40)).toBe(
+    expect(takeMinute(10)).toBeNull();
+    expect(minuteLine(null, 10, 5)).toBeNull();
+    noteBeside("wal checkpoint", 900, 250);
+    expect(minuteLine(takeMinute(10), 10, 5)).toBeNull();
+    expect(minuteLine(takeMinute(800), 800, 40)).toBe(
       "slow in the last minute: nothing named; event loop held up to 800 ms (p99 40 ms)",
     );
   });
@@ -102,13 +117,15 @@ describe("the minute's line about slowness", () => {
     expect(longestHold({ nodes: others, samples: [2, 10, 2], timeDeltas: ms10(3) })?.what).toBe(
       "busy.mjs busy",
     );
-    expect(
-      minuteLine(980, 22, { ms: 900, what: "data.ts listTypes ← http.ts handle", share: 0.8 }),
-    ).toBe(
+    const hold = { ms: 900, what: "data.ts listTypes ← http.ts handle", share: 0.8 };
+    const held = takeMinute(980, hold);
+    expect(held?.held).toEqual({ ms: 980, by: hold.what });
+    expect(minuteLine(held, 980, 22, hold)).toBe(
       "slow in the last minute: nothing named; event loop held up to 980 ms (p99 22 ms); held longest by data.ts listTypes ← http.ts handle (900 ms, 80 % of it)",
     );
     // A short hold is no news: the line stays as it was.
-    expect(minuteLine(100, 5, { ms: 90, what: "x", share: 1 })).toBeNull();
+    const short = { ms: 90, what: "x", share: 1 };
+    expect(minuteLine(takeMinute(100, short), 100, 5, short)).toBeNull();
   });
 
   it("profiles the thread only while it is held, and names the function that held it", {
