@@ -111,11 +111,14 @@ import {
   type Following,
   forgetSnapshot,
   type LeftOut,
+  leftOutboxes,
   login,
+  outboxTaken,
   Remote,
   type RemoteChanges,
   RemoteError,
   type RemoteSnapshot,
+  releaseOutbox,
   savedOutbox,
   savedSnapshot,
   saveOutbox,
@@ -773,6 +776,8 @@ const server: {
   snap: RemoteSnapshot | null;
   stream: Following | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Looks for what other windows left waiting (`LEFT_EVERY_MS`). */
+  leftTimer: ReturnType<typeof setInterval> | undefined;
   remote: Remote | null;
   /** The account `remote` is a session of (`serverKey`; "" while there is none). */
   key: string;
@@ -789,6 +794,7 @@ const server: {
   known: new Set(),
   stream: null,
   saveTimer: undefined,
+  leftTimer: undefined,
   remote: null,
   key: "",
   shown: "",
@@ -808,6 +814,8 @@ function stopFollowing() {
   server.stream?.stop();
   server.writer?.stop();
   clearTimeout(server.saveTimer);
+  clearInterval(server.leftTimer);
+  if (server.writer) releaseOutbox();
   server.stream = null;
   server.snap = null;
   server.version = 0;
@@ -842,6 +850,8 @@ function keptHalf(account: string): HalfEdit | null {
     : null;
 }
 const serverKey = (c: { url: string; user: string }) => `${c.url}|${c.user}`;
+/** How often a connected window looks for what others that are gone left waiting. */
+const LEFT_EVERY_MS = 60_000;
 /** The longest a logout waits for the server to take what is not sent, and for its session's end. */
 const LOGOUT_WAIT_MS = 10_000;
 /** `work`, or `ms` when it takes longer (a server that never answers): its failure is no concern of who waits. */
@@ -2514,8 +2524,13 @@ export const useApp = create<AppState>((set, get) => {
       const key = serverKey(cfg);
       leaveOtherAccount(key);
       const waiting = await savedOutbox(key);
-      // Logged out, or in as another account, while the queue was read.
+      const before = await leftOutboxes(key);
+      // Logged out, or in as another account, while the queues were read.
       if (getHost().storage.get(SERVER_TOKEN_KEY) !== token) return;
+      if (before.left.length) {
+        waiting.push(...before.left);
+        void saveOutbox(key, waiting).then(before.taken);
+      }
       const label = `${cfg.user} · ${remote.url}`;
       // Changes go through the server (when it lets this account write: otherwise its calendars come
       // read-only); what was not sent yet is kept on the device and shown on top of the server's rows.
@@ -2525,6 +2540,7 @@ export const useApp = create<AppState>((set, get) => {
           remote: () => (server.remote === remote ? remote : null),
           version: () => server.version,
           save: (o) => saveOutbox(key, o),
+          taken: (o) => outboxTaken(key, o),
           sent: () => {
             count();
             // It answers again: the stream need not wait for its next try.
@@ -2645,6 +2661,20 @@ export const useApp = create<AppState>((set, get) => {
           set({ remote: { status: "offline", message: serverProblem(e, cfg.url) } });
         }
       };
+      /** With a connection, what a window closed without one left waiting goes from here. */
+      let taking = false;
+      const takeLeft = async () => {
+        if (!followed || taking) return;
+        taking = true;
+        const { left, taken } = await leftOutboxes(key);
+        if (server.writer === writer && left.length) {
+          const kept = writer.adopt(left);
+          if (server.snap) show(server.snap);
+          await kept;
+          await taken();
+        }
+        taking = false;
+      };
       server.refresh = () => remote.snapshot().then(reload).catch(fail);
       // The last copy first: the calendar opens at once, also without a connection.
       if (get().source !== "server" || get().rows.length === 0) {
@@ -2681,6 +2711,7 @@ export const useApp = create<AppState>((set, get) => {
         }, 2000);
       };
       let behind = false;
+      server.leftTimer = setInterval(() => void takeLeft(), LEFT_EVERY_MS);
       server.stream = remote.follow(
         (c) => {
           if (!following(remote)) return;
@@ -2698,6 +2729,7 @@ export const useApp = create<AppState>((set, get) => {
             const back = get().remote.status === "undated";
             set({ remote: { status: "live" } });
             void writer.flush();
+            void takeLeft();
             if (back) void server.refresh?.();
             else if (behind) {
               void remote.changes(server.version).then(apply).catch(fail);

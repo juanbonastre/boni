@@ -131,28 +131,30 @@ export class OfflineQueue {
    * Sends pending items in order through `send`, stopping at the first one that can't reach the server.
    * Accepted (`ok`, or `queued` = the server keeps it in its own outbox): removed. Rejected (`invalid`,
    * `error`, a 4xx): kept with its message so the user can see what failed. Held items stay for a later flush.
-   * Returns how many were delivered.
+   * Returns how many were delivered. What another tab or window put in the queue, or took out, while this one waited
+   * for an answer stays so (task 246: the list was written back as it was read, and a capture made meanwhile was lost).
    */
   flush(send: (r: ActionRequest) => Promise<ActionResult>, now = Date.now()): Promise<number> {
     return this.serial.run(async () => {
       let delivered = 0;
       let offline = false;
-      const remaining: QueuedAction[] = [];
+      /** What each one tried is now (null: delivered), by its `client_id`. */
+      const tried = new Map<string, QueuedAction | null>();
       for (const item of await this.items()) {
-        if (offline || !isPending(item, now)) {
-          remaining.push(item);
-          continue;
-        }
+        if (offline || !isPending(item, now)) continue;
+        const id = item.request.client_id;
         try {
           const r = await send(item.request);
-          if (r.status === "ok" || r.status === "queued") delivered++;
-          else {
+          if (r.status === "ok" || r.status === "queued") {
+            delivered++;
+            tried.set(id, null);
+          } else {
             const detail = [
               ...(r.message ? [r.message] : []),
               ...Object.entries(r.field_errors ?? {}).map(([k, v]) => `${k}: ${v}`),
             ].join("; ");
             const why = r.field_errors;
-            remaining.push({
+            tried.set(id, {
               ...item,
               error: detail || r.status,
               ...(why && Object.keys(why).length ? { field_errors: why } : {}),
@@ -160,17 +162,23 @@ export class OfflineQueue {
           }
         } catch (e) {
           if (e instanceof ApiError && e.status !== 401 && e.status < 500) {
-            remaining.push({ ...item, error: e.message });
+            tried.set(id, { ...item, error: e.message });
           } else {
             // offline, a bad token or the server failing: try again later
             if (!(e instanceof OfflineError) && !(e instanceof ApiError)) throw e;
             offline = true;
             const unsent = e instanceof OfflineError && !(e instanceof TimeoutError);
-            remaining.push(unsent ? item : { ...item, tried: true });
+            if (!unsent) tried.set(id, { ...item, tried: true });
           }
         }
       }
-      await this.save(remaining);
+      if (tried.size)
+        await this.save(
+          (await this.items()).flatMap((i) => {
+            const now = tried.get(i.request.client_id);
+            return now === null ? [] : [now ?? i];
+          }),
+        );
       return delivered;
     });
   }

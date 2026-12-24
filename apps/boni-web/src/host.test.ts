@@ -80,6 +80,28 @@ describe("signing out in the browser", () => {
   });
 });
 
+it("task 246 · with the device full, what a closed tab left stays where it is until this one's list fits", async () => {
+  localStorage.clear();
+  const left = '[{"path":"api/pages/e_01","at":1}]';
+  localStorage.setItem("boni:unsent:cerrada", left);
+  const h = browserHost();
+  expect(await h.store.read("unsent.json")).toBe(left);
+  const device = localStorage;
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => device.getItem(k),
+    removeItem: (k: string) => device.removeItem(k),
+    setItem: () => {
+      throw new DOMException("full", "QuotaExceededError");
+    },
+  });
+  h.keepUnsent?.(left);
+  expect(localStorage.getItem("boni:unsent:cerrada")).toBe(left);
+  vi.unstubAllGlobals();
+  h.keepUnsent?.(left);
+  expect(localStorage.getItem("boni:unsent:cerrada")).toBeNull();
+  localStorage.clear();
+});
+
 describe("the server's address in the browser (problem 231)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

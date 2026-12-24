@@ -1604,6 +1604,7 @@ export function makeApp(opts: ServerOptions): App {
           b.changes as RowChange[],
           windowsOf(tokenOf(req) ?? "", b.by),
           sessionUser(db, tokenOf(req))?.device,
+          Array.isArray(b.over) && b.over.length ? windowsOf(tokenOf(req) ?? "", b.over) : [],
         );
         if (r.ok) return send(res, 200, r);
         // A value over a limit is the device's to fix: a client error with the reason, nothing of it written.

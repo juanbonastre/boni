@@ -61,7 +61,7 @@ describe("ServerWriter", () => {
     expect(saved.at(-1)).toEqual([]);
   });
 
-  it("says which windows made what it sends: this one, and those of a queue left by another (task 245)", async () => {
+  it("says which windows made what it sends, never two windows' in one request: one's would go over the other's (tasks 245, 246)", async () => {
     const { remote } = fakeServer(() => ({ version: 8, aliases: {} }));
     const hooks: WriterHooks = {
       remote: () => remote,
@@ -75,12 +75,73 @@ describe("ServerWriter", () => {
       { base: 5, changes: change("De antes") },
       { base: 6, changes: change("De otra"), by: "otra" },
     ]);
+    // Made with theirs on the screen: what those wrote is no conflict for it, also once it is sent and not back yet.
     await w.apply(change("De esta"));
     await w.flush();
-    expect(vi.mocked(remote.apply).mock.calls.map((c) => [c[0], c[3]])).toEqual([
-      [5, ["", "otra", WINDOW]],
+    await w.apply(change("De esta, después"));
+    await w.flush();
+    const sent = () => vi.mocked(remote.apply).mock.calls.map((c) => [c[0], c[3], c[4]]);
+    expect(sent()).toEqual([
+      [5, [""], []],
+      [6, ["otra"], []],
+      [7, [WINDOW], ["", "otra"]],
+      [7, [WINDOW], ["", "otra"]],
     ]);
+    // The server's stream brought it all: from here on it is this window's alone.
+    w.over([], 8);
+    await w.apply(change("De esta sola"));
+    await w.flush();
+    expect(sent().at(-1)).toEqual([7, [WINDOW], []]);
     expect(WINDOW).toMatch(/^\w{3,40}$/);
+  });
+
+  it("sends what a closed window left as that window's, after its own; the same event changed in both is refused, not written over (task 246)", async () => {
+    let online = false;
+    const { remote, sent } = fakeServer(() =>
+      !online
+        ? new RemoteError("network", "Failed to fetch")
+        : sent.length > 1 && vi.mocked(remote.apply).mock.lastCall?.[3]?.[0] === "otra"
+          ? new RemoteError("conflict", "a.md")
+          : { version: 9, aliases: {} },
+    );
+    const { w, saved, rejected } = writer(remote);
+    await w.apply([up(row("a.md", "De esta"))]);
+    await w.adopt([{ base: 6, changes: [up(row("a.md", "De otra"))], by: "otra" }]);
+    expect(saved.at(-1)).toHaveLength(2);
+    expect(w.over([row("a.md", "Original")], 7).map((r) => r.values.title)).toEqual(["De otra"]);
+    await w.flush();
+    online = true;
+    await w.flush();
+    expect(sent.slice(-2).map((s) => s.base)).toEqual([7, 6]);
+    expect([w.outbox, rejected]).toEqual([[], ["conflict"]]);
+  });
+
+  it("frozen by the phone while another window took its queue, it does not send it again, and what is changed then goes (task 246)", async () => {
+    let online = false;
+    let taken = false;
+    const { remote, sent } = fakeServer(() =>
+      online ? { version: 9, aliases: {} } : new RemoteError("network", "Failed to fetch"),
+    );
+    const { w } = writer(remote, 7, {
+      taken: (o) => taken && o.length > 0,
+      // Kept again, the queue is there.
+      save: async () => {
+        taken = false;
+      },
+    });
+    await w.apply([up(row("a.md", "Antes de congelarse"))]);
+    await w.flush();
+    const before = sent.length;
+    [online, taken] = [true, true];
+    await w.flush();
+    expect([sent.length, w.outbox, w.waiting]).toEqual([before, [], 0]);
+    [online, taken] = [false, false];
+    await w.apply([up(row("a.md", "Otra vez"))]);
+    await w.flush();
+    [online, taken] = [true, true];
+    await w.apply([up(row("b.md", "Al volver"))]);
+    await w.flush();
+    expect(sent.at(-1)?.changes).toEqual([up(row("b.md", "Al volver"))]);
   });
 
   it("keeps the queue without a connection, shows it over the server's rows, and sends it later", async () => {

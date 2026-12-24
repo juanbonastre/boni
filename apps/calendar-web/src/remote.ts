@@ -1,4 +1,5 @@
 import type { CollectionSnapshot, Row, RowChange } from "@boni/calendar";
+import { openTab } from "@boni/calendar/tabs";
 import type { DefinitionEdit } from "./definitionEdits.ts";
 import type { ExternalCal } from "./external.ts";
 import { kvStore } from "./idb.ts";
@@ -175,15 +176,17 @@ export class Remote {
   /**
    * Writes row changes; `base` is the version this device had. New rows come back with their path, and what the server
    * could not keep of a row it took comes in `left` (a server before task 215 does not say). `by`: the windows that made
-   * them; to a server before task 245, every window of the session is the same one.
+   * them; to a server before task 245, every window of the session is the same one. `over`: those whose changes were
+   * under these (`Outbox`).
    */
   apply(
     base: number,
     changes: readonly RowChange[],
     signal?: AbortSignal,
     by: readonly string[] = [WINDOW],
+    over: readonly string[] = [],
   ): Promise<{ version: number; aliases: Record<string, string>; left?: LeftOut[] }> {
-    const body = JSON.stringify({ base, changes, by });
+    const body = JSON.stringify({ base, changes, by, ...(over.length ? { over } : {}) });
     const sent = request<Awaited<ReturnType<Remote["apply"]>>>(`${this.url}/api/apply`, {
       method: "POST",
       headers: { ...this.auth(), "content-type": "application/json" },
@@ -393,22 +396,42 @@ export interface Outbox {
   changes: RowChange[];
   /** The window that made them (`WINDOW`); none in a queue from before task 245. */
   by?: string;
+  /** The other windows whose changes, not in `base`, were under them: made knowing those, they are no conflict with them. */
+  over?: string[];
 }
 const WINDOW_KEY = "boni-calendar:window";
+/** With it, this window had changes waiting as it went. */
+const WAITING_KEY = "boni-calendar:window-waiting";
+/** Where each window's queue is, by its id (`saveOutbox`). */
+const LOCAL = "boni-calendar-server-outbox:";
+/** Whether the device still has changes waiting of window `id`: none, another window took them (or they were sent). */
+const waits = (id: string): boolean =>
+  Object.keys(localStorage).some(
+    (k) => k.startsWith(`${LOCAL}${id}:`) && localStorage.getItem(k) !== "[]",
+  );
 /**
  * This window, as the server tells it from the session's others (task 245: one tab wrote over another's change). The
  * same after a reload: what it sent just before may be newer than the copy it opens with. It is written down only as
- * the window goes, so a tab duplicated from this one, which takes its session storage, is another.
+ * the window goes, so a tab duplicated from this one, which takes its session storage, is another. So is one opened
+ * again (the browser's tabs restored) after another window took what it had waiting: the copy it opens with may lack
+ * that, and what it writes then must be told from it (task 246).
  */
 export const WINDOW = (() => {
   const fresh = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36));
   let id = fresh.join("");
   if (typeof window === "undefined") return id;
-  const forget = () => sessionStorage.removeItem(WINDOW_KEY);
+  const forget = () => {
+    sessionStorage.removeItem(WINDOW_KEY);
+    sessionStorage.removeItem(WAITING_KEY);
+  };
   try {
-    id = sessionStorage.getItem(WINDOW_KEY) || id;
+    const before = sessionStorage.getItem(WINDOW_KEY);
+    if (before && (!sessionStorage.getItem(WAITING_KEY) || waits(before))) id = before;
     forget();
-    window.addEventListener("pagehide", () => sessionStorage.setItem(WINDOW_KEY, id));
+    window.addEventListener("pagehide", () => {
+      sessionStorage.setItem(WINDOW_KEY, id);
+      if (waits(id)) sessionStorage.setItem(WAITING_KEY, "1");
+    });
     window.addEventListener("pageshow", forget);
   } catch {
     // No storage: another window after each reload.
@@ -416,36 +439,121 @@ export const WINDOW = (() => {
   return id;
 })();
 const outboxes = kvStore<Outbox[]>("boni-calendar-server-outbox", "outbox");
+const TAB = openTab("boni-calendar:", WINDOW);
 /**
+ * Each window keeps a queue of its own (task 246): in one they shared, the last to write took the others' changes out,
+ * and two closed without a connection lost what the first had waiting. What a window that is gone left is taken by
+ * another (`leftOutboxes`).
+ *
  * The queue is also written at once, in localStorage (synchronous): IndexedDB writes it only after its database
  * opens, a few milliseconds later, and a change made while an earlier one waited for its answer is not sent until
  * that answer comes, so a window closed in between lost it (task 98: an event made and titled, the app closed at
  * once, was gone when it opened again). localStorage holds the latest queue or nothing (a write it refused takes its
- * copy away): what it holds wins, and IndexedDB is the copy of a device that queued before this, or of a queue too
- * big for it.
+ * copy away): what it holds wins, and IndexedDB is the copy of a queue too big for it.
  */
-const outboxNow = (key: string) => `boni-calendar-server-outbox:${key}`;
-export async function savedOutbox(key: string): Promise<Outbox[]> {
+/** The queue of a window for a server and account, in both; without its window, the shared one from before task 246. */
+const queueOf = (key: string, id: string = WINDOW) => `${id}:${key}`;
+
+async function read(queue: string): Promise<Outbox[]> {
   try {
-    const now = localStorage.getItem(outboxNow(key));
+    const now = localStorage.getItem(LOCAL + queue);
     const o: unknown = now === null ? null : JSON.parse(now);
     if (Array.isArray(o)) return o as Outbox[];
   } catch {
     // No localStorage here (or not a queue): the copy in IndexedDB.
   }
-  return (await outboxes.get(key)) ?? [];
+  return (await outboxes.get(queue)) ?? [];
 }
-export function saveOutbox(key: string, o: Outbox[]): Promise<void> {
+
+const inLocal = (queue: string): string | null => {
   try {
-    localStorage.setItem(outboxNow(key), JSON.stringify(o));
+    return localStorage.getItem(LOCAL + queue);
   } catch {
-    try {
-      localStorage.removeItem(outboxNow(key));
-    } catch {
-      // No localStorage at all: IndexedDB alone, as before.
-    }
+    return null;
   }
-  return outboxes.put(key, o);
+};
+
+/** An empty queue leaves nothing: localStorage says that it is empty until IndexedDB's copy, maybe older, is gone. */
+async function write(queue: string, o: Outbox[]): Promise<void> {
+  const text = JSON.stringify(o);
+  const drop = () => {
+    try {
+      localStorage.removeItem(LOCAL + queue);
+    } catch {
+      // No localStorage at all: IndexedDB alone.
+    }
+  };
+  try {
+    localStorage.setItem(LOCAL + queue, text);
+  } catch {
+    drop();
+  }
+  if (o.length) return outboxes.put(queue, o);
+  await outboxes.delete(queue);
+  if (inLocal(queue) === text) drop();
+}
+
+/** This window's queue: the same after a reload. */
+export async function savedOutbox(key: string): Promise<Outbox[]> {
+  const o = await read(queueOf(key));
+  if (o.length) TAB.mark();
+  kept = o.length && inLocal(queueOf(key)) !== null ? queueOf(key) : "";
+  return o;
+}
+
+export function saveOutbox(key: string, o: Outbox[]): Promise<void> {
+  if (o.length) TAB.mark();
+  const written = write(queueOf(key), o);
+  kept = o.length && inLocal(queueOf(key)) !== null ? queueOf(key) : "";
+  if (!o.length) TAB.unmark();
+  return written;
+}
+
+/**
+ * Whether another window took this one's queue, `o` as it was last kept: the phone had it frozen, or it was left and
+ * come back to, and it did not answer. What it had is that one's to send, and may be sent, changed again or deleted.
+ */
+export const outboxTaken = (key: string, o: Outbox[]): boolean =>
+  o.length > 0 && kept === queueOf(key) && [null, "[]"].includes(inLocal(kept));
+/** The queue of this window that localStorage holds, if it does. */
+let kept = "";
+
+/** This window sends no more (no session): what it has waiting is for whichever has one. */
+export const releaseOutbox = () => TAB.unmark();
+
+/**
+ * What the windows that are gone left waiting for this server and account, and what an app from before task 246 did.
+ * `taken`: once this window has it in its own queue. Another one may take it at the same moment: the server takes
+ * twice what one window sent as once.
+ */
+export async function leftOutboxes(
+  key: string,
+): Promise<{ left: Outbox[]; taken: () => Promise<void> }> {
+  const names = new Set(await outboxes.keys());
+  try {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith(LOCAL)) names.add(k.slice(LOCAL.length));
+  } catch {
+    // No localStorage here.
+  }
+  const ids = [...names].flatMap((n) => {
+    const id = n.slice(0, n.indexOf(":"));
+    return id !== WINDOW && n === queueOf(key, id) ? [id] : [];
+  });
+  const gone = await TAB.gone(ids);
+  const queues = [
+    ...(names.has(key) ? [key] : []),
+    ...ids.filter((id) => gone.has(id)).map((id) => queueOf(key, id)),
+  ];
+  const was = queues.map(inLocal);
+  const left = (await Promise.all(queues.map(read))).flat();
+  return {
+    left,
+    taken: async () => {
+      // One that its window has written since, back, is its own again.
+      await Promise.all(queues.map((q, i) => inLocal(q) === was[i] && write(q, [])));
+    },
+  };
 }
 
 /** Applies a set of changes to rows: changed and new rows replace theirs, removed ones go. */

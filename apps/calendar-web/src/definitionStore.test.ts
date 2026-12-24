@@ -12,6 +12,7 @@ vi.mock("./idb.ts", () => ({
     get: async () => null,
     put: async () => {},
     delete: async () => {},
+    keys: async () => [],
     clear: async () => {},
   }),
 }));
