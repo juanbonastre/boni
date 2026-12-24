@@ -93,7 +93,7 @@ test.describe("the list", () => {
     await expect(found).toHaveAttribute("data-boni-action", "automations.create");
     await noFlujo();
     await page.keyboard.press("Enter");
-    await expect(page.locator(".auto-start h2")).toHaveText("Disparador");
+    await expect(page.locator(".auto-start h2")).toHaveText(["Disparador", "Plantillas"]);
     await page.getByRole("button", { name: "Volver a Automatizaciones" }).click();
     // The map: its groups by automation, its cards of the flows of before.
     await page.getByRole("tab", { name: "Mapa" }).click();
@@ -168,7 +168,7 @@ test.describe("the list", () => {
     const rows = await list(page);
     await expect(rows).toHaveCount(1);
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
-    await expect(page.locator(".auto-start h2")).toHaveText("Disparador");
+    await expect(page.locator(".auto-start h2")).toHaveText(["Disparador", "Plantillas"]);
     await expect(nameBox(page)).toHaveValue("Nueva automatización");
     // Longer than the pause before a save: nothing was asked and nothing says it was saved.
     await page.waitForTimeout(1500);
@@ -181,7 +181,7 @@ test.describe("the list", () => {
     expect(await asked(page)).toEqual([]);
     // Its first step makes it.
     await page.locator(".db-head").getByRole("button", { name: "Nueva", exact: true }).click();
-    await page.getByRole("button", { name: "Disparado por el usuario" }).click();
+    await page.getByRole("button", { name: "Disparado por el usuario", exact: true }).click();
     await expect(saved(page)).toHaveText("Guardado");
     // The automation, then the box of its first step (AU-05): the server had none to keep before. The step's view reads
     // the pages' buttons too (AU-116).
@@ -258,6 +258,7 @@ test.describe("the editor", () => {
     await head(page).getByRole("button", { name: "Más" }).click();
     await expect(page.locator(".pop-box .menu-item")).toHaveText([
       "Ajustes",
+      "Funciones",
       "Duplicar",
       "Eliminar",
     ]);

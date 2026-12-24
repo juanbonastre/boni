@@ -44,6 +44,7 @@ import {
 import { arrowsInto, byCodeUnit, downstream, executionOrder } from "./graph.ts";
 import { readCode, renameInCode } from "./javascript.ts";
 import type { Cell } from "./rows.ts";
+import { functionsOf } from "./savedFunctions.ts";
 import { canonical } from "./steps.ts";
 import { canRun, type ValidationContext, validate } from "./validate.ts";
 import { stopsRun } from "./versions.ts";
@@ -137,6 +138,10 @@ export function stepPrints(
         // Only when it has some: the print of every step kept before F14c stays the same.
         ...(s.connections?.length
           ? { connections: byIds(s.connections as unknown as ParamValue, idOf) }
+          : {}),
+        // The saved functions it calls, as they are (AU-147): changing one makes its callers' tests old.
+        ...(automation.functions?.length && functionsOf(s, automation).length
+          ? { functions: functionsOf(s, automation) }
           : {}),
         settings,
         arrows,

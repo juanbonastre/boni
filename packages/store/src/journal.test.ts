@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { cpu, TIMED, under } from "@boni/pace";
 import { afterEach, describe, expect, it } from "vitest";
 import { CALLS_BY_STEP } from "./journal.ts";
+import { MIGRATIONS } from "./migrations.ts";
 import { openUserStore } from "./store.ts";
 
 const cleanups: (() => void)[] = [];
@@ -186,9 +187,9 @@ describe("a call another model answered (A-54, task 133)", () => {
     before.close();
     // As it was before the column: without it, and behind its migration (the ones after it may run again).
     const db = new DatabaseSync(path);
-    const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    const before133 = MIGRATIONS.findIndex((m) => String(m).includes("model_calls_instead"));
     db.exec(
-      `DROP INDEX model_calls_instead; ALTER TABLE model_calls DROP COLUMN instead; PRAGMA user_version = ${user_version - 3}`,
+      `DROP INDEX model_calls_instead; ALTER TABLE model_calls DROP COLUMN instead; PRAGMA user_version = ${before133}`,
     );
     db.close();
     const store = openUserStore(path);

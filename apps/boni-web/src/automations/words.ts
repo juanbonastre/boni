@@ -193,6 +193,7 @@ export function catalogueKeys(): string[] {
  * an entry of one action («Buscar filas») by that action's and its type's.
  */
 export function entryNames(t: T, entry: { type: string; action?: string }): string[] {
+  if (entry.type === "template") return [t(`auto.template.${entry.action}`)];
   const spec = specOf(entry.type);
   const own = t(KEY.step(entry.type));
   if (entry.action) return [t(KEY.action(entry.type, entry.action)), own];
@@ -591,7 +592,8 @@ export const REASONS: Readonly<
   Record<"problem" | "failure", Readonly<Record<string, { by: string; of: readonly string[] }>>>
 > = {
   problem: {
-    "code.computed": { by: "what", of: ["step", "collection"] },
+    "code.computed": { by: "what", of: ["step", "collection", "function"] },
+    "code.functionInput": { by: "why", of: ["missing", "unknown"] },
     "code.cannotWait": { by: "what", of: ["await", "import", "async", "generator"] },
     "connection.limits": { by: "why", of: ["field", "where", "limit"] },
     "code.colUse": { by: "why", of: ["kept", "computed", "unknown"] },

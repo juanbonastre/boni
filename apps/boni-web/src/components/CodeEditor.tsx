@@ -34,7 +34,7 @@ export interface CodeMark {
 export interface CodeOption {
   insert: string;
   label?: string;
-  kind: "global" | "step" | "field" | "collection" | "method";
+  kind: "global" | "step" | "field" | "collection" | "method" | "function";
 }
 
 export interface CodeEditorProps {
@@ -133,6 +133,7 @@ const KIND_TYPE: Record<CodeOption["kind"], string> = {
   field: "property",
   collection: "namespace",
   method: "method",
+  function: "function",
 };
 
 /** The word being written before the caret: what an option replaces. */
@@ -157,7 +158,9 @@ export default function CodeEditor(props: CodeEditorProps) {
       const word = WORD.exec(text.slice(Math.max(0, ctx.pos - 200), ctx.pos))?.[0] ?? "";
       // Inside `$('…` or `$col('…` the option replaces what was written after the quote.
       const quoted = /(['"`])([^'"`\\]*)$/.exec(text.slice(Math.max(0, ctx.pos - 200), ctx.pos));
-      const typed = options.some((o) => o.kind === "step" || o.kind === "collection")
+      const typed = options.some(
+        (o) => o.kind === "step" || o.kind === "collection" || o.kind === "function",
+      )
         ? (quoted?.[2] ?? "")
         : word;
       if (!typed && !ctx.explicit && !/[.'"`(]$/.test(text.slice(0, ctx.pos))) return null;

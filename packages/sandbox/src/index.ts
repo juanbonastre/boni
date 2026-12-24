@@ -10,6 +10,7 @@ export {
   type EvalResponse,
   evalLimitsOf,
   evalRequestErrors,
+  hashedText,
   isEvalRequest,
   type Json,
   MAX_READ_BYTES,

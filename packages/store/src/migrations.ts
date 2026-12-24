@@ -15,6 +15,7 @@ import { conversionsMigration, conversionsWasOn } from "./conversions.ts";
 import { historyMigration } from "./history.ts";
 import { gistSql } from "./journal.ts";
 import { pageShownMigration } from "./pageShown.ts";
+import { SAVED_FUNCTIONS_MIGRATION } from "./savedFunctions.ts";
 
 /**
  * The per-user database's tables (docs/nucleo.md, 5.1). Numbered migrations, as in the calendar
@@ -589,6 +590,8 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   pageShownMigration,
   // The history as facts (docs/datos.md §4.3, phase D2): the tables only; the store moves its own while it serves.
   historyMigration,
+  // «Funciones»: the code with a name his automations call (task 089, F19).
+  SAVED_FUNCTIONS_MIGRATION,
 ];
 
 const versionOf = (db: DatabaseSync): number =>

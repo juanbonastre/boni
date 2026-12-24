@@ -22,7 +22,7 @@ adds, removes or renames a section or an entry of section 6 changes its line her
   - Widgets and charts: This computer's desktop widgets (its label is not at the start of the line) · Charts look as Notion's · Chart controls
   - Boni on the screen and the conversation: Boni over the screen · What Boni acts on, lit · Pointing · The conversation with Boni's agent
   - Settings and dashboards: Settings · Dashboards
-  - Automations, the list and what runs: «Automatizaciones» · An automation's editor · Publishing, in the editor's header · «Versiones» · «Eliminadas» · The conversion · «Ejecuciones» · The proposal of a run · An automation the assistant proposed
+  - Automations, the list and what runs: «Automatizaciones» · An automation's editor · Publishing, in the editor's header · «Versiones» · «Eliminadas» · «Funciones» · The conversion · «Ejecuciones» · The proposal of a run · An automation the assistant proposed
   - Automations, the canvas and the steps: The canvas · The step's view · «Probar» · «Preguntar», «Avisar» and «Responder» · «Avisar» and «Preguntar» as one step · What Boni learns of a cell, on screen · What «Revisar instrucciones» suggests · «Fijo» or «Expresión» · «Código» · A «Código»'s connections · «Agente» · «Leer correo»'s steps
   - The map and the earlier flows: The map · A run drawn in the conversation · A flow's page · The flow editor · A proposed flow in the inbox · A run in the Registro
   - Models, logs and data: Ajustes → Modelos · Registro · Auditoría · «Mis datos» · «Mis datos» as a diagram · Historial · System columns · «Mis datos» (a second entry, the tiles under its block)
@@ -1967,7 +1967,10 @@ AU-222). Who answers it or puts it away is what the server
   eliminada, with «Deshacer»); its menu has no «Cambiar nombre», which is its editor's (task 222); a flow of before's name and state change in place as before, a flow of
   Boni's keeps its name and is turned off, never deleted. **«Nueva»** (in the head and under the table; «Buscar» has
   it as «Nueva automatización (Automatizaciones)») opens the new editor on an empty canvas and asks the server for
-  nothing: the automation is made by its first step, named «Nueva automatización» until the owner renames it. With nothing
+  nothing: the automation is made by its first step, named «Nueva automatización» until the owner renames it. Under the
+  triggers its panel lists **«Plantillas»** (AU-146), under a heading like theirs: each its name and, under it in 12 px `--muted`, its steps joined by
+  «·»; the search and the arrows go through them too. One chosen puts its steps in order, takes its name and marks what is
+  left to choose as soon as each step opens; no step is opened by itself. With nothing
   in it, the page says what any empty collection says: its columns, no row and its «Nueva». The map shows what it
   showed, the flows of before: an automation not published does not run and enters it when published (F14d).
   A row's name opens it: an automation in the new editor (below), a flow of before in the editor of before, its page
@@ -2055,6 +2058,19 @@ AU-222). Who answers it or puts it away is what the server
   with an ellipsis) and «Restaurar» (small button, the Papelera's word). Restored, it leaves the modal and comes back to the list as
   «Apagada» (or «Sin publicar»), the notice saying «Nombre» restaurada y apagada; with none, «No hay ninguna
   eliminada». From a shared device «Restaurar» says «Solo desde un dispositivo personal.».
+- **«Funciones»** (F19, task 89, `AutomationFunctions.tsx`; AU-147). In the «⋯» of the list and of an automation's editor,
+  not on the phone. A modal of 880 px with two parts. On the left (200 px), «Nueva función» in `--muted` and each one by
+  its name, with «Sin guardar» beside it when it has something written and not saved. On the right, the one chosen: «Nombre»,
+  «Para qué sirve», «Entradas» (the rows of an «Agente»'s code tool: name, type, trash), «Código» in the editor of a
+  «Código» with its marks and, under it, «Para usarla: `$fn('iva', { importe: … })`»; then «Pruebas», each a box with a field
+  per input, «Debe dar» and how it went under them («Superada» in `--good`; «Fallida: 2,6» or the failure's words in
+  `--bad`), «Añadir prueba» and «Probar»; and «Se usa en», each automation as a link that opens it, with
+  «Versión anterior: cambios sin publicar» in `--muted` when what runs is older. The foot stays on the screen: «Eliminar» on the left
+  (with «Deshacer» in its notice, which brings back what was not saved too), the state, «Descartar cambios» (with its «Deshacer») and «Guardar» on the right. It saves with a button, unlike
+  a draft, because what it says is what the next publish takes: so what is written stays on closing it, on choosing another
+  one and over a reload. Saved elsewhere meanwhile, a band says «Cambiada en otro sitio» with «Recargar» and
+  «Sobrescribir». With none, «Sin funciones» and «Nueva función» in the middle. A missing name or code is said after «Guardar» or «Probar», under its field. Numbers are typed and shown
+  as his language writes them.
 - **The conversion** (F16 P1, `AutomationConversion.tsx`; AU-225, AU-221, AU-229, decision 21). Over the list, under
   its title, a band of `--accent-soft` with radius 10: «Convertidas en automatizaciones» (14 px, 600) and an X
   «Cerrar» on its right; under it one row per flow the conversion reached, by name: the name (500, plain text, cut
@@ -2473,7 +2489,7 @@ AU-222). Who answers it or puts it away is what the server
   AU-58) is behind «Añadir opción»: a list of `<details>`, each summed up by its name and its inputs in `--muted`
   («contar_tareas · 1 entrada», «Herramienta sin nombre · sin entradas»), opened over «Nombre» (what is wrong with it
   under it in `--bad`), one row per input (name, type, a remove icon button), «Añadir entrada», its code in the same
-  editor and «Borrar»; «Añadir herramienta» under the list, up to 8. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
+  editor and «Borrar»; «Añadir herramienta» under the list, up to 8, and «Añadir de «Funciones»» when he has any (AU-147): one of those says «Funciones» in its line, opens to be read and is only taken away here. «Modelo» is a closed select, the same in an «Agente» and in the readers, asked by the
   step's kind of call (§5.16, AU-238): first «El de la cuenta · claude-…» (the account's row of that kind, by the
   model's name without the provider), then an optgroup «Etiquetas» (each «Barato · m-ejemplo», or disabled with
   «Sin modelo» or «Caducada», AU-241) and an optgroup «Modelos» (the models offered for that kind); a choice no
