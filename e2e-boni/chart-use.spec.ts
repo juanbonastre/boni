@@ -244,18 +244,8 @@ test.describe("on the phone", () => {
   const prop = (page: Page, name: string) =>
     sheet(page).getByRole("button", { name: new RegExp(`^${name}: `) });
   /** A book open on the phone; `more`, columns it has besides, each with its kind and its value. */
-  const book = async (
-    page: Page,
-    more: [name: string, type: string, value: unknown][] = [],
-    opts: Options = {},
-  ) => {
-    await openApp(page, "/?still", opts);
-    for (const [name, type, value] of more) {
-      const made = await elsewhere(page, "POST", "api/data/types/t_libro/fields", { name, type });
-      await elsewhere(page, "PUT", "api/data/rows/r1", {
-        values: { [made.body.id as string]: value },
-      });
-    }
+  const book = async (page: Page, bookColumns: Options["bookColumns"] = [], opts: Options = {}) => {
+    await openApp(page, "/?still", { bookColumns, ...opts });
     await tab(page, "Páginas");
     await page.locator(".m-item-main", { hasText: "Libros" }).tap();
     await page.locator(".m-swipe-row", { hasText: "Rayuela" }).locator(".m-item-main").tap();

@@ -1,0 +1,850 @@
+/**
+ * What the real server refuses, for the stand-in of `fixtures.ts` (T-28): the same limits and checks, from the same
+ * packages the server takes them from, asked before the stand-in does anything with a request. It runs inside the
+ * page (`fixtures.ts` bundles it), so it imports only what a browser can run. What the server checks in code no
+ * browser can load is written here again, in the server's order; `limit-cases.ts` is run against both.
+ */
+import { screenRefs } from "../apps/server/src/screenRefs.ts";
+import { Invalid, normalizeSpec } from "../apps/server/src/v1/contract.ts";
+import { agentStepOf, chatPlan, chatTrigger } from "../packages/agent/src/chat.ts";
+import {
+  DEFAULT_MODELS,
+  modelsErrors,
+  TAG_NAME_MAX,
+  ROLES as USES,
+} from "../packages/agent/src/models.ts";
+import { GUIDE_LIMITS } from "../packages/agent/src/reading.ts";
+import {
+  DRAFT_MAX,
+  FormatError,
+  RUN_TEXT_MAX,
+  parseAutomation as readAutomation,
+} from "../packages/automations/src/format.ts";
+import { ROLE_TYPES, ROLES, type Role, rolesProblem } from "../packages/entities/src/roles.ts";
+import type { FieldType } from "../packages/entities/src/schema.ts";
+import {
+  type CheckedField,
+  checkValue,
+  MAX_LONGTEXT,
+  MAX_NAME,
+  MAX_OPTIONS,
+  MAX_TEXT,
+  nameWith,
+  sameName,
+} from "../packages/entities/src/values.ts";
+import { catalogueErrors } from "../packages/views/src/catalogue.ts";
+import { SpecError, validate } from "../packages/views/src/chart.ts";
+import { filterErrors } from "../packages/views/src/filter.ts";
+import { moneyProfile } from "../packages/views/src/money.ts";
+import {
+  DATA_BLOCKS,
+  MAX_DATA_BLOCKS,
+  MAX_VIEWS,
+  mergeViews,
+  PAGE_LIMITS,
+  pageErrors,
+  savedViewsOf,
+} from "../packages/views/src/page.ts";
+import { SYS } from "../packages/views/src/templates.ts";
+
+export { nameWith, sameName };
+
+/** An answer of the server: its status and its body, as text. */
+export type Answer = [number, string];
+
+type Rec = Record<string, unknown>;
+type Field = CheckedField & {
+  id: string;
+  name: string;
+  options?: { id: string; name: string }[];
+  relation?: { target: string; many?: boolean };
+  inherited?: boolean;
+};
+/** One of the user's collections, as the stand-in keeps it. */
+export interface Collection {
+  id: string;
+  name: string;
+  titleField: string;
+  fields: Field[];
+  parent?: string;
+  roles?: Partial<Record<Role, string>>;
+  rowUi?: { views?: unknown };
+}
+/** What the stand-in holds as a request arrives. Something it does not hold gives undefined: that is its 404 to say. */
+export interface Held {
+  collections: Collection[];
+  pages: { id: string; parent?: unknown }[];
+  /** The collection of a record that is not in the trash. */
+  kindOf(row: string): string | undefined;
+  /** Whether some record has a value in this column. */
+  used(type: string, field: string): boolean;
+  /** Whether a write to a row would be answered «changed», which the server says before it checks its values. */
+  changed(row: string, body: unknown): boolean;
+  /** Whether a question that waits is an automation's («Preguntar») or the assistant's. */
+  asks(id: string): "automation" | "assistant" | undefined;
+  /** Whether this device may change that automation now. */
+  automation(id: string | null): boolean;
+}
+
+const no = (status: number, error: string, more: Rec = {}): Answer => [
+  status,
+  JSON.stringify({ error, ...more }),
+];
+const bad = (error: string, more: Rec = {}) => no(400, error, more);
+const rec = (v: unknown): Rec =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : ({} as Rec);
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+/** A text of 1 to `max` characters (the server's `str`, agent.ts). */
+const str = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
+
+// ------------------------------------------------------------------ pages (apps/server/src/pages.ts)
+
+const PAGE_ID = /^e_[0-9a-hjkmnp-tv-z]{26}$/;
+const badTitle = (t: unknown) => typeof t !== "string" || t.length > PAGE_LIMITS.title;
+
+function newPage(b: Rec): Answer | null {
+  if (b.id !== undefined && (typeof b.id !== "string" || !PAGE_ID.test(b.id))) return bad("bad-id");
+  if (badTitle(b.title ?? "")) return bad("bad-title");
+  if (b.spec !== undefined && b.spec !== null && pageErrors(b.spec).length) return bad("bad-spec");
+  return null;
+}
+
+function changedPage(id: string, b: Rec, held: Held): Answer | null {
+  if (!held.pages.some((p) => p.id === id)) return null;
+  if (b.base !== undefined && !Number.isInteger(b.base)) return bad("bad-base");
+  if (b.title !== undefined && badTitle(b.title)) return bad("bad-title");
+  if (
+    b.icon !== undefined &&
+    (typeof b.icon !== "string" || [...b.icon].length > 8 || /[<>&]/.test(b.icon))
+  )
+    return bad("bad-icon");
+  if (b.parent !== undefined && b.parent !== null && b.parent !== "") {
+    // An existing page, and none under this one.
+    let at = held.pages.find((p) => p.id === b.parent);
+    if (!at) return bad("bad-parent");
+    for (let n = 0; at && n <= held.pages.length; n++) {
+      if (at.id === id) return bad("bad-parent");
+      const up: unknown = at.parent;
+      at = held.pages.find((p) => p.id === up);
+    }
+  }
+  if (b.position !== undefined && !Number.isFinite(b.position)) return bad("bad-position");
+  if (b.spec !== undefined && pageErrors(b.spec).length) return bad("bad-spec");
+  return null;
+}
+
+// ------------------------------------------------------------------ rows (apps/server/src/data.ts)
+
+/** A value as the store keeps it, to compare one with another (`changedSince`): as it is when it does not fit. */
+export function kept(type: Collection | undefined, field: string, v: unknown): unknown {
+  const f = type?.fields.find((x) => x.id === field);
+  const c = f && checkValue(f, v ?? null);
+  return c?.ok ? (c.value ?? null) : (v ?? null);
+}
+
+/** The values of a write, against the collection's columns (`writesOf`). */
+function badFields(type: Collection, values: unknown): Answer | null {
+  if (!isRec(values)) return bad("bad-values");
+  const known = new Set(type.fields.map((f) => f.id));
+  return Object.keys(values).some((k) => !known.has(k)) ? bad("bad-field") : null;
+}
+
+/** What of them the store refuses, and how the answer says it (`refusedValues`). */
+function badValues(type: Collection, values: Rec, held: Held): Answer | null {
+  const f = type.fields.find((x) => x.id in values && !checkValue(x, values[x.id]).ok);
+  if (f) {
+    const max = f.type === "text" ? MAX_TEXT : f.type === "longtext" ? MAX_LONGTEXT : null;
+    const v = values[f.id];
+    return max !== null && typeof v === "string" && v.length > max
+      ? bad("too-long", { max })
+      : bad("bad-values", { kind: f.type });
+  }
+  // A relation points to records that are there, of its collection or one inside it.
+  for (const x of type.fields) {
+    if (x.type !== "relation" || values[x.id] === undefined || values[x.id] === null) continue;
+    const ids = Array.isArray(values[x.id]) ? (values[x.id] as string[]) : [values[x.id] as string];
+    if (ids.some((id) => !inBranch(held, x.relation?.target ?? "", held.kindOf(id))))
+      return bad("bad-values");
+  }
+  return null;
+}
+
+function inBranch(held: Held, root: string, type: string | undefined): boolean {
+  let at = held.collections.find((c) => c.id === type);
+  for (let n = 0; at && n <= held.collections.length; n++) {
+    if (at.id === root) return true;
+    const up = at.parent;
+    at = held.collections.find((c) => c.id === up);
+  }
+  return false;
+}
+
+function newRow(type: Collection | undefined, b: Rec, held: Held): Answer | null {
+  if (!type || b.copy !== undefined) return null;
+  const values = b.values ?? {};
+  return badFields(type, values) ?? badValues(type, values as Rec, held);
+}
+
+function changedRow(id: string, b: Rec, held: Held): Answer | null {
+  const type = held.collections.find((c) => c.id === held.kindOf(id));
+  if (!type) return null;
+  const values = b.values ?? {};
+  const wrong = badFields(type, values);
+  if (wrong) return wrong;
+  if (held.changed(id, b)) return null;
+  if (b.bodyPart === undefined && b.body !== undefined) {
+    if (typeof b.body !== "string") return bad("bad-body");
+    if (b.body.length > MAX_LONGTEXT) return bad("too-long", { max: MAX_LONGTEXT });
+  }
+  return badValues(type, values as Rec, held);
+}
+
+// ------------------------------------------------------------------ collections and their columns (data.ts)
+
+/** A name (`nameOf`): over its limit it is refused, and so is none. */
+function badName(v: unknown): Answer | null {
+  const name = typeof v === "string" ? v.trim() : "";
+  return name.length > MAX_NAME ? bad("too-long") : name ? null : bad("bad-body");
+}
+const trimmed = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+const COLUMN_TYPES: readonly unknown[] = [
+  "text",
+  "longtext",
+  "number",
+  "select",
+  "multiselect",
+  "date",
+  "datetime",
+  "checkbox",
+  "url",
+  "email",
+  "phone",
+] satisfies FieldType[];
+const isList = (kind: unknown) => kind === "select" || kind === "multiselect";
+
+function badOptions(raw: unknown, was: readonly { id: string; name: string }[]): Answer | null {
+  if (!Array.isArray(raw)) return bad("bad-body");
+  if (raw.length > MAX_OPTIONS) return bad("too-many", { max: MAX_OPTIONS });
+  const out: { id: string | undefined; name: string }[] = [];
+  for (const o of raw as { id?: unknown; name?: unknown }[]) {
+    const old = typeof o?.id === "string" ? was.find((x) => x.id === o.id) : undefined;
+    // One that keeps its name keeps it, whatever the rules of names were when it was given.
+    const kept = old !== undefined && old.name === o.name;
+    const wrong = kept ? null : badName(o?.name);
+    if (wrong) return wrong;
+    const name = kept ? old.name : trimmed(o.name);
+    const like = out.find((x) => sameName(x.name, name));
+    if (like && !(kept && was.some((x) => x.id === like.id && x.name === like.name)))
+      return no(409, "option-taken");
+    out.push({ id: old?.id, name });
+  }
+  return null;
+}
+
+function newCollection(b: Rec, held: Held): Answer | null {
+  const wrong = badName(b.name);
+  if (wrong) return wrong;
+  if (
+    b.parent !== undefined &&
+    b.parent !== null &&
+    !(typeof b.parent === "string" && held.collections.some((c) => c.id === b.parent))
+  )
+    return no(404, "not-found");
+  const name = trimmed(b.name);
+  return held.collections.some((c) => sameName(c.name, name)) ? no(409, "taken") : null;
+}
+
+function renamedCollection(type: Collection, b: Rec, held: Held): Answer | null {
+  const wrong = badName(b.name);
+  if (wrong) return wrong;
+  const name = trimmed(b.name);
+  return held.collections.some((c) => c.id !== type.id && sameName(c.name, name))
+    ? no(409, "taken")
+    : null;
+}
+
+function movedCollection(type: Collection, b: Rec, held: Held): Answer | null {
+  if (b.parent === null) return null;
+  // Into one of the user's, and never inside its own branch.
+  return typeof b.parent !== "string" ||
+    !held.collections.some((c) => c.id === b.parent) ||
+    inBranch(held, type.id, b.parent)
+    ? bad("bad-body")
+    : null;
+}
+
+function newColumn(type: Collection, b: Rec, held: Held): Answer | null {
+  const taken = (name: string) => type.fields.some((f) => sameName(f.name, name));
+  const from = b.copy === undefined ? undefined : type.fields.find((f) => f.id === b.copy);
+  if (b.copy !== undefined && !from) return no(404, "not-found");
+  if (from && from.id === type.titleField) return bad("bad-body");
+  const wrong = badName(b.name);
+  if (wrong) return wrong;
+  const kind = from?.type ?? b.type;
+  const target =
+    from?.relation?.target ??
+    (kind === "relation" && held.collections.some((c) => c.id === b.target) ? b.target : undefined);
+  if (!COLUMN_TYPES.includes(kind) && !target) return bad("bad-body");
+  // A copy whose name is taken gets a number.
+  if (!from && taken(trimmed(b.name))) return no(409, "taken");
+  if (!from && b.beside !== undefined) {
+    const { field, side } = rec(b.beside);
+    if (!type.fields.some((f) => f.id === field)) return no(404, "not-found");
+    if (side !== "left" && side !== "right") return bad("bad-body");
+  }
+  return !from && isList(kind) && b.options !== undefined ? badOptions(b.options, []) : null;
+}
+
+function changedColumn(type: Collection, field: string, b: Rec, held: Held): Answer | null {
+  const f = type.fields.find((x) => x.id === field);
+  if (!f) return no(404, "not-found");
+  if (f.inherited) return bad("bad-body");
+  if (b.name !== undefined) {
+    const wrong = badName(b.name);
+    if (wrong) return wrong;
+    const name = trimmed(b.name);
+    if (type.fields.some((x) => x.id !== f.id && sameName(x.name, name))) return no(409, "taken");
+  }
+  const to = b.type;
+  let said = false;
+  if (to !== undefined && to !== f.type) {
+    if (!COLUMN_TYPES.includes(to) || f.id === type.titleField) return bad("bad-body");
+    const used = held.used(type.id, f.id);
+    if (!COLUMN_TYPES.includes(f.type) && used) return no(409, "in-use");
+    const plays = ROLES.some(
+      (r) => type.roles?.[r] === f.id && !(ROLE_TYPES[r] as readonly unknown[]).includes(to),
+    );
+    if (plays && used) return no(409, "plays-role");
+    said = isList(to) && !f.options && b.options !== undefined;
+    const wrong = said ? badOptions(b.options, []) : null;
+    if (wrong) return wrong;
+  }
+  if (b.options === undefined || said) return null;
+  return isList(to ?? f.type) ? badOptions(b.options, f.options ?? []) : bad("bad-body");
+}
+
+function givenRoles(type: Collection, b: Rec): Answer | null {
+  if (!isRec(b.roles)) return bad("bad-request");
+  const given = Object.entries(b.roles);
+  if (given.some(([, f]) => f !== null && typeof f !== "string")) return bad("bad-request");
+  if (!given.length) return bad("bad-argument");
+  const next: Partial<Record<Role, string>> = { ...type.roles };
+  let fits = true;
+  for (const [r, f] of given as [Role, string | null][]) {
+    if (!ROLES.includes(r)) return bad("bad-role");
+    if (f === null) delete next[r];
+    else {
+      const field = type.fields.find((x) => x.id === f);
+      if (!field) return bad("unknown-field");
+      if (!ROLE_TYPES[r].includes(field.type)) fits = false;
+      next[r] = f;
+    }
+  }
+  return fits && !rolesProblem(next) ? null : bad("bad-roles");
+}
+
+const COLUMN = /^[A-Za-z0-9_.:-]{1,64}$/;
+const GROUP = /^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/;
+
+/** How a collection's rows open, its table and its views (`setRowUi`). */
+function changedRowUi(id: string, b: Rec, held: Held): Answer | null {
+  const type = held.collections.find((c) => c.id === id);
+  if (!type) {
+    // Boni's own keep only their widths and their views.
+    if (!id.startsWith("t_sys_")) return null;
+    if (Object.keys(b).some((k) => k !== "widths" && k !== "views" && k !== "was"))
+      return bad("bad-body");
+  }
+  if (b.open !== undefined && typeof b.open !== "boolean") return bad("bad-open");
+  if (
+    b.hidden !== undefined &&
+    (!Array.isArray(b.hidden) || b.hidden.some((x) => !type?.fields.some((f) => f.id === x)))
+  )
+    return bad("bad-hidden");
+  if (b.related !== undefined && typeof b.related !== "boolean") return bad("bad-related");
+  if (
+    b.folded !== undefined &&
+    (!Array.isArray(b.folded) ||
+      b.folded.length > 200 ||
+      b.folded.some((x) => typeof x !== "string" || !GROUP.test(x)))
+  )
+    return bad("bad-folded");
+  if (b.views !== undefined) {
+    const views = savedViewsOf(b.views);
+    if (!Array.isArray(b.views) || views.length !== b.views.length) return bad("bad-views");
+    const next = Array.isArray(b.was)
+      ? mergeViews(savedViewsOf(b.was), views, savedViewsOf(type?.rowUi?.views))
+      : views;
+    if (next.length > MAX_VIEWS) return no(409, "too-many-views");
+  }
+  if (b.widths !== undefined) {
+    const w = b.widths as Rec | null;
+    const fits = ([k, v]: [string, unknown]) =>
+      COLUMN.test(k) && Number.isInteger(v) && (v as number) >= 40 && (v as number) <= 1600;
+    if (!isRec(w) || !Object.entries(w).every(fits) || Object.keys(w).length > 200)
+      return bad("bad-widths");
+  }
+  return null;
+}
+
+const LEVELS: readonly unknown[] = ["visible", "opaque", "restricted", "private"];
+
+/** A file pasted or dropped into a page (`addFile`): its name and its bytes, as base64 in the request. */
+const MAX_PASTED_BYTES = 5 * 1024 * 1024;
+function newFile(b: Rec, held: Held): Answer | null {
+  const name = trimmed(b.name);
+  if (!name || name.length > 200 || /[/\\]/.test(name) || name.startsWith("."))
+    return bad("bad-name");
+  const data = typeof b.data === "string" ? b.data : "";
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return bad("bad-data");
+  const bytes = Math.floor((data.replace(/=+$/, "").length * 3) / 4);
+  if (!bytes || bytes > MAX_PASTED_BYTES) return no(413, "too-big");
+  const holds = (c: Collection) => c.fields.some((f) => f.type === "file");
+  return typeof b.into === "string" && !held.collections.some((c) => c.id === b.into && holds(c))
+    ? bad("bad-into")
+    : null;
+}
+
+const isBlock = (x: Rec) =>
+  str(x.id, Infinity) && (DATA_BLOCKS as readonly unknown[]).includes(x.type);
+/** The page's controls that come with its blocks (`controlsIn`, blocks.ts). */
+const areControls = (v: unknown) =>
+  v === undefined ||
+  (Array.isArray(v) &&
+    v.length <= MAX_DATA_BLOCKS &&
+    v.every((c) => rec(c).type === "control" && !catalogueErrors(c).length));
+
+function askedBlocks(b: Rec): Answer | null {
+  return Array.isArray(b.blocks) &&
+    b.blocks.length <= MAX_DATA_BLOCKS &&
+    b.blocks.every((x) => isBlock(rec(x))) &&
+    areControls(b.controls)
+    ? null
+    : bad("bad-blocks");
+}
+
+/** What a number or a page's table counts, listed (`blockRowsOf`). */
+function askedBlockRows(b: Rec, held: Held): Answer | null {
+  const block = rec(b.block);
+  const fits =
+    block.type === "database"
+      ? typeof block.id === "string" &&
+        held.collections.some((c) => c.id === block.source) &&
+        !filterErrors(rec(block.view).filter ?? [], true).length
+      : typeof block.id === "string" && (DATA_BLOCKS as readonly unknown[]).includes(block.type);
+  return fits && areControls(b.controls) ? null : bad("bad-block");
+}
+
+/** The mother given to a row of «Mis datos»: a row of its own kind (`motherOf`, myData.ts). */
+function badMother(kind: readonly { id: string }[], v: unknown, held: Held): Answer | null {
+  if (typeof v !== "string") return bad("bad-body");
+  const at = v.replace(SYS.data.row, "");
+  if (![...held.collections, ...held.pages].some((x) => x.id === at) || at === v)
+    // Boni's own records are rows too, and nobody's mother.
+    return at.startsWith("t_sys_") ? bad("bad-body") : no(404, "not-found");
+  return kind.some((x) => x.id === at) ? null : bad("bad-body");
+}
+
+/** «Nuevo» in «Mis datos», with what a filtered view gives it (`createMyData`). */
+function newMyData(b: Rec, held: Held): Answer | null {
+  const { title, kind, mother, page, collection, level, bar } = SYS.data;
+  const v = rec(b.values);
+  const isPage = v[kind] === page;
+  if (!isPage && v[kind] !== undefined && v[kind] !== collection) return bad("read-only");
+  const up = v[mother] ?? null;
+  const none =
+    up === null || up === "" ? null : badMother(isPage ? held.pages : held.collections, up, held);
+  if (none) return none;
+  const name = trimmed(v[title]);
+  if (isPage) return badTitle(name) ? bad("bad-body") : null;
+  const wrong = name ? newCollection({ name }, held) : null;
+  if (wrong) return wrong;
+  return (v[level] !== undefined && !LEVELS.includes(String(v[level]).replace("o_nivel_", ""))) ||
+    (v[bar] !== undefined && typeof v[bar] !== "boolean")
+    ? bad("bad-body")
+    : null;
+}
+
+/** A row of «Flujos» is a flow: its name and its state (`updateFlowRow`, flowsCollection.ts). */
+function changedFlowRow(b: Rec): Answer | null {
+  const { title, state, on, off, editable } = SYS.flows;
+  if (!isRec(b.values)) return bad("bad-body");
+  const given = Object.entries(b.values);
+  if (given.some(([k]) => !(editable as readonly string[]).includes(k))) return bad("read-only");
+  return given.some(([k, v]) => (k === title ? !trimmed(v) : k === state && v !== on && v !== off))
+    ? bad("bad-body")
+    : null;
+}
+
+/** A row of «Mis datos» is a collection or a page: what changes in it is done to that (myData.ts). */
+function changedMyData(id: string, b: Rec, held: Held): Answer | null {
+  if (!isRec(b.values)) return bad("bad-body");
+  const type = held.collections.find((c) => c.id === id);
+  const page = held.pages.find((p) => p.id === id);
+  if (!type && !page) return null;
+  for (const [f, v] of Object.entries(b.values)) {
+    let wrong: Answer | null = null;
+    if (f === "f_titulo") {
+      if (typeof v !== "string" || !v.trim()) return bad("bad-body");
+      wrong = type
+        ? renamedCollection(type, { name: v }, held)
+        : changedPage(id, { title: v }, held);
+    } else if (f === "f_madre") {
+      // Under a row of its own kind, or at the top.
+      const parent = v === null || v === "" ? null : String(v).replace(SYS.data.row, "");
+      const none =
+        parent === null ? null : badMother(type ? held.collections : held.pages, v, held);
+      if (none) return none;
+      wrong = type ? movedCollection(type, { parent }, held) : changedPage(id, { parent }, held);
+    } else if (f === "f_barra" && type && typeof v !== "boolean") return bad("bad-body");
+    else if (f === "f_nivel" && type && !LEVELS.includes(String(v).replace("o_nivel_", "")))
+      return bad("bad-body");
+    // What a page refuses is said here with one word.
+    if (wrong) return type ? wrong : bad("bad-body");
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ the assistant (apps/server/src/agent.ts)
+
+const badRequest = () => bad("bad-request");
+const list = (v: unknown, max: number, len: number) =>
+  v === undefined || (Array.isArray(v) && v.length <= max && v.every((x) => str(x, len)));
+
+/** An answer to a question, by its shape (`askAnswer`). */
+const isAnswer = (b: Rec) =>
+  Number.isInteger(b.choice) ||
+  str(b.text, 500) ||
+  str(b.words, 500) ||
+  str(b.record, 80) ||
+  str(b.option, 200) ||
+  (Array.isArray(b.choices)
+    ? b.choices.every(Number.isInteger) &&
+      b.choices.length <= 50 &&
+      list(b.records, 50, 80) &&
+      list(b.options, 50, 200)
+    : typeof b.number === "number" ||
+      str(b.date, 10) ||
+      typeof b.yes === "boolean" ||
+      str(b.file, 80) ||
+      typeof b.save === "boolean");
+
+/** An answer to an automation's question (`askGivenOf`, apps/server/src/automations/runs.ts). */
+const isGiven = (b: Rec) =>
+  typeof b.yes === "boolean" ||
+  Number.isInteger(b.choice) ||
+  (Array.isArray(b.choices) && b.choices.length <= 100 && b.choices.every(Number.isInteger)) ||
+  str(b.text, 500) ||
+  Number.isFinite(b.number) ||
+  (typeof b.date === "string" && b.date.length === 10) ||
+  str(b.file, 200);
+
+const BUTTON = /^[A-Za-z0-9_-]{1,80}$/;
+/** A model for a use, as «Modelos» keeps it. */
+const isModel = (role: string, b: Rec) =>
+  !modelsErrors({
+    ...DEFAULT_MODELS,
+    roles: {
+      [role]: {
+        connection: b.connection,
+        model: String(b.model ?? ""),
+        ...(b.zdr === true ? { zdr: true } : {}),
+      },
+    },
+  }).length;
+
+/** The routes of the assistant and of «Modelos», by what their body must be. */
+const BODIES: Record<string, (b: Rec) => boolean> = {
+  "POST turn": (b) =>
+    str(b.text, 8000) &&
+    (b.conversation === undefined || str(b.conversation, 80)) &&
+    (b.screen === undefined || screenRefs(b.screen) !== null),
+  "POST answer": (b) => str(b.run, 80) && str(b.ask, 80) && isAnswer(b),
+  "POST confirm": (b) => str(b.run, 80) && str(b.confirmation, 80),
+  "POST decline": (b) => str(b.run, 80) && str(b.confirmation, 80),
+  "POST conversations": (b) =>
+    (b.title === undefined || str(b.title, 120)) && (b.flow === undefined || str(b.flow, 80)),
+  "PUT conversations/:id": (b) =>
+    (b.title === undefined || str(b.title, 120)) &&
+    (b.pinned === undefined || typeof b.pinned === "boolean") &&
+    (b.flow === undefined || b.flow === ""),
+  "POST chats": (b) => str(b.page, 80),
+  "POST press": (b) => BUTTON.test(String(b.page ?? "")) && BUTTON.test(String(b.block ?? "")),
+  "PUT extensions/:id": (b) => typeof b.enabled === "boolean",
+  "PUT models/order": (b) => Array.isArray(b.ids),
+  "PUT models/tagged": (b) => Array.isArray(b.tags),
+  "PUT models/account/:kind": (b) => b.value === null || typeof b.value === "string",
+  "POST models/list": (b) => isModel("reader", b),
+  "POST flows": (b) => str(b.name, 80) && (b.from === undefined || str(b.from, 80)),
+  "PUT flows/:id": (b) =>
+    typeof b.base === "number" && !!b.plan && (b.name === undefined || str(b.name, 80)),
+  "PUT flows/:id/draft": (b) =>
+    Number.isInteger(b.base) &&
+    (b.base as number) >= 1 &&
+    isRec(b.plan) &&
+    Array.isArray(b.plan.steps) &&
+    isRec(b.trigger) &&
+    JSON.stringify([b.trigger, b.plan]).length <= DRAFT_MAX,
+  "PUT flows/:id/enabled": (b) => typeof b.enabled === "boolean",
+  // What he types in the run's form, each field a text.
+  "POST flows/:id/run": (b) =>
+    Object.values(rec(b.inputs)).every((v) => typeof v === "string" && v.length <= RUN_TEXT_MAX),
+  "POST flows/:id/revert": (b) => b.preset === true || typeof b.version === "number",
+  "PUT decisions/:area": (b) => typeof b.auto === "boolean",
+  "PUT learning": (b) => typeof b.on === "boolean",
+};
+
+/** «Modelos» (apps/server/src/models.ts): a key's shape and a tag's name. */
+function askedModels(route: string, b: Rec): Answer | null {
+  if (/^PUT models\/keys\/[^/]+$/.test(route)) {
+    const key = b.key === null ? null : typeof b.key === "string" ? b.key.trim() : undefined;
+    return key === undefined || (key !== null && !/^\S{10,500}$/.test(key)) ? bad("bad-key") : null;
+  }
+  const role = /^PUT models\/roles\/([^/]+)$/.exec(route)?.[1];
+  if (role && !(USES as readonly string[]).includes(role)) return no(404, "not-found");
+  if (role) return b.connection === undefined || isModel(role, b) ? null : bad("invalid");
+  if (route === "PUT models/budget") {
+    const n = (v: unknown, was: number) => (typeof v === "number" ? v : was);
+    const { budget, usdToEur } = DEFAULT_MODELS;
+    const next = {
+      ...DEFAULT_MODELS,
+      budget: {
+        monthlyEur: n(b.monthlyEur, budget.monthlyEur),
+        warnAt: n(b.warnAt, budget.warnAt),
+      },
+      usdToEur: n(b.usdToEur, usdToEur),
+    };
+    return modelsErrors(next).length ? bad("invalid") : null;
+  }
+  if (route !== "POST models/tags" && !/^PUT models\/tags\/[^/]+$/.test(route)) return null;
+  const name = String(b.name ?? "").trim();
+  if (name && name.length <= TAG_NAME_MAX) return null;
+  return bad(route.startsWith("POST") ? "invalid" : "bad-request");
+}
+
+const SENDER = /^(@[a-z0-9.-]+\.[a-z]{2,}|[^\s@]+@[a-z0-9.-]+\.[a-z]{2,})$/i;
+/** What «Leer correo» follows (apps/server/src/mail.ts `saveGuide`). */
+function changedGuide(b: Rec): Answer | null {
+  if (
+    b.instructions !== undefined &&
+    (typeof b.instructions !== "string" || b.instructions.length > GUIDE_LIMITS.instructions)
+  )
+    return bad("bad-guide");
+  if (b.rules !== undefined) {
+    if (!Array.isArray(b.rules) || b.rules.length > 100) return bad("bad-guide");
+    const fits = (x: Rec) =>
+      SENDER.test(String(x.from ?? "").trim()) &&
+      (x.action === "skip" || (x.action === "collection" && !!trimmed(x.collection)));
+    if (!b.rules.every((r) => fits(rec(r)))) return bad("bad-rule");
+  }
+  return b.keepExamples !== undefined && !Array.isArray(b.keepExamples) ? bad("bad-guide") : null;
+}
+
+/** The mailbox (`save`): what of it is given, each within its limit. */
+function changedMail(b: Rec): Answer | null {
+  if (typeof b.host === "string" && !/^[a-z0-9.-]{1,253}$/i.test(b.host.trim()))
+    return bad("bad-server");
+  if (typeof b.port === "number" && !(Number.isInteger(b.port) && b.port >= 1 && b.port <= 65535))
+    return bad("bad-server");
+  const long = (v: unknown, max: number) => typeof v === "string" && v.length > max;
+  if (long(b.user, 320) || long(b.password, 500)) return bad("bad-login");
+  return long(b.folder, 200) ? bad("bad-folder") : null;
+}
+
+/** A page's chat (`updateChat`, apps/server/src/pageChat.ts): what of it is given. */
+function changedChat(b: Rec): Answer | null {
+  if (typeof b.base !== "number") return badRequest();
+  const trigger = { chat: { page: "p", welcome: b.welcome ?? "", buttons: b.buttons ?? [] } };
+  const plan = chatPlan(
+    (b.instructions ?? "x") as string,
+    (b.actions ?? ["pages.figures"]) as never,
+  );
+  return chatTrigger(trigger) && agentStepOf(plan) ? null : bad("invalid");
+}
+
+/** An automation's draft (`draftOf`, apps/server/src/automations/service.ts): its size, then its format. */
+function badDraft(doc: unknown, id: string | null): Answer | null {
+  if (!isRec(doc)) return badRequest();
+  // A new one gets its id from the server.
+  const its = id ?? `a_${"0".repeat(26)}`;
+  const withId = id === null ? { ...doc, id: its } : doc;
+  if (JSON.stringify(withId).length > DRAFT_MAX) return no(413, "too-large");
+  try {
+    return readAutomation(withId).id === its ? null : badRequest();
+  } catch (e) {
+    if (e instanceof FormatError) return badRequest();
+    throw e;
+  }
+}
+
+function askedAutomation(method: string, id: string | null, rest: string, b: Rec, held: Held) {
+  if (!held.automation(id)) return null;
+  if (method === "POST" && id === null) return badDraft(b.automation, null);
+  if (method === "PUT" && rest === "draft") return badDraft(b.automation, id);
+  if (method === "POST" && /^runs\/[^/]+\/answer$/.test(rest))
+    return !Number.isInteger(b.i) || (b.answer != null && !isGiven(rec(b.answer)))
+      ? bad("bad-argument")
+      : null;
+  if (method === "POST" && rest === "duplicate") return trimmed(b.name) ? null : badRequest();
+  return null;
+}
+
+// ------------------------------------------------------------------ the charts and the money (apps/server/src/v1)
+
+const v1 = (code: string, message: string): Answer => no(422, "", { error: { code, message } });
+const uuid = (v: unknown) =>
+  typeof v === "string" &&
+  /^[0-9a-f]{32}$/i.test(
+    v
+      .trim()
+      .replace(/^urn:uuid:/i, "")
+      .replace(/^\{|\}$/g, "")
+      .replaceAll("-", ""),
+  );
+
+function askedV1(route: string, b: Rec): Answer | null {
+  const chart = (raw: unknown) => {
+    try {
+      validate(moneyProfile, normalizeSpec(raw));
+      return null;
+    } catch (e) {
+      if (e instanceof Invalid) return v1("bad_request", e.message);
+      // One that is well made and asks what the money does not have.
+      if (e instanceof SpecError) return v1("invalid", e.message);
+      throw e;
+    }
+  };
+  if (route === "POST charts" || /^PUT charts\/(?!order$)[^/]+$/.test(route)) return chart(b);
+  if (route === "POST charts/preview") return chart(b.spec);
+  if (route === "POST charts/restore") return chart(b.chart);
+  if (route === "POST shortcuts" || /^PUT shortcuts\/(?!order$)[^/]+$/.test(route)) {
+    const label = typeof b.label === "string" ? [...b.label].length : 0;
+    if (typeof b.label !== "string") return v1("bad_request", "label: falta o no es texto");
+    if (label < 1 || label > 60) return v1("bad_request", "label: entre 1 y 60 caracteres");
+    if (b.mode !== undefined && b.mode !== "open" && b.mode !== "save")
+      return v1("bad_request", "mode: open o save");
+    if (b.values !== undefined && !isRec(b.values))
+      return v1("bad_request", "values: tiene que ser un objeto");
+    if (b.color !== undefined && b.color !== null && typeof b.color !== "string")
+      return v1("bad_request", "color: no es texto");
+    if (typeof b.screen !== "string") return v1("bad_request", "screen: falta o no es texto");
+  }
+  if (route === "PUT charts/order" || route === "PUT shortcuts/order")
+    return Array.isArray(b.ids) && b.ids.every((x) => typeof x === "string")
+      ? null
+      : v1("bad_request", "ids: tiene que ser una lista de textos");
+  if (route === "POST widgets" || /^PUT widgets\/[^/]+$/.test(route))
+    if (b.size !== undefined && !["small", "medium", "large"].includes(b.size as string))
+      return v1("bad_request", "size: small, medium o large");
+    else if (typeof b.chart_id !== "string")
+      return v1("bad_request", "chart_id: falta o no es texto");
+  if (route === "POST actions") {
+    if (typeof b.action !== "string") return v1("bad_request", "action: falta o no es texto");
+    if (!uuid(b.client_id)) return v1("bad_request", "client_id: no es un UUID");
+    if (!isRec(b.values)) return v1("bad_request", "values: tiene que ser un objeto");
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ every request
+
+function askedData(method: string, p: string, b: Rec, held: Held): Answer | null {
+  const at = (re: RegExp) => re.exec(p);
+  const typeOf = (id: string | undefined) => held.collections.find((c) => c.id === id);
+  if (method === "POST" && p === `types/${SYS.data.id}/rows`) return newMyData(b, held);
+  if (method === "POST" && p === "types") return newCollection(b, held);
+  if (method === "POST" && p === "blocks") return askedBlocks(b);
+  if (method === "POST" && p === "blocks/rows") return askedBlockRows(b, held);
+  if (method === "POST" && p === "files") return newFile(b, held);
+  if (method === "POST" && p === "files/uses")
+    return Array.isArray(b.ids) &&
+      b.ids.length <= 2000 &&
+      b.ids.every((x) => typeof x === "string" && BUTTON.test(x))
+      ? null
+      : badRequest();
+  if (method === "PUT" && p === "language")
+    return b.language === "es" || b.language === "en" ? null : badRequest();
+  const ui = at(/^types\/([^/]+)\/row-ui$/);
+  if (ui && method === "PUT") return changedRowUi(ui[1] as string, b, held);
+  const level = at(/^types\/([^/]+)\/protection$/);
+  if (level && method === "PUT") return LEVELS.includes(b.level) ? null : bad("bad-level");
+  const tree = at(/^types\/([^/]+)\/tree$/);
+  if (tree && method === "PUT") return typeof b.notes === "boolean" ? null : badRequest();
+  const rows = at(/^types\/([^/]+)\/rows$/);
+  if (rows && method === "POST") return newRow(typeOf(rows[1]), b, held);
+  if (method === "PUT" && p.startsWith(`rows/${SYS.flows.row}`)) return changedFlowRow(b);
+  const my = at(/^rows\/sys_data_([^/]+)$/);
+  if (my && method === "PUT") return changedMyData(my[1] as string, b, held);
+  const row = at(/^rows\/([^/]+)$/);
+  if (row && method === "PUT") return changedRow(row[1] as string, b, held);
+  const moved = at(/^rows\/([^/]+)\/type$/);
+  if (moved && method === "PUT")
+    return held.kindOf(moved[1] as string) !== undefined && !typeOf(b.type as string)
+      ? bad("bad-body")
+      : null;
+  const col = at(/^types\/([^/]+)(?:\/(name|parent|roles|fields)(?:\/([^/]+))?)?$/);
+  const type = typeOf(col?.[1]);
+  if (!col || !type) return null;
+  const [, , what, field] = col;
+  if (method === "PUT" && what === "name") return renamedCollection(type, b, held);
+  if (method === "PUT" && what === "parent") return movedCollection(type, b, held);
+  if (method === "PUT" && what === "roles") return givenRoles(type, b);
+  if (method === "POST" && what === "fields" && !field) return newColumn(type, b, held);
+  if (method === "PUT" && field) return changedColumn(type, field, b, held);
+  if (method === "DELETE" && field)
+    return field === type.titleField || type.fields.find((f) => f.id === field)?.inherited
+      ? bad("bad-body")
+      : null;
+  return null;
+}
+
+/** The server's refusal of a request, or null when it would take it. `path` as the app asks it, «api/…». */
+export function refusal(method: string, path: string, body: unknown, held: Held): Answer | null {
+  if (method === "GET") return null;
+  const p = (path.split("?")[0] ?? "").replace(/^api\//, "");
+  // The size of any request (apps/server/src/reply.ts): over it, nothing of it is read.
+  const sent = body === undefined ? undefined : JSON.stringify(body);
+  if (sent !== undefined && over(sent, PAGE_LIMITS.size))
+    return p.startsWith("v1/")
+      ? v1("bad_request", "El cuerpo no es JSON")
+      : no(413, "too-large", { max: PAGE_LIMITS.size });
+  // As it arrives: a key with nothing in it is not sent.
+  const b = rec(sent === undefined ? undefined : JSON.parse(sent));
+  if (p === "pages") return method === "POST" ? newPage(b) : null;
+  const page = /^pages\/([^/]+)$/.exec(p);
+  if (page) return method === "PUT" ? changedPage(page[1] as string, b, held) : null;
+  if (p.startsWith("data/")) return askedData(method, p.slice("data/".length), b, held);
+  if (p === "mail/guide") return method === "PUT" ? changedGuide(b) : null;
+  if (p === "mail") return method === "PUT" ? changedMail(b) : null;
+  if (p.startsWith("v1/")) return askedV1(`${method} ${p.slice("v1/".length)}`, b);
+  if (!p.startsWith("agent/")) return null;
+  const rest = p.slice("agent/".length);
+  const auto = /^automations(?:\/([^/]+))?(?:\/(.+))?$/.exec(rest);
+  if (auto) return askedAutomation(method, auto[1] ?? null, auto[2] ?? "", b, held);
+  const models = rest.startsWith("models/") ? askedModels(`${method} ${rest}`, b) : null;
+  if (models) return models;
+  if (method === "PUT" && /^chats\/[^/]+$/.test(rest)) return changedChat(b);
+  if (method === "PUT" && /^visibility\/[^/]+$/.test(rest))
+    return LEVELS.includes(b.level) ? null : bad("bad-level");
+  const answered = /^requests\/([^/]+)\/answer$/.exec(rest);
+  if (answered && method === "POST") {
+    const whose = held.asks(answered[1] as string);
+    if (whose === "automation") return isGiven(b) ? null : badRequest();
+    return whose && !Number.isInteger(b.choice) && !str(b.text, 500) ? badRequest() : null;
+  }
+  const fits =
+    BODIES[`${method} ${rest}`] ??
+    BODIES[`${method} ${rest.replace(/^(conversations|chats|flows)\/[^/]+/, "$1/:id")}`] ??
+    BODIES[
+      `${method} ${rest
+        .replace(/^decisions\/[^/]+$/, "decisions/:area")
+        .replace(/^extensions\/[^/]+$/, "extensions/:id")
+        .replace(/^models\/account\/[^/]+$/, "models/account/:kind")}`
+    ];
+  return fits && !fits(b) ? badRequest() : null;
+}
+
+/** Whether a text takes more than `max` bytes as it is sent. */
+const over = (text: string, max: number) =>
+  text.length > max || (text.length * 3 > max && new TextEncoder().encode(text).length > max);

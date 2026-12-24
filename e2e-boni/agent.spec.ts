@@ -2536,7 +2536,6 @@ test("the reading guide: his words saved, rules added and removed, examples only
       "GET api/mail/guide": [GUIDE],
       "PUT api/mail/guide": [
         saved,
-        { __status: 400, error: "bad-rule" },
         {
           guide: {
             ...saved.guide,
@@ -2562,7 +2561,7 @@ test("the reading guide: his words saved, rules added and removed, examples only
   await text.fill("Solo lo que me pidan a mí.");
   await modal.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByText("Guía guardada")).toBeVisible();
-  // A wrong sender is said; a good one is added.
+  // A wrong sender is said (the server refuses it); a good one is added.
   await modal.getByLabel("Dirección o @dominio").fill("nadie");
   await modal.getByRole("button", { name: "Añadir", exact: true }).click();
   await expect(modal.locator(".form-error")).toContainText("Escribe una dirección");

@@ -28,7 +28,7 @@ import {
   updateConversation,
   type Val,
 } from "@boni/agent";
-import type { Box, Cell, StepError } from "@boni/automations";
+import { type Box, type Cell, RUN_TEXT_MAX, type StepError } from "@boni/automations";
 import { dayToIso, todayIn } from "@boni/calendar";
 import { type Label, label } from "@boni/entities";
 import { openUserStore, type StoreOptions, type UserStore } from "@boni/store";
@@ -1206,7 +1206,7 @@ async function serveFlows(
         const fields: Record<string, Cell> = {};
         for (const n of names) {
           const v = typed[n];
-          if (v !== undefined && (typeof v !== "string" || v.length > 2000))
+          if (v !== undefined && (typeof v !== "string" || v.length > RUN_TEXT_MAX))
             return send(res, 400, { error: "bad-request" });
           if (typeof v === "string") fields[n] = v;
         }
@@ -1235,7 +1235,7 @@ async function serveFlows(
       const bind: Record<string, Val> = {};
       for (const n of names) {
         const v = given[n];
-        if (v !== undefined && (typeof v !== "string" || v.length > 2000))
+        if (v !== undefined && (typeof v !== "string" || v.length > RUN_TEXT_MAX))
           return send(res, 400, { error: "bad-request" });
         bind[n] =
           n === "today" && v === undefined
@@ -1764,7 +1764,11 @@ async function answerAgent(
       if (!r) return send(res, 404, { error: "not-found" });
       const b = await bodyOf(req);
       // An automation's «Preguntar» (AU-125, AU-203): its answer goes to its run, not to the agent.
-      if (askPlace(r.view)) return askAnswered(host, who, r.id, askGivenOf(b), res);
+      if (askPlace(r.view)) {
+        // An answer of no known shape is refused: putting the question away is «dismiss», never what is left of it.
+        const given = askGivenOf(b);
+        return given ? askAnswered(host, who, r.id, given, res) : bad();
+      }
       // A notice's card has nothing to answer (AU-246).
       if (noticePlace(r.view)) return bad();
       if (off) return agentOff();
@@ -2235,7 +2239,7 @@ export async function tryFlow(
       bind[n] = figures
         ? (figures[n] ?? leaf("", codeLabel("spending")))
         : typeof v === "string"
-          ? leaf(v.slice(0, 2000), typed)
+          ? leaf(v.slice(0, RUN_TEXT_MAX), typed)
           : leaf(n === "today" ? host.today() : "", codeLabel("today"));
     }
   }

@@ -1070,15 +1070,9 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openApp(page, "/?still");
-  // A column of each kind a cell is drawn by, and a file kept in the first row.
-  await page.evaluate(async () => {
-    const { request } = (
-      window as unknown as {
-        boniDesktop: { request(m: string, p: string, b: object): Promise<unknown> };
-      }
-    ).boniDesktop;
-    for (const [name, type] of [
+  // A column of each kind a cell is drawn by, and a file kept in each row.
+  await openApp(page, "/?still", {
+    bookColumns: [
       ["Notas", "longtext"],
       ["Temas", "multiselect"],
       ["Prestado", "datetime"],
@@ -1086,8 +1080,14 @@ test("the cell with the keyboard's focus has a whole border, of every kind, in l
       ["Correo", "email"],
       ["Telefono", "phone"],
       ["Factura", "file"],
-    ])
-      await request("POST", "api/data/types/t_libro/fields", { name, type });
+    ],
+  });
+  await page.evaluate(async () => {
+    const { request } = (
+      window as unknown as {
+        boniDesktop: { request(m: string, p: string, b: object): Promise<unknown> };
+      }
+    ).boniDesktop;
     for (const id of ["r1", "r2", "r3"])
       await request("PUT", `api/data/rows/${id}`, { values: { f_factura: "a".repeat(64) } });
   });

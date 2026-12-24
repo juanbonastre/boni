@@ -1,0 +1,161 @@
+/**
+ * The app's references to what is on its screen (docs/sistema.md §4.7, F9), as a turn brings them: their shape, bounded.
+ * What they stand for is read in screen.ts. It imports nothing, so the stand-in server of Boni's browser tests refuses
+ * what this refuses (T-28).
+ */
+
+/** The most cards and rows a screen gives: what a person sees at once, not a list to read. */
+const MAX_CARDS = 20;
+const MAX_ROWS = 50;
+/** The most things pointed at in one message. */
+export const MAX_POINTED = 20;
+/** The most things on the screen given without pointing (blocks, rows, paragraphs in view). */
+export const MAX_VISIBLE = 30;
+/** What may be open in the right panel (the app's `Panel`). */
+const PANELS = new Set(["screen", "edit", "shortcut", "block", "rows", "row"]);
+/** A node of the map that is none of the account's records: a connector, a piece of Boni, someone, the devices. */
+const MAP_NODE = /^(conn|boni|actor|dev)(:[A-Za-z0-9_.-]{1,60}){0,2}$/;
+/** What may be open (the app's views). */
+const KINDS = new Set([
+  "home",
+  "chat",
+  "inbox",
+  "log",
+  "audit",
+  "page",
+  "row",
+  "allPages",
+  "flows",
+  "collection",
+  "proposal",
+  "chart",
+]);
+
+/**
+ * Something on the screen, by reference: a block of a page, a row (a record, a page), a card of the Bandeja, a
+ * paragraph of a note's text (`part`: its words' key and which of them, `@boni/views` partKey), a collection, a flow,
+ * a step of a flow, a chart on its own screen, or another node of the map (a connector, a piece of Boni).
+ */
+export type PointedRef =
+  | { kind: "block"; page: string; block: string }
+  | { kind: "row"; id: string }
+  | { kind: "proposal" | "question"; id: string }
+  | { kind: "part"; id: string; part: string; n: number }
+  | { kind: "collection" | "flow" | "chart" | "node"; id: string }
+  | { kind: "step"; flow: string; step: string };
+
+/** The app's references to what is on its screen. */
+export interface ScreenRefs {
+  /** What is open, and of a collection, the view (its tab) it shows. */
+  open: { kind: string; id: string | null; view?: string } | null;
+  /** The Bandeja's cards in the order it shows them: a proposal or a question, by id. */
+  inbox: { kind: "proposal" | "question"; id: string }[];
+  /** Rows the owner chose (a table's selection), by id. */
+  chosen: string[];
+  /** What he pointed at for this message (`Ctrl+Shift+E`), in the order he did. */
+  pointed?: PointedRef[];
+  /** What is in view without pointing: blocks, rows and paragraphs, from the top. */
+  visible?: PointedRef[];
+  /** What had the focus before he wrote (a block, a row, a paragraph). */
+  focus?: PointedRef;
+  /** What is open in the right panel: its kind, and what it shows when it is something of his. */
+  panel?: { kind: string; ref?: PointedRef };
+}
+
+const id80 = (x: unknown): string | null =>
+  typeof x === "string" && x.length > 0 && x.length <= 80 ? x : null;
+export const isObj = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === "object" && !Array.isArray(x);
+
+export function pointedRef(x: unknown): PointedRef | null {
+  if (!isObj(x)) return null;
+  if (x.kind === "block") {
+    const page = id80(x.page);
+    const block = id80(x.block);
+    return page && block ? { kind: "block", page, block } : null;
+  }
+  if (x.kind === "step") {
+    const flow = id80(x.flow);
+    const step = id80(x.step);
+    return flow && step ? { kind: "step", flow, step } : null;
+  }
+  if (x.kind === "part") {
+    const id = id80(x.id);
+    const part = typeof x.part === "string" && /^[0-9a-f]{8}$/.test(x.part) ? x.part : null;
+    const n =
+      typeof x.n === "number" && Number.isInteger(x.n) && x.n >= 0 && x.n < 1000 ? x.n : null;
+    return id && part && n !== null ? { kind: "part", id, part, n } : null;
+  }
+  if (
+    x.kind === "row" ||
+    x.kind === "proposal" ||
+    x.kind === "question" ||
+    x.kind === "collection" ||
+    x.kind === "flow" ||
+    x.kind === "chart" ||
+    x.kind === "node"
+  ) {
+    const id = id80(x.id);
+    if (!id || (x.kind === "node" && !MAP_NODE.test(id))) return null;
+    return { kind: x.kind, id };
+  }
+  return null;
+}
+/** A list of references as the app sent them, at most `max`; null when one is not a reference. */
+function refsOf(x: unknown, max: number): PointedRef[] | null {
+  const out: PointedRef[] = [];
+  for (const r of Array.isArray(x) ? x.slice(0, max) : []) {
+    const ref = pointedRef(r);
+    if (!ref) return null;
+    out.push(ref);
+  }
+  return out;
+}
+
+/** The references as the app sent them, bounded; null when they are not references. */
+export function screenRefs(b: unknown): ScreenRefs | null {
+  if (!isObj(b)) return null;
+  const o = b.open;
+  const view = isObj(o) ? id80(o.view) : null;
+  const open =
+    isObj(o) && typeof o.kind === "string" && KINDS.has(o.kind)
+      ? { kind: o.kind, id: id80(o.id), ...(view ? { view } : {}) }
+      : null;
+  if (o !== undefined && o !== null && !open) return null;
+  const inbox: ScreenRefs["inbox"] = [];
+  for (const c of Array.isArray(b.inbox) ? b.inbox.slice(0, MAX_CARDS) : []) {
+    const id = isObj(c) ? id80(c.id) : null;
+    if (!id || (c.kind !== "proposal" && c.kind !== "question")) return null;
+    inbox.push({ kind: c.kind, id });
+  }
+  const chosen: string[] = [];
+  for (const x of Array.isArray(b.chosen) ? b.chosen.slice(0, MAX_ROWS) : []) {
+    const id = id80(x);
+    if (!id) return null;
+    chosen.push(id);
+  }
+  const pointed = refsOf(b.pointed, MAX_POINTED);
+  const visible = refsOf(b.visible, MAX_VISIBLE);
+  if (!pointed || !visible) return null;
+  const focus = b.focus === undefined || b.focus === null ? null : pointedRef(b.focus);
+  if (b.focus !== undefined && b.focus !== null && !focus) return null;
+  const p = b.panel;
+  const panelRef = isObj(p) && p.ref !== undefined ? pointedRef(p.ref) : null;
+  const panel =
+    isObj(p) &&
+    typeof p.kind === "string" &&
+    PANELS.has(p.kind) &&
+    (p.ref === undefined || panelRef)
+      ? { kind: p.kind, ...(panelRef ? { ref: panelRef } : {}) }
+      : null;
+  if (p !== undefined && p !== null && !panel) return null;
+  return {
+    open,
+    inbox,
+    chosen,
+    ...(pointed.length ? { pointed } : {}),
+    ...(visible.length ? { visible } : {}),
+    ...(focus ? { focus } : {}),
+    ...(panel ? { panel } : {}),
+  };
+}

@@ -1357,8 +1357,8 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
 - **Boni Calendar from a browser** (task 236): beside «Hoy»'s title, and at the end of the phone's Inicio, «Boni
   Calendar» opens `/calendar/` of the same server. Only there: the desktop and Android have an app of its own.
 - **Chart controls** (Boni; like a Notion view's): when the pointer is over a chart card, a small bar of controls appears
-  in its header before the total: period (a menu of usual periods), filters (a box, saved when it closes), order and
-  "only the N largest", kind, colour (the calendar palette) and "…" (edit, duplicate, on the desktop, delete).
+  in its header before the total: period (a menu of usual periods), filters (a box, saved when it closes; one with no value
+  yet is left out), order and "only the N largest", kind, colour (the calendar palette) and "…" (edit, duplicate, on the desktop, delete).
   A 28 px bar on one line, Lucide icons, `--surface` with a `--line-strong` border, 8 px radius; the period's label is cut
   before anything else. A card narrower than 480 px (half a page) shows only the period and "…" (whose "Edit…" has
   the rest), so the bar never covers the card's title. Each change applies at once with Undo in the toast; deleting
