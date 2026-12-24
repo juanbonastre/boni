@@ -40,6 +40,7 @@ import { seed, typeId } from "../seed.test-util.ts";
 import { runRowOf } from "./acceptRunName.ts";
 import { pieceRequest, wireAutomationModels } from "./ai.ts";
 import { BONI_AUTHOR, wireBoni } from "./boni.ts";
+import { closeKept } from "./closed.ts";
 import { convertBoniFlows, followBoniFlow, revertFlow } from "./convert.ts";
 import { PRUNE_BATCH, pruneRuns } from "./keep.ts";
 import { learningOf } from "./learning.ts";
@@ -430,6 +431,28 @@ const titles = (s: UserStore, key: string) =>
   s.list(typeId(key)).map((e) => e.entity.values.f_title);
 
 describe("mail as an automation (§5.17)", () => {
+  it("AU-166 · with the mail's collection closed to the models, «Leer correo» reads no mail: its run fails saying so, whatever the level", async () => {
+    const s = mailStore();
+    try {
+      const { reader, decider } = wired(s, {
+        read: () => reading([{ kind: "task", title: "Enviar el informe" }]),
+      });
+      converted(s);
+      const id = mail(s, { from: OTHER, subject: "Informe", text: "Mándame el informe." });
+      const type = s.get(id)?.entity.type as string;
+      for (const level of ["opaque", "restricted", "private"] as const) {
+        s.setAiAccess(type, level, "portatil");
+        const r = await read(s, id);
+        expect(r.run.state, level).toBe("failed");
+        expect(JSON.stringify(r.run.error), level).toContain("ai.private");
+      }
+      expect(reader.requests).toEqual([]);
+      expect(decider?.requests).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
   it("AU-249 · «Leer correo» runs from its document alone: nothing regenerates it, a step gets only the trigger's row and its own panel, and an example that quotes a mail stays labelled as from outside", async () => {
     const s = mailStore();
     try {
@@ -1861,6 +1884,31 @@ describe("mail as an automation (§5.17)", () => {
       expect(step("boni.mailInvitation")).toBeDefined();
       expect(step("boni.mailReader")?.params[BONI_PARAMS.instructions]).toBe("Las mías.");
       expect(listed()).toBe(SYS.flows.boni);
+    } finally {
+      s.close();
+    }
+  });
+
+  it("AU-166 · a mail that waits in an automation of his is closed to the steps that are left when the mails' collection is closed meanwhile, and what waits from it is no title for the reader of the next", async () => {
+    const s = mailStore();
+    try {
+      const { reader } = wired(s);
+      const a = made(s, [
+        ["Llega un correo", BONI_TRIGGERS.mail],
+        ["Preguntar", "ask", { question: "¿Sigo?", answer: "yesNo" }],
+        ["Redactar", "write", { instructions: "Resume", text: cite("$json.subject"), model: null }],
+      ]);
+      ok(a.publish());
+      const id = mail(s, { from: OTHER, subject: "Informe trimestral" });
+      const doc = publishedOf(s, a.id)?.automation as Automation;
+      const steps = { [a.step("Llega un correo")]: { out: { main: [rowOf(s, id)] } } };
+      const type = s.get(id)?.entity.type as string;
+      const label = () =>
+        closeKept(s, doc, steps, () => Date.now())[a.step("Llega un correo")]?.out.main[0]?.label;
+      expect(label()?.noModel).toBeUndefined();
+      s.setAiAccess(type, "opaque", "portatil");
+      expect(label()?.noModel).toBe(true);
+      expect(reader.requests).toEqual([]);
     } finally {
       s.close();
     }

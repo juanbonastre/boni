@@ -1223,6 +1223,121 @@ export interface CapsContext {
 
 const lowIntegrity = (l: Label) => l.integrity === "model" || l.integrity === "external";
 
+/** What decides whether a model may see a record, read at one moment: each collection's level, the rules, the day. */
+interface Access {
+  levels: Record<string, AiLevel>;
+  rules: ReturnType<UserStore["aiRules"]>;
+  types: Record<string, TypeDef>;
+  today: string;
+  zone: string;
+}
+const accessNow = (store: UserStore, now: () => number = Date.now, zone = store.zone): Access => ({
+  levels: store.aiAccess(),
+  rules: store.aiRules(),
+  types: store.schema().types,
+  today: wallClock(new Date(now()).toISOString(), zone).day,
+  zone,
+});
+
+/** A record's level: its collection's, or the most closed of the rules it matches (`readStore`). */
+function levelOf(s: StoredEntity, v: Access): AiLevel {
+  const typeLevel = v.levels[s.entity.type] ?? "visible";
+  if (!v.rules.length) return typeLevel;
+  const line = [s.entity.type, ...ancestors({ types: v.types }, s.entity.type)];
+  const mine = v.rules.filter((r) => line.includes(r.type));
+  if (!mine.length) return typeLevel;
+  const def = v.types[s.entity.type];
+  const typeOf = (id: string) => def?.fields.find((f) => f.id === id)?.type;
+  let out: AiLevel | null = null;
+  for (const r of mine) {
+    const closes = levelRank(r.level) > levelRank(typeLevel);
+    const ok = filterErrors(r.filter).length === 0;
+    const hit = ok
+      ? matchesFilters(
+          s.entity.values,
+          typeOf,
+          r.filter as DatabaseFilter[],
+          v,
+          closes ? "match" : "fail",
+        )
+      : closes;
+    if (hit && (out === null || levelRank(r.level) > levelRank(out))) out = r.level;
+  }
+  return out ?? typeLevel;
+}
+
+/**
+ * The level each record given has for the models now, all of them by the choices of this one moment: for code that reads
+ * records whole (an automation) and has to say which of their values no model may have.
+ */
+export function levelsNow(store: UserStore): (s: StoredEntity) => AiLevel {
+  const v = accessNow(store);
+  return (s) => levelOf(s, v);
+}
+
+/** What the owner keeps from the models now (`closedNow`). */
+export interface Closed {
+  /** Whether he keeps anything: with nothing closed there is nothing to ask. */
+  some: boolean;
+  has(id: string): boolean;
+  /** Whether one of these records is closed. */
+  any(ids: readonly string[]): boolean;
+  /** Whether one of these words names, as a plan does, a collection where he closed something from `since` on. */
+  named(words: readonly string[], since: number): boolean;
+}
+
+/**
+ * Whether the owner keeps a record from the models now, by its id: what was read of it before (a memory, an answer of
+ * the conversation, the rows of a run that waited) is asked this again before a model gets it. In the trash it is as
+ * closed as it was. Deleted for good, only its collection is known: closed when that is, or when a rule closes some of
+ * it. An id that never was a record is not closed.
+ */
+export function closedNow(store: UserStore): Closed {
+  const v = accessNow(store);
+  const byRule = v.rules.filter((r) => r.level !== "visible");
+  const some = byRule.length > 0 || Object.values(v.levels).some((l) => l !== "visible");
+  if (!some) return { some, has: () => false, any: () => false, named: () => false };
+  const shut = (type: string) => (v.levels[type] ?? "visible") !== "visible";
+  const ruled = (type: string) => {
+    const line = [type, ...ancestors({ types: v.types }, type)];
+    return byRule.some((r) => line.includes(r.type));
+  };
+  const known = new Map<string, boolean>();
+  /** The records given that are not known yet, their types in one query: a record is read only where a rule may say. */
+  const learn = (ids: readonly string[]) => {
+    const asked = [...new Set(ids)].filter((id) => !known.has(id));
+    if (!asked.length) return;
+    const types = store.typesOf(asked);
+    for (const id of asked) {
+      const type = types.get(id);
+      if (!type) known.set(id, false);
+      else if (!v.rules.length || !ruled(type)) known.set(id, shut(type));
+      else {
+        const s = store.get(id, { body: false });
+        known.set(id, s ? levelOf(s, v) !== "visible" : true);
+      }
+    }
+  };
+  const has = (id: string) => {
+    learn([id]);
+    return known.get(id) === true;
+  };
+  return {
+    some,
+    has,
+    any(ids) {
+      learn(ids);
+      return ids.some((id) => known.get(id) === true);
+    },
+    named(words, since) {
+      const types = [...store.aiClosedAt()].flatMap(([id, at]) =>
+        at >= since && v.types[id] ? [v.types[id]] : [],
+      );
+      return words.some((w) => byName(types, w, typeName, (t) => t.key) !== undefined);
+    },
+  };
+}
+
 /**
  * The read-only view, as the models may see it (the owner's choice, read on every call so a change applies at once).
  * Each entity has a level: its collection's (`store.aiAccess()`), or, when it matches one of the collection's
@@ -1241,39 +1356,8 @@ export function readStore(
   zone = store.zone,
 ): ReadStore {
   const kept = (l: Label | undefined): Label => ({ ...(l ?? codeLabel("store")), noModel: true });
-  const snapshot = () => ({
-    levels: store.aiAccess(),
-    rules: store.aiRules(),
-    types: store.schema().types,
-    today: wallClock(new Date(now()).toISOString(), zone).day,
-    zone,
-  });
-  type Snap = ReturnType<typeof snapshot>;
-  const levelOf = (s: StoredEntity, v: Snap): AiLevel => {
-    const typeLevel = v.levels[s.entity.type] ?? "visible";
-    if (!v.rules.length) return typeLevel;
-    const line = [s.entity.type, ...ancestors({ types: v.types }, s.entity.type)];
-    const mine = v.rules.filter((r) => line.includes(r.type));
-    if (!mine.length) return typeLevel;
-    const def = v.types[s.entity.type];
-    const typeOf = (id: string) => def?.fields.find((f) => f.id === id)?.type;
-    let out: AiLevel | null = null;
-    for (const r of mine) {
-      const closes = levelRank(r.level) > levelRank(typeLevel);
-      const ok = filterErrors(r.filter).length === 0;
-      const hit = ok
-        ? matchesFilters(
-            s.entity.values,
-            typeOf,
-            r.filter as DatabaseFilter[],
-            v,
-            closes ? "match" : "fail",
-          )
-        : closes;
-      if (hit && (out === null || levelRank(r.level) > levelRank(out))) out = r.level;
-    }
-    return out ?? typeLevel;
-  };
+  const snapshot = () => accessNow(store, now, zone);
+  type Snap = Access;
   const asSeen = (s: StoredEntity | null, v: Snap = snapshot()): StoredEntity | null => {
     if (!s) return null;
     const level = levelOf(s, v);

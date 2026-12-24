@@ -45,6 +45,7 @@ import {
   setReviewedText,
   stepErrorCode,
 } from "./automations/boni.ts";
+import { asKept } from "./automations/closed.ts";
 import {
   type BoniFlow,
   convertBoniFlows,
@@ -1658,7 +1659,7 @@ export class Mails {
       {
         modules: modulesOfManifest(m),
         ...(withGuide ? { guide: guideOf(g) } : {}),
-        ...this.mailBindings(e, s.user),
+        ...this.mailBindings(asKept(store, e), s.user),
         known: list([], PUBLIC),
       },
       ["r"],
@@ -2763,7 +2764,7 @@ export class Mails {
     const subject = e.entity.values.f_asunto;
     return {
       json: { id: e.entity.id, subject: typeof subject === "string" ? subject : "" },
-      label: mailLabel(e),
+      label: mailLabel(asKept(store, e)),
     };
   }
 
@@ -3069,7 +3070,7 @@ export class Mails {
       ),
       asked: leaf(o.asked, CODE),
       again: leaf(o.again, CODE),
-      ...this.mailBindings(e, c.s.user),
+      ...this.mailBindings(asKept(c.store, e), c.s.user),
       ...old,
     };
     // A name a step of the plan has is the step's, never bound.

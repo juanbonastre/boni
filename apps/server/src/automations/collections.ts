@@ -58,6 +58,7 @@ import {
   type Writes,
 } from "@boni/store";
 import { type FilterItem, isFilterGroup, matchesFilters } from "@boni/views";
+import { closedLabel, closedRecords } from "./closed.ts";
 import type { ReachStore } from "./policy.ts";
 
 export interface CollectionsFor {
@@ -183,13 +184,16 @@ export function storeCollections(
   const keyOfType = (id: string) => store.schema().types[id]?.key;
 
   /** A record as a row: its fields by key; the record's label, and each field's own where it differs. */
-  const rowOf = (t: TypeDef, e: StoredEntity): StoredRow => {
-    const record = intern(entityLabel(e) ?? who.own);
+  const rowOf = (t: TypeDef, e: StoredEntity, closed = closedRecords(store)): StoredRow => {
+    // One the owner keeps from the models says so in all it gives (AU-166): code computes with it, no model gets it.
+    const as = closed(e) ? closedLabel : (l: Label) => l;
+    const record = intern(as(entityLabel(e) ?? who.own));
     const json: Record<string, Cell> = {};
     const fields: Record<string, FieldLabel> = {};
     for (const f of live(t)) {
       json[f.key] = (e.entity.values[f.id] ?? null) as Cell;
-      const own = e.labels[f.id];
+      const had = e.labels[f.id];
+      const own = had && as(had);
       if (own && JSON.stringify(own) !== JSON.stringify(record))
         fields[f.key] = { label: intern(own), derived: false };
     }
@@ -229,7 +233,11 @@ export function storeCollections(
   };
 
   /** «Incluir relacionadas»: each relation holds the row it points to (a list of rows, for one to many). */
-  const withRelated = (t: TypeDef, row: StoredRow): StoredRow => {
+  const withRelated = (
+    t: TypeDef,
+    row: StoredRow,
+    closed: (e: StoredEntity) => boolean,
+  ): StoredRow => {
     const json = { ...row.json };
     const fields = { ...(row.fields ?? {}) };
     for (const f of live(t)) {
@@ -238,16 +246,24 @@ export function storeCollections(
       if (!target) continue;
       const one = (id: Cell): StoredRow | null => {
         const e = typeof id === "string" ? store.get(id) : null;
-        return e && e.entity.deleted === undefined ? rowOf(target, e) : null;
+        return e && e.entity.deleted === undefined ? rowOf(target, e, closed) : null;
       };
       const v = json[f.key] ?? null;
       const related = Array.isArray(v) ? v.map(one) : v === null ? null : one(v);
       json[f.key] = Array.isArray(related)
         ? related.map((r) => r?.json ?? null)
         : (related?.json ?? null);
-      const first = Array.isArray(related) ? related.find((r) => r) : related;
-      if (first && first.label !== row.label)
-        fields[f.key] = { label: first.label, derived: false };
+      const all = [related].flat().filter((r) => r !== null);
+      const first = all[0];
+      // One of them closed to the models, or one field of one, closes the whole list.
+      const closes = all.some(
+        (r) => r.label.noModel || Object.values(r.fields ?? {}).some((x) => x.label.noModel),
+      );
+      if (first && (closes || first.label !== row.label))
+        fields[f.key] = {
+          label: closes ? intern(closedLabel(first.label)) : first.label,
+          derived: false,
+        };
     }
     return { ...row, json, ...(Object.keys(fields).length ? { fields } : {}) };
   };
@@ -362,8 +378,9 @@ export function storeCollections(
         if (who.storeOrder) return 0;
         return a.entity.id < b.entity.id ? -1 : a.entity.id > b.entity.id ? 1 : 0;
       });
-      const rows = sorted.slice(0, Math.max(0, q.limit)).map((e) => rowOf(t, e));
-      return q.related ? rows.map((r) => withRelated(t, r)) : rows;
+      const closed = closedRecords(store);
+      const rows = sorted.slice(0, Math.max(0, q.limit)).map((e) => rowOf(t, e, closed));
+      return q.related ? rows.map((r) => withRelated(t, r, closed)) : rows;
     },
     async get(collection, id) {
       const t = typeByKey(collection);
@@ -389,6 +406,7 @@ export function storeCollections(
       }
       if (q.groupBy === undefined && !groups.size) groups.set("", []);
       const fieldId = q.field === undefined ? undefined : idOf.get(q.field);
+      const closed = closedRecords(store);
       // What it read: the labels of the fields it counted, summed or grouped by, of every row it read.
       const read = [fieldId, groupId].filter((x): x is string => x !== undefined);
       return [...groups.entries()].map(([g, members]) => {
@@ -401,14 +419,18 @@ export function storeCollections(
                   fieldId === undefined ? null : ((e.entity.values[fieldId] ?? null) as Cell),
                 ),
               );
+        // Of a closed collection, not even that nothing of it was there goes to a model.
+        const none =
+          (store.aiAccess()[t.id] ?? "visible") === "visible" ? who.own : closedLabel(who.own);
         const labels = members.flatMap((e) => {
           const record = entityLabel(e) ?? who.own;
-          return read.length ? read.map((f) => e.labels[f] ?? record) : [record];
+          const labels = read.length ? read.map((f) => e.labels[f] ?? record) : [record];
+          return closed(e) ? labels.map(closedLabel) : labels;
         });
         return {
           ...(q.groupBy === undefined ? {} : { group: JSON.parse(g) as Cell }),
           value: typeof v === "number" ? v : null,
-          label: intern(labels.length ? joinAll(labels) : who.own),
+          label: intern(labels.length ? joinAll(labels) : none),
         };
       });
     },

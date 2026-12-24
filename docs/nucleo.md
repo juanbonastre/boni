@@ -495,8 +495,12 @@ type Expr =
   valor que se lee lleva `noModel`, así que el planificador recibe asas, ningún lector lo recibe (R3) y solo el código
   calcula y pinta con él) y `hidden` ("no la ve": no está en el esquema, sus elementos no se encuentran ni salen en una
   búsqueda). Lo aplica `readStore`, la única vista de lectura del agente, en cada llamada, así que un cambio vale al
-  momento. Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y
-  `restricted/` siguen sin entrar en Boni de ninguna forma.
+  momento, también a lo ya leído (2026-12-24, tarea 243): las respuestas anteriores de la conversación llegan al
+  planificador con lo que se cerró después como asas (`historyNow`), y una memoria sacada de una nota cerrada no
+  vuelve aunque la nota se elimine para siempre (`closedNow`: de lo eliminado decide su colección). Un total no dice
+  de qué registros es: va por las colecciones que nombra el plan de su turno, si se cerró algo en ellas después.
+  Diario y Salud empiezan ocultas (la importación lo pone solo si el dueño no ha elegido). `private/` y `restricted/`
+  siguen sin entrar en Boni de ninguna forma.
 - **Reglas dentro de una colección (decidido el 2026-10-20; diseño propuesto):** además del nivel de la colección,
   reglas con un filtro del mismo lenguaje que las vistas (8): "donde categoría = salud → no la ve", "donde etiqueta
   contiene privado → solo sabe que existe". Gana la regla más estricta que case. Se evalúan en `readStore` por elemento;

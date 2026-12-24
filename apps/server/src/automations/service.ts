@@ -28,6 +28,7 @@ import {
   type Automation,
   actionOf,
   answerFits,
+  arrowAncestors,
   arrowsInto,
   BONI_TRIGGER_OWNER,
   type Box,
@@ -80,6 +81,7 @@ import { handLabel } from "../actions.ts";
 import { aiFor } from "./ai.ts";
 import { boniOf, boniPortFor, boniTestRow, stepErrorCode } from "./boni.ts";
 import { sandboxBox } from "./box.ts";
+import { closeKept } from "./closed.ts";
 import { collectionNamed, reachStore, storeCollections } from "./collections.ts";
 import { serverDates } from "./dates.ts";
 import { pruneRuns } from "./keep.ts";
@@ -651,21 +653,6 @@ function testAnswers(
   return out;
 }
 
-/** A step and every step an arrow path reaches it from: what «Probar paso» may take from its kept test. */
-function arrowAncestors(a: Automation, step: string): Set<string> {
-  const seen = new Set([step]);
-  const queue = [step];
-  while (queue.length) {
-    const id = queue.pop() as string;
-    for (const arrow of a.arrows)
-      if (arrow.to.step === id && !seen.has(arrow.from.step)) {
-        seen.add(arrow.from.step);
-        queue.push(arrow.from.step);
-      }
-  }
-  return seen;
-}
-
 /** What a step that writes would do to a row it gives (AU-72). */
 const wouldOf = (step: Step, row: Row): "create" | "update" | "trash" =>
   actionOf(step)?.destroys ? "trash" : row.origin ? "update" : "create";
@@ -809,6 +796,13 @@ export async function testAutomation(
       if (t.kept.state !== "done" || t.print !== prints[step]) continue;
       kept[step] = keptOf(store, id, t, step);
     }
+    const now = closeKept(
+      store,
+      a,
+      Object.fromEntries(Object.entries(kept).map(([step, k]) => [step, k.record])),
+      (step) => keptRows.get(step)?.at ?? 0,
+    );
+    for (const [step, k] of Object.entries(kept)) k.record = now[step] as StepRecord;
   }
 
   // «Fijar» (AU-93): a pinned step does not run; its pinned rows are its output.
@@ -1009,7 +1003,8 @@ async function answerTest(
   const { deps, saved } = testDeps(store, id, hand, box);
   let resumed: Execution;
   try {
-    resumed = await resume({ ...input, test: true }, deps, w.execution, answers);
+    const steps = closeKept(store, input.automation, w.execution.steps, () => w.execution.started);
+    resumed = await resume({ ...input, test: true }, deps, { ...w.execution, steps }, answers);
   } catch (e) {
     if (e instanceof CannotRun) return BAD;
     throw e;

@@ -27,6 +27,7 @@ import {
   calibrate,
   checkFill,
   checkReadMessage,
+  closedNow,
   type FillField,
   levelsOf,
   modulesOf,
@@ -52,6 +53,7 @@ import { decisionHistory, wouldAccept } from "../autoAccept.ts";
 import { likeTitle, whenOf, whenParts } from "../thread.ts";
 import { ACCEPT_RUN } from "./acceptRunName.ts";
 import { BoniFault } from "./boni.ts";
+import { asKept } from "./closed.ts";
 import type { RunProposalView } from "./proposal.ts";
 
 /** What the mail's code gives the pieces of one store (mail.ts `Mails.hooksFor`): the connector's, never a row's. */
@@ -255,12 +257,16 @@ interface RunArgs {
  * a mail of that sender, latest first, each once, at most 20 of 200 characters. Read from the journal's pending
  * proposals of both engines; one he corrected is never among them (a pending one has no edits).
  */
-export function pendingTitles(store: UserStore, sender: string): string[] {
+export function pendingTitles(
+  store: UserStore,
+  sender: string,
+  open: (p: ProposalRow) => boolean = () => true,
+): string[] {
   const mine = `mail:${sender}`;
   const titles = store.journal
     .proposals("pending")
     .filter((p) => {
-      if (p.edits) return false;
+      if (p.edits || !open(p)) return false;
       const outside = p.sources.filter((s) => !s.startsWith("code:") && !s.startsWith("model:"));
       return outside.length > 0 && outside.every((s) => s.toLowerCase() === mine);
     })
@@ -344,7 +350,7 @@ export async function runMailPiece(
   if (!row) return none();
   const e = mailOf(store, hooks, row.json.id);
   if (!e) throw new BoniFault("not-a-mail");
-  return run({ store, hooks, call, doc, row, e });
+  return run({ store, hooks, call, doc, row, e: asKept(store, e) });
 }
 
 interface Ctx {
@@ -400,7 +406,10 @@ const PIECES: Record<string, (c: Ctx) => Promise<BoniAnswer>> = {
     // What that sender has waiting, and an invitation's title: from outside, in their own markers (AU-255).
     const aside = label("external", "personal", sender ? [{ kind: "mail", id: sender }] : [], true);
     const inv = textOr(v.f_evento_uid) ? textOr(v.f_evento_titulo) : null;
-    const pending = sender ? pendingTitles(store, sender) : [];
+    // Nor what is waiting from a mail he has closed to the models since (AU-166).
+    const closed = closedNow(store);
+    const open = (p: ProposalRow) => !closed.some || !closed.has(mailOfProposal(store, hooks, p));
+    const pending = sender ? pendingTitles(store, sender, open) : [];
     const known = [...(inv ? [inv.slice(0, PENDING_TITLES.chars)] : []), ...pending].slice(
       0,
       PENDING_TITLES.n,

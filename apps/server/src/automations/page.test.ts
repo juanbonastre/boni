@@ -450,10 +450,12 @@ function server() {
   const sys = openDb(join(home, "system.db"));
   addUser(sys, "elena", "una contraseña larga de ejemplo");
   const fake = fakePlanner([]);
+  /** The host's clock and its stores'; a run's start is the machine's own. */
+  const at = { now: NOW };
   const host = new AgentHost({
     dataDir: home,
     providers: { planner: fake, reader: fake },
-    now: () => NOW,
+    now: () => at.now,
   });
   /** `refused`: the connection whose account is refused (A-54). */
   const answers: { plan?: (n: number) => unknown; seen: string[]; refused?: string } = { seen: [] };
@@ -494,7 +496,7 @@ function server() {
     host.close();
     sys.close();
   });
-  return { host, s, answers, models };
+  return { host, s, at, answers, models };
 }
 
 /** One call of the agent's routes on account 1, from the owner's device with this trust (ai.test.ts `serve`). */
@@ -1495,6 +1497,29 @@ describe("a page's chat as an automation, from its conversation (F16 S2c, the sw
       // Nothing of it reaches the chat: no reply, no card (the run's id is random, so the turn is not searched whole).
       expect(JSON.stringify({ ...turnOf(own), run: "" })).not.toContain(String(orders + 1));
     }
+  });
+
+  it("AU-166 · what a page's chat answered from a collection closed to the models since is no longer in `$chat`: his question stays, the answer's words and figure do not, until he opens it again", async () => {
+    const t = server();
+    const c = converted(t, FIGURES);
+    const orders = t.s.list(PEDIDO).length;
+    t.answers.plan = cites(c.total);
+    const question = "¿cuántos pedidos llevo?";
+    const sent = await serve(t.host, "POST /api/agent/turn", {
+      body: { text: question, conversation: c.conversation },
+    });
+    expect(turnOf(sent).status).toBe("done");
+    const line = () => chatMemory(t.s, c.conversation)?.value[0];
+    const said = `Llevas ${orders} pedidos`;
+    expect(line()).toMatchObject({ reply: said });
+    t.at.now = Date.now();
+    for (const level of ["opaque", "restricted", "private"] as const) {
+      t.s.setAiAccess(PEDIDO, level, OWNER.device);
+      expect(JSON.stringify(line()), level).toContain(question);
+      expect(JSON.stringify(line()), level).not.toContain("Llevas");
+    }
+    t.s.setAiAccess(PEDIDO, "visible", OWNER.device, { unlock: true });
+    expect(line()).toMatchObject({ reply: said });
   });
 
   it("task 189 · a chat whose «Agente» the provider refuses for its key says why and whose, by code: `run-failed:model-bad-key-server`; any other failure stays `run-failed`", async () => {

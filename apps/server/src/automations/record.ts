@@ -22,6 +22,7 @@ import {
 } from "@boni/automations";
 import { newId } from "@boni/entities";
 import type { UserStore } from "@boni/store";
+import { closeKept } from "./closed.ts";
 import { type KeptRecord, sha256 } from "./service.ts";
 
 const BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -238,7 +239,7 @@ export function pinnedRecords(
     records[p.step] = { ...rest, state: "done", out: rows };
     pins.set(p.step, { print: p.print, at: p.at, record: p.record, rows: kept });
   }
-  return { records, pins };
+  return { records: closeKept(store, a, records, (s) => pins.get(s)?.at ?? 0), pins };
 }
 
 /**
