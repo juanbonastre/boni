@@ -1550,6 +1550,13 @@ A reason may follow the word after a colon («Caducada: una fila cambió despué
   shown still and goes at once at the end, with no fade or smooth scroll. The conversation says it («Resaltado:
   Pedro Páramo», «Filtrado: …») with «Ver» to light it again; the turn's steps say it while it acts
   («Abriendo Agenda», «Filtrando Movimientos», «Resaltando en tu pantalla»).
+  - **What a turn wrote lights by itself** (task 104, I-46), with the same outline and at the same time as what the plan
+    lights: rows, a page's blocks, a new collection, wherever they are already drawn, the sidebar too. Nothing opens
+    for it. The page moves (`nearest`) only when 0.6 s later none of it is in view, and never while he writes in it.
+    Said once per change: a confirmation or an answer lights only what came after.
+  - **A control lit** (task 167, A-57): «¿qué puedo hacer aquí?» and «pulsa Nuevo» outline the buttons themselves, the
+    same way; the conversation names them by the words they carry. The same button on several cards lights on
+    all of them, and the page stays when one is already in view.
   - **Brief, and only for what changed.** Nielsen Norman Group, «Animation for Attention and Comprehension»: motion
     draws the eye to what changed, so it must be brief and rare, or it becomes noise; Apple HIG, «Motion»: make motion
     optional and honour Reduce Motion. A light that goes on its own, never one to dismiss.

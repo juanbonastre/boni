@@ -1,5 +1,6 @@
 import type { ProposalRow, RunGist, RunRow, UserStore } from "@boni/store";
 import { mailOfPlan } from "./mailReview.ts";
+import { screenAt } from "./screenRefs.ts";
 
 /**
  * What a run of the agent was and what came of it, for the Registro (decided 2026-10-22: "Segundo plano · Hecho"
@@ -194,4 +195,113 @@ export function runInfo(
     changed: ops.length,
     ...(r.origin === "accepted" && o.alone?.has(r.id) ? { alone: true } : {}),
   };
+}
+
+/** At most this many things of what a run changed are named for the screen: what `screen.highlight` may light. */
+const TOUCHED = 20;
+/** Past this many changes, only which records: a page's blocks and new collections are not worked out. */
+const TOUCHED_READ = 200;
+
+/**
+ * Where a run stood before it went on (an answer, a «Sí»): the log's last operation, and how many changes the run had.
+ * What it wrote until then was lit with the answer before, whatever the app kept of it.
+ */
+export interface RunMark {
+  seq: number;
+  changes: number;
+}
+export const runMark = (store: UserStore, run: string): RunMark => ({
+  seq: store.version(),
+  changes: store.runOps(run).length,
+});
+
+/**
+ * What a run changed since `from`, for the app to light by itself (docs/sistema.md §4.7, I-46), as it finds it on the
+ * screen (`data-boni-ref`): the keys made here from the log, never a model's. A record written and still there, a page
+ * by the blocks of it that changed, a new collection; never what was undone since or is in the trash. The latest
+ * `TOUCHED`, in the order they were written.
+ */
+export function touchedBy(store: UserStore, run: string, from?: RunMark): string[] {
+  const ops = store.runOps(run);
+  // The last to change comes last, so the latest are kept.
+  const keys = new Set<string>();
+  const touch = (key: string) => {
+    keys.delete(key);
+    keys.add(key);
+  };
+  if (ops.length > TOUCHED_READ) {
+    for (const o of ops.slice(Math.max(from?.changes ?? 0, ops.length - TOUCHED_READ)))
+      if (!o.undone) touch(o.target);
+    return stillThere(store, keys);
+  }
+  let i = 0;
+  for (const row of store.log({ run })) {
+    if (row.kind === "purge" || row.undoes !== null) continue;
+    // The same operations `runOps` gives, in its order: whether each was undone is read there.
+    const undone = row.kind !== "schema" && ops[i++]?.undone;
+    if (undone || (from && row.seq <= from.seq)) continue;
+    if (row.kind === "schema") {
+      const made = (row.after as { op?: { op?: string } } | null)?.op?.op === "create_type";
+      const def = made ? store.schema().types[row.target] : undefined;
+      if (def && !def.archived) touch(screenAt({ kind: "collection", id: row.target }));
+      continue;
+    }
+    // A page made whole is lit as the page.
+    const blocks = row.kind === "update" ? blocksChanged(row.before, row.after) : [];
+    for (const b of blocks) touch(`${row.target}/${b}`);
+    if (!blocks.length) touch(row.target);
+  }
+  return stillThere(store, keys);
+}
+
+/** The keys of what is still there, from `<record>`, `<page>/<block>` or a key already made. */
+function stillThere(store: UserStore, keys: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  // From the latest, so a run of thousands reads only what it names.
+  for (const k of [...keys].reverse()) {
+    if (out.length === TOUCHED) break;
+    if (k.startsWith("collection:")) {
+      out.push(k);
+      continue;
+    }
+    const [id = "", block] = k.split("/");
+    const e = store.get(id, { body: false })?.entity;
+    if (!e || e.deleted !== undefined) continue;
+    if (block === undefined) out.push(screenAt({ kind: "row", id }));
+    else if (blocksOf(e.values).has(block)) out.push(screenAt({ kind: "block", page: id, block }));
+  }
+  return out.reverse();
+}
+
+/** A page's blocks by id, each as its text; none for another record, or for a page nothing here can read. */
+function blocksOf(values: unknown): Map<string, string> {
+  const spec = (values as { f_spec?: unknown } | null | undefined)?.f_spec;
+  const out = new Map<string, string>();
+  if (typeof spec !== "string") return out;
+  try {
+    const blocks = (JSON.parse(spec) as { blocks?: unknown }).blocks;
+    for (const b of Array.isArray(blocks) ? blocks : [])
+      if (typeof (b as { id?: unknown } | null)?.id === "string")
+        out.set((b as { id: string }).id, JSON.stringify(b));
+  } catch {
+    // Not a page's text.
+  }
+  return out;
+}
+
+/** The blocks an update of a page added or changed. */
+function blocksChanged(before: unknown, after: unknown): string[] {
+  const was = blocksOf((before as { values?: unknown } | null)?.values);
+  const is = blocksOf((after as { values?: unknown } | null)?.values);
+  return [...is].flatMap(([id, text]) => (was.get(id) === text ? [] : [id]));
+}
+
+/** A turn's answer with what its run changed since `from`, when it changed something (`TurnResult.touched`). */
+export function withTouched<T extends { run: string; changed?: boolean }>(
+  store: UserStore,
+  r: T,
+  from?: RunMark,
+): T & { touched?: string[] } {
+  const touched = r.changed ? touchedBy(store, r.run, from) : [];
+  return touched.length ? { ...r, touched } : r;
 }

@@ -302,8 +302,8 @@ con Deshacer.
   modelo son de la conversación misma; borrarla es solo suyo), cómo se ve Boni Calendar en cada dispositivo (de la
   pantalla, §4.7) y las primeras pantallas del dinero (v1: sus gráficas, atajos y widgets; las gráficas de la IA van
   en páginas).
-- **App:** cada control dice su acción (`data-boni-action`): el nombre por el que Boni sobre la pantalla lo señalará
-  (hoy solo se escribe; leerlo es de §4.7), también en Boni Calendar (sus calendarios, su color, «Separar por», sus
+- **App:** cada control dice su acción (`data-boni-action`): el nombre por el que Boni sobre la pantalla lo señala
+  (la app manda los que están a la vista y el servidor los nombra; §4.7, décima parte), también en Boni Calendar (sus calendarios, su color, «Separar por», sus
   avisos); «Buscar» (`Ctrl+K`) ofrece las acciones que no tienen otro sitio («Nueva página», «Abrir la Bandeja»,
   «Recordar algo», «Nuevo flujo», «Ajustes del correo», «Activar o quitar extensiones»). Tras un turno que cambió
   algo, y tras Deshacer, la app vuelve a leer las páginas y la Bandeja. Ya no hay acciones sin control: la prueba de
@@ -320,8 +320,8 @@ con Deshacer.
   (`TURN_ONLY`: `flows.test` y traer, releer o revisar el correo; su lista de problemas lo dice: `flow-in-flow`); el
   resto, sí.
 
-Queda, fuera de F10: las acciones de pantalla (abrir, desplazarse, resaltar, filtrar la vista abierta) y
-leer `data-boni-action` van con Boni sobre la pantalla (§4.7, tras la 86).
+Fuera de F10, con Boni sobre la pantalla y ya en su sitio (§4.7): las acciones de pantalla (abrir, desplazarse,
+resaltar, filtrar la vista abierta; quinta parte) y leer `data-boni-action` (décima parte).
 
 **Lo que queda dentro (la 95, primera parte: 2026-11-12, A-26).** el dueño no ve nada nuevo; cambia cómo se llega a
 cada acción:
@@ -1152,9 +1152,52 @@ Reúne C4 (la ventana), C7 (el círculo, sin la voz) y el asistente que ve la pa
     pestañas al pie, y se lee bien. Al volver al frente, o al flotar, la conexión en vivo se abre otra vez y la app lo
     lee todo de nuevo; eso ya no pone la página de inicio bajo la pestaña «Boni» (en el teléfono del dueño ponía sobre
     la conversación la barra de una página, «Atrás» y «…»);
+- **Décima parte (2026-12-24; la 104 y la 167; A-57 e I-46): lo que cambió se resalta solo, y Boni señala los
+  controles.**
+  - **Lo que cambió.** Cuando un turno escribe algo, su respuesta trae qué (`touched`; `touchedBy` en `runInfo.ts`): el
+    servidor lo saca del registro de cambios de esa ejecución, con las claves que ya usa la pantalla: una fila creada,
+    cambiada o devuelta de la papelera, una página por los bloques que cambiaron, una colección nueva. Nunca lo que ya
+    se deshizo ni lo que está en la papelera; las 20 últimas. No es una respuesta del plan ni la ve un modelo. La app
+    las resalta donde estén ya pintadas, a la vez que lo que resalte el plan; no abre nada, y mueve la página solo si
+    nada de lo que cambió está a la vista y el dueño no está escribiendo en ella. Al seguir la misma ejecución (una
+    respuesta, un «Sí») el servidor dice solo lo que escribió desde entonces, también si entre medias se recargó la
+    app. Las tablas abiertas piden lo que cambió en cuanto contesta el turno, sin esperar a su vuelta de cada 4 s, para
+    que una fila nueva esté pintada.
+  - **Los controles.** Con cada mensaje la app manda también los controles a la vista (`controls`): los que se pulsan o
+    se escriben (también los valores de una página), dicen su acción y no están apagados ni tapados (la ventana de Boni
+    no cuenta), primero los de la página y al final los de la barra lateral; 20 como mucho, y cuántos más había. Las
+    celdas de una tabla no son controles, son lo que está a la vista; tampoco lo que abre algo desde la barra lateral,
+    que es adonde ir (A-22). Van por referencia: la acción y el bloque, la colección, el flujo o la gráfica en que
+    están, nunca el texto del botón. Uno que se repite en cada fila o tarjeta va una vez. El servidor deja los que son
+    una acción de la lista y no están en algo cerrado a los modelos, y les pone nombre con las palabras de la app en su
+    idioma (`CONTROL_WORDS` en `screen.ts`, guardadas por una prueba contra los textos de la app; una acción cuyos
+    botones no dicen todos lo mismo, como «Aceptar» en la Bandeja, va por su título).
+  - **«¿Qué puedo hacer aquí?»** los nombra y los resalta, y no hace nada más. Si se repite en varias tarjetas se
+    resaltan todos, y la página no se mueve si ya se ve uno. **«Pulsa Nuevo»** resalta ese control y prepara su acción
+    como cualquier otra herramienta: pregunta lo que falte, y la política decide (una tarjeta para lo que es su toque o
+    borra). Si la acción no es de las que Boni tiene, su plan lleva la instrucción de decirlo y resaltar el control
+    para que lo pulse el dueño (sin medir con un modelo de verdad).
+  - **Con versiones distintas:** un servidor anterior no lee `controls` y no manda `touched`; una app anterior no manda
+    lo uno ni lee lo otro. En los dos casos todo sigue como antes.
+  - **Cuando falla (décima parte):**
+    - **Límites**: 20 cosas resaltadas (las últimas que escribió) y 20 controles por mensaje, y el planificador sabe
+      cuántos quedaron fuera; de una ejecución de más de 200 cambios se dicen las filas, no los bloques ni las
+      colecciones. Lo que tarda más de 3 s en pintarse ya no se resalta.
+    - **Errores**: un turno que el servidor rechaza o que se queda sin red no resalta nada, y la conversación dice el
+      error como siempre; uno que se para a medias resalta lo que llegó a escribir y sigue escrito. Unos `controls` mal
+      formados se rechazan con el mensaje entero (400), como el resto de lo que ve; una acción que no está en la lista
+      se deja fuera sin decirlo.
+    - **Conflicto**: lo que se borró o se deshizo antes de contestar no va; lo que cambia después en otro sitio se
+      resalta donde siga. Un control que ya no está al llegar la respuesta no se resalta: la conversación lo nombra
+      igual, y «Ver» lo busca otra vez.
+    - **Vacío**: sin controles a la vista (la conversación a pantalla completa con la barra cerrada), la lista va vacía
+      y el planificador lo sabe: dice que ahí no hay ninguno. Un turno que no escribe nada no resalta nada solo.
+    - **Móvil**: la conversación ocupa la pantalla entera, así que no hay controles a la vista que mandar ni nada que
+      resaltar: el turno contesta como siempre.
 - **Falta:**
-  - resaltar solo, sin que el plan lo pida, lo que una escritura cambió (hoy el plan lo resalta con
-    `screen.highlight` sobre lo que dio la herramienta);
+  - en el teléfono, resaltar en la pantalla (la conversación la tapa entera): ahí lo dice la conversación;
+  - resaltar lo que cambia fuera del registro (encender una automatización, un ajuste) y lo que escribe una propuesta
+    que el turno acepta, que es otra ejecución;
   - un círculo propio de Boni siempre encima de las demás apps (con «Mostrar sobre otras apps» y una notificación
     fija), si la burbuja se queda corta: no se pidió (la 115);
   - la decisión 3 de `conversacion.md` (la ventana, superficie por defecto): la fila «Conversación» abre aún la

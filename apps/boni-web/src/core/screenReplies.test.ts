@@ -1,6 +1,6 @@
 /** Boni's screen replies as the app reads them (F9, docs/sistema.md §4.7, A-23): only what the code gave chooses. */
 import { describe, expect, it } from "vitest";
-import type { DataType, Painted, Reply } from "./agent.ts";
+import { type DataType, type Painted, parseTurn, type Reply } from "./agent.ts";
 import { filterOf, litKeys, litNames } from "./screenReplies.ts";
 
 const v = (value: unknown, integrity: string): Painted =>
@@ -83,5 +83,14 @@ describe("what Boni lights", () => {
     });
     expect(litKeys(many)).toHaveLength(20);
     expect(litKeys(reply("highlight", { at: v("row:r3", "own") }))).toEqual([]);
+  });
+});
+
+describe("what a turn wrote lights by itself (task 104)", () => {
+  it("is the keys the server names, read as they come; none from a server of before", () => {
+    const read = (touched?: unknown) => parseTurn({ run: "r1", status: "done", touched }).touched;
+    expect(read(["row:a", "x".repeat(300), 7, null, "block:p/b"])).toEqual(["row:a", "block:p/b"]);
+    expect(read()).toBeUndefined();
+    expect(read("row:a")).toBeUndefined();
   });
 });

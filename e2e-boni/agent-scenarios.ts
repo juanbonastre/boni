@@ -3622,6 +3622,55 @@ export const LIGHT_REPLY = screenTurn("r41", [
     },
   },
 ]);
+/** «Pon Pedro Páramo como leído»: written, the plan asking for no light; the server says what changed (task 104). */
+export const wroteTurn = (run: string, ...touched: string[]) => ({
+  ...screenTurn(run, [{ component: "text", data: { template: v("Hecho.", "model") } }]),
+  changed: true,
+  touched,
+});
+/** A turn whose plan lights these, by the keys the server gave. */
+export const litTurn = (run: string, ...at: string[]) =>
+  screenTurn(run, [
+    {
+      component: "highlight",
+      data: {
+        at: { t: "list", items: at.map((x) => v(x, "own")) },
+        names: { t: "list", items: at.map(() => v("Rayuela", "own")) },
+      },
+    },
+  ]);
+/** «Resalta Rayuela y pon Ficciones como leído»: what the plan lights and what it wrote, in one answer. */
+export const LIT_AND_WROTE = {
+  ...litTurn("run-c12", "row:r1"),
+  changed: true,
+  touched: ["row:r2"],
+};
+/** The same turn waiting for a «Sí» with what it had already written (`c12`). */
+export const WROTE_THEN_CONFIRM = {
+  ...confirmTurn("c12"),
+  changed: true,
+  touched: ["row:r3"],
+};
+/** «Pulsa Nuevo» (task 167): the control lit by the key the server gave it, and what is missing asked. */
+export const PRESS_REPLY = {
+  ...screenTurn("r43", [
+    {
+      component: "highlight",
+      data: {
+        at: { t: "list", items: [v("control:entities.create", "own")] },
+        names: { t: "list", items: [v("Nuevo", "own")] },
+      },
+    },
+  ]),
+  status: "waiting",
+  pending: {
+    kind: "ask",
+    id: "q1",
+    control: "text",
+    prompt: v("¿Qué título le pongo?", "model"),
+    options: [],
+  },
+};
 /** A run of «Leer correo» that a rule stopped at its reader («¿por qué paró…?», F9 with F8). */
 export const RUN_STOPPED = {
   ...RUN_MAIL,
