@@ -630,7 +630,16 @@ function InstallScreen({
                 <h4>{t("auto.pack.part.pages")}</h4>
                 <ul className="auto-pack-plan">
                   {plan.pages.map((p, i) => (
-                    <li key={`${i}:${p.title}`}>{named(p)}</li>
+                    <li key={`${i}:${p.title}`}>
+                      <span>{named(p)}</span>
+                      {p.can?.map((c) => (
+                        <span key={`${c.collection}:${c.action}`} className="muted small">
+                          {t("auto.pack.button", {
+                            does: t(`auto.can.${c.action}`, { collection: c.name }),
+                          })}
+                        </span>
+                      ))}
+                    </li>
                   ))}
                 </ul>
               </>
@@ -730,6 +739,7 @@ function PlanAutomations({
                 </span>
               );
             })}
+            {a.boni && <span className="muted small">{t("auto.pack.boniAction")}</span>}
           </li>
         ))}
       </ul>

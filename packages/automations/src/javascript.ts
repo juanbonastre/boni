@@ -680,42 +680,42 @@ export function renameCollectionInCode(source: string, from: string, to: string)
   return renameCited(source, "$col", from, to);
 }
 
-/** The source with every `$fn('from', …)` written as `$fn('to', …)` (AU-145): a saved function that has another name in the account a package goes to. */
-export function renameFunctionInCode(source: string, from: string, to: string): string {
-  return renameCited(source, "$fn", from, to);
-}
+const renameCited = (source: string, callee: "$" | "$col", from: string, to: string): string =>
+  citedAs(source, { [callee]: new Map([[from, to]]) });
 
-function renameCited(
+/**
+ * The source with the names its `$`, `$col` and `$fn` cite changed, all at once (AU-145): «A» made «B» is not made what
+ * «B» is made. It is read once however many names there are, since a package may bring many and much code.
+ */
+export function citedAs(
   source: string,
-  callee: "$" | "$col" | "$fn",
-  from: string,
-  to: string,
+  names: Partial<Record<"$" | "$col" | "$fn", ReadonlyMap<string, string>>>,
 ): string {
   let parsed = parseCode(source, "expression");
   if ("error" in parsed) parsed = parseCode(source, "code");
   if ("error" in parsed) return source;
   const up = parents(parsed.root);
   const bound = bindings(up);
-  if (bound.names.has(callee)) return source;
-  const at: N[] = [];
-  for (const [n, where] of up)
-    if (
-      n.type === "Identifier" &&
-      n.name === callee &&
-      where.parent.type === "CallExpression" &&
-      where.key === "callee"
-    ) {
-      const args = where.parent.arguments as N[];
-      // `$fn` takes the inputs too.
-      if ((callee === "$fn" || args.length === 1) && args[0] && literalText(args[0]) === from)
-        at.push(args[0]);
-    }
-  let out = source;
-  for (const arg of at.sort((a, b) => b.start - a.start)) {
-    const q = source[arg.start] ?? "'";
-    out = out.slice(0, arg.start) + quoteAs(to, q) + out.slice(arg.end);
+  const at: { arg: N; to: string }[] = [];
+  for (const [n, where] of up) {
+    if (n.type !== "Identifier" || where.parent.type !== "CallExpression" || where.key !== "callee")
+      continue;
+    const callee = String(n.name);
+    const to = callee === "$" || callee === "$col" || callee === "$fn" ? names[callee] : undefined;
+    if (!to || bound.names.has(callee)) continue;
+    const args = where.parent.arguments as N[];
+    // `$fn` takes the inputs too.
+    const cited = callee === "$fn" || args.length === 1 ? literalText(args[0]) : undefined;
+    const name = cited === undefined ? undefined : to.get(cited);
+    if (name !== undefined && name !== cited) at.push({ arg: args[0] as N, to: name });
   }
-  return out;
+  let out = "";
+  let i = 0;
+  for (const { arg, to } of at.sort((a, b) => a.arg.start - b.arg.start)) {
+    out += source.slice(i, arg.start) + quoteAs(to, source[arg.start] ?? "'");
+    i = arg.end;
+  }
+  return out + source.slice(i);
 }
 
 // ---------------------------------------------------------------- the editor
