@@ -7,6 +7,103 @@ come from the CI's APK (Obtainium). Older releases: the Boni note «Boni: regist
 A pull request's line lives in a fragment of its own under `changelog/` until the release collects it into its entry
 (`changelog/README.md`).
 
+## 2026-12-24 (sixtieth) — server 0.8.136 · Boni desktop 0.4.101 · Boni Calendar desktop 0.8.33 · Boni Android · Boni Calendar Android
+
+What it brings is, above all, notes and the calendar keeping what is written in two places at once or without a
+connection, an «Agente» of an automation that can write what its permissions say, and the server's own measures in
+«Ajustes → Servidor». Whoever comes from the server 0.8.133 gets the fifty-eighth and the fifty-ninth releases with
+it, whose entries are just below.
+
+Needs:
+- In this order: the server, the two desktop apps, the two Android apps, all on the same day. No app needs the new
+  server to go on working: with 0.8.133 or 0.8.135 the new ones only do not show what it brings (a step with
+  JavaScript in a fixed value fails when it runs, without saving), and the old ones work with this server.
+- The server, 0.8.136, first; it replaces 0.8.133, 0.8.134 or 0.8.135, with nothing to install in between. From
+  «Ajustes → Servidor», also on the phone, or by asking an assistant for it, with the owner's one-time code. No store
+  migration and no copy by hand: the piece copies the databases with the server stopped. It leaves one small file more
+  beside them, `slow-days.json`, what was slow each day.
+- Boni desktop 0.4.101 and Boni Calendar desktop 0.8.33, after the server, with one button: «Actualizar», in Boni's
+  «Ajustes → Escritorio». They replace 0.4.98 to 0.4.100, and 0.8.30 to 0.8.32. An AppImage goes on being replaced by
+  hand.
+- Boni Android 0.2.562 and Boni Calendar Android 0.1.199, from main, through Obtainium, on the same day as the
+  desktop. An app of before shows a toggle that the new one wrote as a list line that begins with ▸, and may show a
+  backslash in a note's line that starts like a list or a heading without being one.
+- Going back: the servers 0.8.133 and 0.8.135 open the data this release leaves, with nothing to put back (checked in
+  both directions from each, on an invented account of 7,700 entries, 40,000 operations and 45,000 actions). While an
+  older one runs, its faults are back too: of two windows that write one note the last one wins, and a step of an
+  «Agente» with JavaScript in a fixed value fails without saving. With 0.8.133, also the repeated events copied
+  without end, what is closed to the models read in four places, and «Comprobar registro» says broken after something
+  is deleted for good, without anything being lost.
+
+For him to look at, because it is about his data:
+- **An «Agente» made before in the editor** says «ningún campo» in its permissions: it never could write any. Open its
+  limits and choose «Decidido por un modelo» in the fields it may write.
+- **Repeated events that end on another day** (past midnight, or of several days), in a calendar that keeps each
+  repetition as an event of its own: the releases until the fifty-eighth could copy the last one without end. To know
+  whether there are any, open that calendar about a year ahead, on the last day of the repetition; several identical
+  events there are the copies, his to delete. Nothing deletes them by itself.
+- **A chart filtered by «Proyecto o evento»** and saved before the fifty-ninth: from this release it follows the
+  project by itself when it is renamed, without being opened and saved. One whose project was renamed before still
+  says 0 €: choose the project again in its filter.
+
+Not verified: the apps on a real phone; a real model; the owner's own store and disk.
+
+What it brings:
+- **A note open in two places keeps both texts.** Written in two windows or devices at once, or while the assistant
+  writes in it, its two texts are joined and Boni says «Texto combinado con otros cambios»; until now the last one to
+  save won, without a word. A paragraph changed in both stays twice.
+- **What comes back as it was written:** a toggle and a callout are still that when the note is opened again, cut or
+  copied, and a line that begins with «- », «# » or «> » is still a line. An app from before shows a toggle as a list
+  line that begins with ▸.
+- **Pasting:** what is copied from other editors built like Boni's keeps its format; taking back a paste over several
+  lines is one step; a quote inside a list is not split; the hidden cells of a sheet stay out, and a button's words come.
+- **Charts with negative values** draw their bars, down or to the left of zero; one with only refunds drew none.
+- **The calendar:** «every 2 weeks» and «every month» fall on the right days when the series was made in another time
+  zone, an event moved to the hour October repeats stays there, and the phone's week says on which day an event of
+  several days ends. Without its only date column a calendar says so, not «Sin conexión». Two tabs of one browser no
+  longer write over each other, nor does what waited while the server was updated.
+- **Lists and names:** «Buscar» of a table starts empty in the next collection; a row deleted for good is «Borrado para
+  siempre» where it is named, not «Sin título»; a very long title is in the tree; «Hoy» says how many it leaves out.
+- **Automations and charts:** undoing a run after its column changed type leaves a value that fits, or none; a chart
+  saved long ago with «Proyecto o evento» follows the project when it is renamed.
+- **Notes, found by using them:**
+  - Enter in the middle of a toggle's words keeps the ones after the caret, inside it; they were deleted.
+  - A list item with a second line (Shift+Enter) keeps it when the note is opened again, and the numbers after it go on.
+  - With a weak connection, a paragraph you go on writing is no longer left twice when another device wrote in the note
+    meanwhile, and one brought back with Undo is no longer lost.
+  - Two new lines that are alike, written in two windows, stay each in its place; one took the other's.
+  - What another device puts back as it was before is no longer written over without a word, and what you have just typed
+    does not leave the screen when the window comes back to the front.
+  - What you typed while the note was in the trash goes by itself once another device restores it.
+- **Several tabs without a connection:** what was changed in each one of Boni Calendar's, or typed in each one of
+  Boni's in a browser, is saved once the connection is back, however they were closed. Until now two tabs closed without
+  a connection could lose what waited in one of them, without a word. The same event changed in two tabs keeps the first
+  change that arrives, and the calendar says that the other one was not saved.
+- A capture made in one tab or window of Boni while another one was sending what waited is no longer lost.
+- **Automations: the rest of the AI steps** (task 129):
+  - An «Agente» made in the editor could not write any field, although its permissions said «Decidido por un modelo»:
+    the engine refused every value. A permission taken out of «No» now starts with every field of the collection, and
+    says how many («5 campos · hasta 20»). An «Agente» made before says «ningún campo»: open its limits and choose
+    «Decidido por un modelo» in the fields it may write.
+  - Under «Crear» and «Modificar», a field may be an «Expresión», with its value at the tested row under it, and one
+    the model decides has a line, «Para qué es», that the model reads.
+  - «Las hace este código» and «Herramientas de código» (in «Añadir opción») of an «Agente» are written in the editor
+    of a «Código»: errors underlined, names completed, and the button that connects a collection.
+  - «Extraer datos», «Clasificar», «Resumir» and «Escribir texto» can be added, under «Usar IA». The options of a field
+    of «Respuesta» are a list; before, what was typed there was always refused.
+  - A «Sugerencia» asks in plain words: «Has aceptado 19 de 20 propuestas de «Analista» en Tareas. ¿Quieres que guarde
+    sin preguntar?». A run's proposal, and «Permiso» of a «Colección», say how many of its last ones were accepted.
+  - A run shows the whole answer of its «Responder», not only its first 200 characters.
+  - «Llega un correo» no longer says «500 en cola» in an automation that is not Boni's.
+  - A list of fields stops offering «Añadir» at its most (12); a read a connection does not allow says «su conexión no
+    lo deja».
+  - Still missing: the time a real model takes per batch of texts, which is measured by hand, and a test that paints
+    the phone's notice of a question.
+- **How your server is doing, without commands:** Ajustes → Servidor has «Medidas»: what was slow in the last 14 days and what
+  kept the server from answering, what takes the space, and how many of the conversation's turns still run on the old
+  engine. Or ask Claude how the server is doing: it reads the same, without what you keep closed to the models. Measuring
+  does not stop the server, and what was slow is kept across restarts, from the day this version is installed.
+
 ## 2026-12-24 (fifty-ninth) — server 0.8.135 · Boni desktop 0.4.100 · Boni Calendar desktop 0.8.32 · Boni Android · Boni Calendar Android
 
 What it brings is, above all, repairs: faults of the last two releases that lost data or misled, found by using them,
