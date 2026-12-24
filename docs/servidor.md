@@ -300,7 +300,7 @@ que estar también **fuera de la máquina del servidor**: si se pierde su disco,
 temporal del contenedor): `docker exec <contenedor> node apps/server/src/cli.ts check-backups`. Abre todas las copias y todos
 sus archivos como lo haría una recuperación, solo con esa carpeta y `secret.key`: una línea por copia (`ok` o `BAD` y por qué)
 y una por cuenta, con el día de su copia entera más nueva (`BAD` si no tiene o es de hace más de dos días). Termina con error si
-hay algún `BAD`. Para otra carpeta (la copia que está en otro sitio, montada en el contenedor, aunque sea solo para leer) se
+hay algún `BAD`. Lo de las copias de cada cuenta se ve también sin consola, en Ajustes → Servidor → «Medidas». Para otra carpeta (la copia que está en otro sitio, montada en el contenedor, aunque sea solo para leer) se
 le da su ruta detrás.
 
 **Desde cero**, en una carpeta de datos nueva que pueda escribir el usuario del contenedor (el 1000):
@@ -403,6 +403,10 @@ minute» del registro, que siguen donde estaban.
   suman el almacén (DT-06).
 - **Historial**: en qué paso va su cambio a hechos y si algo no cuadra (`docs/datos.md` §6.2): cuentas, nunca lo que dice un cambio. Lo
   dan `server_measures`, `diagnose` y la ruta de la app, que aún no lo enseña.
+- **Copias**: cuántas guarda el servidor de la cuenta y si cada una volvería entera (A-58): las que no, por su día y con qué les
+  pasa. Al arrancar, después de la más nueva, abre las demás una a una en otro hilo; hasta que acaba (unos minutos) dice cuántas
+  quedan. Una antigua dañada se dice aquí y no avisa: el aviso es de la más nueva. A un modelo no se le dice cuántos
+  archivos faltan. `check-backups` mira además los `system.db` de cada día y vale para una carpeta que esté en otro sitio.
 - **Turnos**: los de 90 días, por el motor que les tocaría hoy y por qué (AU-256).
 - **Sin parar a nadie**: el almacén lo lee otro hilo (`measureWorker.ts`) con una conexión abierta solo para leer
   (`openUserStore` con `readOnly`, la primera de DT-36). Una lectura a la vez por cuenta, y la misma respuesta durante un

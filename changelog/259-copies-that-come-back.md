@@ -4,5 +4,7 @@
     until a new one has opened.
   - From nothing: the folder of copies and `secret.key` are enough to have the whole of Boni on an empty server. The steps
     are in `docs/servidor.md`, «Recuperar Boni desde sus copias», and were followed as written with copies of releases 55, 60 and 63.
+  - «Ajustes → Servidor → Medidas» says how many copies there are and whether each would come back whole, and so does
+    `server_measures` to an assistant.
   - A new command, `check-backups`, opens every copy the server keeps, with each of its files, and says which would not come back.
   - Recovering a copy no longer stops at the first damaged file: the rest comes back and what is missing is named.

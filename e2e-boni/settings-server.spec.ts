@@ -74,6 +74,13 @@ const MEASURES = {
     buttons: 3,
     unreadable: 0,
   },
+  copies: [
+    { day: "2025-03-04", before: false, state: "whole", lost: 0 },
+    { day: "2025-03-03", before: false, state: "incomplete", lost: 3 },
+    { day: "2025-03-03", before: true, state: "whole", lost: 0 },
+    { day: "2025-03-02", before: false, state: "damaged", lost: 0 },
+    { day: "2025-03-01", before: false, state: null, lost: 0 },
+  ],
   slow: {
     since: Date.parse("2025-03-02T09:00:00Z"),
     days: [
@@ -340,6 +347,7 @@ test.describe("on the phone", () => {
     await expect(box.getByRole("heading", { name: "Space · 412 MB" })).toBeVisible();
     await expect(box.getByText(/^12 times · up to 1\.7 s/)).toBeVisible();
     await expect(box.getByText("Old engine · condition")).toBeVisible();
+    await expect(box.getByText("3 files missing")).toBeVisible();
     expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     await page.screenshot({ path: `${SHOTS}/settings-measures-phone.png` });
   });
@@ -362,7 +370,18 @@ test("A-56 · «Medidas» asks the server only when it is opened, and says the s
   await page.keyboard.press("Enter");
   const box = modal.locator(".measures");
   await expect(box.getByRole("heading", { name: "Espacio · 412 MB" })).toBeVisible();
-  const space = box.locator("section").nth(1).locator(".barlist-row");
+  // The copies that would not come back, each by its day; the rest in one line (A-58).
+  const copies = box.locator("section").nth(1);
+  await expect(copies.getByRole("heading", { name: "Copias · 5" })).toBeVisible();
+  await expect(copies.locator("li")).toHaveText([
+    "3 mar 2025Faltan 3 archivos",
+    "2 mar 2025No se puede abrir",
+  ]);
+  await expect(copies.locator("p")).toHaveText([
+    "Se recuperan enteras: 2 · la última, 4 mar 2025",
+    "Por comprobar: 1",
+  ]);
+  const space = box.locator("section").nth(2).locator(".barlist-row");
   await expect(space).toHaveText([
     "Textos de los modelos180 MB",
     "Ficheros112 MB",
@@ -375,7 +394,7 @@ test("A-56 · «Medidas» asks the server only when it is opened, and says the s
     "Otras6 MB",
   ]);
   // One line per thing, whatever the day: how often in all and the worst.
-  const slow = box.locator(".measures-slow li");
+  const slow = box.locator("section").first().locator("li");
   await expect(slow).toHaveText([
     /^store\.ts backupTo ← backups\.ts backupStoresNow1 vez · 9,4 s · 4 mar 2025/,
     /^GET \/api\/agent\/automations\/:id\/runs\/:run\/rows1 vez · 2,2 s · 4 mar 2025/,
@@ -398,7 +417,12 @@ test("A-56 · a server of before has no «Medidas»; one updated by hand has the
   const modal = await open(page, {
     "GET api/data/server": [VIEW, { on: false, measures: true }],
     "GET api/data/server/measures": [
-      { ...MEASURES, turns: { ...MEASURES.turns, turns: 0 }, slow: { since: 1, days: [] } },
+      {
+        ...MEASURES,
+        copies: null,
+        turns: { ...MEASURES.turns, turns: 0 },
+        slow: { since: 1, days: [] },
+      },
     ],
   });
   await expect(modal.getByText("Versión 0.8.131")).toBeVisible();
@@ -418,4 +442,5 @@ test("A-56 · a server of before has no «Medidas»; one updated by hand has the
   await expect(modal.getByText(/^Sin paradas desde: 1 ene 1970/)).toBeVisible();
   await expect(modal.getByText(/^Nada lento desde: 1 ene 1970/)).toBeVisible();
   await expect(modal.getByText("Sin turnos")).toBeVisible();
+  await expect(modal.getByText("Sin copias")).toBeVisible();
 });

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { secsWords } from "../automations/words.ts";
 import type { ServerMeasuresView, SlowLine } from "../core/agent.ts";
-import { localeOf, moment } from "../core/format.ts";
+import { day, localeOf, moment } from "../core/format.ts";
 import { failedOf, type NotLoaded } from "../core/notLoaded.ts";
 import { agentApi, useStore } from "../store.ts";
 import { BarList, bytes } from "./Dash.tsx";
@@ -112,6 +112,7 @@ function Measures() {
           />
         </section>
       )}
+      {view.copies !== undefined && <Copies copies={view.copies ?? []} />}
       <section>
         <h4>{t("measures.space", { size: bytes(size.total, lang) })}</h4>
         <BarList
@@ -133,6 +134,43 @@ function Measures() {
         />
       </section>
     </div>
+  );
+}
+
+/** Whether the copies would come back (A-58): those that would, in one line; one line for each that would not. */
+function Copies({ copies }: { copies: NonNullable<ServerMeasuresView["copies"]> }) {
+  const t = useStore((s) => s.t);
+  const lang = useStore((s) => s.settings.language);
+  const whole = copies.filter((c) => c.state === "whole");
+  const bad = copies.filter((c) => c.state === "damaged" || c.state === "incomplete");
+  const left = copies.filter((c) => c.state === null).length;
+  return (
+    <section>
+      <h4>{t("measures.copies", { n: copies.length })}</h4>
+      {!copies.length && <p className="muted small">{t("measures.copies.none")}</p>}
+      {bad.length > 0 && (
+        <ul className="measures-slow">
+          {bad.map((c) => (
+            <li key={`${c.day}${c.before}`}>
+              <span>{day(c.day, localeOf(lang))}</span>
+              <span className="small measures-bad">
+                {c.state === "damaged"
+                  ? t("measures.copies.damaged")
+                  : t(c.lost === 1 ? "measures.copies.lost.one" : "measures.copies.lost", {
+                      n: c.lost,
+                    })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {whole[0] && (
+        <p className="muted small">
+          {t("measures.copies.whole", { n: whole.length, day: day(whole[0].day, localeOf(lang)) })}
+        </p>
+      )}
+      {left > 0 && <p className="muted small">{t("measures.copies.left", { n: left })}</p>}
+    </section>
   );
 }
 

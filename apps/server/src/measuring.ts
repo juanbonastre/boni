@@ -2,6 +2,7 @@
 import { Worker } from "node:worker_threads";
 import type { UserStore } from "@boni/store";
 import { storageCaughtUp } from "./audit.ts";
+import type { CopiesSeen, KeptCopy } from "./backups.ts";
 import type { StoreMeasures } from "./measures.ts";
 import type { SlowDays, SlowView } from "./slowDays.ts";
 
@@ -20,18 +21,25 @@ interface Stores {
 export class ServerMeasures {
   private stores: Stores;
   private days: SlowDays | null;
+  private seen: CopiesSeen | null;
   private last = new Map<number, StoreMeasures>();
   private going = new Map<number, Promise<StoreMeasures>>();
   private threads = new Set<Worker>();
 
-  constructor(stores: Stores, days: SlowDays | null = null) {
+  constructor(stores: Stores, days: SlowDays | null = null, seen: CopiesSeen | null = null) {
     this.stores = stores;
     this.days = days;
+    this.seen = seen;
   }
 
   /** What was slow these days; null where nothing keeps it. */
   slow(now = Date.now()): SlowView | null {
     return this.days?.view(now) ?? null;
+  }
+
+  /** The account's copies and how each came out when it was opened (A-58); null where the server makes none. */
+  copies(account: number): KeptCopy[] | null {
+    return this.seen?.of(account) ?? null;
   }
 
   /** The account's measures: the last ones when they are fresh, and one reading at a time whoever asks. */
