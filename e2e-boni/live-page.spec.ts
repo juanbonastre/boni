@@ -4,7 +4,7 @@
  * automation feeds too: e2e-boni-desktop/live-page.spec.ts.
  */
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { arrow, step } from "./automation-data.ts";
 import { BEFORE } from "./automations-kit.ts";
 import { elsewhere, type FakePage, fault, openApp, recorded } from "./fixtures.ts";
@@ -254,7 +254,9 @@ test("A-63 · a chart and a block fed by an automation are asked again alone, an
   await expect(kpi.locator(".kpi-value")).toHaveText(/25,50/);
   await expect(chart.locator(".card-total-value")).toBeVisible();
   await looks(page);
-  const [saidFed, saidChart] = [await kpi.innerText(), await chart.innerText()];
+  // Without the time under them, which is another when a new answer comes in the next minute.
+  const says = async (l: Locator) => (await l.innerText()).replace(/\d+:\d\d/g, "");
+  const [saidFed, saidChart] = [await says(kpi), await says(chart)];
   const FEED = "POST api/pages/p_vivo/feed";
   const CHART = "GET api/v1/charts/monthly-spending/data";
   for (const on of [FEED, CHART]) {
@@ -267,8 +269,8 @@ test("A-63 · a chart and a block fed by an automation are asked again alone, an
       .poll(() => asked(page, other), { timeout: 15_000 })
       .toBeGreaterThan(had[1] as number);
     await page.waitForTimeout(500);
-    expect(await kpi.innerText()).toBe(saidFed);
-    expect(await chart.innerText()).toBe(saidChart);
+    expect(await says(kpi)).toBe(saidFed);
+    expect(await says(chart)).toBe(saidChart);
     await fault(page, null);
     const tried = await asked(page, on);
     await expect.poll(() => asked(page, on), { timeout: 25_000 }).toBeGreaterThan(tried);
