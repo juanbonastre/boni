@@ -282,6 +282,8 @@ export interface Options {
   beforeCalls?: boolean;
   /** A server from before F17's third part: rows, fed blocks, «Abrir página» and a table's name. */
   beforeFeeds?: boolean;
+  /** A server of before the assistant could run an automation (AU-142): «La pueden iniciar» has no «El asistente». */
+  beforeAssistant?: boolean;
   /** A shared device (decision 13): every touch but a test is refused with 403 «personal-device-only». */
   sharedDevice?: boolean;
   /** A server of before task 129's «Deshacer» (up to 0.8.133): it says no `undo` of «No» nor of «Quitar pausa». */
@@ -1880,7 +1882,15 @@ export async function openApp(page: Page, url = "/", opts: Options = {}): Promis
         ...(opts.beforeEvents || opts.beforeCalls ? {} : { callable: callable() }),
         ...(opts.beforeEvents || opts.beforeFeeds
           ? {}
-          : { knows: ["rows", "feeds", "open", "names"] }),
+          : {
+              knows: [
+                "rows",
+                "feeds",
+                "open",
+                "names",
+                ...(opts.beforeAssistant ? [] : ["assistant"]),
+              ],
+            }),
       });
       /**
        * A button of a page that names an automation, pressed (buttons.ts), or with `event` what the page starts by itself

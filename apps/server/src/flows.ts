@@ -607,7 +607,7 @@ export interface FlowCheck {
  * The actions only the owner's turn runs, never a step of a flow (their service refuses them in a flow's run): trying a
  * flow (`flows.test` would never end), and asking the mail's own work sooner (bringing it, reading one again for the
  * Bandeja, reading days again, the guide's review), which Boni's own flows and its scheduler already do, on its
- * budget.
+ * budget. And running one of his automations (AU-142): another one calls it with «Llamar automatización».
  */
 export const TURN_ONLY: ReadonlySet<string> = new Set([
   "flows.test",
@@ -615,6 +615,7 @@ export const TURN_ONLY: ReadonlySet<string> = new Set([
   "connectors.mail_propose",
   "connectors.mail_reread",
   "connectors.mail_review",
+  "automations.run",
 ]);
 
 /** A tool that runs a flow (`flows.run`; `flows.test`, dry) or only a turn's: never a step of another flow. */

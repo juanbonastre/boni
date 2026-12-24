@@ -318,6 +318,14 @@ test.describe("a saved function where it is called", () => {
     await openStep(page, "s_01jcodigo");
     const editor = view(page).locator(".cm-content");
     const marks = view(page).locator(".cm-lintRange-error");
+    // On a busy machine a pointer that goes there once and stays still may get no words, with the mark there (CI,
+    // 2026-12-24): it goes there again, as a hand does.
+    const said = (text: string) =>
+      expect(async () => {
+        await page.mouse.move(0, 0);
+        await marks.first().hover({ timeout: 1000 });
+        await expect(page.locator(".cm-tooltip-lint")).toContainText(text, { timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     await expect(editor).toContainText("$fn('iva'");
     await expect(marks).toHaveCount(0);
     await editor.click();
@@ -326,15 +334,11 @@ test.describe("a saved function where it is called", () => {
     await expect(page.locator(".cm-tooltip-autocomplete li")).toHaveText(["ivaiva (importe)"]);
     await press(page, "Control+a");
     await page.keyboard.insertText("return [{ a: $fn('otra', {}) }];");
-    await marks.first().hover();
-    await expect(page.locator(".cm-tooltip-lint")).toContainText("No hay ninguna función «otra»");
+    await said("No hay ninguna función «otra»");
     await editor.click();
     await press(page, "Control+a");
     await page.keyboard.insertText("return [{ a: $fn('iva', {}) }];");
-    await marks.first().hover();
-    await expect(page.locator(".cm-tooltip-lint")).toContainText(
-      "A «iva» le falta la entrada «importe»",
-    );
+    await said("A «iva» le falta la entrada «importe»");
   });
 
   test("AU-147 · one that reads a collection the step is not connected to is marked, and its button connects it", async ({

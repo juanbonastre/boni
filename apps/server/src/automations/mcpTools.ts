@@ -17,6 +17,7 @@ import { libraryOf } from "./library.ts";
 import { type Held, heldOf } from "./mailAgain.ts";
 import { summaryOf } from "./runs.ts";
 import { isError, publishedOf, tryOnly } from "./service.ts";
+import { linksOf } from "./starts.ts";
 
 /** At most this many runs in one answer (AU-144: «hasta 20 ejecuciones»). */
 export const MAX_AUTOMATION_RUNS = 20;
@@ -62,9 +63,11 @@ const paramOf = (p: ParamSpec): Record<string, unknown> => ({
 /**
  * `automations_describe`: the catalogue of steps, the collections by key (given by the caller, as the editor reads
  * them), and the owner's automations as their published documents, never a draft (D-55). Boni's own («Leer correo»: its
- * rules quote his mail) are named, without their document; one never published has none either.
+ * rules quote his mail) are named, without their document; one never published has none either. Each says what starts it
+ * and what of his pages it acts on (starts.ts, AU-139).
  */
 export function describeAutomations(c: McpAutomationsCtx, collections: unknown) {
+  const links = linksOf(c.store);
   return {
     format:
       'An automation is {"name", "steps": [{"id", "name", "type", "params": {<key>: value}}], "arrows": [{"from": {"step", "output"}, "to": {"step", "input"}}]}: a trigger first, then steps of the catalogue joined by arrows (output "main", "yes", "no", "other" or "error"; input "main", or "a" and "b" of «Combinar»). A step\'s write may be "yes", "ask" or "no": a proposal always comes as "ask", and only the owner sets "yes" in Boni.',
@@ -86,6 +89,8 @@ export function describeAutomations(c: McpAutomationsCtx, collections: unknown) 
         enabled: r.enabled,
         published: p ? p.n : null,
         ...(p ? { automation: p.automation } : {}),
+        // What starts it and what of his pages it acts on (AU-139), Boni's own too: keys and ids.
+        ...(links.get(r.id) ?? {}),
       };
     }),
   };

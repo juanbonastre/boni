@@ -309,7 +309,12 @@ function translated(
     // policy where the plan reaches it (P0).
     const tool = registry.get(s.tool);
     if (!tool) return not("tool", "tool:unknown");
-    if (tool.effect === "screen" || tool.sees || tool.name === "entities.aggregate")
+    if (
+      tool.effect === "screen" ||
+      tool.effect === "flow" ||
+      tool.sees ||
+      tool.name === "entities.aggregate"
+    )
       return not("tool", turnDetail(tool.name));
     if (!WRITE_TOOLS.has(tool.name)) {
       readRows = true;

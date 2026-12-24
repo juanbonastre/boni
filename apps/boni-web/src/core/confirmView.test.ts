@@ -37,6 +37,11 @@ describe("a card's rows (task 95)", () => {
     expect(view({ asks: "todo" })?.asks).toBeUndefined();
   });
 
+  it("a field asked for and given no value, only as the server says it (AU-142)", () => {
+    expect(view({ value: "", empty: true })).toMatchObject({ value: "", empty: true });
+    expect(view({ value: "", empty: "sí" })?.empty).toBeUndefined();
+  });
+
   it("a calendar named beside its id", () => {
     expect(
       view({ arg: "calendar", role: "option", value: "c_01", detail: "Viajes" }),
